@@ -55,6 +55,7 @@ export function EditAccountNameForm({
           </FieldLabel>
           <Input
             className="mt-2"
+            autoComplete="name"
             value={draftName}
             onValueChange={(value) => {
               setDraftName(value)

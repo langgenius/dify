@@ -8,6 +8,7 @@ import {
   zAgentSoulLockedError,
   zAgentVersionConflictError,
   zAgentVersionNotFoundError,
+  zConflictError,
   zDraftWorkflowNotExistError,
   zDraftWorkflowNotSyncError,
   zInvalidComposerConfigError,
@@ -769,6 +770,8 @@ export const get13 = oc
   .output(zGetSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdResponse)
 
 /**
+ * Rename a draft variable or replace its value; file values are file descriptions
+ *
  * Update a draft workflow variable (snippet scope)
  */
 export const patch = oc
@@ -778,6 +781,7 @@ export const patch = oc
     method: 'PATCH',
     operationId: 'patchSnippetsBySnippetIdWorkflowsDraftVariablesByVariableId',
     path: '/snippets/{snippet_id}/workflows/draft/variables/{variable_id}',
+    summary: 'Rename a draft variable or replace its value; file values are file descriptions',
     tags: ['console'],
   })
   .input(
@@ -787,6 +791,7 @@ export const patch = oc
     }),
   )
   .output(zPatchSnippetsBySnippetIdWorkflowsDraftVariablesByVariableIdResponse)
+  .errors({ conflict: { status: 409, data: zConflictError } })
 
 export const byVariableId = {
   delete: delete2,

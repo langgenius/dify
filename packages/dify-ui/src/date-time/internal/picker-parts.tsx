@@ -31,7 +31,6 @@ import { useValueChanged } from '@base-ui/react/internals/useValueChanged'
 import { ownerDocument, ownerWindow } from '@base-ui/utils/owner'
 import { activeElement, contains, getTarget } from '@base-ui/utils/shadowDom'
 import { useStableCallback } from '@base-ui/utils/useStableCallback'
-import { useTimeout } from '@base-ui/utils/useTimeout'
 import { visuallyHidden, visuallyHiddenInput } from '@base-ui/utils/visuallyHidden'
 import * as React from 'react'
 import { cn } from '../../cn'
@@ -40,6 +39,7 @@ import { resolveClassName } from '../../internal/resolve-class-name'
 import { mergeProps } from '../../merge-props'
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '../../popover'
 import { useMergedRefs } from '../../use-merged-refs'
+import { useTimeout } from '../../use-timeout'
 import { arePickerValuesEqual } from './use-picker-value'
 
 type PickerOpenChangeDetails = Omit<PopoverChangeEventDetails, 'preventUnmountOnClose'>
@@ -122,7 +122,7 @@ type PickerContextValue = Omit<PickerFieldProps, 'children'> & {
 const PickerContext = React.createContext<PickerContextValue | null>(null)
 
 function usePickerContext() {
-  const context = React.useContext(PickerContext)
+  const context = React.use(PickerContext)
   if (!context) throw new Error('Picker parts must be inside their picker root.')
   return context
 }
@@ -332,7 +332,7 @@ function PickerRoot({
   }, [props.form, formElementRef, resetPicker, resetTimeout])
 
   return (
-    <PickerContext.Provider
+    <PickerContext
       value={{
         ...props,
         disabled,
@@ -445,7 +445,7 @@ function PickerRoot({
           {errorMessage}
         </span>
       )}
-    </PickerContext.Provider>
+    </PickerContext>
   )
 }
 

@@ -1,10 +1,9 @@
 import type { StatusDotStatus } from '@langgenius/dify-ui/status-dot'
-import type { ComponentPropsWithRef } from 'react'
+import type { ComponentProps } from 'react'
 import type { Credential, PluginPayload } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { RiArrowDownSLine } from '@remixicon/react'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Authorize from './authorize'
@@ -53,7 +52,7 @@ const PluginAuthInAgent = ({
   )
 
   const renderTrigger = useCallback(
-    (isOpen: boolean, triggerProps: ComponentPropsWithRef<'button'>) => {
+    (isOpen: boolean, triggerProps: ComponentProps<'button'>) => {
       let label = ''
       let removed = false
       let unavailable = false
@@ -81,7 +80,7 @@ const PluginAuthInAgent = ({
           <StatusDot status={color} />
           {label}
           {unavailable && t(($) => $['auth.unavailable'], { ns: 'plugin' })}
-          <RiArrowDownSLine className="size-4" />
+          <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4" />
         </Button>
       )
     },

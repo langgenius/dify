@@ -6,7 +6,7 @@ import type { FilterState } from './filter-management'
 import type { UninstallPluginDialogPayload } from './uninstall-plugin-dialog'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useDebounceFn } from 'ahooks'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isSearchResultEmpty } from '@/app/components/base/search-input/search-state'
@@ -138,12 +138,13 @@ const PluginsPanel = ({
   const [uninstallDialog] = useState(() => createAlertDialogHandle<UninstallPluginDialogPayload>())
   const { refreshPluginList } = useRefreshPluginList()
 
-  const { run: handleFilterChange } = useDebounceFn(
-    (filters: FilterState) => {
-      setFilters(filters)
-    },
-    { wait: 500 },
-  )
+  const filterTimeout = useTimeout()
+
+  const handleFilterChange = (nextFilters: FilterState) => {
+    filterTimeout.start(500, () => {
+      setFilters(nextFilters)
+    })
+  }
 
   const categoryList = useMemo(() => {
     if (!fixedCategory) return pluginListWithLatestVersion

@@ -3,26 +3,22 @@ import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import * as React from 'react'
 
 const endpoint = 'https://api.dify.ai/v1'
 const defaultVariableName = 'summary'
 
 export function InputGroupActionsDemo() {
-  const [copyCount, setCopyCount] = React.useState(0)
+  const [copied, setCopied] = React.useState(false)
   const [variableName, setVariableName] = React.useState(defaultVariableName)
-  const copied = copyCount > 0
-
-  React.useEffect(() => {
-    if (copyCount === 0) return
-    const timer = window.setTimeout(() => setCopyCount(0), 2000)
-    return () => window.clearTimeout(timer)
-  }, [copyCount])
+  const resetTimeout = useTimeout()
 
   async function handleCopy() {
     try {
       await navigator.clipboard.writeText(endpoint)
-      setCopyCount((count) => count + 1)
+      setCopied(true)
+      resetTimeout.start(2000, () => setCopied(false))
     } catch {
       // Clipboard access can be denied in insecure contexts.
     }

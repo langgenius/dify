@@ -23,7 +23,7 @@ from models import Account, AccountStatus, App, TenantStatus, Workflow
 from models.model import AppMode
 from models.workflow import WorkflowType
 from services.errors.app import WorkflowHashNotEqualError
-from services.workflow_ref_service import WorkflowRef
+from services.workflow.reference import WorkflowRef
 from services.workflow_service import WorkflowService
 from tests.helpers.unit.core.model_fixtures import make_model_instance
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever

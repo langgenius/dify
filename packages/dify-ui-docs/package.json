@@ -6,6 +6,7 @@
   "scripts": {
     "build": "vp build",
     "dev": "vp dev",
+    "export:package-docs": "vpx ./scripts/export-package-docs.ts",
     "test": "vp test run",
     "test:static": "node scripts/check-static-output.mjs",
     "type-check": "tsrs --noEmit",
@@ -40,6 +41,7 @@
     "@vitest/browser-playwright": "catalog:",
     "axe-core": "catalog:",
     "fumadocs-typescript": "catalog:",
+    "mdast-util-from-markdown": "catalog:",
     "mdast-util-mdx": "catalog:",
     "playwright": "catalog:",
     "tailwindcss": "catalog:",

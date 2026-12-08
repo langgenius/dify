@@ -1,23 +1,22 @@
 'use client'
-import type { FC } from 'react'
+import type { ComponentProps } from 'react'
 import type { GitHubItemAndMarketPlaceDependency, Plugin, VersionProps } from '../../../types'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useEffect, useEffectEvent, useMemo } from 'react'
+import { memo, useEffect, useEffectEvent, useMemo } from 'react'
 import { consoleQuery } from '@/service/console'
 import Loading from '../../base/loading'
 import { pluginDeclarationToCardPluginProps } from '../../utils'
 import LoadedItem from './loaded-item'
 
-type Props = Readonly<{
-  value: React.ComponentProps<typeof LoadedItem>['value']
+type Props = {
+  value: ComponentProps<typeof LoadedItem>['value']
   dependency: GitHubItemAndMarketPlaceDependency
   versionInfo: VersionProps
   onFetchedPayload: (payload: Plugin) => void
   onFetchError: () => void
-}>
+}
 
-const Item: FC<Props> = ({ value, dependency, versionInfo, onFetchedPayload, onFetchError }) => {
+const Item = ({ value, dependency, versionInfo, onFetchedPayload, onFetchError }: Props) => {
   const info = dependency.value
   const { data, error } = useQuery(
     consoleQuery.workspaces.current.plugin.upload.github.post.queryOptions({
@@ -55,4 +54,4 @@ const Item: FC<Props> = ({ value, dependency, versionInfo, onFetchedPayload, onF
   if (!payload) return <Loading />
   return <LoadedItem payload={payload} versionInfo={versionInfo} value={value} />
 }
-export default React.memo(Item)
+export default memo(Item)

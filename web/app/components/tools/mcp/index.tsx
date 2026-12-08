@@ -31,7 +31,7 @@ import MCPDetailPanel from './detail/provider-detail'
 import MCPModal from './modal'
 import MCPCard from './provider-card'
 
-type Props = Readonly<{
+type Props = {
   providers?: Collection[]
   isLoading?: boolean
   searchText: string
@@ -39,7 +39,7 @@ type Props = Readonly<{
   createdProviderId?: string
   onCreatedProviderHandled?: () => void
   showCreateCard?: boolean
-}>
+}
 
 type MCPModalConfirmPayload = Parameters<ComponentProps<typeof MCPModal>['onConfirm']>[0]
 type MutationResult = {

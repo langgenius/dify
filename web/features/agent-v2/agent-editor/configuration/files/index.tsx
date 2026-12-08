@@ -378,7 +378,7 @@ function AgentBuildNoteBadge() {
   const { t } = useTranslation(['agentV2'])
 
   return (
-    <FileTreeBadge className="ms-0 gap-0.5 px-1 py-0.5">
+    <FileTreeBadge className="ms-0">
       <span aria-hidden className="i-ri-sparkling-line size-3 shrink-0" />
       <span>{t(($) => $['agentDetail.configure.files.buildNote.generated'])}</span>
     </FileTreeBadge>

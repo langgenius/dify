@@ -1,5 +1,6 @@
 import { screen } from '@testing-library/react'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
+import EvaluationPreviewLayout from '../preview-layout'
 import EvaluationUpgradePreview from '../upgrade-preview'
 
 vi.mock('@/app/components/billing/upgrade-btn', () => ({
@@ -37,5 +38,20 @@ describe('EvaluationUpgradePreview', () => {
     expect(
       screen.queryByRole('button', { name: /evaluation\.metrics\.add/ }),
     ).not.toBeInTheDocument()
+  })
+
+  it('shares its read-only layout without the upgrade card, keeping the docs link usable', () => {
+    renderWithConsoleQuery(<EvaluationPreviewLayout resourceType="snippets" />, {
+      systemFeatures: { deployment_edition: 'CLOUD' },
+    })
+
+    expect(screen.queryByText('evaluation.upgradePreview.title')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Upgrade from/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /common\.operation\.learnMore/ })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/use-dify/evaluate/run-evaluations'),
+    )
+    expect(screen.getByRole('button', { name: /evaluation\.metrics\.add/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /evaluation\.batch\.uploadAndRun/ })).toBeDisabled()
   })
 })

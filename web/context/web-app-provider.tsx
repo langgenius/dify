@@ -1,12 +1,12 @@
 'use client'
 
-import type { FC, PropsWithChildren } from 'react'
+import type { PropsWithChildren } from 'react'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import {
   isWebAppSigninPath,
   resolveWebAppLoginRedirect,
-} from '@/app/(shareLayout)/webapp-signin/login-redirect'
+} from '@/app/(webapp)/webapp-signin/login-redirect'
 import { getProcessedSystemVariablesFromUrlParams } from '@/app/components/base/chat/utils'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -23,7 +23,7 @@ const getShareCodeFromPathname = (pathname: string): string | null => {
   return parseWebAppAddress(pathname)?.code || null
 }
 
-const WebAppStoreProvider: FC<PropsWithChildren> = ({ children }) => {
+const WebAppStoreProvider = ({ children }: PropsWithChildren) => {
   useSuspenseQuery(systemFeaturesQueryOptions())
   const updateWebAppAccessMode = useWebAppStore((state) => state.updateWebAppAccessMode)
   const updateShareCode = useWebAppStore((state) => state.updateShareCode)

@@ -10,7 +10,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
-import { RiDraftLine, RiInputField } from '@remixicon/react'
 import { useId } from 'react'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
@@ -133,9 +132,9 @@ export const ValueSection = ({
             onClick={() => onEditorChange(!editInJSON)}
           >
             {editInJSON ? (
-              <RiInputField className="size-3.5" />
+              <span aria-hidden="true" className="i-ri-input-field size-3.5" />
             ) : (
-              <RiDraftLine className="size-3.5" />
+              <span aria-hidden="true" className="i-ri-draft-line size-3.5" />
             )}
             {t(editorToggleLabelSelectors[toggleLabelKey], { ns: 'workflow' })}
           </Button>

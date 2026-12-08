@@ -4,7 +4,7 @@ import type { FileTreeIconType } from '@langgenius/dify-ui/file-tree'
 import type { ReactNode } from 'react'
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import type { I18nKeysWithoutVariables } from '@/types/i18n'
-import { createContext, createElement, useContext, useMemo } from 'react'
+import { createContext, createElement, use, useMemo } from 'react'
 
 export type AgentBuildDraftChangedKey = keyof AgentSoulConfigFormState
 
@@ -50,15 +50,11 @@ export function AgentBuildDraftChangedKeysProvider({
 }) {
   const changedKeySet = useMemo(() => new Set(changedKeys), [changedKeys])
 
-  return createElement(
-    AgentBuildDraftChangedKeysContext.Provider,
-    { value: changedKeySet },
-    children,
-  )
+  return createElement(AgentBuildDraftChangedKeysContext, { value: changedKeySet }, children)
 }
 
 export function useIsAgentBuildDraftSectionChanged(section?: AgentBuildDraftChangeSection) {
-  const changedKeys = useContext(AgentBuildDraftChangedKeysContext)
+  const changedKeys = use(AgentBuildDraftChangedKeysContext)
 
   if (!section) return false
 

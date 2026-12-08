@@ -169,7 +169,11 @@
   "results.status.passed": "Lulus",
   "results.title": "Detail Pengujian",
   "title": "Evaluasi",
-  "unavailableUntilPublished": "Terbitkan terlebih dahulu untuk menyiapkan evaluasi.",
+  "unpublishedPreview.apps.description": "Evaluasi hanya berjalan pada alur kerja yang telah diterbitkan.",
+  "unpublishedPreview.apps.title": "Terbitkan alur kerja Anda sebelum menyiapkan evaluasi.",
+  "unpublishedPreview.goToOrchestrate": "Buka Mengatur",
+  "unpublishedPreview.snippets.description": "Evaluasi hanya berjalan pada cuplikan yang telah diterbitkan.",
+  "unpublishedPreview.snippets.title": "Terbitkan cuplikan Anda sebelum menyiapkan evaluasi.",
   "upgradePreview.description": "Jalankan pengujian batch dengan beberapa metrik untuk menilai dan meningkatkan performa.",
   "upgradePreview.title": "Upgrade untuk mengevaluasi aplikasi, basis pengetahuan, dan agen Anda"
 }

@@ -42,7 +42,7 @@ def native_owner(flask_req_ctx_with_containers: None, db_session_with_containers
     session = db_session_with_containers
     engine = db.engine
     assert session.get_bind() is engine
-    assert engine.dialect.name == "postgresql"
+    assert engine.dialect.name in {"postgresql", "mysql"}
     tenant = Tenant(name="Restricted native CI")
     account = Account(name="Native owner", email=f"{uuid4()}@example.invalid")
     session.add_all([tenant, account])
