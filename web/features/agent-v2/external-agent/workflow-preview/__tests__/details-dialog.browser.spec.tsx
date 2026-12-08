@@ -9,7 +9,7 @@ import {
   isAgentV2NodeData,
   needsInlineAgentBindingCreation,
 } from '@/app/components/workflow/nodes/agent-v2/types'
-import { BlockEnum } from '@/app/components/workflow/types'
+import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { consoleClient } from '@/service/console'
 import { createDeferred } from '@/test/deferred'
 import { apiError } from '@/test/fake-api'
@@ -239,7 +239,7 @@ it('replaces an external agent with a Dify agent and removes its failure branch'
   await expect.element(picker).not.toBeInTheDocument()
 })
 
-it('uses the same Change picker on a Dify node to select an external agent', async () => {
+it('switches a Dify node to an external agent with error handling set to None', async () => {
   const graph = createExternalAgentWorkflowGraph()
   const node = graph.nodes.find((node) => node.id === 'external-agent')!
   const difyData: AgentV2NodeType = {
@@ -280,7 +280,7 @@ it('uses the same Change picker on a Dify node to select an external agent', asy
     }),
   )
   const { panel: difyPanel } = await setup({ graph })
-  await expect.element(difyPanel).toBeVisible()
+  await expect.element(difyPanel.getByRole('button', { name: 'None', exact: true })).toBeVisible()
   await difyPanel.getByRole('button', { name: 'Change', exact: true }).click()
   const difyPicker = page.getByRole('dialog', { name: 'Select an agent', exact: true })
   await expect.element(difyPicker.getByRole('tab', { name: 'Dify', exact: true })).toBeVisible()
@@ -289,10 +289,12 @@ it('uses the same Change picker on a Dify node to select an external agent', asy
   await difyPicker.getByRole('button', { name: /Document Review Agent/ }).click()
   await expect
     .element(
-      page.getByRole('region', {
-        name: 'Document Review Agent Node configuration panel',
-        exact: true,
-      }),
+      page
+        .getByRole('region', {
+          name: 'Document Review Agent Node configuration panel',
+          exact: true,
+        })
+        .getByRole('button', { name: 'None', exact: true }),
     )
     .toBeVisible()
   const saved = await saveDraft({
@@ -304,17 +306,52 @@ it('uses the same Change picker on a Dify node to select an external agent', asy
     agent_task: 'Keep this task',
     agent_declared_outputs: [{ name: 'text', type: 'string', required: true }],
     external_wait: expect.objectContaining({ enabled: true, wait_seconds: 600 }),
-    error_strategy: 'fail-branch',
   })
   const externalNode = (saved.graph as WorkflowDataUpdater).nodes.find(
     (node) => node.id === 'external-agent',
   )!
+  expect(externalNode.data).not.toHaveProperty('error_strategy')
   expect(externalNode.data).not.toHaveProperty('agent_output_routes')
   expect(externalNode.data).not.toHaveProperty('_targetBranches')
   expect((saved.graph as WorkflowDataUpdater).edges).not.toContainEqual(
     expect.objectContaining({ id: 'routed-connection' }),
   )
   expect(draftApi.rebind).not.toHaveBeenCalled()
+})
+
+it('keeps Default Value selected and rebuilds fallbacks for the external agent outputs', async () => {
+  const graph = createExternalAgentWorkflowGraph()
+  const node = graph.nodes.find((node) => node.id === 'external-agent')!
+  const difyData: AgentV2NodeType = {
+    type: BlockEnum.Agent,
+    title: 'Research Agent',
+    desc: '',
+    selected: true,
+    agent_node_kind: 'dify_agent',
+    version: '2',
+    agent_binding: {
+      binding_type: 'roster_agent',
+      agent_id: '88888888-8888-4888-8888-888888888888',
+    },
+    agent_declared_outputs: [{ name: 'internal_summary', type: 'string', required: false }],
+    error_strategy: 'default-value',
+    default_value: [],
+  }
+  node.data = difyData
+
+  const { panel } = await setup({ graph })
+  await expect
+    .element(panel.getByRole('button', { name: 'Default Value', exact: true }))
+    .toBeVisible()
+  await panel.getByRole('button', { name: 'Change', exact: true }).click()
+  const picker = page.getByRole('dialog', { name: 'Select an agent', exact: true })
+  await picker.getByRole('tab', { name: 'External', exact: true }).click()
+  await picker.getByRole('button', { name: /Document Review Agent/ }).click()
+  await saveDraft({
+    agent_node_kind: 'external_a2a',
+    error_strategy: 'default-value',
+    default_value: [{ key: 'text', type: VarType.string, value: '' }],
+  })
 })
 
 it('keeps the inline editor open after Start from Scratch replaces an external agent', async () => {
