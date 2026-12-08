@@ -3112,16 +3112,6 @@
       "count": 3
     }
   },
-  "web/features/dify-builder/__tests__/retest-canvas.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 12
-    }
-  },
-  "web/features/dify-builder/conversation/test-result/__tests__/index.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 1
-    }
-  },
   "web/features/dify-builder/editor/__tests__/canvas-navigation-fixture.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -3135,16 +3125,6 @@
   "web/features/dify-builder/interactions/resource/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/features/dify-builder/session/__tests__/attachments.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 2
-    }
-  },
-  "web/features/dify-builder/session/__tests__/use-session-controller.draft-sync.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 3
     }
   },
   "web/features/dify-builder/session/__tests__/use-session-controller.lifecycle.spec.tsx": {
