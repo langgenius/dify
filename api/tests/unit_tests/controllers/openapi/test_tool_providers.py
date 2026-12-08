@@ -202,7 +202,7 @@ def _context(session: Session) -> Context:
 
 def _credential(credential_id: str) -> ToolProviderCredentialApiEntity:
     return ToolProviderCredentialApiEntity(
-        id=credential_id, name="main", provider=_PROVIDER, credential_type=CredentialType.API_KEY
+        id=credential_id, name="main", provider=_PROVIDER, credential_type=CredentialType.API_KEY, secrets={}
     )
 
 

@@ -81,7 +81,7 @@ export type DatasourceUpdateNamePayload = {
 
 export type DatasourceProviderAuthResponse = {
   author: string
-  credential_schema: Array<ProviderConfig>
+  credential_schema: Array<ProviderConfigResponse>
   credentials_list: Array<DatasourceCredentialResponse>
   description: I18nObject
   icon: string
@@ -113,19 +113,28 @@ export type DatasourceCredentialValidationDetails = {
   request_id?: string
 }
 
-export type ProviderConfig = {
-  default?: number | string | number | boolean | null
-  help?: I18nObject | null
-  label?: I18nObject | null
-  multiple?: boolean
-  name: string
-  options?: Array<Option> | null
-  placeholder?: I18nObject | null
-  required?: boolean
-  scope?: AppSelectorScope | ModelSelectorScope | ToolSelectorScope | null
-  type: ProviderConfigType
-  url?: string | null
-}
+export type ProviderConfigResponse =
+  | ({
+      type: 'secret-input'
+    } & SecretInputProviderConfigResponse)
+  | ({
+      type: 'text-input'
+    } & TextInputProviderConfigResponse)
+  | ({
+      type: 'boolean'
+    } & BooleanProviderConfigResponse)
+  | ({
+      type: 'select'
+    } & SelectProviderConfigResponse)
+  | ({
+      type: 'app-selector'
+    } & AppSelectorProviderConfigResponse)
+  | ({
+      type: 'model-selector'
+    } & ModelSelectorProviderConfigResponse)
+  | ({
+      type: 'array[tools]'
+    } & ToolsSelectorProviderConfigResponse)
 
 export type I18nObject = {
   en_US: string
@@ -135,8 +144,8 @@ export type I18nObject = {
 }
 
 export type DatasourceOAuthSchemaResponse = {
-  client_schema: Array<ProviderConfig>
-  credentials_schema: Array<ProviderConfig>
+  client_schema: Array<ProviderConfigResponse>
+  credentials_schema: Array<ProviderConfigResponse>
   is_oauth_custom_client_enabled: boolean
   is_system_oauth_params_exists: boolean
   oauth_custom_client_params: {
@@ -145,7 +154,89 @@ export type DatasourceOAuthSchemaResponse = {
   redirect_uri: string
 }
 
-export type Option = {
+export type SecretInputProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  name: string
+  placeholder?: I18nObject | null
+  required?: boolean
+  type: 'secret-input'
+  url?: string | null
+}
+
+export type TextInputProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  name: string
+  placeholder?: I18nObject | null
+  required?: boolean
+  type: 'text-input'
+  url?: string | null
+}
+
+export type BooleanProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  name: string
+  placeholder?: I18nObject | null
+  required?: boolean
+  type: 'boolean'
+  url?: string | null
+}
+
+export type SelectProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  multiple?: boolean
+  name: string
+  options: Array<ProviderConfigOptionResponse>
+  placeholder?: I18nObject | null
+  required?: boolean
+  type: 'select'
+  url?: string | null
+}
+
+export type AppSelectorProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  name: string
+  placeholder?: I18nObject | null
+  required?: boolean
+  scope?: AppSelectorScope | null
+  type: 'app-selector'
+  url?: string | null
+}
+
+export type ModelSelectorProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  name: string
+  placeholder?: I18nObject | null
+  required?: boolean
+  scope?: ModelSelectorScope | null
+  type: 'model-selector'
+  url?: string | null
+}
+
+export type ToolsSelectorProviderConfigResponse = {
+  default?: number | string | number | boolean | null
+  help?: I18nObject | null
+  label?: I18nObject | null
+  name: string
+  placeholder?: I18nObject | null
+  required?: boolean
+  scope?: ToolSelectorScope | null
+  type: 'array[tools]'
+  url?: string | null
+}
+
+export type ProviderConfigOptionResponse = {
   label: I18nObject
   value: string
 }
@@ -162,15 +253,6 @@ export type ModelSelectorScope =
   | 'vision'
 
 export type ToolSelectorScope = 'all' | 'builtin' | 'custom' | 'workflow'
-
-export type ProviderConfigType =
-  | 'app-selector'
-  | 'array[tools]'
-  | 'boolean'
-  | 'model-selector'
-  | 'secret-input'
-  | 'select'
-  | 'text-input'
 
 export type GetAuthPluginDatasourceDefaultListData = {
   body?: never

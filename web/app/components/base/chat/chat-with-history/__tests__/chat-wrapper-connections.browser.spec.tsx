@@ -110,6 +110,7 @@ function setupInstalledConnectionApi({ hasSelection = true } = {}) {
     provider: 'langgenius/github/github',
     name: 'Workspace key',
     credential_type: 'api-key' as const,
+    secrets: {},
     credential_status: null,
     account_label: null,
     created_at: 1,

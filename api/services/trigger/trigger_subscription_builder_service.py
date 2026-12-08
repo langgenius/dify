@@ -12,6 +12,7 @@ from core.tools.errors import ToolProviderCredentialValidationError
 from core.trigger.entities.entities import Subscription, SubscriptionConstructor
 from models.provider_ids import TriggerProviderID
 from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
+from services.credentials.secret_credentials import describe_secrets, merge_credentials
 from services.trigger.api_entities import SubscriptionBuilderApiEntity
 from services.trigger.builder_entities import RequestLog, SubscriptionBuilder, SubscriptionBuilderUpdater
 from services.trigger.builder_store import TriggerSubscriptionBuilderStore
@@ -152,7 +153,7 @@ class TriggerSubscriptionBuilderService:
                 subscription_builder_id=subscription_builder_id,
             )
 
-            subscription_builder_updater.update(subscription_builder_cache)
+            self._apply_update(provider_controller, subscription_builder_updater, subscription_builder_cache)
 
             self._builders.save(builder=subscription_builder_cache)
             return self.builder_to_api_entity(controller=provider_controller, entity=subscription_builder_cache)
@@ -191,7 +192,7 @@ class TriggerSubscriptionBuilderService:
             )
 
             # Update
-            subscription_builder_updater.update(subscription_builder_cache)
+            self._apply_update(provider_controller, subscription_builder_updater, subscription_builder_cache)
             self._builders.save(builder=subscription_builder_cache)
 
             # Verify (using the just-updated data)
@@ -242,7 +243,7 @@ class TriggerSubscriptionBuilderService:
             )
 
             # Update
-            subscription_builder_updater.update(subscription_builder)
+            self._apply_update(provider_controller, subscription_builder_updater, subscription_builder)
             self._builders.save(builder=subscription_builder)
 
             if not subscription_builder.name:
@@ -301,10 +302,36 @@ class TriggerSubscriptionBuilderService:
             self._builders.delete(subscription_id=subscription_id)
 
     @staticmethod
+    def _apply_update(
+        controller: PluginTriggerProvider, updater: SubscriptionBuilderUpdater, builder: SubscriptionBuilder
+    ) -> None:
+        """Apply ``updater`` to ``builder`` in place.
+
+        With ``secret_updates``, the updater's credentials hold only non-secret fields
+        and are merged with the builder's stored credentials by ``merge_credentials``;
+        a ``CredentialSecretUpdateError`` leaves ``builder`` unchanged.
+        """
+        if updater.secret_updates is not None:
+            credential_type = updater.credential_type or builder.credential_type or CredentialType.UNAUTHORIZED
+            updater = updater.model_copy(
+                update={
+                    "credentials": merge_credentials(
+                        schema=controller.get_credentials_schema(credential_type),
+                        stored=builder.credentials,
+                        values=updater.credentials or {},
+                        secret_updates=updater.secret_updates,
+                    ),
+                    "secret_updates": None,
+                }
+            )
+        updater.update(builder)
+
+    @staticmethod
     def builder_to_api_entity(
         controller: PluginTriggerProvider, entity: SubscriptionBuilder
     ) -> SubscriptionBuilderApiEntity:
         credential_type = CredentialType.of(entity.credential_type or CredentialType.UNAUTHORIZED.value)
+        has_constructor = controller.get_subscription_constructor() is not None
         return SubscriptionBuilderApiEntity(
             id=entity.id,
             name=entity.name or "",
@@ -317,7 +344,10 @@ class TriggerSubscriptionBuilderService:
                 schemas=controller.get_credentials_schema(credential_type),
                 credentials=entity.credentials,
             )
-            if controller.get_subscription_constructor()
+            if has_constructor
+            else {},
+            secrets=describe_secrets(controller.get_credentials_schema(credential_type), entity.credentials)
+            if has_constructor
             else {},
         )
 

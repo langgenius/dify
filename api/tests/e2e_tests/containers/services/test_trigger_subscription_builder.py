@@ -63,6 +63,9 @@ def _create(harness: _Harness, daemon: _Daemon, credential_type: CredentialType)
         "parameters": {"event": "push"},
         "properties": {"repository": "dify"},
         "credentials": {},
+        "secrets": {}
+        if credential_type == CredentialType.UNAUTHORIZED
+        else {"token": {"configured": False, "hint": None}},
         "credential_type": credential_type.value,
     }
     assert (builder.tenant_id, builder.user_id, builder.provider_id) == (

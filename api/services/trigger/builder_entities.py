@@ -49,6 +49,10 @@ class SubscriptionBuilderUpdater(BaseModel):
     credentials: Mapping[str, Any] | None = Field(
         default=None, description="The credentials of the subscription builder"
     )
+    secret_updates: Mapping[str, str | None] | None = Field(
+        default=None,
+        description="Secret credential patch; the builder service merges it into credentials before update()",
+    )
     credential_type: str | None = Field(default=None, description="The credential type of the subscription builder")
     credential_expires_at: int | None = Field(
         default=None, description="The credential expires at of the subscription builder"

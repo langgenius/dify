@@ -1,6 +1,6 @@
 'use client'
 
-import type { ProviderConfig } from '@dify/contracts/api/web/types.gen'
+import type { ProviderConfigResponse } from '@dify/contracts/api/web/types.gen'
 import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
@@ -23,7 +23,7 @@ import { useOptionalWebAppConnections, useWebAppConnections } from './use-connec
 type ApiKeyFormProps = ComponentProps<typeof ApiKeyForm>
 type Props = Omit<ApiKeyFormProps, 'onClose' | 'onSavingChange' | 'schemas'> & {
   serviceId: string
-  schemas?: ProviderConfig[]
+  schemas?: ProviderConfigResponse[]
   open: boolean
   onOpenChange: (open: boolean) => void
   onCloseComplete?: () => void
@@ -87,7 +87,7 @@ function ApiKeyContent({
   serviceId,
   schemas,
   ...props
-}: Omit<ApiKeyFormProps, 'schemas'> & { serviceId: string; schemas?: ProviderConfig[] }) {
+}: Omit<ApiKeyFormProps, 'schemas'> & { serviceId: string; schemas?: ProviderConfigResponse[] }) {
   const connections = useOptionalWebAppConnections()
   if (connections) return <ConnectedApiKeyForm {...props} serviceId={serviceId} />
   if (schemas) return <ApiKeyForm {...props} schemas={schemas} />

@@ -258,6 +258,14 @@ const zPluginError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zInvalidCredentialSecretUpdateError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('invalid_credential_secret_update'),
+      status: z.literal(400),
+    }),
+  ))()
+
 const zFilenameMissingError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -551,7 +559,10 @@ export const get51Errors = { plugin_error: { status: 400, data: zPluginError } }
 
 export const get52Errors = { plugin_error: { status: 400, data: zPluginError } }
 
-export const post47Errors = { plugin_error: { status: 400, data: zPluginError } }
+export const post47Errors = {
+  invalid_credential_secret_update: { status: 400, data: zInvalidCredentialSecretUpdateError },
+  plugin_error: { status: 400, data: zPluginError },
+}
 
 export const post49Errors = { plugin_error: { status: 400, data: zPluginError } }
 
@@ -610,11 +621,24 @@ export const get105Errors = {
   current_workspace_archived: { status: 409, data: zCurrentWorkspaceArchivedError },
 }
 
+export const post75Errors = {
+  invalid_credential_secret_update: { status: 400, data: zInvalidCredentialSecretUpdateError },
+}
+
+export const post78Errors = {
+  invalid_credential_secret_update: { status: 400, data: zInvalidCredentialSecretUpdateError },
+}
+
+export const post79Errors = {
+  invalid_credential_secret_update: { status: 400, data: zInvalidCredentialSecretUpdateError },
+}
+
 export const get131Errors = {
   trigger_oauth_client_config_invalid: { status: 500, data: zTriggerOauthClientConfigInvalidError },
 }
 
 export const post85Errors = {
+  invalid_credential_secret_update: { status: 400, data: zInvalidCredentialSecretUpdateError },
   trigger_oauth_client_changed: { status: 409, data: zTriggerOauthClientChangedError },
   trigger_oauth_client_config_invalid: { status: 500, data: zTriggerOauthClientConfigInvalidError },
 }
@@ -625,12 +649,21 @@ export const post86Errors = {
   trigger_subscription_provider_error: { status: 502, data: zTriggerSubscriptionProviderError },
 }
 
+export const post88Errors = {
+  invalid_credential_secret_update: { status: 400, data: zInvalidCredentialSecretUpdateError },
+}
+
+export const post89Errors = {
+  invalid_credential_secret_update: { status: 400, data: zInvalidCredentialSecretUpdateError },
+}
+
 export const get135Errors = {
   trigger_oauth_client_config_invalid: { status: 500, data: zTriggerOauthClientConfigInvalidError },
   trigger_oauth_provider_error: { status: 502, data: zTriggerOauthProviderError },
 }
 
 export const post90Errors = {
+  invalid_credential_secret_update: { status: 400, data: zInvalidCredentialSecretUpdateError },
   trigger_subscription_invalid: { status: 400, data: zTriggerSubscriptionInvalidError },
   trigger_subscription_not_found: { status: 404, data: zTriggerSubscriptionNotFoundError },
   trigger_subscription_provider_error: { status: 502, data: zTriggerSubscriptionProviderError },
@@ -643,6 +676,7 @@ export const post91Errors = {
 }
 
 export const post92Errors = {
+  invalid_credential_secret_update: { status: 400, data: zInvalidCredentialSecretUpdateError },
   trigger_subscription_changed: { status: 409, data: zTriggerSubscriptionChangedError },
   trigger_subscription_name_conflict: { status: 409, data: zTriggerSubscriptionNameConflictError },
   trigger_subscription_not_found: { status: 404, data: zTriggerSubscriptionNotFoundError },

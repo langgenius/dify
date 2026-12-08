@@ -3,13 +3,13 @@
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, Protocol
 
-from constants import HIDDEN_VALUE
 from core.plugin.entities.parameters import PluginParameterOption
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.utils.encryption import create_tool_provider_encrypter
 from models.provider_ids import TriggerProviderID
 from services.credentials.query import ToolCredentialSnapshot
+from services.credentials.secret_credentials import SecretUpdates, merge_credentials
 from services.trigger.credential_encryption import create_trigger_provider_encrypter
 from services.trigger.plugin_provider import PluginTriggerProvider
 from services.trigger.subscription_service import TriggerSubscriptionSnapshot
@@ -158,8 +158,16 @@ class PluginParameterService:
         parameter: str,
         credential_id: str,
         credentials: Mapping[str, Any],
+        secret_updates: SecretUpdates | None = None,
     ) -> Sequence[PluginParameterOption]:
-        """Resolve hidden values from the owned subscription without persisting edits."""
+        """Fetch options with edited credentials merged into the owned subscription's, without persisting them.
+
+        The merge follows ``merge_credentials``: with ``secret_updates`` the request
+        carries non-secret fields plus a secret patch; without it, ``[__HIDDEN__]``
+        values resolve to the stored ones. Raises ``CredentialSecretUpdateError`` when
+        the merged request does not match the schema, and ``ValueError`` when the
+        subscription does not exist.
+        """
         provider_name = provider if "/" in provider else f"{plugin_id}/{provider}"
         provider_id = TriggerProviderID(provider_name)
         subscription = self._require_subscription(
@@ -172,10 +180,13 @@ class PluginParameterService:
             credential_id=subscription.id,
             credential_type=subscription.credential_type,
         )
-        original_credentials = encrypter.decrypt(subscription.credentials)
-        resolved_credentials = {
-            key: original_credentials.get(key) if value == HIDDEN_VALUE else value for key, value in credentials.items()
-        }
+        resolved_credentials = merge_credentials(
+            schema=trigger.get_credentials_schema(subscription.credential_type),
+            stored=encrypter.decrypt(subscription.credentials),
+            values=credentials,
+            secret_updates=secret_updates,
+            legacy_missing_value=None,
+        )
         return self._plugins.fetch_options(
             tenant_id=tenant_id,
             user_id=user_id,

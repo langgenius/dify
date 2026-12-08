@@ -19036,7 +19036,7 @@ performs no writes or provider I/O. Storage failures propagate normally.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [PluginDynamicOptionsResponse](#plugindynamicoptionsresponse)<br> |
-| 400 | Bad Request | **application/json**: [PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [InvalidCredentialSecretUpdateError](#invalidcredentialsecretupdateerror)<br>[PluginError](#pluginerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/plugin/permission/change
@@ -20774,6 +20774,7 @@ creation failures propagate without returning an ID or credential secrets.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Builtin provider added successfully | **application/json**: [BuiltinToolProviderCreateResponse](#builtintoolprovidercreateresponse)<br> |
+| 400 | Bad Request | **application/json**: [InvalidCredentialSecretUpdateError](#invalidcredentialsecretupdateerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/tool-provider/builtin/{provider}/credential/info
@@ -20949,6 +20950,7 @@ creation failures propagate without returning an ID or credential secrets.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Custom OAuth client saved successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 400 | Bad Request | **application/json**: [InvalidCredentialSecretUpdateError](#invalidcredentialsecretupdateerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/tool-provider/builtin/{provider}/tools
@@ -20983,6 +20985,7 @@ creation failures propagate without returning an ID or credential secrets.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Builtin provider updated successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 400 | Bad Request | **application/json**: [InvalidCredentialSecretUpdateError](#invalidcredentialsecretupdateerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [DELETE] /workspaces/current/tool-provider/mcp
@@ -21269,6 +21272,7 @@ creation failures propagate without returning an ID or credential secrets.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Trigger OAuth client saved successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 400 | Bad Request | **application/json**: [InvalidCredentialSecretUpdateError](#invalidcredentialsecretupdateerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [TriggerOauthClientChangedError](#triggeroauthclientchangederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 500 | Internal Server Error | **application/json**: [TriggerOauthClientConfigInvalidError](#triggeroauthclientconfiginvaliderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
@@ -21359,6 +21363,7 @@ creation failures propagate without returning an ID or credential secrets.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Trigger subscription builder updated successfully | **application/json**: [SubscriptionBuilderApiEntity](#subscriptionbuilderapientity)<br> |
+| 400 | Bad Request | **application/json**: [InvalidCredentialSecretUpdateError](#invalidcredentialsecretupdateerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /workspaces/current/trigger-provider/{provider}/subscriptions/builder/verify-and-update/{subscription_builder_id}
@@ -21382,6 +21387,7 @@ creation failures propagate without returning an ID or credential secrets.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Trigger subscription builder verified successfully | **application/json**: [TriggerVerificationResponse](#triggerverificationresponse)<br> |
+| 400 | Bad Request | **application/json**: [InvalidCredentialSecretUpdateError](#invalidcredentialsecretupdateerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/trigger-provider/{provider}/subscriptions/builder/{subscription_builder_id}
@@ -21457,7 +21463,7 @@ creation failures propagate without returning an ID or credential secrets.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Trigger subscription verified successfully | **application/json**: [TriggerVerificationResponse](#triggerverificationresponse)<br> |
-| 400 | Bad Request | **application/json**: [TriggerSubscriptionInvalidError](#triggersubscriptioninvaliderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Bad Request | **application/json**: [InvalidCredentialSecretUpdateError](#invalidcredentialsecretupdateerror)<br>[TriggerSubscriptionInvalidError](#triggersubscriptioninvaliderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [TriggerSubscriptionNotFoundError](#triggersubscriptionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 502 | Bad Gateway | **application/json**: [TriggerSubscriptionProviderError](#triggersubscriptionprovidererror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
@@ -21494,13 +21500,14 @@ creation failures propagate without returning an ID or credential secrets.
 
 | Required | Schema |
 | -------- | ------ |
-|  Yes | **application/json**: [TriggerSubscriptionBuilderUpdatePayload](#triggersubscriptionbuilderupdatepayload)<br> |
+|  Yes | **application/json**: [TriggerSubscriptionUpdatePayload](#triggersubscriptionupdatepayload)<br> |
 
 #### Responses
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Trigger subscription updated successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 400 | Bad Request | **application/json**: [InvalidCredentialSecretUpdateError](#invalidcredentialsecretupdateerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [TriggerSubscriptionNotFoundError](#triggersubscriptionnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Conflict | **application/json**: [TriggerSubscriptionChangedError](#triggersubscriptionchangederror)<br>[TriggerSubscriptionNameConflictError](#triggersubscriptionnameconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
 | 502 | Bad Gateway | **application/json**: [TriggerSubscriptionProviderError](#triggersubscriptionprovidererror)<br>[ErrorResponse](#errorresponse)<br> |
@@ -25940,6 +25947,20 @@ The app preview owner is unavailable.
 | ---- | ---- | ----------- | -------- |
 | select | [AppSelectFieldPayload](#appselectfieldpayload) |  | Yes |
 
+#### AppSelectorProviderConfigResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default | integer<br>string<br>number<br>boolean |  | No |
+| help | [I18nObject](#i18nobject) |  | No |
+| label | [I18nObject](#i18nobject) |  | No |
+| name | string |  | Yes |
+| placeholder | [I18nObject](#i18nobject) |  | No |
+| required | boolean |  | No |
+| scope | [AppSelectorScope](#appselectorscope) |  | No |
+| type | string |  | Yes |
+| url | string |  | No |
+
 #### AppSelectorScope
 
 | Name | Type | Description | Required |
@@ -26474,6 +26495,19 @@ Sandbox file download is unavailable.
 | ---- | ---- | ----------- | -------- |
 | BindingFileDownloadUnavailableError |  | Sandbox file download is unavailable. |  |
 
+#### BooleanProviderConfigResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default | integer<br>string<br>number<br>boolean |  | No |
+| help | [I18nObject](#i18nobject) |  | No |
+| label | [I18nObject](#i18nobject) |  | No |
+| name | string |  | Yes |
+| placeholder | [I18nObject](#i18nobject) |  | No |
+| required | boolean |  | No |
+| type | string |  | Yes |
+| url | string |  | No |
+
 #### BoundRecipient
 
 | Name | Type | Description | Required |
@@ -26560,11 +26594,12 @@ Workspace Builder policy changed; reload before saving.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| client_params | object |  | No |
+| client_params | object | Saved client parameters; secret fields hold legacy masked values | No |
+| client_secrets | object | Write-only state of each secret client parameter, keyed by field name | Yes |
 | is_oauth_custom_client_enabled | boolean |  | Yes |
 | is_system_oauth_params_exists | boolean |  | Yes |
 | redirect_uri | string |  | Yes |
-| schema | [ [ProviderConfig](#providerconfig) ] |  | Yes |
+| schema | [ [ProviderConfigResponse](#providerconfigresponse) ] |  | Yes |
 
 #### BuiltinToolAddPayload
 
@@ -26572,6 +26607,7 @@ Workspace Builder policy changed; reload before saving.
 | ---- | ---- | ----------- | -------- |
 | credentials | object |  | Yes |
 | name | string |  | No |
+| secret_updates | [SecretUpdatesPayload](#secretupdatespayload) |  | No |
 | type | [CredentialType](#credentialtype) |  | Yes |
 | visibility | string |  | No |
 
@@ -26595,6 +26631,7 @@ Workspace Builder policy changed; reload before saving.
 | credential_id | string |  | Yes |
 | credentials | object |  | No |
 | name | string |  | No |
+| secret_updates | [SecretUpdatesPayload](#secretupdatespayload) |  | No |
 
 #### ButtonStyle
 
@@ -27972,6 +28009,12 @@ Model class for credential form schema.
 | ---- | ---- | ----------- | -------- |
 | CredentialType | string |  |  |
 
+#### CredentialValue
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CredentialValue | string<br>boolean<br>integer<br>number<br>[ string ]<br>object<br>[ object ] |  |  |
+
 #### CurrentPasswordIncorrectError
 
 Current password is incorrect.
@@ -28739,8 +28782,8 @@ Dataset query source
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| client_schema | [ [ProviderConfig](#providerconfig) ] |  | Yes |
-| credentials_schema | [ [ProviderConfig](#providerconfig) ] |  | Yes |
+| client_schema | [ [ProviderConfigResponse](#providerconfigresponse) ] |  | Yes |
+| credentials_schema | [ [ProviderConfigResponse](#providerconfigresponse) ] |  | Yes |
 | is_oauth_custom_client_enabled | boolean |  | Yes |
 | is_system_oauth_params_exists | boolean |  | Yes |
 | oauth_custom_client_params | object | Masked plugin-defined OAuth client parameters, when configured for the tenant. | Yes |
@@ -28786,7 +28829,7 @@ removes TOOLS_SELECTOR from PluginParameterType
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | author | string |  | Yes |
-| credential_schema | [ [ProviderConfig](#providerconfig) ] |  | Yes |
+| credential_schema | [ [ProviderConfigResponse](#providerconfigresponse) ] |  | Yes |
 | credentials_list | [ [DatasourceCredentialResponse](#datasourcecredentialresponse) ] |  | Yes |
 | description | [I18nObject](#i18nobject) |  | Yes |
 | icon | string |  | Yes |
@@ -33208,6 +33251,14 @@ Invalid agent composer config.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | InvalidComposerConfigError |  | Invalid agent composer config. |  |
+
+#### InvalidCredentialSecretUpdateError
+
+The credential request does not match the provider's credential schema.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| InvalidCredentialSecretUpdateError |  | The credential request does not match the provider's credential schema. |  |
 
 #### InvalidCursorError
 
@@ -37652,6 +37703,20 @@ Model class for i18n object.
 | en_US | string |  | Yes |
 | zh_Hans | string |  | No |
 
+#### ModelSelectorProviderConfigResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default | integer<br>string<br>number<br>boolean |  | No |
+| help | [I18nObject](#i18nobject) |  | No |
+| label | [I18nObject](#i18nobject) |  | No |
+| name | string |  | Yes |
+| placeholder | [I18nObject](#i18nobject) |  | No |
+| required | boolean |  | No |
+| scope | [ModelSelectorScope](#modelselectorscope) |  | No |
+| type | string |  | Yes |
+| url | string |  | No |
+
 #### ModelSelectorScope
 
 | Name | Type | Description | Required |
@@ -38750,6 +38815,7 @@ Enum class for parameter type.
 | parameter | string |  | Yes |
 | plugin_id | string |  | Yes |
 | provider | string |  | Yes |
+| secret_updates | [SecretUpdatesPayload](#secretupdatespayload) |  | No |
 
 #### ParserEnable
 
@@ -39948,6 +40014,21 @@ Model class for common provider settings like credentials
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | ProviderConfigListResponse | array |  |  |
+
+#### ProviderConfigOptionResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| label | [I18nObject](#i18nobject) |  | Yes |
+| value | string |  | Yes |
+
+#### ProviderConfigResponse
+
+One credential form field, discriminated on ``type``.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ProviderConfigResponse | [SecretInputProviderConfigResponse](#secretinputproviderconfigresponse)<br>[TextInputProviderConfigResponse](#textinputproviderconfigresponse)<br>[BooleanProviderConfigResponse](#booleanproviderconfigresponse)<br>[SelectProviderConfigResponse](#selectproviderconfigresponse)<br>[AppSelectorProviderConfigResponse](#appselectorproviderconfigresponse)<br>[ModelSelectorProviderConfigResponse](#modelselectorproviderconfigresponse)<br>[ToolsSelectorProviderConfigResponse](#toolsselectorproviderconfigresponse) | One credential form field, discriminated on ``type``. |  |
 
 #### ProviderConfigType
 
@@ -41204,6 +41285,41 @@ Widened run-status vocabulary (spec §2).
 | title | string |  | No |
 | url | string |  | No |
 
+#### SecretInputProviderConfigResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default | integer<br>string<br>number<br>boolean |  | No |
+| help | [I18nObject](#i18nobject) |  | No |
+| label | [I18nObject](#i18nobject) |  | No |
+| name | string |  | Yes |
+| placeholder | [I18nObject](#i18nobject) |  | No |
+| required | boolean |  | No |
+| type | string |  | Yes |
+| url | string |  | No |
+
+#### SecretState
+
+Write-only view of one stored secret credential field.
+
+A response never carries the secret itself. ``configured`` is true when a
+non-empty value is stored. ``hint`` is at most the last four characters of
+that value, and is None when nothing is stored or the value is too short to
+reveal any part of it safely.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| configured | boolean | Whether a non-empty secret value is stored | Yes |
+| hint | string | At most the last four characters of the stored secret | Yes |
+
+#### SecretUpdatesPayload
+
+Patch for secret fields, keyed by field name: an absent key keeps the stored secret, a string replaces it, and null clears it. When sent, credentials holds only non-secret fields and replaces them as a whole. When omitted, the legacy [__HIDDEN__] placeholder keeps a stored value.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| SecretUpdatesPayload | object | Patch for secret fields, keyed by field name: an absent key keeps the stored secret, a string replaces it, and null clears it. When sent, credentials holds only non-secret fields and replaces them as a whole. When omitted, the legacy [__HIDDEN__] placeholder keeps a stored value. |  |
+
 #### SecretVariableResetUnsupportedError
 
 This Secret variable cannot be restored to its last run value. Rerun the node that produced it to generate a new value.
@@ -41322,6 +41438,21 @@ This Secret variable cannot be restored to its last run value. Rerun the node th
 | option_source | [StringListSource](#stringlistsource) | Source of options for `select` inputs. Present only when `type` is `select`. | Yes |
 | output_variable_name | string |  | Yes |
 | type | string |  | No |
+
+#### SelectProviderConfigResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default | integer<br>string<br>number<br>boolean |  | No |
+| help | [I18nObject](#i18nobject) |  | No |
+| label | [I18nObject](#i18nobject) |  | No |
+| multiple | boolean |  | No |
+| name | string |  | Yes |
+| options | [ [ProviderConfigOptionResponse](#providerconfigoptionresponse) ] |  | Yes |
+| placeholder | [I18nObject](#i18nobject) |  | No |
+| required | boolean |  | No |
+| type | string |  | Yes |
+| url | string |  | No |
 
 #### SessionModel
 
@@ -42217,13 +42348,14 @@ Default configuration for form inputs.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | credential_type | [CredentialType](#credentialtype) | The credential type of the subscription builder | Yes |
-| credentials | object | The credentials of the subscription builder | Yes |
+| credentials | object | The credentials of the subscription builder; secret fields hold legacy masked values | Yes |
 | endpoint | string | The endpoint id of the subscription builder | Yes |
 | id | string | The id of the subscription builder | Yes |
 | name | string | The name of the subscription builder | Yes |
 | parameters | object | The parameters of the subscription builder | Yes |
 | properties | object | The properties of the subscription builder | Yes |
 | provider | string | The provider id of the subscription builder | Yes |
+| secrets | object | Write-only state of each secret credential field | Yes |
 
 #### SubscriptionConstructor
 
@@ -42613,6 +42745,19 @@ Data entity
 | ---- | ---- | ----------- | -------- |
 | TextFileResponse | string |  |  |
 
+#### TextInputProviderConfigResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default | integer<br>string<br>number<br>boolean |  | No |
+| help | [I18nObject](#i18nobject) |  | No |
+| label | [I18nObject](#i18nobject) |  | No |
+| name | string |  | Yes |
+| placeholder | [I18nObject](#i18nobject) |  | No |
+| required | boolean |  | No |
+| type | string |  | Yes |
+| url | string |  | No |
+
 #### TextReplaceStreamResponseData
 
 Data entity
@@ -42819,6 +42964,7 @@ Tool label
 | ---- | ---- | ----------- | -------- |
 | client_params | object |  | No |
 | enable_oauth_custom_client | boolean |  | No |
+| secret_updates | [SecretUpdatesPayload](#secretupdatespayload) |  | No |
 
 #### ToolParameter
 
@@ -42895,13 +43041,14 @@ removes TOOLS_SELECTOR from PluginParameterType
 | ---- | ---- | ----------- | -------- |
 | created_by | string | User ID of the credential creator | No |
 | credential_type | [CredentialType](#credentialtype) | The type of the credential | Yes |
-| credentials | object | The credentials of the provider | No |
+| credentials | object | The credentials of the provider; secret fields hold legacy masked values | No |
 | from_other_member | boolean | True when this credential is being returned only because a workflow/agent node still references it but it would normally be hidden from this user by the visibility filter (another member's only_me credential). The frontend renders it as 'borrowed' — selectable until the node switches away, but not editable/deletable. | No |
 | id | string | The unique id of the credential | Yes |
 | is_default | boolean | Whether the credential is the default credential for the provider in the workspace | No |
 | name | string | The name of the credential | Yes |
 | partial_member_list | [ string ] | List of user IDs allowed when visibility is partial_members | No |
 | provider | string | The provider of the credential | Yes |
+| secrets | object | Write-only state of each secret credential field, keyed by field name | Yes |
 | visibility | string, <br>**Default:** all_team_members | Credential visibility: only_me, all_team_members, or partial_members | No |
 
 #### ToolProviderCredentialInfoApiEntity
@@ -42964,6 +43111,20 @@ Enum class for tool provider
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | ToolSelectorScope | string |  |  |
+
+#### ToolsSelectorProviderConfigResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| default | integer<br>string<br>number<br>boolean |  | No |
+| help | [I18nObject](#i18nobject) |  | No |
+| label | [I18nObject](#i18nobject) |  | No |
+| name | string |  | Yes |
+| placeholder | [I18nObject](#i18nobject) |  | No |
+| required | boolean |  | No |
+| scope | [ToolSelectorScope](#toolselectorscope) |  | No |
+| type | string |  | Yes |
+| url | string |  | No |
 
 #### TraceAppConfigResponse
 
@@ -43449,6 +43610,7 @@ The workflow has more trigger nodes than the workspace plan allows.
 | ---- | ---- | ----------- | -------- |
 | client_params | object |  | No |
 | enabled | boolean |  | No |
+| secret_updates | [SecretUpdatesPayload](#secretupdatespayload) |  | No |
 
 #### TriggerOAuthClientResponse
 
@@ -43457,9 +43619,10 @@ The workflow has more trigger nodes than the workspace plan allows.
 | configured | boolean |  | Yes |
 | custom_configured | boolean |  | Yes |
 | custom_enabled | boolean |  | Yes |
-| oauth_client_schema | [ [ProviderConfig](#providerconfig) ] |  | Yes |
-| params | object |  | Yes |
+| oauth_client_schema | [ [ProviderConfigResponse](#providerconfigresponse) ] |  | Yes |
+| params | object | Saved client parameters; secret fields hold legacy masked values | Yes |
 | redirect_uri | string |  | Yes |
+| secrets | object | Write-only state of each secret client parameter | Yes |
 | system_configured | boolean |  | Yes |
 
 #### TriggerOauthClientChangedError
@@ -43554,13 +43717,15 @@ The identity of the trigger provider
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | credential_type | [CredentialType](#credentialtype) | The type of the credential | Yes |
-| credentials | object | The credentials of the subscription | Yes |
+| credentials | object | The credentials of the subscription; secret fields hold legacy masked values | Yes |
 | endpoint | string | The endpoint of the subscription | Yes |
 | id | string | The unique id of the subscription | Yes |
 | name | string | The name of the subscription | Yes |
 | parameters | object | The parameters of the subscription | Yes |
-| properties | object | The properties of the subscription | Yes |
+| properties | object | The properties of the subscription; secret fields hold legacy masked values | Yes |
+| property_secrets | object | Write-only state of each secret property field | Yes |
 | provider | string | The provider id of the subscription | Yes |
+| secrets | object | Write-only state of each secret credential field | Yes |
 | workflows_in_use | integer | The number of workflows using this subscription | Yes |
 
 #### TriggerProviderSubscriptionListResponse
@@ -43595,12 +43760,14 @@ The identity of the trigger provider
 | name | string |  | No |
 | parameters | object |  | No |
 | properties | object |  | No |
+| secret_updates | [SecretUpdatesPayload](#secretupdatespayload) |  | No |
 
 #### TriggerSubscriptionBuilderVerifyPayload
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | credentials | object |  | No |
+| secret_updates | [SecretUpdatesPayload](#secretupdatespayload) |  | No |
 
 #### TriggerSubscriptionChangedError
 
@@ -43650,11 +43817,23 @@ The trigger provider could not complete the subscription operation.
 | ---- | ---- | ----------- | -------- |
 | TriggerSubscriptionProviderError |  | The trigger provider could not complete the subscription operation. |  |
 
+#### TriggerSubscriptionUpdatePayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| credentials | object |  | No |
+| name | string |  | No |
+| parameters | object |  | No |
+| properties | object |  | No |
+| property_secret_updates | [SecretUpdatesPayload](#secretupdatespayload) |  | No |
+| secret_updates | [SecretUpdatesPayload](#secretupdatespayload) |  | No |
+
 #### TriggerSubscriptionVerifyPayload
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | credentials | object |  | Yes |
+| secret_updates | [SecretUpdatesPayload](#secretupdatespayload) |  | No |
 
 #### TriggerVerificationResponse
 

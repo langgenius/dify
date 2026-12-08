@@ -45,6 +45,7 @@ setupFakeApi({
                         name: 'Workspace connection',
                         provider: 'provider-a',
                         credential_type: 'api-key',
+                        secrets: {},
                         is_default: true,
                       },
                       {
@@ -52,12 +53,14 @@ setupFakeApi({
                         name: 'Replacement connection',
                         provider: 'provider-a',
                         credential_type: 'api-key',
+                        secrets: {},
                       },
                       {
                         id: 'saved-test-key',
                         name: 'Test connection',
                         provider: 'provider-a',
                         credential_type: 'api-key',
+                        secrets: {},
                       },
                     ],
                     supported_credential_types: oauthSupported
@@ -73,6 +76,7 @@ setupFakeApi({
                     schema: [],
                     is_oauth_custom_client_enabled: false,
                     is_system_oauth_params_exists: true,
+                    client_secrets: {},
                     client_params: {},
                     redirect_uri: 'https://example.com/oauth/callback',
                   }),
