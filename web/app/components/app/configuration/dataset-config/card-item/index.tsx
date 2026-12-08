@@ -1,6 +1,7 @@
 'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DrawerActions } from '@langgenius/dify-ui/drawer'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Drawer,
@@ -15,7 +16,6 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import Badge from '@/app/components/base/badge'
 import { useKnowledge } from '@/hooks/use-knowledge'
 import SettingsModal from '../settings-modal'
 
@@ -106,19 +106,15 @@ const Item = ({ config, onSave, onRemove, readonly = false, editable = true }: I
         )}
       </div>
       {!!config.indexing_technique && (
-        <Badge
-          className="shrink-0 group-hover:hidden"
-          text={formatIndexingTechniqueAndMethod(
+        <Badge className="group-hover:hidden">
+          {formatIndexingTechniqueAndMethod(
             config.indexing_technique,
             config.retrieval_model_dict?.search_method,
           )}
-        />
+        </Badge>
       )}
       {config.provider === 'external' && (
-        <Badge
-          className="shrink-0 group-hover:hidden"
-          text={t(($) => $.externalTag, { ns: 'dataset' }) as string}
-        />
+        <Badge className="group-hover:hidden">{t(($) => $.externalTag, { ns: 'dataset' })}</Badge>
       )}
     </div>
   )

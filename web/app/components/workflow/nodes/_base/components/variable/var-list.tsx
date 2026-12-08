@@ -4,7 +4,7 @@ import type { ValueSelector, Var, Variable } from '@/app/components/workflow/typ
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
-import { useDebounceFn } from 'ahooks'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { produce } from 'immer'
 import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -58,23 +58,27 @@ const VarList = ({
     [keyboardSort.items],
   )
 
-  const { run: validateVarInput } = useDebounceFn(
-    (list: Variable[], newKey: string) => {
-      const result = checkKeys([newKey], true)
-      if (!result.isValid) {
-        toast.error(
-          t(($) => $[`varKeyError.${result.errorMessageKey}`], {
-            ns: 'appDebug',
-            key: result.errorKey,
-          }),
-        )
-        return
-      }
-      if (list.some((item) => item.variable?.trim() === newKey.trim())) {
-        toast.error(t(($) => $['varKeyError.keyAlreadyExists'], { ns: 'appDebug', key: newKey }))
-      }
+  const validateTimeout = useTimeout()
+
+  const validateVarInput = useCallback(
+    (otherVars: Variable[], newKey: string) => {
+      validateTimeout.start(500, () => {
+        const result = checkKeys([newKey], true)
+        if (!result.isValid) {
+          toast.error(
+            t(($) => $[`varKeyError.${result.errorMessageKey}`], {
+              ns: 'appDebug',
+              key: result.errorKey,
+            }),
+          )
+          return
+        }
+        if (otherVars.some((item) => item.variable?.trim() === newKey.trim())) {
+          toast.error(t(($) => $['varKeyError.keyAlreadyExists'], { ns: 'appDebug', key: newKey }))
+        }
+      })
     },
-    { wait: 500 },
+    [t, validateTimeout],
   )
 
   const handleVarNameChange = useCallback(

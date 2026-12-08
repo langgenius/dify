@@ -6,7 +6,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useHover } from 'ahooks'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { noop } from 'es-toolkit/function'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -176,23 +176,25 @@ const Item = ({
     return objStructuredOutput
   })()
 
-  const itemRef = useRef<HTMLButtonElement>(null)
+  const leaveTimeout = useTimeout()
   const [isItemHovering, setIsItemHovering] = useState(false)
-  useHover(itemRef, {
-    onChange: (hovering) => {
-      if (hovering) {
-        setIsItemHovering(true)
-      } else {
-        if (isObj || isStructureOutput) {
-          setTimeout(() => {
-            setIsItemHovering(false)
-          }, 100)
-        } else {
-          setIsItemHovering(false)
-        }
-      }
-    },
-  })
+
+  const handleMouseEnter = () => {
+    leaveTimeout.clear()
+    setIsItemHovering(true)
+    onActivate?.()
+  }
+
+  const handleMouseLeave = () => {
+    if (isObj || isStructureOutput) {
+      leaveTimeout.start(100, () => {
+        setIsItemHovering(false)
+      })
+    } else {
+      leaveTimeout.clear()
+      setIsItemHovering(false)
+    }
+  }
   const [isChildrenHovering, setIsChildrenHovering] = useState(false)
   const isHovering = isItemHovering || isChildrenHovering
   const open = (isObj || isStructureOutput) && isHovering
@@ -221,7 +223,6 @@ const Item = ({
   const itemTrigger = (
     <button
       type="button"
-      ref={itemRef}
       className={cn(
         isObj || isStructureOutput ? 'pe-1' : 'pe-4.5',
         isHovering || isSelected
@@ -234,7 +235,8 @@ const Item = ({
       )}
       data-selected={isSelected ? 'true' : 'false'}
       onClick={handleChosen}
-      onMouseEnter={onActivate}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
       onMouseDown={(e) => {
         e.preventDefault()
         e.stopPropagation()

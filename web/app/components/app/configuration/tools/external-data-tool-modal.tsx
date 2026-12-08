@@ -188,8 +188,8 @@ const ExternalDataToolModal = ({
                 className="shrink-0 rounded-lg"
               >
                 <IconPickerIcon
-                  size="large"
-                  className="h-9! w-9! rounded-lg border-[0.5px] border-components-panel-border"
+                  size="medium"
+                  className="rounded-lg border-[0.5px] border-components-panel-border"
                 />
               </IconPickerTrigger>
               <IconPickerContent enableImageUpload={false} />

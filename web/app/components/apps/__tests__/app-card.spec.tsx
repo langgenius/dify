@@ -584,7 +584,7 @@ describe('AppCard', () => {
     expect(toast.error).toHaveBeenCalledWith('app.notPublishedYet')
   })
 
-  it('shows the published status for a workflow app with a published version', () => {
+  it('does not show a publish status for a workflow app with a published version', () => {
     render(
       <AppCard
         dialogs={dialogs}
@@ -596,10 +596,26 @@ describe('AppCard', () => {
       />,
     )
 
-    expect(screen.getByTestId('app-publish-status')).toHaveTextContent('workflow.common.published')
+    expect(screen.queryByTestId('app-publish-status')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Test App' })).toHaveAccessibleDescription(
-      'workflow.common.published Test app description',
+      'Test app description',
     )
+  })
+
+  it('does not show a publish status for a starred workflow app with a published version', () => {
+    render(
+      <StarredAppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({
+          mode: 'workflow' as const,
+          workflow: { id: 'workflow-1', type: 'workflow' },
+        })}
+      />,
+    )
+
+    expect(screen.queryByTestId('app-publish-status')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Test App' })).not.toHaveAttribute('aria-describedby')
   })
 
   it('shows the unpublished status for a workflow app without a published version', () => {

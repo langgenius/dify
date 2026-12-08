@@ -1,5 +1,6 @@
 import type { DeliveryMethod, EmailConfig, FormInputItem } from '../../types'
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -9,7 +10,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge/index'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { DeliveryMethodType } from '../../types'
 import EmailConfigureModal from './email-configure-modal'
@@ -113,11 +113,7 @@ const DeliveryMethodItem = ({
           )}
           <div className="system-xs-medium text-text-secondary capitalize">{method.type}</div>
           {method.type === DeliveryMethodType.Email &&
-            (method.config as EmailConfig)?.debug_mode && (
-              <Badge size="s" className="px-1! py-0.5!">
-                DEBUG
-              </Badge>
-            )}
+            (method.config as EmailConfig)?.debug_mode && <Badge size="xs">DEBUG</Badge>}
         </div>
         <div className="flex items-center gap-1">
           {!readonly && (

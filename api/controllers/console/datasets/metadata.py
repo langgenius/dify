@@ -3,15 +3,16 @@ from functools import wraps
 from uuid import UUID
 
 from flask_restx import Resource
-from werkzeug.exceptions import Forbidden, NotFound
 
 from controllers.common.controller_schemas import MetadataUpdatePayload
+from controllers.common.errors import ForbiddenError, InvalidArgumentError, NotFoundError
 from controllers.common.rbac import DatasetId, RBACCheck
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
 from core.rbac import RBACPermission
+from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.dataset_fields import (
     DatasetMetadataBuiltInFieldsResponse,
@@ -20,8 +21,7 @@ from fields.dataset_fields import (
 )
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from models.account import TenantAccountRole
-from services.errors.metadata import MetadataResourceNotFoundError
+from services.errors.metadata import MetadataInvalidActionError, MetadataResourceNotFoundError
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
 from services.knowledge.entities.knowledge_entities import (
     DocumentMetadataOperation,
@@ -30,14 +30,7 @@ from services.knowledge.entities.knowledge_entities import (
     MetadataOperationData,
 )
 
-_DATASET_EDIT_ROLES = frozenset(
-    {
-        TenantAccountRole.OWNER,
-        TenantAccountRole.ADMIN,
-        TenantAccountRole.EDITOR,
-        TenantAccountRole.DATASET_OPERATOR,
-    }
-)
+_DATASET_EDIT_ROLES = frozenset(filter(TenantAccountRole.is_dataset_edit_role, TenantAccountRole))
 
 
 def metadata_errors[**P, T](method: Callable[P, T]) -> Callable[P, T]:
@@ -46,9 +39,11 @@ def metadata_errors[**P, T](method: Callable[P, T]) -> Callable[P, T]:
         try:
             return method(*args, **kwargs)
         except (DatasetNotFoundError, MetadataResourceNotFoundError) as error:
-            raise NotFound(str(error)) from error
+            raise NotFoundError(str(error)) from error
         except DatasetAccessDeniedError as error:
-            raise Forbidden(str(error)) from error
+            raise ForbiddenError(str(error)) from error
+        except MetadataInvalidActionError as error:
+            raise InvalidArgumentError("Invalid action.") from error
 
     return wrapped
 
@@ -76,8 +71,7 @@ class DatasetMetadataCreateApi(Resource):
     @model_validate(MetadataArgs)
     def post(self, req_data: MetadataArgs, request_context: RequestContext, dataset_id: UUID):
         service = application_services().knowledge.metadata
-        ref = service.require_dataset(request_context, str(dataset_id))
-        metadata = service.create_metadata(ref, req_data, actor_id=request_context.account_id)
+        metadata = service.create_dataset_metadata(request_context, str(dataset_id), req_data)
         return dump_response(DatasetMetadataResponse, metadata), 201
 
     @console_ns.response(
@@ -89,8 +83,9 @@ class DatasetMetadataCreateApi(Resource):
     @metadata_errors
     def get(self, request_context: RequestContext, dataset_id: UUID):
         service = application_services().knowledge.metadata
-        ref = service.require_dataset(request_context, str(dataset_id))
-        return dump_response(DatasetMetadataListResponse, service.get_dataset_metadatas(ref)), 200
+        return dump_response(
+            DatasetMetadataListResponse, service.list_dataset_metadata(request_context, str(dataset_id))
+        ), 200
 
 
 @console_ns.route("/datasets/<uuid:dataset_id>/metadata/<uuid:metadata_id>")
@@ -107,9 +102,8 @@ class DatasetMetadataApi(Resource):
         self, req_data: MetadataUpdatePayload, request_context: RequestContext, dataset_id: UUID, metadata_id: UUID
     ):
         service = application_services().knowledge.metadata
-        ref = service.require_dataset(request_context, str(dataset_id))
-        metadata = service.update_metadata_name(
-            ref, str(metadata_id), req_data.name, actor_id=request_context.account_id
+        metadata = service.rename_dataset_metadata(
+            request_context, str(dataset_id), str(metadata_id), name=req_data.name
         )
         return dump_response(DatasetMetadataResponse, metadata), 200
 
@@ -121,8 +115,7 @@ class DatasetMetadataApi(Resource):
     @metadata_errors
     def delete(self, request_context: RequestContext, dataset_id: UUID, metadata_id: UUID):
         service = application_services().knowledge.metadata
-        ref = service.require_dataset(request_context, str(dataset_id))
-        service.delete_metadata(ref, str(metadata_id))
+        service.delete_dataset_metadata(request_context, str(dataset_id), str(metadata_id))
         return "", 204
 
 
@@ -134,7 +127,6 @@ class DatasetMetadataBuiltInFieldApi(Resource):
         console_ns.models[DatasetMetadataBuiltInFieldsResponse.__name__],
     )
     @console_account_admission()
-    @metadata_errors
     def get(self, request_context: RequestContext):
         fields = application_services().knowledge.metadata.get_built_in_fields()
         return dump_response(DatasetMetadataBuiltInFieldsResponse, {"fields": fields}), 200
@@ -150,13 +142,7 @@ class DatasetMetadataBuiltInFieldActionApi(Resource):
     @metadata_errors
     def post(self, request_context: RequestContext, dataset_id: UUID, action: str):
         service = application_services().knowledge.metadata
-        ref = service.require_dataset(request_context, str(dataset_id))
-        if action == "enable":
-            service.enable_built_in_field(ref)
-        elif action == "disable":
-            service.disable_built_in_field(ref)
-        else:
-            raise ValueError("Invalid action.")
+        service.apply_dataset_built_in_field_action(request_context, str(dataset_id), action=action)
         return "", 204
 
 
@@ -176,6 +162,5 @@ class DocumentMetadataEditApi(Resource):
     @model_validate(MetadataOperationData)
     def post(self, req_data: MetadataOperationData, request_context: RequestContext, dataset_id: UUID):
         service = application_services().knowledge.metadata
-        ref = service.require_dataset(request_context, str(dataset_id))
-        service.update_documents_metadata(ref, req_data, actor_id=request_context.account_id)
+        service.update_dataset_documents_metadata(request_context, str(dataset_id), req_data)
         return "", 204

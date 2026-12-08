@@ -1,7 +1,7 @@
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { VarInInspect } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useDebounceFn } from 'ahooks'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { getProcessedFiles } from '@/app/components/base/file-uploader/utils'
 import { useStore } from '@/app/components/workflow/store/workflow'
@@ -114,9 +114,13 @@ const ValueContent = ({ currentVar, handleValueChange, isTruncated }: Props) => 
     })
   }
 
-  const { run: debounceValueChange, cancel: cancelValueChange } = useDebounceFn(handleValueChange, {
-    wait: 500,
-  })
+  const valueChangeTimeout = useTimeout()
+
+  const scheduleValueChange = (varId: string, nextValue: unknown) => {
+    valueChangeTimeout.start(500, () => {
+      handleValueChange(varId, nextValue)
+    })
+  }
 
   const handleTextChange = (nextValue: string) => {
     if (isTruncated) return
@@ -125,12 +129,12 @@ const ValueContent = ({ currentVar, handleValueChange, isTruncated }: Props) => 
     if (currentVar.value_type === 'number') {
       updateDraft({ value: nextValue })
       if (!/^-?\d+(?:\.\d*)?$/.test(nextValue) || !Number.isFinite(Number(nextValue))) {
-        cancelValueChange()
+        valueChangeTimeout.clear()
         return
       }
     }
     const newValue = currentVar.value_type === 'number' ? Number.parseFloat(nextValue) : nextValue
-    debounceValueChange(currentVar.id, newValue)
+    scheduleValueChange(currentVar.id, newValue)
   }
 
   const jsonValueValidate = (nextJson: string, type: string) => {
@@ -147,7 +151,7 @@ const ValueContent = ({ currentVar, handleValueChange, isTruncated }: Props) => 
     if (isTruncated) return
     if (jsonValueValidate(nextJson, currentVar.value_type)) {
       const parsed = JSON.parse(nextJson)
-      debounceValueChange(currentVar.id, parsed)
+      scheduleValueChange(currentVar.id, parsed)
     }
   }
 
@@ -157,9 +161,9 @@ const ValueContent = ({ currentVar, handleValueChange, isTruncated }: Props) => 
     // check every file upload progress
     // invoke update api after every file uploaded
     if (!isFileValueUploaded(processedFiles)) return
-    if (currentVar.value_type === 'file') debounceValueChange(currentVar.id, processedFiles[0])
+    if (currentVar.value_type === 'file') scheduleValueChange(currentVar.id, processedFiles[0])
     if (currentVar.value_type === 'array[file]' || isSysFiles)
-      debounceValueChange(currentVar.id, processedFiles)
+      scheduleValueChange(currentVar.id, processedFiles)
   }
 
   // get editor height
@@ -197,7 +201,7 @@ const ValueContent = ({ currentVar, handleValueChange, isTruncated }: Props) => 
               value={currentVar.value as boolean}
               onChange={(newValue) => {
                 updateDraft({ value: newValue })
-                debounceValueChange(currentVar.id, newValue)
+                scheduleValueChange(currentVar.id, newValue)
               }}
             />
           </div>
@@ -207,7 +211,7 @@ const ValueContent = ({ currentVar, handleValueChange, isTruncated }: Props) => 
             values={currentVar.value as boolean[]}
             onChange={(newArray) => {
               updateDraft({ value: newArray })
-              debounceValueChange(currentVar.id, newArray)
+              scheduleValueChange(currentVar.id, newArray)
             }}
           />
         )}

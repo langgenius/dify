@@ -138,8 +138,6 @@ ignore_imports =
     core.app.apps.message_based_app_generator -> services.errors.app_model_config
     core.app.apps.message_based_app_generator -> services.errors.conversation
     core.app.apps.message_based_app_generator -> services.errors.message
-    core.app.apps.pipeline.pipeline_generator -> services
-    core.app.apps.pipeline.pipeline_generator -> services.data_source.provider_service
     core.app.apps.pipeline.pipeline_generator -> services.workflow_draft_variable_service
     core.app.apps.workflow.app_generator -> controllers.console.app.workflow
     core.app.apps.workflow.app_generator -> services.snippet_generate_service
@@ -2391,6 +2389,7 @@ type = forbidden
 source_modules =
     services.agent.resource_collection_service
     services.agent.resource_collection_store
+    services.agent.retirement_service
 forbidden_modules =
     celery
     clients
@@ -2414,8 +2413,21 @@ source_modules =
     repositories.agent.agent_workspace_repository
 forbidden_modules =
     services.agent.resource_collection_service
+    services.agent.retirement_service
     services.agent.workspace_service
     services.conversation_service
+allow_indirect_imports = True
+
+[importlinter:contract:workflow-agent-retirement-transport-boundary]
+name = Workflow retirement handlers use the assembled retirement service
+type = forbidden
+source_modules =
+    controllers.console.app.workflow
+    controllers.console.datasets.rag_pipeline.rag_pipeline_workflow
+forbidden_modules =
+    repositories.agent.agent_workspace_repository
+    services.agent.retirement_service
+    extensions.application_services.agent_retirement
 allow_indirect_imports = True
 
 [importlinter:contract:agent-resource-collection-task-boundary]
@@ -2450,6 +2462,41 @@ forbidden_modules =
     sqlalchemy
     tasks
     werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:datasource-auth-application-boundary]
+name = Datasource authorization use cases and records are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.data_source.auth.provider_service
+    services.data_source.entities.provider_auth
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:console-dataset-auth-metadata-boundary]
+name = Console metadata and datasource auth controllers reach persistence through composition
+type = forbidden
+source_modules =
+    controllers.console.datasets.metadata
+    controllers.console.datasets.rag_pipeline.datasource_auth
+forbidden_modules =
+    repositories
+    extensions.ext_database
+    sqlalchemy
+    models
+    services.data_source.auth.provider_gateway
+    services.data_source.provider_service
+    services.plugin.oauth_service
+    core.plugin.impl
 allow_indirect_imports = True
 
 [importlinter:contract:workflow-composer-store-boundary]
@@ -2587,6 +2634,53 @@ forbidden_modules =
     tasks
     werkzeug
 
+[importlinter:contract:rag-workflow-controller]
+name = RAG workflow HTTP handlers reach storage through the composition root
+type = forbidden
+source_modules =
+    controllers.console.datasets.rag_pipeline.rag_pipeline_workflow
+    controllers.console.datasets.rag_pipeline.rag_pipeline_import
+    controllers.console.datasets.rag_pipeline.rag_pipeline_datasets
+    controllers.console.datasets.rag_pipeline.workflow_admission
+forbidden_modules =
+    models
+    repositories
+    sqlalchemy
+    extensions.ext_database
+allow_indirect_imports = True
+
+[importlinter:contract:rag-workflow-use-cases]
+name = RAG workflow, catalog and conversion use cases depend on detached contracts
+type = forbidden
+source_modules =
+    services.rag_pipeline.workflows
+    services.rag_pipeline.runs
+    services.rag_pipeline.rag_pipeline_manage_service
+    services.rag_pipeline.rag_pipeline_transform_service
+forbidden_modules =
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:rag-dataset-creation]
+name = RAG pipeline dataset creation and its contracts are independent of persistence and HTTP
+type = forbidden
+source_modules =
+    services.rag_pipeline.datasets
+forbidden_modules =
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+
 [importlinter:contract:data-source-website-crawl-application-boundary]
 name = Website crawl use cases and contracts are framework, transport and persistence neutral
 type = forbidden
@@ -2645,5 +2739,40 @@ forbidden_modules =
     models
     repositories
     services.data_source.website_crawl.gateways
+    sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:rag-pipeline-dsl-application-boundary]
+name = Pipeline DSL use cases and contracts are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.rag_pipeline.dsl.contracts
+    services.rag_pipeline.dsl.errors
+    services.rag_pipeline.dsl.exporting
+    services.rag_pipeline.dsl.importing
+    services.rag_pipeline.dataset_from_dsl
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:console-rag-pipeline-dsl-controller-boundary]
+name = Console pipeline DSL import and export reach persistence through the composition root
+type = forbidden
+source_modules =
+    controllers.console.datasets.rag_pipeline.rag_pipeline_import
+forbidden_modules =
+    extensions.ext_database
+    extensions.ext_redis
+    extensions.ext_storage
+    models
+    repositories
     sqlalchemy
 allow_indirect_imports = True

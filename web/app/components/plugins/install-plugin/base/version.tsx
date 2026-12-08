@@ -1,18 +1,16 @@
 'use client'
 import type { VersionProps } from '../../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { memo } from 'react'
-import Badge from '@/app/components/base/badge/index'
 
 const Version = ({ hasInstalled, installedVersion, toInstallVersion }: VersionProps) => {
   return (
     <>
       {!hasInstalled ? (
-        <Badge className="mx-1" size="s">
-          {toInstallVersion}
-        </Badge>
+        <Badge className="mx-1">{toInstallVersion}</Badge>
       ) : (
         <>
-          <Badge className="mx-1" size="s" variant="warning">
+          <Badge className="mx-1" tone="warning">
             {`${installedVersion} -> ${toInstallVersion}`}
           </Badge>
           {/* <div className='flex px-0.5 justify-center items-center gap-0.5'>

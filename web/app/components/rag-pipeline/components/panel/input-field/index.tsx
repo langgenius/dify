@@ -3,6 +3,7 @@ import type { InputFieldEditorProps } from './editor'
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import type { Node } from '@/app/components/workflow/types'
 import type { InputVar, RAGPipelineVariables } from '@/models/pipeline'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
@@ -22,7 +23,6 @@ import dynamic from 'next/dynamic'
 import { memo, useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes, useStore as useReactFlowStore } from 'reactflow'
-import Badge from '@/app/components/base/badge'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
 import { useStore } from '@/app/components/workflow/store/workflow'
@@ -215,7 +215,7 @@ const InputFieldPanel = () => {
                 <div className="flex items-center gap-x-2 px-4 pt-1">
                   <div className="grow py-1">
                     <PopoverTitle className="inline-flex">
-                      <Badge className="border-text-accent-secondary bg-components-badge-bg-dimm text-text-accent-secondary">
+                      <Badge tone="accent">
                         {t(($) => $['operations.preview'], { ns: 'datasetPipeline' })}
                       </Badge>
                     </PopoverTitle>

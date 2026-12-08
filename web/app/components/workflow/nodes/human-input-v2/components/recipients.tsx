@@ -3,6 +3,7 @@
 import type { ContactOption } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { HumanInputV2Recipient } from '../types'
 import type { Node, Var } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -28,7 +29,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -89,7 +90,7 @@ const RecipientsContent = ({
   const describeRequestError = useRequestErrorDescriber()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const keyword = useDebounce(query.trim(), { wait: 300 })
+  const keyword = useDebouncedValue(query.trim(), 300)
   const isDebouncing = keyword !== query.trim()
   const [source, setSource] = useState<SourceFilter>('all')
   const [emailError, setEmailError] = useState(false)
@@ -841,12 +842,9 @@ const RecipientsContent = ({
                                 {contact?.name ?? item.label}
                               </span>
                               {showWorkspaceCount && (
-                                <span
-                                  id={workspaceCountId}
-                                  className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-[5px] bg-components-badge-bg-dimm px-1 system-2xs-medium-uppercase text-text-tertiary inset-ring-1 inset-ring-divider-deep"
-                                >
+                                <Badge id={workspaceCountId} size="xs">
                                   {workspaceContactCount}
-                                </span>
+                                </Badge>
                               )}
                             </span>
                             {isSpecialRecipient && (

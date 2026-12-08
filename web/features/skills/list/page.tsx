@@ -4,7 +4,7 @@ import type { UIEvent } from 'react'
 import type { SkillGridState } from './grid'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import dynamic from 'next/dynamic'
 import { useQueryState } from 'nuqs'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -41,7 +41,7 @@ export default function SkillsPage() {
   const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)
   const [keyword] = useQueryState(skillQueryParamNames.keyword, skillKeywordQueryParser)
   const [selectedTags] = useQueryState(skillQueryParamNames.tag, skillTagQueryParser)
-  const debouncedKeyword = useDebounce(keyword.trim(), { wait: 300 })
+  const debouncedKeyword = useDebouncedValue(keyword.trim(), 300)
   const createMutation = useMutation(
     consoleQuery.workspaces.current.skills.post.mutationOptions({
       meta: { errorToast: false },
