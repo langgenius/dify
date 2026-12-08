@@ -4,7 +4,7 @@ import { marketplaceLinks } from '@/features/marketplace/links'
 import FeaturedTools from '../featured-tools'
 import { createPlugin, createToolProvider } from './factories'
 
-vi.mock('@/app/components/workflow/nodes/_base/components/mcp-tool-availability', () => ({
+vi.mock('@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability', () => ({
   useMCPToolAvailability: () => ({
     allowed: true,
   }),
@@ -15,7 +15,8 @@ vi.mock('@/app/components/workflow/block-selector/marketplace-plugin/action', ()
 }))
 
 vi.mock('@/app/components/plugins/install-plugin/install-from-marketplace', () => ({
-  default: () => <div data-testid="install-from-marketplace" />,
+  default: ({ open = true }: { open?: boolean }) =>
+    !open ? null : <div data-testid="install-from-marketplace" />,
 }))
 
 vi.mock(

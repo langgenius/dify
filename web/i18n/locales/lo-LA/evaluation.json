@@ -169,7 +169,11 @@
   "results.status.passed": "ຜ່ານ",
   "results.title": "ລາຍລະອຽດການທົດສອບ",
   "title": "ການປະເມີນ",
-  "unavailableUntilPublished": "ເຜີຍແຜ່ກ່ອນເພື່ອຕັ້ງຄ່າການປະເມີນ.",
-  "upgradePreview.description": "ອັບເກຣດເປັນແຜນ Professional ຫຼື Team ເພື່ອຕັ້ງຄ່າຕົວຊີ້ວັດ ແລະ ດຳເນີນການທົດສອບແບບກຸ່ມກັບຂໍ້ມູນຂອງທ່ານເອງ.",
-  "upgradePreview.title": "ທ່ານກຳລັງເບິ່ງຕົວຢ່າງການປະເມີນດ້ວຍຂໍ້ມູນຕົວຢ່າງ"
+  "unpublishedPreview.apps.description": "ການປະເມີນເຮັດວຽກສະເພາະກັບເວີກໂຟລວທີ່ເຜີຍແຜ່ແລ້ວເທົ່ານັ້ນ.",
+  "unpublishedPreview.apps.title": "ເຜີຍແຜ່ເວີກໂຟລວຂອງທ່ານກ່ອນຕັ້ງຄ່າການປະເມີນ.",
+  "unpublishedPreview.goToOrchestrate": "ໄປທີ່ການຈັດການລະບົບ",
+  "unpublishedPreview.snippets.description": "ການປະເມີນເຮັດວຽກສະເພາະກັບສະນິບເພັດທີ່ເຜີຍແຜ່ແລ້ວເທົ່ານັ້ນ.",
+  "unpublishedPreview.snippets.title": "ເຜີຍແຜ່ສະນິບເພັດຂອງທ່ານກ່ອນຕັ້ງຄ່າການປະເມີນ.",
+  "upgradePreview.description": "ດຳເນີນການທົດສອບແບບກຸ່ມດ້ວຍຕົວຊີ້ວັດຫຼາຍອັນ ເພື່ອປະເມີນ ແລະ ປັບປຸງປະສິດທິພາບ.",
+  "upgradePreview.title": "ອັບເກຣດເພື່ອປະເມີນແອັບ, ຄັງຄວາມຮູ້ ແລະ ຕົວແທນຂອງທ່ານ"
 }

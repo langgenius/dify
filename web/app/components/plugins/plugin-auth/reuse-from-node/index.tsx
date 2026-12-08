@@ -74,20 +74,22 @@ const ReuseFromNode = ({
             {() =>
               reference ? (
                 <span className="flex min-w-0 items-center gap-2 text-text-secondary">
-                  <AppIcon
-                    size="tiny"
-                    className="size-5 rounded-md bg-background-default-dodge"
-                    icon={
-                      typeof reference.icon === 'string'
-                        ? { icon_type: 'image', icon_url: reference.icon }
-                        : {
-                            icon_type: 'emoji',
-                            icon: reference.icon?.content,
-                            icon_background: reference.icon?.background,
-                          }
-                    }
-                    decorative
-                  />
+                  <span className="inline-flex shrink-0 rounded-md bg-background-default-dodge">
+                    <AppIcon
+                      size="tiny"
+                      className="size-5 rounded-md"
+                      icon={
+                        typeof reference.icon === 'string'
+                          ? { icon_type: 'image', icon_url: reference.icon }
+                          : {
+                              icon_type: 'emoji',
+                              icon: reference.icon?.content,
+                              icon_background: reference.icon?.background,
+                            }
+                      }
+                      decorative
+                    />
+                  </span>
                   <span className="min-w-0 grow truncate">{reference.title}</span>
                   {invalid && (
                     <span className="shrink-0 system-xs-regular text-text-destructive">

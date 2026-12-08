@@ -1,7 +1,6 @@
-import type { FC } from 'react'
 import type { ToolNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { InstallPluginButton } from '@/app/components/workflow/nodes/_base/components/install-plugin-button'
@@ -10,7 +9,7 @@ import { isToolAuthorizationRequired } from './auth'
 import useCurrentToolCollection from './hooks/use-current-tool-collection'
 import { useToolAuthorization } from './hooks/use-tool-authorization'
 
-const Node: FC<NodeProps<ToolNodeType>> = ({ id, data }) => {
+const Node = ({ id, data }: NodeProps<ToolNodeType>) => {
   const { t } = useTranslation(['workflow', 'plugin'])
   const { tool_configurations, paramSchemas } = data
   const toolConfigs = Object.keys(tool_configurations || {})
@@ -57,7 +56,7 @@ const Node: FC<NodeProps<ToolNodeType>> = ({ id, data }) => {
             extraIdentifiers={
               [data.plugin_id, data.provider_id, data.provider_name].filter(Boolean) as string[]
             }
-            uniqueIdentifier={uniqueIdentifier!}
+            uniqueIdentifier={uniqueIdentifier}
             onSuccess={onInstallSuccess}
           />
         </div>
@@ -134,4 +133,4 @@ const Node: FC<NodeProps<ToolNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Node)
+export default memo(Node)

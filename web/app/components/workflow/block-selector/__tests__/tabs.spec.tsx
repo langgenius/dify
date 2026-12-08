@@ -1,17 +1,18 @@
+import type { ReactElement } from 'react'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
+import { createRef, useState } from 'react'
 import { consoleQuery } from '@/service/console'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { createTestWorkflowStore } from '../../__tests__/workflow-test-env'
-import { WorkflowContext } from '../../context'
+import { WorkflowContext } from '../../store/workflow'
 import { BlockSelectorPanels } from '../tabs'
 import { TabType } from '../types'
 
-const render = (ui: React.ReactElement) =>
+const render = (ui: ReactElement) =>
   renderWithConsoleQuery(
-    <WorkflowContext.Provider value={createTestWorkflowStore()}>{ui}</WorkflowContext.Provider>,
+    <WorkflowContext value={createTestWorkflowStore()}>{ui}</WorkflowContext>,
     { systemFeatures: { enable_marketplace: true } },
   )
 
@@ -104,7 +105,7 @@ describe('Tabs', () => {
 
   const baseProps = {
     defaultTab: TabType.Start,
-    searchInputRef: React.createRef<HTMLInputElement>(),
+    searchInputRef: createRef<HTMLInputElement>(),
     onSelect: vi.fn(),
     onRequestClose: vi.fn(),
     blocks: [],
@@ -119,9 +120,9 @@ describe('Tabs', () => {
     const user = userEvent.setup()
     render(<BlockSelectorPanels {...baseProps} />)
 
-    expect(screen.getByText('start-content'))!.toBeInTheDocument()
+    expect(screen.getByText('start-content')).toBeInTheDocument()
     await user.hover(screen.getByRole('tab', { name: 'Blocks' }))
-    expect(await screen.findByText('workflow.tabs.startDisabledTip'))!.toBeInTheDocument()
+    expect(await screen.findByText('workflow.tabs.startDisabledTip')).toBeInTheDocument()
   })
 
   it('should expose tab semantics and use manual keyboard activation', async () => {
@@ -162,7 +163,7 @@ describe('Tabs', () => {
     const user = userEvent.setup()
 
     function Harness() {
-      const [tabs, setTabs] = React.useState(baseProps.tabs)
+      const [tabs, setTabs] = useState(baseProps.tabs)
 
       return (
         <>
@@ -203,7 +204,7 @@ describe('Tabs', () => {
       />,
     )
 
-    expect(screen.getByText('sources-content'))!.toBeInTheDocument()
+    expect(screen.getByText('sources-content')).toBeInTheDocument()
   })
 
   it('keeps search state independent for each tab during the popup session', async () => {
@@ -247,7 +248,7 @@ describe('Tabs', () => {
     ]
     await user.click(screen.getByRole('button', { name: 'Install featured tool' }))
 
-    expect(screen.getByText('tools-content'))!.toBeInTheDocument()
+    expect(screen.getByText('tools-content')).toBeInTheDocument()
     expect(await screen.findByText('/console/installed-tool.svg')).toBeInTheDocument()
     expect(queryClient.getQueryData(builtInToolsKey)).toEqual(mockToolsState.buildInTools)
   })
@@ -255,7 +256,7 @@ describe('Tabs', () => {
   it('should compose start content directly without tab semantics in standalone mode', () => {
     render(<BlockSelectorPanels {...baseProps} standalonePanel={TabType.Start} />)
 
-    expect(screen.getByText('start-content'))!.toBeInTheDocument()
+    expect(screen.getByText('start-content')).toBeInTheDocument()
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
   })
 })

@@ -281,12 +281,14 @@ describe('AgentAccessConfigPage', () => {
     })
     state.failUsers = true
     await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
-    await screen.findByRole('alert')
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
     state.failUsers = false
     await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
-    await screen.findByRole('row', {
-      name: new RegExp(`Member ${RESOURCE_ACCESS_SETTINGS_PAGE_SIZE}`),
-    })
+    expect(
+      await screen.findByRole('row', {
+        name: new RegExp(`Member ${RESOURCE_ACCESS_SETTINGS_PAGE_SIZE}`),
+      }),
+    ).toBeInTheDocument()
   })
 
   it('removes management UI when access_config is revoked', async () => {

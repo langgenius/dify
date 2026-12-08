@@ -13,7 +13,7 @@ import {
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import dynamic from 'next/dynamic'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -34,7 +34,7 @@ import SnippetCard from './components/snippet-card'
 import SnippetCreateButton from './components/snippet-create-button'
 import SnippetPublishStatusFilter from './components/snippet-publish-status-filter'
 import { SNIPPET_LIST_SEARCH_DEBOUNCE_MS } from './constants'
-import { useSnippetsQueryState } from './hooks/use-snippets-query-state'
+import { useSnippetsQuery } from './hooks/use-snippets-query-state'
 import { serializeSnippetListQuery } from './query-params'
 
 const TagManagementDialog = dynamic(
@@ -76,12 +76,11 @@ const SnippetList = () => {
   const { t } = useTranslation(['common', 'workflow', 'navigation'])
   const isLoadingCurrentWorkspace = useAtomValue(currentWorkspaceLoadingAtom)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  // oxlint-disable-next-line eslint-react/use-state -- the URL query hook returns named filter commands rather than a React state tuple
   const { query, setKeywords, setTagIDs, setCreatorIDs, setPublishStatus, flush } =
-    useSnippetsQueryState()
+    useSnippetsQuery()
   const { tagIDs, keywords, creatorIDs, publishStatus } = query
   const appsHref = useStudioListHref('/apps')
-  const debouncedKeywords = useDebounce(keywords, { wait: SNIPPET_LIST_SEARCH_DEBOUNCE_MS })
+  const debouncedKeywords = useDebouncedValue(keywords, SNIPPET_LIST_SEARCH_DEBOUNCE_MS)
   const containerRef = useRef<HTMLDivElement>(null)
   const anchorRef = useRef<HTMLDivElement>(null)
   const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)

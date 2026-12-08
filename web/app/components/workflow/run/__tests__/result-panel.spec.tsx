@@ -2,7 +2,7 @@ import type { AgentLogItemWithChildren, NodeTracing } from '@/types/workflow'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWorkflowComponent as render } from '../../__tests__/workflow-test-env'
-import { BlockEnum, NodeRunningStatus } from '../../types'
+import { BlockEnum, NodeRunningStatus, WorkflowRunningStatus } from '../../types'
 import ResultPanel from '../result-panel'
 
 const createNodeInfo = (overrides: Partial<NodeTracing> = {}): NodeTracing => ({
@@ -60,7 +60,37 @@ const createAgentLog = (label: string): AgentLogItemWithChildren => ({
 })
 
 describe('ResultPanel', () => {
-  it('should render status, editors, alerts, error strategy tip, and metadata', () => {
+  it('renders supplied actions only for a failed workflow run', async () => {
+    const user = userEvent.setup()
+    const onFixRun = vi.fn()
+    const { rerender } = render(
+      <ResultPanel
+        status={WorkflowRunningStatus.Failed}
+        workflowRunId="failed-run"
+        renderFailureActions={(runId) => (
+          <button type="button" onClick={() => onFixRun(runId)}>
+            Recover run
+          </button>
+        )}
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: 'Recover run' }))
+    expect(onFixRun).toHaveBeenCalledWith('failed-run')
+    rerender(
+      <ResultPanel
+        status={WorkflowRunningStatus.Succeeded}
+        workflowRunId="successful-run"
+        renderFailureActions={(runId) => (
+          <button type="button" onClick={() => onFixRun(runId)}>
+            Recover run
+          </button>
+        )}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: 'Recover run' })).not.toBeInTheDocument()
+  })
+
+  it('should render status, editors, alerts, error strategy tip, and metadata', async () => {
     render(
       <ResultPanel
         nodeInfo={createNodeInfo()}
@@ -74,7 +104,7 @@ describe('ResultPanel', () => {
         status={NodeRunningStatus.Succeeded}
         error="boom"
         elapsed_time={2.5}
-        total_tokens={42}
+        total_tokens={40619}
         created_at={1710000000}
         created_by="Alice"
         steps={3}
@@ -89,7 +119,7 @@ describe('ResultPanel', () => {
     expect(screen.getByText('WORKFLOW.COMMON.INPUT')).toBeInTheDocument()
     expect(screen.getByText('WORKFLOW.COMMON.PROCESSDATA')).toBeInTheDocument()
     expect(screen.getByText('WORKFLOW.COMMON.OUTPUT')).toBeInTheDocument()
-    const editors = screen.getAllByRole('textbox') as HTMLTextAreaElement[]
+    const editors = await screen.findAllByRole<HTMLTextAreaElement>('textbox')
     const values = editors.map((editor) => {
       const value = JSON.parse(editor.value)
       // Accept either serialized JSON inputs or already-decoded data.
@@ -105,9 +135,13 @@ describe('ResultPanel', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Alice')).toBeInTheDocument()
     expect(screen.getAllByText('2.500s')).toHaveLength(2)
-    expect(screen.getAllByText('42 Tokens')).toHaveLength(2)
     expect(
-      screen.getByRole('link', { name: 'workflowDebug.debug.variableInspect.export' }),
+      screen.getAllByText('agentRoster.external.overview.testRun.tokens:{"value":"40619"}'),
+    ).toHaveLength(2)
+    expect(
+      screen.getByRole('link', {
+        name: 'workflowDebug.debug.variableInspect.export common.operation.opensInNewTab',
+      }),
     ).toHaveAttribute('href', 'https://example.com/output.json')
   })
 
@@ -231,5 +265,19 @@ describe('ResultPanel', () => {
     )
 
     expect(screen.getByText('WORKFLOW.COMMON.OUTPUT')).toBeInTheDocument()
+  })
+
+  it('shows an external agent wait as running while preserving human-input pauses', () => {
+    const { rerender } = render(<ResultPanel status="paused" external_wait />)
+
+    expect(screen.getByRole('status')).toHaveTextContent('appLog.status.running')
+    expect(screen.queryByText('appLog.status.paused')).not.toBeInTheDocument()
+    expect(screen.getByText('agentRoster.external.workflow.waiting')).toBeInTheDocument()
+    expect(screen.getByText('WORKFLOW.COMMON.OUTPUT')).toBeInTheDocument()
+
+    rerender(<ResultPanel status="paused" external_wait human_input_wait />)
+
+    expect(screen.getByRole('status')).toHaveTextContent('appLog.status.paused')
+    expect(screen.queryByText('appLog.status.running')).not.toBeInTheDocument()
   })
 })

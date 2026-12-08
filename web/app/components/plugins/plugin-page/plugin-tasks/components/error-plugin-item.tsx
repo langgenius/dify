@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { Plugin, PluginStatus } from '@/app/components/plugins/types'
 import type { PluginLanguage } from '@/i18n/metadata'
 import { Button } from '@langgenius/dify-ui/button'
@@ -20,7 +19,7 @@ type ErrorPluginItemProps = {
   onClear: () => void
 }
 
-const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, language, onClear }) => {
+const ErrorPluginItem = ({ plugin, getIconUrl, language, onClear }: ErrorPluginItemProps) => {
   const { t } = useTranslation(['plugin'])
   const source = plugin.source
   const [showInstallModal, setShowInstallModal] = useState(false)
@@ -42,7 +41,7 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
       const manifest: Plugin = {
         plugin_id: plugin.plugin_id,
         type: info.category as Plugin['type'],
-        category: info.category as Plugin['category'],
+        category: info.category,
         name: name!,
         org: org!,
         version: info.latest_version,
@@ -130,12 +129,13 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
         action={renderAction()}
         onClear={onClear}
       />
-      {showInstallModal && installPayload && canInstallPlugin && (
+      {installPayload && canInstallPlugin && (
         <PluginInstallPermissionProvider
           canInstallPlugin={canInstallPlugin}
           currentDifyVersion={currentDifyVersion}
         >
           <InstallFromMarketplace
+            open={showInstallModal}
             uniqueIdentifier={installPayload.uniqueIdentifier}
             manifest={installPayload.manifest}
             onClose={() => setShowInstallModal(false)}

@@ -67,11 +67,14 @@ function EditAgentFormSession({
 
   const handleFormChange: ChangeEventHandler<HTMLFormElement> = (event) => {
     const formValues = new FormData(event.currentTarget)
+    const readTrimmedField = (key: string) => {
+      const value = formValues.get(key)
+      return typeof value === 'string' ? value.trim() : ''
+    }
     setHasTextChanges(
-      String(formValues.get('name') ?? '').trim() !== initialValues.fields.name.trim() ||
-        String(formValues.get('description') ?? '').trim() !==
-          initialValues.fields.description.trim() ||
-        String(formValues.get('role') ?? '').trim() !== initialValues.fields.role.trim(),
+      readTrimmedField('name') !== initialValues.fields.name.trim() ||
+        readTrimmedField('description') !== initialValues.fields.description.trim() ||
+        readTrimmedField('role') !== initialValues.fields.role.trim(),
     )
   }
 

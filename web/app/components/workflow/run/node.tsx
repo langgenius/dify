@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { ExternalTraceRun } from './external-trace-row'
 import type {
   AgentLogItemWithChildren,
@@ -11,32 +10,31 @@ import type {
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import {
-  RiAlertFill,
-  RiArrowRightSLine,
-  RiCheckboxCircleFill,
-  RiErrorWarningFill,
-  RiLoader2Line,
-  RiPauseCircleFill,
-} from '@remixicon/react'
-import { use, useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { use, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import ErrorHandleTip from '@/app/components/workflow/nodes/_base/components/error-handle/error-handle-tip'
-import { isBoundAgentV2Execution } from '@/app/components/workflow/nodes/agent-v2/execution'
+import {
+  getExternalAgentInvocationId,
+  isBoundAgentV2Execution,
+  isExternalWaitExecution,
+} from '@/app/components/workflow/nodes/agent-v2/execution'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { localizeKnowledgeRetrievalV2Error } from '@/app/components/workflow/nodes/knowledge-retrieval-v2/error-message'
 import StatusContainer from '@/app/components/workflow/run/status-container'
-import { hasRetryNode } from '@/app/components/workflow/utils'
+import { hasRetryNode } from '@/app/components/workflow/utils/node'
 import { useDocLink } from '@/context/i18n'
+import { ExternalAgentInvocationTraceDetails } from '@/features/agent-v2/external-agent/invocation-trace'
 import BlockIcon from '../block-icon'
 import { BlockEnum } from '../types'
 import LargeDataAlert from '../variable-inspect/large-data-alert'
 import { AgentLogTrigger } from './agent-log/agent-log-trigger'
 import { ExternalTraceRow } from './external-trace-row'
-import { IterationLogTrigger } from './iteration-log'
-import { LoopLogTrigger } from './loop-log'
-import { RetryLogTrigger } from './retry-log'
+import IterationLogTrigger from './iteration-log/iteration-log-trigger'
+import LoopLogTrigger from './loop-log/loop-log-trigger'
+import { WorkflowPauseReasonsContext } from './pause-reasons-context'
+import RetryLogTrigger from './retry-log/retry-log-trigger'
 import { WorkflowToolTracingContext } from './workflow-tool-tracing-context'
 
 type Props = {
@@ -62,7 +60,7 @@ type Props = {
   externalTraceRun?: ExternalTraceRun
 }
 
-const NodePanel: FC<Props> = ({
+const NodePanel = ({
   className,
   nodeInfo,
   allExecutions,
@@ -76,17 +74,36 @@ const NodePanel: FC<Props> = ({
   notShowIterationNav,
   notShowLoopNav,
   externalTraceRun,
-}) => {
+}: Props) => {
   const workflowToolTracing = use(WorkflowToolTracingContext)
-  const [collapseState, doSetCollapseState] = useState<boolean>(true)
-  const setCollapseState = useCallback(
-    (state: boolean) => {
-      if (hideProcessDetail) return
-      doSetCollapseState(state)
-    },
-    [hideProcessDetail],
+  const externalInvocationId = getExternalAgentInvocationId(nodeInfo)
+  const pauseReasons = use(WorkflowPauseReasonsContext)
+  const externalWaiting =
+    nodeInfo.status === 'paused' &&
+    pauseReasons !== undefined &&
+    isExternalWaitExecution(pauseReasons, nodeInfo.id, nodeInfo.node_execution_id)
+  const displayStatus = externalWaiting ? 'running' : nodeInfo.status
+  const [collapseState, doSetCollapseState] = useState<boolean>(() =>
+    hideProcessDetail ? true : !nodeInfo.expand,
   )
-  const { t } = useTranslation(['workflow', 'workflowLogic', 'workflowHumanInput', 'runLog'])
+  const [prevExpand, setPrevExpand] = useState(nodeInfo.expand)
+  const [prevHideProcessDetail, setPrevHideProcessDetail] = useState(hideProcessDetail)
+  if (prevExpand !== nodeInfo.expand || prevHideProcessDetail !== hideProcessDetail) {
+    setPrevExpand(nodeInfo.expand)
+    setPrevHideProcessDetail(hideProcessDetail)
+    if (!hideProcessDetail) doSetCollapseState(!nodeInfo.expand)
+  }
+  const setCollapseState = (state: boolean) => {
+    if (hideProcessDetail) return
+    doSetCollapseState(state)
+  }
+  const { t } = useTranslation([
+    'workflow',
+    'workflowLogic',
+    'workflowHumanInput',
+    'runLog',
+    'agentRoster',
+  ])
   const docLink = useDocLink()
   const detailsId = useId()
   const Header = hideProcessDetail ? 'div' : 'button'
@@ -112,10 +129,6 @@ const NodePanel: FC<Props> = ({
       return `${Number.parseFloat((tokens / 1000).toFixed(3))}K`
     if (tokens >= 1000000) return `${Number.parseFloat((tokens / 1000000).toFixed(3))}M`
   }
-
-  useEffect(() => {
-    setCollapseState(!nodeInfo.expand)
-  }, [nodeInfo.expand, setCollapseState])
 
   const isIterationNode = nodeInfo.node_type === BlockEnum.Iteration && !!nodeInfo.details?.length
   const isLoopNode = nodeInfo.node_type === BlockEnum.Loop && !!nodeInfo.details?.length
@@ -154,17 +167,17 @@ const NodePanel: FC<Props> = ({
                 className={cn(
                   'flex w-full items-center rounded-[10px] ps-1 pe-3 text-start',
                   !hideProcessDetail &&
-                    'focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                    'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                   hideInfo ? 'py-2 ps-2' : 'py-1.5',
                   !collapseState && (hideInfo ? 'pb-1!' : 'pb-1.5!'),
                 )}
                 onClick={hideProcessDetail ? undefined : () => setCollapseState(!collapseState)}
               >
                 {!hideProcessDetail && (
-                  <RiArrowRightSLine
+                  <span
                     aria-hidden="true"
                     className={cn(
-                      'me-1 size-4 shrink-0 text-text-quaternary transition-all group-hover:text-text-tertiary',
+                      'me-1 i-ri-arrow-right-s-line size-4 shrink-0 text-text-quaternary transition-all group-hover:text-text-tertiary',
                       !collapseState && 'rotate-90',
                     )}
                   />
@@ -183,60 +196,62 @@ const NodePanel: FC<Props> = ({
                 >
                   {nodeInfo.title}
                 </span>
-                {!['running', 'paused'].includes(nodeInfo.status) && !hideInfo && (
+                {!['running', 'paused'].includes(displayStatus) && !hideInfo && (
                   <div className="shrink-0 system-xs-regular text-text-tertiary">
                     {nodeInfo.execution_metadata?.total_tokens
                       ? `${getTokenCount(nodeInfo.execution_metadata?.total_tokens || 0)} tokens · `
                       : ''}
-                    {`${getTime(nodeInfo.elapsed_time || 0)}`}
+                    {externalInvocationId && nodeInfo.elapsed_time == null
+                      ? t(($) => $['external.overview.testRun.notProvided'], { ns: 'agentRoster' })
+                      : getTime(nodeInfo.elapsed_time ?? 0)}
                   </div>
                 )}
-                {nodeInfo.status !== 'running' && statusLabels[nodeInfo.status] && (
-                  <span className="sr-only">{statusLabels[nodeInfo.status]}</span>
+                {displayStatus !== 'running' && statusLabels[displayStatus] && (
+                  <span className="sr-only">{statusLabels[displayStatus]}</span>
                 )}
-                {nodeInfo.status === 'succeeded' && (
-                  <RiCheckboxCircleFill
+                {displayStatus === 'succeeded' && (
+                  <span
                     aria-hidden="true"
-                    className="ms-2 size-3.5 shrink-0 text-text-success"
+                    className="ms-2 i-ri-checkbox-circle-fill size-3.5 shrink-0 text-text-success"
                   />
                 )}
-                {nodeInfo.status === 'failed' && (
-                  <RiErrorWarningFill
+                {displayStatus === 'failed' && (
+                  <span
                     aria-hidden="true"
-                    className="ms-2 size-3.5 shrink-0 text-text-destructive"
+                    className="ms-2 i-ri-error-warning-fill size-3.5 shrink-0 text-text-destructive"
                   />
                 )}
-                {nodeInfo.status === 'stopped' && (
-                  <RiAlertFill
+                {displayStatus === 'stopped' && (
+                  <span
                     aria-hidden="true"
                     className={cn(
-                      'ms-2 size-4 shrink-0 text-text-warning-secondary',
+                      'ms-2 i-ri-alert-fill size-4 shrink-0 text-text-warning-secondary',
                       inMessage && 'size-3.5',
                     )}
                   />
                 )}
-                {nodeInfo.status === 'paused' && (
-                  <RiPauseCircleFill
+                {displayStatus === 'paused' && (
+                  <span
                     aria-hidden="true"
                     className={cn(
-                      'ms-2 size-4 shrink-0 text-text-warning-secondary',
+                      'ms-2 i-ri-pause-circle-fill size-4 shrink-0 text-text-warning-secondary',
                       inMessage && 'size-3.5',
                     )}
                   />
                 )}
-                {nodeInfo.status === 'exception' && (
-                  <RiAlertFill
+                {displayStatus === 'exception' && (
+                  <span
                     aria-hidden="true"
                     className={cn(
-                      'ms-2 size-4 shrink-0 text-text-warning-secondary',
+                      'ms-2 i-ri-alert-fill size-4 shrink-0 text-text-warning-secondary',
                       inMessage && 'size-3.5',
                     )}
                   />
                 )}
-                {nodeInfo.status === 'running' && (
+                {displayStatus === 'running' && (
                   <div className="flex shrink-0 items-center text-[13px] leading-4 font-medium text-text-accent">
                     <span className="me-2 text-xs font-normal">{statusLabels.running}</span>
-                    <RiLoader2Line aria-hidden="true" className="size-3.5 animate-spin" />
+                    <span aria-hidden="true" className="i-ri-loader-2-line size-3.5 animate-spin" />
                   </div>
                 )}
               </Header>
@@ -295,8 +310,14 @@ const NodePanel: FC<Props> = ({
                     />
                   </dl>
                 )}
+                {externalInvocationId && (
+                  <ExternalAgentInvocationTraceDetails
+                    key={externalInvocationId}
+                    invocationId={externalInvocationId}
+                  />
+                )}
                 <div className={cn('mb-1', hideInfo && 'px-2! py-0.5!')}>
-                  {nodeInfo.status === 'stopped' && (
+                  {displayStatus === 'stopped' && (
                     <StatusContainer status="stopped">
                       {t(($) => $['tracing.stopBy'], {
                         ns: 'workflow',
@@ -304,31 +325,28 @@ const NodePanel: FC<Props> = ({
                       })}
                     </StatusContainer>
                   )}
-                  {nodeInfo.status === 'exception' && (
+                  {displayStatus === 'exception' && (
                     <StatusContainer status="stopped">
                       {localizedError}
-                      <a
-                        href={docLink('/use-dify/debug/error-type')}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-text-accent"
-                      >
+                      <TextLink href={docLink('/use-dify/debug/error-type')} target="_blank">
                         {t(($) => $['common.learnMore'], { ns: 'workflow' })}
-                      </a>
+                      </TextLink>
                     </StatusContainer>
                   )}
-                  {nodeInfo.status === 'failed' && (
+                  {displayStatus === 'failed' && (
                     <StatusContainer status="failed">{localizedError}</StatusContainer>
                   )}
-                  {nodeInfo.status === 'retry' && (
+                  {displayStatus === 'retry' && (
                     <StatusContainer status="failed">{localizedError}</StatusContainer>
                   )}
-                  {nodeInfo.status === 'paused' && (
+                  {displayStatus === 'paused' && (
                     <StatusContainer status="paused">
                       <div className="system-xs-regular text-text-warning">
-                        {t(($) => $['nodes.humanInput.log.reasonContent'], {
-                          ns: 'workflowHumanInput',
-                        })}
+                        {externalInvocationId
+                          ? t(($) => $['external.workflow.waiting'], { ns: 'agentRoster' })
+                          : t(($) => $['nodes.humanInput.log.reasonContent'], {
+                              ns: 'workflowHumanInput',
+                            })}
                       </div>
                     </StatusContainer>
                   )}

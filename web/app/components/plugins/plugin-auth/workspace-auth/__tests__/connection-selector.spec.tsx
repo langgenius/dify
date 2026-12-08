@@ -372,33 +372,37 @@ describe('WorkspaceConnectionSelector', () => {
     },
   )
 
-  it.each([false, true])(
-    'selects Workspace Default separately with legacy default tracking %s',
-    async (trackDefault) => {
-      const user = userEvent.setup()
-      const onAuthorizationItemClick = vi.fn()
-      const onDefaultCredentialChange = vi.fn()
-      renderSelector({
-        credentialId: 'personal-oauth',
-        onAuthorizationItemClick,
-        onDefaultCredentialChange: trackDefault ? onDefaultCredentialChange : undefined,
-      })
-      await user.click(screen.getByRole('button', { name: /^Personal OAuth connection/ }))
-      const defaultChoice = screen.getByRole('button', { name: /^plugin.auth.workspaceDefault/ })
-      expect(defaultChoice).toHaveAttribute('aria-pressed', 'false')
-      await user.click(defaultChoice)
+  const selectWorkspaceDefault = async (onDefaultCredentialChange?: (id?: string) => void) => {
+    const user = userEvent.setup()
+    const onAuthorizationItemClick = vi.fn()
+    renderSelector({
+      credentialId: 'personal-oauth',
+      onAuthorizationItemClick,
+      onDefaultCredentialChange,
+    })
+    await user.click(screen.getByRole('button', { name: /^Personal OAuth connection/ }))
+    const defaultChoice = screen.getByRole('button', { name: /^plugin.auth.workspaceDefault/ })
+    expect(defaultChoice).toHaveAttribute('aria-pressed', 'false')
+    await user.click(defaultChoice)
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'plugin.auth.authorization' }),
+      ).not.toBeInTheDocument(),
+    )
+    return { onAuthorizationItemClick }
+  }
 
-      expect(onAuthorizationItemClick).toHaveBeenCalledExactlyOnceWith(
-        trackDefault ? 'workspace-api' : '',
-      )
-      if (trackDefault) expect(onDefaultCredentialChange).toHaveBeenCalledWith('workspace-api')
-      await waitFor(() =>
-        expect(
-          screen.queryByRole('dialog', { name: 'plugin.auth.authorization' }),
-        ).not.toBeInTheDocument(),
-      )
-    },
-  )
+  it('clears the explicit selection when selecting Workspace Default without legacy default tracking', async () => {
+    const { onAuthorizationItemClick } = await selectWorkspaceDefault()
+    expect(onAuthorizationItemClick).toHaveBeenCalledExactlyOnceWith('')
+  })
+
+  it('passes the workspace default ID when selecting Workspace Default with legacy default tracking', async () => {
+    const onDefaultCredentialChange = vi.fn()
+    const { onAuthorizationItemClick } = await selectWorkspaceDefault(onDefaultCredentialChange)
+    expect(onAuthorizationItemClick).toHaveBeenCalledExactlyOnceWith('workspace-api')
+    expect(onDefaultCredentialChange).toHaveBeenCalledWith('workspace-api')
+  })
 
   it.each(['fixed', 'follow'] as const)(
     'keeps the %s selection contract when the Workspace default changes from A to B',
@@ -660,59 +664,82 @@ describe('WorkspaceConnectionSelector', () => {
     ).not.toBeInTheDocument()
   })
 
+  const openRowActionDialog = async ({
+    name,
+    action,
+    role,
+    title,
+  }: {
+    name: string
+    action: string
+    role: 'dialog' | 'alertdialog'
+    title: string
+  }) => {
+    const user = userEvent.setup()
+    renderSelector()
+    await user.click(screen.getByRole('button', { name: /Team API connection/ }))
+    await user.click(
+      screen.getByRole('button', {
+        name: `common.operation.moreActionsFor:${JSON.stringify({ name })}`,
+      }),
+    )
+    await user.click(screen.getByRole('menuitem', { name: action }))
+
+    const dialog = await screen.findByRole(role, { name: title })
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', { name: 'plugin.auth.authorization' }),
+      ).not.toBeInTheDocument()
+    })
+    expect(dialog).toBeVisible()
+    return { user, dialog }
+  }
+
   it.each([
     {
       name: 'Team API connection',
       action: 'plugin.auth.connection.edit',
-      role: 'dialog',
       title: 'plugin.auth.connection.save',
       field: 'plugin.auth.connection.name',
     },
     {
       name: 'Personal OAuth connection',
       action: 'plugin.auth.connection.edit',
-      role: 'dialog',
       title: 'plugin.auth.connection.save',
       field: 'plugin.auth.connection.name',
     },
     {
       name: 'Team API connection',
       action: 'plugin.auth.connection.replaceApiKey',
-      role: 'dialog',
       title: 'plugin.auth.useApiAuth',
       field: 'plugin.auth.authorizationName',
     },
-    {
-      name: 'Personal OAuth connection',
-      action: 'common.operation.remove',
-      role: 'alertdialog',
-      title: 'datasetDocuments.list.delete.title',
-    },
   ])(
     'keeps $action for $name open after closing the connection popup',
-    async ({ name, action, role, title, field }) => {
-      const user = userEvent.setup()
-      renderSelector()
-      await user.click(screen.getByRole('button', { name: /Team API connection/ }))
-      await user.click(
-        screen.getByRole('button', {
-          name: `common.operation.moreActionsFor:${JSON.stringify({ name })}`,
-        }),
-      )
-      await user.click(screen.getByRole('menuitem', { name: action }))
-
-      const dialog = await screen.findByRole(role, { name: title })
-      await waitFor(() => {
-        expect(
-          screen.queryByRole('dialog', { name: 'plugin.auth.authorization' }),
-        ).not.toBeInTheDocument()
+    async ({ name, action, title, field }) => {
+      const { user, dialog } = await openRowActionDialog({
+        name,
+        action,
+        role: 'dialog',
+        title,
       })
-      expect(dialog).toBeVisible()
-      if (field) expect(within(dialog).getByRole('textbox', { name: field })).toHaveValue(name)
-      else expect(dialog).toHaveTextContent(name)
+      expect(within(dialog).getByRole('textbox', { name: field })).toHaveValue(name)
 
       await user.click(within(dialog).getByRole('button', { name: 'common.operation.cancel' }))
       await waitFor(() => expect(dialog).not.toBeInTheDocument())
     },
   )
+
+  it('keeps remove confirmation for Personal OAuth connection open after closing the connection popup', async () => {
+    const { user, dialog } = await openRowActionDialog({
+      name: 'Personal OAuth connection',
+      action: 'common.operation.remove',
+      role: 'alertdialog',
+      title: 'datasetDocuments.list.delete.title',
+    })
+    expect(dialog).toHaveTextContent('Personal OAuth connection')
+
+    await user.click(within(dialog).getByRole('button', { name: 'common.operation.cancel' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  })
 })

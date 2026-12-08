@@ -1,11 +1,9 @@
 'use client'
-import type { FC } from 'react'
 import type { InputVar, MoreInfo } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
@@ -14,13 +12,13 @@ import { toast } from '@/app/notifications'
 import { hasDuplicateStr } from '@/utils/var'
 import VarItem from './var-item'
 
-type Props = Readonly<{
+type Props = {
   readonly: boolean
   list: InputVar[]
   onChange: (list: InputVar[], moreInfo?: { index: number; payload: MoreInfo }) => void
-}>
+}
 
-const VarList: FC<Props> = ({ readonly, list, onChange }) => {
+const VarList = ({ readonly, list, onChange }: Props) => {
   const { t } = useTranslation(['appDebug', 'workflow'])
 
   const handleVarChange = useCallback(
@@ -52,7 +50,7 @@ const VarList: FC<Props> = ({ readonly, list, onChange }) => {
         return true
       }
     },
-    [list, onChange],
+    [list, onChange, t],
   )
 
   const handleVarRemove = useCallback(
@@ -147,4 +145,4 @@ const VarList: FC<Props> = ({ readonly, list, onChange }) => {
     </>
   )
 }
-export default React.memo(VarList)
+export default memo(VarList)

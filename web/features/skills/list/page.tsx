@@ -4,7 +4,7 @@ import type { UIEvent } from 'react'
 import type { SkillGridState } from './grid'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import dynamic from 'next/dynamic'
 import { useQueryState } from 'nuqs'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -18,6 +18,7 @@ import { getSkillErrorCode, getSkillErrorDetailString } from '../error'
 import { useSkillPermissions } from '../permissions'
 import { SkillGrid } from './grid'
 import { ImportSkillDialogForm } from './import-dialog'
+import { skillsListInfiniteOptions } from './queries'
 import { skillKeywordQueryParser, skillQueryParamNames, skillTagQueryParser } from './query-params'
 import { SkillsToolbar } from './toolbar'
 
@@ -28,8 +29,6 @@ const TagManagementDialog = dynamic(
     ),
   { ssr: false },
 )
-
-const SKILLS_PAGE_SIZE = 20
 
 export default function SkillsPage() {
   const titleId = useId()
@@ -42,7 +41,7 @@ export default function SkillsPage() {
   const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)
   const [keyword] = useQueryState(skillQueryParamNames.keyword, skillKeywordQueryParser)
   const [selectedTags] = useQueryState(skillQueryParamNames.tag, skillTagQueryParser)
-  const debouncedKeyword = useDebounce(keyword.trim(), { wait: 300 })
+  const debouncedKeyword = useDebouncedValue(keyword.trim(), 300)
   const createMutation = useMutation(
     consoleQuery.workspaces.current.skills.post.mutationOptions({
       meta: { errorToast: false },
@@ -53,21 +52,12 @@ export default function SkillsPage() {
       meta: { errorToast: false },
     }),
   )
-  const skillsQuery = useInfiniteQuery({
-    ...consoleQuery.workspaces.current.skills.get.infiniteOptions({
-      input: (pageParam) => ({
-        query: {
-          limit: SKILLS_PAGE_SIZE,
-          page: Number(pageParam),
-          ...(debouncedKeyword ? { keyword: debouncedKeyword } : {}),
-          ...(selectedTags.length > 0 ? { tag: selectedTags } : {}),
-        },
-      }),
-      getNextPageParam: (lastPage) => (lastPage.has_more ? (lastPage.page ?? 1) + 1 : undefined),
-      initialPageParam: 1,
+  const skillsQuery = useInfiniteQuery(
+    skillsListInfiniteOptions({
+      keyword: debouncedKeyword,
+      selectedTags,
     }),
-    refetchOnMount: 'always',
-  })
+  )
   const skills = skillsQuery.data?.pages.flatMap((page) => page.data ?? []) ?? []
   const { fetchNextPage, hasNextPage, isFetchingNextPage, isPending } = skillsQuery
 

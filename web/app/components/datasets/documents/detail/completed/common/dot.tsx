@@ -1,4 +1,4 @@
-import * as React from 'react'
+import { memo } from 'react'
 
 const Dot = () => {
   return <div className="system-xs-medium text-text-quaternary">·</div>
@@ -6,4 +6,4 @@ const Dot = () => {
 
 Dot.displayName = 'Dot'
 
-export default React.memo(Dot)
+export default memo(Dot)

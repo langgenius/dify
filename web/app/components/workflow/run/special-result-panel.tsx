@@ -1,4 +1,6 @@
+import type { ReactNode } from 'react'
 import type { ExternalTraceRun } from './external-trace-row'
+import type { TracingPanelProps } from './tracing-panel'
 import type {
   AgentLogItemWithChildren,
   IterationDurationMap,
@@ -7,9 +9,9 @@ import type {
   NodeTracing,
 } from '@/types/workflow'
 import AgentResultPanel from './agent-log/agent-result-panel'
-import { IterationResultPanel } from './iteration-log'
-import { LoopResultPanel } from './loop-log'
-import { RetryResultPanel } from './retry-log'
+import IterationResultPanel from './iteration-log/iteration-result-panel'
+import LoopResultPanel from './loop-log/loop-result-panel'
+import RetryResultPanel from './retry-log/retry-result-panel'
 
 export type SpecialResultPanelProps = {
   showRetryDetail?: boolean
@@ -31,6 +33,7 @@ export type SpecialResultPanelProps = {
   agentOrToolLogListMap?: Record<string, AgentLogItemWithChildren[]>
   handleShowAgentOrToolLog?: (detail?: AgentLogItemWithChildren) => void
   externalTraceRun?: ExternalTraceRun
+  renderTracingPanel?: (props: TracingPanelProps) => ReactNode
 }
 const SpecialResultPanel = ({
   showRetryDetail,
@@ -52,9 +55,11 @@ const SpecialResultPanel = ({
   agentOrToolLogListMap,
   handleShowAgentOrToolLog,
   externalTraceRun,
+  renderTracingPanel,
 }: SpecialResultPanelProps) => {
   return (
     <div
+      role="presentation"
       onClick={(e) => {
         e.stopPropagation()
         e.nativeEvent.stopImmediatePropagation()
@@ -69,6 +74,7 @@ const SpecialResultPanel = ({
           onBack={setShowIteratingDetailFalse}
           iterDurationMap={iterationResultDurationMap}
           externalTraceRun={externalTraceRun}
+          renderTracingPanel={renderTracingPanel}
         />
       )}
       {showLoopingDetail && !!loopResultList?.length && setShowLoopingDetailFalse && (
@@ -78,6 +84,7 @@ const SpecialResultPanel = ({
           loopDurationMap={loopResultDurationMap}
           loopVariableMap={loopResultVariableMap}
           externalTraceRun={externalTraceRun}
+          renderTracingPanel={renderTracingPanel}
         />
       )}
       {!!agentOrToolLogItemStack?.length && agentOrToolLogListMap && handleShowAgentOrToolLog && (

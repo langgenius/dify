@@ -94,6 +94,8 @@
   "plansCommon.month": "ay",
   "plansCommon.mostPopular": "En Popüler",
   "plansCommon.originalAnnualPrice": "Orijinal yıllık fiyat: ",
+  "plansCommon.planUpdateNotice.cta": "Nelerin değiştiğini görün",
+  "plansCommon.planUpdateNotice.message": "14 Aralık itibarıyla Dify Cloud plan özelliklerini ve limitlerini güncelliyoruz.",
   "plansCommon.priceTip": "iş alanı başına/",
   "plansCommon.priority.priority": "Öncelikli",
   "plansCommon.priority.standard": "Standart",

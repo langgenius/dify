@@ -1,5 +1,4 @@
-import type { FC } from 'react'
-import type { SimpleSubscription } from '@/app/components/plugins/plugin-detail-panel/subscription-list'
+import type { SimpleSubscription } from '@/app/components/plugins/plugin-detail-panel/subscription-list/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { CreateSubscriptionButton } from '@/app/components/plugins/plugin-detail-panel/subscription-list/create'
 import { CreateButtonType } from '@/app/components/plugins/plugin-detail-panel/subscription-list/create/types'
@@ -12,11 +11,11 @@ type TriggerSubscriptionProps = {
   children: React.ReactNode
 }
 
-export const TriggerSubscription: FC<TriggerSubscriptionProps> = ({
+export const TriggerSubscription = ({
   subscriptionIdSelected,
   onSubscriptionChange,
   children,
-}) => {
+}: TriggerSubscriptionProps) => {
   const { subscriptions } = useSubscriptionList()
   const subscriptionCount = subscriptions?.length || 0
 
