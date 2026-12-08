@@ -176,7 +176,9 @@ describe('Pricing Modal Flow', () => {
       const user = userEvent.setup()
       await render(<Pricing />)
 
-      await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
+      await waitFor(() =>
+        expect(document.querySelector('[aria-busy="true"]')).not.toBeInTheDocument(),
+      )
       expect(screen.getByRole('radio', { name: 'billing.pricing.monthly' })).toBeChecked()
       await user.click(screen.getByRole('radio', { name: /billing\.pricing\.annually/ }))
       expect(

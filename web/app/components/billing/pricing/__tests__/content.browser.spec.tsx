@@ -40,11 +40,13 @@ async function setup(options: Parameters<typeof createConsoleQueryWrapper>[0] = 
   )
 }
 
+const isBusy = (container: HTMLElement) => container.querySelector('[aria-busy="true"]') !== null
+
 it('keeps prices and interval selection available while purchases wait for features', async () => {
   const request = createDeferred<Awaited<ReturnType<typeof consoleClient.features.get>>>()
   fake.console.features.get.mockReturnValue(request.promise)
   const screen = await setup()
-  await expect.element(screen.getByRole('status')).toHaveTextContent('appApi.loading')
+  await expect.poll(() => isBusy(screen.container)).toBe(true)
   await expect
     .element(
       screen.getByRole('link', {
@@ -62,7 +64,7 @@ it('keeps prices and interval selection available while purchases wait for featu
   await expect
     .element(screen.getByRole('button', { name: 'billing.plansCommon.manageSubscription' }))
     .toBeEnabled()
-  await expect.element(screen.getByRole('status')).not.toBeInTheDocument()
+  expect(isBusy(screen.container)).toBe(false)
 })
 
 it('shows the payable annual or monthly price for the selected named interval', async () => {
@@ -133,7 +135,7 @@ it('starts cached eligible education accounts on annual pricing with the discoun
   await expect
     .element(screen.getByRole('button', { name: 'education.useEducationDiscount' }))
     .toBeEnabled()
-  await expect.element(screen.getByRole('status')).not.toBeInTheDocument()
+  expect(isBusy(screen.container)).toBe(false)
 })
 
 it('keeps prices readable after features fail and restores purchases through Retry', async () => {

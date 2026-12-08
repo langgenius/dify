@@ -20,7 +20,7 @@ const intervalOptionClassName =
   'group/interval relative flex min-w-0 flex-1 cursor-pointer flex-wrap items-center justify-center gap-1 rounded-full px-3 py-1 text-lg leading-6 font-medium text-(--pricing-subdued) outline-state-accent-solid focus-visible:outline-2 focus-visible:outline-offset-2 forced-colors:data-checked:underline data-checked:text-(--pricing-ink) sm:min-w-[190px] sm:flex-none sm:px-6 sm:text-2xl sm:leading-[30px]'
 
 export function PricingContent() {
-  const { t } = useTranslation(['appApi', 'billing', 'common'])
+  const { t } = useTranslation(['billing', 'common'])
   const featuresQuery = useQuery(consoleQuery.features.get.queryOptions())
   const { data: features } = featuresQuery
   const canManageBilling = useAtomValue(isCurrentWorkspaceManagerAtom)
@@ -94,7 +94,7 @@ export function PricingContent() {
         </RadioItem>
       </RadioGroup>
       <div>
-        {pricingError ? (
+        {pricingError && (
           <div
             role="alert"
             className="flex w-full items-center justify-center gap-3 border-b border-divider-accent p-3"
@@ -109,15 +109,12 @@ export function PricingContent() {
               {t(($) => $['operation.retry'], { ns: 'common' })}
             </Button>
           </div>
-        ) : (
-          !isCheckoutReady && (
-            <span role="status" className="sr-only">
-              {t(($) => $.loading, { ns: 'appApi' })}
-            </span>
-          )
         )}
         <PlanFeatureInfotip>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div
+            aria-busy={!pricingError && !isCheckoutReady}
+            className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
+          >
             <CloudPlanCard plan="sandbox" billingInterval={billingInterval} billing={billing} />
             <CloudPlanCard
               plan="professional"
