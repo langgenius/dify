@@ -37,6 +37,7 @@ from services.agent_calls.contracts import (
     AdmissionRequest,
     CallStatus,
     DispatchInput,
+    InvalidAgentCallError,
     JsonValue,
     MessageKind,
     OutputFormat,
@@ -530,3 +531,48 @@ def test_native_observe_releases_lease_on_error_and_coalesces_progress_deltas() 
     progress = [m for m in messages if m.kind == MessageKind.PROGRESS]
     assert len(progress) == 1
     assert progress[0].payload == {"text": "Hello world!"}
+
+
+# ---------------------------------------------------------------------------
+# P1-7: Single-step Workflow node debug (workflow_run_id=None) registers cleanly
+# ---------------------------------------------------------------------------
+def test_register_parent_allows_single_step_workflow_debug_without_workflow_run_id() -> None:
+    sessions = _sqlite_sessions()
+    repo = SqlAlchemyAgentCallRepository(sessions)
+    calls = AgentCallService(repository=repo, policy=_AllowAllPolicy())
+    now = datetime.now(UTC).replace(tzinfo=None)
+    node_exec_id = _id()
+
+    # Single-step debug: root_run_id == parent_node_execution_id and workflow_run_id is None
+    debug_scope = ParentScope(
+        tenant_id=_id(),
+        app_id=_id(),
+        root_run_id=node_exec_id,
+        parent_run_id=_id(),
+        parent_agent_id=_id(),
+        principal_kind=PrincipalKind.ACCOUNT,
+        principal_id=_id(),
+        surface=ParentSurface.WORKFLOW,
+        workflow_run_id=None,
+        parent_node_execution_id=node_exec_id,
+    )
+    calls.register_parent(ParentRegistration(debug_scope, now + timedelta(minutes=5)))
+    admitted = calls.admit(debug_scope, AdmissionRequest("k-dbg", Target(TargetKind.DIFY, _id()), "debug"))
+    permit = calls.dispatch(debug_scope, admitted.call_id)
+    assert permit is not None
+
+    # Mismatched root_run_id without workflow_run_id must still be rejected
+    bad_scope = ParentScope(
+        tenant_id=_id(),
+        app_id=_id(),
+        root_run_id=_id(),
+        parent_run_id=_id(),
+        parent_agent_id=_id(),
+        principal_kind=PrincipalKind.ACCOUNT,
+        principal_id=_id(),
+        surface=ParentSurface.WORKFLOW,
+        workflow_run_id=None,
+        parent_node_execution_id=_id(),
+    )
+    with pytest.raises(InvalidAgentCallError, match="invalid_parent_surface"):
+        calls.register_parent(ParentRegistration(bad_scope, now + timedelta(minutes=5)))

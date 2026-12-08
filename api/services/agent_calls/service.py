@@ -83,7 +83,10 @@ class AgentCallService:
             case ParentSurface.AGENT_APP if scope.workflow_run_id is None and scope.parent_node_execution_id is None:
                 _validate_id(scope.conversation_id)
             case ParentSurface.WORKFLOW if scope.conversation_id is None:
-                _validate_id(scope.workflow_run_id)
+                if scope.workflow_run_id is not None:
+                    _validate_id(scope.workflow_run_id)
+                elif scope.root_run_id != scope.parent_node_execution_id:
+                    raise InvalidAgentCallError("invalid_parent_surface")
                 _validate_id(scope.parent_node_execution_id)
             case _:
                 raise InvalidAgentCallError("invalid_parent_surface")
