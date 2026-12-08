@@ -150,7 +150,7 @@ it('allows a custom mutationFn inside generated mutation options', () => {
         'useMutation(consoleQuery.apps.post.mutationOptions({ mutationFn: consoleClient.apps.post }))',
         // Replacing the generated key, or leaving the generated options, loses the guarantee.
         "useMutation(consoleQuery.apps.post.mutationOptions({ mutationKey: ['apps'], mutationFn: (input) => consoleClient.apps.post(input) }))",
-        'useMutation({ ...consoleQuery.apps.post.mutationOptions(), mutationFn: (input) => consoleClient.apps.post(input) })',
+        'useMutation({ ...buildOptions(), mutationFn: (input) => consoleClient.apps.post(input) })',
         'useMutation(mutationOptions({ mutationFn: (input) => consoleClient.apps.post(input) }))',
         'useMutation(createAppMutationOptions({ mutationFn: (input) => consoleClient.apps.post(input) }))',
         'useMutation(consoleQuery.apps.post.mutationOptions({ meta: { retry: { mutationFn: () => consoleClient.apps.post({}) } } }))',
@@ -163,6 +163,69 @@ it('allows a custom mutationFn inside generated mutation options', () => {
       ].join('\n'),
     ),
   ).toEqual([11, 12, 13, 14, 15, 16, 16, 17, 18, 19])
+})
+
+it('allows a custom mutationFn beside spread generated mutation options', () => {
+  expect(
+    lintFixture(
+      [
+        // The spread keeps the generated key, metadata, and policy callbacks.
+        'useMutation({ ...consoleQuery.apps.post.mutationOptions(), mutationFn: (input) => consoleClient.apps.post(input) })',
+        'useMutation({ ...consoleQuery.apps.post.mutationOptions(), mutationFn: consoleClient.apps.post, retry: 1 })',
+        'const options = consoleQuery.apps.byAppId.put.mutationOptions()',
+        'useMutation({ ...options, mutationFn: (input) => consoleClient.apps.byAppId.put(input) })',
+        'useMutation({ ...extra, ...consoleQuery.apps.post.mutationOptions(), mutationFn: (input) => consoleClient.apps.post(input) })',
+        // Replacing the key, or possibly replacing it through a later spread or computed key, loses it.
+        "useMutation({ ...consoleQuery.apps.post.mutationOptions(), mutationKey: ['apps'], mutationFn: (input) => consoleClient.apps.post(input) })",
+        'useMutation({ ...consoleQuery.apps.post.mutationOptions(), ...extra, mutationFn: (input) => consoleClient.apps.post(input) })',
+        'useMutation({ ...consoleQuery.apps.post.mutationOptions(), [name]: value, mutationFn: (input) => consoleClient.apps.post(input) })',
+        // A spread after `mutationFn` replaces it with the generated request.
+        'useMutation({ mutationFn: (input) => consoleClient.apps.post(input), ...consoleQuery.apps.post.mutationOptions() })',
+        // Replacing a callback drops the policy; the spread override is reported as well.
+        'useMutation({ ...consoleQuery.apps.post.mutationOptions(), mutationFn: (input) => consoleClient.apps.post(input), onSuccess() {} })',
+        // Only generated console factories and bindings that cannot be reassigned are trusted.
+        'useMutation({ ...createAppMutationOptions(), mutationFn: (input) => consoleClient.apps.post(input) })',
+        'let mutable = consoleQuery.apps.post.mutationOptions()',
+        'useMutation({ ...mutable, mutationFn: (input) => consoleClient.apps.post(input) })',
+        'function save(options) {',
+        '  return useMutation({ ...options, mutationFn: (input) => consoleClient.apps.byAppId.put(input) })',
+        '}',
+      ].join('\n'),
+    ),
+  ).toEqual([6, 7, 8, 9, 10, 10, 11, 13, 15])
+})
+
+it('reports writes that belong to another procedure than the generated options', () => {
+  expect(
+    lintFixture(
+      [
+        'useMutation(consoleQuery.apps.post.mutationOptions({ mutationFn: (input) => consoleClient.datasets.post(input) }))',
+        'useMutation(',
+        '  consoleQuery.apps.post.mutationOptions({',
+        '    mutationFn: async (input) => {',
+        '      const app = await consoleClient.apps.post(input)',
+        '      await consoleClient.datasets.byDatasetId.patch({ params: { dataset_id: app.id } })',
+        '      await consoleClient.apps.byAppId.put({ params: { app_id: app.id } })',
+        '      return app',
+        '    },',
+        '  }),',
+        ')',
+        'useMutation(consoleQuery.apps.post.mutationOptions({ mutationFn: consoleClient.apps.byAppId.put }))',
+        'useMutation({ ...consoleQuery.apps.post.mutationOptions(), mutationFn: (input) => consoleClient.datasets.post(input) })',
+        'useMutation(consoleQuery.apps.byAppId.put.mutationOptions({ mutationFn: (input) => consoleClient.apps.post(input) }))',
+        'useMutation(consoleQuery.apps.post.mutationOptions({ mutationFn: (input) => consoleClient[scope].post(input) }))',
+        // Reads and the procedure's own write stay allowed.
+        'useMutation(',
+        '  consoleQuery.apps.post.mutationOptions({',
+        '    mutationFn: async (input) => {',
+        '      await consoleClient.datasets.get()',
+        '      return consoleClient.apps.post(input)',
+        '    },',
+        '  }),',
+        ')',
+      ].join('\n'),
+    ),
+  ).toEqual([1, 4, 12, 13, 14, 15])
 })
 
 it('allows generated mutation options, reads, and writes outside mutationFn', () => {

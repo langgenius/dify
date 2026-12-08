@@ -262,6 +262,11 @@ the translation calls.
   `.patch`, `.delete`) directly: such a mutation has no oRPC `mutationKey`, skips
   `web/service/console/policies/`, and is invisible to
   `web/service/console/mutation-invalidation.ts`. Use `consoleQuery.*.mutationOptions()`.
+  A custom `mutationFn` is allowed where the generated key and policy still surround it:
+  inside `consoleQuery.<path>.mutationOptions({ mutationFn })`, or beside a spread such as
+  `{ ...consoleQuery.<path>.mutationOptions(), mutationFn }` that no later property or
+  spread strips of its `mutationKey` or callbacks. Every write in that `mutationFn` must be
+  the same procedure, `consoleClient.<path>`; a write to another procedure is reported.
   A mutation that genuinely orchestrates several writes may opt out with a documented
   inline disable directive; existing occurrences are baselined in `oxlint-suppressions.json`.
 - `dify/no-manual-query-key-concat` forbids `queryKey` arrays that spread a generated
