@@ -170,7 +170,11 @@
   "results.status.passed": "Aprovado",
   "results.title": "Detalhes do teste",
   "title": "Avaliação",
-  "unavailableUntilPublished": "Publique primeiro para configurar a avaliação.",
+  "unpublishedPreview.apps.description": "A avaliação só é executada em fluxos de trabalho publicados.",
+  "unpublishedPreview.apps.title": "Publique seu fluxo de trabalho antes de configurar a avaliação.",
+  "unpublishedPreview.goToOrchestrate": "Ir para Orquestrar",
+  "unpublishedPreview.snippets.description": "A avaliação só é executada em trechos publicados.",
+  "unpublishedPreview.snippets.title": "Publique seu trecho antes de configurar a avaliação.",
   "upgradePreview.description": "Execute testes em lote com várias métricas para avaliar e melhorar o desempenho.",
   "upgradePreview.title": "Faça upgrade para avaliar seus aplicativos, bases de conhecimento e agentes"
 }

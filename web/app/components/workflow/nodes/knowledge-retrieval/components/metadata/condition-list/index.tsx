@@ -1,6 +1,5 @@
 import type { MetadataShape } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiLoopLeftLine } from '@remixicon/react'
 import { LogicalOperator } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import ConditionItem from './condition-item'
 
@@ -40,7 +39,7 @@ const ConditionList = ({
             onClick={() => handleToggleConditionLogicalOperator()}
           >
             {logical_operator.toUpperCase()}
-            <RiLoopLeftLine className="ms-0.5 size-3" />
+            <span aria-hidden="true" className="ms-0.5 i-ri-loop-left-line size-3" />
           </button>
         </div>
       )}

@@ -1,9 +1,7 @@
 'use client'
 
-import type { FC } from 'react'
 import type { ConfigurationViewModel } from '../hooks/configuration-view-model'
 import type { InstallBundleCompleteCallback } from '@/app/components/plugins/install-plugin/install-bundle'
-import { CodeBracketIcon } from '@heroicons/react/20/solid'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -27,7 +25,7 @@ import {
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { produce } from 'immer'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppPublisher from '@/app/components/app/app-publisher/features-wrapper'
 import Config from '@/app/components/app/configuration/config'
@@ -41,11 +39,12 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import PluginDependency from '@/app/components/workflow/plugin-dependency'
 import ConfigContext from '@/context/debug-configuration'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { isAgentV2Enabled } from '@/features/agent-v2/feature-flag'
 import { ModelModeType } from '@/types/app'
 import { LegacyAgentBadge } from './legacy-agent-badge'
 
-const ConfigurationView: FC<ConfigurationViewModel> = ({
+const ConfigurationView = ({
   appPublisherProps,
   contextValue,
   featuresData,
@@ -79,7 +78,7 @@ const ConfigurationView: FC<ConfigurationViewModel> = ({
   showLoading,
   showUseGPT4Confirm,
   setShowUseGPT4Confirm,
-}) => {
+}: ConfigurationViewModel) => {
   const { t } = useTranslation(['appDebug', 'common'])
   const debugWithMultipleModel = appPublisherProps.debugWithMultipleModel
   const showLegacyAgentBadge = isAgentV2Enabled() && contextValue.mode === 'agent-chat'
@@ -111,7 +110,7 @@ const ConfigurationView: FC<ConfigurationViewModel> = ({
   }
 
   return (
-    <ConfigContext.Provider value={contextValue}>
+    <ContextSelectorProvider context={ConfigContext} value={contextValue}>
       <FeaturesProvider features={featuresData}>
         <>
           <div className="flex h-full flex-col">
@@ -162,7 +161,10 @@ const ConfigurationView: FC<ConfigurationViewModel> = ({
                         onClick={onOpenDebugPanel}
                       >
                         <span>{t(($) => $['operation.debugConfig'], { ns: 'appDebug' })}</span>
-                        <CodeBracketIcon className="size-4 text-text-tertiary" />
+                        <span
+                          aria-hidden="true"
+                          className="i-ri-code-s-slash-line size-4 text-text-tertiary"
+                        />
                       </Button>
                     )}
                     <AppPublisher {...appPublisherProps} />
@@ -298,8 +300,8 @@ const ConfigurationView: FC<ConfigurationViewModel> = ({
           <PluginDependency onInstallComplete={isAgent ? handlePluginInstallComplete : undefined} />
         </>
       </FeaturesProvider>
-    </ConfigContext.Provider>
+    </ContextSelectorProvider>
   )
 }
 
-export default React.memo(ConfigurationView)
+export default memo(ConfigurationView)

@@ -170,7 +170,11 @@
   "results.status.passed": "Réussi",
   "results.title": "Détails du test",
   "title": "Évaluation",
-  "unavailableUntilPublished": "Publiez d’abord pour configurer l’évaluation.",
+  "unpublishedPreview.apps.description": "L’évaluation ne s’exécute que sur les workflows publiés.",
+  "unpublishedPreview.apps.title": "Publiez votre workflow avant de configurer l’évaluation.",
+  "unpublishedPreview.goToOrchestrate": "Aller à Orchestrer",
+  "unpublishedPreview.snippets.description": "L’évaluation ne s’exécute que sur les extraits publiés.",
+  "unpublishedPreview.snippets.title": "Publiez votre extrait avant de configurer l’évaluation.",
   "upgradePreview.description": "Lancez des tests par lots avec plusieurs métriques pour évaluer et améliorer les performances.",
   "upgradePreview.title": "Passez à un plan supérieur pour évaluer vos applications, bases de connaissances et agents"
 }

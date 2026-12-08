@@ -17,23 +17,21 @@ import { useMarketplace } from '@/features/marketplace/client'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { PluginSource } from '../types'
 
-type OperationMenuProps = Readonly<
-  Pick<MenuContentProps, 'side' | 'align'> & {
-    source: PluginSource
-    marketplacePlugin?: MarketplacePluginRef
-    repo?: string
-    onInfo: () => void
-    onCheckVersion: () => void
-    onRemove: () => void
-    onViewReadme?: () => void
-    popupClassName?: string
-    triggerSize?: 'm' | 'xs'
-    triggerAriaLabel?: string
-    destructiveRemove?: boolean
-    showCheckVersion?: boolean
-    showRemove?: boolean
-  }
->
+type OperationMenuProps = Pick<MenuContentProps, 'side' | 'align'> & {
+  source: PluginSource
+  marketplacePlugin?: MarketplacePluginRef
+  repo?: string
+  onInfo: () => void
+  onCheckVersion: () => void
+  onRemove: () => void
+  onViewReadme?: () => void
+  popupClassName?: string
+  triggerSize?: 'm' | 'xs'
+  triggerAriaLabel?: string
+  destructiveRemove?: boolean
+  showCheckVersion?: boolean
+  showRemove?: boolean
+}
 
 export function OperationMenu({
   source,

@@ -1,4 +1,5 @@
 from dataclasses import asdict
+from functools import partial
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
@@ -23,6 +24,7 @@ from repositories.agent.agent_drafts import (
     get_or_create_agent_draft,
     save_agent_draft,
 )
+from repositories.agent.agent_knowledge_repository import read_agent_knowledge_space_roles
 from repositories.agent.agent_roster_queries import project_agent_draft_summary
 from services.agent.app_composer import composer_validation_findings
 from services.agent.app_composer_store import AgentComposerSnapshotMissingError
@@ -41,6 +43,7 @@ from services.entities.agent_entities import (
     ComposerSaveStrategy,
     ComposerVariant,
 )
+from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
 
 
 class AgentComposerService:
@@ -120,7 +123,8 @@ class AgentComposerService:
         ComposerConfigValidator.validate_draft_save_payload(payload)
 
         validate_agent_knowledge_spaces(
-            session=session,
+            read_roles=partial(read_agent_knowledge_space_roles, session),
+            rbac=DifyKnowledgeFSProductRBACPort(),
             tenant_id=tenant_id,
             account_id=account_id,
             agent_soul=payload.agent_soul,

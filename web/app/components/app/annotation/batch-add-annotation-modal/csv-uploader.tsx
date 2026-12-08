@@ -1,19 +1,17 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useId, useState } from 'react'
+import { memo, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-export type Props = Readonly<{
+export type Props = {
   file: File | undefined
   updateFile: (file?: File) => void
-}>
+}
 
-const CSVUploader: FC<Props> = ({ file, updateFile }) => {
+const CSVUploader = ({ file, updateFile }: Props) => {
   const { t } = useTranslation(['appAnnotation', 'common', 'datasetCreation'])
   const errorId = useId()
   const [error, setError] = useState<string | null>(null)
@@ -96,4 +94,4 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
   )
 }
 
-export default React.memo(CSVUploader)
+export default memo(CSVUploader)

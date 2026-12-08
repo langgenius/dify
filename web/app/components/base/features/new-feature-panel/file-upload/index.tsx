@@ -1,8 +1,6 @@
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiEqualizer2Line } from '@remixicon/react'
 import { produce } from 'immer'
-import * as React from 'react'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
@@ -10,10 +8,10 @@ import FeatureCard from '@/app/components/base/features/new-feature-panel/featur
 import SettingModal from '@/app/components/base/features/new-feature-panel/file-upload/setting-modal'
 import { FeatureEnum } from '@/app/components/base/features/types'
 
-type Props = Readonly<{
+type Props = {
   disabled: boolean
   onChange?: OnFeaturesChange
-}>
+}
 
 const FileUpload = ({ disabled, onChange }: Props) => {
   const { t } = useTranslation(['common', 'fileUpload'])
@@ -95,7 +93,7 @@ const FileUpload = ({ disabled, onChange }: Props) => {
                 onChange={onChange}
               >
                 <Button className="w-full" disabled={disabled}>
-                  <RiEqualizer2Line className="size-4" />
+                  <span aria-hidden="true" className="i-ri-equalizer-2-line size-4" />
                   {t(($) => $['operation.settings'], { ns: 'common' })}
                 </Button>
               </SettingModal>

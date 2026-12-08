@@ -3,6 +3,7 @@
 import type { DialogPopupProps, DialogTriggerProps } from '@langgenius/dify-ui/dialog'
 import type { ComponentProps, ReactNode, RefObject } from 'react'
 import type { StepByStepTourTaskId, StepByStepTourTaskView } from './types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -278,9 +279,7 @@ export function TourChecklistPill({
     >
       <span aria-hidden className="i-custom-vender-line-education-lesson-open-01 size-4 shrink-0" />
       <span className="w-26 shrink-0 truncate system-sm-medium">{title}</span>
-      <span className="flex min-w-4 shrink-0 items-center justify-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary tabular-nums">
-        {`${progress.completed}/${progress.total}`}
-      </span>
+      <Badge size="xs">{`${progress.completed}/${progress.total}`}</Badge>
     </button>
   )
 }

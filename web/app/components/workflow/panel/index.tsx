@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { VersionHistoryPanelProps } from '@/app/components/workflow/panel/version-history-panel'
 import dynamic from 'next/dynamic'
 import { memo, useCallback, useEffect } from 'react'
@@ -70,7 +69,7 @@ const useResizeObserver = (callback: (width: number) => void) =>
     [callback],
   )
 
-const Panel: FC<PanelProps> = ({ components, versionHistoryPanelProps }) => {
+const Panel = ({ components, versionHistoryPanelProps }: PanelProps) => {
   const selectedNode = useReactflow(
     useShallow((s) => {
       const nodes = s.getNodes()

@@ -1,11 +1,10 @@
 'use client'
-import type { ChangeEvent, FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type { VarGroupItem as VarGroupItemType } from '../types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
-import { RiDeleteBinLine } from '@remixicon/react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
@@ -21,7 +20,7 @@ type Payload = VarGroupItemType & {
   group_name?: string
 }
 
-type Props = Readonly<{
+type Props = {
   readOnly: boolean
   nodeId: string
   payload: Payload
@@ -31,9 +30,9 @@ type Props = Readonly<{
   canRemove?: boolean
   onRemove?: () => void
   availableVars: NodeOutPutVar[]
-}>
+}
 
-const VarGroupItem: FC<Props> = ({
+const VarGroupItem = ({
   readOnly,
   nodeId,
   payload,
@@ -43,7 +42,7 @@ const VarGroupItem: FC<Props> = ({
   canRemove,
   onRemove,
   availableVars,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['appDebug', 'workflow', 'common'])
 
   const handleAddVariable = useCallback(
@@ -154,7 +153,7 @@ const VarGroupItem: FC<Props> = ({
                 className="ms-0.5 hidden rounded-md p-1 text-text-tertiary group-hover:block hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={onRemove}
               >
-                <RiDeleteBinLine className="size-4" />
+                <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
               </button>
             )}
           </div>
@@ -164,11 +163,7 @@ const VarGroupItem: FC<Props> = ({
       }
       operations={
         <div className="flex h-6 items-center space-x-2">
-          {payload.variables.length > 0 && (
-            <div className="flex h-4.5 items-center rounded-[5px] border border-divider-deep px-1 system-2xs-medium-uppercase text-text-tertiary">
-              {payload.output_type}
-            </div>
-          )}
+          {payload.variables.length > 0 && <Badge>{payload.output_type.toUpperCase()}</Badge>}
           {!readOnly ? (
             <VarReferencePicker
               isAddBtnTrigger
@@ -195,4 +190,4 @@ const VarGroupItem: FC<Props> = ({
     </Field>
   )
 }
-export default React.memo(VarGroupItem)
+export default memo(VarGroupItem)

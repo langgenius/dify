@@ -7,7 +7,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiArrowDownSLine, RiCloseCircleFill } from '@remixicon/react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useCategories } from '../../hooks'
@@ -63,7 +62,9 @@ const CategoriesFilter = ({ value, onChange }: CategoriesFilterProps) => {
                   </span>
                 )}
               </span>
-              {!selectedTagsLength && <RiArrowDownSLine aria-hidden="true" className="size-4" />}
+              {!selectedTagsLength && (
+                <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4" />
+              )}
             </Button>
           }
         />
@@ -81,7 +82,10 @@ const CategoriesFilter = ({ value, onChange }: CategoriesFilterProps) => {
               onChange([])
             }}
           >
-            <RiCloseCircleFill aria-hidden="true" className="size-4 text-text-quaternary" />
+            <span
+              aria-hidden="true"
+              className="i-ri-close-circle-fill size-4 text-text-quaternary"
+            />
           </IconButton>
         )}
       </div>

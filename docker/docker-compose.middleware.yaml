@@ -1,7 +1,7 @@
 services:
   # The postgres database.
   db_postgres:
-    image: postgres:15-alpine
+    image: ${POSTGRES_IMAGE:-postgres:15-alpine}
     profiles:
       - ""
       - postgresql
@@ -41,7 +41,7 @@ services:
       retries: 30
 
   db_mysql:
-    image: mysql:8.0
+    image: ${MYSQL_IMAGE:-mysql:8.0}
     profiles:
       - mysql
     restart: always
