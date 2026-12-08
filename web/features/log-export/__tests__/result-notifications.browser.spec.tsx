@@ -172,6 +172,7 @@ const cardRegion = () => page.getByRole('region', { name: 'Export logs', exact: 
 const readyCard = () => page.getByRole('article', { name: 'Log export ready' })
 const failedCard = () => page.getByRole('article', { name: 'Log export failed' })
 const dialog = () => page.getByRole('dialog', { name: 'Export logs' })
+const announcement = () => page.getByRole('status')
 
 function finish(taskStatus: 'ready' | 'failed', id = taskId) {
   status = taskStatus
@@ -315,6 +316,7 @@ it('consumes a result shown in the open progress dialog rather than replaying it
   await dialog().getByRole('button', { name: 'Close' }).last().click()
   await expect.element(dialog()).not.toBeInTheDocument()
   await expect.element(readyCard()).not.toBeInTheDocument()
+  await expect.element(announcement()).toHaveTextContent('')
   expect(resultPage(currentScope)).toEqual([])
 })
 
@@ -367,6 +369,7 @@ it('shows at most three offline results, refills on dismissal, and uses one card
   ])
   const { screen } = await renderConsole()
   await expect.element(cardRegion().getByText('View 1 more')).toBeVisible()
+  await expect.element(announcement()).toHaveTextContent('')
   expect(cardRegion().getByRole('article').elements()).toHaveLength(3)
   await expect.element(cardRegion().getByText('Agent logs')).not.toBeInTheDocument()
   await cardRegion().getByRole('button', { name: 'View 1 more' }).click()
@@ -388,6 +391,7 @@ it('shows at most three offline results, refills on dismissal, and uses one card
   await expect.element(failedCard()).toBeVisible()
   await expect.element(cardRegion().getByText('Newest export')).not.toBeInTheDocument()
   await expect.element(cardRegion().getByText('Expired export')).not.toBeInTheDocument()
+  await expect.element(announcement()).toHaveTextContent('')
   await page.viewport(1280, 800)
 })
 
@@ -433,6 +437,7 @@ it('does not advance on a failed or filtered-empty next page, and can still reac
   await viewMore.click()
   await expect.element(cardRegion().getByText('Later')).toBeVisible()
   await expect.element(cardRegion().getByText('First')).not.toBeInTheDocument()
+  await expect.element(announcement()).toHaveTextContent('')
   await cardRegion().getByRole('button', { name: 'Back' }).click()
   await expect.element(cardRegion().getByText('First')).toBeVisible()
 })
@@ -483,6 +488,34 @@ it('keeps operations and export notifications separately reachable in the real C
   await page.getByRole('button', { name: 'Dismiss notice' }).click()
   await expect.element(title).not.toBeInTheDocument()
   await expect.element(cardRegion()).toBeVisible()
+})
+
+it('announces new terminal results once without announcing initial history, pagination or a repeated read', async () => {
+  const old = createResult({ app_name: 'Offline result' })
+  resultsByScope.set(scopeKey(currentScope), [old])
+  await renderConsole()
+  await expect.element(cardRegion().getByText('Offline result')).toBeVisible()
+  await expect.element(announcement()).toHaveTextContent('')
+  const live = announcement().element()
+  const failed = createResult({ task_id: retryId, app_name: 'New failure', status: 'failed' })
+  resultsByScope.set(scopeKey(currentScope), [failed, old])
+  announceOtherTab()
+  await expect.element(announcement()).toHaveTextContent('Log export failed: New failure')
+  expect(announcement().element()).toBe(live)
+  const text = live.firstChild
+  const reads = resultApi().get.mock.calls.length
+  announceOtherTab()
+  await expect.poll(() => resultApi().get.mock.calls.length).toBeGreaterThan(reads)
+  expect(live.firstChild).toBe(text)
+  const ready = createResult({ task_id: v4(), app_name: 'New completion' })
+  resultsByScope.set(scopeKey(currentScope), [ready, failed, old])
+  announceOtherTab()
+  await expect.element(announcement()).toHaveTextContent('Log export ready: New completion')
+  expect(live.firstChild).not.toBe(text)
+  resultsByScope.set(scopeKey(currentScope), [])
+  announceOtherTab()
+  await expect.element(cardRegion()).not.toBeInTheDocument()
+  await expect.element(announcement()).toHaveTextContent('')
 })
 
 it('downloads through the existing kind/workspace route, and consumes the card across tabs', async () => {

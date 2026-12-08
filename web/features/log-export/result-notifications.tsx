@@ -17,7 +17,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
@@ -91,6 +91,13 @@ function LogExportResultTracker({
     result: Result
     task: LogExportRetryResponse
   }>()
+  const liveRegionRef = useRef<HTMLDivElement>(null)
+  const observedResultsRef = useRef<{
+    ids: Set<string>
+    hadResults: boolean
+    hasActive: boolean
+    announced: string[]
+  }>(null)
   const options = logExportResultsApi.get.infiniteOptions({
     input: (offset: number) => ({ query: { ...scope, offset } }),
     initialPageParam: 0,
@@ -135,6 +142,46 @@ function LogExportResultTracker({
     ...pageResults.map((result) => Date.parse(result.expires_at)).filter((expiry) => expiry > now),
   )
   const { fetchNextPage, hasNextPage, isFetching, isError } = query
+
+  useEffect(() => {
+    const pages = query.data?.pages
+    const head = pages?.[0]
+    if (readDenied) liveRegionRef.current?.replaceChildren()
+    if (!query.isFetchedAfterMount || !query.isSuccess || !pages || !head) return
+    const previous = observedResultsRef.current
+    const ids = previous?.ids ?? new Set<string>()
+    let announced = previous?.announced ?? []
+    const available = availableResults(
+      pages.flatMap((page) => page.results),
+      now,
+      visibleProgress,
+    )
+    if (announced.some((id) => !available.some((result) => result.task_id === id))) {
+      liveRegionRef.current?.replaceChildren()
+      announced = []
+    }
+    const firstKnown = head.results.findIndex((result) => ids.has(result.task_id))
+    // Only newly completed results at the head, never the initial recovery or older pages.
+    if (previous && (firstKnown !== -1 || !previous.hadResults || previous.hasActive)) {
+      const latest = head.results.slice(0, firstKnown === -1 ? undefined : firstKnown)
+      const arrived = availableResults(latest, now, visibleProgress)
+      const messages = arrived.map(
+        (result) =>
+          `${t(($) => $[result.status === 'ready' ? 'export.notificationReady' : 'export.notificationFailed'], { ns: 'appLog' })}: ${result.app_name}`,
+      )
+      if (messages.length) {
+        liveRegionRef.current?.replaceChildren(document.createTextNode(messages.join('\n')))
+        announced = arrived.map((result) => result.task_id)
+      }
+    }
+    for (const page of pages) for (const result of page.results) ids.add(result.task_id)
+    observedResultsRef.current = {
+      ids,
+      hadResults: pages.some((page) => page.results.length > 0) || head.next_offset != null,
+      hasActive: head.has_active,
+      announced,
+    }
+  }, [now, query.data, query.isFetchedAfterMount, query.isSuccess, readDenied, t, visibleProgress])
 
   useEffect(() => {
     if (
@@ -199,6 +246,13 @@ function LogExportResultTracker({
 
   return (
     <>
+      <div
+        ref={liveRegionRef}
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+      />
       {shown.length > 0 && (
         <section
           aria-label={t(($) => $['export.title'], { ns: 'appLog' })}
