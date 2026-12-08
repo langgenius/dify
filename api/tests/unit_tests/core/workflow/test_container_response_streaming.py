@@ -1,3 +1,4 @@
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from time import perf_counter
@@ -11,12 +12,12 @@ from core.app.apps.workflow_app_runner import WorkflowBasedAppRunner
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.entities.queue_entities import AppQueueEvent, QueueTextChunkEvent
 from core.workflow.node_factory import DifyNodeFactory
-from core.workflow.response_stream_filter import DifyResponseStreamFilter
 from core.workflow.workflow_entry import WorkflowEntry
 from graphon.entities.pause_reason import SchedulingPause
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionStatus
-from graphon.filters import ResponseStreamFilter
+from graphon.filters import GraphEventFilterContext, ResponseStreamFilter, filter_graph_events
 from graphon.graph import Graph
+from graphon.graph_engine.filters.response_stream import ResponseStreamFilterState
 from graphon.graph_events import (
     GraphEngineEvent,
     GraphRunPausedEvent,
@@ -33,36 +34,69 @@ from graphon.runtime import GraphRuntimeState
 from tests.workflow_test_utils import build_test_graph_init_params, build_test_variable_pool
 
 
-@pytest.mark.parametrize(
-    ("container_type", "collect_summary"),
-    [("loop", False), ("iteration", False), ("iteration", True)],
-    ids=["loop", "iteration", "iteration-separate-output"],
-)
-@pytest.mark.parametrize(
-    ("outer_reply", "pause_after_round", "legacy_checkpoint"),
-    [(False, None, False), (True, None, False), (True, 2, False), (True, 1, True)],
-    ids=["inner", "inner-and-outer", "resume-inner-and-outer", "upgrade-while-paused"],
-)
-def test_container_replies(
-    monkeypatch: pytest.MonkeyPatch,
+def _build_graph_config(
+    *,
     container_type: str,
     collect_summary: bool,
+    is_parallel: bool,
     outer_reply: bool,
     pause_after_round: int | None,
     legacy_checkpoint: bool,
-) -> None:
+) -> dict[str, object]:
     fixture = Path(__file__).parents[3] / "fixtures/workflow/loop_streaming_inner_answer.yml"
     graph_config = yaml.safe_load(fixture.read_text(encoding="utf-8"))["workflow"]["graph"]
     nodes = {node["id"]: node["data"] for node in graph_config["nodes"]}
     # Keep the same text selector as the model without requiring a provider.
     nodes["llm"].update(type="template-transform", template="", variables=[])
-    if container_type == "iteration":
-        nodes["loop"].update(type="iteration", iterator_selector=["start", "items"], output_selector=["llm", "text"])
+
+    tail_node_id = "answer"
+    if container_type == "loop":
+        nodes["loop"]["loop_variables"] = [
+            {
+                "id": "latest-var",
+                "label": "latest",
+                "var_type": "string",
+                "value_type": "constant",
+                "value": "",
+            }
+        ]
+        graph_config["nodes"].append(
+            {
+                "id": "assigner",
+                "parentId": "loop",
+                "data": {
+                    "type": "assigner",
+                    "version": "2",
+                    "title": "Store latest",
+                    "loop_id": "loop",
+                    "isInLoop": True,
+                    "items": [
+                        {
+                            "variable_selector": ["loop", "latest"],
+                            "input_type": "variable",
+                            "operation": "over-write",
+                            "value": ["llm", "text"],
+                        }
+                    ],
+                },
+            }
+        )
+        graph_config["edges"].append({"source": "answer", "target": "assigner"})
+        tail_node_id = "assigner"
+    else:
+        nodes["loop"].update(
+            type="iteration",
+            iterator_selector=["start", "items"],
+            output_selector=["llm", "text"],
+            is_parallel=is_parallel,
+            parallel_nums=2 if is_parallel else 1,
+        )
         nodes["loopstart"]["type"] = "iteration-start"
         for node_id in ("llm", "answer"):
             nodes[node_id].update(iteration_id="loop", isInIteration=True)
             nodes[node_id].pop("loop_id")
             nodes[node_id].pop("isInLoop")
+
     if collect_summary:
         nodes["loop"]["output_selector"] = ["summary", "output"]
         graph_config["nodes"].append(
@@ -79,7 +113,9 @@ def test_container_replies(
                 },
             }
         )
-        graph_config["edges"].append({"source": "answer", "target": "summary"})
+        graph_config["edges"].append({"source": tail_node_id, "target": "summary"})
+        tail_node_id = "summary"
+
     if pause_after_round is not None:
         graph_config["nodes"].append(
             {
@@ -95,10 +131,12 @@ def test_container_replies(
                 },
             }
         )
-        graph_config["edges"].append({"source": "summary" if collect_summary else "answer", "target": "gate"})
+        graph_config["edges"].append({"source": tail_node_id, "target": "gate"})
+
     if outer_reply:
+        outer_template = "OUT:{{#loop.latest#}}!" if container_type == "loop" else "OUT:{{#loop.output#}}!"
         graph_config["nodes"].append(
-            {"id": "outer", "data": {"type": "answer", "title": "Outer answer", "answer": "OUT:{{#llm.text#}}!"}}
+            {"id": "outer", "data": {"type": "answer", "title": "Outer answer", "answer": outer_template}}
         )
         graph_config["edges"].append({"source": "loop", "target": "outer"})
 
@@ -119,6 +157,56 @@ def test_container_replies(
         graph_config["edges"].extend(
             [{"source": "root_llm", "target": "root_answer"}, {"source": "root_answer", "target": "loop"}]
         )
+
+    return graph_config
+
+
+@pytest.mark.parametrize(
+    ("container_type", "collect_summary", "is_parallel", "outer_reply", "pause_after_round", "legacy_checkpoint"),
+    [
+        *(
+            pytest.param(
+                container_type,
+                collect_summary,
+                False,
+                outer_reply,
+                pause_after_round,
+                legacy_checkpoint,
+                id=f"{container_id}-{mode_id}",
+            )
+            for container_id, container_type, collect_summary in [
+                ("loop", "loop", False),
+                ("iteration", "iteration", False),
+                ("iteration-separate-output", "iteration", True),
+            ]
+            for mode_id, outer_reply, pause_after_round, legacy_checkpoint in [
+                ("inner", False, None, False),
+                ("inner-and-outer", True, None, False),
+                ("pause-and-resume", True, 1, False),
+                ("upgrade-while-paused", True, 1, True),
+            ]
+        ),
+        pytest.param("iteration", False, True, False, None, False, id="iteration-parallel-inner"),
+        pytest.param("iteration", False, True, True, None, False, id="iteration-parallel-inner-and-outer"),
+    ],
+)
+def test_container_replies(
+    monkeypatch: pytest.MonkeyPatch,
+    container_type: str,
+    collect_summary: bool,
+    is_parallel: bool,
+    outer_reply: bool,
+    pause_after_round: int | None,
+    legacy_checkpoint: bool,
+) -> None:
+    graph_config = _build_graph_config(
+        container_type=container_type,
+        collect_summary=collect_summary,
+        is_parallel=is_parallel,
+        outer_reply=outer_reply,
+        pause_after_round=pause_after_round,
+        legacy_checkpoint=legacy_checkpoint,
+    )
 
     completed_rounds = 0
     pause_pending = pause_after_round is not None
@@ -146,8 +234,14 @@ def test_container_replies(
             text = "root"
             yield StreamChunkEvent(selector=[node.id, "text"], chunk=text, is_final=True)
         else:
-            completed_rounds += 1
-            round_number = str(completed_rounds)
+            if container_type == "iteration":
+                index_segment = node.graph_runtime_state.variable_pool.get(["loop", "index"])
+                assert index_segment is not None
+                round_number = str(int(index_segment.value) + 1)
+                completed_rounds += 1
+            else:
+                completed_rounds += 1
+                round_number = str(completed_rounds)
             text = f"round-{round_number}"
             yield StreamChunkEvent(selector=[node.id, "text"], chunk="round-")
             yield StreamChunkEvent(selector=[node.id, "text"], chunk=round_number, is_final=True)
@@ -182,7 +276,7 @@ def test_container_replies(
 
     variable_pool = build_test_variable_pool(node_id="start", inputs={"items": [1, 2]})
     runtime_state = GraphRuntimeState(variable_pool=variable_pool, start_at=perf_counter())
-    response_filter = ResponseStreamFilter() if legacy_checkpoint else DifyResponseStreamFilter()
+    response_filter = ResponseStreamFilter()
     published: list[QueueTextChunkEvent] = []
 
     def record_text(event: AppQueueEvent, _publish_from: PublishFrom) -> None:
@@ -192,12 +286,21 @@ def test_container_replies(
     queue_manager = Mock(spec=AppQueueManager)
     queue_manager.publish.side_effect = record_text
     runner = WorkflowBasedAppRunner(queue_manager=queue_manager, app_id="app")
-    replies_at_completion = None
+    replies_at_completion: list[str] | None = None
 
-    def run(entry: WorkflowEntry) -> GraphEngineEvent | None:
+    def run(entry: WorkflowEntry, *, simulate_unpatched_lts: bool = False) -> GraphEngineEvent | None:
         nonlocal replies_at_completion
         terminal = None
-        for event in entry.run():
+        events = (
+            filter_graph_events(
+                entry.graph_engine.run(),
+                context=GraphEventFilterContext.from_engine(entry.graph_engine),
+                filters=[response_filter],
+            )
+            if simulate_unpatched_lts
+            else entry.run()
+        )
+        for event in events:
             terminal = event
             if isinstance(event, NodeRunStreamChunkEvent) or (
                 isinstance(event, NodeRunSucceededEvent) and event.node_type == BuiltinNodeTypes.ANSWER
@@ -207,25 +310,50 @@ def test_container_replies(
                 replies_at_completion = [chunk.text for chunk in published]
         return terminal
 
-    terminal = run(make_entry(runtime_state, response_filter))
-    before_container = ["root"] if legacy_checkpoint else []
+    terminal = run(make_entry(runtime_state, response_filter), simulate_unpatched_lts=legacy_checkpoint)
+    before_container: list[str] = ["root"] if legacy_checkpoint else []
     if pause_after_round is not None:
         assert isinstance(terminal, GraphRunPausedEvent), terminal
         assert [chunk.text for chunk in published] == [*before_container, *["round-1", "round-2"][:pause_after_round]]
+
+        serialized_filter = response_filter.dumps()
+        assert set(json.loads(serialized_filter).keys()) == set(ResponseStreamFilterState.model_fields.keys())
+        parsed_filter_state = ResponseStreamFilterState.model_validate_json(serialized_filter)
+        if legacy_checkpoint:
+            # Confirm the pre-patch checkpoint actually closed the inner selector.
+            assert ("llm", "text") in parsed_filter_state.closed_streams
+        else:
+            assert ("llm", "text") not in parsed_filter_state.closed_streams
+            assert all(buffer.selector != ("llm", "text") for buffer in parsed_filter_state.stream_buffers)
+
         runtime_state = GraphRuntimeState.from_snapshot(runtime_state.dumps())
-        restored_filter = DifyResponseStreamFilter()
-        restored_filter.loads(response_filter.dumps())
+        restored_filter = ResponseStreamFilter()
+        restored_filter.loads(serialized_filter)
         terminal = run(make_entry(runtime_state, restored_filter))
 
     assert isinstance(terminal, GraphRunSucceededEvent), terminal
+    assert replies_at_completion is not None
+    inner_replies = [chunk.text for chunk in published if chunk.from_variable_selector == ["answer", "answer"]]
+    if is_parallel:
+        assert sorted(inner_replies) == ["round-1", "round-2"]
+        assert sorted(replies_at_completion) == ["round-1", "round-2"]
+    else:
+        assert inner_replies == ["round-1", "round-2"]
+        assert replies_at_completion == [*before_container, "round-1", "round-2"]
+
     if collect_summary:
         output = runtime_state.variable_pool.get(["loop", "output"])
         assert output is not None
         assert output.to_object() == ["summary-1", "summary-2"]
-    assert replies_at_completion == [*before_container, "round-1", "round-2"]
-    assert [chunk.text for chunk in published if chunk.from_variable_selector == ["answer", "answer"]] == [
-        "round-1",
-        "round-2",
-    ]
-    expected = "".join(before_container) + "round-1round-2" + ("OUT:round-2!" if outer_reply else "")
-    assert "".join(chunk.text for chunk in published) == expected
+
+    if outer_reply:
+        if container_type == "loop":
+            expected_outer = "OUT:round-2!"
+        elif collect_summary:
+            expected_outer = "OUT:- summary-1\n- summary-2!"
+        else:
+            expected_outer = "OUT:- round-1\n- round-2!"
+        outer_text = "".join(chunk.text for chunk in published[len(replies_at_completion) :])
+        assert outer_text == expected_outer
+    else:
+        assert len(published) == len(replies_at_completion)

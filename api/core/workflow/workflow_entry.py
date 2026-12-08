@@ -1,6 +1,6 @@
 import logging
 import time
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Generator, Iterable, Mapping, Sequence
 from typing import Any, TypedDict
 from uuid import uuid4
 
@@ -23,7 +23,6 @@ from core.workflow.node_factory import (
     resolve_workflow_node_class,
 )
 from core.workflow.nodes.human_input.boundary import HumanInputFormEventFilter
-from core.workflow.response_stream_filter import DifyResponseStreamFilter
 from core.workflow.system_variables import (
     default_system_variables,
     get_node_creation_preload_selectors,
@@ -46,6 +45,7 @@ from graphon.graph_events import (
     GraphEngineEvent,
     GraphNodeEventBase,
     GraphRunFailedEvent,
+    NodeRunStreamChunkEvent,
     is_node_result_event,
 )
 from graphon.nodes import BuiltinNodeTypes
@@ -57,6 +57,32 @@ from models.workflow import Workflow
 
 logger = logging.getLogger(__name__)
 _file_access_controller = DatabaseFileAccessController()
+
+
+class _ContainerStreamFilter:
+    """Drop frame-local stream chunks before they reach the root response buffer.
+
+    Graphon 0.7.0 tracks buffered streams globally by selector and registers
+    nested response nodes, so multi-round Loop/Iteration runs fail on round 2
+    when a producer re-emits chunks for an already closed selector. Dify
+    publishes completed nested Answers on ``NodeRunSucceededEvent``, while
+    UI-authored outer responses only reference root or container-level outputs.
+    """
+
+    @property
+    def filter_id(self) -> str:
+        return "dify-container-stream"
+
+    def initialize(self, context: GraphEventFilterContext) -> None:
+        _ = context
+
+    def on_event(self, event: GraphEngineEvent) -> Iterable[GraphEngineEvent]:
+        if isinstance(event, NodeRunStreamChunkEvent) and (event.in_loop_id or event.in_iteration_id):
+            return ()
+        return (event,)
+
+    def flush(self) -> Iterable[GraphEngineEvent]:
+        return ()
 
 
 def iter_dify_graph_engine_events(
@@ -80,7 +106,8 @@ def iter_dify_graph_engine_events(
         context=GraphEventFilterContext.from_engine(engine),
         filters=[
             HumanInputFormEventFilter(form_repository=HumanInputFormSubmissionRepository()),
-            response_stream_filter or DifyResponseStreamFilter(),
+            _ContainerStreamFilter(),
+            response_stream_filter or ResponseStreamFilter(),
         ],
     )
 
@@ -151,7 +178,7 @@ class WorkflowEntry:
             command_channel = InMemoryChannel()
 
         self.command_channel = command_channel
-        self._response_stream_filter = response_stream_filter or DifyResponseStreamFilter()
+        self._response_stream_filter = response_stream_filter or ResponseStreamFilter()
         execution_context = capture_current_context()
         # ponytail: Graphon snapshots omit process-local context; use a public rebind API when Graphon exposes one.
         graph_runtime_state._execution_context = execution_context
