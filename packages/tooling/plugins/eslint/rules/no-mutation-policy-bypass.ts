@@ -131,27 +131,44 @@ function keepsGeneratedKey(call: Node) {
   })
 }
 
-/** The procedure path of a generated factory call that keeps the generated key. */
-function keyPreservingFactoryPath(node: Node | null | undefined) {
-  const call = node ? unwrap(node) : undefined
-  const path = generatedFactoryPath(call)
-  return path && call && keepsGeneratedKey(call) ? path : undefined
+/** A spread argument that is a generated factory call, directly or through a `const` binding. */
+function spreadFactoryCall(argument: Node, scope: Scope) {
+  let node: Node | null | undefined = unwrap(argument)
+  if (node.type === 'Identifier') {
+    const definitions = variableOf(node, scope)?.defs
+    const definition = definitions?.length === 1 ? definitions[0] : undefined
+    if (definition?.type !== 'Variable' || definition.parent?.kind !== 'const') return undefined
+    const declarator = definition.node as Node
+    if (declarator.type !== 'VariableDeclarator' || declarator.id.type !== 'Identifier')
+      return undefined
+    node = declarator.init ? unwrap(declarator.init as Node) : undefined
+  }
+  return node && generatedFactoryPath(node) ? node : undefined
+}
+
+/** The procedure path of a spread generated factory call that keeps the generated key. */
+function spreadFactoryPath(argument: Node, scope: Scope) {
+  const call = spreadFactoryCall(argument, scope)
+  return call && keepsGeneratedKey(call) ? generatedFactoryPath(call) : undefined
 }
 
 /**
- * A spread argument that is a key-preserving generated factory call, directly or through a `const`
- * binding.
+ * Whether a later spread of generated options provably replaces `mutationFn`, as in
+ * `{ mutationFn, ...consoleQuery.x.post.mutationOptions() }`. The factory always supplies its own
+ * `mutationFn`, so the handwritten one never runs; whatever the factory was given is checked at the
+ * factory call itself.
  */
-function spreadFactoryPath(argument: Node, scope: Scope) {
-  const node = unwrap(argument)
-  if (node.type !== 'Identifier') return keyPreservingFactoryPath(node)
-  const definitions = variableOf(node, scope)?.defs
-  const definition = definitions?.length === 1 ? definitions[0] : undefined
-  if (definition?.type !== 'Variable' || definition.parent?.kind !== 'const') return undefined
-  const declarator = definition.node as Node
-  if (declarator.type !== 'VariableDeclarator' || declarator.id.type !== 'Identifier')
-    return undefined
-  return keyPreservingFactoryPath(declarator.init as Node | null)
+function isOverwrittenByGeneratedSpread(mutationFn: Node, scope: Scope) {
+  const options = mutationFn.parent as Node | null
+  if (options?.type !== 'ObjectExpression') return false
+  const properties = options.properties as Node[]
+  return properties
+    .slice(properties.indexOf(mutationFn) + 1)
+    .some(
+      (property) =>
+        property.type === 'SpreadElement' &&
+        spreadFactoryCall(property.argument as Node, scope) !== undefined,
+    )
 }
 
 /**
@@ -160,7 +177,7 @@ function spreadFactoryPath(argument: Node, scope: Scope) {
  *
  * - `consoleQuery.x.post.mutationOptions({ mutationFn })`: the factory supplies the oRPC
  *   `mutationKey` and composes the procedure policy around the caller's callbacks, unless the same
- *   object replaces `mutationKey`.
+ *   object replaces `mutationKey` or may do so through a spread or a computed key.
  * - `{ ...consoleQuery.x.post.mutationOptions(), mutationFn }`: the spread carries the key and the
  *   policy callbacks, unless the factory call itself or a later property or spread replaces them.
  */
@@ -171,16 +188,13 @@ function generatedProcedurePath(mutationFn: Node, scope: Scope) {
   const call = options.parent as Node | null
   if (call?.type === 'CallExpression' && call.arguments[0] === options) {
     const path = generatedFactoryPath(call)
-    if (path)
-      return properties.some((property) => propertyName(property) === 'mutationKey')
-        ? undefined
-        : path
+    if (path) return keepsGeneratedKey(call) ? path : undefined
   }
   let path: string[] | undefined
   let seenMutationFn = false
   for (const property of properties) {
     if (property.type === 'SpreadElement') {
-      // A spread after `mutationFn` replaces it, so the write under inspection is not the request.
+      // A spread after `mutationFn` may replace it or the key, so nothing vouches for this write.
       if (seenMutationFn) return undefined
       // Any other spread may carry its own key or callbacks, so only the last one can vouch.
       path = spreadFactoryPath(property.argument as Node, scope)
@@ -225,7 +239,10 @@ const rule: Rule.RuleModule = {
       const mutationFn = enclosingMutationFn(node)
       if (!mutationFn || mutationFn.type !== 'Property' || reportedMutationFns.has(mutationFn))
         return
-      const procedure = generatedProcedurePath(mutationFn, context.sourceCode.getScope(mutationFn))
+      const scope = context.sourceCode.getScope(mutationFn)
+      // A handwritten function that generated options replace never runs, so it bypasses nothing.
+      if (isOverwrittenByGeneratedSpread(mutationFn, scope)) return
+      const procedure = generatedProcedurePath(mutationFn, scope)
       if (!procedure) {
         reportedMutationFns.add(mutationFn)
         context.report({ node: mutationFn.key, messageId: 'handwrittenWrite' })

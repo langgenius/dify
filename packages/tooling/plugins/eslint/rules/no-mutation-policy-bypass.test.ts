@@ -160,9 +160,14 @@ it('allows a custom mutationFn inside generated mutation options', () => {
         'useMutation(webAppQuery.apps.post.mutationOptions({ mutationFn: (input) => consoleClient.apps.post(input) }))',
         'useMutation(consoleQuery.mutationOptions({ mutationFn: (input) => consoleClient.apps.post(input) }))',
         'useMutation(consoleQuery.apps?.post.mutationOptions({ mutationFn: (input) => consoleClient.apps.post(input) }))',
+        // A spread or a computed key in the factory options may replace the generated key as well.
+        'useMutation(consoleQuery.apps.post.mutationOptions({ ...overrides, mutationFn: consoleClient.apps.post }))',
+        'useMutation(consoleQuery.apps.post.mutationOptions({ mutationFn: consoleClient.apps.post, ...overrides }))',
+        "useMutation(consoleQuery.apps.post.mutationOptions({ ['mutationKey']: ['custom'], mutationFn: consoleClient.apps.post }))",
+        'useMutation(consoleQuery.apps.post.mutationOptions({ [name]: value, mutationFn: (input) => consoleClient.apps.post(input) }))',
       ].join('\n'),
     ),
-  ).toEqual([11, 12, 13, 14, 15, 16, 16, 17, 18, 19])
+  ).toEqual([11, 12, 13, 14, 15, 16, 16, 17, 18, 19, 21, 22, 23, 24])
 })
 
 it('allows a custom mutationFn beside spread generated mutation options', () => {
@@ -179,8 +184,8 @@ it('allows a custom mutationFn beside spread generated mutation options', () => 
         "useMutation({ ...consoleQuery.apps.post.mutationOptions(), mutationKey: ['apps'], mutationFn: (input) => consoleClient.apps.post(input) })",
         'useMutation({ ...consoleQuery.apps.post.mutationOptions(), ...extra, mutationFn: (input) => consoleClient.apps.post(input) })',
         'useMutation({ ...consoleQuery.apps.post.mutationOptions(), [name]: value, mutationFn: (input) => consoleClient.apps.post(input) })',
-        // A spread after `mutationFn` replaces it with the generated request.
-        'useMutation({ mutationFn: (input) => consoleClient.apps.post(input), ...consoleQuery.apps.post.mutationOptions() })',
+        // A later spread that is not generated options may replace the key, or leave the write in place.
+        'useMutation({ ...consoleQuery.apps.post.mutationOptions(), mutationFn: (input) => consoleClient.apps.post(input), ...extra })',
         // Replacing a callback drops the policy; the spread override is reported as well.
         'useMutation({ ...consoleQuery.apps.post.mutationOptions(), mutationFn: (input) => consoleClient.apps.post(input), onSuccess() {} })',
         // Only generated console factories and bindings that cannot be reassigned are trusted.
@@ -193,6 +198,30 @@ it('allows a custom mutationFn beside spread generated mutation options', () => 
       ].join('\n'),
     ),
   ).toEqual([6, 7, 8, 9, 10, 10, 11, 13, 15])
+})
+
+it('ignores a mutationFn that a later generated options spread replaces', () => {
+  expect(
+    lintFixture(
+      [
+        // The spread supplies the generated request, key, and policy; the handwritten write never runs.
+        'useMutation({ mutationFn: consoleClient.apps.post, ...consoleQuery.apps.post.mutationOptions() })',
+        'useMutation({ mutationFn: (input) => consoleClient.apps.post(input), ...consoleQuery.apps.post.mutationOptions() })',
+        'useMutation({ mutationFn: (input) => consoleClient.datasets.post(input), ...extra, ...consoleQuery.apps.post.mutationOptions({ retry: 1 }) })',
+        'const options = consoleQuery.apps.byAppId.put.mutationOptions()',
+        'useMutation({ mutationFn: (input) => consoleClient.apps.byAppId.put(input), ...options })',
+        // The request a factory is given is still checked where it is written.
+        'useMutation({ mutationFn: consoleClient.apps.post, ...consoleQuery.apps.post.mutationOptions({ mutationFn: consoleClient.datasets.post }) })',
+        // Anything else may leave the handwritten write in place.
+        'useMutation({ mutationFn: consoleClient.apps.post, ...extra })',
+        'useMutation({ mutationFn: consoleClient.apps.post, ...createAppMutationOptions() })',
+        'useMutation({ mutationFn: consoleClient.apps.post, ...webAppQuery.apps.post.mutationOptions() })',
+        'let mutable = consoleQuery.apps.post.mutationOptions()',
+        'useMutation({ mutationFn: consoleClient.apps.post, ...mutable })',
+        'useMutation({ ...consoleQuery.apps.post.mutationOptions(), mutationFn: consoleClient.apps.post })',
+      ].join('\n'),
+    ),
+  ).toEqual([6, 7, 8, 9, 11])
 })
 
 it('checks the mutation key passed to a spread generated factory call', () => {
