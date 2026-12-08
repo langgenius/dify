@@ -126,22 +126,37 @@ it('expands and collapses readable log data together with its nested-action cont
   await expect.element(actions).not.toBeInTheDocument()
 })
 
-it('opens an empty strategy view when a run has no strategy metadata or action logs', async () => {
-  const screen = await setup(
-    trace({
-      agentLog: undefined,
-      execution_metadata: { total_tokens: 0, total_price: 0, currency: 'USD' },
-    }),
-  )
-  const trigger = screen.getByRole('button', { name: /runLog.detail/ })
-  await trigger.click()
-  await expect.element(screen.getByRole('navigation')).toBeVisible()
+it('hides the details button and notice for empty, untruncated history', async () => {
+  const screen = await setup(trace({ agentLog: [] }))
   await expect
-    .element(screen.getByRole('button', { name: '1 Action Logs' }))
+    .element(screen.getByRole('button', { name: /runLog.detail/ }))
     .not.toBeInTheDocument()
-  await expect.element(screen.getByRole('textbox')).not.toBeInTheDocument()
-  await screen.getByRole('button', { name: 'AGENT', exact: true }).click()
-  await expect.element(trigger).toBeVisible()
+  await expect
+    .element(screen.getByText('workflowDebug.debug.variableInspect.largeDataNoExport'))
+    .not.toBeInTheDocument()
+})
+
+it('shows only a notice when no historical actions fit within the limit', async () => {
+  onTestFinished(guardUnexpectedFetch())
+  const { queryClient, wrapper: Providers } = createConsoleQueryWrapper()
+  onTestFinished(() => queryClient.clear())
+  const node = trace({
+    title: 'Research agent',
+    execution_metadata: { agent_log: { action_logs_truncated: true } },
+  })
+  const screen = await render(
+    <Providers>
+      <TracingPanel list={[node]} />
+    </Providers>,
+  )
+
+  await screen.getByRole('button', { name: /Research agent/ }).click()
+  await expect
+    .element(screen.getByText('workflowDebug.debug.variableInspect.largeDataNoExport'))
+    .toBeVisible()
+  await expect
+    .element(screen.getByRole('button', { name: /runLog.detail/ }))
+    .not.toBeInTheDocument()
 })
 
 it('opens a historical Agent V2 tool failure from the run trace', async () => {

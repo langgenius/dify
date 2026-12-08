@@ -134,7 +134,6 @@ const NodePanel = ({
   const isIterationNode = nodeInfo.node_type === BlockEnum.Iteration && !!nodeInfo.details?.length
   const isLoopNode = nodeInfo.node_type === BlockEnum.Loop && !!nodeInfo.details?.length
   const isRetryNode = hasRetryNode(nodeInfo.node_type) && !!nodeInfo.retryDetail?.length
-  const hasAgentLog = supportsAgentLog(nodeInfo.node_type) && !!nodeInfo.agentLog?.length
 
   const localizedError = localizeKnowledgeRetrievalV2Error(nodeInfo.error, (key) =>
     t(($) => $[key], { ns: 'workflow' }),
@@ -278,7 +277,7 @@ const NodePanel = ({
                 {isRetryNode && onShowRetryDetail && (
                   <RetryLogTrigger nodeInfo={nodeInfo} onShowRetryResultList={onShowRetryDetail} />
                 )}
-                {hasAgentLog && onShowAgentOrToolLog && (
+                {supportsAgentLog(nodeInfo.node_type) && (
                   <AgentLogTrigger
                     nodeInfo={nodeInfo}
                     onShowAgentOrToolLog={onShowAgentOrToolLog}
