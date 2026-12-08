@@ -55,7 +55,7 @@ def _visible_spaces(
 
     sessions = session_factory.get_session_maker()
     try:
-        application = get_knowledge_fs_runtime(sessions).application
+        application = get_knowledge_fs_runtime(sessions).product
         page = application.list_spaces(
             tenant_id=tenant_id, account_id=account_id, page=1, limit=50, control_space_ids=ids
         )

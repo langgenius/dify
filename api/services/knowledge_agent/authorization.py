@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
 from libs.uuid_utils import uuidv7
-from models.account import Account, Tenant
+from models.account import Tenant
 from models.knowledge_agent import KnowledgeAgentClient, KnowledgeAgentGrant, KnowledgeAgentRefreshToken
 from models.oauth import OAuthAccessToken
 from services.knowledge_agent.clients import KnowledgeAgentClientRegistry
@@ -100,7 +100,7 @@ class KnowledgeAgentAuthorizationServer:
     # -- Consent page ---------------------------------------------------------------------------
 
     def describe(
-        self, *, account: Account, tenant_id: str, params: dict[str, Any], urls: KnowledgeAgentUrls
+        self, *, account_id: str, tenant_id: str, params: dict[str, Any], urls: KnowledgeAgentUrls
     ) -> dict[str, Any]:
         """What the consent page shows for a valid authorization request: client, scopes, workspace.
 
@@ -113,7 +113,7 @@ class KnowledgeAgentAuthorizationServer:
         return {
             "agent_access_enabled": self._policy.workspace_enabled(tenant_id),
             "blocked_knowledge_base_ids": self._policy.blocked_knowledge_bases(
-                tenant_id=tenant_id, account_id=account.id
+                tenant_id=tenant_id, account_id=account_id
             ),
             "client": {
                 "kind": request["client"].kind,
@@ -125,7 +125,7 @@ class KnowledgeAgentAuthorizationServer:
         }
 
     def decide(
-        self, *, account: Account, tenant_id: str, body: dict[str, Any], urls: KnowledgeAgentUrls
+        self, *, account_id: str, tenant_id: str, body: dict[str, Any], urls: KnowledgeAgentUrls
     ) -> dict[str, str]:
         """The member's answer: where the browser goes next, with a code on approval or `access_denied`."""
         self._policy.require_enabled()
@@ -137,14 +137,14 @@ class KnowledgeAgentAuthorizationServer:
             return {"redirect_to": _with_query(redirect, {"error": "access_denied"})}
         self._policy.require_workspace_enabled(tenant_id)
         space_ids = self._policy.check_knowledge_bases(
-            account_id=account.id, tenant_id=tenant_id, raw=body.get("knowledge_base_ids")
+            account_id=account_id, tenant_id=tenant_id, raw=body.get("knowledge_base_ids")
         )
         code = secrets.token_urlsafe(32)
         payload = {
             "client_ref": request["client"].id,
             "client_id": request["client"].client_id,
             "client_name": request["client"].name,
-            "account_id": account.id,
+            "account_id": account_id,
             "tenant_id": tenant_id,
             "scopes": request["scopes"],
             "space_ids": space_ids,

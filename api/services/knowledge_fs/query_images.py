@@ -7,7 +7,7 @@ import hashlib
 import hmac
 import json
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol, runtime_checkable
 from uuid import UUID
@@ -65,12 +65,6 @@ class KnowledgeFSQueryImagePreview:
     mime_type: str | None
     byte_size: int
     preview_url: str
-
-
-class KnowledgeFSQueryImagePreviewPort(Protocol):
-    def __call__(
-        self, *, tenant_id: str, account_id: str, upload_file_ids: Sequence[str]
-    ) -> Mapping[str, KnowledgeFSQueryImagePreview]: ...
 
 
 @dataclass(frozen=True)
@@ -517,7 +511,6 @@ __all__ = [
     "KnowledgeFSQueryImageError",
     "KnowledgeFSQueryImageMetadata",
     "KnowledgeFSQueryImagePreview",
-    "KnowledgeFSQueryImagePreviewPort",
     "KnowledgeFSResolvedQueryImage",
     "KnowledgeFSWorkflowQueryImageReference",
     "issue_workflow_query_image_reference",

@@ -53,6 +53,13 @@ from services.knowledge_fs.retrieval_contracts import (
     KnowledgeFSRetrievalTestPayload,
     KnowledgeFSRetrievalTestResponse,
 )
+from services.knowledge_fs.spaces.contracts import (
+    KnowledgeFSDefaultRetrievalMode,
+    KnowledgeFSScoreThresholdStage,
+    ModelChoice,
+    RetrievalProfileChoice,
+    SpaceCreation,
+)
 
 KnowledgeFSIconIdentity = Annotated[
     str,
@@ -423,6 +430,41 @@ class KnowledgeFSSpaceCreatePayload(BaseModel):
         if len({member.account_id for member in self.members}) != len(self.members):
             raise ValueError("Initial members must be unique")
         return self
+
+
+def space_creation(payload: KnowledgeFSSpaceCreatePayload) -> SpaceCreation:
+    """The knowledge base a validated create request asks for, shared by the console and the dataset upgrade."""
+    return SpaceCreation(
+        name=payload.name,
+        slug=payload.slug,
+        icon=payload.icon,
+        description=payload.description,
+        visibility=payload.visibility,
+        member_account_ids=tuple(member.account_id for member in payload.members),
+        embedding=None if payload.embedding is None else _model_choice(payload.embedding),
+        retrieval=None if payload.retrieval is None else _retrieval_choice(payload.retrieval),
+        idempotency_key=payload.idempotency_key,
+        initial_source=None
+        if payload.initial_source is None
+        else payload.initial_source.model_dump(mode="json", exclude_none=True),
+    )
+
+
+def _model_choice(model: KnowledgeFSModelIntent) -> ModelChoice:
+    return ModelChoice(plugin_id=model.plugin_id, provider=model.provider, model=model.model)
+
+
+def _retrieval_choice(profile: KnowledgeFSRetrievalProfileIntent) -> RetrievalProfileChoice:
+    return RetrievalProfileChoice(
+        default_mode=KnowledgeFSDefaultRetrievalMode(profile.default_mode),
+        reasoning_model=_model_choice(profile.reasoning_model),
+        rerank_enabled=profile.rerank.enabled,
+        rerank_model=None if profile.rerank.model is None else _model_choice(profile.rerank.model),
+        score_threshold_enabled=profile.score_threshold.enabled,
+        score_threshold_stage=KnowledgeFSScoreThresholdStage(profile.score_threshold.stage),
+        score_threshold_value=profile.score_threshold.value,
+        top_k=profile.top_k,
+    )
 
 
 class KnowledgeFSUpgradeJobResponse(ResponseModel):
@@ -815,12 +857,6 @@ class KnowledgeFSBackgroundTaskListQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class KnowledgeFSOverviewWindowQuery(BaseModel):
-    window: Literal["24h", "7d", "30d"] = "24h"
-
-    model_config = ConfigDict(extra="forbid")
-
-
 class KnowledgeFSIdempotencyHeader(BaseModel):
     idempotency_key: str = Field(
         min_length=8,
@@ -868,336 +904,6 @@ class KnowledgeFSBatchTechnicalSummaryResponse(BaseModel):
     items: list[KnowledgeFSTechnicalSummary] = Field(max_length=100)
 
     model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSOverviewStatsWindowResponse(ResponseModel):
-    answer_rate: float = Field(ge=0, le=1, validation_alias=AliasChoices("answer_rate", "answerRate"))
-    answered_query_count: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("answered_query_count", "answeredQueryCount"),
-    )
-    query_count: int = Field(ge=0, validation_alias=AliasChoices("query_count", "queryCount"))
-    since: datetime
-
-
-class KnowledgeFSOverviewStatsCurrentResponse(ResponseModel):
-    fresh_source_count: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("fresh_source_count", "freshSourceCount"),
-    )
-    knowledge_count: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("knowledge_count", "knowledgeCount"),
-    )
-    latest_source_sync_at: datetime | None = Field(
-        default=None,
-        validation_alias=AliasChoices("latest_source_sync_at", "latestSourceSyncAt"),
-    )
-    linked_app_count: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("linked_app_count", "linkedAppCount"),
-    )
-    source_count: int = Field(ge=0, validation_alias=AliasChoices("source_count", "sourceCount"))
-    stale_source_count: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("stale_source_count", "staleSourceCount"),
-    )
-
-
-class KnowledgeFSOverviewBaseStatsResponse(ResponseModel):
-    current: KnowledgeFSOverviewStatsCurrentResponse
-    generated_at: datetime = Field(validation_alias=AliasChoices("generated_at", "generatedAt"))
-    knowledge_space_id: str = Field(validation_alias=AliasChoices("knowledge_space_id", "knowledgeSpaceId"))
-    windows: dict[Literal["24h", "7d", "30d"], KnowledgeFSOverviewStatsWindowResponse]
-
-
-class KnowledgeFSOverviewQueryOutcomeCountsResponse(ResponseModel):
-    answer_rate: float = Field(ge=0, le=1, validation_alias=AliasChoices("answer_rate", "answerRate"))
-    answered: int = Field(ge=0)
-    low_confidence: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("low_confidence", "lowConfidence"),
-    )
-    no_evidence: int = Field(ge=0, validation_alias=AliasChoices("no_evidence", "noEvidence"))
-    query_count: int = Field(ge=0, validation_alias=AliasChoices("query_count", "queryCount"))
-
-
-class KnowledgeFSOverviewQueryOutcomeBucketResponse(ResponseModel):
-    answered: int = Field(ge=0)
-    end_at: datetime = Field(validation_alias=AliasChoices("end_at", "endAt"))
-    low_confidence: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("low_confidence", "lowConfidence"),
-    )
-    no_evidence: int = Field(ge=0, validation_alias=AliasChoices("no_evidence", "noEvidence"))
-    query_count: int = Field(ge=0, validation_alias=AliasChoices("query_count", "queryCount"))
-    start_at: datetime = Field(validation_alias=AliasChoices("start_at", "startAt"))
-
-
-class KnowledgeFSOverviewQueryOutcomesResponse(ResponseModel):
-    buckets: list[KnowledgeFSOverviewQueryOutcomeBucketResponse]
-    current: KnowledgeFSOverviewQueryOutcomeCountsResponse
-    generated_at: datetime = Field(validation_alias=AliasChoices("generated_at", "generatedAt"))
-    knowledge_space_id: str = Field(validation_alias=AliasChoices("knowledge_space_id", "knowledgeSpaceId"))
-    previous: KnowledgeFSOverviewQueryOutcomeCountsResponse
-    previous_since: datetime = Field(validation_alias=AliasChoices("previous_since", "previousSince"))
-    since: datetime
-    window: Literal["24h", "7d", "30d"]
-
-
-class KnowledgeFSOverviewSourceCategoriesResponse(ResponseModel):
-    crawl: int = Field(ge=0)
-    online_documents: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("online_documents", "onlineDocuments"),
-    )
-    online_drives: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("online_drives", "onlineDrives"),
-    )
-    uploads: int = Field(ge=0)
-
-
-class KnowledgeFSOverviewInventoryDeltaResponse(ResponseModel):
-    added_last_7d: int = Field(
-        ge=0,
-        validation_alias=AliasChoices("added_last_7d", "addedLast7d"),
-    )
-    total: int = Field(ge=0)
-
-
-class KnowledgeFSOverviewIndexCoverageResponse(ResponseModel):
-    indexed: int = Field(ge=0)
-    percentage: float = Field(ge=0, le=100)
-    total: int = Field(ge=0)
-
-
-class KnowledgeFSOverviewInventoryResponse(ResponseModel):
-    generated_at: datetime = Field(validation_alias=AliasChoices("generated_at", "generatedAt"))
-    graph_entities: KnowledgeFSOverviewInventoryDeltaResponse = Field(
-        validation_alias=AliasChoices("graph_entities", "graphEntities")
-    )
-    graph_relations: KnowledgeFSOverviewInventoryDeltaResponse = Field(
-        validation_alias=AliasChoices("graph_relations", "graphRelations")
-    )
-    index_coverage: KnowledgeFSOverviewIndexCoverageResponse = Field(
-        validation_alias=AliasChoices("index_coverage", "indexCoverage")
-    )
-    knowledge_space_id: str = Field(validation_alias=AliasChoices("knowledge_space_id", "knowledgeSpaceId"))
-    source_categories: KnowledgeFSOverviewSourceCategoriesResponse = Field(
-        validation_alias=AliasChoices("source_categories", "sourceCategories")
-    )
-
-
-class KnowledgeFSOverviewHealthComponentResponse(ResponseModel):
-    codes: list[str]
-    state: Literal["healthy", "degraded", "unavailable", "unknown"]
-
-
-class KnowledgeFSOverviewHealthComponentsResponse(ResponseModel):
-    index: KnowledgeFSOverviewHealthComponentResponse
-    ingestion: KnowledgeFSOverviewHealthComponentResponse
-    profile_publication: KnowledgeFSOverviewHealthComponentResponse = Field(
-        validation_alias=AliasChoices("profile_publication", "profilePublication")
-    )
-    query_availability: KnowledgeFSOverviewHealthComponentResponse = Field(
-        validation_alias=AliasChoices("query_availability", "queryAvailability")
-    )
-    source_freshness: KnowledgeFSOverviewHealthComponentResponse = Field(
-        validation_alias=AliasChoices("source_freshness", "sourceFreshness")
-    )
-    worker_readiness: KnowledgeFSOverviewHealthComponentResponse = Field(
-        validation_alias=AliasChoices("worker_readiness", "workerReadiness")
-    )
-
-
-class KnowledgeFSOverviewHealthResponse(ResponseModel):
-    components: KnowledgeFSOverviewHealthComponentsResponse
-    generated_at: datetime = Field(validation_alias=AliasChoices("generated_at", "generatedAt"))
-    knowledge_space_id: str = Field(validation_alias=AliasChoices("knowledge_space_id", "knowledgeSpaceId"))
-    state: Literal["healthy", "degraded", "unavailable", "unknown"]
-
-
-class KnowledgeFSOverviewAttentionListQuery(BaseModel):
-    include_dismissed: bool = False
-    limit: int = Field(default=50, ge=1, le=100)
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSOverviewAttentionActionResponse(ResponseModel):
-    kind: Literal["open-resource", "review-permissions", "review-models"]
-    resource_id: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("resource_id", "resourceId"),
-    )
-    resource_type: Literal["knowledge-space", "document", "source", "failed-query"] = Field(
-        validation_alias=AliasChoices("resource_type", "resourceType")
-    )
-
-
-class KnowledgeFSOverviewAttentionEvidenceResponse(ResponseModel):
-    code: str
-    observed_at: datetime = Field(validation_alias=AliasChoices("observed_at", "observedAt"))
-    value: float | str | None = None
-
-
-class KnowledgeFSOverviewAttentionResourceResponse(ResponseModel):
-    id: str
-    type: Literal["knowledge-space", "document", "source", "failed-query"]
-
-
-class KnowledgeFSOverviewAttentionResponse(ResponseModel):
-    action: KnowledgeFSOverviewAttentionActionResponse
-    dismissed_until: datetime | None = Field(
-        default=None,
-        validation_alias=AliasChoices("dismissed_until", "dismissedUntil"),
-    )
-    evidence: list[KnowledgeFSOverviewAttentionEvidenceResponse]
-    issue_key: str = Field(validation_alias=AliasChoices("issue_key", "issueKey"))
-    knowledge_space_id: str = Field(validation_alias=AliasChoices("knowledge_space_id", "knowledgeSpaceId"))
-    resource: KnowledgeFSOverviewAttentionResourceResponse
-    revision: int = Field(ge=1)
-    rule_id: Literal[
-        "stale-source",
-        "failed-document",
-        "low-quality-query",
-        "permission-readiness",
-        "model-readiness",
-    ] = Field(validation_alias=AliasChoices("rule_id", "ruleId"))
-    severity: Literal["critical", "warning", "info"]
-    status: Literal["active", "dismissed", "resolved"]
-    title: str
-    updated_at: datetime = Field(validation_alias=AliasChoices("updated_at", "updatedAt"))
-
-
-class KnowledgeFSOverviewAttentionListResponse(ResponseModel):
-    data: list[KnowledgeFSOverviewAttentionResponse] = Field(validation_alias=AliasChoices("data", "items"))
-
-
-class KnowledgeFSOverviewActivityListQuery(BaseModel):
-    action: (
-        Literal[
-            "query.requested",
-            "query.completed",
-            "query.failed",
-            "document.published",
-            "document.failed",
-            "source.synced",
-            "source.failed",
-            "settings.updated",
-            "permission.updated",
-            "profile.published",
-            "worker.failed",
-        ]
-        | None
-    ) = None
-    actor_id: str | None = Field(default=None, min_length=1, max_length=255)
-    actor_type: Literal["member", "system"] | None = None
-    cursor: str | None = Field(default=None, min_length=1, max_length=512)
-    from_at: datetime | None = Field(default=None, validation_alias=AliasChoices("from_at", "from"))
-    limit: int = Field(default=50, ge=1, le=100)
-    resource_type: (
-        Literal[
-            "knowledge-space",
-            "query",
-            "document",
-            "source",
-            "permission",
-            "profile",
-            "publication",
-            "worker",
-        ]
-        | None
-    ) = None
-    result: Literal["pending", "success", "failure", "canceled"] | None = None
-    to_at: datetime | None = Field(default=None, validation_alias=AliasChoices("to_at", "to"))
-
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
-
-    @model_validator(mode="after")
-    def validate_time_range(self) -> KnowledgeFSOverviewActivityListQuery:
-        if self.actor_type == "system" and self.actor_id is not None:
-            raise ValueError("actor_id cannot be combined with the system actor type")
-        if self.from_at is not None and self.to_at is not None and self.from_at > self.to_at:
-            raise ValueError("from must not be after to")
-        return self
-
-
-class KnowledgeFSOverviewActivityActorResponse(ResponseModel):
-    id: str | None = None
-    type: Literal["member", "system"]
-
-
-class KnowledgeFSOverviewActivityResourceResponse(ResponseModel):
-    id: str | None = None
-    type: Literal[
-        "knowledge-space",
-        "query",
-        "document",
-        "source",
-        "permission",
-        "profile",
-        "publication",
-        "worker",
-    ]
-
-
-class KnowledgeFSOverviewActivityResponse(ResponseModel):
-    action: Literal[
-        "query.requested",
-        "query.completed",
-        "query.failed",
-        "document.published",
-        "document.failed",
-        "source.synced",
-        "source.failed",
-        "settings.updated",
-        "permission.updated",
-        "profile.published",
-        "worker.failed",
-    ]
-    actor: KnowledgeFSOverviewActivityActorResponse
-    details: dict[str, bool | float | str]
-    id: str
-    occurred_at: datetime = Field(validation_alias=AliasChoices("occurred_at", "occurredAt"))
-    resource: KnowledgeFSOverviewActivityResourceResponse
-    result: Literal["pending", "success", "failure", "canceled"]
-
-
-class KnowledgeFSOverviewActivityListResponse(ResponseModel):
-    data: list[KnowledgeFSOverviewActivityResponse] = Field(validation_alias=AliasChoices("data", "items"))
-    next_cursor: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("next_cursor", "nextCursor"),
-    )
-
-
-class KnowledgeFSOverviewCountComparisonResponse(ResponseModel):
-    change_rate: float | None
-    previous_value: int = Field(ge=0)
-    value: int = Field(ge=0)
-
-
-class KnowledgeFSOverviewRateComparisonResponse(ResponseModel):
-    change_percentage_points: float
-    previous_value: float = Field(ge=0, le=1)
-    value: float = Field(ge=0, le=1)
-
-
-class KnowledgeFSOverviewStatsResponse(ResponseModel):
-    answer_rate: KnowledgeFSOverviewRateComparisonResponse
-    documents: int = Field(ge=0)
-    fresh_source_count: int = Field(ge=0)
-    freshness_seconds: int | None = Field(default=None, ge=0)
-    generated_at: datetime
-    knowledge_space_id: str
-    latest_source_sync_at: datetime | None = None
-    linked_apps: int = Field(ge=0)
-    queries: KnowledgeFSOverviewCountComparisonResponse
-    source_count: int = Field(ge=0)
-    stale_source_count: int = Field(ge=0)
-    window: Literal["24h", "7d", "30d"]
 
 
 class KnowledgeFSSpaceResponse(ResponseModel):
@@ -2312,52 +2018,6 @@ class KnowledgeFSDeferredSyncPolicyPayload(KnowledgeFSSyncPolicyFields):
     pass
 
 
-class KnowledgeFSAsyncCrawlPreviewImportPayload(BaseModel):
-    kind: Literal["crawl-preview-selection"]
-    page_ids: list[str] = Field(min_length=1, max_length=200, alias="pageIds")
-    preview_workflow_id: str = Field(min_length=1, max_length=255, alias="previewWorkflowId")
-    sync_policy: KnowledgeFSDeferredSyncPolicyPayload = Field(alias="syncPolicy")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSAsyncWebsiteCrawlImportPayload(BaseModel):
-    kind: Literal["website-crawl-import"]
-    source_urls: list[str] = Field(min_length=1, max_length=200, alias="sourceUrls")
-    sync_policy: KnowledgeFSDeferredSyncPolicyPayload = Field(alias="syncPolicy")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSAsyncOnlineDocumentImportPayload(BaseModel):
-    items: list[KnowledgeFSOnlineDocumentWorkflowImportItemPayload] = Field(min_length=1, max_length=200)
-    kind: Literal["online-document-import"]
-    sync_policy: KnowledgeFSDeferredSyncPolicyPayload = Field(alias="syncPolicy")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSAsyncOnlineDriveImportPayload(BaseModel):
-    items: list[KnowledgeFSOnlineDriveWorkflowImportItemPayload] = Field(min_length=1, max_length=200)
-    kind: Literal["online-drive-import"]
-    sync_policy: KnowledgeFSDeferredSyncPolicyPayload = Field(alias="syncPolicy")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-KnowledgeFSAsyncSourceImport = Annotated[
-    KnowledgeFSAsyncCrawlPreviewImportPayload
-    | KnowledgeFSAsyncWebsiteCrawlImportPayload
-    | KnowledgeFSAsyncOnlineDocumentImportPayload
-    | KnowledgeFSAsyncOnlineDriveImportPayload,
-    Field(discriminator="kind"),
-]
-
-
-class KnowledgeFSAsyncSourceImportPayload(RootModel[KnowledgeFSAsyncSourceImport]):
-    pass
-
-
 class KnowledgeFSCrawlImportPagePayload(BaseModel):
     content: str = Field(max_length=10_000_000)
     description: str | None = None
@@ -2576,13 +2236,6 @@ class KnowledgeFSQueryCreatePayload(_KnowledgeFSQueryModalities):
     model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
 
 
-class KnowledgeFSQueryResponse(ResponseModel):
-    id: str
-    status: str
-    answer: str | None = None
-    trace_id: str | None = None
-
-
 class KnowledgeFSWorkflowFailedRetrievalCapturePayload(BaseModel):
     event_id: UUID = Field(
         validation_alias=AliasChoices("event_id", "eventId"),
@@ -2735,14 +2388,6 @@ class KnowledgeFSResearchTaskPartialsQuery(KnowledgeFSCursorQuery):
     limit: int = Field(default=25, ge=1, le=100)
 
 
-class KnowledgeFSResearchTaskStreamQuery(BaseModel):
-    knowledge_space_id: str = Field(min_length=1, max_length=255, alias="knowledgeSpaceId")
-    cursor: str | None = Field(default=None, min_length=1, max_length=1_000)
-    limit: int = Field(default=25, ge=1, le=100)
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
 class KnowledgeFSResearchTaskPartialResponse(ResponseModel):
     answer: str | None = Field(default=None, min_length=1, max_length=20_000)
     evidence_bundle: dict[str, object] = Field(validation_alias=AliasChoices("evidence_bundle", "evidenceBundle"))
@@ -2877,26 +2522,6 @@ class KnowledgeFSTraceListResponse(ResponseModel):
     next_cursor: str | None = Field(default=None, validation_alias=AliasChoices("next_cursor", "nextCursor"))
 
 
-class KnowledgeFSStreamCapabilityPayload(BaseModel):
-    control_space_id: str = Field(min_length=1, max_length=255)
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSStreamCapabilityResponse(ResponseModel):
-    token: str
-    expires_at: datetime
-    operation_id: Literal["streamResearchTask"]
-    url: str
-
-
-class KnowledgeFSQueryStreamCapabilityResponse(ResponseModel):
-    token: str
-    expires_at: datetime
-    operation_id: Literal["createQuery"]
-    url: str
-
-
 class KnowledgeFSAdmittedQueryRequest(KnowledgeFSQueryCreatePayload):
     knowledge_space_id: str = Field(min_length=1, alias="knowledgeSpaceId")
 
@@ -2917,19 +2542,6 @@ class KnowledgeFSQueryAdmissionResponse(ResponseModel):
     url: str
 
 
-class KnowledgeFSJWKResponse(ResponseModel):
-    alg: Literal["RS256"]
-    e: str
-    kid: str
-    kty: Literal["RSA"]
-    n: str
-    use: Literal["sig"]
-
-
-class KnowledgeFSJWKSResponse(ResponseModel):
-    keys: list[KnowledgeFSJWKResponse]
-
-
 __all__ = [
     "KnowledgeFSActiveProfileRevisions",
     "KnowledgeFSAdmittedQueryRequest",
@@ -2937,12 +2549,6 @@ __all__ = [
     "KnowledgeFSAppBindingListResponse",
     "KnowledgeFSAppBindingPayload",
     "KnowledgeFSAppBindingResponse",
-    "KnowledgeFSAsyncCrawlPreviewImportPayload",
-    "KnowledgeFSAsyncOnlineDocumentImportPayload",
-    "KnowledgeFSAsyncOnlineDriveImportPayload",
-    "KnowledgeFSAsyncSourceImport",
-    "KnowledgeFSAsyncSourceImportPayload",
-    "KnowledgeFSAsyncWebsiteCrawlImportPayload",
     "KnowledgeFSBackgroundTaskFailureResponse",
     "KnowledgeFSBackgroundTaskListQuery",
     "KnowledgeFSBackgroundTaskListResponse",
@@ -2989,8 +2595,6 @@ __all__ = [
     "KnowledgeFSInitialWebsiteSelectionPayload",
     "KnowledgeFSInitialWebsiteSourcePayload",
     "KnowledgeFSInitialWebsiteSourcePreviewPayload",
-    "KnowledgeFSJWKResponse",
-    "KnowledgeFSJWKSResponse",
     "KnowledgeFSLogicalDocumentDeletePayload",
     "KnowledgeFSLogicalDocumentListResponse",
     "KnowledgeFSLogicalDocumentResponse",
@@ -3001,23 +2605,6 @@ __all__ = [
     "KnowledgeFSModelIntent",
     "KnowledgeFSOnlineDocumentWorkflowImportItemPayload",
     "KnowledgeFSOnlineDriveWorkflowImportItemPayload",
-    "KnowledgeFSOverviewBaseStatsResponse",
-    "KnowledgeFSOverviewCountComparisonResponse",
-    "KnowledgeFSOverviewHealthComponentResponse",
-    "KnowledgeFSOverviewHealthComponentsResponse",
-    "KnowledgeFSOverviewHealthResponse",
-    "KnowledgeFSOverviewIndexCoverageResponse",
-    "KnowledgeFSOverviewInventoryDeltaResponse",
-    "KnowledgeFSOverviewInventoryResponse",
-    "KnowledgeFSOverviewQueryOutcomeBucketResponse",
-    "KnowledgeFSOverviewQueryOutcomeCountsResponse",
-    "KnowledgeFSOverviewQueryOutcomesResponse",
-    "KnowledgeFSOverviewRateComparisonResponse",
-    "KnowledgeFSOverviewSourceCategoriesResponse",
-    "KnowledgeFSOverviewStatsCurrentResponse",
-    "KnowledgeFSOverviewStatsResponse",
-    "KnowledgeFSOverviewStatsWindowResponse",
-    "KnowledgeFSOverviewWindowQuery",
     "KnowledgeFSPermissionListResponse",
     "KnowledgeFSPermissionResponse",
     "KnowledgeFSPublicErrorCode",
@@ -3025,8 +2612,6 @@ __all__ = [
     "KnowledgeFSQueryAdmissionResponse",
     "KnowledgeFSQueryCreatePayload",
     "KnowledgeFSQueryImageReference",
-    "KnowledgeFSQueryResponse",
-    "KnowledgeFSQueryStreamCapabilityResponse",
     "KnowledgeFSReadinessCapabilities",
     "KnowledgeFSReadinessIssue",
     "KnowledgeFSRerankIntent",
@@ -3094,8 +2679,6 @@ __all__ = [
     "KnowledgeFSSpaceListQuery",
     "KnowledgeFSSpaceListResponse",
     "KnowledgeFSSpaceUpdatePayload",
-    "KnowledgeFSStreamCapabilityPayload",
-    "KnowledgeFSStreamCapabilityResponse",
     "KnowledgeFSTechnicalSummary",
     "KnowledgeFSTraceEntriesQuery",
     "KnowledgeFSTraceEntryListResponse",

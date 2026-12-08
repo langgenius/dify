@@ -21,10 +21,11 @@ from enums import DeploymentEdition
 from libs.external_api import ExternalApi
 from libs.login import AccountWithTenant
 from models.account import Account, AccountStatus, TenantAccountRole
-from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.feature_service import KnowledgeFSFeatures
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
-from services.knowledge_fs.sources.adapters import FacadeSourceReimports, RemoteSourcesGateway
+from services.knowledge_fs.source_imports.adapters import CeleryImportFinisher, RemoteSourceImportsGateway
+from services.knowledge_fs.source_imports.application import SourceImportsService
+from services.knowledge_fs.sources.adapters import RemoteSourcesGateway, SourceImportReimports
 from services.knowledge_fs.sources.application import SourcesService
 from services.knowledge_fs.space_access.adapters import CapabilitySpaceAccess
 from tasks.knowledge_fs_source_import_tasks import finalize_source_import
@@ -85,18 +86,17 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
     monkeypatch.setattr(flask_admission, "current_account_with_tenant", current_account)
     monkeypatch.setattr(wraps, "current_account_with_tenant", current_account)
     issuer, remote = RecordingCapabilityIssuer(), RecordingRemote()
-    # The new import of an edit still runs on the data facade; it uses only the calls these stand-ins answer.
-    facade = KnowledgeFSDataFacade(
-        broker=issuer,  # type: ignore[arg-type]
-        remote=remote,  # type: ignore[arg-type]
-        query_image_previews=lambda **_: {},
+    space_access = CapabilitySpaceAccess(load_issuer=lambda: issuer)
+    calls = KnowledgeFSRemoteCalls(load_remote=lambda: remote)
+    source_imports = SourceImportsService(
+        space_access=space_access, gateway=RemoteSourceImportsGateway(remote=calls), finisher=CeleryImportFinisher()
     )
     services = _Services(
         knowledge_fs=_KnowledgeFS(
             sources=SourcesService(
-                space_access=CapabilitySpaceAccess(load_issuer=lambda: issuer),
-                gateway=RemoteSourcesGateway(remote=KnowledgeFSRemoteCalls(load_remote=lambda: remote)),
-                reimports=FacadeSourceReimports(load_facade=lambda: facade),
+                space_access=space_access,
+                gateway=RemoteSourcesGateway(remote=calls),
+                reimports=SourceImportReimports(source_imports=source_imports),
             )
         )
     )

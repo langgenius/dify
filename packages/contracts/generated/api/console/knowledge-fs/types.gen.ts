@@ -679,7 +679,7 @@ export type KnowledgeFsOverviewHealthResponse = {
   components: KnowledgeFsOverviewHealthComponentsResponse
   generated_at: string
   knowledge_space_id: string
-  state: 'degraded' | 'healthy' | 'unavailable' | 'unknown'
+  state: KnowledgeFsOverviewHealthState
 }
 
 export type KnowledgeFsOverviewInventoryResponse = {
@@ -699,7 +699,7 @@ export type KnowledgeFsOverviewQueryOutcomesResponse = {
   previous: KnowledgeFsOverviewQueryOutcomeCountsResponse
   previous_since: string
   since: string
-  window: '24h' | '30d' | '7d'
+  window: KnowledgeFsOverviewWindow
 }
 
 export type KnowledgeFsOverviewStatsResponse = {
@@ -714,7 +714,7 @@ export type KnowledgeFsOverviewStatsResponse = {
   queries: KnowledgeFsOverviewCountComparisonResponse
   source_count: number
   stale_source_count: number
-  window: '24h' | '30d' | '7d'
+  window: KnowledgeFsOverviewWindow
 }
 
 export type KnowledgeFsBadCaseListResponse = {
@@ -2107,18 +2107,7 @@ export type KnowledgeFsPermissionResponse = {
 export type KnowledgeFsMetadataFieldType = 'number' | 'string' | 'time'
 
 export type KnowledgeFsOverviewActivityResponse = {
-  action:
-    | 'document.failed'
-    | 'document.published'
-    | 'permission.updated'
-    | 'profile.published'
-    | 'query.completed'
-    | 'query.failed'
-    | 'query.requested'
-    | 'settings.updated'
-    | 'source.failed'
-    | 'source.synced'
-    | 'worker.failed'
+  action: KnowledgeFsActivityAction
   actor: KnowledgeFsOverviewActivityActorResponse
   details: {
     [key: string]: boolean | number | string
@@ -2126,7 +2115,7 @@ export type KnowledgeFsOverviewActivityResponse = {
   id: string
   occurred_at: string
   resource: KnowledgeFsOverviewActivityResourceResponse
-  result: 'canceled' | 'failure' | 'pending' | 'success'
+  result: KnowledgeFsActivityResult
 }
 
 export type KnowledgeFsOverviewAttentionResponse = {
@@ -2137,14 +2126,9 @@ export type KnowledgeFsOverviewAttentionResponse = {
   knowledge_space_id: string
   resource: KnowledgeFsOverviewAttentionResourceResponse
   revision: number
-  rule_id:
-    | 'failed-document'
-    | 'low-quality-query'
-    | 'model-readiness'
-    | 'permission-readiness'
-    | 'stale-source'
-  severity: 'critical' | 'info' | 'warning'
-  status: 'active' | 'dismissed' | 'resolved'
+  rule_id: KnowledgeFsAttentionRule
+  severity: KnowledgeFsAttentionSeverity
+  status: KnowledgeFsAttentionStatus
   title: string
   updated_at: string
 }
@@ -2157,6 +2141,8 @@ export type KnowledgeFsOverviewHealthComponentsResponse = {
   source_freshness: KnowledgeFsOverviewHealthComponentResponse
   worker_readiness: KnowledgeFsOverviewHealthComponentResponse
 }
+
+export type KnowledgeFsOverviewHealthState = 'degraded' | 'healthy' | 'unavailable' | 'unknown'
 
 export type KnowledgeFsOverviewInventoryDeltaResponse = {
   added_last_7d: number
@@ -2192,6 +2178,8 @@ export type KnowledgeFsOverviewQueryOutcomeCountsResponse = {
   no_evidence: number
   query_count: number
 }
+
+export type KnowledgeFsOverviewWindow = '24h' | '30d' | '7d'
 
 export type KnowledgeFsOverviewRateComparisonResponse = {
   change_percentage_points: number
@@ -2848,28 +2836,35 @@ export type KnowledgeFsDocumentAvailabilityFailureStatus = 'conflict' | 'not_fou
 
 export type KnowledgeFsControlSpacePermissionRole = 'editor' | 'owner' | 'viewer'
 
+export type KnowledgeFsActivityAction =
+  | 'document.failed'
+  | 'document.published'
+  | 'permission.updated'
+  | 'profile.published'
+  | 'query.completed'
+  | 'query.failed'
+  | 'query.requested'
+  | 'settings.updated'
+  | 'source.failed'
+  | 'source.synced'
+  | 'worker.failed'
+
 export type KnowledgeFsOverviewActivityActorResponse = {
   id?: string | null
-  type: 'member' | 'system'
+  type: KnowledgeFsActivityActorType
 }
 
 export type KnowledgeFsOverviewActivityResourceResponse = {
   id?: string | null
-  type:
-    | 'document'
-    | 'knowledge-space'
-    | 'permission'
-    | 'profile'
-    | 'publication'
-    | 'query'
-    | 'source'
-    | 'worker'
+  type: KnowledgeFsActivityResourceType
 }
 
+export type KnowledgeFsActivityResult = 'canceled' | 'failure' | 'pending' | 'success'
+
 export type KnowledgeFsOverviewAttentionActionResponse = {
-  kind: 'open-resource' | 'review-models' | 'review-permissions'
+  kind: KnowledgeFsAttentionActionKind
   resource_id?: string | null
-  resource_type: 'document' | 'failed-query' | 'knowledge-space' | 'source'
+  resource_type: KnowledgeFsAttentionResourceType
 }
 
 export type KnowledgeFsOverviewAttentionEvidenceResponse = {
@@ -2880,12 +2875,23 @@ export type KnowledgeFsOverviewAttentionEvidenceResponse = {
 
 export type KnowledgeFsOverviewAttentionResourceResponse = {
   id: string
-  type: 'document' | 'failed-query' | 'knowledge-space' | 'source'
+  type: KnowledgeFsAttentionResourceType
 }
+
+export type KnowledgeFsAttentionRule =
+  | 'failed-document'
+  | 'low-quality-query'
+  | 'model-readiness'
+  | 'permission-readiness'
+  | 'stale-source'
+
+export type KnowledgeFsAttentionSeverity = 'critical' | 'info' | 'warning'
+
+export type KnowledgeFsAttentionStatus = 'active' | 'dismissed' | 'resolved'
 
 export type KnowledgeFsOverviewHealthComponentResponse = {
   codes: Array<string>
-  state: 'degraded' | 'healthy' | 'unavailable' | 'unknown'
+  state: KnowledgeFsOverviewHealthState
 }
 
 export type KnowledgeFsQualityReplayItemResult = {
@@ -3004,6 +3010,29 @@ export type KnowledgeFsUploadSessionStatus =
   | 'expired'
   | 'failed'
   | 'ready'
+
+export type KnowledgeFsActivityActorType = 'member' | 'system'
+
+export type KnowledgeFsActivityResourceType =
+  | 'document'
+  | 'knowledge-space'
+  | 'permission'
+  | 'profile'
+  | 'publication'
+  | 'query'
+  | 'source'
+  | 'worker'
+
+export type KnowledgeFsAttentionActionKind =
+  | 'open-resource'
+  | 'review-models'
+  | 'review-permissions'
+
+export type KnowledgeFsAttentionResourceType =
+  | 'document'
+  | 'failed-query'
+  | 'knowledge-space'
+  | 'source'
 
 export type KnowledgeFsQualityReplayEvidenceDiff = {
   evidence_items?: Array<KnowledgeFsQualityReplayEvidenceItem> | null

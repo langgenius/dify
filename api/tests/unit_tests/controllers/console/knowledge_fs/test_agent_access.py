@@ -5,21 +5,32 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from dataclasses import dataclass
 from typing import TypedDict
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from flask import Flask
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import NotFound
 
 import controllers.console.knowledge_fs.agent_access as module
+from controllers.console.knowledge_fs import request_checks
+from controllers.console.knowledge_fs.error import KnowledgeFSDisabledHTTPError
+from controllers.console.knowledge_fs.request_checks import knowledge_fs_enabled
 from enums.account import TenantAccountRole
 from libs.exception import RelayedHTTPError
-from models.account import Account
+from libs.login import AccountWithTenant
+from machinery.context import RequestContext
 from services.knowledge_agent import knowledge_agent_urls
 from services.knowledge_agent.access_service import KnowledgeAgentAccessError, KnowledgeAgentPrincipal
+from services.knowledge_agent.authorization import KnowledgeAgentAuthorizationServer
+from services.knowledge_agent.clients import KnowledgeAgentClientRegistry
+from services.knowledge_agent.contracts import utcnow
+from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
+from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
+from services.knowledge_agent.tokens import KnowledgeAgentTokenStore
+from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections, KnowledgeAgentConsent
+from services.knowledge_fs.agent_access.application import AgentAccessService
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     World,
@@ -30,86 +41,12 @@ from tests.helpers.unit.knowledge_agent import (
     register,
 )
 
-GRANT = {
-    "id": "grant-1",
-    "kind": "personal",
-    "name": "CI",
-    "client_name": None,
-    "scopes": ["knowledge:read"],
-    "knowledge_base_ids": ["kb-1"],
-    "created_at": datetime(2026, 11, 1, tzinfo=UTC),
-    "expires_at": None,
-    "last_used_at": None,
-}
 
-
-class StubService:
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, dict[str, object]]] = []
-
-    def list_mine(self, **kwargs: object) -> dict[str, object]:
-        self.calls.append(("list_mine", kwargs))
-        return {
-            "available": True,
-            "agent_access_enabled": True,
-            "blocked_knowledge_base_ids": [],
-            "mcp_url": "https://dify.test/mcp/knowledge",
-            "grants": [GRANT],
-        }
-
-    def create_personal_token(self, **kwargs: object) -> dict[str, object]:
-        self.calls.append(("create_personal_token", kwargs))
-        return {"grant": GRANT, "token": "dfok_secret"}
-
-    def revoke_grant(self, **kwargs: object) -> None:
-        self.calls.append(("revoke_grant", kwargs))
-
-
-@pytest.fixture
-def service(monkeypatch: pytest.MonkeyPatch) -> StubService:
-    stub = StubService()
-    account = console_account("acct", TenantAccountRole.OWNER)
-    monkeypatch.setattr(module, "knowledge_agent_access_service", lambda: stub)
-    monkeypatch.setattr(module, "current_account_with_tenant", lambda: (account, "tenant"))
-    return stub
-
-
-def test_lists_your_connections_with_the_mcp_url(app: Flask, service: StubService) -> None:
-    with app.test_request_context("/console/api/knowledge-fs/agent-access", base_url="https://dify.test"):
-        result = inspect.unwrap(module.KnowledgeAgentMineApi.get)(module.KnowledgeAgentMineApi())
-    assert result["mcp_url"] == "https://dify.test/mcp/knowledge"
-    assert result["grants"][0]["knowledge_base_ids"] == ["kb-1"]
-    assert service.calls[0][1]["tenant_id"] == "tenant"
-
-
-def test_creates_a_personal_token_shown_once(app: Flask, service: StubService) -> None:
-    body = {"name": "CI", "knowledge_base_ids": ["kb-1"], "expires_in_days": 7}
-    with app.test_request_context("/console/api/knowledge-fs/agent-access/tokens", method="POST", json=body):
-        module.console_ns.payload  # noqa: B018 - flask-restx reads the JSON body lazily
-        result, status = inspect.unwrap(module.KnowledgeAgentTokensApi.post)(module.KnowledgeAgentTokensApi())
-    assert status == 201
-    assert result["token"] == "dfok_secret"
-    assert service.calls[0][1]["body"] == body
-
-
-def test_disconnect_passes_the_workspace_role(app: Flask, service: StubService) -> None:
-    with app.test_request_context(method="DELETE"):
-        response = inspect.unwrap(module.KnowledgeAgentGrantApi.delete)(module.KnowledgeAgentGrantApi(), "grant-1")
-    assert response[1] == 204
-    assert service.calls[0][1]["role"] == "owner"
-
-
-def test_access_errors_keep_their_code_status_and_details(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(module, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True))
-
-    @module._agent_errors
-    def view() -> None:
+def test_access_errors_keep_their_code_status_and_details() -> None:
+    with pytest.raises(RelayedHTTPError) as error, module._agent_errors():
         raise KnowledgeAgentAccessError(
             422, "knowledge_base_agent_access_blocked", "Agent access is turned off", {"knowledge_base_ids": ["kb-2"]}
         )
-
-    with pytest.raises(RelayedHTTPError) as error:
-        view()
     assert error.value.code == 422
     assert error.value.data == {
         "code": "knowledge_base_agent_access_blocked",
@@ -117,6 +54,42 @@ def test_access_errors_keep_their_code_status_and_details(monkeypatch: pytest.Mo
         "status": 422,
         "details": {"knowledge_base_ids": ["kb-2"]},
     }
+
+
+@dataclass(frozen=True)
+class _KnowledgeFS:
+    agent_access: AgentAccessService
+
+
+@dataclass(frozen=True)
+class _Services:
+    knowledge_fs: _KnowledgeFS
+
+
+def _agent_access(world: World) -> AgentAccessService:
+    """The console use cases over the same records, Redis and spaces as the world's MCP service."""
+    policy = KnowledgeAgentAccessPolicy(
+        session_maker=world.sessions, spaces=world.spaces, enabled=lambda: world.deployment.on
+    )
+    tokens = KnowledgeAgentTokenStore(redis_client=world.redis, clock=utcnow)
+    clients = KnowledgeAgentClientRegistry(
+        session_maker=world.sessions, redis_client=world.redis, fetch_client_metadata=None, clock=utcnow
+    )
+    return AgentAccessService(
+        connections=KnowledgeAgentConnections(
+            grants=KnowledgeAgentGrantConsole(session_maker=world.sessions, tokens=tokens, policy=policy, clock=utcnow)
+        ),
+        consent=KnowledgeAgentConsent(
+            server=KnowledgeAgentAuthorizationServer(
+                session_maker=world.sessions,
+                redis_client=world.redis,
+                clients=clients,
+                tokens=tokens,
+                policy=policy,
+                clock=utcnow,
+            )
+        ),
+    )
 
 
 # -- End to end: the real service behind the routes ------------------------------------------------
@@ -128,22 +101,23 @@ class SignedIn:
     def __init__(self, world: World) -> None:
         self.world = world
         self.account_id = world.member
-        self.role = "normal"
+        self.role: TenantAccountRole | None = TenantAccountRole.NORMAL
 
-    def as_other(self, role: str) -> None:
+    def as_other(self, role: TenantAccountRole | None) -> None:
         self.account_id, self.role = self.world.admin, role
 
-    def current(self) -> tuple[Account, str]:
-        return console_account(self.account_id, TenantAccountRole(self.role)), self.world.tenant
+    def current(self) -> AccountWithTenant:
+        return AccountWithTenant(console_account(self.account_id, self.role), self.world.tenant)
 
 
 @pytest.fixture
 def signed_in(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> Iterator[SignedIn]:
     monkeypatch.setattr("libs.oauth_bearer.enforce_bearer_rate_limit", lambda _hash: None)
-    monkeypatch.setattr(module, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True))
+    monkeypatch.setattr(request_checks, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True))
     with knowledge_agent_world(sqlite_session_factory) as world:
         session = SignedIn(world)
-        monkeypatch.setattr(module, "knowledge_agent_access_service", lambda: world.service)
+        services = _Services(knowledge_fs=_KnowledgeFS(agent_access=_agent_access(world)))
+        monkeypatch.setattr(module, "application_services", lambda: services)
         monkeypatch.setattr(module, "current_account_with_tenant", session.current)
         yield session
 
@@ -158,17 +132,25 @@ def _console_request(app: Flask, method: str, json: object = None) -> Generator[
         yield
 
 
-# The route bodies with their error translation, without the login decorators.
-_create_token = module._agent_errors(inspect.unwrap(module.KnowledgeAgentTokensApi.post))
-_list_mine = module._agent_errors(inspect.unwrap(module.KnowledgeAgentMineApi.get))
-_update_grant = module._agent_errors(inspect.unwrap(module.KnowledgeAgentGrantApi.patch))
-_disconnect = module._agent_errors(inspect.unwrap(module.KnowledgeAgentGrantApi.delete))
+def _context() -> RequestContext:
+    """The request context the admission builds for the signed-in account."""
+    current = module.current_account_with_tenant()
+    return RequestContext(
+        request_id="request-1", trace_id=None, account_id=current.account.id, active_workspace_id=current.tenant_id
+    )
+
+
+# The route bodies under the feature switch, without the login decorators.
+_create_token = knowledge_fs_enabled(inspect.unwrap(module.KnowledgeAgentTokensApi.post))
+_list_mine = knowledge_fs_enabled(inspect.unwrap(module.KnowledgeAgentMineApi.get))
+_update_grant = knowledge_fs_enabled(inspect.unwrap(module.KnowledgeAgentGrantApi.patch))
+_disconnect = knowledge_fs_enabled(inspect.unwrap(module.KnowledgeAgentGrantApi.delete))
 
 
 def test_a_member_creates_lists_narrows_and_disconnects_a_personal_token(app: Flask, signed_in: SignedIn) -> None:
     service = signed_in.world.service
     with _console_request(app, "POST", {"name": "Laptop", "knowledge_base_ids": ["kb-handbook", "kb-finance"]}):
-        created, status = _create_token(module.KnowledgeAgentTokensApi())
+        created, status = _create_token(module.KnowledgeAgentTokensApi(), _context())
     assert status == 201
     token = created["token"]
     grant_id = created["grant"]["id"]
@@ -181,18 +163,18 @@ def test_a_member_creates_lists_narrows_and_disconnects_a_personal_token(app: Fl
     # Blocked for agents but not shared with this member: it must not show up in their view.
     signed_in.world.spaces.blocked_ids.add("kb-secret")
     with _console_request(app, "GET"):
-        mine = _list_mine(module.KnowledgeAgentMineApi())
+        mine = _list_mine(module.KnowledgeAgentMineApi(), _context())
     assert mine["mcp_url"] == "https://dify.test/mcp/knowledge"
     assert mine["blocked_knowledge_base_ids"] == ["kb-board"]
     assert [grant["id"] for grant in mine["grants"]] == [grant_id]
     assert "token" not in mine["grants"][0]
 
     with _console_request(app, "PATCH", {"knowledge_base_ids": ["kb-finance"]}):
-        updated = _update_grant(module.KnowledgeAgentGrantApi(), grant_id)
+        updated = _update_grant(module.KnowledgeAgentGrantApi(), _context(), grant_id)
     assert updated["knowledge_base_ids"] == ["kb-finance"]
 
     with _console_request(app, "DELETE"):
-        _, status = _disconnect(module.KnowledgeAgentGrantApi(), grant_id)
+        _, status = _disconnect(module.KnowledgeAgentGrantApi(), _context(), grant_id)
     assert status == 204
     assert not isinstance(service.authenticate(token), KnowledgeAgentPrincipal)
 
@@ -200,20 +182,20 @@ def test_a_member_creates_lists_narrows_and_disconnects_a_personal_token(app: Fl
 def test_other_members_are_refused_and_workspace_admins_may_only_disconnect(app: Flask, signed_in: SignedIn) -> None:
     service = signed_in.world.service
     with _console_request(app, "POST", {"name": "Laptop", "knowledge_base_ids": ["kb-handbook"]}):
-        created, _ = _create_token(module.KnowledgeAgentTokensApi())
+        created, _ = _create_token(module.KnowledgeAgentTokensApi(), _context())
     grant_id = created["grant"]["id"]
     grant_api = module.KnowledgeAgentGrantApi()
 
     def refused_update(knowledge_base_ids: list[str]) -> dict[str, object]:
         with _console_request(app, "PATCH", {"knowledge_base_ids": knowledge_base_ids}):
             with pytest.raises(RelayedHTTPError) as error:
-                _update_grant(grant_api, grant_id)
+                _update_grant(grant_api, _context(), grant_id)
         return _relayed(error.value)
 
     def refused_disconnect(target: str) -> dict[str, object]:
         with _console_request(app, "DELETE"):
             with pytest.raises(RelayedHTTPError) as error:
-                _disconnect(grant_api, target)
+                _disconnect(grant_api, _context(), target)
         return _relayed(error.value)
 
     # A blocked base is refused with its code and the offending ids.
@@ -222,7 +204,7 @@ def test_other_members_are_refused_and_workspace_admins_may_only_disconnect(app:
     assert blocked["code"] == "knowledge_base_agent_access_blocked"
     assert blocked["details"] == {"knowledge_base_ids": ["kb-board"]}
 
-    signed_in.as_other("normal")
+    signed_in.as_other(TenantAccountRole.NORMAL)
     for refused in (refused_update(["kb-finance"]), refused_disconnect(grant_id)):
         assert (refused["status"], refused["code"]) == (403, "permission_denied")
     unknown = refused_disconnect("no-such-grant")
@@ -230,11 +212,11 @@ def test_other_members_are_refused_and_workspace_admins_may_only_disconnect(app:
     assert isinstance(service.authenticate(created["token"]), KnowledgeAgentPrincipal)
 
     # A workspace admin still cannot edit someone else's connection, but can end it.
-    signed_in.as_other("admin")
+    signed_in.as_other(TenantAccountRole.ADMIN)
     refused = refused_update(["kb-finance"])
     assert (refused["status"], refused["code"]) == (403, "permission_denied")
     with _console_request(app, "DELETE"):
-        _, status = _disconnect(grant_api, grant_id)
+        _, status = _disconnect(grant_api, _context(), grant_id)
     assert status == 204
     assert not isinstance(service.authenticate(created["token"]), KnowledgeAgentPrincipal)
 
@@ -258,11 +240,11 @@ def test_the_consent_page_names_only_blocked_bases_the_member_can_read(app: Flas
         "code_challenge": challenge,
         "code_challenge_method": "S256",
     }
-    describe = module._agent_errors(inspect.unwrap(module.KnowledgeAgentAuthorizeApi.get))
+    describe = knowledge_fs_enabled(inspect.unwrap(module.KnowledgeAgentAuthorizeApi.get))
     with app.test_request_context(
         "/console/api/knowledge-fs/agent-access/authorize", query_string=query, base_url="https://dify.test"
     ):
-        described = describe(module.KnowledgeAgentAuthorizeApi())
+        described = describe(module.KnowledgeAgentAuthorizeApi(), _context())
     assert described["blocked_knowledge_base_ids"] == ["kb-board"]
     assert described["client"]["name"] == "Claude Code"
     assert (world.tenant, world.member) in world.spaces.checks
@@ -276,10 +258,10 @@ class WorkspaceView(TypedDict):
     grants: list[dict[str, object]]
 
 
-_workspace = module._agent_errors(inspect.unwrap(module.KnowledgeAgentWorkspaceApi.get))
-_set_workspace = module._agent_errors(inspect.unwrap(module.KnowledgeAgentWorkspaceApi.patch))
-_describe = module._agent_errors(inspect.unwrap(module.KnowledgeAgentAuthorizeApi.get))
-_decide = module._agent_errors(inspect.unwrap(module.KnowledgeAgentAuthorizeApi.post))
+_workspace = knowledge_fs_enabled(inspect.unwrap(module.KnowledgeAgentWorkspaceApi.get))
+_set_workspace = knowledge_fs_enabled(inspect.unwrap(module.KnowledgeAgentWorkspaceApi.patch))
+_describe = knowledge_fs_enabled(inspect.unwrap(module.KnowledgeAgentAuthorizeApi.get))
+_decide = knowledge_fs_enabled(inspect.unwrap(module.KnowledgeAgentAuthorizeApi.post))
 
 
 def _refused(call: Callable[[], object]) -> dict[str, object]:
@@ -294,24 +276,24 @@ def test_a_workspace_admin_sees_every_connection_and_switches_agents_off_and_on(
     world = signed_in.world
     workspace_api = module.KnowledgeAgentWorkspaceApi()
     with _console_request(app, "POST", {"name": "Laptop", "knowledge_base_ids": ["kb-handbook"]}):
-        created, _ = _create_token(module.KnowledgeAgentTokensApi())
+        created, _ = _create_token(module.KnowledgeAgentTokensApi(), _context())
 
     def set_enabled(enabled: bool) -> WorkspaceView:
         with _console_request(app, "PATCH", {"enabled": enabled}):
-            changed = _set_workspace(workspace_api)
+            changed = _set_workspace(workspace_api, _context())
             return {"agent_access_enabled": changed["agent_access_enabled"], "grants": changed["grants"]}
 
     # A member may neither look nor switch.
     with _console_request(app, "GET"):
-        looked = _refused(lambda: _workspace(workspace_api))
+        looked = _refused(lambda: _workspace(workspace_api, _context()))
     assert (looked["status"], looked["code"]) == (403, "permission_denied")
     switched = _refused(lambda: set_enabled(False))
     assert (switched["status"], switched["code"]) == (403, "permission_denied")
     assert isinstance(world.service.authenticate(created["token"]), KnowledgeAgentPrincipal)
 
-    signed_in.as_other("owner")
+    signed_in.as_other(TenantAccountRole.OWNER)
     with _console_request(app, "GET"):
-        settings = _workspace(workspace_api)
+        settings = _workspace(workspace_api, _context())
     assert settings["agent_access_enabled"] is True
     assert [(grant["id"], grant["name"], grant["account"]) for grant in settings["grants"]] == [
         (created["grant"]["id"], "Laptop", {"id": world.member, "name": "Mia", "email": "mia@example.com"})
@@ -323,7 +305,7 @@ def test_a_workspace_admin_sees_every_connection_and_switches_agents_off_and_on(
     assert [grant["id"] for grant in off["grants"]] == [created["grant"]["id"]]
     assert not isinstance(world.service.authenticate(created["token"]), KnowledgeAgentPrincipal)
     with _console_request(app, "POST", {"name": "Phone", "knowledge_base_ids": ["kb-handbook"]}):
-        disabled = _refused(lambda: _create_token(module.KnowledgeAgentTokensApi()))
+        disabled = _refused(lambda: _create_token(module.KnowledgeAgentTokensApi(), _context()))
     assert (disabled["status"], disabled["code"]) == (403, "agent_access_disabled")
 
     assert set_enabled(True)["agent_access_enabled"] is True
@@ -334,9 +316,11 @@ def test_an_account_without_a_workspace_role_is_not_a_workspace_admin(
     app: Flask, signed_in: SignedIn, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     account = console_account(signed_in.world.admin, None)
-    monkeypatch.setattr(module, "current_account_with_tenant", lambda: (account, signed_in.world.tenant))
+    monkeypatch.setattr(
+        module, "current_account_with_tenant", lambda: AccountWithTenant(account, signed_in.world.tenant)
+    )
     with _console_request(app, "GET"):
-        refused = _refused(lambda: _workspace(module.KnowledgeAgentWorkspaceApi()))
+        refused = _refused(lambda: _workspace(module.KnowledgeAgentWorkspaceApi(), _context()))
     assert (refused["status"], refused["code"]) == (403, "permission_denied")
 
 
@@ -357,7 +341,7 @@ def test_approving_sends_the_browser_back_with_a_code_for_the_chosen_bases(app: 
     verifier, challenge = pkce()
     request = {**_authorization_request(world), "code_challenge": challenge}
     with _console_request(app, "POST", {**request, "approve": True, "knowledge_base_ids": ["kb-finance"]}):
-        decided = _decide(module.KnowledgeAgentAuthorizeApi())
+        decided = _decide(module.KnowledgeAgentAuthorizeApi(), _context())
     assert set(decided) == {"redirect_to"}
     redirect = urlsplit(decided["redirect_to"])
     query = parse_qs(redirect.query)
@@ -384,7 +368,7 @@ def test_approving_sends_the_browser_back_with_a_code_for_the_chosen_bases(app: 
 def test_denying_sends_the_browser_back_without_a_code(app: Flask, signed_in: SignedIn) -> None:
     world = signed_in.world
     with _console_request(app, "POST", {**_authorization_request(world), "approve": False}):
-        decided = _decide(module.KnowledgeAgentAuthorizeApi())
+        decided = _decide(module.KnowledgeAgentAuthorizeApi(), _context())
     query = parse_qs(urlsplit(decided["redirect_to"]).query)
     assert query["error"] == ["access_denied"]
     assert query["state"] == ["state-1"]
@@ -400,7 +384,7 @@ def test_a_decision_the_service_refuses_keeps_its_code_and_details(app: Flask, s
     def decide(**changes: object) -> dict[str, object]:
         body = {**request, "approve": True, "knowledge_base_ids": ["kb-handbook"], **changes}
         with _console_request(app, "POST", body):
-            return _refused(lambda: _decide(authorize_api))
+            return _refused(lambda: _decide(authorize_api, _context()))
 
     blocked = decide(knowledge_base_ids=["kb-handbook", "kb-board"])
     assert (blocked["status"], blocked["code"]) == (422, "knowledge_base_agent_access_blocked")
@@ -417,7 +401,7 @@ def test_a_decision_the_service_refuses_keeps_its_code_and_details(app: Flask, s
         query_string={**request, "response_type": "token"},
         base_url="https://dify.test",
     ):
-        described = _refused(lambda: _describe(authorize_api))
+        described = _refused(lambda: _describe(authorize_api, _context()))
     assert (described["status"], described["code"]) == (422, "unsupported_response_type")
 
 
@@ -434,17 +418,17 @@ def test_a_decision_the_service_refuses_keeps_its_code_and_details(app: Flask, s
         (module.KnowledgeAgentAuthorizeApi, "post", ()),
     ],
 )
+@pytest.mark.usefixtures("signed_in")
 def test_every_route_is_a_404_while_agent_knowledge_base_is_off(
     app: Flask,
-    service: StubService,
     monkeypatch: pytest.MonkeyPatch,
     resource: type,
     method: str,
     path: tuple[str, ...],
 ) -> None:
-    monkeypatch.setattr(module, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=False))
-    view = module._agent_errors(inspect.unwrap(vars(resource)[method]))
+    monkeypatch.setattr(request_checks, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=False))
+    view = knowledge_fs_enabled(inspect.unwrap(vars(resource)[method]))
     with _console_request(app, method.upper(), {"enabled": False}):
-        with pytest.raises(NotFound):
-            view(resource(), *path)
-    assert service.calls == []
+        with pytest.raises(KnowledgeFSDisabledHTTPError) as error:
+            view(resource(), _context(), *path)
+    assert error.value.code == 404

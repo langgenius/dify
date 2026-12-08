@@ -107,6 +107,57 @@ class KnowledgeFSRateLimitHTTPError(_KnowledgeFSFailureHTTPError):
     code = 429
 
 
+class KnowledgeFSPreviewJobNotFoundHTTPError(BaseHTTPException):
+    """A datasource preview job is not one of the caller's, or it expired; answered as a plain 404."""
+
+    error_code = "not_found"
+    description = (
+        "The requested URL was not found on the server. "
+        "If you entered the URL manually please check your spelling and try again."
+    )
+    code = 404
+
+
+class KnowledgeFSPreviewUrlMissingHTTPError(BaseHTTPException):
+    """A website preview names no URL to crawl."""
+
+    error_code = "bad_request"
+    description = "Website preview URL is required"
+    code = 400
+
+
+class KnowledgeFSCapabilityKeysUnavailableHTTPError(BaseHTTPException):
+    """Capability signing is switched on but its keys are not configured."""
+
+    error_code = "service_unavailable"
+    description = "Agent Knowledge Base capability issuance is not configured"
+    code = 503
+
+
+class KnowledgeFSQueryImageNotFoundHTTPError(BaseHTTPException):
+    """A query image is not an upload the caller can use; answered as a plain 404, as clients expect."""
+
+    error_code = "not_found"
+    description = (
+        "The requested URL was not found on the server. "
+        "If you entered the URL manually please check your spelling and try again."
+    )
+    code = 404
+
+
+class KnowledgeFSQueryImageTooLargeHTTPError(BaseHTTPException):
+    error_code = "request_entity_too_large"
+    description = "The data value transmitted exceeds the capacity limit."
+    code = 413
+
+
+class KnowledgeFSSpaceTagsInvalidHTTPError(BaseHTTPException):
+    """A requested tag is not a knowledge tag of the workspace; the message says which rule failed."""
+
+    error_code = "unprocessable_entity"
+    code = 422
+
+
 class KnowledgeFSMultimodalManifestNotFoundHTTPError(BaseHTTPException):
     error_code = "not_found"
     description = "Agent Knowledge Base document multimodal manifest not found"

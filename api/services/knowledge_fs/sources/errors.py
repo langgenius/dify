@@ -1,8 +1,4 @@
-"""Why an edit of a source was refused, or its new import could not be started."""
-
-
-class SourceReimportInvalidError(Exception):
-    """The new import was not a valid KnowledgeFS request, or KnowledgeFS answered it with an invalid reply."""
+"""Why an edit of a source was refused."""
 
 
 class SourceSelectionKindChangedError(Exception):

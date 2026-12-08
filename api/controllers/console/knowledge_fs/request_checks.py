@@ -59,6 +59,20 @@ def knowledge_fs_enabled[T, **P, R](
     return enabled_only
 
 
+def knowledge_fs_enabled_for_capability[T, **P, R](
+    view: Callable[Concatenate[T, P], R],
+) -> Callable[Concatenate[T, P], R]:
+    """Answer 404 while Agent Knowledge Base is switched off, on routes a capability token admits."""
+
+    @wraps(view)
+    def enabled_only(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R:
+        if not get_knowledge_fs_features().enabled:
+            raise KnowledgeFSDisabledHTTPError()
+        return view(self, *args, **kwargs)
+
+    return enabled_only
+
+
 def knowledge_fs_validate[T, M: BaseModel, **P, R](
     model: type[M],
 ) -> Callable[

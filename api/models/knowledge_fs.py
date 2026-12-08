@@ -15,7 +15,14 @@ import sqlalchemy as sa
 from sqlalchemy import DateTime, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from enums.knowledge_fs import KnowledgeFSStagedUploadStatus
+from enums.knowledge_fs import (
+    KnowledgeFSAppSpaceJoinStatus,
+    KnowledgeFSAppSpaceJoinType,
+    KnowledgeFSControlSpacePermissionRole,
+    KnowledgeFSControlSpaceState,
+    KnowledgeFSControlSpaceVisibility,
+    KnowledgeFSStagedUploadStatus,
+)
 
 from .base import DefaultFieldsDCMixin, TypeBase
 from .types import EnumText, LongText, StringUUID
@@ -144,26 +151,6 @@ class KnowledgeFSCapabilityReservationSummary(TypedDict):
     trace_id: str
 
 
-class KnowledgeFSControlSpaceVisibility(StrEnum):
-    ONLY_ME = "only_me"
-    ALL_TEAM_MEMBERS = "all_team_members"
-    PARTIAL_MEMBERS = "partial_members"
-
-
-class KnowledgeFSControlSpaceState(StrEnum):
-    PROVISIONING = "provisioning"
-    ACTIVE = "active"
-    DELETING = "deleting"
-    DELETED = "deleted"
-    ERROR = "error"
-
-
-class KnowledgeFSControlSpacePermissionRole(StrEnum):
-    OWNER = "owner"
-    EDITOR = "editor"
-    VIEWER = "viewer"
-
-
 class KnowledgeFSControlSpacePermissionStatus(StrEnum):
     ACTIVE = "active"
     REVOKED = "revoked"
@@ -173,16 +160,6 @@ class KnowledgeFSApiCredentialStatus(StrEnum):
     ACTIVE = "active"
     REVOKED = "revoked"
     EXPIRED = "expired"
-
-
-class KnowledgeFSAppSpaceJoinType(StrEnum):
-    AGENT = "agent"
-    WORKFLOW = "workflow"
-
-
-class KnowledgeFSAppSpaceJoinStatus(StrEnum):
-    ACTIVE = "active"
-    REVOKED = "revoked"
 
 
 class KnowledgeFSCapabilityIssuanceReservationStatus(StrEnum):

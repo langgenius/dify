@@ -23,12 +23,10 @@ from services.knowledge_fs.control_plane_service import (
     KnowledgeFSControlPlaneService,
     SQLKnowledgeFSWorkspaceMemberPort,
 )
-from services.knowledge_fs.control_space_commands import KnowledgeFSControlSpaceCommandService
 from services.knowledge_fs.cutover import KnowledgeFSWorkspaceCutoverService
 from services.knowledge_fs.cutover_runtime_gate import SQLKnowledgeFSWorkspaceRuntimeGate
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.greenfield_initializer import KnowledgeFSWorkspaceGreenfieldInitializer
-from services.knowledge_fs.product_application_service import KnowledgeFSProductApplicationService
 from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
 from services.knowledge_fs.product_remote import KnowledgeFSOperationUnavailableError, KnowledgeFSProductRemotePort
 from services.knowledge_fs.product_remote_http import HTTPKnowledgeFSProductRemoteClient
@@ -41,7 +39,6 @@ from services.knowledge_fs_capability import create_configured_knowledge_fs_capa
 
 
 class KnowledgeFSRuntime(NamedTuple):
-    application: KnowledgeFSProductApplicationService
     app_admission: KnowledgeFSAppAdmissionService
     app_bindings: KnowledgeFSAppBindingManagementService
     app_capabilities: KnowledgeFSAppExecutionCapabilityService
@@ -49,6 +46,7 @@ class KnowledgeFSRuntime(NamedTuple):
     control_plane: KnowledgeFSControlPlaneService
     service_api_authorization: KnowledgeFSServiceApiAuthorizationService
     facade: KnowledgeFSDataFacade
+    product: KnowledgeFSProductService
     remote: KnowledgeFSProductRemotePort
     space_tags: KnowledgeFSSpaceTagService
 
@@ -127,16 +125,8 @@ def create_knowledge_fs_runtime(session_maker: sessionmaker[Session]) -> Knowled
     )
     facade = KnowledgeFSDataFacade(broker=broker, remote=remote)
     service_api_authorization = KnowledgeFSServiceApiAuthorizationService(session_maker)
-    application = KnowledgeFSProductApplicationService(
-        product=product,
-        control_plane=control_plane,
-        commands=KnowledgeFSControlSpaceCommandService(session_maker),
-        facade=facade,
-        rbac=rbac,
-    )
     app_admission = KnowledgeFSAppAdmissionService(session_maker, revocations=revocations)
     return KnowledgeFSRuntime(
-        application=application,
         app_admission=app_admission,
         app_bindings=KnowledgeFSAppBindingManagementService(
             session_maker,
@@ -153,6 +143,7 @@ def create_knowledge_fs_runtime(session_maker: sessionmaker[Session]) -> Knowled
         control_plane=control_plane,
         service_api_authorization=service_api_authorization,
         facade=facade,
+        product=product,
         remote=remote,
         space_tags=KnowledgeFSSpaceTagService(session_maker, product=product),
     )

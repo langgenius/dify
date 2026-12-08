@@ -60,3 +60,41 @@ class KnowledgeFSSyncPolicyMode(StrEnum):
     MANUAL = "manual"
     INTERVAL = "interval"
     CUSTOM = "custom"
+
+
+class KnowledgeFSControlSpaceVisibility(StrEnum):
+    """Who in the workspace sees a knowledge base besides its owner."""
+
+    ONLY_ME = "only_me"
+    ALL_TEAM_MEMBERS = "all_team_members"
+    PARTIAL_MEMBERS = "partial_members"
+
+
+class KnowledgeFSControlSpaceState(StrEnum):
+    """Where Dify's record of a knowledge base stands; only ``active`` ones are bound to KnowledgeFS."""
+
+    PROVISIONING = "provisioning"
+    ACTIVE = "active"
+    DELETING = "deleting"
+    DELETED = "deleted"
+    ERROR = "error"
+
+
+class KnowledgeFSControlSpacePermissionRole(StrEnum):
+    """A member's role on one knowledge base."""
+
+    OWNER = "owner"
+    EDITOR = "editor"
+    VIEWER = "viewer"
+
+
+class KnowledgeFSAppSpaceJoinType(StrEnum):
+    """Which kind of app reads the knowledge base."""
+
+    AGENT = "agent"
+    WORKFLOW = "workflow"
+
+
+class KnowledgeFSAppSpaceJoinStatus(StrEnum):
+    ACTIVE = "active"
+    REVOKED = "revoked"

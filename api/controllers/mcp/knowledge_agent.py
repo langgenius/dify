@@ -167,7 +167,7 @@ class KnowledgeAgentMcpApi(Resource):
             documents=application_services().knowledge_fs.documents,
             tidy=application_services().knowledge_fs.tidy,
             spaces=service,
-            names=runtime.application,
+            names=runtime.product,
             console_url=dify_config.CONSOLE_WEB_URL or request.host_url,
         )
         reply = server.handle(auth, message)

@@ -38,7 +38,7 @@ from services.knowledge_agent.oauth import KnowledgeAgentOAuthError, is_loopback
 from services.knowledge_agent.spaces import SQLKnowledgeAgentSpacePort
 
 
-def _fetch_client_metadata(url: str) -> tuple[int, bytes]:
+def fetch_client_metadata(url: str) -> tuple[int, bytes]:
     """Client metadata documents come from arbitrary HTTPS URLs: go through the SSRF proxy.
 
     The body is streamed and reading stops at the size cap, so an oversized (or endless) document
@@ -67,7 +67,7 @@ def knowledge_agent_access_service() -> KnowledgeAgentAccessService:
         bearer_session=lambda: db.session(),
         redis_client=redis_client,
         spaces=SQLKnowledgeAgentSpacePort(session_maker),
-        fetch_client_metadata=_fetch_client_metadata,
+        fetch_client_metadata=fetch_client_metadata,
         enabled=lambda: bool(dify_config.KNOWLEDGE_AGENT_ACCESS_ENABLED),
     )
 
@@ -123,6 +123,7 @@ __all__ = [
     "KnowledgeAgentOAuthError",
     "KnowledgeAgentPrincipal",
     "KnowledgeAgentUrls",
+    "fetch_client_metadata",
     "knowledge_agent_access_service",
     "knowledge_agent_origin_allowed",
     "knowledge_agent_urls",

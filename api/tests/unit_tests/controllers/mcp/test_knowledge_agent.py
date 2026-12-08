@@ -269,8 +269,8 @@ def test_a_personal_token_reads_its_bases_and_nothing_else_until_it_is_revoked(
     app: Flask, world: tuple[World, FakeKnowledgeFacade]
 ) -> None:
     built, facade = world
-    created = built.service.create_personal_token(
-        account=built.member_account, tenant_id=built.tenant, body={"name": "CI", "knowledge_base_ids": ["kb-handbook"]}
+    created = built.grants.create_personal_token(
+        account_id=built.member, tenant_id=built.tenant, body={"name": "CI", "knowledge_base_ids": ["kb-handbook"]}
     )
     token = created["token"]
 
@@ -298,8 +298,8 @@ def test_a_personal_token_reads_its_bases_and_nothing_else_until_it_is_revoked(
         assert refused["isError"] is True
     assert len(facade.calls) == 1
 
-    built.service.revoke_grant(
-        account=built.member_account, tenant_id=built.tenant, role="normal", grant_id=created["grant"]["id"]
+    built.grants.revoke_grant(
+        account_id=built.member, tenant_id=built.tenant, role="normal", grant_id=created["grant"]["id"]
     )
     revoked = _call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"})
     assert revoked.status_code == 401
@@ -585,8 +585,8 @@ def test_a_tool_call_costs_two_statements_and_two_permission_lookups(
     knowledge base's sharing are all still read on this very request.
     """
     built, facade = world
-    created = built.service.create_personal_token(
-        account=built.member_account,
+    created = built.grants.create_personal_token(
+        account_id=built.member,
         tenant_id=built.tenant,
         body={"name": "CI", "knowledge_base_ids": ["kb-handbook", "kb-finance"]},
     )
@@ -629,8 +629,8 @@ def test_a_tool_call_costs_two_statements_and_two_permission_lookups(
     built.spaces.readable_ids.discard("kb-handbook")
     refused = json.loads(_call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"}).get_data())
     assert refused["result"]["isError"] is True
-    built.service.revoke_grant(
-        account=built.member_account, tenant_id=built.tenant, role="normal", grant_id=created["grant"]["id"]
+    built.grants.revoke_grant(
+        account_id=built.member, tenant_id=built.tenant, role="normal", grant_id=created["grant"]["id"]
     )
     assert _call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"}).status_code == 401
 
@@ -791,8 +791,8 @@ def test_revocation_reports_a_missing_token_and_takes_json_too(
     app: Flask, world: tuple[World, FakeKnowledgeFacade]
 ) -> None:
     built, _ = world
-    token = built.service.create_personal_token(
-        account=built.member_account, tenant_id=built.tenant, body={"name": "CI", "knowledge_base_ids": ["kb-handbook"]}
+    token = built.grants.create_personal_token(
+        account_id=built.member, tenant_id=built.tenant, body={"name": "CI", "knowledge_base_ids": ["kb-handbook"]}
     )["token"]
     view = module.KnowledgeAgentRevokeApi().post
 

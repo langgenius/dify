@@ -25,7 +25,12 @@ from enums.account import TenantAccountRole
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
 from services.knowledge_agent.access_service import KnowledgeAgentAccessService
+from services.knowledge_agent.authorization import KnowledgeAgentAuthorizationServer
+from services.knowledge_agent.clients import KnowledgeAgentClientRegistry
 from services.knowledge_agent.contracts import KnowledgeAgentUrls, utcnow
+from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
+from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
+from services.knowledge_agent.tokens import KnowledgeAgentTokenStore
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.document_detail.adapters import RemoteDocumentDetailGateway
@@ -429,7 +434,7 @@ class FakeKnowledgeRuntime:
     """The two parts of the KnowledgeFS runtime the agent and Tidy routes read."""
 
     facade: object
-    application: object = None
+    product: object = None
 
 
 @dataclass(frozen=True)
@@ -508,6 +513,8 @@ class World:
     member_account: Account
     admin_account: Account
     service: KnowledgeAgentAccessService
+    grants: KnowledgeAgentGrantConsole
+    authorization: KnowledgeAgentAuthorizationServer
     sessions: sessionmaker[Session]
     redis: FakeRedis
     spaces: FakeSpaces
@@ -546,15 +553,32 @@ def knowledge_agent_world(
     deployment = DeploymentSwitch()
     # Stands in for Flask-SQLAlchemy's request-scoped session, which request teardown closes.
     bearer_session = scoped_session(session_factory)
+
+    def fetch_client_metadata(url: str) -> tuple[int, bytes]:
+        return (200, json.dumps(documents[url]).encode()) if url in documents else (404, b"")
+
     service = KnowledgeAgentAccessService(
         session_maker=session_factory,
         bearer_session=bearer_session,
         redis_client=redis,
         spaces=spaces,
-        fetch_client_metadata=lambda url: (
-            (200, json.dumps(documents[url]).encode()) if url in documents else (404, b"")
-        ),
+        fetch_client_metadata=fetch_client_metadata,
         enabled=lambda: deployment.on,
+        clock=clock,
+    )
+    # The Console half, wired as the composition root does, over the same records, Redis and clock.
+    policy = KnowledgeAgentAccessPolicy(session_maker=session_factory, spaces=spaces, enabled=lambda: deployment.on)
+    tokens = KnowledgeAgentTokenStore(redis_client=redis, clock=clock)
+    clients = KnowledgeAgentClientRegistry(
+        session_maker=session_factory, redis_client=redis, fetch_client_metadata=fetch_client_metadata, clock=clock
+    )
+    grants = KnowledgeAgentGrantConsole(session_maker=session_factory, tokens=tokens, policy=policy, clock=clock)
+    authorization = KnowledgeAgentAuthorizationServer(
+        session_maker=session_factory,
+        redis_client=redis,
+        clients=clients,
+        tokens=tokens,
+        policy=policy,
         clock=clock,
     )
     try:
@@ -565,6 +589,8 @@ def knowledge_agent_world(
             member_account=member,
             admin_account=admin,
             service=service,
+            grants=grants,
+            authorization=authorization,
             sessions=session_factory,
             redis=redis,
             spaces=spaces,
@@ -594,8 +620,8 @@ def authorize(world: World, *, client_id: str, spaces: list[str], redirect_uri: 
         "state": "s-1",
         "resource": URLS.resource,
     }
-    decided = world.service.decide_authorization(
-        account=world.member_account,
+    decided = world.authorization.decide(
+        account_id=world.member,
         tenant_id=world.tenant,
         body={**params, "approve": True, "knowledge_base_ids": spaces},
         urls=URLS,

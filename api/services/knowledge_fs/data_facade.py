@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
-from typing import Literal
+from collections.abc import Callable
 
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
-from fields.knowledge_fs.query_image import KnowledgeFSQueryImageResponse
 from services.knowledge_fs.capability_broker import (
     KnowledgeFSProductCapabilityIssuer,
 )
@@ -16,8 +14,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSCatQuery,
     KnowledgeFSCatResponse,
     KnowledgeFSCrawlImportPayload,
-    KnowledgeFSCrawlPreviewPageListResponse,
-    KnowledgeFSCrawlPreviewSelectionPayload,
     KnowledgeFSDiffQuery,
     KnowledgeFSDiffResponse,
     KnowledgeFSEmbeddingSettingsResponse,
@@ -30,21 +26,9 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSNamespacePreviewCreatePayload,
     KnowledgeFSNamespacePreviewImportResponse,
     KnowledgeFSNamespacePreviewJobResponse,
-    KnowledgeFSOverviewActivityListResponse,
-    KnowledgeFSOverviewAttentionListResponse,
-    KnowledgeFSOverviewBaseStatsResponse,
-    KnowledgeFSOverviewHealthResponse,
-    KnowledgeFSOverviewInventoryResponse,
-    KnowledgeFSOverviewQueryOutcomesResponse,
     KnowledgeFSProfileMigrationResponse,
-    KnowledgeFSQueryCreatePayload,
-    KnowledgeFSQueryResponse,
     KnowledgeFSResearchTaskCreatePayload,
-    KnowledgeFSResearchTaskListResponse,
-    KnowledgeFSResearchTaskPartialListResponse,
     KnowledgeFSResearchTaskPlanPayload,
-    KnowledgeFSResearchTaskPlanResponse,
-    KnowledgeFSResearchTaskResponse,
     KnowledgeFSRetrievalProfileUpdatePayload,
     KnowledgeFSRetrievalSettingsResponse,
     KnowledgeFSSettingsPayload,
@@ -53,20 +37,13 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSSourceConnectionCreatePayload,
     KnowledgeFSSourceConnectionListResponse,
     KnowledgeFSSourceConnectionResponse,
-    KnowledgeFSSourceCrawlResponse,
     KnowledgeFSSourceCreatePayload,
-    KnowledgeFSSourceFilesResponse,
-    KnowledgeFSSourceImportFilesPayload,
-    KnowledgeFSSourceImportPagesPayload,
-    KnowledgeFSSourceImportResponse,
     KnowledgeFSSourceListResponse,
-    KnowledgeFSSourcePagesResponse,
     KnowledgeFSSourceProviderListResponse,
     KnowledgeFSSourceResponse,
     KnowledgeFSSourceSyncPolicyPayload,
     KnowledgeFSSourceSyncPolicyResponse,
     KnowledgeFSSourceUpdatePayload,
-    KnowledgeFSSourceWorkflowCancelPayload,
     KnowledgeFSSourceWorkflowImportPayload,
     KnowledgeFSSourceWorkflowResponse,
     KnowledgeFSSpaceUpdatePayload,
@@ -84,10 +61,6 @@ from services.knowledge_fs.product_remote import (
     KnowledgeFSRemoteJSONRequest,
     KnowledgeFSRemoteSSERequest,
     KnowledgeFSRemoteSSEResponse,
-)
-from services.knowledge_fs.query_images import (
-    KnowledgeFSQueryImagePreviewPort,
-    load_query_image_previews,
 )
 from services.knowledge_fs.remote_calls import resolve_product_path as _resolve_product_path
 from services.knowledge_fs.retrieval_contracts import (
@@ -119,39 +92,9 @@ class KnowledgeFSDataFacade:
         *,
         broker: KnowledgeFSProductCapabilityIssuer,
         remote: KnowledgeFSProductRemotePort,
-        query_image_previews: KnowledgeFSQueryImagePreviewPort = load_query_image_previews,
     ) -> None:
         self._broker = broker
         self._remote = remote
-        self._query_image_previews = query_image_previews
-
-    @staticmethod
-    def _query_images_of(
-        *responses: KnowledgeFSResearchTaskResponse,
-    ) -> list[KnowledgeFSQueryImageResponse]:
-        return [image for response in responses for image in response.query_images]
-
-    def _attach_query_image_previews(
-        self, *, tenant_id: str, account_id: str, images: Iterable[KnowledgeFSQueryImageResponse]
-    ) -> None:
-        """Fill in file names and signed preview URLs for the query images a run was asked with."""
-
-        pending = list(images)
-        if not pending:
-            return
-        previews = self._query_image_previews(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            upload_file_ids=[image.upload_file_id for image in pending],
-        )
-        for image in pending:
-            preview = previews.get(image.upload_file_id)
-            if preview is None:
-                continue
-            image.name = preview.name
-            image.mime_type = image.mime_type or preview.mime_type
-            image.byte_size = image.byte_size if image.byte_size is not None else preview.byte_size
-            image.preview_url = preview.preview_url
 
     def stream_query(
         self,
@@ -173,43 +116,6 @@ class KnowledgeFSDataFacade:
                 capability_token=capability_token,
                 trace_id=trace_id,
                 payload=payload.model_dump(mode="json", by_alias=True, exclude_none=True),
-            )
-        )
-
-    def stream_research_task(
-        self,
-        *,
-        capability_token: str,
-        trace_id: str,
-        task_id: str,
-        knowledge_space_id: str,
-        cursor: str | None,
-        limit: int,
-    ) -> KnowledgeFSRemoteSSEResponse:
-        operation_id = "streamResearchTask"
-        _assert_sse_bff_ready(operation_id)
-        operation = KNOWLEDGE_FS_PRODUCT_OPERATIONS[operation_id]
-        if operation.kfs_path is None:
-            raise KnowledgeFSOperationUnavailableError("KnowledgeFS research stream path is unavailable")
-        path = _resolve_product_path(
-            template=operation.kfs_path,
-            knowledge_space_id=knowledge_space_id,
-            resource_id=task_id,
-            resource_resolver=operation.resource_resolver,
-            path_parameters=(),
-        )
-        query: tuple[tuple[str, str], ...] = (("knowledgeSpaceId", knowledge_space_id), ("limit", str(limit)))
-        if cursor is not None:
-            query = (*query, ("cursor", cursor))
-        return self._remote.execute_sse(
-            KnowledgeFSRemoteSSERequest(
-                operation_id=operation_id,
-                method=operation.method,
-                path=path,
-                capability_token=capability_token,
-                trace_id=trace_id,
-                payload=None,
-                query=query,
             )
         )
 
@@ -404,114 +310,6 @@ class KnowledgeFSDataFacade:
             query=(("nodeId", node_id),),
         )
 
-    def get_overview_stats(
-        self, *, tenant_id: str, account_id: str, control_space_id: str
-    ) -> KnowledgeFSOverviewBaseStatsResponse:
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="getOverviewStats",
-        )
-        return KnowledgeFSOverviewBaseStatsResponse.model_validate(raw)
-
-    def get_overview_query_outcomes(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        window: Literal["24h", "7d", "30d"],
-    ) -> KnowledgeFSOverviewQueryOutcomesResponse:
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="getOverviewQueryOutcomes",
-            query=(("window", window),),
-        )
-        return KnowledgeFSOverviewQueryOutcomesResponse.model_validate(raw)
-
-    def get_overview_inventory(
-        self, *, tenant_id: str, account_id: str, control_space_id: str
-    ) -> KnowledgeFSOverviewInventoryResponse:
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="getOverviewInventory",
-        )
-        return KnowledgeFSOverviewInventoryResponse.model_validate(raw)
-
-    def list_overview_attention(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        include_dismissed: bool,
-        limit: int,
-    ) -> KnowledgeFSOverviewAttentionListResponse:
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="listOverviewAttention",
-            query=(("includeDismissed", str(include_dismissed).lower()), ("limit", str(limit))),
-        )
-        return KnowledgeFSOverviewAttentionListResponse.model_validate(raw)
-
-    def list_overview_activity(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        action: str | None,
-        actor_id: str | None,
-        actor_type: str | None,
-        cursor: str | None,
-        from_at: str | None,
-        limit: int,
-        resource_type: str | None,
-        result: str | None,
-        to_at: str | None,
-    ) -> KnowledgeFSOverviewActivityListResponse:
-        query = tuple(
-            (key, value)
-            for key, value in (
-                ("action", action),
-                ("actorId", actor_id),
-                ("actorType", actor_type),
-                ("cursor", cursor),
-                ("from", from_at),
-                ("limit", str(limit)),
-                ("resourceType", resource_type),
-                ("result", result),
-                ("to", to_at),
-            )
-            if value is not None
-        )
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="listOverviewActivity",
-            query=query,
-        )
-        return KnowledgeFSOverviewActivityListResponse.model_validate(raw)
-
-    def get_overview_health(
-        self, *, tenant_id: str, account_id: str, control_space_id: str
-    ) -> KnowledgeFSOverviewHealthResponse:
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="getOverviewHealth",
-        )
-        return KnowledgeFSOverviewHealthResponse.model_validate(raw)
-
     def update_space(
         self,
         *,
@@ -658,26 +456,6 @@ class KnowledgeFSDataFacade:
             query=query,
         )
         return KnowledgeFSSourceConnectionListResponse.model_validate(raw)
-
-    def preview_source_crawl(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        source_id: str,
-        idempotency_key: str,
-    ) -> KnowledgeFSSourceWorkflowResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="previewSourceCrawl",
-            resource_id=source_id,
-            path_parameters=(("sourceId", source_id),),
-            headers=(("Idempotency-Key", idempotency_key),),
-        )
-        return KnowledgeFSSourceWorkflowResponse.model_validate(raw)
 
     def import_selected_source_crawl(
         self,
@@ -827,311 +605,6 @@ class KnowledgeFSDataFacade:
             path_parameters=(("runId", run_id),),
         )
         return KnowledgeFSSourceWorkflowResponse.model_validate(raw)
-
-    def cancel_source_workflow(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        run_id: str,
-        payload: KnowledgeFSSourceWorkflowCancelPayload,
-    ) -> KnowledgeFSSourceWorkflowResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="cancelSourceWorkflow",
-            resource_id=run_id,
-            path_parameters=(("runId", run_id),),
-            payload=payload,
-        )
-        return KnowledgeFSSourceWorkflowResponse.model_validate(raw)
-
-    def retry_source_workflow(
-        self, *, tenant_id: str, account_id: str, control_space_id: str, run_id: str
-    ) -> KnowledgeFSSourceWorkflowResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="retrySourceWorkflow",
-            resource_id=run_id,
-            path_parameters=(("runId", run_id),),
-        )
-        return KnowledgeFSSourceWorkflowResponse.model_validate(raw)
-
-    def list_crawl_preview_pages(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        run_id: str,
-        cursor: str | None,
-        limit: int,
-    ) -> KnowledgeFSCrawlPreviewPageListResponse:
-        query = (("limit", str(limit)),) + ((("cursor", cursor),) if cursor else ())
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="listCrawlPreviewPages",
-            resource_id=run_id,
-            path_parameters=(("runId", run_id),),
-            query=query,
-        )
-        return KnowledgeFSCrawlPreviewPageListResponse.model_validate(raw)
-
-    def select_crawl_preview_pages(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        run_id: str,
-        payload: KnowledgeFSCrawlPreviewSelectionPayload,
-        idempotency_key: str,
-    ) -> KnowledgeFSSourceWorkflowResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="selectCrawlPreviewPages",
-            resource_id=run_id,
-            path_parameters=(("runId", run_id),),
-            payload=payload,
-            headers=(("Idempotency-Key", idempotency_key),),
-        )
-        return KnowledgeFSSourceWorkflowResponse.model_validate(raw)
-
-    def crawl_source(
-        self, *, tenant_id: str, account_id: str, control_space_id: str, source_id: str
-    ) -> KnowledgeFSSourceCrawlResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="crawlSource",
-            resource_id=source_id,
-            path_parameters=(("sourceId", source_id),),
-        )
-        return KnowledgeFSSourceCrawlResponse.model_validate(raw)
-
-    def list_source_pages(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        source_id: str,
-        cursor: str | None = None,
-        limit: int = 50,
-        parent_id: str | None = None,
-        view: Literal["tree"] | None = None,
-    ) -> KnowledgeFSSourcePagesResponse:
-        """List preview pages, optionally fetching a single tree branch.
-
-        Omitting tree arguments preserves flat previews. Background scans use a
-        separate path. Tree requests forward only the requested branch and cursor.
-        """
-        query = (("limit", str(limit)),)
-        if cursor:
-            query += (("cursor", cursor),)
-        if parent_id:
-            query += (("parentId", parent_id),)
-        if view:
-            query += (("view", view),)
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="listSourcePages",
-            resource_id=source_id,
-            path_parameters=(("sourceId", source_id),),
-            query=query,
-        )
-        return KnowledgeFSSourcePagesResponse.model_validate(raw)
-
-    def import_source_pages(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        source_id: str,
-        payload: KnowledgeFSSourceImportPagesPayload,
-    ) -> KnowledgeFSSourceImportResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="importSourcePages",
-            resource_id=source_id,
-            path_parameters=(("sourceId", source_id),),
-            payload=payload,
-        )
-        return KnowledgeFSSourceImportResponse.model_validate(raw)
-
-    def list_source_files(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        source_id: str,
-        query: tuple[tuple[str, str], ...] = (),
-    ) -> KnowledgeFSSourceFilesResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="listSourceFiles",
-            resource_id=source_id,
-            path_parameters=(("sourceId", source_id),),
-            query=query,
-        )
-        return KnowledgeFSSourceFilesResponse.model_validate(raw)
-
-    def import_source_files(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        source_id: str,
-        payload: KnowledgeFSSourceImportFilesPayload,
-    ) -> KnowledgeFSSourceImportResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="importSourceFiles",
-            resource_id=source_id,
-            path_parameters=(("sourceId", source_id),),
-            payload=payload,
-        )
-        return KnowledgeFSSourceImportResponse.model_validate(raw)
-
-    def create_query(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        payload: KnowledgeFSQueryCreatePayload,
-    ) -> KnowledgeFSQueryResponse:
-        _ = (tenant_id, account_id, control_space_id, payload)
-        raise KnowledgeFSOperationUnavailableError(
-            "Buffered KnowledgeFS query creation is deprecated; use the queries/admission direct flow"
-        )
-
-    def create_research_task(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        payload: KnowledgeFSResearchTaskCreatePayload,
-    ) -> KnowledgeFSResearchTaskResponse:
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="createResearchTask",
-            payload=payload,
-            bind_space_in_body=True,
-        )
-        task = KnowledgeFSResearchTaskResponse.model_validate(raw)
-        self._attach_query_image_previews(
-            tenant_id=tenant_id, account_id=account_id, images=self._query_images_of(task)
-        )
-        return task
-
-    def plan_research_task(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        payload: KnowledgeFSResearchTaskPlanPayload,
-    ) -> KnowledgeFSResearchTaskPlanResponse:
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="planResearchTask",
-            payload=payload,
-            bind_space_in_body=True,
-        )
-        return KnowledgeFSResearchTaskPlanResponse.model_validate(raw)
-
-    def get_research_task(
-        self, *, tenant_id: str, account_id: str, control_space_id: str, task_id: str
-    ) -> KnowledgeFSResearchTaskResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="getResearchTask",
-            resource_id=task_id,
-        )
-        task = KnowledgeFSResearchTaskResponse.model_validate(raw)
-        self._attach_query_image_previews(
-            tenant_id=tenant_id, account_id=account_id, images=self._query_images_of(task)
-        )
-        return task
-
-    def list_research_task_partials(
-        self,
-        *,
-        tenant_id: str,
-        account_id: str,
-        control_space_id: str,
-        task_id: str,
-        cursor: str | None = None,
-        limit: int = 25,
-    ) -> KnowledgeFSResearchTaskPartialListResponse:
-        query = (("limit", str(limit)),) + ((("cursor", cursor),) if cursor else ())
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="listResearchTaskPartials",
-            resource_id=task_id,
-            query=query,
-        )
-        return KnowledgeFSResearchTaskPartialListResponse.model_validate(raw)
-
-    def cancel_research_task(
-        self, *, tenant_id: str, account_id: str, control_space_id: str, task_id: str
-    ) -> KnowledgeFSResearchTaskResponse:
-        raw = self._interactive_child(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="cancelResearchTask",
-            resource_id=task_id,
-        )
-        return KnowledgeFSResearchTaskResponse.model_validate(raw)
-
-    def list_research_tasks(
-        self, *, tenant_id: str, account_id: str, control_space_id: str, cursor: str | None = None
-    ) -> KnowledgeFSResearchTaskListResponse:
-        raw = self._interactive(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            control_space_id=control_space_id,
-            operation_id="listResearchTasks",
-            query=(("cursor", cursor),) if cursor else (),
-        )
-        tasks = KnowledgeFSResearchTaskListResponse.model_validate(raw)
-        self._attach_query_image_previews(
-            tenant_id=tenant_id,
-            account_id=account_id,
-            images=self._query_images_of(*tasks.data),
-        )
-        return tasks
 
     def execute_service(
         self,

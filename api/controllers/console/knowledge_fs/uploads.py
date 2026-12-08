@@ -406,12 +406,12 @@ class KnowledgeFSSpaceDocumentsApi(Resource):
                 claimed = uploads.claim(
                     context=request_context, control_space_id=control_space_id, upload_id=claim.upload_id
                 )
-            return dump_response(KnowledgeFSDocumentStagedUploadAcceptedResponse, claimed), HTTPStatus.ACCEPTED
+            return dump_response(KnowledgeFSDocumentCreateAcceptedResponse, claimed), HTTPStatus.ACCEPTED
         with _uploads_errors():
             accepted = uploads.create_document(
                 context=request_context, control_space_id=control_space_id, read_file=_read_document_file
             )
-        return dump_response(KnowledgeFSDocumentUploadAcceptedResponse, accepted), HTTPStatus.ACCEPTED
+        return dump_response(KnowledgeFSDocumentCreateAcceptedResponse, accepted), HTTPStatus.ACCEPTED
 
 
 @console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/upload-sessions")

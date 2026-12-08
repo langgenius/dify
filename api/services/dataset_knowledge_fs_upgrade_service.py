@@ -80,9 +80,11 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSUpgradeModelRecommendationsResponse,
     KnowledgeFSUpgradeModelsPayload,
     KnowledgeFSUpgradeModelUnavailableReason,
+    space_creation,
 )
 from services.knowledge_fs.product_remote import KnowledgeFSProductResourceNotFoundError
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
+from services.knowledge_fs.spaces.application import SpacesService
 from services.knowledge_fs.uploads.application import UploadsService
 from services.knowledge_fs.uploads.contracts import UploadedDocumentFile
 from services.knowledge_fs.uploads.errors import UploadSessionRequestInvalidError
@@ -743,11 +745,17 @@ class KnowledgeFSUpgradeRunner:
     """Execute one durable stage or item per dedicated-worker delivery."""
 
     def __init__(
-        self, session_maker: sessionmaker[Session], *, uploads: UploadsService, documents: DocumentsService
+        self,
+        session_maker: sessionmaker[Session],
+        *,
+        uploads: UploadsService,
+        documents: DocumentsService,
+        spaces: SpacesService,
     ) -> None:
         self._session_maker = session_maker
         self._uploads = uploads
         self._documents = documents
+        self._spaces = spaces
 
     def run_next(self, *, job_id: str, celery_task_id: str) -> bool | None:
         """Return True for another checkpoint, False for reconciliation, or None for an obsolete delivery."""
@@ -851,19 +859,20 @@ class KnowledgeFSUpgradeRunner:
 
     def _create_space(self, job: KnowledgeFSUpgradeJob) -> None:
         resolved = job.resolved_configuration or _resolve_configuration(job)
-        runtime = get_knowledge_fs_runtime(self._session_maker)
-        response = runtime.application.create_space(
-            tenant_id=job.tenant_id,
+        response = self._spaces.create_space(
+            workspace_id=job.tenant_id,
             account_id=job.owner_account_id,
-            payload=KnowledgeFSSpaceCreatePayload(
-                name=str(job.config_snapshot["name"])[:40],
-                slug=f"legacy-{job.old_dataset_id[:12]}-{job.id[:8]}",
-                description=str(job.config_snapshot.get("description") or "")[:2000] or None,
-                icon=cast(str | None, job.config_snapshot.get("icon")),
-                visibility=KnowledgeFSControlSpaceVisibility.ONLY_ME,
-                embedding=KnowledgeFSModelIntent.model_validate(resolved["embedding"]),
-                retrieval=KnowledgeFSRetrievalProfileIntent.model_validate(resolved["retrieval"]),
-                idempotency_key=f"upgrade:{job.id}:space",
+            creation=space_creation(
+                KnowledgeFSSpaceCreatePayload(
+                    name=str(job.config_snapshot["name"])[:40],
+                    slug=f"legacy-{job.old_dataset_id[:12]}-{job.id[:8]}",
+                    description=str(job.config_snapshot.get("description") or "")[:2000] or None,
+                    icon=cast(str | None, job.config_snapshot.get("icon")),
+                    visibility=KnowledgeFSControlSpaceVisibility.ONLY_ME,
+                    embedding=KnowledgeFSModelIntent.model_validate(resolved["embedding"]),
+                    retrieval=KnowledgeFSRetrievalProfileIntent.model_validate(resolved["retrieval"]),
+                    idempotency_key=f"upgrade:{job.id}:space",
+                )
             ),
         )
         with self._session_maker.begin() as session:
@@ -1163,11 +1172,11 @@ class KnowledgeFSUpgradeRunner:
                 mcp_enabled=False,
             ),
         )
-        runtime.space_tags.replace_tags(
-            tenant_id=job.tenant_id,
+        self._spaces.replace_tags(
+            workspace_id=job.tenant_id,
             account_id=job.owner_account_id,
             control_space_id=control_space_id,
-            tag_ids=list(job.tag_ids_snapshot),
+            tag_ids=tuple(job.tag_ids_snapshot),
         )
         with self._session_maker.begin() as session:
             persisted = session.get(KnowledgeFSUpgradeJob, job.id)

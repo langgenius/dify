@@ -41,3 +41,13 @@ class SpaceAccess(Protocol):
         ``KnowledgeFSCapabilityConfigurationError`` when capability signing is misconfigured.
         """
         ...
+
+
+class WorkspaceAccess(Protocol):
+    def authorize(self, *, workspace_id: str, account_id: str, operation: KnowledgeFSOperation) -> SpaceGrant:
+        """Grant the account one workspace-wide operation, addressed as the workspace's own namespace.
+
+        The grant names the workspace as its knowledge base, at revision 0, as KnowledgeFS expects for
+        operations outside any knowledge base. Raises as ``SpaceAccess.authorize`` does.
+        """
+        ...

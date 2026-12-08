@@ -12053,7 +12053,7 @@ Set the malware scan policy of an Agent Knowledge Base
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| window | query |  | No | string, <br>**Available values:** "24h", "30d", "7d", <br>**Default:** 24h |
+| window | query | How far back the overview counts. | No | string, <br>**Available values:** "24h", "30d", "7d", <br>**Default:** 24h |
 | control_space_id | path |  | Yes | string |
 
 #### Responses
@@ -12072,7 +12072,7 @@ Set the malware scan policy of an Agent Knowledge Base
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| window | query |  | No | string, <br>**Available values:** "24h", "30d", "7d", <br>**Default:** 24h |
+| window | query | How far back the overview counts. | No | string, <br>**Available values:** "24h", "30d", "7d", <br>**Default:** 24h |
 | control_space_id | path |  | Yes | string |
 
 #### Responses
@@ -33554,6 +33554,30 @@ JSON serialization preserves its public economy or high_quality value.
 | embedding | integer |  | No |
 | retrieval | integer |  | No |
 
+#### KnowledgeFSActivityAction
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSActivityAction | string |  |  |
+
+#### KnowledgeFSActivityActorType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSActivityActorType | string |  |  |
+
+#### KnowledgeFSActivityResourceType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSActivityResourceType | string |  |  |
+
+#### KnowledgeFSActivityResult
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSActivityResult | string |  |  |
+
 #### KnowledgeFSAdmittedQueryRequest
 
 | Name | Type | Description | Required |
@@ -33621,9 +33645,11 @@ JSON serialization preserves its public economy or high_quality value.
 
 #### KnowledgeFSAppSpaceJoinType
 
+Which kind of app reads the knowledge base.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSAppSpaceJoinType | string |  |  |
+| KnowledgeFSAppSpaceJoinType | string | Which kind of app reads the knowledge base. |  |
 
 #### KnowledgeFSAsyncCrawlPreviewImportPayload
 
@@ -33663,6 +33689,36 @@ JSON serialization preserves its public economy or high_quality value.
 | kind | string |  | Yes |
 | sourceUrls | [ string ] |  | Yes |
 | syncPolicy | [KnowledgeFSDeferredSyncPolicyPayload](#knowledgefsdeferredsyncpolicypayload) |  | Yes |
+
+#### KnowledgeFSAttentionActionKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSAttentionActionKind | string |  |  |
+
+#### KnowledgeFSAttentionResourceType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSAttentionResourceType | string |  |  |
+
+#### KnowledgeFSAttentionRule
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSAttentionRule | string |  |  |
+
+#### KnowledgeFSAttentionSeverity
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSAttentionSeverity | string |  |  |
+
+#### KnowledgeFSAttentionStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSAttentionStatus | string |  |  |
 
 #### KnowledgeFSBackgroundTaskFailureResponse
 
@@ -33937,21 +33993,27 @@ The last stage a compilation job reached.
 
 #### KnowledgeFSControlSpacePermissionRole
 
+A member's role on one knowledge base.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSControlSpacePermissionRole | string |  |  |
+| KnowledgeFSControlSpacePermissionRole | string | A member's role on one knowledge base. |  |
 
 #### KnowledgeFSControlSpaceState
 
+Where Dify's record of a knowledge base stands; only ``active`` ones are bound to KnowledgeFS.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSControlSpaceState | string |  |  |
+| KnowledgeFSControlSpaceState | string | Where Dify's record of a knowledge base stands; only ``active`` ones are bound to KnowledgeFS. |  |
 
 #### KnowledgeFSControlSpaceVisibility
 
+Who in the workspace sees a knowledge base besides its owner.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSControlSpaceVisibility | string |  |  |
+| KnowledgeFSControlSpaceVisibility | string | Who in the workspace sees a knowledge base besides its owner. |  |
 
 #### KnowledgeFSCrawlImportPagePayload
 
@@ -34906,7 +34968,21 @@ What kind of non-text content a manifest item is.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | id | string |  | No |
-| type | string, <br>**Available values:** "member", "system" | *Enum:* `"member"`, `"system"` | Yes |
+| type | [KnowledgeFSActivityActorType](#knowledgefsactivityactortype) |  | Yes |
+
+#### KnowledgeFSOverviewActivityListQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| action | [KnowledgeFSActivityAction](#knowledgefsactivityaction) |  | No |
+| actor_id | string |  | No |
+| actor_type | [KnowledgeFSActivityActorType](#knowledgefsactivityactortype) |  | No |
+| cursor | string |  | No |
+| from_at | string |  | No |
+| limit | integer, <br>**Default:** 50 |  | No |
+| resource_type | [KnowledgeFSActivityResourceType](#knowledgefsactivityresourcetype) |  | No |
+| result | [KnowledgeFSActivityResult](#knowledgefsactivityresult) |  | No |
+| to_at | string |  | No |
 
 #### KnowledgeFSOverviewActivityListResponse
 
@@ -34920,27 +34996,27 @@ What kind of non-text content a manifest item is.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | id | string |  | No |
-| type | string, <br>**Available values:** "document", "knowledge-space", "permission", "profile", "publication", "query", "source", "worker" | *Enum:* `"document"`, `"knowledge-space"`, `"permission"`, `"profile"`, `"publication"`, `"query"`, `"source"`, `"worker"` | Yes |
+| type | [KnowledgeFSActivityResourceType](#knowledgefsactivityresourcetype) |  | Yes |
 
 #### KnowledgeFSOverviewActivityResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| action | string, <br>**Available values:** "document.failed", "document.published", "permission.updated", "profile.published", "query.completed", "query.failed", "query.requested", "settings.updated", "source.failed", "source.synced", "worker.failed" | *Enum:* `"document.failed"`, `"document.published"`, `"permission.updated"`, `"profile.published"`, `"query.completed"`, `"query.failed"`, `"query.requested"`, `"settings.updated"`, `"source.failed"`, `"source.synced"`, `"worker.failed"` | Yes |
+| action | [KnowledgeFSActivityAction](#knowledgefsactivityaction) |  | Yes |
 | actor | [KnowledgeFSOverviewActivityActorResponse](#knowledgefsoverviewactivityactorresponse) |  | Yes |
 | details | object |  | Yes |
 | id | string |  | Yes |
 | occurred_at | dateTime |  | Yes |
 | resource | [KnowledgeFSOverviewActivityResourceResponse](#knowledgefsoverviewactivityresourceresponse) |  | Yes |
-| result | string, <br>**Available values:** "canceled", "failure", "pending", "success" | *Enum:* `"canceled"`, `"failure"`, `"pending"`, `"success"` | Yes |
+| result | [KnowledgeFSActivityResult](#knowledgefsactivityresult) |  | Yes |
 
 #### KnowledgeFSOverviewAttentionActionResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| kind | string, <br>**Available values:** "open-resource", "review-models", "review-permissions" | *Enum:* `"open-resource"`, `"review-models"`, `"review-permissions"` | Yes |
+| kind | [KnowledgeFSAttentionActionKind](#knowledgefsattentionactionkind) |  | Yes |
 | resource_id | string |  | No |
-| resource_type | string, <br>**Available values:** "document", "failed-query", "knowledge-space", "source" | *Enum:* `"document"`, `"failed-query"`, `"knowledge-space"`, `"source"` | Yes |
+| resource_type | [KnowledgeFSAttentionResourceType](#knowledgefsattentionresourcetype) |  | Yes |
 
 #### KnowledgeFSOverviewAttentionEvidenceResponse
 
@@ -34949,6 +35025,13 @@ What kind of non-text content a manifest item is.
 | code | string |  | Yes |
 | observed_at | dateTime |  | Yes |
 | value | number<br>string |  | No |
+
+#### KnowledgeFSOverviewAttentionListQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| include_dismissed | boolean |  | No |
+| limit | integer, <br>**Default:** 50 |  | No |
 
 #### KnowledgeFSOverviewAttentionListResponse
 
@@ -34961,7 +35044,7 @@ What kind of non-text content a manifest item is.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | id | string |  | Yes |
-| type | string, <br>**Available values:** "document", "failed-query", "knowledge-space", "source" | *Enum:* `"document"`, `"failed-query"`, `"knowledge-space"`, `"source"` | Yes |
+| type | [KnowledgeFSAttentionResourceType](#knowledgefsattentionresourcetype) |  | Yes |
 
 #### KnowledgeFSOverviewAttentionResponse
 
@@ -34974,9 +35057,9 @@ What kind of non-text content a manifest item is.
 | knowledge_space_id | string |  | Yes |
 | resource | [KnowledgeFSOverviewAttentionResourceResponse](#knowledgefsoverviewattentionresourceresponse) |  | Yes |
 | revision | integer |  | Yes |
-| rule_id | string, <br>**Available values:** "failed-document", "low-quality-query", "model-readiness", "permission-readiness", "stale-source" | *Enum:* `"failed-document"`, `"low-quality-query"`, `"model-readiness"`, `"permission-readiness"`, `"stale-source"` | Yes |
-| severity | string, <br>**Available values:** "critical", "info", "warning" | *Enum:* `"critical"`, `"info"`, `"warning"` | Yes |
-| status | string, <br>**Available values:** "active", "dismissed", "resolved" | *Enum:* `"active"`, `"dismissed"`, `"resolved"` | Yes |
+| rule_id | [KnowledgeFSAttentionRule](#knowledgefsattentionrule) |  | Yes |
+| severity | [KnowledgeFSAttentionSeverity](#knowledgefsattentionseverity) |  | Yes |
+| status | [KnowledgeFSAttentionStatus](#knowledgefsattentionstatus) |  | Yes |
 | title | string |  | Yes |
 | updated_at | dateTime |  | Yes |
 
@@ -34993,7 +35076,7 @@ What kind of non-text content a manifest item is.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | codes | [ string ] |  | Yes |
-| state | string, <br>**Available values:** "degraded", "healthy", "unavailable", "unknown" | *Enum:* `"degraded"`, `"healthy"`, `"unavailable"`, `"unknown"` | Yes |
+| state | [KnowledgeFSOverviewHealthState](#knowledgefsoverviewhealthstate) |  | Yes |
 
 #### KnowledgeFSOverviewHealthComponentsResponse
 
@@ -35013,7 +35096,13 @@ What kind of non-text content a manifest item is.
 | components | [KnowledgeFSOverviewHealthComponentsResponse](#knowledgefsoverviewhealthcomponentsresponse) |  | Yes |
 | generated_at | dateTime |  | Yes |
 | knowledge_space_id | string |  | Yes |
-| state | string, <br>**Available values:** "degraded", "healthy", "unavailable", "unknown" | *Enum:* `"degraded"`, `"healthy"`, `"unavailable"`, `"unknown"` | Yes |
+| state | [KnowledgeFSOverviewHealthState](#knowledgefsoverviewhealthstate) |  | Yes |
+
+#### KnowledgeFSOverviewHealthState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSOverviewHealthState | string |  |  |
 
 #### KnowledgeFSOverviewIndexCoverageResponse
 
@@ -35073,7 +35162,7 @@ What kind of non-text content a manifest item is.
 | previous | [KnowledgeFSOverviewQueryOutcomeCountsResponse](#knowledgefsoverviewqueryoutcomecountsresponse) |  | Yes |
 | previous_since | dateTime |  | Yes |
 | since | dateTime |  | Yes |
-| window | string, <br>**Available values:** "24h", "30d", "7d" | *Enum:* `"24h"`, `"30d"`, `"7d"` | Yes |
+| window | [KnowledgeFSOverviewWindow](#knowledgefsoverviewwindow) |  | Yes |
 
 #### KnowledgeFSOverviewRateComparisonResponse
 
@@ -35107,13 +35196,21 @@ What kind of non-text content a manifest item is.
 | queries | [KnowledgeFSOverviewCountComparisonResponse](#knowledgefsoverviewcountcomparisonresponse) |  | Yes |
 | source_count | integer |  | Yes |
 | stale_source_count | integer |  | Yes |
-| window | string, <br>**Available values:** "24h", "30d", "7d" | *Enum:* `"24h"`, `"30d"`, `"7d"` | Yes |
+| window | [KnowledgeFSOverviewWindow](#knowledgefsoverviewwindow) |  | Yes |
+
+#### KnowledgeFSOverviewWindow
+
+How far back the overview counts.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSOverviewWindow | string | How far back the overview counts. |  |
 
 #### KnowledgeFSOverviewWindowQuery
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| window | string, <br>**Available values:** "24h", "30d", "7d", <br>**Default:** 24h | *Enum:* `"24h"`, `"30d"`, `"7d"` | No |
+| window | [KnowledgeFSOverviewWindow](#knowledgefsoverviewwindow) |  | No |
 
 #### KnowledgeFSPermissionListResponse
 

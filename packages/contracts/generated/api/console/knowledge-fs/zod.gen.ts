@@ -1155,6 +1155,8 @@ export const zKnowledgeFsSpaceCreateMemberPayload = z.object({
 
 /**
  * KnowledgeFSControlSpaceVisibility
+ *
+ * Who in the workspace sees a knowledge base besides its owner.
  */
 export const zKnowledgeFsControlSpaceVisibility = z.enum([
   'all_team_members',
@@ -1182,6 +1184,8 @@ export const zKnowledgeFsSpaceUpdatePayload = z.object({
 
 /**
  * KnowledgeFSControlSpaceState
+ *
+ * Where Dify's record of a knowledge base stands; only ``active`` ones are bound to KnowledgeFS.
  */
 export const zKnowledgeFsControlSpaceState = z.enum([
   'active',
@@ -1261,6 +1265,8 @@ export const zKnowledgeFsSpaceDetailResponse = z.object({
 
 /**
  * KnowledgeFSAppSpaceJoinType
+ *
+ * Which kind of app reads the knowledge base.
  */
 export const zKnowledgeFsAppSpaceJoinType = z.enum(['agent', 'workflow'])
 
@@ -1714,6 +1720,16 @@ export const zKnowledgeFsMetadataFieldListResponse = z.object({
 })
 
 /**
+ * KnowledgeFSOverviewHealthState
+ */
+export const zKnowledgeFsOverviewHealthState = z.enum([
+  'degraded',
+  'healthy',
+  'unavailable',
+  'unknown',
+])
+
+/**
  * KnowledgeFSOverviewInventoryDeltaResponse
  */
 export const zKnowledgeFsOverviewInventoryDeltaResponse = z.object({
@@ -1776,6 +1792,13 @@ export const zKnowledgeFsOverviewQueryOutcomeCountsResponse = z.object({
 })
 
 /**
+ * KnowledgeFSOverviewWindow
+ *
+ * How far back the overview counts.
+ */
+export const zKnowledgeFsOverviewWindow = z.enum(['24h', '30d', '7d'])
+
+/**
  * KnowledgeFSOverviewQueryOutcomesResponse
  */
 export const zKnowledgeFsOverviewQueryOutcomesResponse = z.object({
@@ -1786,7 +1809,7 @@ export const zKnowledgeFsOverviewQueryOutcomesResponse = z.object({
   previous: zKnowledgeFsOverviewQueryOutcomeCountsResponse,
   previous_since: z.iso.datetime(),
   since: z.iso.datetime(),
-  window: z.enum(['24h', '30d', '7d']),
+  window: zKnowledgeFsOverviewWindow,
 })
 
 /**
@@ -1822,7 +1845,7 @@ export const zKnowledgeFsOverviewStatsResponse = z.object({
   queries: zKnowledgeFsOverviewCountComparisonResponse,
   source_count: z.int().gte(0),
   stale_source_count: z.int().gte(0),
-  window: z.enum(['24h', '30d', '7d']),
+  window: zKnowledgeFsOverviewWindow,
 })
 
 /**
@@ -3415,6 +3438,8 @@ export const zKnowledgeFsBulkDocumentAvailabilityResponse = z.object({
 
 /**
  * KnowledgeFSControlSpacePermissionRole
+ *
+ * A member's role on one knowledge base.
  */
 export const zKnowledgeFsControlSpacePermissionRole = z.enum(['editor', 'owner', 'viewer'])
 
@@ -3451,71 +3476,26 @@ export const zKnowledgeFsPermissionListResponse = z.object({
 })
 
 /**
- * KnowledgeFSOverviewActivityActorResponse
+ * KnowledgeFSActivityAction
  */
-export const zKnowledgeFsOverviewActivityActorResponse = z.object({
-  id: z.string().nullish(),
-  type: z.enum(['member', 'system']),
-})
+export const zKnowledgeFsActivityAction = z.enum([
+  'document.failed',
+  'document.published',
+  'permission.updated',
+  'profile.published',
+  'query.completed',
+  'query.failed',
+  'query.requested',
+  'settings.updated',
+  'source.failed',
+  'source.synced',
+  'worker.failed',
+])
 
 /**
- * KnowledgeFSOverviewActivityResourceResponse
+ * KnowledgeFSActivityResult
  */
-export const zKnowledgeFsOverviewActivityResourceResponse = z.object({
-  id: z.string().nullish(),
-  type: z.enum([
-    'document',
-    'knowledge-space',
-    'permission',
-    'profile',
-    'publication',
-    'query',
-    'source',
-    'worker',
-  ]),
-})
-
-/**
- * KnowledgeFSOverviewActivityResponse
- */
-export const zKnowledgeFsOverviewActivityResponse = z.object({
-  action: z.enum([
-    'document.failed',
-    'document.published',
-    'permission.updated',
-    'profile.published',
-    'query.completed',
-    'query.failed',
-    'query.requested',
-    'settings.updated',
-    'source.failed',
-    'source.synced',
-    'worker.failed',
-  ]),
-  actor: zKnowledgeFsOverviewActivityActorResponse,
-  details: z.record(z.string(), z.union([z.boolean(), z.number(), z.string()])),
-  id: z.string(),
-  occurred_at: z.iso.datetime(),
-  resource: zKnowledgeFsOverviewActivityResourceResponse,
-  result: z.enum(['canceled', 'failure', 'pending', 'success']),
-})
-
-/**
- * KnowledgeFSOverviewActivityListResponse
- */
-export const zKnowledgeFsOverviewActivityListResponse = z.object({
-  data: z.array(zKnowledgeFsOverviewActivityResponse),
-  next_cursor: z.string().nullish(),
-})
-
-/**
- * KnowledgeFSOverviewAttentionActionResponse
- */
-export const zKnowledgeFsOverviewAttentionActionResponse = z.object({
-  kind: z.enum(['open-resource', 'review-models', 'review-permissions']),
-  resource_id: z.string().nullish(),
-  resource_type: z.enum(['document', 'failed-query', 'knowledge-space', 'source']),
-})
+export const zKnowledgeFsActivityResult = z.enum(['canceled', 'failure', 'pending', 'success'])
 
 /**
  * KnowledgeFSOverviewAttentionEvidenceResponse
@@ -3527,50 +3507,32 @@ export const zKnowledgeFsOverviewAttentionEvidenceResponse = z.object({
 })
 
 /**
- * KnowledgeFSOverviewAttentionResourceResponse
+ * KnowledgeFSAttentionRule
  */
-export const zKnowledgeFsOverviewAttentionResourceResponse = z.object({
-  id: z.string(),
-  type: z.enum(['document', 'failed-query', 'knowledge-space', 'source']),
-})
+export const zKnowledgeFsAttentionRule = z.enum([
+  'failed-document',
+  'low-quality-query',
+  'model-readiness',
+  'permission-readiness',
+  'stale-source',
+])
 
 /**
- * KnowledgeFSOverviewAttentionResponse
+ * KnowledgeFSAttentionSeverity
  */
-export const zKnowledgeFsOverviewAttentionResponse = z.object({
-  action: zKnowledgeFsOverviewAttentionActionResponse,
-  dismissed_until: z.iso.datetime().nullish(),
-  evidence: z.array(zKnowledgeFsOverviewAttentionEvidenceResponse),
-  issue_key: z.string(),
-  knowledge_space_id: z.string(),
-  resource: zKnowledgeFsOverviewAttentionResourceResponse,
-  revision: z.int().gte(1),
-  rule_id: z.enum([
-    'failed-document',
-    'low-quality-query',
-    'model-readiness',
-    'permission-readiness',
-    'stale-source',
-  ]),
-  severity: z.enum(['critical', 'info', 'warning']),
-  status: z.enum(['active', 'dismissed', 'resolved']),
-  title: z.string(),
-  updated_at: z.iso.datetime(),
-})
+export const zKnowledgeFsAttentionSeverity = z.enum(['critical', 'info', 'warning'])
 
 /**
- * KnowledgeFSOverviewAttentionListResponse
+ * KnowledgeFSAttentionStatus
  */
-export const zKnowledgeFsOverviewAttentionListResponse = z.object({
-  data: z.array(zKnowledgeFsOverviewAttentionResponse),
-})
+export const zKnowledgeFsAttentionStatus = z.enum(['active', 'dismissed', 'resolved'])
 
 /**
  * KnowledgeFSOverviewHealthComponentResponse
  */
 export const zKnowledgeFsOverviewHealthComponentResponse = z.object({
   codes: z.array(z.string()),
-  state: z.enum(['degraded', 'healthy', 'unavailable', 'unknown']),
+  state: zKnowledgeFsOverviewHealthState,
 })
 
 /**
@@ -3592,7 +3554,7 @@ export const zKnowledgeFsOverviewHealthResponse = z.object({
   components: zKnowledgeFsOverviewHealthComponentsResponse,
   generated_at: z.iso.datetime(),
   knowledge_space_id: z.string(),
-  state: z.enum(['degraded', 'healthy', 'unavailable', 'unknown']),
+  state: zKnowledgeFsOverviewHealthState,
 })
 
 /**
@@ -4023,6 +3985,123 @@ export const zKnowledgeFsUploadSessionMutationResponse = z.object({
  */
 export const zKnowledgeFsSmallFileUploadResponse = z.object({
   session: zKnowledgeFsUploadSessionResponse,
+})
+
+/**
+ * KnowledgeFSActivityActorType
+ */
+export const zKnowledgeFsActivityActorType = z.enum(['member', 'system'])
+
+/**
+ * KnowledgeFSOverviewActivityActorResponse
+ */
+export const zKnowledgeFsOverviewActivityActorResponse = z.object({
+  id: z.string().nullish(),
+  type: zKnowledgeFsActivityActorType,
+})
+
+/**
+ * KnowledgeFSActivityResourceType
+ */
+export const zKnowledgeFsActivityResourceType = z.enum([
+  'document',
+  'knowledge-space',
+  'permission',
+  'profile',
+  'publication',
+  'query',
+  'source',
+  'worker',
+])
+
+/**
+ * KnowledgeFSOverviewActivityResourceResponse
+ */
+export const zKnowledgeFsOverviewActivityResourceResponse = z.object({
+  id: z.string().nullish(),
+  type: zKnowledgeFsActivityResourceType,
+})
+
+/**
+ * KnowledgeFSOverviewActivityResponse
+ */
+export const zKnowledgeFsOverviewActivityResponse = z.object({
+  action: zKnowledgeFsActivityAction,
+  actor: zKnowledgeFsOverviewActivityActorResponse,
+  details: z.record(z.string(), z.union([z.boolean(), z.number(), z.string()])),
+  id: z.string(),
+  occurred_at: z.iso.datetime(),
+  resource: zKnowledgeFsOverviewActivityResourceResponse,
+  result: zKnowledgeFsActivityResult,
+})
+
+/**
+ * KnowledgeFSOverviewActivityListResponse
+ */
+export const zKnowledgeFsOverviewActivityListResponse = z.object({
+  data: z.array(zKnowledgeFsOverviewActivityResponse),
+  next_cursor: z.string().nullish(),
+})
+
+/**
+ * KnowledgeFSAttentionActionKind
+ */
+export const zKnowledgeFsAttentionActionKind = z.enum([
+  'open-resource',
+  'review-models',
+  'review-permissions',
+])
+
+/**
+ * KnowledgeFSAttentionResourceType
+ */
+export const zKnowledgeFsAttentionResourceType = z.enum([
+  'document',
+  'failed-query',
+  'knowledge-space',
+  'source',
+])
+
+/**
+ * KnowledgeFSOverviewAttentionActionResponse
+ */
+export const zKnowledgeFsOverviewAttentionActionResponse = z.object({
+  kind: zKnowledgeFsAttentionActionKind,
+  resource_id: z.string().nullish(),
+  resource_type: zKnowledgeFsAttentionResourceType,
+})
+
+/**
+ * KnowledgeFSOverviewAttentionResourceResponse
+ */
+export const zKnowledgeFsOverviewAttentionResourceResponse = z.object({
+  id: z.string(),
+  type: zKnowledgeFsAttentionResourceType,
+})
+
+/**
+ * KnowledgeFSOverviewAttentionResponse
+ */
+export const zKnowledgeFsOverviewAttentionResponse = z.object({
+  action: zKnowledgeFsOverviewAttentionActionResponse,
+  dismissed_until: z.iso.datetime().nullish(),
+  evidence: z.array(zKnowledgeFsOverviewAttentionEvidenceResponse),
+  issue_key: z.string(),
+  knowledge_space_id: z.string(),
+  resource: zKnowledgeFsOverviewAttentionResourceResponse,
+  revision: z.int().gte(1),
+  rule_id: zKnowledgeFsAttentionRule,
+  severity: zKnowledgeFsAttentionSeverity,
+  status: zKnowledgeFsAttentionStatus,
+  title: z.string(),
+  updated_at: z.iso.datetime(),
+})
+
+/**
+ * KnowledgeFSOverviewAttentionListResponse
+ */
+export const zKnowledgeFsOverviewAttentionListResponse = z.object({
+  data: z.array(zKnowledgeFsOverviewAttentionResponse),
 })
 
 /**

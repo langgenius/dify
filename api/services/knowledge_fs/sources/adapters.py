@@ -1,6 +1,6 @@
 """Sources over the remote KnowledgeFS service."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Self
 
@@ -18,29 +18,18 @@ from pydantic import (
 from pydantic.alias_generators import to_camel
 
 from enums.knowledge_fs import KnowledgeFSSourceStatus, KnowledgeFSSourceType, KnowledgeFSSyncPolicyMode
-from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.documents.adapters import read_deletion_accepted
 from services.knowledge_fs.documents.contracts import DeletionAccepted, KnowledgeFSDeletionMode
-from services.knowledge_fs.errors import (
-    KnowledgeFSAccessDeniedError,
-    KnowledgeFSProductResourceNotFoundError,
-    KnowledgeFSRemoteReplyInvalidError,
-    KnowledgeFSSpaceNotFoundError,
-)
-from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFoundError
-from services.knowledge_fs.product_dto import (
-    KnowledgeFSAsyncOnlineDocumentImportPayload,
-    KnowledgeFSAsyncOnlineDriveImportPayload,
-    KnowledgeFSAsyncSourceImport,
-    KnowledgeFSAsyncWebsiteCrawlImportPayload,
-    KnowledgeFSDeferredSyncPolicyPayload,
-    KnowledgeFSOnlineDocumentWorkflowImportItemPayload,
-    KnowledgeFSOnlineDriveWorkflowImportItemPayload,
-    KnowledgeFSSourceImportConfigurationPayload,
-)
+from services.knowledge_fs.errors import KnowledgeFSProductResourceNotFoundError, KnowledgeFSRemoteReplyInvalidError
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSPublicErrorCode, KnowledgeFSPublicFailureResponse
-from services.knowledge_fs.source_import_commit_service import commit_source_import
+from services.knowledge_fs.source_imports.application import SourceImportsService
+from services.knowledge_fs.source_imports.contracts import (
+    OnlineDocumentCommit,
+    OnlineDriveCommit,
+    ReselectionCommit,
+    WebsiteCommit,
+)
 from services.knowledge_fs.sources.contracts import (
     ContentReselection,
     CredentialTest,
@@ -66,7 +55,6 @@ from services.knowledge_fs.sources.contracts import (
     SyncPolicySetting,
     WebsiteSelection,
 )
-from services.knowledge_fs.sources.errors import SourceReimportInvalidError
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 
 _IDEMPOTENCY_HEADER = "Idempotency-Key"
@@ -386,6 +374,22 @@ class RemoteSourcesGateway:
         return _read(_SyncPolicyReply, _SYNC_POLICY, reply)
 
 
+def read_source(reply: JsonValue) -> Source:
+    """A source, read from a KnowledgeFS reply.
+
+    Raises ``KnowledgeFSRemoteReplyInvalidError`` when the reply is not a source.
+    """
+    return _read(_SourceReply, _SOURCE, reply)
+
+
+def read_sync_policy(reply: JsonValue) -> SourceSyncPolicy:
+    """A source's sync policy, read from a KnowledgeFS reply.
+
+    Raises ``KnowledgeFSRemoteReplyInvalidError`` when the reply is not a sync policy.
+    """
+    return _read(_SyncPolicyReply, _SYNC_POLICY, reply)
+
+
 def read_source_workflow(reply: JsonValue) -> SourceWorkflow:
     """A source import or sync run, read from a KnowledgeFS reply.
 
@@ -394,16 +398,11 @@ def read_source_workflow(reply: JsonValue) -> SourceWorkflow:
     return _read(_WorkflowReply, _WORKFLOW, reply)
 
 
-class FacadeSourceReimports:
-    """Starts a source's new import through the Add source import commit, which still runs on the data facade.
+class SourceImportReimports:
+    """Starts a source's new import through the source import use cases, which commit and finish it."""
 
-    The commit sends the import and hands the run to ``finalize_source_import``. The facade reports
-    refusals in its own terms; they are raised here as the errors every Sources use case raises.
-    """
-
-    def __init__(self, *, load_facade: Callable[[], KnowledgeFSDataFacade]) -> None:
-        # Loaded per call: an unconfigured deployment must fail the request, not the process start.
-        self._load_facade = load_facade
+    def __init__(self, *, source_imports: SourceImportsService) -> None:
+        self._source_imports = source_imports
 
     def start(
         self,
@@ -416,81 +415,23 @@ class FacadeSourceReimports:
         source_update: ImportedSourceUpdate,
         idempotency_key: str,
     ) -> SourceWorkflow:
-        try:
-            workflow = commit_source_import(
-                facade=self._load_facade(),
-                tenant_id=workspace_id,
-                account_id=account_id,
-                control_space_id=control_space_id,
-                source_id=source_id,
-                payload=_import_payload(content),
-                idempotency_key=idempotency_key,
-                source_update=KnowledgeFSSourceImportConfigurationPayload.model_validate(
-                    _present(
-                        ("expectedVersion", source_update.expected_version),
-                        ("metadata", _json_object(source_update.metadata)),
-                        ("name", source_update.name),
-                        ("providerParameters", _json_object(source_update.provider_parameters)),
-                        ("status", None if source_update.status is None else source_update.status.value),
-                        ("uri", source_update.uri),
-                    )
-                ),
-            )
-        except KnowledgeFSProductNotFoundError as error:
-            raise KnowledgeFSSpaceNotFoundError("KnowledgeFS control-space was not found") from error
-        except PermissionError as error:
-            raise KnowledgeFSAccessDeniedError("KnowledgeFS operation is not allowed") from error
-        except ValidationError as error:
-            raise SourceReimportInvalidError("KnowledgeFS source import was invalid") from error
-        return read_source_workflow(workflow.model_dump(mode="json"))
+        return self._source_imports.reimport(
+            workspace_id=workspace_id,
+            account_id=account_id,
+            control_space_id=control_space_id,
+            source_id=source_id,
+            commit=_reselection_commit(content),
+            source_update=source_update,
+            idempotency_key=idempotency_key,
+        )
 
 
-def _import_payload(content: ContentReselection) -> KnowledgeFSAsyncSourceImport:
-    sync_policy = KnowledgeFSDeferredSyncPolicyPayload.model_validate(_sync_policy_body(content.sync_policy))
+def _reselection_commit(content: ContentReselection) -> ReselectionCommit:
     selection = content.selection
     match selection:
         case WebsiteSelection():
-            return KnowledgeFSAsyncWebsiteCrawlImportPayload.model_validate(
-                {"kind": "website-crawl-import", "sourceUrls": list(selection.source_urls), "syncPolicy": sync_policy}
-            )
+            return WebsiteCommit(source_urls=selection.source_urls, sync_policy=content.sync_policy)
         case OnlineDocumentSelection():
-            return KnowledgeFSAsyncOnlineDocumentImportPayload.model_validate(
-                {
-                    "kind": "online-document-import",
-                    "items": [
-                        KnowledgeFSOnlineDocumentWorkflowImportItemPayload.model_validate(
-                            _present(
-                                ("etag", item.etag),
-                                ("lastEditedTime", item.last_edited_time),
-                                ("name", item.name),
-                                ("pageId", item.page_id),
-                                ("providerItemId", item.provider_item_id),
-                                ("type", item.type),
-                                ("workspaceId", item.workspace_id),
-                            )
-                        )
-                        for item in selection.items
-                    ],
-                    "syncPolicy": sync_policy,
-                }
-            )
+            return OnlineDocumentCommit(items=selection.items, sync_policy=content.sync_policy)
         case OnlineDriveSelection():
-            return KnowledgeFSAsyncOnlineDriveImportPayload.model_validate(
-                {
-                    "kind": "online-drive-import",
-                    "items": [
-                        KnowledgeFSOnlineDriveWorkflowImportItemPayload.model_validate(
-                            _present(
-                                ("bucket", item.bucket),
-                                ("etag", item.etag),
-                                ("id", item.id),
-                                ("mimeType", item.mime_type),
-                                ("name", item.name),
-                                ("providerItemId", item.provider_item_id),
-                            )
-                        )
-                        for item in selection.items
-                    ],
-                    "syncPolicy": sync_policy,
-                }
-            )
+            return OnlineDriveCommit(items=selection.items, sync_policy=content.sync_policy)

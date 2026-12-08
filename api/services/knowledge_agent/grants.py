@@ -52,25 +52,25 @@ class KnowledgeAgentGrantConsole:
         self._policy = policy
         self._now = clock
 
-    def list_mine(self, *, account: Account, tenant_id: str, urls: KnowledgeAgentUrls) -> dict[str, Any]:
+    def list_mine(self, *, account_id: str, tenant_id: str, urls: KnowledgeAgentUrls) -> dict[str, Any]:
         """The member's live connections in this workspace, the MCP URL and the switches that apply."""
         with self._sessions() as session:
             grants = self._grant_views(
                 session,
-                (KnowledgeAgentGrant.account_id == account.id, KnowledgeAgentGrant.tenant_id == tenant_id),
+                (KnowledgeAgentGrant.account_id == account_id, KnowledgeAgentGrant.tenant_id == tenant_id),
                 with_account=False,
             )
         return {
             "available": self._policy.deployment_enabled(),
             "agent_access_enabled": self._policy.workspace_enabled(tenant_id),
             "blocked_knowledge_base_ids": self._policy.blocked_knowledge_bases(
-                tenant_id=tenant_id, account_id=account.id
+                tenant_id=tenant_id, account_id=account_id
             ),
             "mcp_url": urls.resource,
             "grants": grants,
         }
 
-    def create_personal_token(self, *, account: Account, tenant_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    def create_personal_token(self, *, account_id: str, tenant_id: str, body: dict[str, Any]) -> dict[str, Any]:
         """Mint a personal token for chosen knowledge bases; the token itself is returned only here."""
         self._policy.require_enabled()
         self._policy.require_workspace_enabled(tenant_id)
@@ -86,13 +86,13 @@ class KnowledgeAgentGrantConsole:
                 422, "invalid_expiry", f"expires_in_days must be null or between 1 and {PERSONAL_TOKEN_MAX_DAYS}"
             )
         space_ids = self._policy.check_knowledge_bases(
-            account_id=account.id, tenant_id=tenant_id, raw=body.get("knowledge_base_ids")
+            account_id=account_id, tenant_id=tenant_id, raw=body.get("knowledge_base_ids")
         )
         expires_at = None if days is None else self._now() + timedelta(days=days)
         with self._sessions.begin() as session:
             grant = self._tokens.create_grant(
                 session,
-                account_id=account.id,
+                account_id=account_id,
                 tenant_id=tenant_id,
                 kind="personal",
                 name=name,
@@ -107,7 +107,7 @@ class KnowledgeAgentGrantConsole:
             grant_id = grant.id
         return {"grant": self._live_view(grant_id), "token": token}
 
-    def update_grant(self, *, account: Account, tenant_id: str, grant_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    def update_grant(self, *, account_id: str, tenant_id: str, grant_id: str, body: dict[str, Any]) -> dict[str, Any]:
         """Replace the knowledge bases of the member's own live connection.
 
         The connection is checked twice: first so a caller who may not change it is told so
@@ -115,12 +115,12 @@ class KnowledgeAgentGrantConsole:
         that writes. A connection revoked, expired or disconnected in between is not written to.
         """
         with self._sessions() as session:
-            self._owned_live_grant(session, account=account, tenant_id=tenant_id, grant_id=grant_id, lock=False)
+            self._owned_live_grant(session, account_id=account_id, tenant_id=tenant_id, grant_id=grant_id, lock=False)
         space_ids = self._policy.check_knowledge_bases(
-            account_id=account.id, tenant_id=tenant_id, raw=body.get("knowledge_base_ids")
+            account_id=account_id, tenant_id=tenant_id, raw=body.get("knowledge_base_ids")
         )
         with self._sessions.begin() as session:
-            self._owned_live_grant(session, account=account, tenant_id=tenant_id, grant_id=grant_id, lock=True)
+            self._owned_live_grant(session, account_id=account_id, tenant_id=tenant_id, grant_id=grant_id, lock=True)
             session.execute(
                 sa.delete(KnowledgeAgentGrantSpace)
                 .where(KnowledgeAgentGrantSpace.grant_id == grant_id)
@@ -132,11 +132,11 @@ class KnowledgeAgentGrantConsole:
             )
         return self._live_view(grant_id)
 
-    def revoke_grant(self, *, account: Account, tenant_id: str, role: str | None, grant_id: str) -> None:
+    def revoke_grant(self, *, account_id: str, tenant_id: str, role: str | None, grant_id: str) -> None:
         """Disconnect a connection: the owner's own, or any member's for a workspace admin."""
         with self._sessions.begin() as session:
             grant = self._find_grant(session, tenant_id=tenant_id, grant_id=grant_id)
-            if grant.account_id != account.id and not is_workspace_admin(role):
+            if grant.account_id != account_id and not is_workspace_admin(role):
                 raise KnowledgeAgentAccessError(
                     403, "permission_denied", "Only the owner or a workspace admin can disconnect this"
                 )
@@ -151,7 +151,7 @@ class KnowledgeAgentGrantConsole:
         return {"agent_access_enabled": self._policy.workspace_enabled(tenant_id), "grants": grants}
 
     def update_workspace_settings(
-        self, *, account: Account, tenant_id: str, role: str | None, body: dict[str, Any]
+        self, *, account_id: str, tenant_id: str, role: str | None, body: dict[str, Any]
     ) -> dict[str, Any]:
         """Turn personal agents on or off for the workspace and return the admin view."""
         if not is_workspace_admin(role):
@@ -165,15 +165,15 @@ class KnowledgeAgentGrantConsole:
                 setting = KnowledgeAgentWorkspaceSetting(tenant_id=tenant_id)
                 session.add(setting)
             setting.enabled = enabled
-            setting.updated_by_account_id = account.id
+            setting.updated_by_account_id = account_id
         return self.workspace_settings(tenant_id=tenant_id, role=role)
 
     def _owned_live_grant(
-        self, session: Session, *, account: Account, tenant_id: str, grant_id: str, lock: bool
+        self, session: Session, *, account_id: str, tenant_id: str, grant_id: str, lock: bool
     ) -> KnowledgeAgentGrant:
         """The member's own connection, if it is live; ``lock`` holds its row until the transaction ends."""
         grant = self._find_grant(session, tenant_id=tenant_id, grant_id=grant_id, lock=lock)
-        if grant.account_id != account.id:
+        if grant.account_id != account_id:
             raise KnowledgeAgentAccessError(403, "permission_denied", "Only the owner of a connection can change it")
         if grant.expires_at is not None and aware(grant.expires_at) <= self._now():
             # An expired connection is no longer listed and cannot come back: it is gone.

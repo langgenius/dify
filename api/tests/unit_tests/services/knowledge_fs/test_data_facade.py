@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Never, override
@@ -14,7 +14,6 @@ from services.knowledge_fs import data_facade as data_facade_module
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.product_dto import (
-    KnowledgeFSAdmittedQueryRequest,
     KnowledgeFSCatQuery,
     KnowledgeFSDiffQuery,
     KnowledgeFSFindQuery,
@@ -24,18 +23,13 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSProductRetrievalProfile,
     KnowledgeFSProductScoreThreshold,
     KnowledgeFSProfileModelSelection,
-    KnowledgeFSQueryCreatePayload,
-    KnowledgeFSResearchTaskCreatePayload,
     KnowledgeFSSettingsPayload,
-    KnowledgeFSSourceCreatePayload,
     KnowledgeFSSourceUpdatePayload,
-    KnowledgeFSSpaceUpdatePayload,
     KnowledgeFSStatQuery,
     KnowledgeFSTechnicalSummary,
     KnowledgeFSTreeQuery,
 )
 from services.knowledge_fs.product_remote import (
-    KnowledgeFSOperationUnavailableError,
     KnowledgeFSProductRequestRejectedError,
     KnowledgeFSRemoteBinaryRequest,
     KnowledgeFSRemoteJSONRequest,
@@ -43,7 +37,6 @@ from services.knowledge_fs.product_remote import (
     KnowledgeFSRemoteSSERequest,
     KnowledgeFSRemoteSSEResponse,
 )
-from services.knowledge_fs.query_images import KnowledgeFSQueryImagePreview
 from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
 from tests.helpers.unit.services.knowledge_fs_fakes import UnexpectedCapabilityIssuer
 from tests.helpers.unit.services.knowledge_fs_services_a_fakes import CallRecorder, RecordedCall
@@ -615,43 +608,6 @@ class QueryImageRemote(RecordingRemote):
         return super().execute_json(request)
 
 
-def test_research_history_carries_signed_query_image_previews() -> None:
-    remote = QueryImageRemote()
-    broker = RecordingBroker()
-    preview_requests: list[tuple[str, str, list[str]]] = []
-
-    def previews(
-        *, tenant_id: str, account_id: str, upload_file_ids: Sequence[str]
-    ) -> dict[str, KnowledgeFSQueryImagePreview]:
-        preview_requests.append((tenant_id, account_id, list(upload_file_ids)))
-        return {
-            QueryImageRemote.UPLOAD_FILE_ID: KnowledgeFSQueryImagePreview(
-                upload_file_id=QueryImageRemote.UPLOAD_FILE_ID,
-                name="diagram.png",
-                mime_type="image/png",
-                byte_size=2048,
-                preview_url="https://files.example.test/preview",
-            )
-        }
-
-    facade = KnowledgeFSDataFacade(broker=broker, remote=remote, query_image_previews=previews)  # type: ignore[arg-type]
-    common: _FacadeScope = {"tenant_id": "tenant-1", "account_id": "account-1", "control_space_id": "control-1"}
-
-    task = facade.get_research_task(**common, task_id="task-1")
-
-    assert [image.model_dump(mode="json") for image in task.query_images] == [
-        {
-            "byte_size": 2048,
-            "mime_type": "image/png",
-            "name": "diagram.png",
-            "preview_url": "https://files.example.test/preview",
-            "upload_file_id": QueryImageRemote.UPLOAD_FILE_ID,
-        }
-    ]
-    # One batched lookup per response, scoped to the acting account.
-    assert preview_requests == [("tenant-1", "account-1", [QueryImageRemote.UPLOAD_FILE_ID])]
-
-
 def test_knowledge_fs_commands_use_independent_manifest_operations_and_query_contracts() -> None:
     remote = RecordingRemote()
     broker = RecordingBroker()
@@ -761,178 +717,6 @@ def test_facade_propagates_remote_io_failure() -> None:
             account_id="account-1",
             control_space_id="control-1",
         )
-
-
-def test_legacy_buffered_query_fails_before_capability_or_remote_io() -> None:
-    broker = FailingBroker()
-    remote = FailingRemote()
-    facade = KnowledgeFSDataFacade(broker=broker, remote=remote)  # type: ignore[arg-type]
-
-    with pytest.raises(KnowledgeFSOperationUnavailableError, match="queries/admission"):
-        facade.create_query(
-            tenant_id="tenant-1",
-            account_id="account-1",
-            control_space_id="control-1",
-            payload=KnowledgeFSQueryCreatePayload(query="ignored"),
-        )
-
-    assert broker.calls == 0
-    assert remote.calls == 0
-
-
-def test_query_and_research_streams_use_the_internal_sse_transport() -> None:
-    remote = RecordingRemote()
-    facade = KnowledgeFSDataFacade(broker=RecordingBroker(), remote=remote)  # type: ignore[arg-type]
-
-    query_response = facade.stream_query(
-        capability_token="query-capability",
-        trace_id="trace-1",
-        payload=KnowledgeFSAdmittedQueryRequest(
-            knowledgeSpaceId="space-1",
-            query="What changed?",
-            mode="fast",
-        ),
-    )
-    research_response = facade.stream_research_task(
-        capability_token="research-capability",
-        trace_id="trace-2",
-        task_id="task-1",
-        knowledge_space_id="space-1",
-        cursor="cursor-1",
-        limit=25,
-    )
-
-    assert query_response.status_code == 200
-    assert research_response.status_code == 200
-    assert remote.sse_requests == [
-        KnowledgeFSRemoteSSERequest(
-            operation_id="createQuery",
-            method="POST",
-            path="/queries",
-            capability_token="query-capability",
-            trace_id="trace-1",
-            payload={
-                "activeDocumentIds": [],
-                "activeEntityIds": [],
-                "knowledgeSpaceId": "space-1",
-                "mode": "fast",
-                "query": "What changed?",
-            },
-        ),
-        KnowledgeFSRemoteSSERequest(
-            operation_id="streamResearchTask",
-            method="GET",
-            path="/research-tasks/task-1/events",
-            capability_token="research-capability",
-            trace_id="trace-2",
-            payload=None,
-            query=(
-                ("knowledgeSpaceId", "space-1"),
-                ("limit", "25"),
-                ("cursor", "cursor-1"),
-            ),
-        ),
-    ]
-
-
-def test_json_facade_uses_kfs_camel_case_body_and_authoritative_revision() -> None:
-    remote = RecordingRemote()
-    broker = RecordingBroker()
-    facade = KnowledgeFSDataFacade(broker=broker, remote=remote)  # type: ignore[arg-type]
-
-    research = facade.create_research_task(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        payload=KnowledgeFSResearchTaskCreatePayload(
-            query="What changed?",
-            mode="research",
-            top_k=5,
-        ),
-    )
-    facade.update_space(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        payload=KnowledgeFSSpaceUpdatePayload(name="Renamed", icon="grinning"),
-    )
-
-    assert research.knowledge_space_id == "space-1"
-    assert research.stage == "queued"
-    assert remote.requests[0].payload == {
-        "knowledgeSpaceId": "space-1",
-        "metadata": {},
-        "mode": "research",
-        "query": "What changed?",
-        "topK": 5,
-    }
-    assert remote.requests[1].payload == {
-        "expectedRevision": 9,
-        "iconRef": "grinning",
-        "name": "Renamed",
-    }
-    assert {call["control_space_id"] for call in broker.calls} == {"control-1"}
-
-
-def test_basic_product_facade_resolves_control_space_then_uses_exact_kfs_routes() -> None:
-    remote = RecordingRemote()
-    broker = RecordingBroker()
-    facade = KnowledgeFSDataFacade(broker=broker, remote=remote)  # type: ignore[arg-type]
-
-    sources = facade.list_sources(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        cursor="source-cursor",
-        limit=25,
-    )
-    source = facade.create_source(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        payload=KnowledgeFSSourceCreatePayload(
-            metadata={"team": "search"},
-            name="Docs",
-            type="web",
-            uri="https://example.test/docs",
-        ),
-    )
-    tasks = facade.list_research_tasks(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        control_space_id="control-1",
-        cursor="task-cursor",
-    )
-
-    assert len(sources.data) == 1
-    assert sources.data[0].sync_workflow is not None
-    assert sources.data[0].sync_workflow.id == "workflow-1"
-    assert sources.data[0].sync_workflow.state == "syncing"
-    assert sources.data[0].last_synced_at == datetime(2030, 1, 1, 1, tzinfo=UTC)
-    assert sources.data[0].sync_policy is not None
-    assert sources.data[0].sync_policy.mode == "interval"
-    assert source.knowledge_space_id == "space-1"
-    assert tasks.data == []
-    assert [request.operation_id for request in remote.requests] == [
-        "listSources",
-        "createSource",
-        "listResearchTasks",
-    ]
-    assert [request.path for request in remote.requests] == [
-        "/knowledge-spaces/space-1/sources",
-        "/knowledge-spaces/space-1/sources",
-        "/knowledge-spaces/space-1/research-tasks",
-    ]
-    assert remote.requests[0].query == (("cursor", "source-cursor"), ("limit", "25"))
-    assert remote.requests[1].payload == {
-        "metadata": {"team": "search"},
-        "name": "Docs",
-        "permissionScope": [],
-        "type": "web",
-        "uri": "https://example.test/docs",
-    }
-    assert remote.requests[2].query == (("cursor", "task-cursor"),)
-    assert {call["control_space_id"] for call in broker.calls} == {"control-1"}
 
 
 def test_active_settings_revision_conflict_is_actionable_without_remote_mutation() -> None:
@@ -1380,58 +1164,6 @@ def test_advanced_facade_binds_child_resources_parent_space_and_idempotency() ->
     ),
     [
         (
-            KnowledgeFSDataFacade.get_overview_stats,
-            data_facade_module.KnowledgeFSOverviewBaseStatsResponse,
-            "getOverviewStats",
-            {},
-            None,
-        ),
-        (
-            KnowledgeFSDataFacade.get_overview_query_outcomes,
-            data_facade_module.KnowledgeFSOverviewQueryOutcomesResponse,
-            "getOverviewQueryOutcomes",
-            {"window": "7d"},
-            None,
-        ),
-        (
-            KnowledgeFSDataFacade.get_overview_inventory,
-            data_facade_module.KnowledgeFSOverviewInventoryResponse,
-            "getOverviewInventory",
-            {},
-            None,
-        ),
-        (
-            KnowledgeFSDataFacade.list_overview_attention,
-            data_facade_module.KnowledgeFSOverviewAttentionListResponse,
-            "listOverviewAttention",
-            {"include_dismissed": False, "limit": 20},
-            None,
-        ),
-        (
-            KnowledgeFSDataFacade.list_overview_activity,
-            data_facade_module.KnowledgeFSOverviewActivityListResponse,
-            "listOverviewActivity",
-            {
-                "action": None,
-                "actor_id": None,
-                "actor_type": None,
-                "cursor": "cursor-1",
-                "from_at": "2026-07-01T00:00:00Z",
-                "limit": 20,
-                "resource_type": None,
-                "result": None,
-                "to_at": None,
-            },
-            None,
-        ),
-        (
-            KnowledgeFSDataFacade.get_overview_health,
-            data_facade_module.KnowledgeFSOverviewHealthResponse,
-            "getOverviewHealth",
-            {},
-            None,
-        ),
-        (
             KnowledgeFSDataFacade.get_source,
             data_facade_module.KnowledgeFSSourceResponse,
             "getSource",
@@ -1458,13 +1190,6 @@ def test_advanced_facade_binds_child_resources_parent_space_and_idempotency() ->
             "listSourceConnections",
             {"cursor": "cursor-1", "limit": 25},
             None,
-        ),
-        (
-            KnowledgeFSDataFacade.preview_source_crawl,
-            data_facade_module.KnowledgeFSSourceWorkflowResponse,
-            "previewSourceCrawl",
-            {"source_id": "source-1", "idempotency_key": "preview-source-once"},
-            "source-1",
         ),
         (
             KnowledgeFSDataFacade.import_source_workflow,
@@ -1497,97 +1222,6 @@ def test_advanced_facade_binds_child_resources_parent_space_and_idempotency() ->
             "getSourceWorkflow",
             {"run_id": "run-1"},
             "run-1",
-        ),
-        (
-            KnowledgeFSDataFacade.cancel_source_workflow,
-            data_facade_module.KnowledgeFSSourceWorkflowResponse,
-            "cancelSourceWorkflow",
-            {"run_id": "run-1", "payload": PassThroughPayload()},
-            "run-1",
-        ),
-        (
-            KnowledgeFSDataFacade.retry_source_workflow,
-            data_facade_module.KnowledgeFSSourceWorkflowResponse,
-            "retrySourceWorkflow",
-            {"run_id": "run-1"},
-            "run-1",
-        ),
-        (
-            KnowledgeFSDataFacade.list_crawl_preview_pages,
-            data_facade_module.KnowledgeFSCrawlPreviewPageListResponse,
-            "listCrawlPreviewPages",
-            {"run_id": "run-1", "cursor": "cursor-1", "limit": 25},
-            "run-1",
-        ),
-        (
-            KnowledgeFSDataFacade.select_crawl_preview_pages,
-            data_facade_module.KnowledgeFSSourceWorkflowResponse,
-            "selectCrawlPreviewPages",
-            {"run_id": "run-1", "payload": PassThroughPayload(), "idempotency_key": "selection-once"},
-            "run-1",
-        ),
-        (
-            KnowledgeFSDataFacade.crawl_source,
-            data_facade_module.KnowledgeFSSourceCrawlResponse,
-            "crawlSource",
-            {"source_id": "source-1"},
-            "source-1",
-        ),
-        (
-            KnowledgeFSDataFacade.list_source_pages,
-            data_facade_module.KnowledgeFSSourcePagesResponse,
-            "listSourcePages",
-            {"source_id": "source-1", "cursor": "cursor-1", "limit": 25},
-            "source-1",
-        ),
-        (
-            KnowledgeFSDataFacade.import_source_pages,
-            data_facade_module.KnowledgeFSSourceImportResponse,
-            "importSourcePages",
-            {"source_id": "source-1", "payload": PassThroughPayload()},
-            "source-1",
-        ),
-        (
-            KnowledgeFSDataFacade.list_source_files,
-            data_facade_module.KnowledgeFSSourceFilesResponse,
-            "listSourceFiles",
-            {"source_id": "source-1", "query": (("cursor", "cursor-1"),)},
-            "source-1",
-        ),
-        (
-            KnowledgeFSDataFacade.import_source_files,
-            data_facade_module.KnowledgeFSSourceImportResponse,
-            "importSourceFiles",
-            {"source_id": "source-1", "payload": PassThroughPayload()},
-            "source-1",
-        ),
-        (
-            KnowledgeFSDataFacade.plan_research_task,
-            data_facade_module.KnowledgeFSResearchTaskPlanResponse,
-            "planResearchTask",
-            {"payload": PassThroughPayload()},
-            None,
-        ),
-        (
-            KnowledgeFSDataFacade.get_research_task,
-            data_facade_module.KnowledgeFSResearchTaskResponse,
-            "getResearchTask",
-            {"task_id": "task-1"},
-            "task-1",
-        ),
-        (
-            KnowledgeFSDataFacade.list_research_task_partials,
-            data_facade_module.KnowledgeFSResearchTaskPartialListResponse,
-            "listResearchTaskPartials",
-            {"task_id": "task-1", "cursor": "cursor-1", "limit": 10},
-            "task-1",
-        ),
-        (
-            KnowledgeFSDataFacade.cancel_research_task,
-            data_facade_module.KnowledgeFSResearchTaskResponse,
-            "cancelResearchTask",
-            {"task_id": "task-1"},
-            "task-1",
         ),
     ],
 )
@@ -1660,36 +1294,6 @@ def test_facade_public_methods_preserve_the_registered_operation_and_child_bindi
     if operation_id == "importSourceWorkflow":
         assert delegated_kwargs["path_parameters"] == (("sourceId", "source-1"),)
         assert delegated_kwargs["headers"] == (("Idempotency-Key", "import-source-once"),)
-
-
-def test_list_source_pages_forwards_tree_branch_without_changing_flat_default() -> None:
-    facade = _offline_facade()
-    call = CallRecorder(result={"workspaces": []})
-    with patch.object(facade, "_interactive_child", call):
-        facade.list_source_pages(
-            tenant_id="tenant-1",
-            account_id="account-1",
-            control_space_id="space-1",
-            source_id="source-1",
-        )
-        assert call.last.kwargs["query"] == (("limit", "50"),)
-
-        facade.list_source_pages(
-            tenant_id="tenant-1",
-            account_id="account-1",
-            control_space_id="space-1",
-            source_id="source-1",
-            cursor="next",
-            limit=10,
-            parent_id="repo:FFXN/dify",
-            view="tree",
-        )
-    assert call.last.kwargs["query"] == (
-        ("limit", "10"),
-        ("cursor", "next"),
-        ("parentId", "repo:FFXN/dify"),
-        ("view", "tree"),
-    )
 
 
 def test_service_settings_migration_preserves_service_identity_on_every_operation() -> None:

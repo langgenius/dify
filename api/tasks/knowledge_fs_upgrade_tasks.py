@@ -39,6 +39,7 @@ def run_knowledge_fs_upgrade(self, *, job_id: str) -> None:
         session_factory.get_session_maker(),
         uploads=application_services().knowledge_fs.uploads,
         documents=application_services().knowledge_fs.documents,
+        spaces=application_services().knowledge_fs.spaces,
     )
     try:
         has_more = runner.run_next(job_id=job_id, celery_task_id=self.request.id)

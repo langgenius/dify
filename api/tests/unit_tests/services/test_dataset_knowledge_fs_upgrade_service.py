@@ -26,6 +26,7 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpacePermissionRole,
     KnowledgeFSControlSpaceState,
     KnowledgeFSControlSpaceVisibility,
+    KnowledgeFSLifecycleOperation,
     KnowledgeFSUpgradeDocument,
     KnowledgeFSUpgradeFileLease,
     KnowledgeFSUpgradeFileLeaseStatus,
@@ -54,6 +55,11 @@ from services.dataset_knowledge_fs_upgrade_service import (
     KnowledgeFSUpgradeSnapshotService,
 )
 from services.knowledge.datasets.upgrades import enqueue_upgrade_job
+from services.knowledge_fs.control_space_commands import (
+    KnowledgeFSDeletionIntentResult,
+    KnowledgeFSProvisionIntent,
+    KnowledgeFSProvisionIntentResult,
+)
 from services.knowledge_fs.documents.application import DocumentsService
 from services.knowledge_fs.documents.contracts import (
     BackgroundTask,
@@ -82,16 +88,34 @@ from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFou
 from services.knowledge_fs.product_dto import (
     KnowledgeFSExternalAccessPayload,
     KnowledgeFSModelIntent,
-    KnowledgeFSSpaceCreatePayload,
-    KnowledgeFSSpaceCreateResponse,
     KnowledgeFSUpgradeModelChoice,
     KnowledgeFSUpgradeModelsPayload,
 )
 from services.knowledge_fs.product_remote import KnowledgeFSProductResourceNotFoundError
+from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
 from services.knowledge_fs.space_access.adapters import CapabilitySpaceAccess
+from services.knowledge_fs.spaces.adapters import (
+    CeleryInitialSourceImports,
+    ControlPlaneSpaceDirectory,
+    ControlPlaneSpaceRecords,
+    ControlPlaneSpaceTags,
+    RemoteSpaceMetadataGateway,
+)
+from services.knowledge_fs.spaces.application import SpacesService
 from services.knowledge_fs.uploads.application import UploadsService
 from services.knowledge_fs.uploads.contracts import ClaimedDocument, StagedUpload, UploadedDocumentFile
-from tests.helpers.unit.knowledge_fs_console import RecordingCapabilityIssuer
+from tests.helpers.unit.knowledge_fs_console import RecordingCapabilityIssuer, RecordingRemote
+from tests.helpers.unit.knowledge_fs_console_engines import (
+    EngineLog,
+    RecordingControlPlane,
+    RecordingProductCatalog,
+    RecordingSpaceTags,
+    RecordingWorkspacePermissions,
+    lifecycle_outbox,
+)
+from tests.helpers.unit.knowledge_fs_console_engines import (
+    control_space as control_space_row,
+)
 from tests.helpers.unit.knowledge_fs_documents import (
     background_task_page,
     deletion_job,
@@ -114,6 +138,7 @@ class _ApplicationServicesStub:
 class _KnowledgeFSServicesStub:
     documents: DocumentsService
     uploads: UploadsService
+    spaces: SpacesService
 
 
 _DATASET_ID = "00000000-0000-0000-0000-000000000003"
@@ -147,10 +172,8 @@ class FakeRuntime:
     kfs_documents: object = None
     # Staged uploads still take the facade until the Uploads slice moves them.
     facade: object = None
-    application: object = None
     control_plane: object = None
     app_bindings: object = None
-    space_tags: object = None
 
 
 _EMPTY_LOGICAL_PAGE = LogicalDocumentPage(data=(), next_cursor=None)
@@ -348,14 +371,41 @@ class FakeAppBindings:
     upsert: CallRecorder = field(default_factory=CallRecorder)
 
 
-@dataclass
-class FakeSpaceTags:
-    replace_tags: CallRecorder = field(default_factory=CallRecorder)
+class ProvisionCommands:
+    """Provisioning as the upgrade asks for it: records each intent and answers with ``result``."""
+
+    def __init__(self, result: KnowledgeFSProvisionIntentResult | None = None) -> None:
+        self.intents: list[KnowledgeFSProvisionIntent] = []
+        self._result = result
+
+    def create_provision_intent(self, intent: KnowledgeFSProvisionIntent) -> KnowledgeFSProvisionIntentResult:
+        self.intents.append(intent)
+        if self._result is None:
+            pytest.fail("the upgrade provisioned a space this test does not expect")
+        return self._result
+
+    def request_deletion(
+        self, *, tenant_id: str, control_space_id: str, operation_id: str, idempotency_key: str
+    ) -> KnowledgeFSDeletionIntentResult:
+        pytest.fail(
+            f"the upgrade never deletes a space, but deleted {control_space_id} in {tenant_id} "
+            f"as {operation_id} with {idempotency_key}"
+        )
 
 
-@dataclass
-class FakeApplication:
-    create_space: CallRecorder = field(default_factory=CallRecorder)
+def _spaces(log: EngineLog, commands: ProvisionCommands | None = None) -> SpacesService:
+    """The Spaces use cases over recording collaborators; ``log`` answers with its defaults unless scripted."""
+    catalog, permissions = RecordingProductCatalog(log), RecordingWorkspacePermissions(log)
+    provisioning = commands or ProvisionCommands()
+    control_plane, tags = RecordingControlPlane(log), RecordingSpaceTags(log)
+    return SpacesService(
+        directory=ControlPlaneSpaceDirectory(load_catalog=lambda: catalog, load_permissions=lambda: permissions),
+        records=ControlPlaneSpaceRecords(load_commands=lambda: provisioning, load_control_plane=lambda: control_plane),
+        space_access=CapabilitySpaceAccess(load_issuer=RecordingCapabilityIssuer),
+        metadata=RemoteSpaceMetadataGateway(remote=KnowledgeFSRemoteCalls(load_remote=RecordingRemote)),
+        tags=ControlPlaneSpaceTags(load_tags=lambda: tags),
+        initial_sources=CeleryInitialSourceImports(),
+    )
 
 
 class FakeStagedUploads(UploadsService):
@@ -444,18 +494,22 @@ def _runner(
     calls: UpgradeDocumentCalls | None = None,
     *,
     uploads: UploadsService | None = None,
+    spaces: SpacesService | None = None,
 ) -> KnowledgeFSUpgradeRunner:
     return KnowledgeFSUpgradeRunner(
         session_factory,
         uploads=uploads or FakeStagedUploads(),
         documents=RecordedUpgradeDocuments(calls or UpgradeDocumentCalls()),
+        spaces=spaces or _spaces(EngineLog()),
     )
 
 
 def _task_services(calls: UpgradeDocumentCalls) -> _ApplicationServicesStub:
     """The application services the upgrade tasks read, with Documents answered from ``calls``."""
     return _ApplicationServicesStub(
-        knowledge_fs=_KnowledgeFSServicesStub(documents=RecordedUpgradeDocuments(calls), uploads=FakeStagedUploads()),
+        knowledge_fs=_KnowledgeFSServicesStub(
+            documents=RecordedUpgradeDocuments(calls), uploads=FakeStagedUploads(), spaces=_spaces(EngineLog())
+        ),
     )
 
 
@@ -1543,15 +1597,12 @@ def test_access_migration_maps_visibility_members_channels_api_and_tags_without_
     kfs_documents = UpgradeDocumentCalls()
     control_plane = FakeControlPlane()
     app_bindings = FakeAppBindings()
-    space_tags = FakeSpaceTags()
-    runtime = FakeRuntime(
-        control_plane=control_plane,
-        app_bindings=app_bindings,
-        space_tags=space_tags,
-    )
+    log = EngineLog()
+    log.reset({"tags.replace_tags": lambda: []})
+    runtime = FakeRuntime(control_plane=control_plane, app_bindings=app_bindings)
     monkeypatch.setattr(upgrade_module, "get_knowledge_fs_runtime", lambda _: runtime)
 
-    _runner(sqlite_session_factory, kfs_documents)._migrate_access(job)
+    _runner(sqlite_session_factory, kfs_documents, spaces=_spaces(log))._migrate_access(job)
 
     assert kfs_documents.list_metadata_fields.calls == []
     members = control_plane.replace_members.last.kwargs["members"]
@@ -1569,7 +1620,17 @@ def test_access_migration_maps_visibility_members_channels_api_and_tags_without_
     assert external_access.workflow_enabled is True
     assert external_access.mcp_enabled is False
     assert app_bindings.upsert.calls == []
-    assert space_tags.replace_tags.last.kwargs["tag_ids"] == job.tag_ids_snapshot
+    assert log.calls == [
+        [
+            "tags.replace_tags",
+            {
+                "tenant_id": job.tenant_id,
+                "account_id": job.owner_account_id,
+                "control_space_id": job.new_control_space_id,
+                "tag_ids": job.tag_ids_snapshot,
+            },
+        ]
+    ]
     with sqlite_session_factory() as session:
         persisted = session.get(KnowledgeFSUpgradeJob, job.id)
         assert persisted is not None
@@ -1733,29 +1794,23 @@ def test_runner_creates_space_and_advances_after_activation(
     with sqlite_session_factory.begin() as session:
         session.add(job)
 
-    application = FakeApplication(
-        create_space=CallRecorder(
-            result=KnowledgeFSSpaceCreateResponse(
-                control_space_id=_CONTROL_SPACE_ID,
-                state=KnowledgeFSControlSpaceState.PROVISIONING,
-                operation_id="operation-1",
-                model_setup_required=False,
-            )
+    commands = ProvisionCommands(
+        KnowledgeFSProvisionIntentResult(
+            control_space=control_space_row(id=_CONTROL_SPACE_ID, state=KnowledgeFSControlSpaceState.PROVISIONING),
+            outbox=lifecycle_outbox(KnowledgeFSLifecycleOperation.PROVISION),
+            model_setup_required=False,
         )
     )
+    log = EngineLog()
+    log.reset({})
     monkeypatch.setattr(upgrade_module, "_resolve_configuration", lambda _job: pytest.fail("models were reselected"))
-    monkeypatch.setattr(
-        upgrade_module,
-        "get_knowledge_fs_runtime",
-        lambda _: FakeRuntime(application=application),
-    )
-    runner = _runner(sqlite_session_factory)
+    runner = _runner(sqlite_session_factory, spaces=_spaces(log, commands))
     runner._create_space(job)
 
-    payload = application.create_space.last.kwargs["payload"]
-    assert isinstance(payload, KnowledgeFSSpaceCreatePayload)
-    assert payload.name == "Legacy"
-    assert payload.idempotency_key == f"upgrade:{job.id}:space"
+    [intent] = commands.intents
+    assert intent.name == "Legacy"
+    assert intent.idempotency_key == f"upgrade:{job.id}:space"
+    assert intent.visibility is KnowledgeFSControlSpaceVisibility.ONLY_ME
     with sqlite_session_factory.begin() as session:
         persisted = session.get(KnowledgeFSUpgradeJob, job.id)
         assert persisted is not None

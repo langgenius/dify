@@ -21,7 +21,6 @@ from controllers.console.flask_admission import console_account_admission
 from controllers.console.knowledge_fs.error import (
     KNOWLEDGE_FS_SPACE_CALL_ERRORS,
     KnowledgeFSConflictHTTPError,
-    KnowledgeFSInvalidRequestHTTPError,
     KnowledgeFSRateLimitHTTPError,
     KnowledgeFSResourceNotFoundHTTPError,
     knowledge_fs_space_call_errors,
@@ -42,7 +41,7 @@ from libs.helper import dump_response
 from machinery.context import RequestContext
 from services.knowledge_fs.documents.contracts import KnowledgeFSDeletionMode
 
-# Shared with the source import routes that still take and answer with them, until that slice moves them.
+# Shared with the source import routes and the Service API, which take or answer with them too.
 from services.knowledge_fs.product_dto import (
     KnowledgeFSDurableDeletionAcceptedResponse,
     KnowledgeFSOnlineDocumentWorkflowImportItemPayload,
@@ -71,7 +70,7 @@ from services.knowledge_fs.sources.contracts import (
     SyncPolicySetting,
     WebsiteSelection,
 )
-from services.knowledge_fs.sources.errors import SourceReimportInvalidError, SourceSelectionKindChangedError
+from services.knowledge_fs.sources.errors import SourceSelectionKindChangedError
 
 
 class KnowledgeFSSourceConnectionAuthKind(StrEnum):
@@ -345,8 +344,6 @@ def _sources_errors() -> Generator[None]:
     except SourceSelectionKindChangedError as error:
         # Clients already handle this as the generic invalid-parameter error.
         raise InvalidArgumentError(description=str(error)) from error
-    except SourceReimportInvalidError as error:
-        raise KnowledgeFSInvalidRequestHTTPError() from error
 
 
 def _sync_policy(payload: KnowledgeFSSyncPolicyFields) -> SyncPolicySetting:
