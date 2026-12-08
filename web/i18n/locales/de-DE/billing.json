@@ -37,7 +37,7 @@
   "plansCommon.priority.standard": "Standard",
   "plansCommon.priority.top-priority": "Höchste Priorität",
   "plansCommon.receiptInfo": "Nur der Teaminhaber und der Teamadministrator können abonnieren und Abrechnungsinformationen einsehen",
-  "plansCommon.taxTip": "Die Preise verstehen sich zuzüglich geltender Steuern, die beim Bezahlvorgang hinzukommen können.",
+  "plansCommon.taxTip": "Die Preise verstehen sich zuzüglich anfallender Steuern, die beim Checkout berechnet werden können.",
   "plansCommon.title.description": "Wählen Sie den Plan, der am besten zu den Bedürfnissen Ihres Teams passt.",
   "plansCommon.triggerEvents.tooltip": "Ereignisse, die Workflows automatisch über Zeitplan-, Webhook- oder Plugin-Auslöser starten.",
   "plansCommon.unavailable": "Nicht verfügbar",
