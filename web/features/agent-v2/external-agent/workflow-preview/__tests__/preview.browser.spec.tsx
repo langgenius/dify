@@ -1,4 +1,5 @@
 import { page, userEvent } from 'vite-plus/test/browser'
+import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 import { apiError } from '@/test/fake-api'
 import {
   createExternalAgentWorkflowGraph,
@@ -98,7 +99,11 @@ it('shows the external badge and updates the canvas agent through the change pic
 })
 
 it('links from the external Agent header and configuration guidance', async () => {
-  const { panel } = await setup()
+  const { panel } = await setup({
+    graph: createExternalAgentWorkflowGraph({
+      nodeData: { error_strategy: ErrorHandleTypeEnum.failBranch },
+    }),
+  })
   await expect
     .element(panel.getByRole('link', { name: 'View Docs', exact: true }))
     .toHaveAttribute(
@@ -122,6 +127,8 @@ it('links from the external Agent header and configuration guidance', async () =
       'href',
       expect.stringMatching(/\/self-host\/use-dify\/nodes\/agent#set-time-limits$/),
     )
+  await userEvent.keyboard('{Escape}')
+  await expect.element(waitLimitHelp).not.toBeInTheDocument()
 
   await expect
     .element(panel.getByText('Go to the canvas to customize the fail branch logic.'))
@@ -129,6 +136,7 @@ it('links from the external Agent header and configuration guidance', async () =
   await expect.element(panel.getByRole('link', { name: /Learn more/i })).not.toBeInTheDocument()
   await panel.getByRole('button', { name: 'Fail Branch', exact: true }).click()
   await page.getByRole('menuitemradio', { name: /^None/ }).click()
+  await expect.element(panel.getByRole('button', { name: 'None', exact: true })).toBeVisible()
   await panel.getByRole('button', { name: 'Error Handling', exact: true }).last().click()
   const errorHelp = page.getByRole('dialog', { name: 'Error Handling', exact: true })
   await expect
