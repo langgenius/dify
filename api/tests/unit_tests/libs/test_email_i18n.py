@@ -173,6 +173,26 @@ _NO_LOGO_EMAILS = frozenset({EmailType.HUMAN_INPUT_APPROVAL_CODE})
 _DIFY_LOGO_URL = "https://assets.dify.ai/images/logo.png"
 
 
+def test_approval_email_renders_without_web_context_processors(email_config: EmailI18nConfig) -> None:
+    app = _flask_app()
+
+    @app.context_processor
+    def require_logged_in_user():
+        pytest.fail("An anonymous approval request must not load the web user context")
+
+    service = EmailI18nService(
+        config=email_config,
+        renderer=FlaskEmailRenderer(),
+        branding_service=MockBrandingService(),
+        sender=MockEmailSender(),
+    )
+    with app.test_request_context("/access-request", method="POST"):
+        content = service.render_email(
+            EmailType.HUMAN_INPUT_APPROVAL_CODE, "en-US", _EMAIL_CONTEXTS[EmailType.HUMAN_INPUT_APPROVAL_CODE][0]
+        )
+    assert f'dir="ltr">{_CODE}' in content.html_content
+
+
 @pytest.mark.parametrize("email_type", list(EmailType))
 @pytest.mark.parametrize("locale", languages)
 @pytest.mark.parametrize("branding_enabled", [False, True])
