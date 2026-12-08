@@ -1,6 +1,6 @@
 import logging
 import time
-from collections.abc import Generator, Iterable, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from typing import Any, TypedDict
 from uuid import uuid4
 
@@ -23,6 +23,7 @@ from core.workflow.node_factory import (
     resolve_workflow_node_class,
 )
 from core.workflow.nodes.human_input.boundary import HumanInputFormEventFilter
+from core.workflow.response_stream_filter import DifyResponseStreamFilter
 from core.workflow.system_variables import (
     default_system_variables,
     get_node_creation_preload_selectors,
@@ -45,59 +46,17 @@ from graphon.graph_events import (
     GraphEngineEvent,
     GraphNodeEventBase,
     GraphRunFailedEvent,
-    NodeRunStreamChunkEvent,
     is_node_result_event,
 )
 from graphon.nodes import BuiltinNodeTypes
-from graphon.nodes.answer.answer_node import AnswerNode
 from graphon.nodes.base.node import Node
-from graphon.nodes.base.template import VariableSegment
 from graphon.nodes.container_effects import ContainerAwaitRequest
-from graphon.nodes.end.end_node import EndNode
 from graphon.runtime import GraphRuntimeState, ReadOnlyGraphRuntimeStateWrapper, VariablePool
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader, load_into_variable_pool
 from models.workflow import Workflow
 
 logger = logging.getLogger(__name__)
 _file_access_controller = DatabaseFileAccessController()
-
-
-class _ContainerStreamFilter:
-    """Keep frame-local model chunks out of the parent response buffer."""
-
-    filter_id = "dify-container-stream"
-
-    def initialize(self, context: GraphEventFilterContext) -> None:
-        graph = context.graph
-        visited: set[str] = set()
-        pending = [graph.root_node.id]
-        while pending:
-            node_id = pending.pop()
-            if node_id not in visited:
-                visited.add(node_id)
-                pending.extend(edge.head for edge in graph.get_outgoing_edges(node_id))
-
-        self._outer_selectors = {
-            tuple(segment.selector)
-            for node_id in visited
-            if isinstance(node := graph.nodes[node_id], AnswerNode | EndNode)
-            for segment in node.get_streaming_template().segments
-            if isinstance(segment, VariableSegment)
-        }
-
-    def on_event(self, event: GraphEngineEvent) -> Iterable[GraphEngineEvent]:
-        # The app runner publishes completed nested Answers separately. Only
-        # forward raw child chunks if a reachable outer response consumes them.
-        if (
-            isinstance(event, NodeRunStreamChunkEvent)
-            and (event.in_loop_id or event.in_iteration_id)
-            and tuple(event.selector) not in self._outer_selectors
-        ):
-            return ()
-        return (event,)
-
-    def flush(self) -> Iterable[GraphEngineEvent]:
-        return ()
 
 
 def iter_dify_graph_engine_events(
@@ -121,8 +80,7 @@ def iter_dify_graph_engine_events(
         context=GraphEventFilterContext.from_engine(engine),
         filters=[
             HumanInputFormEventFilter(form_repository=HumanInputFormSubmissionRepository()),
-            _ContainerStreamFilter(),
-            response_stream_filter or ResponseStreamFilter(),
+            response_stream_filter or DifyResponseStreamFilter(),
         ],
     )
 
@@ -193,7 +151,7 @@ class WorkflowEntry:
             command_channel = InMemoryChannel()
 
         self.command_channel = command_channel
-        self._response_stream_filter = response_stream_filter or ResponseStreamFilter()
+        self._response_stream_filter = response_stream_filter or DifyResponseStreamFilter()
         execution_context = capture_current_context()
         # ponytail: Graphon snapshots omit process-local context; use a public rebind API when Graphon exposes one.
         graph_runtime_state._execution_context = execution_context
