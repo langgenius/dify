@@ -136,14 +136,11 @@ vi.mock('@/service/console', async (importOriginal) => {
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'datasets.byDatasetId.useCheck.get': (input) => mockCheckIsUsedInApp(input),
       'datasets.byDatasetId.delete': (input) => mockDeleteDataset(input),
+      'datasets.byDatasetId.patch': (input) => mockUpdateDataset(input),
       'rag.pipelines.byPipelineId.exports.get': (input) => mockExportPipeline(input),
     }),
   }
 })
-
-vi.mock('@/service/datasets', () => ({
-  updateDatasetSetting: (...args: unknown[]) => mockUpdateDataset(...args),
-}))
 
 const openMenu = async (user: ReturnType<typeof userEvent.setup>) => {
   const trigger = screen.getByRole('button', { name: 'common.operation.more' })
@@ -289,7 +286,7 @@ describe('ActionsMenu', () => {
       await user.type(input, 'Renamed Dataset{Enter}')
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       expect(mockUpdateDataset).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
+        params: { dataset_id: 'dataset-1' },
         body: expect.objectContaining({
           name: 'Renamed Dataset',
           description: 'Dataset description',

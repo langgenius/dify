@@ -3,7 +3,6 @@ import { zAppLegacyDatasetToolResponse } from '@dify/contracts/api/console/apps/
 import { selectToolCollections } from '@/app/components/tools/utils/query-select'
 import { PromptMode } from '@/models/debug'
 import { consoleClient } from '@/service/console'
-import { fetchDatasets } from '@/service/datasets'
 import { withCollectionIconBasePath } from '../../utils'
 import { buildConfigurationDatasetConfigs } from './dataset'
 import { normalizeChatPromptConfig, normalizeCompletionPromptConfig } from './prompt-config'
@@ -43,12 +42,7 @@ export async function loadConfigurationState({
   const datasetIds = configuredDatasets.flatMap(({ id }) => (id ? [id] : []))
 
   if (datasetIds.length) {
-    const { data } = await fetchDatasets({
-      params: {
-        page: 1,
-        ids: datasetIds,
-      },
-    })
+    const { data } = await consoleClient.datasets.get({ query: { page: 1, ids: datasetIds } })
     nextDataSets = data
   }
 
