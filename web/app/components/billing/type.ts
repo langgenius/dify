@@ -22,4 +22,5 @@ export type PlanInfo = {
   annotatedResponse: number
   logHistory: number | 'unlimited'
   apiRateLimit: number | 'unlimited'
+  appRequestRateLimit: number
 }
