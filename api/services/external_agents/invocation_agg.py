@@ -181,11 +181,11 @@ class ExternalInvocationAgg:
         )
         if value.local_state != LocalState.WAITING:
             transition = InvocationTransition(replace(observed, version=value.version + 1))
+            if state == "canceled" and value.cancel_state in {CancelState.REQUESTED, CancelState.UNCONFIRMED}:
+                return replace(
+                    transition, invocation=replace(transition.invocation, cancel_state=CancelState.CONFIRMED)
+                )
             if value.cancel_trigger == CancelTrigger.WORKFLOW_STOP:
-                if state == "canceled":
-                    return replace(
-                        transition, invocation=replace(transition.invocation, cancel_state=CancelState.CONFIRMED)
-                    )
                 return self._queue_workflow_stop_cancel(transition, now)
             return transition
         if now >= value.logical_deadline:

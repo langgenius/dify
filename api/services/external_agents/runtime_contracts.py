@@ -318,6 +318,12 @@ class InvocationStore(Protocol):
         """Return highest sequence for this exact execution/frame, not only graph node_id."""
         ...
 
+    def list_workflow_run_invocations(
+        self, *, tenant_id: str, app_id: str, workflow_run_id: str
+    ) -> tuple[Invocation, ...]:
+        """Return non-deleted invocations belonging to one workflow run for eager stop fencing."""
+        ...
+
     def execution_fence(self, scope: RuntimeScope, identity: ExecutionIdentity) -> WorkflowExecutionFence:
         """Distinguish a user Stop from other terminal or missing owners before asynchronous work."""
         ...

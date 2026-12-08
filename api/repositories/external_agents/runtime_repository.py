@@ -61,6 +61,13 @@ from services.external_agents.runtime_contracts import (
 
 _INVOCATION = TypeAdapter(Invocation)
 _TERMINAL = frozenset({"completed", "canceled", "failed", "rejected"})
+_USER_STOP_ERRORS = frozenset(
+    {
+        "User requested stop",
+        "Aborted: User requested stop",
+        "Stopped by user.",
+    }
+)
 
 
 def _db_time(value: datetime) -> datetime:
@@ -699,6 +706,27 @@ class ExternalRuntimeRepository:
             value = self._record(row)
             return value if value.identity.execution_id == identity.execution_id else None
 
+    def list_workflow_run_invocations(
+        self, *, tenant_id: str, app_id: str, workflow_run_id: str
+    ) -> tuple[Invocation, ...]:
+        """Read non-deleted invocations for one workflow run so stop can schedule cancellation immediately."""
+        with self._sessions() as session:
+            rows = session.scalars(
+                select(ExternalAgentInvocation)
+                .where(
+                    ExternalAgentInvocation.tenant_id == tenant_id,
+                    ExternalAgentInvocation.app_id == app_id,
+                    ExternalAgentInvocation.workflow_run_id == workflow_run_id,
+                    ExternalAgentInvocation.deleted_at.is_(None),
+                    or_(
+                        ExternalAgentInvocation.local_state.in_((LocalState.WAITING, LocalState.RETRY_PENDING)),
+                        ExternalAgentInvocation.remote_task_id.is_not(None),
+                    ),
+                )
+                .order_by(ExternalAgentInvocation.created_at, ExternalAgentInvocation.sequence)
+            ).all()
+            return tuple(self._record(row) for row in rows)
+
     def acquire_dispatch(self, scope: RuntimeScope, invocation_id: str, *, now: datetime) -> Invocation | None:
         try:
             with self._sessions() as session, session.begin():
@@ -828,7 +856,7 @@ class ExternalRuntimeRepository:
                     if run.stop_requested_at is not None
                     else WorkflowExecutionFence.ACTIVE
                 )
-            if run.status == WorkflowExecutionStatus.STOPPED and run.error == "User requested stop":
+            if run.status == WorkflowExecutionStatus.STOPPED and run.error in _USER_STOP_ERRORS:
                 return WorkflowExecutionFence.USER_STOPPED
             return WorkflowExecutionFence.INACTIVE
 
