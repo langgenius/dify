@@ -169,7 +169,11 @@
   "results.status.passed": "通過",
   "results.title": "測試詳情",
   "title": "評測",
-  "unavailableUntilPublished": "請先發布，再設定評測。",
+  "unpublishedPreview.apps.description": "評測僅針對已發布的工作流執行。",
+  "unpublishedPreview.apps.title": "請先發布工作流，再設定評測。",
+  "unpublishedPreview.goToOrchestrate": "前往編排",
+  "unpublishedPreview.snippets.description": "評測僅針對已發布的片段執行。",
+  "unpublishedPreview.snippets.title": "請先發布片段，再設定評測。",
   "upgradePreview.description": "使用多個指標執行批次測試，評估並提升效能。",
   "upgradePreview.title": "升級後即可評測你的應用程式、知識庫和 Agent"
 }
