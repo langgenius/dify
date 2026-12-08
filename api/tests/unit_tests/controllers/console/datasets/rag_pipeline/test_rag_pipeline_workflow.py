@@ -1,515 +1,679 @@
-"""Unit coverage for RAG workflow controllers using real models and disposable SQLite state."""
-
-from __future__ import annotations
+"""Serve console workflows through real admission, composition, and short SQLite transactions."""
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
-from inspect import unwrap as unwrap_all
-from unittest.mock import patch
-from uuid import UUID
+from typing import Never
 
 import pytest
-from flask import Flask
-from sqlalchemy import Engine
-from sqlalchemy.orm import Session
-from werkzeug.exceptions import Forbidden, NotFound
+from flask.testing import FlaskClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+from werkzeug.test import TestResponse as ClientResponse
 
-from controllers.console.datasets.rag_pipeline import rag_pipeline_workflow as module
-from controllers.console.datasets.rag_pipeline.rag_pipeline_workflow import (
-    NodeIdQuery,
-    PublishedWorkflowRunPayload,
-    RagPipelineDraftWorkflowRunPayload,
-    RagPipelineRecommendedPluginQuery,
-    WorkflowListQuery,
-    WorkflowUpdatePayload,
-)
-from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
+from core.app.apps.base_app_generator import BaseAppGenerator
+from core.app.apps.pipeline.pipeline_config_manager import PipelineConfigManager
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
+from core.app.entities.app_invoke_entities import InvokeFrom
+from core.datasource.__base.datasource_runtime import DatasourceRuntime
+from core.datasource.datasource_manager import DatasourceManager
+from core.datasource.entities.datasource_entities import (
+    DatasourceMessage,
+    DatasourceProviderType,
+    GetOnlineDocumentPageContentRequest,
+    WebsiteCrawlMessage,
+    WebSiteInfo,
+)
+from core.datasource.online_document.online_document_plugin import OnlineDocumentDatasourcePlugin
+from core.helper import encrypter
+from enums.account import TenantAccountRole
 from machinery.context import RequestContext
-from models.account import Account, TenantAccountRole
-from models.dataset import Dataset, Pipeline
-from models.engine import db
-from models.enums import PermissionEnum
-from models.tools import WorkflowToolProvider
-from models.workflow import Workflow, WorkflowType
+from models.account import TenantAccountJoin
+from models.dataset import Dataset, Document, DocumentPipelineExecutionLog, Pipeline
+from models.enums import DataSourceType, IndexingStatus, PermissionEnum
+from models.oauth import DatasourceProvider
+from models.workflow import Workflow
+from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
+from repositories.knowledge.pipeline_query_repository import get_pipeline_workflow
+from repositories.knowledge.pipeline_workflow_versions import PipelineWorkflowVersionRepository
 from services.errors.llm import InvokeRateLimitError
-from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
-from services.knowledge.dataset_access import DatasetAccessDeniedError
-from services.rag_pipeline.rag_pipeline import RagPipelineService
-from tests.helpers.unit.config_override import config_overrides_context
-from tests.helpers.unit.model_factories import make_account, make_dataset, make_tenant
+from services.knowledge.datasets.contracts import DatasetConcurrentUpdateError
+from services.rag_pipeline.adapters.execution import PipelineExecutionGateway
+from services.rag_pipeline.rag_pipeline_task_proxy import RagPipelineTaskProxy
+from tests.helpers.unit.core.datasource.factories import datasource_entity
+from tests.helpers.unit.model_factories import make_document, make_upload_file
 
-DEFAULT_WORKFLOW_TENANT_ID = "00000000-0000-0000-0000-000000000001"
-DEFAULT_WORKFLOW_APP_ID = "00000000-0000-0000-0000-000000000002"
-DEFAULT_WORKFLOW_CREATED_BY = "00000000-0000-0000-0000-000000000003"
-DEFAULT_WORKFLOW_ID = "00000000-0000-0000-0000-000000000004"
-DEFAULT_DATASET_ID = "44444444-4444-4444-4444-444444444444"
+from .conftest import ACTOR, BASE, DATASET, PIPELINE, TENANT
 
 
-def _make_workflow(**overrides: object) -> Workflow:
-    workflow = Workflow(
-        id=DEFAULT_WORKFLOW_ID,
-        tenant_id=DEFAULT_WORKFLOW_TENANT_ID,
-        app_id=DEFAULT_WORKFLOW_APP_ID,
-        type=WorkflowType.WORKFLOW,
-        version=Workflow.VERSION_DRAFT,
-        marked_name="Release 1",
-        marked_comment="Initial release",
-        graph=json.dumps({"nodes": [], "edges": []}),
-        _features=json.dumps({"file_upload": {"enabled": False}}),
-        created_by=DEFAULT_WORKFLOW_CREATED_BY,
-        updated_by=None,
-    )
-    workflow.created_at = datetime(2024, 1, 1, 12, 0, 0)
-    workflow.updated_at = datetime(2024, 1, 1, 12, 1, 0)
-    for key, value in overrides.items():
-        setattr(workflow, key, value)
-    return workflow
+def test_draft_publish_restore_history(client: FlaskClient) -> None:
+    draft = BASE + "/workflows/draft"
+    publish = BASE + "/workflows/publish"
+    graph: dict[str, list[object]] = {"nodes": [], "edges": []}
+    assert client.get(publish).get_json() is None
+    assert client.get(draft).get_json()["code"] == "draft_workflow_not_exist"
+    saved = client.post(draft, data='{"graph":{"nodes":[],"edges":[]}}', content_type="text/plain")
+    assert saved.status_code == 200, saved.get_json()
+    old_hash = saved.get_json()["hash"]
+    fetched = client.get(draft).get_json()
+    assert [item["id"] for item in client.get(BASE + "/workflows").get_json()["items"]] == [fetched["id"]]
+    assert fetched["hash"] == old_hash
+    assert fetched["created_by"]["id"] == ACTOR
+
+    assert client.post(publish).status_code == 200
+    active = client.get(publish).get_json()
+    assert active["id"] != fetched["id"]
+    workflow = BASE + "/workflows/" + active["id"]
+    assert client.patch(workflow, json={"marked_name": "v1"}).get_json()["marked_name"] == "v1"
+    assert client.patch(workflow, json={"marked_name": None}).status_code == 400
+    changed_label = client.patch(workflow, json={"marked_name": None, "marked_comment": "release"}).get_json()
+    assert (changed_label["marked_name"], changed_label["marked_comment"]) == ("v1", "release")
+    history = client.get(BASE + "/workflows?named_only=true").get_json()
+    assert [item["id"] for item in history["items"]] == [active["id"]]
+    assert client.delete(BASE + "/workflows/" + active["id"].upper()).status_code == 400
+    assert client.delete(workflow).status_code == 400
+    changed = client.post(draft, json={"graph": {"nodes": []}, "hash": old_hash})
+    assert changed.get_json()["hash"] != old_hash
+    assert client.post(draft, json={"graph": graph, "hash": old_hash}).get_json()["code"] == "draft_workflow_not_sync"
+    assert client.post(workflow + "/restore").get_json()["hash"] == old_hash
+    assert client.post(publish).status_code == 200
+    assert client.delete(workflow).status_code == 204
+    assert client.get(BASE + "/workflows").get_json()["items"][0]["id"] != active["id"]
+    assert client.post(workflow + "/restore").status_code == 404
 
 
-def _account() -> Account:
-    return make_account(
-        account_id=DEFAULT_WORKFLOW_CREATED_BY,
-        name="Alice",
-        email="alice@example.com",
-        role=TenantAccountRole.EDITOR,
-        tenant=make_tenant(tenant_id=DEFAULT_WORKFLOW_TENANT_ID, name="Tenant"),
-    )
-
-
-def _pipeline() -> Pipeline:
-    pipeline = Pipeline(tenant_id=DEFAULT_WORKFLOW_TENANT_ID, name="Pipeline", description="desc")
-    pipeline.id = DEFAULT_WORKFLOW_APP_ID
-    return pipeline
-
-
-def _dataset(*, tenant_id: str = DEFAULT_WORKFLOW_TENANT_ID, maintainer: str = DEFAULT_WORKFLOW_CREATED_BY) -> Dataset:
-    return make_dataset(
-        dataset_id=DEFAULT_DATASET_ID,
-        tenant_id=tenant_id,
-        created_by=maintainer,
-        maintainer=maintainer,
-        permission=PermissionEnum.ONLY_ME,
-        provider="vendor",
-    )
-
-
-@dataclass
-class _DatasetAccessRecorder:
-    error: DatasetAccessDeniedError | None = None
-    calls: list[tuple[RequestContext, str]] = field(default_factory=list)
-
-    def require_accessible(self, context: RequestContext, dataset_id: str) -> None:
-        self.calls.append((context, dataset_id))
-        if self.error is not None:
-            raise self.error
-
-
-@dataclass(frozen=True)
-class _KnowledgeServices:
-    datasets: _DatasetAccessRecorder
-
-
-@dataclass(frozen=True)
-class _ApplicationServices:
-    knowledge: _KnowledgeServices
-
-
-def _services_with_datasets(datasets: _DatasetAccessRecorder) -> _ApplicationServices:
-    return _ApplicationServices(knowledge=_KnowledgeServices(datasets=datasets))
-
-
-def _persist_workflow(workflow: Workflow) -> None:
-    db.session.add(workflow)
-    db.session.commit()
-    db.session.expunge(workflow)
-
-
-@pytest.fixture
-def database_app() -> Iterator[Flask]:
-    app = Flask(__name__)
-    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///:memory:"
-    db.init_app(app)
-
-    with app.app_context():
-        db.metadata.tables[Account.__tablename__].create(db.engine)
-        db.metadata.tables[WorkflowToolProvider.__tablename__].create(db.engine)
-        db.metadata.tables[Workflow.__tablename__].create(db.engine)
-        db.session.add(_account())
-        db.session.commit()
-
-        try:
-            yield app
-        finally:
-            db.session.remove()
-
-
-@pytest.mark.usefixtures("database_app")
-def test_draft_rag_pipeline_workflow_get_serializes_response_model() -> None:
-    workflow = _make_workflow()
-    expected_hash = workflow.unique_hash
-    _persist_workflow(workflow)
-
-    api = module.DraftRagPipelineApi()
-    handler = unwrap_all(api.get)
-
-    response = handler(api, db.session(), _pipeline())
-
-    assert response["id"] == DEFAULT_WORKFLOW_ID
-    assert response["graph"] == {"nodes": [], "edges": []}
-    assert response["features"] == {"file_upload": {"enabled": False}}
-    assert response["hash"] == expected_hash
-    assert response["created_by"] == {
-        "id": DEFAULT_WORKFLOW_CREATED_BY,
-        "name": "Alice",
-        "email": "alice@example.com",
+def test_publish_keeps_dataset_metadata_filter(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    filters = {
+        "logical_operator": "and",
+        "conditions": [{"name": "language", "comparison_operator": "is", "value": "en"}],
     }
-    assert response["updated_by"] is None
-    assert response["created_at"] == int(datetime(2024, 1, 1, 12, 0, 0).timestamp())
-    assert response["updated_at"] == int(datetime(2024, 1, 1, 12, 1, 0).timestamp())
-
-
-def test_published_rag_pipeline_workflows_serialize_items_before_session_closes(
-    database_app: Flask,
-) -> None:
-    api = module.PublishedAllRagPipelineApi()
-    handler = unwrap_all(api.get)
-    workflow = _make_workflow(version="1")
-    _persist_workflow(workflow)
-    pipeline = _pipeline()
-    pipeline.workflow_id = DEFAULT_WORKFLOW_ID
-
-    with database_app.test_request_context(
-        "/rag/pipelines/pipeline-1/workflows",
-        method="GET",
-        query_string={"page": 1, "limit": 10, "user_id": "", "named_only": "false"},
-    ):
-        response = handler(
-            api, WorkflowListQuery(page=1, limit=10, user_id="", named_only=False), _account(), pipeline=pipeline
-        )
-
-    assert response["items"][0]["id"] == DEFAULT_WORKFLOW_ID
-    assert response["page"] == 1
-    assert response["limit"] == 10
-    assert response["has_more"] is False
-
-
-def test_rag_pipeline_workflow_patch_serializes_response_model(
-    database_app: Flask,
-) -> None:
-    workflow = _make_workflow(marked_name="Updated release")
-    expected_hash = workflow.unique_hash
-    _persist_workflow(workflow)
-    payload: dict[str, object] = {"marked_name": "Updated release"}
-
-    api = module.RagPipelineByIdApi()
-    handler = unwrap_all(api.patch)
-
-    with database_app.test_request_context(
-        f"/rag/pipelines/{DEFAULT_WORKFLOW_APP_ID}/workflows/{DEFAULT_WORKFLOW_ID}", method="PATCH", json=payload
-    ):
-        response = handler(
-            api,
-            WorkflowUpdatePayload.model_validate(payload),
-            _account(),
-            pipeline=_pipeline(),
-            workflow_id=DEFAULT_WORKFLOW_ID,
-        )
-
-    assert response["id"] == DEFAULT_WORKFLOW_ID
-    assert response["marked_name"] == "Updated release"
-    assert response["hash"] == expected_hash
-
-
-@pytest.mark.usefixtures("database_app")
-def test_default_rag_pipeline_block_configs_serializes_root_response() -> None:
-    block_configs = [{"type": "start", "config": {"title": "Start"}}]
-
-    api = module.DefaultRagPipelineBlockConfigsApi()
-    handler = unwrap_all(api.get)
-
-    with patch.object(RagPipelineService, "get_default_block_configs", return_value=block_configs):
-        response = handler(api, _pipeline())
-
-    assert response == block_configs
-
-
-def test_draft_rag_pipeline_second_step_parameters_serializes_variables(database_app: Flask) -> None:
-    variables = [
-        {
-            "belong_to_node_id": "shared",
-            "type": "number",
-            "label": "Chunk size",
-            "variable": "chunk_size",
-            "default_value": 1024,
-            "required": True,
-        }
-    ]
-    api = module.DraftRagPipelineSecondStepApi()
-    handler = unwrap_all(api.get)
-
-    with (
-        database_app.test_request_context("/?node_id=node-1"),
-        patch.object(RagPipelineService, "get_second_step_parameters", return_value=variables),
-    ):
-        response = handler(api, NodeIdQuery(node_id="node-1"), _pipeline())
-
-    assert response["variables"] == variables
-
-
-def test_rag_pipeline_recommended_plugins_serializes_known_envelope(database_app: Flask) -> None:
-    recommended_plugins = {
-        "installed_recommended_plugins": [
-            {
-                "id": "langgenius/dify_extractor/dify_extractor",
-                "author": "langgenius",
-                "name": "langgenius/dify_extractor/dify_extractor",
-                "description": {
-                    "en_US": "Extract text",
-                    "zh_Hans": "Extract text",
-                    "pt_BR": "Extract text",
-                    "ja_JP": "Extract text",
-                },
-                "icon": "/icon.svg",
-                "label": {
-                    "en_US": "Dify Extractor",
-                    "zh_Hans": "Dify Extractor",
-                    "pt_BR": "Dify Extractor",
-                    "ja_JP": "Dify Extractor",
-                },
-                "type": "builtin",
-            }
-        ],
-        "uninstalled_recommended_plugins": [{"plugin_id": "langgenius/notion_datasource"}],
+    node = {
+        "id": "index",
+        "data": {
+            "type": "knowledge-index",
+            "indexing_technique": "economy",
+            "chunk_structure": "text_model",
+            "retrieval_model": {
+                "search_method": "keyword_search",
+                "top_k": 3,
+                "metadata_filtering_conditions": filters,
+            },
+        },
     }
-    api = module.RagPipelineRecommendedPluginApi()
-    handler = unwrap_all(api.get)
-
-    with (
-        database_app.test_request_context("/?type=tool"),
-        patch.object(RagPipelineService, "get_recommended_plugins", return_value=recommended_plugins),
-    ):
-        response = handler(api, RagPipelineRecommendedPluginQuery(type="tool"), DEFAULT_WORKFLOW_TENANT_ID, _account())
-
-    assert response == recommended_plugins
-
-
-def test_rag_pipeline_transform_rejects_read_only_member(sqlite_engine: Engine) -> None:
-    account = _account()
-    account.role = TenantAccountRole.NORMAL
-    api = module.RagPipelineTransformApi()
-    handler = unwrap_all(api.post)
-
-    with Session(sqlite_engine) as session:
-        session.add(_dataset())
-
-        with (
-            config_overrides_context(RBAC_ENABLED=False),
-            pytest.raises(Forbidden),
-        ):
-            handler(api, session, DEFAULT_WORKFLOW_TENANT_ID, account, UUID(DEFAULT_DATASET_ID))
-
-
-def test_rag_pipeline_transform_rejects_dataset_from_another_tenant_before_service_call(
-    sqlite_engine: Engine,
-) -> None:
-    api = module.RagPipelineTransformApi()
-    handler = unwrap_all(api.post)
-
-    with Session(sqlite_engine) as session:
-        session.add(_dataset(tenant_id="00000000-0000-0000-0000-000000000099"))
-
-        with (
-            patch.object(module.RagPipelineTransformService, "transform_dataset") as transform_dataset,
-            pytest.raises(NotFound),
-        ):
-            handler(api, session, DEFAULT_WORKFLOW_TENANT_ID, _account(), UUID(DEFAULT_DATASET_ID))
-
-    transform_dataset.assert_not_called()
-
-
-def test_rag_pipeline_transform_enforces_legacy_dataset_permission_before_service_call(
-    sqlite_engine: Engine,
-) -> None:
-    api = module.RagPipelineTransformApi()
-    handler = unwrap_all(api.post)
-    datasets = _DatasetAccessRecorder(error=DatasetAccessDeniedError())
-
-    with Session(sqlite_engine) as session:
-        session.add(_dataset(maintainer="00000000-0000-0000-0000-000000000099"))
-
-        with (
-            config_overrides_context(RBAC_ENABLED=False),
-            patch.object(
-                module,
-                "application_services",
-                return_value=_services_with_datasets(datasets),
-            ),
-            patch.object(module.RagPipelineTransformService, "transform_dataset") as transform_dataset,
-            pytest.raises(Forbidden),
-        ):
-            handler(api, session, DEFAULT_WORKFLOW_TENANT_ID, _account(), UUID(DEFAULT_DATASET_ID))
-
-    transform_dataset.assert_not_called()
-
-
-def test_rag_pipeline_transform_passes_authorized_dataset_and_account_to_service(
-    sqlite_engine: Engine,
-) -> None:
-    api = module.RagPipelineTransformApi()
-    handler = unwrap_all(api.post)
-    account = _account()
-    expected = {"pipeline_id": "pipeline-1", "dataset_id": DEFAULT_DATASET_ID, "status": "success"}
-    datasets = _DatasetAccessRecorder()
-
-    with Session(sqlite_engine) as session:
-        dataset = _dataset()
-        session.add(dataset)
-
-        with (
-            config_overrides_context(RBAC_ENABLED=False),
-            patch.object(
-                module,
-                "application_services",
-                return_value=_services_with_datasets(datasets),
-            ),
-            patch.object(module.RagPipelineTransformService, "transform_dataset", return_value=expected) as transform,
-        ):
-            response = handler(api, session, DEFAULT_WORKFLOW_TENANT_ID, account, UUID(DEFAULT_DATASET_ID))
-
-        transform.assert_called_once_with(dataset, account.id, session)
-
-    assert response == expected
-
-
-def test_rag_pipeline_transform_maps_missing_pipeline_to_not_found(sqlite_engine: Engine) -> None:
-    api = module.RagPipelineTransformApi()
-    handler = unwrap_all(api.post)
-    datasets = _DatasetAccessRecorder()
-
-    with Session(sqlite_engine) as session:
-        session.add(_dataset())
-
-        with (
-            config_overrides_context(RBAC_ENABLED=False),
-            patch.object(
-                module,
-                "application_services",
-                return_value=_services_with_datasets(datasets),
-            ),
-            patch.object(
-                module.RagPipelineTransformService,
-                "transform_dataset",
-                side_effect=RagPipelineResourceNotFoundError("Pipeline not found"),
-            ),
-            pytest.raises(NotFound, match="Pipeline not found"),
-        ):
-            handler(api, session, DEFAULT_WORKFLOW_TENANT_ID, _account(), UUID(DEFAULT_DATASET_ID))
-
-
-def test_rag_pipeline_transform_skips_legacy_acl_when_rbac_is_enabled(sqlite_engine: Engine) -> None:
-    api = module.RagPipelineTransformApi()
-    handler = unwrap_all(api.post)
-    account = _account()
-    account.role = TenantAccountRole.NORMAL
-    expected = {"pipeline_id": "pipeline-1", "dataset_id": DEFAULT_DATASET_ID, "status": "success"}
-
-    with Session(sqlite_engine) as session:
-        session.add(_dataset(maintainer="00000000-0000-0000-0000-000000000099"))
-
-        with (
-            config_overrides_context(RBAC_ENABLED=True),
-            patch.object(module.RagPipelineTransformService, "transform_dataset", return_value=expected) as transform,
-        ):
-            response = handler(api, session, DEFAULT_WORKFLOW_TENANT_ID, account, UUID(DEFAULT_DATASET_ID))
-
-    assert response == expected
-    transform.assert_called_once()
+    assert client.post(BASE + "/workflows/draft", json={"graph": {"nodes": [node], "edges": []}}).status_code == 200
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    with sqlite_session_factory() as session:
+        assert session.get_one(Dataset, DATASET).retrieval_model["metadata_filtering_conditions"] == filters
 
 
 @pytest.mark.parametrize(
-    ("api_type", "payload"),
-    [
-        (
-            module.DraftRagPipelineRunApi,
-            {"inputs": {}, "datasource_type": "x", "datasource_info_list": [], "start_node_id": "node-1"},
-        ),
-        (
-            module.PublishedRagPipelineRunApi,
-            {
-                "inputs": {},
-                "datasource_type": "x",
-                "datasource_info_list": [],
-                "start_node_id": "node-1",
-                "response_mode": "blocking",
-            },
-        ),
-    ],
+    ("permission", "expected_status"),
+    [(PermissionEnum.ALL_TEAM, 200), (PermissionEnum.ONLY_ME, 403)],
 )
-def test_rag_pipeline_run_uses_sqlite_session(
-    app: Flask,
-    sqlite_engine: Engine,
-    pipeline_application: PipelineGenerator,
-    api_type: type,
-    payload: dict[str, object],
+def test_dataset_operator_workflow_access_without_rbac(
+    client: FlaskClient,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    permission: PermissionEnum,
+    expected_status: int,
 ) -> None:
-    api = api_type()
-    handler = unwrap_all(api.post)
-    pipeline = _pipeline()
+    """The legacy dataset operator can edit, run, publish and check dependencies within its dataset access."""
+    with sqlite_session_factory.begin() as session:
+        session.scalars(select(TenantAccountJoin)).one().role = TenantAccountRole.DATASET_OPERATOR
+        dataset = session.get_one(Dataset, DATASET)
+        dataset.maintainer = "other"
+        dataset.permission = permission
 
-    with (
-        Session(sqlite_engine) as session,
-        app.test_request_context("/", json=payload),
-        patch.object(module, "load_rag_pipeline", return_value=pipeline) as load_pipeline,
-        patch.object(module.PipelineGenerateService, "generate", return_value={"event": "done"}) as generate,
-        patch.object(module.helper, "compact_generate_response", return_value={"ok": True}),
-    ):
-        req_data = (
-            RagPipelineDraftWorkflowRunPayload.model_validate(payload)
-            if api_type is module.DraftRagPipelineRunApi
-            else PublishedWorkflowRunPayload.model_validate(payload)
-        )
-        response = handler(api, req_data, session, _account(), pipeline.id)
-
-    assert response == {"ok": True}
-    load_pipeline.assert_called_once_with(session, pipeline.id)
-    assert generate.call_args.kwargs["session"] is session
-    assert generate.call_args.kwargs["generator"] is pipeline_application
-    assert session.get_bind() is sqlite_engine
-
-
-@pytest.mark.parametrize("api_type", [module.DraftRagPipelineRunApi, module.PublishedRagPipelineRunApi])
-def test_rag_pipeline_run_translates_rate_limit(
-    app: Flask,
-    sqlite_engine: Engine,
-    pipeline_application: PipelineGenerator,
-    api_type: type,
-) -> None:
-    payload: dict[str, object] = {
+    monkeypatch.setattr(PipelineGenerator, "generate", lambda *_args, **_kwargs: {"result": "ok"})
+    graph: dict[str, list[object]] = {"nodes": [], "edges": []}
+    run: dict[str, object] = {
         "inputs": {},
-        "datasource_type": "x",
+        "datasource_type": "local_file",
         "datasource_info_list": [],
-        "start_node_id": "node-1",
+        "start_node_id": "node",
     }
-    api = api_type()
-    handler = unwrap_all(api.post)
-    pipeline = _pipeline()
-    req_data = (
-        RagPipelineDraftWorkflowRunPayload.model_validate(payload)
-        if api_type is module.DraftRagPipelineRunApi
-        else PublishedWorkflowRunPayload.model_validate(payload)
+    assert client.post(BASE + "/workflows/draft", json={"graph": graph}).status_code == expected_status
+    assert client.post(BASE + "/workflows/draft/run", json=run).status_code == expected_status
+    assert client.post(BASE + "/workflows/publish").status_code == expected_status
+    assert client.post(BASE + "/workflows/published/run", json=run).status_code == expected_status
+    assert (
+        client.get(f"/console/api/rag/pipelines/imports/{PIPELINE}/check-dependencies").status_code == expected_status
     )
 
-    with (
-        Session(sqlite_engine) as session,
-        app.test_request_context("/", json=payload),
-        patch.object(module, "load_rag_pipeline", return_value=pipeline),
-        patch.object(module.PipelineGenerateService, "generate", side_effect=InvokeRateLimitError("limit")) as generate,
-        pytest.raises(InvokeRateLimitHttpError),
-    ):
-        handler(api, req_data, session, _account(), pipeline.id)
 
-    assert generate.call_args.kwargs["session"] is session
-    assert generate.call_args.kwargs["generator"] is pipeline_application
+@pytest.mark.parametrize("suffix", ["/workflows/draft", "/workflow-runs", "/workflows/draft/nodes/node/last-run"])
+def test_private_dataset_denies_other_editor(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session], suffix: str
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Dataset, DATASET).maintainer = "other"
+    assert client.get(BASE + suffix).status_code == 403
+
+
+def test_rebound_dataset_denies_pipeline_and_transform_denies_read_only_role(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Dataset, DATASET).pipeline_id = None
+        membership = session.scalars(select(TenantAccountJoin)).one()
+        membership.role = TenantAccountRole.NORMAL
+    assert client.get(BASE + "/workflow-runs").status_code == 404
+    assert client.post("/console/api/rag/pipelines/transform/datasets/" + DATASET).status_code == 403
+
+
+def test_datasource_stream_resolves_the_route_snapshot_and_parameter_values(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    def graph(provider: str) -> dict[str, object]:
+        return {
+            "nodes": [
+                {
+                    "id": "node",
+                    "data": {
+                        "type": "datasource",
+                        "provider_type": "website_crawl",
+                        "provider_name": provider,
+                        "plugin_id": "plugin",
+                        "datasource_name": "crawl",
+                        "datasource_parameters": {
+                            "url": {"type": "mixed", "value": "{{#rag.input-node.site#}}/{{#input-node.page#}}"}
+                        },
+                    },
+                }
+            ]
+        }
+
+    variables = [
+        {"variable": name, "type": "text-input", "label": name, "required": True, "belong_to_node_id": "shared"}
+        for name in ("site", "page")
+    ]
+    variables[1]["belong_to_node_id"] = "input-node"
+    saved = client.post(
+        BASE + "/workflows/draft", json={"graph": graph("published"), "rag_pipeline_variables": variables}
+    ).get_json()
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    assert (
+        client.post(BASE + "/workflows/draft", json={"graph": graph("draft"), "hash": saved["hash"]}).status_code == 200
+    )
+    calls: list[str] = []
+
+    @dataclass
+    class RuntimeState:
+        credentials: dict[str, object] = field(default_factory=dict)
+
+    class Runtime:
+        runtime = RuntimeState()
+
+        def datasource_provider_type(self) -> DatasourceProviderType:
+            return DatasourceProviderType.WEBSITE_CRAWL
+
+        def get_website_crawl(
+            self, *, user_id: str, datasource_parameters: Mapping[str, object], provider_type: str
+        ) -> Generator[WebsiteCrawlMessage]:
+            assert (user_id, datasource_parameters, provider_type) == (
+                ACTOR,
+                {"url": "site/page"},
+                DatasourceProviderType.WEBSITE_CRAWL,
+            )
+            yield WebsiteCrawlMessage(result=WebSiteInfo(status="completed", web_info_list=[], total=0, completed=0))
+
+    def runtime(*, provider_id: str, **_kwargs: object) -> Runtime:
+        calls.append(provider_id)
+        return Runtime()
+
+    monkeypatch.setattr(DatasourceManager, "get_datasource_runtime", runtime)
+
+    def form(segment: str, step: str) -> list[dict[str, object]]:
+        return client.get(f"{BASE}/workflows/{segment}/{step}/parameters?node_id=node").get_json()["variables"]
+
+    for segment in ("draft", "published"):
+        assert [field["variable"] for field in form(segment, "pre-processing")] == ["site", "page"]
+        assert form(segment, "processing") == []
+        missing = f"{BASE}/workflows/{segment}/processing/parameters?node_id=missing"
+        assert [field["variable"] for field in client.get(missing).get_json()["variables"]] == ["site"]
+        assert client.get(missing.replace("/processing/", "/pre-processing/")).status_code == 400
+        with sqlite_session_factory() as session:
+            pipeline = session.get_one(Pipeline, PIPELINE)
+            workflow = get_pipeline_workflow(pipeline, session, published=segment == "published")
+            assert workflow is not None
+            config = PipelineConfigManager.get_pipeline_config(
+                pipeline=pipeline, workflow=workflow, start_node_id="node"
+            )
+            assert (
+                BaseAppGenerator()._prepare_user_inputs(
+                    user_inputs={}, variables=config.rag_pipeline_variables, tenant_id=TENANT
+                )
+                == {}
+            )
+        response = client.post(
+            f"{BASE}/workflows/{segment}/datasource/nodes/node/run",
+            json={"inputs": {"site": "site", "page": "page"}, "datasource_type": "website_crawl"},
+        )
+        assert response.mimetype == "text/event-stream"
+        event = json.loads(response.get_data(as_text=True).removeprefix("data: "))
+        assert event["event"] == "datasource_completed", event
+    assert calls == ["plugin/draft", "plugin/published"]
+
+
+def test_published_preview_uses_active_version_and_leaves_document_complete(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    draft = BASE + "/workflows/draft"
+    saved = client.post(draft, json={"graph": {"nodes": [], "edges": []}}).get_json()
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    active = client.get(BASE + "/workflows/publish").get_json()["id"]
+    assert client.post(draft, json={"graph": {"nodes": []}, "hash": saved["hash"]}).status_code == 200
+    with sqlite_session_factory.begin() as session:
+        doc = make_document(document_id="doc", dataset_id=DATASET, tenant_id=TENANT)
+        doc.indexing_status = IndexingStatus.COMPLETED
+        session.add(doc)
+
+    def generate(
+        _self: PipelineGenerator,
+        *,
+        workflow: Workflow,
+        args: dict[str, object],
+        invoke_from: InvokeFrom,
+        **_kwargs: object,
+    ) -> dict[str, str]:
+        assert workflow.id == active
+        assert invoke_from.value == "debugger"
+        assert "original_document_id" not in args
+        return {"status": "preview"}
+
+    monkeypatch.setattr(PipelineGenerator, "generate", generate)
+    response = client.post(
+        BASE + "/workflows/published/run",
+        json={
+            "inputs": {},
+            "datasource_type": "local_file",
+            "datasource_info_list": [],
+            "start_node_id": "node",
+            "is_preview": True,
+            "response_mode": "blocking",
+            "original_document_id": "doc",
+        },
+    )
+    assert response.status_code == 200, response.get_json()
+    with sqlite_session_factory() as session:
+        assert session.get_one(Document, "doc").indexing_status == "completed"
+
+
+@pytest.mark.parametrize("segment", ["draft", "published"])
+def test_run_translates_rate_limit(client: FlaskClient, monkeypatch: pytest.MonkeyPatch, segment: str) -> None:
+    def limited(*_args: object, **_kwargs: object) -> Never:
+        raise InvokeRateLimitError("limit")
+
+    monkeypatch.setattr(PipelineExecutionGateway, "generate", limited)
+    response = client.post(
+        f"{BASE}/workflows/{segment}/run",
+        json={"inputs": {}, "datasource_type": "x", "datasource_info_list": [], "start_node_id": "node"},
+    )
+    assert response.status_code == 429
+
+
+def test_reindex_reports_unavailable_legacy_crawl_before_replacing_document(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    graph: dict[str, list[object]] = {
+        "nodes": [{"id": "website", "data": {"type": "datasource", "provider_type": "website_crawl"}}],
+        "edges": [],
+    }
+    assert client.post(BASE + "/workflows/draft", json={"graph": graph}).status_code == 200
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    stored = {
+        "provider": "firecrawl",
+        "mode": "crawl",
+        "job_id": "old-job",
+        "url": "https://example.com/page",
+        "source_document_id": "page",
+        "content": "",
+    }
+    with sqlite_session_factory.begin() as session:
+        document = make_document(
+            document_id="page",
+            dataset_id=DATASET,
+            tenant_id=TENANT,
+            data_source_type=DataSourceType.WEBSITE_CRAWL,
+            data_source_info=json.dumps(stored),
+        )
+        document.indexing_status = IndexingStatus.COMPLETED
+        session.add(document)
+
+    payload: dict[str, object] = {
+        "inputs": {},
+        "start_node_id": "website",
+        "datasource_type": "website_crawl",
+        "datasource_info_list": [{**stored, "provider_instance_id": "a" * 64}],
+        "original_document_id": "page",
+        "is_preview": False,
+        "response_mode": "blocking",
+    }
+    url = BASE + "/workflows/published/run"
+    for other in (None, "other-doc"):
+        invalid = client.post(url, json={**payload, "original_document_id": other})
+        assert invalid.status_code == 400
+        assert "must match the document" in invalid.get_json()["message"]
+    response = client.post(url, json=payload)
+    assert response.status_code == 400
+    assert "provider instance is not recorded" in response.get_json()["message"]
+    with sqlite_session_factory() as session:
+        assert session.get_one(Document, "page").indexing_status == IndexingStatus.COMPLETED
+        assert session.scalar(select(DocumentPipelineExecutionLog)) is None
+
+
+def test_stale_variable_only_edits_and_publication_preserve_latest_draft(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    draft = BASE + "/workflows/draft"
+    graph: dict[str, list[object]] = {"nodes": [], "edges": []}
+    first = client.post(draft, json={"graph": graph}).get_json()
+    services = client.application.extensions["application_services"].knowledge.pipeline.workflows
+    scope = services.scope(RequestContext("request", None, ACTOR, TENANT), PIPELINE)
+    datasets = SQLAlchemyDatasetRepository(
+        session_factory=sqlite_session_factory, revoke_keys_after_commit=lambda *_: None
+    )
+    versions = PipelineWorkflowVersionRepository(sqlite_session_factory, datasets)
+    prepared = versions.publication_source(scope)
+    variable = {
+        "variable": "language",
+        "type": "text-input",
+        "label": "Language",
+        "required": False,
+        "belong_to_node_id": "shared",
+    }
+    updated = client.post(draft, json={"graph": graph, "hash": first["hash"], "rag_pipeline_variables": [variable]})
+    assert updated.status_code == 200, updated.get_json()
+    assert updated.get_json()["hash"] != first["hash"]
+    assert (
+        client.post(draft, json={"graph": graph, "hash": first["hash"]}).get_json()["code"] == "draft_workflow_not_sync"
+    )
+    with pytest.raises(DatasetConcurrentUpdateError):
+        versions.publish(scope, prepared, ())
+    assert client.get(BASE + "/workflows/publish").get_json() is None
+    assert client.get(draft).get_json()["rag_pipeline_variables"][0]["variable"] == "language"
+
+
+def test_missing_pipeline_rejected_even_for_node_defaults(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.delete(session.get_one(Pipeline, PIPELINE))
+    response = client.get(BASE + "/workflows/default-workflow-block-configs")
+    assert response.status_code == 404
+    assert response.get_json()["code"] == "pipeline_not_found"
+
+
+def test_auto_save_preserves_omitted_variables_and_detects_reordering(client: FlaskClient) -> None:
+    draft = BASE + "/workflows/draft"
+    graph: dict[str, list[object]] = {"nodes": [], "edges": []}
+    conversation = {"id": ACTOR, "name": "locale", "value_type": "string", "value": "en", "description": ""}
+    variables = [
+        {"variable": v, "type": "text-input", "label": v, "required": False, "belong_to_node_id": "shared"}
+        for v in ("a", "b")
+    ]
+    initial = client.post(
+        draft, json={"graph": graph, "conversation_variables": [conversation], "rag_pipeline_variables": variables}
+    ).get_json()["hash"]
+    reordered = client.post(
+        draft, json={"graph": graph, "hash": initial, "rag_pipeline_variables": list(reversed(variables))}
+    ).get_json()["hash"]
+    assert reordered != initial
+    assert client.get(draft).get_json()["conversation_variables"][0]["value"] == "en"
+    assert client.post(draft, json={"graph": graph, "hash": initial}).get_json()["code"] == "draft_workflow_not_sync"
+    assert client.post(draft, json={"graph": graph, "hash": reordered, "conversation_variables": []}).status_code == 200
+    assert client.get(draft).get_json()["conversation_variables"] == []
+
+
+def test_full_run_rejects_unavailable_drive_grant_before_dispatch(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    node = {
+        "id": "drive",
+        "data": {
+            "type": "datasource",
+            "provider_type": "online_drive",
+            "provider_name": "drive",
+            "plugin_id": "plugin",
+            "datasource_name": "files",
+        },
+    }
+    assert client.post(BASE + "/workflows/draft", json={"graph": {"nodes": [node]}}).status_code == 200
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    with sqlite_session_factory.begin() as session:
+        credential = DatasourceProvider(
+            tenant_id=TENANT,
+            name="private",
+            provider="drive",
+            plugin_id="plugin",
+            auth_type="api-key",
+            encrypted_credentials={},
+            user_id=DATASET,
+            visibility=PermissionEnum.ONLY_ME,
+        )
+        session.add(credential)
+        selected = credential.id
+    response = client.post(
+        BASE + "/workflows/published/run",
+        json={
+            "inputs": {},
+            "datasource_type": "online_drive",
+            "datasource_info_list": [{"id": "folder", "type": "folder", "credential_id": selected}],
+            "start_node_id": "drive",
+        },
+    )
+    assert response.status_code == 404, response.get_json()
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(Document.id)) is None
+
+
+def test_published_content_preview_enforces_dataset_and_grant_before_plugin(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    node = {
+        "id": "source",
+        "data": {
+            "type": "datasource",
+            "provider_type": "online_document",
+            "provider_name": "docs",
+            "plugin_id": "plugin",
+            "datasource_name": "pages",
+            "datasource_parameters": {"page_id": {"type": "variable", "value": ["rag", "shared", "chosen"]}},
+        },
+    }
+    assert client.post(BASE + "/workflows/draft", json={"graph": {"nodes": [node]}}).status_code == 200
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    endpoint = BASE + "/workflows/published/datasource/nodes/source/preview"
+    payload = {
+        "inputs": {"workspace_id": "space", "chosen": "page", "type": "page"},
+        "datasource_type": "online_document",
+    }
+    with sqlite_session_factory.begin() as session:
+        credential = DatasourceProvider(
+            tenant_id=TENANT,
+            name="another member",
+            provider="docs",
+            plugin_id="plugin",
+            auth_type="api-key",
+            encrypted_credentials={},
+            user_id=DATASET,
+            visibility=PermissionEnum.ONLY_ME,
+        )
+        session.add(credential)
+        private = credential.id
+    assert client.post(endpoint, json={**payload, "credential_id": private}).status_code == 404
+
+    def page_content(
+        *, user_id: str, datasource_parameters: GetOnlineDocumentPageContentRequest, provider_type: str
+    ) -> Generator[DatasourceMessage]:
+        assert (user_id, datasource_parameters.page_id, provider_type) == (ACTOR, "page", "online_document")
+        for value in ("hello ", "world"):
+            yield DatasourceMessage(
+                type=DatasourceMessage.MessageType.VARIABLE,
+                message=DatasourceMessage.VariableMessage(variable_name="content", variable_value=value, stream=True),
+            )
+
+    plugin = OnlineDocumentDatasourcePlugin(
+        datasource_entity("pages"), DatasourceRuntime(tenant_id=TENANT), TENANT, "icon", "plugin"
+    )
+    monkeypatch.setattr(plugin, "get_online_document_page_content", page_content)
+    monkeypatch.setattr(DatasourceManager, "get_datasource_runtime", lambda **_: plugin)
+    assert client.post(endpoint, json=payload).get_json() == {"content": "hello world"}
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Dataset, DATASET).maintainer = "another"
+    assert client.post(endpoint, json=payload).status_code == 403
+
+
+@pytest.fixture
+def reprocess(client: FlaskClient, sqlite_session_factory: sessionmaker[Session]) -> Callable[..., ClientResponse]:
+    nodes = [
+        {"id": kind, "data": {"type": "datasource", "provider_type": kind}} for kind in ("local_file", "website_crawl")
+    ]
+    assert client.post(BASE + "/workflows/draft", json={"graph": {"nodes": nodes, "edges": []}}).status_code == 200
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Dataset, DATASET).chunk_structure = "text_model"
+        doc = make_document(document_id="doc", dataset_id=DATASET, tenant_id=TENANT)
+        doc.indexing_status = IndexingStatus.COMPLETED
+        session.add(doc)
+
+    def request(
+        sources: list[dict[str, str]], doc: str = "doc", source_type: str = "website_crawl", node: str | None = None
+    ) -> ClientResponse:
+        return client.post(
+            BASE + "/workflows/published/run",
+            json={
+                "start_node_id": node or source_type,
+                "inputs": {},
+                "datasource_type": source_type,
+                "datasource_info_list": sources,
+                "original_document_id": doc,
+                "response_mode": "blocking",
+            },
+        )
+
+    return request
+
+
+@pytest.mark.parametrize("sources", [[], [{"url": "a"}, {"url": "b"}]])
+def test_replacement_requires_one_source_before_mutation(
+    reprocess: Callable[..., ClientResponse],
+    sqlite_session_factory: sessionmaker[Session],
+    sources: list[dict[str, str]],
+) -> None:
+    assert reprocess(sources).status_code == 400
+    with sqlite_session_factory() as session:
+        assert session.get_one(Document, "doc").indexing_status == "completed"
+        assert session.scalar(select(DocumentPipelineExecutionLog.id)) is None
+
+
+@pytest.mark.parametrize(("source", "node"), [("local_file", "missing"), ("website_crawl", "local_file")])
+def test_replacement_rejects_incompatible_start_before_enqueuing(
+    reprocess: Callable[..., ClientResponse], sqlite_session_factory: sessionmaker[Session], source: str, node: str
+) -> None:
+    assert reprocess([{"url": "page"}], source_type=source, node=node).status_code == 400
+    with sqlite_session_factory() as session:
+        assert session.get_one(Document, "doc").indexing_status == IndexingStatus.COMPLETED
+        assert session.scalar(select(DocumentPipelineExecutionLog.id)) is None
+
+
+def test_replacement_requires_a_local_file_in_the_admitted_workspace(
+    reprocess: Callable[..., ClientResponse],
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(RagPipelineTaskProxy, "delay", lambda _: None)
+    with sqlite_session_factory.begin() as session:
+        session.add_all([make_upload_file(file_id="owned", tenant_id=TENANT), make_upload_file(file_id="foreign")])
+    for invalid in ({"name": "missing"}, {"real_file_id": "foreign"}):
+        assert reprocess([invalid], source_type="local_file").status_code == 400
+    with sqlite_session_factory() as session:
+        assert session.get_one(Document, "doc").indexing_status == IndexingStatus.COMPLETED
+        assert session.scalar(select(DocumentPipelineExecutionLog.id)) is None
+    assert reprocess([{"real_file_id": "owned"}], source_type="local_file").status_code == 200
+    with sqlite_session_factory() as session:
+        assert session.get_one(Document, "doc").indexing_status == IndexingStatus.WAITING
+        assert session.scalars(select(DocumentPipelineExecutionLog)).one().document_id == "doc"
+
+
+def test_invalid_beacon_save_keeps_the_previous_draft(client: FlaskClient) -> None:
+    draft = BASE + "/workflows/draft"
+    graph: dict[str, list[object]] = {"nodes": [], "edges": []}
+    original = client.post(draft, json={"graph": graph}).get_json()
+    invalid = client.post(draft, data='{"graph":', content_type="text/plain")
+    assert invalid.status_code == 400
+    assert client.get(draft).get_json()["hash"] == original["hash"]
+
+
+def test_default_block_lookup_matches_catalog_and_rejects_malformed_filters(client: FlaskClient) -> None:
+    defaults = BASE + "/workflows/default-workflow-block-configs"
+    configs = client.get(defaults).get_json()
+    http = client.get(defaults + "/http-request", query_string={"q": "{}"}).get_json()
+    assert http["type"] == "http-request"
+    assert http in configs
+    assert client.get(defaults + "/http-request", query_string={"q": "{"}).status_code == 400
+
+
+def test_restore_recreates_a_missing_draft_without_switching_the_published_version(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    draft_url = BASE + "/workflows/draft"
+    graph: dict[str, list[object]] = {"nodes": [], "edges": []}
+    assert client.post(draft_url, json={"graph": graph}).status_code == 200
+    draft_id = client.get(draft_url).get_json()["id"]
+    assert client.post(f"{BASE}/workflows/{draft_id}/restore").status_code == 400
+    published_url = BASE + "/workflows/publish"
+    assert client.post(published_url).status_code == 200
+    published = client.get(published_url).get_json()
+    with sqlite_session_factory.begin() as session:
+        session.delete(session.get_one(Workflow, draft_id))
+    restored = client.post(f"{BASE}/workflows/{published['id']}/restore")
+    assert restored.status_code == 200, restored.get_json()
+    saved = client.get(draft_url).get_json()
+    assert saved["graph"] == graph
+    assert saved["id"] not in (draft_id, published["id"])
+    assert client.get(published_url).get_json()["id"] == published["id"]
+
+
+def test_preview_requires_a_published_online_document_node(client: FlaskClient) -> None:
+    preview = BASE + "/workflows/published/datasource/nodes"
+    payload: dict[str, str | dict[str, object]] = {"datasource_type": "online_document", "inputs": {}}
+    assert client.post(preview + "/files/preview", json=payload).status_code == 404
+    node = {"id": "files", "data": {"type": "datasource", "provider_type": "local_file"}}
+    assert client.post(BASE + "/workflows/draft", json={"graph": {"nodes": [node], "edges": []}}).status_code == 200
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    for node_id in ("missing", "files"):
+        assert client.post(f"{preview}/{node_id}/preview", json=payload).status_code == 400
+
+
+def test_draft_and_history_mask_secrets_and_preserve_llm_variable_types(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def encrypt(tenant_id: str, token: str) -> str:
+        assert (tenant_id, token) == (TENANT, "private-token")
+        return "ciphertext"
+
+    def decrypt(tenant_id: str, token: str) -> str:
+        assert (tenant_id, token) == (TENANT, "ciphertext")
+        return "private-token"
+
+    monkeypatch.setattr(encrypter, "encrypt_token", encrypt)
+    monkeypatch.setattr(encrypter, "decrypt_token", decrypt)
+    selection = {"provider": "langgenius/openai/openai", "name": "sample-model", "mode": "chat"}
+    variables = [
+        {"id": ACTOR, "name": "token", "value_type": "secret", "value": "private-token", "description": "API token"},
+        {"id": DATASET, "name": "region", "value_type": "string", "value": "west", "description": ""},
+        {"id": PIPELINE, "name": "model", "value_type": "llm", "value": selection, "description": ""},
+    ]
+    draft = BASE + "/workflows/draft"
+    response = client.post(draft, json={"graph": {"nodes": []}, "environment_variables": variables})
+    assert response.status_code == 200, response.get_json()
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    for view in (client.get(draft).get_json(), client.get(BASE + "/workflows").get_json()["items"][0]):
+        secret, region, model = view["environment_variables"]
+        assert secret["value"] == encrypter.full_mask_token()
+        assert region == variables[1]
+        assert model["value_type"] == "llm"
+        assert model["value"] == selection

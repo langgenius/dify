@@ -730,7 +730,7 @@ def build_application_services(
         documents=dataset_dependencies.documents,
         actor_credentials=datasource_credentials.actor,
         stored_credentials=datasource_credentials.stored,
-        providers=datasource_credentials.providers,
+        credential_queries=credential_queries,
         website_sources=data_sources.website_sources,
         redis=redis,
         tags=tags,

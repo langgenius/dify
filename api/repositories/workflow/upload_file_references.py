@@ -22,7 +22,7 @@ from models.workflow import (
 from repositories.file.reference_queries import candidate_batches, payload_reference_predicate
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.entities.upload_file import UploadFileReferenceCandidate
-from services.file_reference_parser import referenced_candidate_ids, trusted_upload_file_ids
+from services.file_reference_parser import TextLinkedUploadFileId, referenced_candidate_ids, trusted_upload_file_ids
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +55,8 @@ def lock_new_workflow_upload_file_references(
     previous_payloads: Iterable[object] = (),
     current_payloads: Iterable[object] = (),
     direct_upload_file_ids: Iterable[str] = (),
-) -> None:
+    optional_upload_file_ids: Sequence[str] = (),
+) -> set[str]:
     """Fence UploadFiles newly referenced by one workflow-domain mutation.
 
     Existing payload references are deliberately excluded so unrelated updates to
@@ -64,22 +65,22 @@ def lock_new_workflow_upload_file_references(
     the call sites using this helper.
     """
 
-    previous_ids: set[str] = set()
-    for payload in previous_payloads:
-        previous_ids.update(trusted_upload_file_ids(_decode_payload(payload)))
-
-    current_ids: set[str] = set()
-    for payload in current_payloads:
-        current_ids.update(trusted_upload_file_ids(_decode_payload(payload)))
-
-    new_ids = current_ids - previous_ids
-    new_ids.update(file_id for file_id in direct_upload_file_ids if file_id)
-    if not new_ids:
-        return
-    lock_and_validate_owned_upload_files_in_session(
-        session,
-        tenant_id=tenant_id,
-        upload_file_ids=tuple(sorted(new_ids)),
+    previous_ids = trusted_upload_file_ids([_decode_payload(payload) for payload in previous_payloads])
+    current_ids = trusted_upload_file_ids([_decode_payload(payload) for payload in current_payloads])
+    previous_required = {file_id for file_id in previous_ids if not isinstance(file_id, TextLinkedUploadFileId)}
+    # A preview link does not authorize attaching that id as a structured file later.
+    new_ids = [
+        file_id
+        for file_id in current_ids
+        if file_id not in (previous_ids if isinstance(file_id, TextLinkedUploadFileId) else previous_required)
+    ]
+    new_ids.extend(file_id for file_id in direct_upload_file_ids if file_id)
+    if not new_ids and not optional_upload_file_ids:
+        return set()
+    return set(
+        lock_and_validate_owned_upload_files_in_session(
+            session, tenant_id=tenant_id, upload_file_ids=new_ids, optional_ids=optional_upload_file_ids
+        )
     )
 
 

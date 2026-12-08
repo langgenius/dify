@@ -1,1 +1,1 @@
-"""Console knowledge pipeline controllers."""
+"""Console RAG pipeline endpoints."""
