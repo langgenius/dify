@@ -6,7 +6,7 @@ import type {
 import type { PluginPayload } from '@/app/components/plugins/plugin-auth/types'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { FormTypeEnum } from '@/app/components/base/form/types'
+import { FormTypeEnum } from '@/app/components/base/schema-form/types'
 import { AuthCategory } from '@/app/components/plugins/plugin-auth/types'
 import { renderWithConsoleQuery as render } from '@/test/console/query-data'
 import Configure from '../configure'

@@ -1,8 +1,8 @@
 import type { PluginPayload } from '../types'
-import type { FormSchema } from '@/app/components/base/form/types'
+import type { FormSchema } from '@/app/components/base/schema-form/types'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { FormTypeEnum } from '@/app/components/base/form/types'
+import { FormTypeEnum } from '@/app/components/base/schema-form/types'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { consoleQuery } from '@/service/console'
 

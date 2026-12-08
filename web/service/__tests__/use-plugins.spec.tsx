@@ -10,7 +10,7 @@ import type { Permissions } from '@/app/components/plugins/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { FormTypeEnum } from '@/app/components/base/form/types'
+import { FormTypeEnum } from '@/app/components/base/schema-form/types'
 import {
   AUTO_UPDATE_MODE,
   AUTO_UPDATE_STRATEGY,

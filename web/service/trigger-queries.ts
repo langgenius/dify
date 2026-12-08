@@ -1,4 +1,4 @@
-import type { FormOption } from '@/app/components/base/form/types'
+import type { FormOption } from '@/app/components/base/schema-form/types'
 import type {
   ParametersSchema,
   PluginTriggerSubscriptionConstructor,

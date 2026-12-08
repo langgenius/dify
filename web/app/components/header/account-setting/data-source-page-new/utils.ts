@@ -1,5 +1,5 @@
 import type { I18nObject, ProviderConfig } from '@dify/contracts/api/console/auth/types.gen'
-import type { FormOption, FormSchema, TypeWithI18N } from '@/app/components/base/form/types'
+import type { FormOption, FormSchema, TypeWithI18N } from '@/app/components/base/schema-form/types'
 
 // Untranslated locales fall back to en_US, matching renderI18nObject.
 const toTypeWithI18N = ({ en_US, ja_JP, pt_BR, zh_Hans }: I18nObject): TypeWithI18N => ({

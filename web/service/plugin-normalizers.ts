@@ -6,7 +6,7 @@ import type {
 } from '@/app/components/plugins/types'
 import type { Locale } from '@/i18n/locale'
 import type { PluginLanguage } from '@/i18n/metadata'
-import { FormTypeEnum } from '@/app/components/base/form/types'
+import { FormTypeEnum } from '@/app/components/base/schema-form/types'
 
 type LocalizedText = Record<Locale | PluginLanguage, string>
 type TriggerCredentialSchema =
