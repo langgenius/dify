@@ -53,7 +53,11 @@ const presence: { node: DemoNodeId; from: number; to: number }[] = [
 
 const easeInOut = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2)
 
-function cursorAt(path: Waypoint[], seconds: number, reducedMotion: boolean) {
+const cursorPaths: Record<DemoUserId, Waypoint[]> = { alex: alexPath, sam: samPath }
+
+/** Where a collaborator's cursor is between two anchors; reduced motion jumps to the next one. */
+export function cursorAt(user: DemoUserId, seconds: number, reducedMotion: boolean) {
+  const path = cursorPaths[user]
   const next = path.findIndex(([at]) => at > seconds)
   if (next <= 0) {
     const [, anchor] = path[next === 0 ? 0 : path.length - 1]!
@@ -68,29 +72,37 @@ function cursorAt(path: Waypoint[], seconds: number, reducedMotion: boolean) {
   }
 }
 
-export function getPlaybackFrame(seconds: number, reducedMotion = false) {
-  const visibleMessages = demoMessages.filter(({ at }) => seconds >= at).length
-  const typing = demoMessages.find(({ typing: [from], at }) => seconds >= from && seconds < at)
-  const lastAuthor = demoMessages[Math.max(0, visibleMessages - 1)]!.author
+export type CursorFrame = ReturnType<typeof cursorAt>
 
-  return {
-    alex: cursorAt(alexPath, seconds, reducedMotion),
-    sam: cursorAt(samPath, seconds, reducedMotion),
-    marker:
-      seconds < markerPlacedAt
-        ? undefined
-        : visibleMessages === 0
-          ? ('composing' as const)
-          : ('thread' as const),
-    draft: typing && {
-      message: typing.id,
-      author: typing.author,
-      progress: Math.min(1, (seconds - typing.typing[0]) / (typing.typing[1] - typing.typing[0])),
-    },
-    replyAuthor: typing?.author ?? lastAuthor,
-    visibleMessages,
-    samViewing: presence.find(({ from, to }) => seconds >= from && seconds < to)?.node,
-  }
+type DemoMessageId = (typeof demoMessages)[number]['id']
+
+export const visibleMessagesAt = (seconds: number) =>
+  demoMessages.filter(({ at }) => seconds >= at).length
+
+export const markerAt = (seconds: number) =>
+  seconds < markerPlacedAt
+    ? undefined
+    : visibleMessagesAt(seconds) === 0
+      ? ('composing' as const)
+      : ('thread' as const)
+
+const typingAt = (seconds: number) =>
+  demoMessages.find(({ typing: [from], at }) => seconds >= from && seconds < at)
+
+/** The message being typed, from its first keystroke until it is sent. */
+export const typingMessageAt = (seconds: number): DemoMessageId | undefined => typingAt(seconds)?.id
+
+/** How many characters of `message` are typed: whole characters, so typing renders per keystroke. */
+export function typedLengthAt(seconds: number, message: DemoMessageId, length: number) {
+  const typing = typingAt(seconds)
+  if (typing?.id !== message) return 0
+  const [from, to] = typing.typing
+  return Math.round(length * Math.min(1, (seconds - from) / (to - from)))
 }
 
-export type PlaybackFrame = ReturnType<typeof getPlaybackFrame>
+/** Whoever is typing a reply, otherwise whoever sent the last message. */
+export const replyAuthorAt = (seconds: number): DemoUserId =>
+  typingAt(seconds)?.author ?? demoMessages[Math.max(0, visibleMessagesAt(seconds) - 1)]!.author
+
+export const samViewingAt = (seconds: number) =>
+  presence.find(({ from, to }) => seconds >= from && seconds < to)?.node
