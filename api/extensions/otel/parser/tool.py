@@ -4,7 +4,7 @@ Parser for tool nodes that captures tool-specific metadata.
 
 from opentelemetry.trace import Span
 
-from extensions.otel.parser.base import DefaultNodeOTelParser, safe_json_dumps
+from extensions.otel.parser.base import DefaultNodeOTelParser, safe_json_dumps, should_include_content
 from extensions.otel.semconv.gen_ai import ToolAttributes
 from graphon.enums import WorkflowNodeExecutionMetadataKey
 from graphon.graph_events import GraphNodeEventBase
@@ -39,6 +39,9 @@ class ToolNodeOTelParser:
 
         if tool_info:
             span.set_attribute(ToolAttributes.TOOL_DESCRIPTION, safe_json_dumps(tool_info))
+
+        if not should_include_content():
+            return
 
         if result_event and result_event.node_run_result and result_event.node_run_result.inputs:
             span.set_attribute(ToolAttributes.TOOL_CALL_ARGUMENTS, safe_json_dumps(result_event.node_run_result.inputs))
