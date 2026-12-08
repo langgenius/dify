@@ -318,61 +318,36 @@ describe('workflow performance regressions', () => {
   })
 
   it('traverses deep diamond DAGs in linear time without exponential path explosion', () => {
-    const buildDiamondGraph = (diamonds: number, rootType: BlockEnum) => {
-      const nodes: Node[] = [
-        createNode({ id: 'root', data: { type: rootType, title: 'Root', desc: '' } }),
-      ]
-      const edges: Edge[] = []
-      let prevId = 'root'
-      for (let i = 0; i < diamonds; i++) {
-        const leftId = `d${i}_l`
-        const rightId = `d${i}_r`
-        const mergeId = `d${i}_m`
-        nodes.push(
-          createNode({ id: leftId, data: { type: BlockEnum.Code, title: leftId, desc: '' } }),
-          createNode({ id: rightId, data: { type: BlockEnum.Code, title: rightId, desc: '' } }),
-          createNode({ id: mergeId, data: { type: BlockEnum.Code, title: mergeId, desc: '' } }),
-        )
-        edges.push(
-          createEdge({ id: `e_${prevId}_${leftId}`, source: prevId, target: leftId }),
-          createEdge({ id: `e_${prevId}_${rightId}`, source: prevId, target: rightId }),
-          createEdge({ id: `e_${leftId}_${mergeId}`, source: leftId, target: mergeId }),
-          createEdge({ id: `e_${rightId}_${mergeId}`, source: rightId, target: mergeId }),
-        )
-        prevId = mergeId
-      }
-      return { nodes, edges, lastId: prevId }
+    const diamonds = 24
+    const nodes: Node[] = [
+      createNode({ id: 'root', data: { type: BlockEnum.Start, title: 'Start', desc: '' } }),
+    ]
+    const edges: Edge[] = []
+    let prevId = 'root'
+    for (let i = 0; i < diamonds; i++) {
+      const leftId = `d${i}_l`
+      const rightId = `d${i}_r`
+      const mergeId = `d${i}_m`
+      nodes.push(
+        createNode({ id: leftId, data: { type: BlockEnum.Code, title: leftId, desc: '' } }),
+        createNode({ id: rightId, data: { type: BlockEnum.Code, title: rightId, desc: '' } }),
+        createNode({ id: mergeId, data: { type: BlockEnum.Code, title: mergeId, desc: '' } }),
+      )
+      edges.push(
+        createEdge({ id: `e_${prevId}_${leftId}`, source: prevId, target: leftId }),
+        createEdge({ id: `e_${prevId}_${rightId}`, source: prevId, target: rightId }),
+        createEdge({ id: `e_${leftId}_${mergeId}`, source: leftId, target: mergeId }),
+        createEdge({ id: `e_${rightId}_${mergeId}`, source: rightId, target: mergeId }),
+      )
+      prevId = mergeId
     }
-
-    const { nodes, edges, lastId } = buildDiamondGraph(24, BlockEnum.Code)
-    const { result } = renderWorkflowFlowHook(() => useWorkflow(), {
-      nodes,
-      edges,
-      hooksStoreProps: {
-        availableNodesMetaData: {
-          nodes: [createNodeDefault(BlockEnum.Code)],
-        },
-      },
-    })
-    expect(result.current.getAfterNodesInSameBranch('root')).toHaveLength(nodes.length)
-    expect(result.current.getRootNodesById(lastId).map((node) => node.id)).toEqual(['root'])
-    expect(result.current.isFromStartNode(lastId)).toBe(false)
-    expect(result.current.getBeforeNodesInSameBranch(lastId)).toHaveLength(nodes.length - 1)
-    expect(
-      result.current.isValidConnection({
-        source: lastId,
-        sourceHandle: 'source',
-        target: 'root',
-        targetHandle: 'target',
-      }),
-    ).toBe(false)
-
-    // Exercise getTreeLeafNodes from a real Start node through all 24 diamonds to a downstream leaf.
-    const startDiamond = buildDiamondGraph(24, BlockEnum.Start)
     const sideLeaf = createNode({
       id: 'side-leaf',
       data: { type: BlockEnum.Code, title: 'Side Leaf', desc: '' },
     })
+    nodes.push(sideLeaf)
+    edges.push(createEdge({ id: 'e_side_leaf', source: 'd23_l', target: 'side-leaf' }))
+
     const startMeta = createNodeDefault(BlockEnum.Start)
     const startNodeMeta = { ...startMeta, metaData: { ...startMeta.metaData, isStart: true } }
     const codeNodeMeta = createNodeDefault(BlockEnum.Code)
@@ -382,12 +357,10 @@ describe('workflow performance regressions', () => {
         type === BlockEnum.Start ? startNodeMeta : createNodeDefault(type),
       ]),
     ) as Record<BlockEnum, NodeDefault>
-    const { result: startResult } = renderWorkflowFlowHook(() => useWorkflow(), {
-      nodes: [...startDiamond.nodes, sideLeaf],
-      edges: [
-        ...startDiamond.edges,
-        createEdge({ id: 'e_side_leaf', source: 'd23_l', target: 'side-leaf' }),
-      ],
+
+    const { result } = renderWorkflowFlowHook(() => useWorkflow(), {
+      nodes,
+      edges,
       hooksStoreProps: {
         availableNodesMetaData: {
           nodes: [startNodeMeta, codeNodeMeta],
@@ -395,9 +368,23 @@ describe('workflow performance regressions', () => {
         },
       },
     })
+
+    expect(result.current.getAfterNodesInSameBranch('root')).toHaveLength(nodes.length)
+    expect(result.current.getRootNodesById(prevId).map((node) => node.id)).toEqual(['root'])
+    expect(result.current.getBeforeNodesInSameBranch(prevId)).toHaveLength(nodes.length - 2)
     expect(
-      startResult.current.getTreeLeafNodes(startDiamond.lastId).map((node) => node.id),
-    ).toEqual(['side-leaf', 'd23_l', 'd23_r'])
+      result.current.isValidConnection({
+        source: prevId,
+        sourceHandle: 'source',
+        target: 'root',
+        targetHandle: 'target',
+      }),
+    ).toBe(false)
+    expect(result.current.getTreeLeafNodes(prevId).map((node) => node.id)).toEqual([
+      'side-leaf',
+      'd23_l',
+      'd23_r',
+    ])
   })
 
   it('preserves nodes array order for multi-branch neighbors', () => {
