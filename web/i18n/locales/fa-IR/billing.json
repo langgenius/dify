@@ -21,8 +21,6 @@
   "plans.team.description": "برای تیم‌های متوسطی که به همکاری و توان عملیاتی بالاتر نیاز دارند.",
   "plans.team.for": "برای تیم‌های متوسط",
   "plans.team.name": "Team",
-  "plansCommon.apiRateLimit": "محدودیت نرخ API",
-  "plansCommon.apiRateLimitTooltip": "محدودیت نرخ API برای همه درخواست‌های انجام شده از طریق API Dify اعمال می‌شود، از جمله تولید متن، محاوره‌های چت، اجرای گردش‌های کار و پردازش اسناد.",
   "plansCommon.comparePlanAndFeatures": "طرح ها و ویژگی ها را مقایسه کنید",
   "plansCommon.currentPlan": "طرح فعلی",
   "plansCommon.documentProcessingPriority": "اولویت پردازش مستندات",

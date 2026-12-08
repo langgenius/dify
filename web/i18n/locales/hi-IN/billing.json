@@ -21,8 +21,6 @@
   "plans.team.description": "उन मध्यम आकार की टीमों के लिए जिन्हें सहयोग और अधिक थ्रूपुट की आवश्यकता है।",
   "plans.team.for": "मध्यम आकार की टीमों के लिए",
   "plans.team.name": "Team",
-  "plansCommon.apiRateLimit": "एपीआई दर सीमा",
-  "plansCommon.apiRateLimitTooltip": "Dify API के माध्यम से की गई सभी अनुरोधों पर API दर सीमा लागू होती है, जिसमें टेक्स्ट जनरेशन, चैट वार्तालाप, कार्यप्रवाह निष्पादन और दस्तावेज़ प्रसंस्करण शामिल हैं।",
   "plansCommon.comparePlanAndFeatures": "योजना और विशेषताओं की तुलना करें",
   "plansCommon.currentPlan": "वर्तमान योजना",
   "plansCommon.documentProcessingPriority": "दस्तावेज़ प्रसंस्करण प्राथमिकता",

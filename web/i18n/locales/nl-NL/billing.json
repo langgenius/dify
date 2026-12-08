@@ -21,8 +21,6 @@
   "plans.team.description": "Voor middelgrote teams die samenwerken en meer verwerkingscapaciteit nodig hebben.",
   "plans.team.for": "For Medium-sized Teams",
   "plans.team.name": "Team",
-  "plansCommon.apiRateLimit": "API Rate Limit",
-  "plansCommon.apiRateLimitTooltip": "API Rate Limit applies to all requests made through the Dify API, including text generation, chat conversations, workflow executions, and document processing.",
   "plansCommon.comparePlanAndFeatures": "Vergelijk abonnementen en functies",
   "plansCommon.currentPlan": "Current Plan",
   "plansCommon.documentProcessingPriority": " documentverwerking",

@@ -15,14 +15,12 @@ import {
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
 import { useAtomValue } from 'jotai'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from '@/app/notifications'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { consoleClient } from '@/service/console'
-import { useRequestErrorDescriber } from '@/service/use-request-error-message'
-import { getBillingErrorMessage } from '../../billing-error'
 import { ALL_PLANS } from '../../config'
+import { getEducationCheckout, useBillingRedirect } from '../../hooks/use-billing-redirect'
 import { CloudPlanFeatures } from './features'
 import { RollingPrice } from './rolling-price'
 
@@ -42,9 +40,9 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
   const currentPlan = billing?.currentPlan
   const isEducationDiscountEligible = billing?.isEducationDiscountEligible
   const { t } = useTranslation(['billing', 'common', 'education'])
-  const describeRequestError = useRequestErrorDescriber()
   const canManageBilling = useAtomValue(isCurrentWorkspaceManagerAtom)
-  const [pendingAction, setPendingAction] = useState<'plan' | 'education' | null>(null)
+  const permissionNoteId = useId()
+  const { pendingAction, redirect } = useBillingRedirect<'plan' | 'education'>()
   const isYearly = billingInterval === 'year'
   const i18nPrefix = `plans.${plan}` as const
   const isFreePlan = plan === 'sandbox'
@@ -93,58 +91,31 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
         ? t(($) => $['plansCommon.upgradeToTeam'], { ns: 'billing' })
         : t(($) => $['plansCommon.upgradeToProfessional'], { ns: 'billing' })
 
-  const runPlanAction = async (action: 'plan' | 'education' = 'plan') => {
-    if (pendingAction || isPlanDisabled) return
-    if (!canManageBilling) {
-      toast.error(t(($) => $.buyPermissionDeniedTip, { ns: 'billing' }))
-      return
-    }
-    if (plan === 'sandbox') return
-
-    setPendingAction(action)
-    try {
-      const { url } =
-        isCurrentPaidPlan && !needsCycleNotice
-          ? await consoleClient.billing.invoices.get()
-          : await consoleClient.billing.subscription.get({
-              query:
-                action === 'education'
-                  ? { plan: 'professional', interval: 'year' }
-                  : { plan, interval: billingInterval },
-            })
-      if (!url) throw new Error('Missing billing URL')
-      window.location.href = url
-    } catch (error) {
-      toast.error(getBillingErrorMessage(error, t, describeRequestError))
-    } finally {
-      setPendingAction(null)
-    }
-  }
-  const confirmPlanAction = async () => {
-    await runPlanAction()
-    setConfirmationOpen(false)
+  const runPlanAction = (action: 'plan' | 'education') => {
+    if (isPlanDisabled || !canManageBilling || plan === 'sandbox') return
+    void redirect(action, () => {
+      if (action === 'education') return getEducationCheckout()
+      if (isCurrentPaidPlan && !needsCycleNotice) return consoleClient.billing.invoices.get()
+      return consoleClient.billing.subscription.get({ query: { plan, interval: billingInterval } })
+    })
   }
   const planButton = (
     <Button
       data-plan={plan}
       variant="ghost"
-      disabled={isPlanDisabled}
+      disabled={isPlanDisabled || !canManageBilling}
+      focusableWhenDisabled={canManageBilling ? undefined : true}
+      aria-describedby={canManageBilling ? undefined : permissionNoteId}
       loading={!confirmationOpen && pendingAction !== null}
       className={cn(
         'h-auto min-h-15 w-full gap-2 rounded-lg border p-3 text-2xl leading-[30px] font-medium whitespace-normal shadow-none disabled:cursor-default *:aria-hidden:size-5',
         isPrimaryAction
           ? 'border-saas-dify-blue-static bg-saas-dify-blue-static text-white hover:bg-saas-dify-blue-static-hover data-disabled:text-white data-disabled:hover:bg-saas-dify-blue-static'
           : 'border-text-accent bg-transparent text-text-accent hover:bg-state-accent-hover-alt data-disabled:text-text-accent data-disabled:hover:bg-transparent',
-        isPlanDisabled &&
+        (isPlanDisabled || !canManageBilling) &&
           'data-disabled:bg-components-button-tertiary-bg-disabled data-disabled:text-components-button-tertiary-text-disabled data-disabled:hover:bg-components-button-tertiary-bg-disabled',
       )}
-      onClick={
-        needsEducationNotice || needsCycleNotice
-          ? undefined
-          : () => {
-              void runPlanAction()
-            }
-      }
+      onClick={needsEducationNotice || needsCycleNotice ? undefined : () => runPlanAction('plan')}
     >
       <span className="min-w-0">{buttonLabel}</span>
     </Button>
@@ -211,6 +182,14 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
                     {t(($) => $.planNotSupportEducationDiscount, { ns: 'education' })}
                   </div>
                 )}
+                {!canManageBilling && (
+                  <div
+                    id={permissionNoteId}
+                    className="mt-1.5 text-start system-2xs-medium text-text-tertiary"
+                  >
+                    {t(($) => $.buyPermissionDeniedTip, { ns: 'billing' })}
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -254,9 +233,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
                   size="large"
                   variant="primary"
                   loading={pendingAction === 'plan'}
-                  onClick={() => {
-                    void confirmPlanAction()
-                  }}
+                  onClick={() => runPlanAction('plan')}
                 >
                   {t(($) => $['plansCommon.manageSubscription'], { ns: 'billing' })}
                 </Button>
@@ -265,9 +242,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
               <>
                 <Button
                   size="large"
-                  onClick={() => {
-                    void confirmPlanAction()
-                  }}
+                  onClick={() => runPlanAction('plan')}
                   disabled={pendingAction === 'education'}
                   loading={pendingAction === 'plan'}
                   className="h-auto min-h-9 w-full whitespace-normal sm:w-auto sm:min-w-38"
@@ -277,9 +252,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
                 <Button
                   variant="primary"
                   size="large"
-                  onClick={() => {
-                    void runPlanAction('education')
-                  }}
+                  onClick={() => runPlanAction('education')}
                   disabled={pendingAction === 'plan'}
                   loading={pendingAction === 'education'}
                   className="h-auto min-h-9 w-full whitespace-normal sm:w-auto sm:min-w-61"

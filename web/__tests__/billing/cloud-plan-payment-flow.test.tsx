@@ -176,13 +176,15 @@ describe('Cloud plan payment flow', () => {
     { currentPlan: 'sandbox', plan: 'professional', label: 'upgradeToProfessional' },
     { currentPlan: 'professional', plan: 'team', label: 'upgradeToTeam' },
   ] as const)(
-    'asks a member without billing permission to contact the owner from $label',
+    'tells a member without billing permission to contact the owner on $label before any click',
     async ({ currentPlan, plan, label }) => {
       const user = userEvent.setup()
       canManageBilling = false
       renderPlan({ currentPlan, plan })
-      await user.click(screen.getByRole('button', { name: `billing.plansCommon.${label}` }))
-      expect(await screen.findByText('billing.buyPermissionDeniedTip')).toBeInTheDocument()
+      const button = screen.getByRole('button', { name: `billing.plansCommon.${label}` })
+      expect(button).toHaveAttribute('aria-disabled', 'true')
+      expect(button).toHaveAccessibleDescription('billing.buyPermissionDeniedTip')
+      await user.click(button)
       expect(mockGetSubscription).not.toHaveBeenCalled()
       expect(mockGetInvoices).not.toHaveBeenCalled()
       expect(window.open).not.toHaveBeenCalled()

@@ -21,8 +21,6 @@
   "plans.team.description": "Əməkdaşlıq və daha yüksək emal gücü tələb edən orta ölçülü komandalar üçün.",
   "plans.team.for": "Orta ölçülü komandalar üçün",
   "plans.team.name": "Team",
-  "plansCommon.apiRateLimit": "API sorğu tezliyi limiti",
-  "plansCommon.apiRateLimitTooltip": "API sorğu tezliyi limiti mətn yaratma, söhbətlər, iş axınlarının icrası və sənədlərin emalı daxil olmaqla Dify API-si vasitəsilə edilən bütün sorğulara tətbiq olunur.",
   "plansCommon.comparePlanAndFeatures": "Planları və funksiyaları müqayisə et",
   "plansCommon.currentPlan": "Cari plan",
   "plansCommon.documentProcessingPriority": " Sənəd emalı",

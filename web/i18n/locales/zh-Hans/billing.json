@@ -21,8 +21,6 @@
   "plans.team.description": "适合需要协作和更高吞吐量的中等规模团队。",
   "plans.team.for": "适合中等规模的团队",
   "plans.team.name": "Team",
-  "plansCommon.apiRateLimit": "API 请求频率限制",
-  "plansCommon.apiRateLimitTooltip": "API 请求频率限制涵盖所有通过 Dify API 发起的调用，例如文本生成、聊天对话、工作流执行和文档处理等。",
   "plansCommon.comparePlanAndFeatures": "对比套餐 & 功能特性",
   "plansCommon.currentPlan": "当前计划",
   "plansCommon.documentProcessingPriority": "文档处理",

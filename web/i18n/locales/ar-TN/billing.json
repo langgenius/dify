@@ -21,8 +21,6 @@
   "plans.team.description": "للفرق متوسطة الحجم التي تتطلب التعاون وإنتاجية أعلى.",
   "plans.team.for": "للفرق متوسطة الحجم",
   "plans.team.name": "Team",
-  "plansCommon.apiRateLimit": "حد معدل API",
-  "plansCommon.apiRateLimitTooltip": "ينطبق حد معدل API على جميع الطلبات التي يتم إجراؤها من خلال Dify API، بما في ذلك توليد النصوص، ومحادثات الدردشة، وتنفيذ سير العمل، ومعالجة المستندات.",
   "plansCommon.comparePlanAndFeatures": "قارن الخطط والميزات",
   "plansCommon.currentPlan": "الخطة الحالية",
   "plansCommon.documentProcessingPriority": " أولوية معالجة المستندات",

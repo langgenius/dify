@@ -21,8 +21,6 @@
   "plans.team.description": "İş birliği ve daha yüksek iş hacmi gereken orta ölçekli ekipler için.",
   "plans.team.for": "Orta Boyutlu Takımlar İçin",
   "plans.team.name": "Team",
-  "plansCommon.apiRateLimit": "API Hız Limiti",
-  "plansCommon.apiRateLimitTooltip": "Dify API'si aracılığıyla yapılan tüm isteklerde, metin oluşturma, sohbet konuşmaları, iş akışı yürütmeleri ve belge işleme dahil olmak üzere, API Oran Sınırı uygulanır.",
   "plansCommon.comparePlanAndFeatures": "Planları ve özellikleri karşılaştır",
   "plansCommon.currentPlan": "Mevcut Plan",
   "plansCommon.documentProcessingPriority": " belge işleme",

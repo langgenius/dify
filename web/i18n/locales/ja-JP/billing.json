@@ -21,8 +21,6 @@
   "plans.team.description": "成長期のチームに必要な機能を備えたプラン",
   "plans.team.for": "中規模チーム向け",
   "plans.team.name": "Team",
-  "plansCommon.apiRateLimit": "API リクエスト制限",
-  "plansCommon.apiRateLimitTooltip": "API レート制限は、テキスト生成、チャットボット、ワークフロー、ドキュメント処理など、Dify API 経由のすべてのリクエストに適用されます。",
   "plansCommon.comparePlanAndFeatures": "プランと機能を比較する",
   "plansCommon.currentPlan": "現在のプラン",
   "plansCommon.documentProcessingPriority": "文書処理",

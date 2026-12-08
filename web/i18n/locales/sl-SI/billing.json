@@ -21,8 +21,6 @@
   "plans.team.description": "Za srednje velike ekipe, ki potrebujejo sodelovanje in večjo prepustnost.",
   "plans.team.for": "Za srednje velike ekipe",
   "plans.team.name": "Team",
-  "plansCommon.apiRateLimit": "Omejitev hitrosti API-ja",
-  "plansCommon.apiRateLimitTooltip": "API omejitev hitrosti velja za vse poizvedbe, opravljene prek Dify API, vključno z generiranjem besedila, klepetnimi pogovori, izvajanjem delovnih tokov in obdelavo dokumentov.",
   "plansCommon.comparePlanAndFeatures": "Primerjajte načrte in funkcije",
   "plansCommon.currentPlan": "Trenutni načrt",
   "plansCommon.documentProcessingPriority": "Prioriteta obdelave dokumentov",

@@ -21,8 +21,6 @@
   "plans.team.description": "Для команд середнього розміру, яким потрібні співпраця та вища пропускна здатність.",
   "plans.team.for": "Для середніх команд",
   "plans.team.name": "Team",
-  "plansCommon.apiRateLimit": "Обмеження швидкості API",
-  "plansCommon.apiRateLimitTooltip": "Обмеження частоти запитів застосовується до всіх запитів, зроблених через API Dify, включаючи генерацію тексту, чат-розмови, виконання робочих процесів та обробку документів.",
   "plansCommon.comparePlanAndFeatures": "Порівняйте плани та функції",
   "plansCommon.currentPlan": "Поточний план",
   "plansCommon.documentProcessingPriority": "Пріоритет обробки документів",

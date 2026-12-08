@@ -21,8 +21,6 @@
   "plans.team.description": "Dành cho các nhóm quy mô vừa cần cộng tác và thông lượng cao hơn.",
   "plans.team.for": "Dành cho các đội nhóm vừa",
   "plans.team.name": "Team",
-  "plansCommon.apiRateLimit": "Giới hạn tần suất API",
-  "plansCommon.apiRateLimitTooltip": "Giới hạn tần suất API áp dụng cho tất cả các yêu cầu được thực hiện thông qua API Dify, bao gồm tạo văn bản, cuộc trò chuyện, thực thi quy trình làm việc và xử lý tài liệu.",
   "plansCommon.comparePlanAndFeatures": "So sánh các kế hoạch & tính năng",
   "plansCommon.currentPlan": "Kế hoạch Hiện tại",
   "plansCommon.documentProcessingPriority": "Ưu tiên Xử lý Tài liệu",

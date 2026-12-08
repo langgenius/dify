@@ -21,8 +21,6 @@
   "plans.team.description": "Pentru echipe de dimensiuni medii care au nevoie de colaborare și un debit mai mare.",
   "plans.team.for": "Pentru echipe de dimensiuni medii",
   "plans.team.name": "Team",
-  "plansCommon.apiRateLimit": "Limită de rată API",
-  "plansCommon.apiRateLimitTooltip": "Limita de rată API se aplică tuturor cererilor efectuate prin API-ul Dify, inclusiv generarea de texte, conversațiile de chat, execuțiile fluxului de lucru și procesarea documentelor.",
   "plansCommon.comparePlanAndFeatures": "Compară planurile și caracteristicile",
   "plansCommon.currentPlan": "Planul curent",
   "plansCommon.documentProcessingPriority": "Prioritatea procesării documentelor",

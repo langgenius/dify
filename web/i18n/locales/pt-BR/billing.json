@@ -21,8 +21,6 @@
   "plans.team.description": "Para equipes de médio porte que precisam de colaboração e maior throughput.",
   "plans.team.for": "Para Equipes de Médio Porte",
   "plans.team.name": "Team",
-  "plansCommon.apiRateLimit": "Limite de Taxa da API",
-  "plansCommon.apiRateLimitTooltip": "O limite da taxa da API se aplica a todas as solicitações feitas através da API Dify, incluindo geração de texto, conversas de chat, execuções de fluxo de trabalho e processamento de documentos.",
   "plansCommon.comparePlanAndFeatures": "Compare planos e recursos",
   "plansCommon.currentPlan": "Plano Atual",
   "plansCommon.documentProcessingPriority": "Prioridade no Processamento de Documentos",

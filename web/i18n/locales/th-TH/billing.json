@@ -21,8 +21,6 @@
   "plans.team.description": "สำหรับทีมขนาดกลางที่ต้องการการทำงานร่วมกันและปริมาณงานที่สูงขึ้น",
   "plans.team.for": "สำหรับทีมขนาดกลาง",
   "plans.team.name": "Team",
-  "plansCommon.apiRateLimit": "ข้อจำกัดอัตราการใช้ API",
-  "plansCommon.apiRateLimitTooltip": "ข้อจำกัดการใช้งาน API จะใช้กับคำขอทั้งหมดที่ทำผ่าน Dify API รวมถึงการสร้างข้อความ, การสนทนาแชท, การดำเนินการเวิร์กโฟลว์ และการประมวลผลเอกสาร.",
   "plansCommon.comparePlanAndFeatures": "เปรียบเทียบแผนและฟีเจอร์",
   "plansCommon.currentPlan": "แผนปัจจุบัน",
   "plansCommon.documentProcessingPriority": "ลําดับความสําคัญในการประมวลผลเอกสาร",

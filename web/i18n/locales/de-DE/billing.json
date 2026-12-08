@@ -21,8 +21,6 @@
   "plans.team.description": "Für mittelgroße Teams, die Zusammenarbeit und höheren Durchsatz benötigen.",
   "plans.team.for": "Für mittelgroße Teams",
   "plans.team.name": "Team",
-  "plansCommon.apiRateLimit": "API-Datenlimit",
-  "plansCommon.apiRateLimitTooltip": "Die API-Datenbeschränkung gilt für alle Anfragen, die über die Dify-API gemacht werden, einschließlich Textgenerierung, Chat-Konversationen, Workflow-Ausführungen und Dokumentenverarbeitung.",
   "plansCommon.comparePlanAndFeatures": "Pläne und Funktionen vergleichen",
   "plansCommon.currentPlan": "Aktueller Tarif",
   "plansCommon.documentProcessingPriority": "Priorität der Dokumentenverarbeitung",

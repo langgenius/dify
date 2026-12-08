@@ -83,7 +83,7 @@ describe('PlanComp education actions', () => {
     expect(screen.queryByRole('link', { name: 'education.toVerified' })).not.toBeInTheDocument()
   })
 
-  it('starts yearly education checkout for a verified Sandbox owner without duplicate requests', async () => {
+  it('starts yearly education checkout for a verified Sandbox owner and stays busy while redirecting', async () => {
     const user = userEvent.setup()
     const checkoutUrl = 'https://checkout.example.com/education'
     const navigate = vi.spyOn(window.location, 'href', 'set').mockImplementation(() => {})
@@ -113,7 +113,9 @@ describe('PlanComp education actions', () => {
     })
 
     expect(navigate).toHaveBeenCalledWith(checkoutUrl)
-    expect(discountButton).toBeEnabled()
+    expect(discountButton).toBeDisabled()
+    await user.click(discountButton)
+    expect(getSubscription).toHaveBeenCalledTimes(1)
   })
 
   it('hides the education discount once this verification period has used it', () => {

@@ -21,8 +21,6 @@
   "plans.team.description": "Untuk tim berukuran menengah yang membutuhkan kolaborasi dan throughput lebih tinggi.",
   "plans.team.for": "Untuk Tim Berukuran Menengah",
   "plans.team.name": "Team",
-  "plansCommon.apiRateLimit": "Batas Tarif API",
-  "plansCommon.apiRateLimitTooltip": "Batas Tarif API berlaku untuk semua permintaan yang dibuat melalui Dify API, termasuk pembuatan teks, percakapan obrolan, eksekusi alur kerja, dan pemrosesan dokumen.",
   "plansCommon.comparePlanAndFeatures": "Bandingkan paket & fitur",
   "plansCommon.currentPlan": "Rencana Saat Ini",
   "plansCommon.documentProcessingPriority": "Pemrosesan Dokumen",

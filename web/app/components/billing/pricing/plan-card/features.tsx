@@ -90,10 +90,11 @@ export function CloudPlanFeatures({ plan }: { plan: CloudPlan }) {
   const features = [
     {
       id: 'runs',
-      label: paid
-        ? t(($) => $['pricing.runs.unlimited'])
-        : t(($) => $['pricing.runs.limited'], { count: 500 }),
-      description: paid ? undefined : t(($) => $['pricing.runs.tooltip']),
+      label:
+        info.appRuns === 'unlimited'
+          ? t(($) => $['pricing.runs.unlimited'])
+          : t(($) => $['pricing.runs.limited'], { count: info.appRuns }),
+      description: info.appRuns === 'unlimited' ? undefined : t(($) => $['pricing.runs.tooltip']),
     },
     {
       id: 'credits',
@@ -127,12 +128,14 @@ export function CloudPlanFeatures({ plan }: { plan: CloudPlan }) {
       : []),
     {
       id: 'logs',
-      label: paid
-        ? t(($) => $['pricing.logs.paid'])
-        : t(($) => $['pricing.logs.limited'], { count: 30 }),
-      description: paid
-        ? t(($) => $['pricing.logs.paidNote'])
-        : t(($) => $['pricing.logs.sandboxNote']),
+      label:
+        info.logHistory === 'unlimited'
+          ? t(($) => $['pricing.logs.paid'])
+          : t(($) => $['pricing.logs.limited'], { count: info.logHistory }),
+      description:
+        info.logHistory === 'unlimited'
+          ? t(($) => $['pricing.logs.paidNote'])
+          : t(($) => $['pricing.logs.sandboxNote']),
     },
     { id: 'documents', label: t(($) => $['pricing.documents'], { count: info.documents }) },
     {

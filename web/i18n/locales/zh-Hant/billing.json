@@ -21,8 +21,6 @@
   "plans.team.description": "適合需要協作和更高吞吐量的中型團隊。",
   "plans.team.for": "適用於中型團隊",
   "plans.team.name": "Team",
-  "plansCommon.apiRateLimit": "API 限速",
-  "plansCommon.apiRateLimitTooltip": "API 使用次數限制適用於通過 Dify API 所做的所有請求，包括文字生成、聊天對話、工作流執行和文件處理。",
   "plansCommon.comparePlanAndFeatures": "比較計劃和功能",
   "plansCommon.currentPlan": "當前計劃",
   "plansCommon.documentProcessingPriority": "文件處理優先順序",

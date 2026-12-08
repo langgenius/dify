@@ -21,8 +21,6 @@
   "plans.team.description": "ສຳລັບທິມງານຂະໜາດກາງທີ່ຕ້ອງການການເຮັດວຽກຮ່ວມກັນ ແລະ ປະສິດທິພາບທີ່ສູງຂຶ້ນ.",
   "plans.team.for": "ສຳລັບທິມງານຂະໜາດກາງ",
   "plans.team.name": "Team",
-  "plansCommon.apiRateLimit": "ຂີດຈຳກັດອັດຕາ API",
-  "plansCommon.apiRateLimitTooltip": "ຂີດຈຳກັດອັດຕາ API ໃຊ້ກັບທຸກຄຳຂໍຜ່ານ Dify API ລວມທັງການສ້າງຂໍ້ຄວາມ, ການສົນທະນາ, ການເຮັດວຽກຂອງ Workflow ແລະ ການປະມວນຜົນເອກະສານ.",
   "plansCommon.comparePlanAndFeatures": "ປຽບທຽບແພັກເກດ ແລະ ຟີເຈີ",
   "plansCommon.currentPlan": "ແພັກເກດປັດຈຸບັນ",
   "plansCommon.documentProcessingPriority": "ບຸລິມະສິດການປະມວນຜົນເອກະສານ",

@@ -21,8 +21,6 @@
   "plans.team.description": "Dla średnich zespołów potrzebujących współpracy i wyższej przepustowości.",
   "plans.team.for": "Dla średniej wielkości zespołów",
   "plans.team.name": "Team",
-  "plansCommon.apiRateLimit": "Limit liczby wywołań API",
-  "plansCommon.apiRateLimitTooltip": "Limit aktywności API dotyczy wszystkich żądań składanych za pośrednictwem API Dify, w tym generowania tekstu, rozmów czatowych, wykonywania przepływów pracy i przetwarzania dokumentów.",
   "plansCommon.comparePlanAndFeatures": "Porównaj plany i funkcje",
   "plansCommon.currentPlan": "Obecny plan",
   "plansCommon.documentProcessingPriority": "Priorytet przetwarzania dokumentów",
