@@ -245,6 +245,7 @@ class SQLAlchemyStagedUploadRepository:
             .join(UploadFile, UploadFile.id == KnowledgeFSStagedUpload.upload_file_id)
             .where(
                 KnowledgeFSStagedUpload.status.in_(RELEASED_FILE_STATUSES),
+                KnowledgeFSStagedUpload.upload_session_id.is_(None),
                 KnowledgeFSStagedUpload.file_released_at.is_(None),
             )
             .order_by(KnowledgeFSStagedUpload.id)

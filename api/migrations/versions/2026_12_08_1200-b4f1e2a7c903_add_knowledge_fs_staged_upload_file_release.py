@@ -5,7 +5,8 @@ Revises: 3cf8b601ae72
 Create Date: 2026-12-08 12:00:00.000000
 
 Existing aborted and expired rows start with no release time, so the cleanup task removes
-their files once more. Removing a file that is already gone does nothing.
+their files once more, except where KnowledgeFS opened an upload session and may hold the file.
+Removing a file that is already gone does nothing.
 """
 
 import sqlalchemy as sa

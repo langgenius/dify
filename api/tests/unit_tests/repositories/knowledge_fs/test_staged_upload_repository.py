@@ -240,6 +240,26 @@ def test_cleanup_removes_the_file_of_a_row_a_claim_found_expired(
     assert _stored(sqlite_session_factory).file_released_at == datetime(2026, 8, 10, 12)
 
 
+def test_cleanup_keeps_the_file_of_an_expired_row_with_an_upload_session(
+    repository: SQLAlchemyStagedUploadRepository,
+    sqlite_session_factory: sessionmaker[Session],
+    storage: RecordingStorage,
+) -> None:
+    _seed(
+        sqlite_session_factory,
+        _file(),
+        _row(status=Status.FAILED, expires_at=datetime(2026, 8, 10, 12), upload_session_id="session-1"),
+    )
+    with pytest.raises(KnowledgeFSStagedUploadNotFoundError):
+        _begin(repository)
+
+    assert repository.expire_unclaimed(now=_NOW, limit=10) == 0
+
+    assert storage.deleted == []
+    stored = _stored(sqlite_session_factory)
+    assert (stored.status, stored.file_released_at) == (Status.EXPIRED, None)
+
+
 def test_a_claim_into_another_space_changes_nothing(
     repository: SQLAlchemyStagedUploadRepository, sqlite_session_factory: sessionmaker[Session]
 ) -> None:

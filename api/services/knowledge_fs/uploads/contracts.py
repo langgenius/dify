@@ -367,7 +367,8 @@ class StagedUploadStore(Protocol):
         """Expire at most ``limit`` rows whose time ran out before any upload session existed.
 
         Then removes the stored files still owed by at most ``limit`` ended rows, including rows a
-        claim found expired and discards whose removal failed. Returns how many rows became ``expired``.
+        claim found expired and discards whose removal failed. A row with an upload session keeps its
+        file: KnowledgeFS may be reading it. Returns how many rows became ``expired``.
         """
         ...
 
