@@ -155,9 +155,14 @@ it('allows a custom mutationFn inside generated mutation options', () => {
         'useMutation(createAppMutationOptions({ mutationFn: (input) => consoleClient.apps.post(input) }))',
         'useMutation(consoleQuery.apps.post.mutationOptions({ meta: { retry: { mutationFn: () => consoleClient.apps.post({}) } } }))',
         'useMutation(wrap(extra, { mutationFn: () => consoleClient.apps.post({}) }).mutationOptions(extra, { mutationFn: () => consoleClient.apps.post({}) }))',
+        // Only the generated console factory is exempt, not every member named `mutationOptions`.
+        'useMutation(ReactQuery.mutationOptions({ mutationFn: (input) => consoleClient.apps.post(input) }))',
+        'useMutation(webAppQuery.apps.post.mutationOptions({ mutationFn: (input) => consoleClient.apps.post(input) }))',
+        'useMutation(consoleQuery.mutationOptions({ mutationFn: (input) => consoleClient.apps.post(input) }))',
+        'useMutation(consoleQuery.apps?.post.mutationOptions({ mutationFn: (input) => consoleClient.apps.post(input) }))',
       ].join('\n'),
     ),
-  ).toEqual([11, 12, 13, 14, 15, 16, 16])
+  ).toEqual([11, 12, 13, 14, 15, 16, 16, 17, 18, 19])
 })
 
 it('allows generated mutation options, reads, and writes outside mutationFn', () => {

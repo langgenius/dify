@@ -73,8 +73,9 @@ function keepsGeneratedPolicy(mutationFn: Node) {
   if (options?.type !== 'ObjectExpression') return false
   const call = options.parent as Node | null
   if (call?.type !== 'CallExpression' || call.arguments[0] !== options) return false
-  // The generated factory is always a member call. TanStack's bare `mutationOptions()` identity
-  // helper and project `*MutationOptions()` wrappers do not promise to keep the key and policy.
+  // Only the generated console factory, `consoleQuery.<path>.mutationOptions()`, keeps the key and
+  // policy. TanStack's identity helper, bare or through a namespace such as
+  // `ReactQuery.mutationOptions()`, and project `*MutationOptions()` wrappers do not promise to.
   const callee = unwrap(call.callee as Node)
   if (
     callee.type !== 'MemberExpression' ||
@@ -83,6 +84,14 @@ function keepsGeneratedPolicy(mutationFn: Node) {
     callee.property.name !== 'mutationOptions'
   )
     return false
+  let owner = unwrap(callee.object as Node)
+  // Reject a factory reached directly on the root: `consoleQuery.mutationOptions()` names no procedure.
+  if (owner.type !== 'MemberExpression') return false
+  while (owner.type === 'MemberExpression') {
+    if (owner.computed) return false
+    owner = unwrap(owner.object as Node)
+  }
+  if (owner.type !== 'Identifier' || owner.name !== 'consoleQuery') return false
   return !options.properties.some((property) => propertyName(property as Node) === 'mutationKey')
 }
 
