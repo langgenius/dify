@@ -45,6 +45,7 @@ from extensions.application_services.data_sources import (
     build_data_source_services,
 )
 from extensions.application_services.datasets import build_dataset_dependencies
+from extensions.application_services.draft_variables import DraftVariableServices, build_draft_variable_services
 from extensions.application_services.end_user_connections import (
     build_end_user_connection_oauth,
     build_end_user_connection_preflight,
@@ -148,7 +149,7 @@ from services.agent.app_composer import redact_published_agent_composer
 from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.observability_contracts import AgentLogExportFilters, AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
+from services.agent.roster_package import RosterAgentPackageExporter
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_store import WorkflowComposerStore
@@ -189,6 +190,7 @@ from services.conversation_service import ConversationService
 from services.conversation_variable_command_service import ConversationVariableCommandService
 from services.conversation_variable_query import ConversationVariableQuery
 from services.credentials.query import CredentialQuery
+from services.data_source.auth.provider_gateway import DatasourceCredentialManagementAccess
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.execution import ConnectionExecutionService
@@ -414,6 +416,7 @@ class ApplicationServices:
     plugin_nodes: PluginNodeInvocationService
     plugin_tools: PluginToolInvocationService
     snippets: SnippetService
+    draft_variables: DraftVariableServices
     snippet_generation: SnippetGenerateService
     app_generation: AppGenerateService
     workflow_composer_store: WorkflowComposerStore
@@ -674,20 +677,22 @@ def build_application_services(
         trial_enabled=trial_app_enabled,
     )
     agent_roster_repository = SQLAlchemyAgentRosterRepository(session_factory=database_client)
-    agent_package_exporter = RosterAgentPackageExporter(store=agent_roster_repository)
+    agent_package_exporter = RosterAgentPackageExporter(storage_backend=storage, store=agent_roster_repository)
     recommended_app_packages = RecommendedAppPackageService(sources=database_catalog, exporter=agent_package_exporter)
     dataset_dependencies = build_dataset_dependencies(
         database_client=database_client,
         workspace_roles=workspace_repository,
     )
+    credential_queries = CredentialQueryRepository(session_factory=database_client)
     datasource_credentials = build_data_source_credentials(database_client=database_client)
     data_sources = build_data_source_services(
+        can_authorize_credentials=DatasourceCredentialManagementAccess(workspace_repository.active_member_role),
         database_client=database_client,
         dataset_access=dataset_dependencies.access,
         datasets=dataset_dependencies.datasets,
         documents=dataset_dependencies.documents,
-        actor_credentials=datasource_credentials.actor,
-        providers=datasource_credentials.providers,
+        credentials=datasource_credentials,
+        queries=credential_queries,
     )
     oauth_server = _build_oauth_server_service(database_client=database_client, redis=redis)
     console_apps = ConsoleAppRepository(session_factory=database_client)
@@ -709,13 +714,13 @@ def build_application_services(
         oauth=oauth_server,
         recommended_packages=recommended_app_packages,
         agent_packages=agent_package_exporter,
+        agent_repository=agent_app_repository,
         repository=console_apps,
         rbac_members=rbac.members,
         tracing_configs=tracing_configs,
     )
     tag_repository = TagRepository(session_factory=database_client)
     tags = TagApplicationService(tags=tag_repository)
-    credential_queries = CredentialQueryRepository(session_factory=database_client)
     file_service = build_file_service(session_factory=database_client)
     knowledge = build_knowledge_services(
         database_client=database_client,
@@ -726,6 +731,7 @@ def build_application_services(
         actor_credentials=datasource_credentials.actor,
         stored_credentials=datasource_credentials.stored,
         providers=datasource_credentials.providers,
+        website_sources=data_sources.website_sources,
         redis=redis,
         tags=tags,
         rbac_members=rbac.members,
@@ -965,6 +971,13 @@ def build_application_services(
             knowledge_retrieval=knowledge.retrieval,
         ),
         snippets=snippets,
+        draft_variables=build_draft_variable_services(
+            database_client=database_client,
+            app_owners=console_apps,
+            definition_apps=console_apps,
+            node_executions=workflow_node_execution_repository,
+            storage=storage,
+        ),
         snippet_generation=SnippetGenerateService(
             snippets=snippets,
             workflows=workflow_service,

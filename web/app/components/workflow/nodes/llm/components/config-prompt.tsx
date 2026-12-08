@@ -1,11 +1,9 @@
 'use client'
-import type { FC } from 'react'
 import type { ModelConfig, PromptItem, ValueSelector, Var, Variable } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { v4 as uuid4 } from 'uuid'
@@ -19,7 +17,7 @@ import ConfigPromptItem from './config-prompt-item'
 
 const i18nPrefix = 'nodes.llm'
 
-type Props = Readonly<{
+type Props = {
   readOnly: boolean
   nodeId: string
   filterVar: (payload: Var, selector: ValueSelector) => boolean
@@ -36,9 +34,9 @@ type Props = Readonly<{
   varList?: Variable[]
   handleAddVariable: (payload: any) => void
   modelConfig: ModelConfig
-}>
+}
 
-const ConfigPrompt: FC<Props> = ({
+const ConfigPrompt = ({
   readOnly,
   nodeId,
   filterVar,
@@ -51,7 +49,7 @@ const ConfigPrompt: FC<Props> = ({
   varList = [],
   handleAddVariable,
   modelConfig,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow', 'workflowModels'])
   const workflowStore = useWorkflowStore()
   const { setControlPromptEditorRerenderKey } = workflowStore.getState()
@@ -311,4 +309,4 @@ const ConfigPrompt: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(ConfigPrompt)
+export default memo(ConfigPrompt)

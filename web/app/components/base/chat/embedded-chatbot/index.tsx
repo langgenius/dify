@@ -10,6 +10,7 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import LogoHeader from '@/app/components/base/logo/logo-embedded-chat-header'
 import { WebAppConnectionsProvider } from '@/app/components/share/connections/connection-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { AppSourceType } from '@/service/share'
@@ -35,6 +36,7 @@ const Chatbot = () => {
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
 
   const site = appData?.site
+  const showMobileBrandBar = isBelowSm && !appData?.custom_config?.remove_webapp_brand
 
   const difyIcon = <LogoHeader />
 
@@ -43,10 +45,7 @@ const Chatbot = () => {
   return (
     <div className="relative">
       <div
-        className={cn(
-          'flex flex-col rounded-2xl',
-          isBelowSm ? 'h-[calc(100vh-60px)] shadow-xs' : 'h-screen bg-chatbot-bg',
-        )}
+        className={cn('flex h-screen flex-col rounded-2xl', !isBelowSm && 'bg-chatbot-bg')}
         style={isBelowSm ? CssTransform(theme?.backgroundHeaderColorStyle ?? '') : {}}
       >
         <Header
@@ -59,43 +58,43 @@ const Chatbot = () => {
         />
         <div
           className={cn(
-            'flex grow flex-col overflow-y-auto',
-            isBelowSm && 'm-[0.5px] h-[calc(100vh-3rem)]! rounded-2xl bg-chatbot-bg',
+            'flex min-h-0 grow flex-col overflow-hidden',
+            isBelowSm && 'm-[0.5px] rounded-2xl bg-chatbot-bg',
           )}
         >
-          {appChatListDataLoading && <LoadingPlaceholder className="h-full" />}
-          {!appChatListDataLoading && (
-            <ChatWrapper key={JSON.stringify([chatShouldReloadKey, conversationSession])} />
-          )}
-        </div>
-      </div>
-      {/* powered by */}
-      {isBelowSm && (
-        <div className="flex h-15 shrink-0 items-center ps-2">
-          {!appData?.custom_config?.remove_webapp_brand && (
-            <div className={cn('flex shrink-0 items-center gap-1.5 px-2')}>
-              <div className="system-2xs-medium-uppercase text-text-tertiary">
-                {t(($) => $['chat.poweredBy'], { ns: 'share' })}
+          <div className="flex min-h-0 grow flex-col overflow-y-auto">
+            {appChatListDataLoading && <LoadingPlaceholder className="h-full" />}
+            {!appChatListDataLoading && (
+              <ChatWrapper key={JSON.stringify([chatShouldReloadKey, conversationSession])} />
+            )}
+          </div>
+          {/* powered by */}
+          {showMobileBrandBar && (
+            <div className="flex h-8 shrink-0 items-center justify-center bg-components-chat-input-bg-mask-2 pb-1.5">
+              <div className="flex shrink-0 items-center gap-1.5 px-2">
+                <div className="system-2xs-medium-uppercase text-text-tertiary">
+                  {t(($) => $['chat.poweredBy'], { ns: 'share' })}
+                </div>
+                {systemFeatures.branding.enabled && systemFeatures.branding.workspace_logo ? (
+                  <img
+                    src={systemFeatures.branding.workspace_logo}
+                    alt="logo"
+                    className="block h-4 w-auto"
+                  />
+                ) : appData?.custom_config?.replace_webapp_logo ? (
+                  <img
+                    src={`${appData?.custom_config?.replace_webapp_logo}`}
+                    alt="logo"
+                    className="block h-4 w-auto"
+                  />
+                ) : (
+                  <DifyLogo alt="Dify" size="small" />
+                )}
               </div>
-              {systemFeatures.branding.enabled && systemFeatures.branding.workspace_logo ? (
-                <img
-                  src={systemFeatures.branding.workspace_logo}
-                  alt="logo"
-                  className="block h-5 w-auto"
-                />
-              ) : appData?.custom_config?.replace_webapp_logo ? (
-                <img
-                  src={`${appData?.custom_config?.replace_webapp_logo}`}
-                  alt="logo"
-                  className="block h-5 w-auto"
-                />
-              ) : (
-                <DifyLogo alt="Dify" size="small" />
-              )}
             </div>
           )}
         </div>
-      )}
+      </div>
     </div>
   )
 }
@@ -147,7 +146,8 @@ const EmbeddedChatbotWrapper = () => {
   const supportsConnections = appData?.mode === 'advanced-chat' && address?.kind === 'default'
 
   return (
-    <EmbeddedChatbotContext.Provider
+    <ContextSelectorProvider
+      context={EmbeddedChatbotContext}
       value={{
         appSourceType: AppSourceType.webApp,
         appData: (appData as AppData) || null,
@@ -197,7 +197,7 @@ const EmbeddedChatbotWrapper = () => {
       ) : (
         chat
       )}
-    </EmbeddedChatbotContext.Provider>
+    </ContextSelectorProvider>
   )
 }
 

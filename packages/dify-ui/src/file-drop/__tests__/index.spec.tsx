@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { FileDrop, FileDropTrigger } from '..'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
-import { expectA11yThemes } from '../../internal/a11y-test'
 
 const csv = (name = 'data.csv') => new File(['a,b'], name, { type: 'text/csv' })
 

@@ -1,9 +1,7 @@
 'use client'
-import type { FC } from 'react'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { useQueryState } from 'nuqs'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   settingsQueryParamName,
@@ -26,14 +24,14 @@ const I18N_PREFIX = 'stepOne.website'
 
 type CrawlFailure = { error: unknown } | { message?: string }
 
-type Props = Readonly<{
+type Props = {
   onPreview: (payload: CrawlResultItem) => void
   checkedCrawlResult: CrawlResultItem[]
   onCheckedCrawlResultChange: (payload: CrawlResultItem[]) => void
   onJobIdChange: (jobId: string) => void
   crawlOptions: CrawlOptions
   onCrawlOptionsChange: (payload: CrawlOptions) => void
-}>
+}
 const Step = {
   init: 'init',
   running: 'running',
@@ -45,14 +43,14 @@ const STEP_CONTROL_FOLD_OPTIONS: Record<Step, number> = {
   [Step.running]: 1,
   [Step.finished]: 2,
 }
-const WaterCrawl: FC<Props> = ({
+const WaterCrawl = ({
   onPreview,
   checkedCrawlResult,
   onCheckedCrawlResultChange,
   onJobIdChange,
   crawlOptions,
   onCrawlOptionsChange,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'datasetCreation'])
   const describeRequestError = useRequestErrorDescriber()
   const [step, setStep] = useState<Step>(Step.init)
@@ -238,4 +236,4 @@ const WaterCrawl: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(WaterCrawl)
+export default memo(WaterCrawl)

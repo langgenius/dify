@@ -1,4 +1,5 @@
 import type { TriggerSubscriptionBuilder } from '@/app/components/workflow/block-selector/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -12,10 +13,8 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { toast } from '@/app/notifications'
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import {
@@ -32,11 +31,11 @@ import styles from './index.module.css'
 import { OAuthClientSettingsModal } from './oauth-client'
 import { CreateButtonType, DEFAULT_METHOD } from './types'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   buttonType?: CreateButtonType
   shape?: 'square' | 'circle'
-}>
+}
 
 const MAX_COUNT = 10
 
@@ -80,10 +79,7 @@ export const CreateSubscriptionButton = ({
 
   const methodType = supportedMethods.length === 1 ? supportedMethods[0] : DEFAULT_METHOD
 
-  const [
-    isShowClientSettingsModal,
-    { setTrue: showClientSettingsModal, setFalse: hideClientSettingsModal },
-  ] = useBoolean(false)
+  const [isShowClientSettingsModal, setIsShowClientSettingsModal] = useState(false)
 
   const buttonTextMap = useMemo(() => {
     return {
@@ -127,22 +123,22 @@ export const CreateSubscriptionButton = ({
       e.stopPropagation()
       e.preventDefault()
       setIsMenuOpen(false)
-      showClientSettingsModal()
+      setIsShowClientSettingsModal(true)
     },
-    [showClientSettingsModal],
+    [],
   )
 
   const handleClientSettingsOpenChange = useCallback(
     (open: boolean) => {
       if (open) {
-        showClientSettingsModal()
+        setIsShowClientSettingsModal(true)
         return
       }
 
-      hideClientSettingsModal()
+      setIsShowClientSettingsModal(false)
       refetchOAuthConfig()
     },
-    [hideClientSettingsModal, refetchOAuthConfig, showClientSettingsModal],
+    [refetchOAuthConfig],
   )
 
   const allOptions = useMemo<CreateTypeOption[]>(() => {
@@ -254,7 +250,7 @@ export const CreateSubscriptionButton = ({
           },
         })
       } else {
-        showClientSettingsModal()
+        setIsShowClientSettingsModal(true)
       }
     } else {
       showCreateModal({
@@ -322,7 +318,7 @@ export const CreateSubscriptionButton = ({
                 {methodType === SupportedCreationMethods.OAUTH &&
                   oauthConfig?.custom_enabled &&
                   oauthConfig?.custom_configured && (
-                    <Badge className="ms-1 me-0.5 border-text-primary-on-surface bg-components-badge-bg-dimm text-text-primary-on-surface">
+                    <Badge tone="on-surface" className="ms-1 me-0.5">
                       {t(($) => $['auth.custom'], { ns: 'plugin' })}
                     </Badge>
                   )}

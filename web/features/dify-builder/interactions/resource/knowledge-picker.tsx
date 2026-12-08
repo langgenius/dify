@@ -14,7 +14,7 @@ import {
   ComboboxTrigger,
 } from '@langgenius/dify-ui/combobox'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
@@ -37,7 +37,7 @@ export function KnowledgePicker({
   const { t } = useTranslation(['workflow', 'common', 'knowledgeSpace', 'dataset'], { lng: locale })
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
-  const query = useDebounce(search.trim(), { wait: 200 })
+  const query = useDebouncedValue(search.trim(), 200)
   const catalogue = useInfiniteQuery({
     ...consoleQuery.difyBuilder.knowledgeBases.get.infiniteOptions({
       initialPageParam: 1,

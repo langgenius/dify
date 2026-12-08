@@ -1,9 +1,8 @@
 'use client'
-import type { FC } from 'react'
 import type { Dependency, Plugin, PluginDeclaration } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { ORPCError } from '@orpc/client'
-import * as React from 'react'
+import { memo, useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { uploadFile } from '@/service/plugins'
 import Card from '../../../card'
@@ -25,26 +24,26 @@ function isPackageUploadResponse(value: unknown): value is PackageUploadResponse
   return typeof value.unique_identifier === 'string' && isObject(value.manifest)
 }
 
-type Props = Readonly<{
+type Props = {
   isBundle: boolean
   file: File
   onCancel: () => void
   onPackageUploaded: (result: { uniqueIdentifier: string; manifest: PluginDeclaration }) => void
   onBundleUploaded: (result: Dependency[]) => void
   onFailed: (errorMsg: string) => void
-}>
+}
 
-const Uploading: FC<Props> = ({
+const Uploading = ({
   isBundle,
   file,
   onCancel,
   onPackageUploaded,
   onBundleUploaded,
   onFailed,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
   const fileName = file.name
-  const handleUploadedResponse = React.useCallback(
+  const handleUploadedResponse = useCallback(
     (response: unknown) => {
       if (isBundle) {
         if (Array.isArray(response)) {
@@ -68,7 +67,7 @@ const Uploading: FC<Props> = ({
     [isBundle, onBundleUploaded, onFailed, onPackageUploaded, t],
   )
 
-  const handleUpload = React.useCallback(async () => {
+  const handleUpload = useCallback(async () => {
     try {
       handleUploadedResponse(await uploadFile(file, isBundle))
     } catch (error: unknown) {
@@ -82,7 +81,7 @@ const Uploading: FC<Props> = ({
     }
   }, [file, handleUploadedResponse, isBundle, onFailed, t])
 
-  React.useEffect(() => {
+  useEffect(() => {
     handleUpload()
   }, [handleUpload])
   return (
@@ -121,4 +120,4 @@ const Uploading: FC<Props> = ({
   )
 }
 
-export default React.memo(Uploading)
+export default memo(Uploading)

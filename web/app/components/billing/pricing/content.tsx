@@ -4,7 +4,7 @@ import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { motion, useReducedMotion } from 'motion/react'
-import * as React from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { consoleQuery } from '@/service/console'
@@ -49,9 +49,9 @@ export function PricingContent() {
       : canManageBilling && isEducationDiscountEligible
         ? 'year'
         : 'month'
-  const [selectedBillingInterval, setSelectedBillingInterval] = React.useState<BillingInterval>()
+  const [selectedBillingInterval, setSelectedBillingInterval] = useState<BillingInterval>()
   const billingInterval = selectedBillingInterval ?? defaultBillingInterval
-  const indicatorId = React.useId()
+  const indicatorId = useId()
   const reducedMotion = useReducedMotion()
   const intervalIndicator = (
     <motion.span

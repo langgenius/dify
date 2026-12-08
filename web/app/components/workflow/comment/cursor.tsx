@@ -1,9 +1,8 @@
-import type { FC } from 'react'
 import { memo } from 'react'
 import { useStore } from '../store/workflow'
 import { ControlMode } from '../types'
 
-export const CommentCursor: FC = memo(() => {
+export const CommentCursor = memo(() => {
   const controlMode = useStore((s) => s.controlMode)
   const mousePosition = useStore((s) => s.mousePosition)
   const isCommentPlacing = useStore((s) => s.isCommentPlacing)

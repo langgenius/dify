@@ -1,7 +1,13 @@
+"""Console endpoints for importing and exporting knowledge pipeline DSL documents."""
+
+from collections.abc import Generator
+from contextlib import contextmanager
+from http import HTTPStatus
+
 from flask_restx import Resource
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
 
+from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import SimpleDataResponse
 from controllers.common.rbac import DatasetByPipeline, RBACCheck, Workspace
 from controllers.common.schema import (
@@ -11,27 +17,31 @@ from controllers.common.schema import (
     register_schema_models,
 )
 from controllers.console import console_ns
-from controllers.console.datasets.wraps import get_rag_pipeline
-from controllers.console.wraps import (
-    RBACPermission,
-    account_initialization_required,
-    edit_permission_required,
-    model_validate,
-    rbac_permission_required,
-    setup_required,
-    with_current_user,
-)
+from controllers.console.datasets.error import PipelineNotFoundError as PipelineNotFoundHttpError
+from controllers.console.flask_admission import console_account_admission
+from controllers.console.wraps import RBACPermission, model_validate
 from core.plugin.entities.plugin import PluginDependency
-from extensions.ext_database import db
+from enums.account import TenantAccountRole
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
+from fields.rag_pipeline_fields import RagPipelineImportResponse, rag_pipeline_import_fields
+from libs.external_api import error_responses
 from libs.helper import dump_response
-from libs.login import login_required
-from models.account import Account
-from models.dataset import Pipeline
-from services.enterprise import rbac_service as enterprise_rbac_service
-from services.entities.dsl_entities import ImportStatus
-from services.rag_pipeline.rag_pipeline_dsl_service import RagPipelineDslService
-from services.rbac import contracts as rbac_contracts
+from machinery.context import RequestContext
+from services.entities.dsl_import_status import ImportMode
+from services.rag_pipeline.dsl.contracts import (
+    ImportFailed,
+    ImportPending,
+    ImportPipelineCommand,
+    PipelineImportResult,
+)
+from services.rag_pipeline.dsl.errors import (
+    PipelineDslDependencyError,
+    PipelineExportError,
+    PipelineNotFoundError,
+)
+
+_EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
 
 
 class RagPipelineImportPayload(BaseModel):
@@ -50,16 +60,6 @@ class IncludeSecretQuery(BaseModel):
     include_secret: str = Field(default="false", description="Whether to include secret values in the exported DSL")
 
 
-class RagPipelineImportResponse(ResponseModel):
-    id: str
-    status: ImportStatus
-    pipeline_id: str | None = None
-    dataset_id: str | None = None
-    current_dsl_version: str
-    imported_dsl_version: str
-    error: str = ""
-
-
 class RagPipelineImportCheckDependenciesResponse(ResponseModel):
     leaked_dependencies: list[PluginDependency] = Field(default_factory=list)
 
@@ -73,144 +73,110 @@ register_response_schema_models(
 )
 
 
+@contextmanager
+def _pipeline_dsl_errors() -> Generator[None]:
+    """Translate the failures of reading a pipeline for export or for its dependency check."""
+    try:
+        yield
+    except PipelineNotFoundError as error:
+        raise PipelineNotFoundHttpError() from error
+    except (PipelineDslDependencyError, PipelineExportError) as error:
+        raise InvalidArgumentError(str(error)) from error
+
+
+def _import_mode(mode: str) -> ImportMode:
+    """The wire keeps ``mode`` a string, as main does; an unknown one is the endpoint's own 400."""
+    try:
+        return ImportMode(mode)
+    except ValueError as error:
+        raise InvalidArgumentError(f"Invalid import_mode: {mode}") from error
+
+
+def _import_response(result: PipelineImportResult) -> JsonResponseWithStatus:
+    """Serialize an import result with the status its variant maps to."""
+    match result:
+        case ImportFailed():
+            status = HTTPStatus.BAD_REQUEST
+        case ImportPending():
+            status = HTTPStatus.ACCEPTED
+        case _:
+            status = HTTPStatus.OK
+    return dump_response(RagPipelineImportResponse, rag_pipeline_import_fields(result)), status
+
+
 @console_ns.route("/rag/pipelines/imports")
 class RagPipelineImportApi(Resource):
     @console_ns.expect(console_ns.models[RagPipelineImportPayload.__name__])
     @console_ns.response(200, "Import completed", console_ns.models[RagPipelineImportResponse.__name__])
     @console_ns.response(202, "Import pending confirmation", console_ns.models[RagPipelineImportResponse.__name__])
     @console_ns.response(400, "Import failed", console_ns.models[RagPipelineImportResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_CREATE_AND_MANAGEMENT, Workspace()))
-    @with_current_user
+    @console_account_admission(
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.DATASET_CREATE_AND_MANAGEMENT, Workspace())],
+    )
     @model_validate(RagPipelineImportPayload)
-    def post(self, req_data: RagPipelineImportPayload, current_user: Account) -> JsonResponseWithStatus:
-        # Check user role first
-
-        # Use a plain Session so that caught exceptions inside the service
-        # (which return FAILED status instead of re-raising) do not leave the
-        # transaction in a closed state that a .begin() context manager cannot
-        # handle.  See app_import.py for the canonical pattern.
-        with Session(db.engine, expire_on_commit=False) as session:
-            import_service = RagPipelineDslService(session)
-            account = current_user
-            result = import_service.import_rag_pipeline(
-                account=account,
-                import_mode=req_data.mode,
-                yaml_content=req_data.yaml_content,
-                yaml_url=req_data.yaml_url,
-                pipeline_id=req_data.pipeline_id,
-                dataset_name=req_data.name,
-            )
-            if result.status == ImportStatus.FAILED:
-                session.rollback()
-            else:
-                session.commit()
-
-        if (
-            result.status in {ImportStatus.COMPLETED, ImportStatus.COMPLETED_WITH_WARNINGS}
-            and result.dataset_created
-            and result.dataset_id
-        ):
-            assert current_user.current_tenant_id is not None
-            enterprise_rbac_service.try_sync_creator_access_policy_member_bindings(
-                current_user.current_tenant_id,
-                current_user.id,
-                rbac_contracts.RBACResourceType.DATASET,
-                result.dataset_id,
-            )
-
-        # Return appropriate status code based on result
-        status = result.status
-        match status:
-            case ImportStatus.FAILED:
-                return dump_response(RagPipelineImportResponse, result), 400
-            case ImportStatus.PENDING:
-                return dump_response(RagPipelineImportResponse, result), 202
-            case ImportStatus.COMPLETED | ImportStatus.COMPLETED_WITH_WARNINGS:
-                return dump_response(RagPipelineImportResponse, result), 200
+    def post(self, payload: RagPipelineImportPayload, request_context: RequestContext) -> JsonResponseWithStatus:
+        result = application_services().knowledge.pipeline_dsl.importing.import_pipeline(
+            request_context,
+            ImportPipelineCommand(
+                mode=_import_mode(payload.mode),
+                yaml_content=payload.yaml_content,
+                yaml_url=payload.yaml_url,
+                target_pipeline_id=payload.pipeline_id,
+            ),
+        )
+        return _import_response(result)
 
 
 @console_ns.route("/rag/pipelines/imports/<string:import_id>/confirm")
 class RagPipelineImportConfirmApi(Resource):
     @console_ns.response(200, "Import confirmed", console_ns.models[RagPipelineImportResponse.__name__])
     @console_ns.response(400, "Import failed", console_ns.models[RagPipelineImportResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_CREATE_AND_MANAGEMENT, Workspace()))
-    @with_current_user
-    def post(self, current_user: Account, import_id: str) -> JsonResponseWithStatus:
-        with Session(db.engine, expire_on_commit=False) as session:
-            import_service = RagPipelineDslService(session)
-            account = current_user
-            result = import_service.confirm_import(import_id=import_id, account=account)
-            if result.status == ImportStatus.FAILED:
-                session.rollback()
-            else:
-                session.commit()
-
-        if (
-            result.status in {ImportStatus.COMPLETED, ImportStatus.COMPLETED_WITH_WARNINGS}
-            and result.dataset_created
-            and result.dataset_id
-        ):
-            assert current_user.current_tenant_id is not None
-            enterprise_rbac_service.try_sync_creator_access_policy_member_bindings(
-                current_user.current_tenant_id,
-                current_user.id,
-                rbac_contracts.RBACResourceType.DATASET,
-                result.dataset_id,
-            )
-
-        # Return appropriate status code based on result
-        if result.status == ImportStatus.FAILED:
-            return dump_response(RagPipelineImportResponse, result), 400
-        return dump_response(RagPipelineImportResponse, result), 200
+    @console_account_admission(
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.DATASET_CREATE_AND_MANAGEMENT, Workspace())],
+    )
+    def post(self, request_context: RequestContext, import_id: str) -> JsonResponseWithStatus:
+        return _import_response(
+            application_services().knowledge.pipeline_dsl.importing.confirm_import(request_context, import_id)
+        )
 
 
 @console_ns.route("/rag/pipelines/imports/<string:pipeline_id>/check-dependencies")
 class RagPipelineImportCheckDependenciesApi(Resource):
+    @error_responses(PipelineNotFoundHttpError)
     @console_ns.response(
         200,
         "Dependencies checked",
         console_ns.models[RagPipelineImportCheckDependenciesResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @get_rag_pipeline
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_READONLY, DatasetByPipeline()))
-    def get(self, pipeline: Pipeline) -> JsonResponseWithStatus:
-        with Session(db.engine, expire_on_commit=False) as session:
-            import_service = RagPipelineDslService(session)
-            result = import_service.check_dependencies(pipeline=pipeline)
-
-        return dump_response(RagPipelineImportCheckDependenciesResponse, result), 200
+    @console_account_admission(
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.DATASET_READONLY, DatasetByPipeline())],
+    )
+    def get(self, request_context: RequestContext, pipeline_id: str) -> JsonResponseWithStatus:
+        with _pipeline_dsl_errors():
+            missing = application_services().knowledge.pipeline_dsl.exporting.check_dependencies(
+                request_context, pipeline_id
+            )
+        return dump_response(RagPipelineImportCheckDependenciesResponse, {"leaked_dependencies": missing}), 200
 
 
 @console_ns.route("/rag/pipelines/<string:pipeline_id>/exports")
 class RagPipelineExportApi(Resource):
+    @error_responses(PipelineNotFoundHttpError)
     @console_ns.doc(params=query_params_from_model(IncludeSecretQuery))
     @console_ns.response(200, "Pipeline exported", console_ns.models[SimpleDataResponse.__name__])
-    @setup_required
-    @login_required
-    @get_rag_pipeline
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.DATASET_IMPORT_EXPORT_DSL, DatasetByPipeline()))
+    @console_account_admission(
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.DATASET_IMPORT_EXPORT_DSL, DatasetByPipeline())],
+    )
     @model_validate(IncludeSecretQuery)
-    def get(self, req_data: IncludeSecretQuery, pipeline: Pipeline) -> JsonResponseWithStatus:
-        # Add include_secret params
-
-        with Session(db.engine, expire_on_commit=False) as session:
-            export_service = RagPipelineDslService(session)
-            result = export_service.export_rag_pipeline_dsl(
-                pipeline=pipeline, include_secret=req_data.include_secret == "true"
+    def get(
+        self, query: IncludeSecretQuery, request_context: RequestContext, pipeline_id: str
+    ) -> JsonResponseWithStatus:
+        with _pipeline_dsl_errors():
+            document = application_services().knowledge.pipeline_dsl.exporting.export(
+                request_context, pipeline_id, include_secret=query.include_secret == "true"
             )
-
-        return dump_response(SimpleDataResponse, {"data": result}), 200
+        return dump_response(SimpleDataResponse, {"data": document}), 200

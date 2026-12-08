@@ -1,8 +1,6 @@
-import type { FC } from 'react'
 import type { Label } from '@/app/components/tools/labels/constant'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiArrowDownSLine } from '@remixicon/react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
@@ -12,7 +10,7 @@ type LabelFilterProps = {
   value: string[]
   onChange: (v: string[]) => void
 }
-const LabelFilter: FC<LabelFilterProps> = ({ value, onChange }) => {
+const LabelFilter = ({ value, onChange }: LabelFilterProps) => {
   const { t } = useTranslation(['common'])
   const { tags: labelList } = useTags()
   const [keywords, setKeywords] = useState('')
@@ -48,7 +46,12 @@ const LabelFilter: FC<LabelFilterProps> = ({ value, onChange }) => {
           {value.length > 1 && (
             <div className="shrink-0 text-[13px] leading-4 font-normal text-text-tertiary">{`+${value.length - 1}`}</div>
           )}
-          {!value.length && <RiArrowDownSLine className="size-4 shrink-0 text-text-tertiary" />}
+          {!value.length && (
+            <span
+              aria-hidden="true"
+              className="i-ri-arrow-down-s-line size-4 shrink-0 text-text-tertiary"
+            />
+          )}
         </PopoverTrigger>
         {!!value.length && (
           <button

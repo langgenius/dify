@@ -28,7 +28,6 @@ import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { matchesKeyboardEvent } from '@tanstack/react-hotkeys'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import VersionSelector from '@/app/components/app/configuration/config/automatic/version-selector'
@@ -234,21 +233,17 @@ function WorkflowGeneratorModal() {
       storageKey,
     })
 
-  const [isLoading, { setTrue: setLoadingTrue, setFalse: setLoadingFalse }] = useBoolean(false)
-  const [isApplying, { setTrue: setApplyingTrue, setFalse: setApplyingFalse }] = useBoolean(false)
+  const [isLoading, setIsLoading] = useState(false)
+  const [isApplying, setIsApplying] = useState(false)
 
   // Confirmation dialog for "Apply to current draft"
-  const [
-    isShowConfirmOverwrite,
-    { setTrue: showConfirmOverwrite, setFalse: hideConfirmOverwrite },
-  ] = useBoolean(false)
+  const [isShowConfirmOverwrite, setIsShowConfirmOverwrite] = useState(false)
 
   // Surfaced when the backend rejects the draft sync because another tab
   // edited the workspace after we fetched it. Dedicated dialog instead of a
   // toast because the user needs an explicit Reload action — without that,
   // a generic "apply failed" toast leaves them stuck and confused.
-  const [isShowHashCollision, { setTrue: showHashCollision, setFalse: hideHashCollision }] =
-    useBoolean(false)
+  const [isShowHashCollision, setIsShowHashCollision] = useState(false)
 
   // Holds the AbortController of the in-flight ``/workflow-generate`` request
   // so we can cancel it on (a) modal close, (b) a second Generate click
@@ -345,7 +340,7 @@ function WorkflowGeneratorModal() {
     setLastInstruction(instruction)
     setGenError(null)
     setPlan(null)
-    setLoadingTrue()
+    setIsLoading(true)
 
     // Hard frontend timeout — aborts the request and surfaces a localised toast
     // instead of a perpetual spinner if the backend hangs. Generous on purpose
@@ -357,7 +352,7 @@ function WorkflowGeneratorModal() {
       abortRef.current?.abort()
       abortRef.current = null
       toast.error(t(($) => $['workflowGenerator.errors.timeout'], { ns: 'workflowGenerator' }))
-      setLoadingFalse()
+      setIsLoading(false)
     }, WORKFLOW_GENERATION_TIMEOUT_MS)
 
     // Refine mode: pull the current draft so the backend amends it instead of
@@ -396,7 +391,7 @@ function WorkflowGeneratorModal() {
     }
 
     const finish = () => {
-      setLoadingFalse()
+      setIsLoading(false)
       clearTimers()
       abortRef.current = null
     }
@@ -449,8 +444,8 @@ function WorkflowGeneratorModal() {
 
   const onCancelGeneration = useCallback(() => {
     abortInFlight()
-    setLoadingFalse()
-  }, [abortInFlight, setLoadingFalse])
+    setIsLoading(false)
+  }, [abortInFlight])
 
   // "Apply to current" is valid only when the visible graph was generated
   // for the app we'd be writing to. We require: a current app exists, its
@@ -464,7 +459,7 @@ function WorkflowGeneratorModal() {
 
   const handleApplyToNew = useCallback(async () => {
     if (!current?.graph || isApplying) return
-    setApplyingTrue()
+    setIsApplying(true)
     try {
       const { appId, appMode, permissionKeys } = await applyToNewApp({
         // Resolved mode — when the request used auto-mode this is the concrete
@@ -501,25 +496,14 @@ function WorkflowGeneratorModal() {
         message || t(($) => $['workflowGenerator.applyFailed'], { ns: 'workflowGenerator' }),
       )
     } finally {
-      setApplyingFalse()
+      setIsApplying(false)
     }
-  }, [
-    current,
-    instruction,
-    mode,
-    router,
-    closeGenerator,
-    t,
-    isApplying,
-    isRbacEnabled,
-    setApplyingTrue,
-    setApplyingFalse,
-  ])
+  }, [current, instruction, mode, router, closeGenerator, t, isApplying, isRbacEnabled])
 
   const handleApplyToCurrentConfirmed = useCallback(async () => {
     if (!current?.graph || !currentAppId || isApplying) return
-    hideConfirmOverwrite()
-    setApplyingTrue()
+    setIsShowConfirmOverwrite(false)
+    setIsApplying(true)
     try {
       await applyToCurrentApp({
         appId: currentAppId,
@@ -538,7 +522,7 @@ function WorkflowGeneratorModal() {
         // "apply failed" toast — the user needs to know what actually
         // happened so they can pick up the other tab's edits before
         // retrying.
-        showHashCollision()
+        setIsShowHashCollision(true)
         return
       }
       const message = e instanceof Error ? e.message : ''
@@ -546,20 +530,9 @@ function WorkflowGeneratorModal() {
         message || t(($) => $['workflowGenerator.applyFailed'], { ns: 'workflowGenerator' }),
       )
     } finally {
-      setApplyingFalse()
+      setIsApplying(false)
     }
-  }, [
-    current,
-    currentAppId,
-    currentAppMode,
-    hideConfirmOverwrite,
-    closeGenerator,
-    t,
-    isApplying,
-    setApplyingTrue,
-    setApplyingFalse,
-    showHashCollision,
-  ])
+  }, [current, currentAppId, currentAppMode, closeGenerator, t, isApplying])
 
   const modeLabel =
     mode === 'workflow'
@@ -766,7 +739,7 @@ function WorkflowGeneratorModal() {
                     <Button
                       size="small"
                       variant="primary"
-                      onClick={showConfirmOverwrite}
+                      onClick={() => setIsShowConfirmOverwrite(true)}
                       disabled={isApplying}
                     >
                       {t(($) => $['workflowGenerator.studioApply'], { ns: 'workflowGenerator' })}
@@ -817,7 +790,7 @@ function WorkflowGeneratorModal() {
 
         <RecoveryDialog
           open={isShowConfirmOverwrite}
-          onOpenChange={() => hideConfirmOverwrite()}
+          onOpenChange={() => setIsShowConfirmOverwrite(false)}
           title={t(($) => $['workflowGenerator.overwriteTitle'], { ns: 'workflowGenerator' })}
           description={t(($) => $['workflowGenerator.overwriteMessage'], {
             ns: 'workflowGenerator',
@@ -833,7 +806,7 @@ function WorkflowGeneratorModal() {
             graph manually before re-fetching. */}
         <RecoveryDialog
           open={isShowHashCollision}
-          onOpenChange={() => hideHashCollision()}
+          onOpenChange={() => setIsShowHashCollision(false)}
           title={t(($) => $['workflowGenerator.errors.hash_collision_title'], {
             ns: 'workflowGenerator',
           })}
@@ -843,7 +816,7 @@ function WorkflowGeneratorModal() {
           cancelLabel={t(($) => $['operation.cancel'], { ns: 'common' })}
           confirmLabel={t(($) => $['workflowGenerator.reload'], { ns: 'workflowGenerator' })}
           onConfirm={() => {
-            hideHashCollision()
+            setIsShowHashCollision(false)
             if (typeof window !== 'undefined') window.location.reload()
           }}
         />

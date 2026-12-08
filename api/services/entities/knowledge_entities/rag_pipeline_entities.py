@@ -37,15 +37,6 @@ class PipelineTemplateInfoEntity(BaseModel):
     icon_info: IconInfo
 
 
-class RagPipelineDatasetCreateEntity(BaseModel):
-    name: str
-    description: str
-    icon_info: IconInfo
-    permission: str
-    partial_member_list: list[dict[str, str]] | None = None
-    yaml_content: str | None = None
-
-
 class RetrievalSetting(BaseModel):
     """
     Retrieval Setting.

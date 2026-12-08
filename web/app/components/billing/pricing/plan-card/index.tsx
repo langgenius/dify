@@ -15,7 +15,7 @@ import {
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
@@ -44,7 +44,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
   const { t } = useTranslation(['billing', 'common', 'education'])
   const describeRequestError = useRequestErrorDescriber()
   const canManageBilling = useAtomValue(isCurrentWorkspaceManagerAtom)
-  const [pendingAction, setPendingAction] = React.useState<'plan' | 'education' | null>(null)
+  const [pendingAction, setPendingAction] = useState<'plan' | 'education' | null>(null)
   const isYearly = billingInterval === 'year'
   const i18nPrefix = `plans.${plan}` as const
   const isFreePlan = plan === 'sandbox'
@@ -77,7 +77,7 @@ export function CloudPlanCard({ plan, billingInterval, billing }: CloudPlanCardP
   const planName = t(($) => $[`${i18nPrefix}.name`], { ns: 'billing' })
   const cycleName = (yearly: boolean) =>
     t(($) => $[yearly ? 'pricing.cycle.annual' : 'pricing.cycle.monthly'], { ns: 'billing' })
-  const [confirmationOpen, setConfirmationOpen] = React.useState(false)
+  const [confirmationOpen, setConfirmationOpen] = useState(false)
 
   const showPlanButton =
     !isFreePlan &&

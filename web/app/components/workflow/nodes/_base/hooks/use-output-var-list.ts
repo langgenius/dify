@@ -1,6 +1,6 @@
 import type { CodeNodeType, OutputVar } from '../../code/types'
 import type { ValueSelector } from '@/app/components/workflow/types'
-import { useDebounceFn } from 'ahooks'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { isEqual } from 'es-toolkit/predicate'
 import { produce } from 'immer'
 import { useCallback, useRef, useState } from 'react'
@@ -33,13 +33,17 @@ function useOutputVarList<T>({
   // record the first old name value
   const oldNamesRef = useRef<Record<string, string>>({})
 
-  const { run: renameInspectNameWithDebounce } = useDebounceFn(
-    (id: string, newName: string) => {
-      const oldName = oldNamesRef.current[id]
-      renameInspectVarName(id, oldName!, newName)
-      delete oldNamesRef.current[id]
+  const renameTimeout = useTimeout()
+
+  const renameInspectNameWithDebounce = useCallback(
+    (nodeId: string, newName: string) => {
+      renameTimeout.start(500, () => {
+        const oldName = oldNamesRef.current[nodeId]
+        renameInspectVarName(nodeId, oldName!, newName)
+        delete oldNamesRef.current[nodeId]
+      })
     },
-    { wait: 500 },
+    [renameInspectVarName, renameTimeout],
   )
   const handleVarsChange = useCallback(
     (newVars: OutputVar, changedIndex?: number, newKey?: string) => {

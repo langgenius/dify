@@ -1,10 +1,8 @@
 'use client'
-import type { FC } from 'react'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
 import { uniq } from 'es-toolkit/array'
-import * as React from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -13,20 +11,20 @@ import { consoleQuery } from '@/service/console'
 import ResultPanel from './result'
 import TracingPanel from './tracing'
 
-type AgentLogDetailProps = Readonly<{
+type AgentLogDetailProps = {
   appId: string
   activeTab?: 'DETAIL' | 'TRACING'
   conversationID: string
   log: IChatItem
   messageID: string
-}>
-const AgentLogDetail: FC<AgentLogDetailProps> = ({
+}
+const AgentLogDetail = ({
   appId,
   activeTab = 'DETAIL',
   conversationID,
   messageID,
   log,
-}) => {
+}: AgentLogDetailProps) => {
   const { t } = useTranslation(['runLog'])
   const [currentTab, setCurrentTab] = useState<'DETAIL' | 'TRACING'>(activeTab)
   return (
