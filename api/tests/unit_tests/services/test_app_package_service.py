@@ -13,7 +13,7 @@ from uuid import uuid4
 import pytest
 import yaml
 from sqlalchemy import Engine, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from configs import dify_config
@@ -30,6 +30,7 @@ from models import Account, App, AppMode
 from models.agent import (
     Agent,
     AgentConfigSnapshot,
+    AgentIconType,
     AgentScope,
     AgentSource,
     AgentStatus,
@@ -37,22 +38,25 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig
-from models.model import UploadFile
+from models.enums import CustomizeTokenStrategy
+from models.model import IconType, Site, UploadFile
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
 from models.tools import ToolFile
 from models.workflow import Workflow, WorkflowType
+from repositories.agent.agent_package_resources import read_package_upload_files
+from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from services.agent.dsl_entities import AgentPackage
 from services.agent.errors import (
     InvalidRosterAgentPackageError,
     RosterAgentPackageExportFailedError,
     RosterAgentPackageTooLargeError,
 )
-from services.agent.package_resource_exporter import AgentPackageResourceExporter, _FileSource, _SkillSource
-from services.agent.package_resource_importer import AgentPackageResourceImporter
+from services.agent.package_resource import AgentPackageResourceExporter, _FileSource, _SkillSource
+from services.agent.package_store import PackageUploadFile
 from services.app_dsl_service import AppDslService, Import
 from services.app_package_service import AppPackageManifest, AppPackageService
 from services.dsl_content import DSL_MAX_SIZE
-from services.entities.dsl_entities import ImportStatus
+from services.entities.dsl_entities import ImportStatus, make_app_dsl
 from services.errors.base import NoPermissionError
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_upload_file, make_workflow
@@ -349,14 +353,7 @@ class TestWorkflowPackageServiceCases:
     def storage(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> _MemoryStorage:
         backend = _MemoryStorage()
         monkeypatch.setattr("services.workflow_service.db", SimpleNamespace(engine=sqlite_engine))
-        monkeypatch.setattr(
-            "services.app_package_service.AgentPackageResourceExporter",
-            lambda: AgentPackageResourceExporter(storage_backend=backend),
-        )
-        monkeypatch.setattr(
-            "services.app_package_service.AgentPackageResourceImporter",
-            lambda: AgentPackageResourceImporter(storage_backend=backend),
-        )
+        monkeypatch.setattr("services.app_package_service.storage", backend)
         monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", lambda **_kwargs: [])
         return backend
 
@@ -441,6 +438,62 @@ class TestWorkflowPackageServiceCases:
             assert (
                 sqlite_session.scalar(select(AgentSkillBinding).where(AgentSkillBinding.agent_id == agent.id)) is None
             )
+
+    @staticmethod
+    @pytest.mark.parametrize("share_site_icon_with_agent", [False, True])
+    def test_workflow_export_collects_app_and_site_icons(
+        sqlite_session: Session, storage: _MemoryStorage, share_site_icon_with_agent: bool
+    ) -> None:
+        """Export every referenced image once, including Site images already collected for an Agent."""
+        app = _source(sqlite_session, storage)
+
+        def add_icon(name: str) -> str:
+            payload = name.encode()
+            key = f"uploads/{name}.png"
+            storage.files[key] = payload
+            upload = make_upload_file(
+                tenant_id=app.tenant_id,
+                key=key,
+                name=f"{name}.png",
+                size=len(payload),
+                extension="png",
+                mime_type="image/png",
+            )
+            sqlite_session.add(upload)
+            return upload.id
+
+        app.icon_type, app.icon = IconType.IMAGE, add_icon("app-icon")
+        agent = sqlite_session.get(Agent, "source-agent-1")
+        assert agent is not None
+        agent.icon_type, agent.icon = AgentIconType.IMAGE, add_icon("agent-icon")
+        site_icon = agent.icon if share_site_icon_with_agent else add_icon("site-icon")
+        sqlite_session.add(
+            Site(
+                app_id=app.id,
+                title="Workflow Site",
+                default_language="en-US",
+                customize_token_strategy=CustomizeTokenStrategy.UUID,
+                icon_type=IconType.IMAGE,
+                icon=site_icon,
+            )
+        )
+        sqlite_session.commit()
+
+        with AppPackageService().export_app(may_bundle=_bundle_any_app, app_model=app) as exported:
+            with zipfile.ZipFile(exported.archive) as archive:
+                data = yaml.safe_load(archive.read("app.yaml"))
+                manifest = AppPackageManifest.model_validate(yaml.safe_load(archive.read("manifest.yaml")))
+                app_ref = data["app"]["icon"]
+                site_ref = data["site"]["icon"]
+                agent_ref = data["agent_packages"]["agent_1"]["metadata"]["icon"]
+                assert app_ref not in {site_ref, agent_ref}
+                assert (site_ref == agent_ref) is share_site_icon_with_agent
+                assert len(manifest.icons) == (2 if share_site_icon_with_agent else 3)
+                assert {icon.id: archive.read(icon.path) for icon in manifest.icons} == {
+                    app_ref: b"app-icon",
+                    agent_ref: b"agent-icon",
+                    site_ref: b"agent-icon" if share_site_icon_with_agent else b"site-icon",
+                }
 
     @staticmethod
     def test_yaml_export_still_omits_resources(sqlite_session: Session, storage: _MemoryStorage) -> None:
@@ -1197,14 +1250,12 @@ class TestPackageIconsCases:
         sqlite_session.add(source)
         sqlite_session.commit()
         exporter = AgentPackageResourceExporter(storage_backend=backend)
-        monkeypatch.setattr(
-            "services.app_package_service.AgentPackageResourceImporter",
-            lambda: AgentPackageResourceImporter(storage_backend=backend),
-        )
+        monkeypatch.setattr("services.app_package_service.storage", backend)
         metadata = {"mode": "chat", "icon_type": "image", "icon": source_id}
         duplicate = dict(metadata)
-        exporter.collect_icon(session=sqlite_session, tenant_id="source-tenant", metadata=metadata)
-        exporter.collect_icon(session=sqlite_session, tenant_id="source-tenant", metadata=duplicate)
+        upload_files = read_package_upload_files(sqlite_session, tenant_id="source-tenant", file_ids=[source_id])
+        exporter.collect_icon(metadata=metadata, upload_files=upload_files)
+        exporter.collect_icon(metadata=duplicate, upload_files=upload_files)
         assert metadata["icon"] == duplicate["icon"] == "i_000001"
         dsl = yaml.safe_dump({"kind": "app", "app": metadata})
         with AppPackageService().export(dsl=dsl, name="Example", resources=exporter, workflow_tools=[]) as exported:
@@ -1234,25 +1285,34 @@ class TestPackageIconsCases:
 
     @staticmethod
     def test_app_package_restores_independent_site_image_icon(
-        monkeypatch: pytest.MonkeyPatch, unbound_session: Session
+        monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
     ) -> None:
         app_icon_id, site_icon_id = str(uuid4()), str(uuid4())
-        backend = Mock()
-        backend.load_stream.side_effect = lambda key: iter([key.encode()])
+        backend = _MemoryStorage()
+        for file_id in (app_icon_id, site_icon_id):
+            key = f"source/{file_id}.png"
+            payload = file_id.encode()
+            backend.files[key] = payload
+            sqlite_session.add(
+                make_upload_file(
+                    file_id=file_id,
+                    tenant_id="source",
+                    key=key,
+                    name="icon.png",
+                    size=len(payload),
+                    extension="png",
+                    mime_type="image/png",
+                )
+            )
+        sqlite_session.commit()
         exporter = AgentPackageResourceExporter(storage_backend=backend)
-        monkeypatch.setattr(
-            exporter,
-            "_upload_files",
-            Mock(
-                side_effect=lambda *, file_ids, **_kwargs: {
-                    file_id: SimpleNamespace(key=f"source/{file_id}.png", extension="png") for file_id in file_ids
-                }
-            ),
-        )
         app = {"mode": "chat", "icon_type": "image", "icon": app_icon_id}
         site = {"title": "Site", "icon_type": "image", "icon": site_icon_id}
-        exporter.collect_icon(session=unbound_session, tenant_id="source", metadata=app)
-        exporter.collect_icon(session=unbound_session, tenant_id="source", metadata=site)
+        upload_files = read_package_upload_files(
+            sqlite_session, tenant_id="source", file_ids=[app_icon_id, site_icon_id]
+        )
+        exporter.collect_icon(metadata=app, upload_files=upload_files)
+        exporter.collect_icon(metadata=site, upload_files=upload_files)
         with AppPackageService().export(
             dsl=yaml.safe_dump({"kind": "app", "app": app, "site": site}),
             name="App",
@@ -1263,27 +1323,36 @@ class TestPackageIconsCases:
             assert prepared is not None
             with prepared:
                 assert len(prepared.icons) == 2
-                monkeypatch.setattr(
-                    AgentPackageResourceImporter,
-                    "materialize_icons",
-                    Mock(return_value={app["icon"]: "new-app-icon", site["icon"]: "new-site-icon"}),
-                )
+                monkeypatch.setattr("services.app_package_service.storage", backend)
                 data = yaml.safe_load(prepared.dsl)
                 prepared.materialize_icons(data=data, tenant_id="destination", account_id="account")
-                assert data["app"]["icon"] == "new-app-icon"
-                assert data["site"]["icon"] == "new-site-icon"
+                app_upload = sqlite_session.get_one(UploadFile, data["app"]["icon"])
+                site_upload = sqlite_session.get_one(UploadFile, data["site"]["icon"])
+                assert app_upload.id != site_upload.id
+                assert app_upload.tenant_id == site_upload.tenant_id == "destination"
+                assert backend.files[app_upload.key] == app_icon_id.encode()
+                assert backend.files[site_upload.key] == site_icon_id.encode()
 
     @staticmethod
-    def test_icon_export_rejects_unavailable_tenant_upload(
-        monkeypatch: pytest.MonkeyPatch, unbound_session: Session
-    ) -> None:
-        exporter = AgentPackageResourceExporter(storage_backend=Mock())
-        monkeypatch.setattr(exporter, "_upload_files", Mock(return_value={}))
+    def test_icon_export_rejects_unavailable_tenant_upload(sqlite_session: Session) -> None:
+        foreign_id = str(uuid4())
+        sqlite_session.add(
+            make_upload_file(
+                file_id=foreign_id,
+                tenant_id="foreign",
+                key="foreign/icon.png",
+                name="icon.png",
+                extension="png",
+                mime_type="image/png",
+            )
+        )
+        sqlite_session.flush()
+        exporter = AgentPackageResourceExporter(storage_backend=_MemoryStorage())
+        upload_files = read_package_upload_files(sqlite_session, tenant_id="tenant", file_ids=[foreign_id])
         with pytest.raises(RosterAgentPackageExportFailedError, match="unavailable"):
             exporter.collect_icon(
-                session=unbound_session,
-                tenant_id="tenant",
-                metadata={"icon_type": "image", "icon": str(uuid4())},
+                metadata={"icon_type": "image", "icon": foreign_id},
+                upload_files=upload_files,
             )
 
     @staticmethod
@@ -1304,31 +1373,23 @@ class TestPackageIconsCases:
             AppPackageService().read_package(_icon_archive())
 
     @staticmethod
-    def test_roster_export_embeds_agent_icon(monkeypatch: pytest.MonkeyPatch, unbound_session: Session) -> None:
+    def test_roster_export_embeds_agent_icon(sqlite_session_factory: sessionmaker[Session]) -> None:
         from models.agent_config_entities import AgentSoulConfig
         from models.model import App, AppMode
         from services.agent.dsl_entities import AgentPackage, AgentPackageMetadata, make_agent_app_dsl
-        from services.agent.roster_package_exporter import RosterAgentPackageExporter
+        from services.agent.roster_package import RosterAgentPackageExporter
         from services.agent.roster_package_reader import RosterAgentPackageReader
         from services.entities.site_dsl import SiteDsl
 
-        backend = Mock()
-        backend.load_stream.side_effect = lambda _: iter([b"icon"])
+        backend = _MemoryStorage()
+        backend.files["icon.png"] = b"icon"
         resources = AgentPackageResourceExporter(storage_backend=backend)
         resources.sources["agent_1"] = (list[_SkillSource](), list[_FileSource]())
         metadata = {"name": "Agent", "icon_type": "image", "icon": "source-id"}
-        monkeypatch.setattr(
-            resources,
-            "_upload_files",
-            Mock(
-                return_value={
-                    "source-id": SimpleNamespace(key="icon.png", extension="png"),
-                }
-            ),
-        )
-        resources.collect_icon(session=unbound_session, tenant_id="source", metadata=metadata)
+        upload_files = {"source-id": PackageUploadFile(storage_key="icon.png", extension="png", mime_type="image/png")}
+        resources.collect_icon(metadata=metadata, upload_files=upload_files)
         app = make_agent_app_dsl(
-            App(name="Agent", mode=AppMode.AGENT),
+            make_app_dsl(App(name="Agent", mode=AppMode.AGENT)),
             package_ref="agent_1",
             packages={
                 "agent_1": AgentPackage(metadata=AgentPackageMetadata.model_validate(metadata), soul=AgentSoulConfig())
@@ -1336,9 +1397,9 @@ class TestPackageIconsCases:
             dependencies=[],
         )
         app.site = SiteDsl(title="Agent Site", icon_type="image", icon="i_000001")
-        with RosterAgentPackageExporter(storage_backend=backend)._build_archive(
-            app=app, resources=resources
-        ) as exported:
+        with RosterAgentPackageExporter(
+            store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory), storage_backend=backend
+        )._build_archive(app=app, resources=resources) as exported:
             with RosterAgentPackageReader().read(exported.archive) as prepared:
                 assert prepared.apps["app.yaml"].package.metadata.icon == "i_000001"
                 assert prepared.apps["app.yaml"].site is not None

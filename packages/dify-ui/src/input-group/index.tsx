@@ -98,6 +98,11 @@ const inputGroupAddonVariants = cva(
 type InputGroupAddonProps = React.ComponentProps<'div'> &
   NonNullableVariantProps<typeof inputGroupAddonVariants>
 
+/**
+ * A prefix or suffix beside the input, such as an icon, text, or button; pressing its
+ * non-interactive content focuses the input.
+ * Renders a `<div>` element.
+ */
 function InputGroupAddon({ align = 'inline-start', className, ...props }: InputGroupAddonProps) {
   return (
     <div

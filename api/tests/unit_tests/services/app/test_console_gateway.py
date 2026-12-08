@@ -17,7 +17,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.plugin.entities.plugin import PluginDependency, PluginInstallation
 from core.plugin.impl.plugin import PluginInstaller
 from enums import CloudPlan, DeploymentEdition
-from extensions.application_services.app import AppServices
+from extensions.application_services.agent import build_agent_app_repository
+from extensions.application_services.app import AppServices, build_roster_agent_package_importer
+from extensions.ext_storage import storage
 from machinery.context import AppRequestContext, RequestContext
 from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.agent import (
@@ -34,11 +36,10 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, WorkflowNodeJobConfig
 from models.model import App, AppMode, AppModelConfig, IconType
 from models.workflow import Workflow, WorkflowType
+from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.app.export_repository import AppExportRepository
 from services.agent.dsl_entities import AGENT_PACKAGE_REF_KEY
-from services.agent.package_resource_exporter import AgentPackageResourceExporter
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
-from services.agent.roster_package_importer import RosterAgentPackageImporter
+from services.agent.roster_package import RosterAgentPackageExporter
 from services.agent.roster_service import AgentRosterService
 from services.app import console_gateway
 from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway, EnterpriseConsoleAppAccess
@@ -513,8 +514,12 @@ def test_dsl_export_uses_owned_short_session_and_preserves_selectors(
         session_factory=factory,
         dsl_factory=cast(Callable[[Session], AppDslService], Dsl),
         packages=AppPackageService(),
-        agent_packages=RosterAgentPackageExporter(),
-        agent_importer=RosterAgentPackageImporter(),
+        agent_packages=RosterAgentPackageExporter(
+            storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=factory)
+        ),
+        agent_importer=build_roster_agent_package_importer(
+            database_client=factory, repository=build_agent_app_repository(database_client=factory)
+        ),
         recommended_packages=RecommendedAppPackageService(sources=Mock(), exporter=Mock()),
     )
     context = RequestContext("request", None, "actor", workspace)
@@ -624,8 +629,12 @@ def test_real_dsl_export_releases_connection_before_plugin_request(
         session_factory=factory,
         dsl_factory=AppDslService,
         packages=AppPackageService(),
-        agent_packages=RosterAgentPackageExporter(),
-        agent_importer=RosterAgentPackageImporter(),
+        agent_packages=RosterAgentPackageExporter(
+            storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=factory)
+        ),
+        agent_importer=build_roster_agent_package_importer(
+            database_client=factory, repository=build_agent_app_repository(database_client=factory)
+        ),
         recommended_packages=RecommendedAppPackageService(sources=Mock(), exporter=Mock()),
     )
     exports = AppExportService(
@@ -700,10 +709,7 @@ def test_console_package_export_preserves_icons_without_holding_database_connect
         calls.append("plugins")
         return []
 
-    monkeypatch.setattr(
-        "services.app_package_service.AgentPackageResourceExporter",
-        lambda: AgentPackageResourceExporter(storage_backend=Storage()),
-    )
+    monkeypatch.setattr("services.app_package_service.storage", Storage())
     monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", dependencies)
     exported = app_services.console.export(context, app_id, AppExportOptions())
     assert not isinstance(exported, str)
@@ -970,8 +976,13 @@ def test_import_creator_access_runs_after_successful_commit(
         session_factory=sqlite_session_factory,
         dsl_factory=cast(Callable[[Session], AppDslService], Dsl),
         packages=AppPackageService(),
-        agent_packages=RosterAgentPackageExporter(),
-        agent_importer=RosterAgentPackageImporter(),
+        agent_packages=RosterAgentPackageExporter(
+            storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+        ),
+        agent_importer=build_roster_agent_package_importer(
+            database_client=sqlite_session_factory,
+            repository=build_agent_app_repository(database_client=sqlite_session_factory),
+        ),
         recommended_packages=RecommendedAppPackageService(sources=Mock(), exporter=Mock()),
     )
     import_entry = gateway.import_copy if entry == "copy" else gateway.import_dsl

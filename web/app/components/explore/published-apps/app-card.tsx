@@ -36,7 +36,8 @@ export default function PublishedAppCard({ app, dialog }: Props) {
         handle={dialog}
         payload={app.id}
         aria-label={app.app.name}
-        className="text-start outline-hidden after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-state-accent-solid focus-visible:after:outline-solid"
+        // oxlint-disable-next-line shadcn/no-restyle -- The stretched card overlay owns the inset focus outline around the full card.
+        className="text-start after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-state-accent-solid focus-visible:after:outline-solid"
       >
         <AppCardSummary app={app.app} />
       </DialogTrigger>

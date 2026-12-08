@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 
@@ -10,7 +9,7 @@ type Props = {
   readonly announceChanges?: boolean
 }
 
-const StatusContainer: FC<Props> = ({ status, children, copyContent, announceChanges = true }) => {
+const StatusContainer = ({ status, children, copyContent, announceChanges = true }: Props) => {
   const isCopyable = copyContent !== undefined
 
   return (

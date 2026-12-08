@@ -13,7 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TransferMethod } from '@/types/app'
 import { isFileFormInput, isFileListFormInput, isSelectFormInput } from '../types'
@@ -38,12 +38,12 @@ const sourceToVariablePath = (
   return replaceNodeIdsWithNames(path, nodeName)
 }
 
-export const Variable: React.FC<{ path: string }> = ({ path }) => {
+export const Variable = ({ path }: { path: string }) => {
   return <span className="text-text-accent">{formatVariablePath(path)}</span>
 }
 
-const SelectPreview: React.FC<{ label: string; options: string[] }> = ({ label, options }) => {
-  const [value, setValue] = React.useState(options[0] || label)
+const SelectPreview = ({ label, options }: { label: string; options: string[] }) => {
+  const [value, setValue] = useState(options[0] || label)
 
   return (
     <div data-testid="human-input-note-select-preview" className="my-3">
@@ -74,9 +74,12 @@ const SelectPreview: React.FC<{ label: string; options: string[] }> = ({ label, 
   )
 }
 
-const FileUploadPreview: React.FC<{ methods: TransferMethod[]; t: TFunction<['common']> }> = ({
+const FileUploadPreview = ({
   methods,
   t,
+}: {
+  methods: TransferMethod[]
+  t: TFunction<['common']>
 }) => {
   const normalizedMethods = methods.length
     ? methods
@@ -110,9 +113,12 @@ const FileUploadPreview: React.FC<{ methods: TransferMethod[]; t: TFunction<['co
   )
 }
 
-export const Note: React.FC<{ input: FormInputItem; nodeName: (nodeId: string) => string }> = ({
+export const Note = ({
   input,
   nodeName,
+}: {
+  input: FormInputItem
+  nodeName: (nodeId: string) => string
 }) => {
   const { t } = useTranslation(['common', 'appDebug', 'workflow', 'workflowHumanInput'])
   if (isSelectFormInput(input)) {

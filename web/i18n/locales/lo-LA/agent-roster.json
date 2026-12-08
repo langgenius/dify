@@ -112,6 +112,7 @@
   "external.filters.disabled": "ປິດໃຊ້ງານ",
   "external.filters.enabled": "ເປີດໃຊ້ງານ",
   "external.filters.label": "ສະຖານະຕົວແທນພາຍນອກ",
+  "external.list.noAccess": "ບົດບາດຂອງທ່ານໃນພື້ນທີ່ເຮັດວຽກບໍ່ອະນຸຍາດໃຫ້ເບິ່ງຕົວແທນພາຍນອກ.",
   "external.monitoring.allApps": "ແອັບທັງໝົດ",
   "external.monitoring.apps": "ແອັບ",
   "external.monitoring.averageCallDuration": "ໄລຍະເວລາເອີ້ນໃຊ້ສະເລ່ຍ",

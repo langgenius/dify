@@ -1,5 +1,6 @@
 import type { ContactOption } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ReactElement, RefObject } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Popover,
@@ -63,9 +64,9 @@ export function RecipientContactPreview({
               <PopoverTitle className="min-w-0 system-md-medium wrap-anywhere text-text-primary">
                 {contact.name}
               </PopoverTitle>
-              <span className="mt-0.5 shrink-0 rounded-[5px] bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary inset-ring-1 inset-ring-divider-deep">
+              <Badge size="xs" className="mt-0.5">
                 {sourceLabel(contact.type)}
-              </span>
+              </Badge>
             </div>
             {contact.email && (
               <div className="flex items-center gap-0.5">

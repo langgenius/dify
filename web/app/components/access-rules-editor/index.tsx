@@ -4,14 +4,24 @@ import type {
   AccessPolicy,
   ResourceUserAccessPolicies,
 } from '@dify/contracts/api/console/workspaces/types.gen'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Pagination } from '@langgenius/dify-ui/pagination'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPageSize,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import { RESOURCE_ACCESS_SETTINGS_PAGE_SIZE_OPTIONS } from '@/service/access-control/constants'
 import AddAccessSubjectMenu from './add-access-subject-menu'
 import AutomaticIncludeWorkspaceMembersSection from './automatic-include-workspace-members-section'
@@ -198,9 +208,7 @@ function AccessRulesEditor({
           <h2 className="system-sm-semibold text-text-secondary">
             {t(($) => $['accessRule.allowedMembers'], { ns: 'permission' })}
           </h2>
-          <span className="flex min-w-4.5 items-center justify-center rounded-[5px] border border-divider-deep px-1.25 py-0.75 system-2xs-medium-uppercase text-text-tertiary">
-            {totalCount ?? 0}
-          </span>
+          <Badge>{totalCount ?? 0}</Badge>
         </div>
         {onAddAccessSubject ? (
           <AddAccessSubjectMenu
@@ -314,29 +322,23 @@ function AccessRulesEditor({
               totalPages={totalPages}
               onPageChange={handlePageChange}
               className="shrink-0 border-t border-divider-subtle"
-              labels={{
-                previous: t(($) => $['pagination.previous'], { ns: 'common' }),
-                next: t(($) => $['pagination.next'], { ns: 'common' }),
-                editPageNumber: (page, pageCount) =>
-                  t(($) => $['pagination.editPageNumber'], {
-                    ns: 'common',
-                    page,
-                    totalPages: pageCount,
-                  }),
-                pageNumberInput: t(($) => $['pagination.pageNumber'], { ns: 'common' }),
-              }}
-              pageSize={
-                pageSize !== undefined && onPageSizeChange
-                  ? {
-                      value: pageSize,
-                      options: RESOURCE_ACCESS_SETTINGS_PAGE_SIZE_OPTIONS,
-                      onValueChange: handlePageSizeChange,
-                      label: t(($) => $['pagination.perPage'], { ns: 'common' }),
-                      ariaLabel: t(($) => $['pagination.perPage'], { ns: 'common' }),
-                    }
-                  : undefined
-              }
-            />
+            >
+              <PaginationContent>
+                <PaginationNavigation>
+                  <PaginationPrevious />
+                  <PaginationPageJump />
+                  <PaginationNext />
+                </PaginationNavigation>
+                <PaginationPageList />
+                {pageSize !== undefined && onPageSizeChange ? (
+                  <PaginationPageSize
+                    value={pageSize}
+                    options={RESOURCE_ACCESS_SETTINGS_PAGE_SIZE_OPTIONS}
+                    onValueChange={handlePageSizeChange}
+                  />
+                ) : null}
+              </PaginationContent>
+            </Pagination>
           ) : null}
         </CheckboxGroup>
         {selectedAccountIds.length > 0 &&

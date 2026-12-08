@@ -6,7 +6,7 @@ import type { OnSelectBlock } from '../types'
 import type { DataSourceDefaultValue } from './types'
 import type { ListRef } from '@/app/components/workflow/block-selector/marketplace-plugin/list'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import dynamic from 'next/dynamic'
 import { useCallback, useMemo, useRef } from 'react'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
@@ -91,7 +91,7 @@ function DataSources({
   const marketplace = useMarketplace()
 
   const trimmedSearchText = searchText.trim()
-  const debouncedMarketplaceSearchText = useDebounce(trimmedSearchText, { wait: 500 })
+  const debouncedMarketplaceSearchText = useDebouncedValue(trimmedSearchText, 500)
   const isMarketplaceSearchSettled = debouncedMarketplaceSearchText === trimmedSearchText
   const marketplaceSearchParams = useMemo(
     () =>

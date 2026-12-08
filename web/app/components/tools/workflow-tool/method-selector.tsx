@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import {
   Menu,
   MenuContent,
@@ -13,7 +12,7 @@ type MethodSelectorProps = {
   value?: string
   onChange: (v: string) => void
 }
-const MethodSelector: FC<MethodSelectorProps> = ({ value, onChange }) => {
+const MethodSelector = ({ value, onChange }: MethodSelectorProps) => {
   const { t } = useTranslation(['tools'])
 
   return (

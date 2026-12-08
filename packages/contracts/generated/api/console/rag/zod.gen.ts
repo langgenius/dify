@@ -35,18 +35,6 @@ export const zSimpleDataResponse = z.object({
 })
 
 /**
- * DatasetNameDuplicateError
- *
- * The dataset name already exists. Please modify your dataset name.
- */
-export const zDatasetNameDuplicateError = zErrorResponse.and(
-  z.object({
-    code: z.literal('dataset_name_duplicate'),
-    status: z.literal(409),
-  }),
-)
-
-/**
  * PipelineTemplateDetailResponse
  */
 export const zPipelineTemplateDetailResponse = z.object({
@@ -214,12 +202,36 @@ export const zRateLimitError = zErrorResponse.and(
 )
 
 /**
- * WorkflowDraftVariablePatchPayload
+ * WorkflowDraftVariableUpdatePayload
  */
-export const zWorkflowDraftVariablePatchPayload = z.object({
+export const zWorkflowDraftVariableUpdatePayload = z.object({
   name: z.string().nullish(),
   value: z.unknown().nullish(),
 })
+
+/**
+ * ConflictError
+ *
+ * The resource changed while the request was being processed. Please retry.
+ */
+export const zConflictError = zErrorResponse.and(
+  z.object({
+    code: z.literal('conflict'),
+    status: z.literal(409),
+  }),
+)
+
+/**
+ * SecretVariableResetUnsupportedError
+ *
+ * This Secret variable cannot be restored to its last run value. Rerun the node that produced it to generate a new value.
+ */
+export const zSecretVariableResetUnsupportedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('secret_variable_reset_unsupported'),
+    status: z.literal(409),
+  }),
+)
 
 /**
  * RagPipelineWorkflowPublishResponse
@@ -1789,7 +1801,7 @@ export const zGetRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdResp
   zWorkflowDraftVariableResponse
 
 export const zPatchRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdBody =
-  zWorkflowDraftVariablePatchPayload
+  zWorkflowDraftVariableUpdatePayload
 
 export const zPatchRagPipelinesByPipelineIdWorkflowsDraftVariablesByVariableIdPath = z.object({
   pipeline_id: z.uuid(),

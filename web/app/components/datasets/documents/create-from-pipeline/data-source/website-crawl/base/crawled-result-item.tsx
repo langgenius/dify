@@ -4,7 +4,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Radio } from '@langgenius/dify-ui/radio-group'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type CrawledResultItemProps = {
@@ -27,7 +27,7 @@ const CrawledResultItem = ({
   isMultipleChoice = true,
 }: CrawledResultItemProps) => {
   const { t } = useTranslation(['datasetCreation'])
-  const controlId = React.useId()
+  const controlId = useId()
 
   return (
     <div
@@ -66,4 +66,4 @@ const CrawledResultItem = ({
     </div>
   )
 }
-export default React.memo(CrawledResultItem)
+export default memo(CrawledResultItem)
