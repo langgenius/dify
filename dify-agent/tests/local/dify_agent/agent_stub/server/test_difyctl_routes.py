@@ -198,9 +198,7 @@ async def test_difyctl_rejects_missing_pat_and_device_oauth() -> None:
         trusted_principal=_principal(difyctl_token=None),
     )
     try:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app_post_pub), base_url="http://test"
-        ) as client:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app_post_pub), base_url="http://test") as client:
             resp = await client.post("/difyctl/openapi/v1/_catalog")
         assert resp.status_code == 403
         assert not called

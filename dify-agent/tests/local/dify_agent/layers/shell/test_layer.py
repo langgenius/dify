@@ -738,7 +738,11 @@ def test_run_remote_script_complete_passes_config_env_values_to_shellctl_env() -
         del timeout
         assert script == "printenv API_TOKEN"
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1", "API_TOKEN": "inline-secret-value", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
+        assert env == {
+            "HOME": "/home/agent-1",
+            "API_TOKEN": "inline-secret-value",
+            "DIFY_AGENT_WORKSPACE_ID": "tenant-1",
+        }
         return _command_result(
             "remote-job",
             status="exited",

@@ -56,9 +56,7 @@ def _serialize_status(status: AgentDifyctlPatStatus) -> dict[str, object]:
 class AgentDifyctlPatApi(Resource):
     @console_ns.doc("get_agent_difyctl_pat")
     @error_responses(AgentNotFoundError)
-    @console_ns.response(
-        HTTPStatus.OK, "Agent difyctl PAT status", console_ns.models[AgentDifyctlPatResponse.__name__]
-    )
+    @console_ns.response(HTTPStatus.OK, "Agent difyctl PAT status", console_ns.models[AgentDifyctlPatResponse.__name__])
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())])
     def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Return masked ``difyctl`` PAT status for an Agent."""
