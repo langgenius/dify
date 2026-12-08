@@ -228,7 +228,7 @@ class WorkflowLogExportIdentitySearchResponse(ResponseModel):
     data: list[WorkflowLogExportIdentityResponse]
 
 
-def _get_workflow_log_scope(request_context: RequestContext, app_id: UUID) -> WorkflowLogScope:
+def get_workflow_log_scope(request_context: RequestContext, app_id: UUID) -> WorkflowLogScope:
     """Resolve the Workflow app in the admitted caller's current workspace."""
     try:
         return application_services().workflow_app_logs.get_log_scope(request_context, str(app_id))
@@ -255,7 +255,7 @@ class WorkflowAppLogIdentityOptionsApi(Resource):
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),))
     def get(self, request_context: RequestContext, app_id: UUID) -> dict[str, object]:
         """Search app identities under the Logs permission granted by the route."""
-        scope = _get_workflow_log_scope(request_context, app_id)
+        scope = get_workflow_log_scope(request_context, app_id)
         try:
             query = query_params_from_request(WorkflowAppLogIdentityQuery)
         except ValidationError as exc:

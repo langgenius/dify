@@ -18,10 +18,10 @@ from controllers.common.schema import (
     register_response_schema_models,
 )
 from controllers.console import console_ns
-from controllers.console.agent.log_export import _get_agent_log_export_name
-from controllers.console.app.conversation_log_export import _get_log_export_scope
+from controllers.console.agent.log_export import get_agent_log_export_name
+from controllers.console.app.conversation_log_export import get_conversation_log_export_scope
 from controllers.console.app.error import AppNotFoundError, LogExportLimitReachedHTTPError
-from controllers.console.app.workflow_app_log import _get_workflow_log_scope
+from controllers.console.app.workflow_app_log import get_workflow_log_scope
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, is_cloud_edition_billing_paid_plan
 from enums.account import TenantAccountRole
@@ -122,7 +122,7 @@ def _target_name(context: RequestContext, kind: LogExportKind, app_id: UUID) -> 
             checks=(RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId()),),
             path_args={"agent_id": app_id},
         )
-        return _get_agent_log_export_name(context, app_id)
+        return get_agent_log_export_name(context, app_id)
     enforce_rbac_checks(
         tenant_id=context.active_workspace_id,
         account_id=context.account_id,
@@ -130,9 +130,9 @@ def _target_name(context: RequestContext, kind: LogExportKind, app_id: UUID) -> 
         path_args={"app_id": app_id},
     )
     name = (
-        _get_log_export_scope(context, app_id).app_name
+        get_conversation_log_export_scope(context, app_id).app_name
         if kind is LogExportKind.CONVERSATION
-        else _get_workflow_log_scope(context, app_id).app_name
+        else get_workflow_log_scope(context, app_id).app_name
     )
     assert name is not None
     return name

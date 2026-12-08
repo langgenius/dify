@@ -34,7 +34,7 @@ from controllers.console.app.log_export_response import (
     log_export_status_email_preference,
     update_log_export_email_preference,
 )
-from controllers.console.app.workflow_app_log import _get_workflow_log_scope, _WorkflowLogValidationError
+from controllers.console.app.workflow_app_log import _WorkflowLogValidationError, get_workflow_log_scope
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, is_cloud_edition_billing_paid_plan, model_validate
 from enums.account import TenantAccountRole
@@ -161,7 +161,7 @@ def _resolve_log_export_scope(
         role if role is not None else current_account_with_tenant().account.role
     ):
         raise ForbiddenError()
-    scope = _get_workflow_log_scope(request_context, app_id)
+    scope = get_workflow_log_scope(request_context, app_id)
     if FeatureService.requires_paid_plan_for_log_export() and not is_cloud_edition_billing_paid_plan(scope.tenant_id):
         raise PaidPlanRequiredError()
     return scope
