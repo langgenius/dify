@@ -1,7 +1,7 @@
 import type { ProviderModelWithStatusEntity } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { PopupProps } from '../popup'
+import type { fetchMarketplacePluginDetail } from '@/features/marketplace/lookups'
 import type { consoleClient } from '@/service/console'
-import type { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -30,7 +30,7 @@ const api = vi.hoisted(() => ({
   catalog: vi.fn<typeof consoleClient.workspaces.current.models.modelTypes.byModelType.get>(),
   install: vi.fn<typeof consoleClient.workspaces.current.plugin.install.marketplace.post>(),
   task: vi.fn<typeof consoleClient.workspaces.current.plugin.tasks.byTaskId.get>(),
-  lookup: vi.fn<typeof fetchPluginInfoFromMarketPlace>(),
+  lookup: vi.fn<typeof fetchMarketplacePluginDetail>(),
   providers: vi.fn<typeof consoleClient.workspaces.current.modelProviders.get>(),
   credential:
     vi.fn<typeof consoleClient.workspaces.current.modelProviders.byProvider.credentials.get>(),
@@ -45,9 +45,9 @@ vi.mock('#i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#i18n')>()),
   useLocale: () => api.locale,
 }))
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  fetchPluginInfoFromMarketPlace: api.lookup,
+vi.mock('@/features/marketplace/lookups', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/marketplace/lookups')>()),
+  fetchMarketplacePluginDetail: api.lookup,
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

@@ -3781,11 +3781,6 @@
       "count": 4
     }
   },
-  "web/app/components/tools/workflow-tool/hooks/use-configure-button.ts": {
-    "typescript/no-floating-promises": {
-      "count": 4
-    }
-  },
   "web/app/components/tools/workflow-tool/index.tsx": {
     "react/no-array-index-key": {
       "count": 1

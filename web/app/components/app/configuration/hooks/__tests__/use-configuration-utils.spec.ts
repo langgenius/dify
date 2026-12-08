@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next'
 import type { VisionSettings } from '@/types/app'
 import { zAppModelConfigPayload } from '@dify/contracts/api/console/apps/zod.gen'
 import { DEFAULT_CHAT_PROMPT_CONFIG, DEFAULT_COMPLETION_PROMPT_CONFIG } from '@/config'
+import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { createAppDetailFixture, createAppModelConfigFixture } from '@/test/fixtures/app'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import {
@@ -48,15 +49,16 @@ const baseVisionConfig: VisionSettings = {
 vi.mock('@/service/console', () => ({
   consoleClient: {
     apps: { byAppId: { get: (...args: unknown[]) => mockFetchAppDetailDirect(...args) } },
+    workspaces: {
+      current: {
+        toolProviders: { get: (...args: unknown[]) => mockFetchCollectionList(...args) },
+      },
+    },
   },
 }))
 
 vi.mock('@/service/datasets', () => ({
   fetchDatasets: (...args: unknown[]) => mockFetchDatasets(...args),
-}))
-
-vi.mock('@/service/tools', () => ({
-  fetchCollectionList: (...args: unknown[]) => mockFetchCollectionList(...args),
 }))
 
 vi.mock('@/utils/completion-params', () => ({
@@ -485,10 +487,7 @@ describe('useConfiguration utils', () => {
 
   it('should load and normalize the initial configuration state', async () => {
     mockFetchCollectionList.mockResolvedValue([
-      {
-        id: 'tool-1',
-        icon: '/tool.svg',
-      },
+      createToolProviderFixture({ id: 'tool-1', icon: '/tool.svg' }),
     ])
     mockFetchAppDetailDirect.mockResolvedValue({
       deleted_tools: [],
