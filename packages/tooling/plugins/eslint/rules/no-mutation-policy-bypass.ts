@@ -115,17 +115,43 @@ function variableOf(identifier: Node, scope: Scope) {
   return undefined
 }
 
-/** A spread argument that is a generated factory call, directly or through a `const` binding. */
+/**
+ * Whether a factory call provably leaves the generated `mutationKey` alone. Its options argument is
+ * out of sight at the spread site, so anything but an object literal of named properties (a
+ * binding, a spread, a computed key) may carry a replacement key.
+ */
+function keepsGeneratedKey(call: Node) {
+  if (call.type !== 'CallExpression') return false
+  const options = call.arguments[0] as Node | undefined
+  if (!options) return true
+  if (options.type !== 'ObjectExpression') return false
+  return (options.properties as Node[]).every((property) => {
+    const name = propertyName(property)
+    return name !== undefined && name !== 'mutationKey'
+  })
+}
+
+/** The procedure path of a generated factory call that keeps the generated key. */
+function keyPreservingFactoryPath(node: Node | null | undefined) {
+  const call = node ? unwrap(node) : undefined
+  const path = generatedFactoryPath(call)
+  return path && call && keepsGeneratedKey(call) ? path : undefined
+}
+
+/**
+ * A spread argument that is a key-preserving generated factory call, directly or through a `const`
+ * binding.
+ */
 function spreadFactoryPath(argument: Node, scope: Scope) {
   const node = unwrap(argument)
-  if (node.type !== 'Identifier') return generatedFactoryPath(node)
+  if (node.type !== 'Identifier') return keyPreservingFactoryPath(node)
   const definitions = variableOf(node, scope)?.defs
   const definition = definitions?.length === 1 ? definitions[0] : undefined
   if (definition?.type !== 'Variable' || definition.parent?.kind !== 'const') return undefined
   const declarator = definition.node as Node
   if (declarator.type !== 'VariableDeclarator' || declarator.id.type !== 'Identifier')
     return undefined
-  return generatedFactoryPath(declarator.init as Node | null)
+  return keyPreservingFactoryPath(declarator.init as Node | null)
 }
 
 /**
@@ -136,7 +162,7 @@ function spreadFactoryPath(argument: Node, scope: Scope) {
  *   `mutationKey` and composes the procedure policy around the caller's callbacks, unless the same
  *   object replaces `mutationKey`.
  * - `{ ...consoleQuery.x.post.mutationOptions(), mutationFn }`: the spread carries the key and the
- *   policy callbacks, unless a later property or spread replaces them.
+ *   policy callbacks, unless the factory call itself or a later property or spread replaces them.
  */
 function generatedProcedurePath(mutationFn: Node, scope: Scope) {
   const options = mutationFn.parent as Node | null

@@ -195,6 +195,29 @@ it('allows a custom mutationFn beside spread generated mutation options', () => 
   ).toEqual([6, 7, 8, 9, 10, 10, 11, 13, 15])
 })
 
+it('checks the mutation key passed to a spread generated factory call', () => {
+  expect(
+    lintFixture(
+      [
+        // Options that leave the key alone keep the exemption; callbacks are composed by the factory.
+        'useMutation({ ...consoleQuery.apps.post.mutationOptions({ retry: 1, onSuccess() {} }), mutationFn: (input) => consoleClient.apps.post(input) })',
+        'const kept = consoleQuery.apps.post.mutationOptions({ retry: 1 })',
+        'useMutation({ ...kept, mutationFn: (input) => consoleClient.apps.post(input) })',
+        // A custom key hides the write from automatic domain invalidation, inline or through a const.
+        "useMutation({ ...consoleQuery.apps.post.mutationOptions({ mutationKey: ['custom'] }), mutationFn: (input) => consoleClient.apps.post(input) })",
+        "useMutation({ ...consoleQuery.apps.post.mutationOptions({ 'mutationKey': ['custom'] }), mutationFn: consoleClient.apps.post })",
+        "const custom = consoleQuery.apps.post.mutationOptions({ mutationKey: ['custom'] })",
+        'useMutation({ ...custom, mutationFn: (input) => consoleClient.apps.post(input) })',
+        "useMutation({ ...(consoleQuery.apps.post.mutationOptions({ mutationKey: ['custom'] })), mutationFn: (input) => consoleClient.apps.post(input) })",
+        // Options the rule cannot read may replace the key as well.
+        'useMutation({ ...consoleQuery.apps.post.mutationOptions(extra), mutationFn: (input) => consoleClient.apps.post(input) })',
+        'useMutation({ ...consoleQuery.apps.post.mutationOptions({ ...extra }), mutationFn: (input) => consoleClient.apps.post(input) })',
+        'useMutation({ ...consoleQuery.apps.post.mutationOptions({ [name]: value }), mutationFn: (input) => consoleClient.apps.post(input) })',
+      ].join('\n'),
+    ),
+  ).toEqual([4, 5, 7, 8, 9, 10, 11])
+})
+
 it('reports writes that belong to another procedure than the generated options', () => {
   expect(
     lintFixture(
