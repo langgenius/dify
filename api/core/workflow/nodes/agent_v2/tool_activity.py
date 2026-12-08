@@ -1,4 +1,4 @@
-"""Project Agent v2 backend stream events into ephemeral tool activity snapshots.
+"""Project Agent v2 backend stream events into live and historical tool activity.
 
 Pure and in-memory: never persists state and reads only allowlisted tool
 fields. ``output_tool_*`` events are structured output, not tool activity.
@@ -7,10 +7,12 @@ fields. ``output_tool_*`` events are structured output, not tool activity.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal
+from itertools import islice
+from typing import Any, Literal
 
 from dify_agent.protocol.tool_call_limits import (
     ToolCallLimitMetadata,
@@ -21,10 +23,16 @@ from dify_agent.protocol.tool_call_limits import (
 )
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
-from clients.agent_backend import AgentBackendStreamInternalEvent
+from clients.agent_backend import AgentBackendStreamInternalEvent, redact_for_agent_backend_log
+from configs import dify_config
 from core.tools.entities.common_entities import I18nObjectDict
 
 _TOOL_FIELD_LIMIT = 16 * 1024
+
+# Match each whole key once. Searching from inside hyphenated keys can make
+# repeated fragments such as "token-token-..." prohibitively expensive.
+_ASSIGNMENT = re.compile(r"""(?<![\w-])([\w-]+)["']?[ \t]*[:=]""")
+_BEARER = re.compile(r"(?i)\bbearer\s+[^\s,;]+")
 
 _UNFINISHED_TOOL_ERROR = "Tool call did not return a result."
 
@@ -124,6 +132,113 @@ def _bounded_text(value: JsonValue | None) -> str:
     return serialized[:_TOOL_FIELD_LIMIT]
 
 
+def _is_secret_key(key: str) -> bool:
+    """Recognize credential fields and prefixed headers across separator and case variants."""
+    normalized = key.lower().replace("-", "").replace("_", "")
+    return normalized.endswith(("authorization", "cookie", "apikey")) or any(
+        part in normalized for part in ("token", "password", "secret", "credential")
+    )
+
+
+def _redact_line(line: str) -> str:
+    """Keep the diagnostic prefix and withhold everything after the first sensitive assignment."""
+    for match in _ASSIGNMENT.finditer(line):
+        if _is_secret_key(match[1]):
+            return line[: match.end()] + "[REDACTED]"
+    return line
+
+
+def _history_value(value: JsonValue, depth: int = 0) -> JsonValue:
+    """Sanitize bounded tool text and nested JSON without changing live events.
+
+    Malformed or clipped JSON may contain incomplete secret fields. Withhold
+    it rather than storing an unparsed prefix. Limit nested encoded values.
+    """
+    if depth >= 16:
+        return "[truncated]"
+    if isinstance(value, dict):
+        return {
+            key: "[REDACTED]" if _is_secret_key(key) else _history_value(item, depth + 1) for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_history_value(item, depth + 1) for item in value]
+    if isinstance(value, str):
+        if value.lstrip().startswith(("{", "[")):
+            try:
+                return _history_value(json.loads(value), depth + 1)
+            except (ValueError, RecursionError):
+                return "[truncated or invalid JSON]"
+        return _BEARER.sub("Bearer [REDACTED]", "\n".join(_redact_line(line) for line in value.split("\n")))
+    return value
+
+
+def _history_text(text: str) -> str:
+    """Return bounded display text with backend credentials removed from decoded fields."""
+    sanitized = redact_for_agent_backend_log(_history_value(text))
+    return (sanitized if isinstance(sanitized, str) else json.dumps(sanitized, ensure_ascii=False))[:_TOOL_FIELD_LIMIT]
+
+
+def _json_bytes(value: object) -> int:
+    """Measure a JSON value in UTF-8 including escaping, without ASCII-expanding non-English text."""
+    return len(json.dumps(value, ensure_ascii=False).encode("utf-8", errors="replace"))
+
+
+def _fit_text(text: str, budget: int) -> str:
+    """Return the longest prefix fitting a nonnegative JSON string payload budget, excluding quotes."""
+    low, high = 0, min(len(text), budget)
+    while low < high:
+        mid = (low + high + 1) // 2
+        if _json_bytes(text[:mid]) - 2 <= budget:
+            low = mid
+        else:
+            high = mid - 1
+    return text[:low]
+
+
+def _bound_history(logs: list[dict[str, Any]], limit: int) -> bool:
+    """Fit sanitized calls in place, reserving summaries before errors, then input and output.
+
+    Return whether content was omitted. Rebalance prior attempts too, so a large
+    earlier result cannot crowd out a later failure. Never mutate live snapshots.
+    """
+    if _json_bytes(logs) <= limit:
+        return False
+
+    remaining = limit - 2  # Array brackets
+    errors: list[tuple[dict[str, Any], str, str]] = []
+    details: list[tuple[dict[str, Any], str, str]] = []
+    index = 0
+    while index < len(logs):
+        log = logs[index]
+        data = log["data"]
+        error = log["error"]
+        input_text, output_text = data["tool_input"], data["tool_output"]
+        data["tool_input"] = data["tool_output"] = ""
+        if error:
+            log["error"] = ""
+        cost = _json_bytes(log) + (2 if index else 0)
+        if cost > remaining:
+            del logs[index:]
+        else:
+            remaining -= cost
+            index += 1
+            if error:
+                errors.append((log, "error", error))
+            if input_text:
+                details.append((data, "tool_input", input_text))
+            if output_text:
+                details.append((data, "tool_output", output_text))
+
+    for fields in (errors, details):
+        # Short fields can fit in full. Share the remaining bytes among larger fields.
+        fields.sort(key=lambda field: _json_bytes(field[2]))
+        for index, (target, key, text) in enumerate(fields):
+            share = remaining // (len(fields) - index)
+            target[key] = text if _json_bytes(text) - 2 <= share else _fit_text(text, share)
+            remaining -= _json_bytes(target[key]) - 2
+    return True
+
+
 def _first_stream_part(candidates: list[Mapping[str, JsonValue]]) -> _ToolStreamPart | None:
     """Return the first candidate mapping that validates as a tool stream part."""
     for candidate in candidates:
@@ -220,6 +335,36 @@ class WorkflowAgentToolActivityProjector:
                     state.error = bounded_error or _UNFINISHED_TOOL_ERROR
                 activities.append(self._snapshot(run_id, state))
         return activities
+
+    def append_action_logs(self, metadata: dict[str, Any]) -> None:
+        """After finish, append each final call once in start order to node-owned metadata.
+
+        Budgets span retries. Refit existing details when a new attempt adds calls.
+        """
+        if not self._calls:
+            return
+        logs = metadata.setdefault("action_logs", [])
+        slots = max(0, dify_config.AGENT_V2_ACTION_LOG_MAX_COUNT - len(logs))
+        if len(self._calls) > slots:
+            metadata["action_logs_truncated"] = True
+        for (run_id, _), state in islice(self._calls.items(), min(slots, len(self._calls))):
+            activity = self._snapshot(run_id, state)
+            data = activity.data.model_dump(mode="json")
+            data["tool_input"] = _history_text(state.tool_input)
+            data["tool_output"] = _history_text(state.tool_output)
+            action = {
+                "message_id": activity.id,
+                "label": activity.label,
+                "status": activity.status,
+                "data": data,
+                "error": _history_text(state.error) if state.error else None,
+                "metadata": {**activity.metadata, "attempt": metadata.get("attempt", 0)},
+            }
+            logs.append(action)
+        if _bound_history(logs, dify_config.AGENT_V2_ACTION_LOG_MAX_BYTES):
+            metadata["action_logs_truncated"] = True
+            if not logs:
+                metadata.pop("action_logs")
 
     @staticmethod
     def _stream_part(data: JsonValue, *, result_event: bool) -> _ToolStreamPart | None:

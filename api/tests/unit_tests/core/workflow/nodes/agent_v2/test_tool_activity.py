@@ -22,6 +22,8 @@ from pydantic_ai.messages import (
 )
 
 from clients.agent_backend import AgentBackendRunEventAdapter, AgentBackendStreamInternalEvent
+from configs import dify_config
+from configs.feature import WorkflowConfig
 from core.tools.entities.common_entities import I18nObject
 from core.workflow.nodes.agent_v2.tool_activity import (
     _TOOL_FIELD_LIMIT,
@@ -848,3 +850,135 @@ def test_retried_tool_return_through_adapter_fails_call() -> None:
     assert [a.status for a in activities] == ["running", "failed"]
     assert activities[1].error == "command must be a string"
     assert activities[1].data.tool_output == ""
+
+
+def test_action_logs_are_redacted_in_call_order_without_changing_stream_snapshots() -> None:
+    """Reverse completions and nested JSON must not reorder calls or leak credentials."""
+    projector = _projector()
+    projector.handle(_tool_call("a", args={"headers": {"Authorization": "Bearer private"}, "query": "weather"}))
+    projector.handle(_tool_call("b"))
+    projector.handle(_tool_result("b", content="second"))
+    (live,) = projector.handle(_tool_result("a", content='{"api_key":"private","result":"first"}', outcome="failure"))
+    projector.finish("succeeded")
+    metadata = {"attempt": 1}
+    projector.append_action_logs(metadata)
+    first, second = metadata["action_logs"]
+    assert first["message_id"] == "run-1:a"
+    assert first["status"] == "failed"
+    assert first["metadata"]["attempt"] == 1
+    assert json.loads(first["data"]["tool_input"])["query"] == "weather"
+    assert json.loads(first["data"]["tool_output"])["result"] == "first"
+    assert first["error"] == first["data"]["tool_output"]
+    assert second["message_id"] == "run-1:b"
+    assert second["data"]["tool_output"] == "second"
+    assert "private" not in json.dumps(metadata)
+    assert "private" in live.data.tool_input
+
+
+def test_action_log_budget_applies_across_attempts() -> None:
+    """Multiple runs must share a bounded history even when outputs are large."""
+    metadata = {}
+    for attempt in range(2):
+        projector = _projector()
+        for index in range(32):
+            projector.handle(_tool_result(str(index), run_id=str(attempt), content="x" * 16384))
+        projector.finish("succeeded")
+        projector.append_action_logs(metadata)
+    assert metadata["action_logs_truncated"] is True
+    assert 0 < len(json.dumps(metadata["action_logs"])) <= 256 * 1024
+    assert metadata["action_logs"][0]["message_id"] == "0:0"
+
+
+def test_action_logs_redact_prefixed_headers_and_quoted_credentials_in_errors() -> None:
+    """Header aliases and JSON inside diagnostic text must be safe in both persisted error fields."""
+    projector = _projector()
+    headers = {"X-API-Key": "private", "Proxy-Authorization": "private", "X_ApiKey": "private", "Accept": "text/plain"}
+    projector.handle(_tool_call("a", args={"headers": headers}))
+    error = """HTTP error: {"password":"private"}
+details: 'X-Api-Key' = 'private'"""
+    projector.handle(_tool_result("a", content=error, outcome="failure"))
+    projector.finish("failed")
+    metadata = {}
+    projector.append_action_logs(metadata)
+    (action,) = metadata["action_logs"]
+    stored_headers = json.loads(action["data"]["tool_input"])["headers"]
+    assert stored_headers == {
+        **headers,
+        "X-API-Key": "[REDACTED]",
+        "Proxy-Authorization": "[REDACTED]",
+        "X_ApiKey": "[REDACTED]",
+    }
+    assert action["error"].startswith("HTTP error:")
+    assert action["error"] == action["data"]["tool_output"]
+    assert "private" not in json.dumps(metadata)
+
+
+def test_action_log_long_key_like_text_is_preserved() -> None:
+    """Repeated key fragments without assignments must be handled in a single scan."""
+    projector = _projector()
+    text = "token-" * 2500
+    projector.handle(_tool_result("a", content=text))
+    projector.finish("succeeded")
+    metadata = {}
+    projector.append_action_logs(metadata)
+    assert metadata["action_logs"][0]["data"]["tool_output"] == text
+
+
+def test_action_log_limits_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Positive limits are read from the environment and invalid limits fail validation."""
+    monkeypatch.setenv("AGENT_V2_ACTION_LOG_MAX_BYTES", "4096")
+    monkeypatch.setenv("AGENT_V2_ACTION_LOG_MAX_COUNT", "3")
+    settings = WorkflowConfig()
+    assert settings.AGENT_V2_ACTION_LOG_MAX_BYTES == 4096
+    assert settings.AGENT_V2_ACTION_LOG_MAX_COUNT == 3
+    monkeypatch.setenv("AGENT_V2_ACTION_LOG_MAX_COUNT", "0")
+    with pytest.raises(ValueError, match="AGENT_V2_ACTION_LOG_MAX_COUNT"):
+        WorkflowConfig()
+
+
+def test_action_log_utf8_budget_and_retry_priority(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Chinese text fits in UTF-8, then yields space to a later failure across attempts."""
+    monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_BYTES", 1400)
+    monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_COUNT", 2)
+    metadata = {}
+    first = _projector()
+    first.handle(_tool_result("a", content="中文" * 160))
+    first.append_action_logs(metadata)
+    assert metadata["action_logs"][0]["data"]["tool_output"] == "中文" * 160
+    assert "action_logs_truncated" not in metadata
+    second = _projector()
+    second.handle(_tool_result("b", run_id="retry", content="timeout", outcome="failure"))
+    second.handle(_tool_result("c", run_id="retry"))
+    second.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert [row["message_id"] for row in logs] == ["run-1:a", "retry:b"]
+    assert logs[1]["status"] == "failed"
+    assert logs[1]["error"] == "timeout"
+    assert metadata["action_logs_truncated"] is True
+    assert len(json.dumps(logs, ensure_ascii=False).encode()) <= 1400
+
+
+def test_action_log_large_error_preserves_other_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep all summaries and valid UTF-8 prefixes even with JSON escaping and very long errors."""
+    monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_BYTES", 1200)
+    metadata = {}
+    for index in range(3):
+        projector = _projector()
+        projector.handle(_tool_result(str(index), content='错"误' * 2000, outcome="failure"))
+        projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert len(logs) == 3
+    assert all(row["error"].startswith("错") and row["label"] == "shell_run" for row in logs)
+    assert len(json.dumps(logs, ensure_ascii=False).encode()) <= 1200
+    assert metadata["action_logs_truncated"] is True
+
+
+@pytest.mark.parametrize("limit", [1, 2, 32])
+def test_action_log_budget_smaller_than_one_summary(monkeypatch: pytest.MonkeyPatch, limit: int) -> None:
+    """An unrepresentable call must be omitted without dropping unrelated metadata."""
+    monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_BYTES", limit)
+    projector = _projector()
+    projector.handle(_tool_result("a"))
+    metadata = {"attempt": 1}
+    projector.append_action_logs(metadata)
+    assert metadata == {"attempt": 1, "action_logs_truncated": True}

@@ -35,8 +35,11 @@ export function recordAgentTraceLog(tracing: NodeTracing[], data: AgentLogStream
   )
   if (!trace) return
 
+  const existing = trace.execution_metadata?.agent_log
+  if (existing && !Array.isArray(existing)) return
+
   const item = agentLogItemFromStream(data)
-  const logs = [...(trace.execution_metadata?.agent_log ?? [])]
+  const logs = [...(existing ?? [])]
   const index = logs.findIndex((log) => log.message_id === item.message_id)
   const current = logs[index]
   if (current) logs[index] = { ...current, ...item }

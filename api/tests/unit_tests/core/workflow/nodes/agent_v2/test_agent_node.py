@@ -751,6 +751,7 @@ def test_agent_node_run_maps_successful_agent_backend_run_to_node_result():
     assert DIFY_AGENT_OUTPUT_LAYER_ID not in layers
     assert "output_type_check" not in agent_log
     assert "evaluation_trace" not in agent_log
+    assert "action_logs" not in agent_log
 
 
 def test_agent_node_captures_trace_only_for_evaluation_execution() -> None:
@@ -1542,6 +1543,13 @@ def test_agent_node_projects_tool_activity_into_agent_log_events():
     result = completed.node_run_result
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
     assert result.outputs == {"text": "hello agent"}
+    (action,) = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
+    assert action["message_id"] == "fake-run-1:call-1"
+    assert action["label"] == "shell_run"
+    assert action["status"] == "succeeded"
+    assert action["error"] is None
+    assert action["data"]["tool_output"] == "a.txt"
+    assert action["metadata"] == {"agent_node_version": "2", "kind": "tool", "attempt": 0}
 
 
 def test_agent_node_projects_early_started_running_and_succeeded_tool_activity():
@@ -1605,6 +1613,10 @@ def test_agent_node_structured_run_suppresses_tool_activity_and_stream_chunks():
     result = completed.node_run_result
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
     assert result.outputs == {"text": "hello agent", "summary": "Short summary"}
+    (action,) = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
+    assert json.loads(action["data"]["tool_input"]) == {"script": "ls -la", "timeout": 30}
+    assert action["data"]["tool_output"] == "a.txt"
+
     agent_backend = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["agent_backend"]
     assert agent_backend["run_id"] == "fake-run-1"
     assert agent_backend["status"] == "succeeded"
@@ -1625,6 +1637,9 @@ def test_agent_node_default_value_strategy_suppresses_tool_activity_and_stream_c
     result = completed.node_run_result
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
     assert result.outputs == {"text": "hello agent"}
+    (action,) = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
+    assert json.loads(action["data"]["tool_input"]) == {"script": "ls -la", "timeout": 30}
+    assert action["data"]["tool_output"] == "a.txt"
 
 
 def test_agent_node_output_routes_suppress_tool_activity_and_stream_chunks():
@@ -1655,6 +1670,9 @@ def test_agent_node_output_routes_suppress_tool_activity_and_stream_chunks():
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
     assert result.edge_source_handle == "route-1"
     assert result.outputs == {"text": "hello agent", "switch": "route-1"}
+    (action,) = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
+    assert json.loads(action["data"]["tool_input"]) == {"script": "ls -la", "timeout": 30}
+    assert action["data"]["tool_output"] == "a.txt"
 
 
 def test_agent_node_non_stream_run_consumes_tool_events_without_logs():
@@ -1686,6 +1704,9 @@ def test_agent_node_transport_failure_closes_unfinished_tool_calls(stream_text: 
     assert isinstance(terminal, AgentBackendRunCancelledInternalEvent)
     assert failure is not None
     assert failure.node_run_result.error == "stream failed mid-tool"
+    (action,) = failure.node_run_result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
+    assert action["status"] == "failed"
+    assert action["error"] == "stream failed mid-tool"
 
 
 @pytest.mark.parametrize("stream_text", [True, False])
@@ -1989,3 +2010,36 @@ def test_enabled_routes_reject_default_value_before_execution():
     )
     with pytest.raises(ValueError, match="default-value"):
         _node(binding_resolver=resolver, error_strategy=ErrorStrategy.DEFAULT_VALUE)
+
+
+def test_agent_node_retains_tool_calls_from_failed_and_successful_output_attempts() -> None:
+    """A retry may reuse tool call IDs, but both backend runs must remain visible."""
+
+    class RetryingBackendClient(ToolActivityBackendClient):
+        @override
+        def _events(self, run_id: str):
+            self._output = {"score": "invalid" if run_id == "fake-run-1" else 42}
+            self.run_id = "fake-run-2"
+            return super()._events(run_id)
+
+    node = _node(
+        declared_outputs=[
+            {"name": "score", "type": "number", "failure_strategy": {"retry": {"enabled": True, "max_retries": 1}}}
+        ],
+        agent_backend_client=RetryingBackendClient(),
+    )
+    result = list(node._run())[-1].node_run_result
+    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+    actions = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
+    assert [(a["message_id"], a["metadata"]["attempt"]) for a in actions] == [
+        ("fake-run-1:call-1", 0),
+        ("fake-run-2:call-1", 1),
+    ]
+
+
+def test_cancelled_run_retains_the_terminal_tool_status() -> None:
+    """An unfinished call on cancellation must be closed in persisted history."""
+    result = list(_node(agent_backend_client=ToolCallThenCancelledBackendClient())._run())[-1].node_run_result
+    (action,) = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
+    assert action["status"] == "cancelled"
+    assert action["error"] == "user_stop"

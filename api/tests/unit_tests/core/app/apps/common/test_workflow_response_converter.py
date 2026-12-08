@@ -43,7 +43,7 @@ from core.workflow.system_variables import build_system_variables
 from graphon.engine_events import GraphRunPausedEvent
 from graphon.entities import WorkflowStartReason
 from graphon.entities.pause_reason import HitlRequired
-from graphon.enums import BuiltinNodeTypes
+from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey
 from graphon.file import FILE_MODEL_IDENTITY, File, FileTransferMethod, FileType
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables.segments import ArrayFileSegment, FileSegment, StringSegment
@@ -1974,3 +1974,21 @@ def sqlite_pause_session(sqlite_session: Session, monkeypatch: pytest.MonkeyPatc
     """Bind pause-response queries to the shared SQLite session's database."""
     monkeypatch.setattr(workflow_response_converter, "db", SimpleNamespace(engine=sqlite_session.get_bind()))
     return sqlite_session
+
+
+@pytest.mark.parametrize(
+    "invoke_from", [InvokeFrom.SERVICE_API, InvokeFrom.OPENAPI, InvokeFrom.WEB_APP, InvokeFrom.DEBUGGER]
+)
+def test_agent_action_history_is_only_streamed_to_debugger(invoke_from: InvokeFrom) -> None:
+    """Given V2 metadata, only debug streams include history and persistence keeps the original."""
+    converter = _workflow_pause_events_build_converter(invoke_from=invoke_from)
+    key = WorkflowNodeExecutionMetadataKey.AGENT_LOG
+    history = [{"message_id": "run:call", "data": {"tool_input": "private"}}]
+    original = {key: {"attempt": 1, "action_logs": history, "action_logs_truncated": True}}
+
+    streamed = converter._merge_metadata(original, None)
+
+    assert streamed == (original if invoke_from == InvokeFrom.DEBUGGER else {key: {"attempt": 1}})
+    assert original[key]["action_logs"] == history
+    assert original[key]["action_logs_truncated"] is True
+    assert converter._merge_metadata({key: history}, None) == {key: history}

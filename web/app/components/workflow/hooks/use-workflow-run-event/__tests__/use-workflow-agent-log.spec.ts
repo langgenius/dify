@@ -104,3 +104,22 @@ it('skips Agent v2 tool snapshots so they never enter node tracing', () => {
   expect(traces).toHaveLength(1)
   expect(traces[0]!.execution_metadata?.agent_log).toBeUndefined()
 })
+
+it('does not overwrite saved Agent V2 metadata with a late legacy event', () => {
+  const agent_log = { agent_backend: {}, action_logs: [] }
+  const tracing = createNodeTracing({
+    id: 'execution-1',
+    node_id: 'n1',
+    execution_metadata: { total_tokens: 0, total_price: 0, currency: 'USD', agent_log },
+  })
+  const { result, store } = renderWorkflowHook(useWorkflowAgentLog, {
+    initialStoreState: {
+      workflowRunningData: baseRunningData({ tracing: [tracing] }),
+    },
+  })
+
+  act(() => result.current.handleWorkflowAgentLog(event('legacy')))
+  expect(store.getState().workflowRunningData!.tracing![0]!.execution_metadata?.agent_log).toEqual(
+    agent_log,
+  )
+})
