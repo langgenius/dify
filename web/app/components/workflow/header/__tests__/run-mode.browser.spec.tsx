@@ -147,12 +147,20 @@ it('keeps trigger and run-all actions inaccessible until downstream validation p
   expect(runAll).toHaveBeenCalledExactlyOnceWith(['schedule-node'])
 })
 
-it('keeps Stop available with validation errors during an active run', async () => {
+it.each([
+  { status: WorkflowRunningStatus.Running },
+  { status: WorkflowRunningStatus.Paused, external_wait: true },
+])('keeps Stop available with validation errors during an active $status run', async (result) => {
   const screen = await setup({
     workflowRunningData: {
       task_id: 'task-1',
-      result: { status: WorkflowRunningStatus.Running },
-    } as NonNullable<WorkflowProviderOptions['initialStoreState']>['workflowRunningData'],
+      result: {
+        inputs_truncated: false,
+        process_data_truncated: false,
+        outputs_truncated: false,
+        ...result,
+      },
+    },
   })
   await screen
     .getByRole('button', {
@@ -160,4 +168,25 @@ it('keeps Stop available with validation errors during an active run', async () 
     })
     .click()
   expect(stop).toHaveBeenCalledExactlyOnceWith('task-1')
+})
+
+it('keeps the existing run control while waiting for human input', async () => {
+  const screen = await setup({
+    workflowRunningData: {
+      task_id: 'task-1',
+      result: {
+        status: WorkflowRunningStatus.Paused,
+        human_input_wait: true,
+        inputs_truncated: false,
+        process_data_truncated: false,
+        outputs_truncated: false,
+      },
+    },
+  })
+  await expect.element(screen.getByRole('button', { name: /workflow.common.run/ })).toBeVisible()
+  await expect
+    .element(
+      screen.getByRole('button', { name: 'workflowDebug.debug.variableInspect.trigger.stop' }),
+    )
+    .not.toBeInTheDocument()
 })

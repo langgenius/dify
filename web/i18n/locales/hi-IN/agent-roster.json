@@ -235,6 +235,7 @@
   "external.references": "{{name}} का उपयोग करने वाले ऐप",
   "external.searchPlaceholder": "एजेंट खोजें…",
   "external.updated": "{{time}} अपडेट किया गया",
+  "external.workflow.cancellationRequestSent": "रद्द करने का अनुरोध भेज दिया गया",
   "external.workflow.detailUnavailable": "एजेंट का विवरण उपलब्ध नहीं है। अपनी पहुँच जाँचें या दूसरा एजेंट चुनें।",
   "external.workflow.disabled": "यह एजेंट अक्षम है। चलाने या प्रकाशित करने से पहले इसे सक्षम करें।",
   "external.workflow.loadMore": "और एजेंट लोड करें",

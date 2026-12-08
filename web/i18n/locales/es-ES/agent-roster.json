@@ -238,6 +238,7 @@
   "external.references": "Aplicaciones que usan {{name}}",
   "external.searchPlaceholder": "Buscar agentes…",
   "external.updated": "Actualizado {{time}}",
+  "external.workflow.cancellationRequestSent": "Solicitud de cancelación enviada",
   "external.workflow.detailUnavailable": "Los detalles del agente no están disponibles. Comprueba tu acceso o selecciona otro agente.",
   "external.workflow.disabled": "Este agente está desactivado. Actívalo antes de ejecutar o publicar.",
   "external.workflow.loadMore": "Cargar más agentes",

@@ -235,6 +235,7 @@
   "external.references": "برنامه‌های استفاده‌کننده از {{name}}",
   "external.searchPlaceholder": "جستجوی عامل‌ها…",
   "external.updated": "به‌روزرسانی {{time}}",
+  "external.workflow.cancellationRequestSent": "درخواست لغو ارسال شد",
   "external.workflow.detailUnavailable": "جزئیات عامل در دسترس نیست. دسترسی خود را بررسی کنید یا عامل دیگری انتخاب کنید.",
   "external.workflow.disabled": "این عامل غیرفعال است. پیش از اجرا یا انتشار آن را فعال کنید.",
   "external.workflow.loadMore": "بارگیری عامل‌های بیشتر",

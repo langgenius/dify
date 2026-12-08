@@ -235,6 +235,7 @@
   "external.references": "{{name}}을(를) 사용하는 앱",
   "external.searchPlaceholder": "에이전트 검색…",
   "external.updated": "{{time}} 업데이트됨",
+  "external.workflow.cancellationRequestSent": "취소 요청을 보냈습니다",
   "external.workflow.detailUnavailable": "에이전트 세부 정보를 사용할 수 없습니다. 접근 권한을 확인하거나 다른 에이전트를 선택하세요.",
   "external.workflow.disabled": "이 에이전트는 비활성화되어 있습니다. 실행하거나 게시하기 전에 활성화하세요.",
   "external.workflow.loadMore": "에이전트 더 불러오기",

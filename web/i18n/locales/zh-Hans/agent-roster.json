@@ -235,6 +235,7 @@
   "external.references": "使用 {{name}} 的应用",
   "external.searchPlaceholder": "搜索 Agent…",
   "external.updated": "更新于 {{time}}",
+  "external.workflow.cancellationRequestSent": "已发送取消请求",
   "external.workflow.detailUnavailable": "Agent 详情不可用。请检查访问权限或选择其他 Agent。",
   "external.workflow.disabled": "此 Agent 已停用。请在运行或发布前将其启用。",
   "external.workflow.loadMore": "加载更多 Agent",

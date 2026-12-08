@@ -241,6 +241,7 @@
   "external.references": "Приложения, использующие {{name}}",
   "external.searchPlaceholder": "Поиск агентов…",
   "external.updated": "Обновлено {{time}}",
+  "external.workflow.cancellationRequestSent": "Запрос на отмену отправлен",
   "external.workflow.detailUnavailable": "Сведения об агенте недоступны. Проверьте доступ или выберите другого агента.",
   "external.workflow.disabled": "Этот агент отключён. Включите его перед запуском или публикацией.",
   "external.workflow.loadMore": "Загрузить больше агентов",

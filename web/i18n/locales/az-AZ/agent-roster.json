@@ -235,6 +235,7 @@
   "external.references": "{{name}} istifadə edən tətbiqlər",
   "external.searchPlaceholder": "Agentləri axtar…",
   "external.updated": "Yenilənib: {{time}}",
+  "external.workflow.cancellationRequestSent": "Ləğvetmə sorğusu göndərildi",
   "external.workflow.detailUnavailable": "Agent təfərrüatları əlçatan deyil. Girişinizi yoxlayın və ya başqa agent seçin.",
   "external.workflow.disabled": "Bu agent deaktivdir. İcra etməzdən və ya yayımlamazdan əvvəl aktivləşdirin.",
   "external.workflow.loadMore": "Daha çox agent yüklə",

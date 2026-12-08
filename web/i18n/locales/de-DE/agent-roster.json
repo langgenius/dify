@@ -235,6 +235,7 @@
   "external.references": "Apps, die {{name}} verwenden",
   "external.searchPlaceholder": "Agenten suchen…",
   "external.updated": "Aktualisiert {{time}}",
+  "external.workflow.cancellationRequestSent": "Abbruchanforderung gesendet",
   "external.workflow.detailUnavailable": "Agentendetails sind nicht verfügbar. Prüfen Sie Ihre Zugriffsrechte oder wählen Sie einen anderen Agenten.",
   "external.workflow.disabled": "Dieser Agent ist deaktiviert. Aktivieren Sie ihn vor dem Ausführen oder Veröffentlichen.",
   "external.workflow.loadMore": "Weitere Agenten laden",

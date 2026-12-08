@@ -241,6 +241,7 @@
   "external.references": "Застосунки, що використовують {{name}}",
   "external.searchPlaceholder": "Пошук агентів…",
   "external.updated": "Оновлено {{time}}",
+  "external.workflow.cancellationRequestSent": "Запит на скасування надіслано",
   "external.workflow.detailUnavailable": "Відомості про агента недоступні. Перевірте доступ або виберіть іншого агента.",
   "external.workflow.disabled": "Цього агента вимкнено. Увімкніть його перед запуском або публікацією.",
   "external.workflow.loadMore": "Завантажити більше агентів",

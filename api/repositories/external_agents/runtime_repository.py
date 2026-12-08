@@ -56,6 +56,7 @@ from services.external_agents.runtime_contracts import (
     RuntimeScope,
     RuntimeSettings,
     SubmissionState,
+    WorkflowExecutionFence,
 )
 
 _INVOCATION = TypeAdapter(Invocation)
@@ -804,9 +805,10 @@ class ExternalRuntimeRepository:
             self._write(row, updated)
             return updated
 
-    def execution_stopped(self, scope: RuntimeScope, identity: ExecutionIdentity) -> bool:
+    def execution_fence(self, scope: RuntimeScope, identity: ExecutionIdentity) -> WorkflowExecutionFence:
+        """Read the owner-scoped workflow fence. Only an explicit Stop authorizes remote cancellation."""
         if identity.workflow_run_id is None:
-            return False
+            return WorkflowExecutionFence.ACTIVE
         with self._sessions() as session:
             self._owner(session, scope)
             run = session.scalar(
@@ -818,7 +820,17 @@ class ExternalRuntimeRepository:
                     WorkflowRun.created_by_role == scope.actor_role,
                 )
             )
-            return run is None or run.stop_requested_at is not None or str(run.status) not in {"running", "paused"}
+            if run is None:
+                return WorkflowExecutionFence.INACTIVE
+            if run.status in (WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED):
+                return (
+                    WorkflowExecutionFence.USER_STOPPED
+                    if run.stop_requested_at is not None
+                    else WorkflowExecutionFence.ACTIVE
+                )
+            if run.status == WorkflowExecutionStatus.STOPPED and run.error == "User requested stop":
+                return WorkflowExecutionFence.USER_STOPPED
+            return WorkflowExecutionFence.INACTIVE
 
     def save(
         self,

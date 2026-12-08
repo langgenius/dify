@@ -217,7 +217,21 @@ class WorkflowRunService:
             workflow_run_id=run_id,
         )
         with self._session_factory() as session:
-            return assemble_workflow_node_execution_traces(node_executions, self._node_executions, session=session)
+            traces = assemble_workflow_node_execution_traces(node_executions, self._node_executions, session=session)
+        if workflow_run.status == WorkflowExecutionStatus.STOPPED:
+            # Remote cancellation is asynchronous. Project current evidence on
+            # reads instead of rewriting an already finalized node execution.
+            sent = self._workflow_runs.get_sent_external_cancellations(
+                tenant_id=context.active_workspace_id, app_id=app_id, run_id=run_id
+            )
+            for trace in traces:
+                if trace.retry_index is None and (invocation_id := sent.get(trace.id)) is not None:
+                    trace.process_data = {
+                        **(trace.process_data or {}),
+                        "external_invocation_id": invocation_id,
+                        "external_agent_cancellation_requested": True,
+                    }
+        return traces
 
     def get_workflow_tool_node_executions(
         self,
