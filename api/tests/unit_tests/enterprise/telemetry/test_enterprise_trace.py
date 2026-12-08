@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from core.ops.entities.trace_entity import (
+    BaseTraceInfo,
     DatasetRetrievalTraceInfo,
     DraftNodeExecutionTrace,
     GenerateNameTraceInfo,
@@ -20,6 +22,7 @@ from core.ops.entities.trace_entity import (
     WorkflowNodeTraceInfo,
     WorkflowTraceInfo,
 )
+from enterprise.telemetry.enterprise_trace import EnterpriseOtelTrace
 from enterprise.telemetry.entities import (
     EnterpriseTelemetryCounter,
     EnterpriseTelemetryEvent,
@@ -1325,3 +1328,68 @@ class TestPromptGenerationTrace:
             trace_handler._prompt_generation_trace(make_prompt_generation_info())
 
         assert mock_emit.call_args[1]["tenant_id"] == "tenant-abc"
+
+
+# ---------------------------------------------------------------------------
+# Error text gating
+# ---------------------------------------------------------------------------
+
+_ERROR_TEXT = "failed on: user text"
+
+
+def _emitted_attributes(
+    trace_handler: EnterpriseOtelTrace, mock_exporter: MagicMock, info: BaseTraceInfo
+) -> list[dict[str, object]]:
+    """Return the attributes of every span and log emitted for one trace record."""
+    with (
+        patch("enterprise.telemetry.enterprise_trace.emit_telemetry_log") as log,
+        patch("enterprise.telemetry.enterprise_trace.emit_metric_only_event") as event,
+    ):
+        trace_handler.trace(info)
+    emitted = [call.kwargs["attributes"] for call in (*log.call_args_list, *event.call_args_list)]
+    return emitted + [call.args[1] for call in mock_exporter.export_span.call_args_list]
+
+
+def _generate_name_info(error: str | None) -> GenerateNameTraceInfo:
+    return make_generate_name_info(metadata={"app_id": "app-001", "tenant_id": "tenant-abc", "error": error})
+
+
+@pytest.mark.parametrize(
+    ("make_info", "name", "ref"),
+    [
+        (lambda error: make_workflow_info(error=error), "workflow", "ref:workflow_run_id=run-001"),
+        (lambda error: make_node_info(error=error), "node", "ref:node_execution_id=ne-001"),
+        (lambda error: make_draft_node_info(error=error), "node", "ref:node_execution_id=ne-draft-001"),
+        (lambda error: make_message_info(error=error), "message", "ref:message_id=msg-001"),
+        (lambda error: make_tool_info(error=error), "tool", "ref:message_id=msg-001"),
+        (lambda error: make_suggested_question_info(error=error), "suggested_question", "ref:message_id=msg-001"),
+        (lambda error: make_dataset_retrieval_info(error=error), "retrieval", "ref:message_id=msg-001"),
+        (_generate_name_info, "generate_name", "ref:conversation_id=conv-001"),
+        (
+            lambda error: make_prompt_generation_info(error=error, trace_id="t-1"),
+            "prompt_generation",
+            "ref:trace_id=t-1",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    ("include_content", "error"), [(False, _ERROR_TEXT), (True, _ERROR_TEXT), (False, None), (True, None)]
+)
+def test_error_text_follows_include_content(
+    make_info: Callable[[str | None], BaseTraceInfo],
+    name: str,
+    ref: str,
+    include_content: bool,
+    error: str | None,
+    trace_handler: EnterpriseOtelTrace,
+    mock_exporter: MagicMock,
+) -> None:
+    mock_exporter.include_content = include_content
+    expected = ref if error and not include_content else error
+
+    emitted = _emitted_attributes(trace_handler, mock_exporter, make_info(error))
+
+    assert emitted
+    for attributes in emitted:
+        assert attributes[f"dify.{name}.error"] == expected
+        assert f"dify.{name}.status" in attributes
