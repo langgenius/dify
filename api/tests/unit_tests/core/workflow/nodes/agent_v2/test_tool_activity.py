@@ -860,9 +860,11 @@ def test_action_logs_are_redacted_in_call_order_without_changing_stream_snapshot
     projector.handle(_tool_result("b", content="second"))
     (live,) = projector.handle(_tool_result("a", content='{"api_key":"private","result":"first"}', outcome="failure"))
     projector.finish("succeeded")
-    metadata = {"attempt": 1}
+    metadata: dict[str, object] = {"attempt": 1}
     projector.append_action_logs(metadata)
-    first, second = metadata["action_logs"]
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    first, second = logs
     assert first["message_id"] == "run-1:a"
     assert first["status"] == "failed"
     assert first["metadata"]["attempt"] == 1

@@ -651,7 +651,8 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         projector.append_action_logs(metadata)
         if transport_failure is not None:
             # The transport failure was built before unfinished calls were closed.
-            transport_failure.node_run_result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG] = metadata
+            result = transport_failure.node_run_result
+            result.metadata = {**result.metadata, WorkflowNodeExecutionMetadataKey.AGENT_LOG: metadata}
         if stream_text:
             for activity in closed:
                 yield self._agent_log_event(activity)
