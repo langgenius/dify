@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
-import PlanComp from '../index'
+import { PlanComp } from '../index'
 
 const getSubscription = vi.hoisted(() => vi.fn())
 
@@ -19,11 +19,11 @@ vi.mock('@/service/console', async (importOriginal) => {
 })
 
 vi.mock('@/app/components/billing/usage-info', () => ({
-  default: () => null,
+  UsageInfo: () => null,
 }))
 
 vi.mock('@/app/components/billing/usage-info/vector-space-info', () => ({
-  default: () => null,
+  VectorSpaceInfo: () => null,
 }))
 
 vi.mock('../assets/professional', () => ({
