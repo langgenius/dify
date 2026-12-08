@@ -2129,7 +2129,7 @@ def test_agent_node_retains_tool_calls_from_failed_and_successful_output_attempt
 
     class RetryingBackendClient(ToolActivityBackendClient):
         @override
-        def _events(self, run_id: str):
+        def _events(self, run_id: str) -> tuple[RunEvent, ...]:
             self._output = {"score": "invalid" if run_id == "fake-run-1" else 42}
             self.run_id = "fake-run-2"
             return super()._events(run_id)
@@ -2140,7 +2140,9 @@ def test_agent_node_retains_tool_calls_from_failed_and_successful_output_attempt
         ],
         agent_backend_client=RetryingBackendClient(),
     )
-    result = list(node._run())[-1].node_run_result
+    completed = list(node._run())[-1]
+    assert isinstance(completed, StreamCompletedEvent)
+    result = completed.node_run_result
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
     actions = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
     assert [(a["message_id"], a["metadata"]["attempt"]) for a in actions] == [
@@ -2151,7 +2153,9 @@ def test_agent_node_retains_tool_calls_from_failed_and_successful_output_attempt
 
 def test_cancelled_run_retains_the_terminal_tool_status() -> None:
     """An unfinished call on cancellation must be closed in persisted history."""
-    result = list(_node(agent_backend_client=ToolCallThenCancelledBackendClient())._run())[-1].node_run_result
+    completed = list(_node(agent_backend_client=ToolCallThenCancelledBackendClient())._run())[-1]
+    assert isinstance(completed, StreamCompletedEvent)
+    result = completed.node_run_result
     (action,) = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
     assert action["status"] == "cancelled"
     assert action["error"] == "user_stop"
