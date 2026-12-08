@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 from celery import shared_task
 from kombu.exceptions import OperationalError as BrokerOperationalError
-from sqlalchemy import and_, or_, select
+from sqlalchemy import String, and_, cast, or_, select
 from sqlalchemy.orm import sessionmaker
 
 from configs import dify_config
@@ -114,7 +114,8 @@ def _handle_global_timeout(
             select(HumanInputForm.id)
             .join(
                 WorkflowPauseReason,
-                (WorkflowPauseReason.form_id == HumanInputForm.id) & (WorkflowPauseReason.pause_id == pause_model.id),
+                (WorkflowPauseReason.form_id == cast(HumanInputForm.id, String))
+                & (WorkflowPauseReason.pause_id == pause_model.id),
             )
             .where(
                 HumanInputForm.id == form_id,
@@ -159,7 +160,8 @@ def _terminal_pauses(
         .join(WorkflowPause, WorkflowPause.workflow_run_id == WorkflowRun.id)
         .join(
             WorkflowPauseReason,
-            (WorkflowPauseReason.pause_id == WorkflowPause.id) & (WorkflowPauseReason.form_id == HumanInputForm.id),
+            (WorkflowPauseReason.pause_id == WorkflowPause.id)
+            & (WorkflowPauseReason.form_id == cast(HumanInputForm.id, String)),
         )
         .where(
             HumanInputForm.form_kind == HumanInputFormKind.RUNTIME,
