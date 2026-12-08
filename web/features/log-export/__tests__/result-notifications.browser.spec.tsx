@@ -17,6 +17,8 @@ import {
   taskId,
 } from '@/app/components/app/log/__tests__/log-export-fixtures'
 import { logsStateCache } from '@/app/components/app/log/list-query'
+import { toast } from '@/app/notifications'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import appLog from '@/i18n/locales/en-US/app-log.json'
 import common from '@/i18n/locales/en-US/common.json'
 import requestErrors from '@/i18n/locales/en-US/request-errors.json'
@@ -25,7 +27,7 @@ import { LOG_EXPORT_RESULTS_CHANGED } from '@/service/console/policies/shared'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
@@ -209,6 +211,7 @@ async function renderConsole(withLogs = false) {
     interpolation: { escapeValue: false },
   })
   const { wrapper: ConsoleProvider, queryClient } = createConsoleQueryWrapper({
+    queryClient: createConsoleQueryClient({ caches: createErrorToastCaches() }),
     accountProfile: { id: logExportAccountId, timezone: 'UTC' },
     currentWorkspace: { id: TEST_WORKSPACE_ID, role: 'admin' },
     systemFeatures: { deployment_edition: 'COMMUNITY', is_email_setup: false },
@@ -379,9 +382,10 @@ it('shows at most three offline results, refills on dismissal, and uses one card
 it('downloads through the existing kind/workspace route, and consumes the card across tabs', async () => {
   const downloads = captureLogExportDownloads()
   resultsByScope.set(scopeKey(currentScope), [createResult({ kind: 'workflow' })])
+  const pending = hold(resultActions().delete)
   await renderConsole()
   await readyCard().getByRole('button', { name: 'Download' }).click()
-  await expect.poll(() => downloads.length).toBe(1)
+  await pending.arrived
   expect(downloads).toEqual([
     {
       href: `/log-exports/${TEST_WORKSPACE_ID}/workflow/${appId}/${taskId}`,
@@ -390,6 +394,8 @@ it('downloads through the existing kind/workspace route, and consumes the card a
       frame: null,
     },
   ])
+  await expect.element(readyCard()).toBeVisible()
+  pending.release()
   await expect.element(readyCard()).not.toBeInTheDocument()
   expect(resultPage(currentScope)).toEqual([])
   finish('failed', retryId)
@@ -398,6 +404,48 @@ it('downloads through the existing kind/workspace route, and consumes the card a
   resultsByScope.set(scopeKey(currentScope), [])
   announceOtherTab()
   await expect.element(failedCard()).not.toBeInTheDocument()
+})
+
+it('keeps the ready card retryable without an error toast if consuming it after download fails', async () => {
+  const downloads = captureLogExportDownloads()
+  const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '')
+  const pending = hold(resultActions().delete)
+  resultsByScope.set(scopeKey(currentScope), [createResult()])
+  await renderConsole()
+  const download = readyCard().getByRole('button', { name: 'Download' })
+  await download.click()
+  await pending.arrived
+  expect(downloads).toHaveLength(1)
+  await expect.element(readyCard()).toBeVisible()
+  pending.reject(apiError({ status: 503, message: 'Temporary outage' }))
+  await expect.element(download).toBeEnabled()
+  expect(errorToast).not.toHaveBeenCalled()
+  await download.click()
+  await expect.element(readyCard()).not.toBeInTheDocument()
+  expect(downloads).toHaveLength(2)
+})
+
+it('does not start another download when consumption settles after switching workspaces', async () => {
+  const downloads = captureLogExportDownloads()
+  const pending = hold(resultActions().delete)
+  resultsByScope.set(scopeKey(currentScope), [createResult()])
+  resultsByScope.set(scopeKey({ workspace_id: secondWorkspace, account_id: logExportAccountId }), [
+    createResult({ task_id: retryId, app_name: 'Other workspace' }),
+  ])
+  const { queryClient } = await renderConsole()
+  await readyCard().getByRole('button', { name: 'Download' }).click()
+  expect(await pending.arrived).toEqual({
+    params: { export_kind: 'conversation', target_id: appId, task_id: taskId },
+    query: currentScope,
+  })
+  expect(downloads).toHaveLength(1)
+  seedCurrentWorkspaceQuery(queryClient, { id: secondWorkspace, role: 'owner' })
+  await expect.element(cardRegion().getByText('Other workspace')).toBeVisible()
+  pending.release()
+  await expect.poll(() => resultPage(currentScope)).toEqual([])
+  await expect.poll(() => queryClient.isMutating()).toBe(0)
+  expect(downloads).toHaveLength(1)
+  await expect.element(cardRegion().getByText('Other workspace')).toBeVisible()
 })
 
 it('displays inclusive Agent custom and relative ends without changing other export kinds', async () => {

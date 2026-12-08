@@ -96,6 +96,9 @@ function LogExportResultTracker({
   })
   const query = useInfiniteQuery(options)
   const dismiss = useMutation(logExportResultApi.delete.mutationOptions())
+  const consume = useMutation(
+    logExportResultApi.delete.mutationOptions({ meta: { errorToast: false } }),
+  )
   const retry = useMutation(
     logExportResultApi.post.mutationOptions({ meta: { errorToast: false } }),
   )
@@ -116,9 +119,7 @@ function LogExportResultTracker({
             pageResults
               .filter(
                 (result) =>
-                  Date.parse(result.expires_at) > now &&
-                  !visibleProgress.has(result.task_id) &&
-                  !dismissing.includes(result.task_id),
+                  Date.parse(result.expires_at) > now && !visibleProgress.has(result.task_id),
               )
               .map((result) => [result.task_id, result]),
           ).values(),
@@ -190,6 +191,7 @@ function LogExportResultTracker({
               key={result.task_id}
               result={result}
               timezone={timezone}
+              dismissing={dismissing.includes(result.task_id)}
               retrying={retry.isPending && retry.variables.params.task_id === result.task_id}
               retryDisabled={retry.isPending || retryDialog !== undefined}
               retryError={
@@ -206,14 +208,9 @@ function LogExportResultTracker({
                     appId: result.app_id,
                     taskId: result.task_id,
                   })
-                  // A native redirect must not interrupt saving the user's choice.
-                  // The file remains downloadable if dismissal itself fails.
-                  void dismiss
-                    .mutateAsync(resultInput(result, scope))
-                    .catch(() => {})
-                    .finally(() => {
-                      if (url) downloadUrl({ url })
-                    })
+                  if (!url) return
+                  consume.mutate(resultInput(result, scope))
+                  downloadUrl({ url })
                 } else {
                   retry.mutate(resultInput(result, scope), {
                     onSuccess: (task) => setRetryDialog({ result, task }),
@@ -267,6 +264,7 @@ function LogExportResultTracker({
 function LogExportResultCard({
   result,
   timezone,
+  dismissing,
   retrying,
   retryDisabled,
   retryError,
@@ -275,6 +273,7 @@ function LogExportResultCard({
 }: {
   result: Result
   timezone: string
+  dismissing: boolean
   retrying: boolean
   retryDisabled: boolean
   retryError: unknown
@@ -334,7 +333,8 @@ function LogExportResultCard({
           variant="secondary"
           size="small"
           loading={retrying}
-          disabled={!ready && retryDisabled}
+          disabled={dismissing || (!ready && retryDisabled)}
+          focusableWhenDisabled={dismissing || retrying}
           onClick={onAction}
         >
           {ready
@@ -345,7 +345,8 @@ function LogExportResultCard({
       <IconButton
         size="sm"
         aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-        disabled={retrying}
+        disabled={retrying || dismissing}
+        focusableWhenDisabled={dismissing}
         onClick={onDismiss}
       >
         <span className="i-ri-close-line size-4" aria-hidden />
