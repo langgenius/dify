@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, datetime
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import (
@@ -22,7 +22,18 @@ from pydantic import (
 
 from domain.knowledge_fs.source_edit import normalize_source_url as normalize_website_url
 from fields.base import ResponseModel
+from fields.knowledge_fs.quality import KnowledgeFSTraceScoresResponse
 from fields.knowledge_fs.query_image import KnowledgeFSQueryImageResponse
+from fields.knowledge_fs.sources import (
+    KnowledgeFSOnlineDocumentWorkflowImportItemPayload,
+    KnowledgeFSOnlineDriveWorkflowImportItemPayload,
+    KnowledgeFSSourceEditOnlineDocumentSelectionPayload,
+    KnowledgeFSSourceEditOnlineDriveSelectionPayload,
+    KnowledgeFSSourceEditWebsiteSelectionPayload,
+    KnowledgeFSSourceSyncPolicyPayload,
+    KnowledgeFSSyncPolicyFields,
+)
+from fields.knowledge_fs.space_settings import KnowledgeFSActiveProfileRevisions
 from models.knowledge_fs import (
     KnowledgeFSAppSpaceJoinStatus,
     KnowledgeFSAppSpaceJoinType,
@@ -166,29 +177,6 @@ class KnowledgeFSInitialWebsiteSelectionPayload(BaseModel):
         canonical_url = normalize_website_url(self.canonical_url or self.source_url)
         object.__setattr__(self, "canonical_url", canonical_url)
         return self
-
-
-class KnowledgeFSOnlineDocumentWorkflowImportItemPayload(BaseModel):
-    etag: str | None = Field(default=None, max_length=1_024)
-    last_edited_time: str | None = Field(default=None, max_length=128, alias="lastEditedTime")
-    name: str | None = Field(default=None, max_length=500)
-    page_id: str = Field(min_length=1, max_length=1_024, alias="pageId")
-    provider_item_id: str = Field(min_length=1, max_length=1_024, alias="providerItemId")
-    type: str = Field(min_length=1, max_length=128)
-    workspace_id: str = Field(min_length=1, max_length=1_024, alias="workspaceId")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSOnlineDriveWorkflowImportItemPayload(BaseModel):
-    bucket: str | None = Field(default=None, max_length=1_024)
-    etag: str | None = Field(default=None, max_length=1_024)
-    id: str = Field(min_length=1, max_length=1_024)
-    mime_type: str | None = Field(default=None, max_length=255, alias="mimeType")
-    name: str = Field(min_length=1, max_length=500)
-    provider_item_id: str = Field(min_length=1, max_length=1_024, alias="providerItemId")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
 
 
 class KnowledgeFSInitialSyncPolicyPayload(BaseModel):
@@ -1081,11 +1069,6 @@ class KnowledgeFSReadinessIssue(ResponseModel):
     retryable: bool
 
 
-class KnowledgeFSActiveProfileRevisions(ResponseModel):
-    embedding: int | None = Field(default=None, ge=1)
-    retrieval: int | None = Field(default=None, ge=1)
-
-
 class KnowledgeFSSettingsResponse(ResponseModel):
     revision: int = Field(ge=1)
     configuration_state: Literal["active", "pending-validation", "setup-required", "validation-failed"] = Field(
@@ -1599,51 +1582,12 @@ class KnowledgeFSSourceListResponse(ResponseModel):
     next_cursor: str | None = Field(default=None, validation_alias=AliasChoices("next_cursor", "nextCursor"))
 
 
-class KnowledgeFSSourceEditWebsiteSelectionPayload(BaseModel):
-    kind: Literal["website_crawl"]
-    source_urls: list[str] = Field(min_length=1, max_length=200, alias="sourceUrls")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSSourceEditOnlineDocumentSelectionPayload(BaseModel):
-    items: list[KnowledgeFSOnlineDocumentWorkflowImportItemPayload] = Field(min_length=1, max_length=200)
-    kind: Literal["online_document"]
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSSourceEditOnlineDriveSelectionPayload(BaseModel):
-    items: list[KnowledgeFSOnlineDriveWorkflowImportItemPayload] = Field(min_length=1, max_length=200)
-    kind: Literal["online_drive"]
-
-    model_config = ConfigDict(extra="forbid")
-
-
 KnowledgeFSSourceEditSelectionPayload = Annotated[
     KnowledgeFSSourceEditWebsiteSelectionPayload
     | KnowledgeFSSourceEditOnlineDocumentSelectionPayload
     | KnowledgeFSSourceEditOnlineDriveSelectionPayload,
     Field(discriminator="kind"),
 ]
-
-
-class KnowledgeFSSyncPolicyFields(BaseModel):
-    """Sync policy fields and rules shared by every endpoint that accepts a sync policy."""
-
-    custom_interval_seconds: int | None = Field(default=None, ge=3_600, le=2_592_000, alias="customIntervalSeconds")
-    enabled: bool
-    mode: Literal["manual", "interval", "custom"]
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-    @model_validator(mode="after")
-    def validate_custom_interval(self) -> Self:
-        if self.mode == "custom" and self.custom_interval_seconds is None:
-            raise ValueError("customIntervalSeconds is required for a custom sync policy")
-        if self.mode != "custom" and self.custom_interval_seconds is not None:
-            raise ValueError("customIntervalSeconds is only valid for a custom sync policy")
-        return self
 
 
 class KnowledgeFSSourceEditSyncPolicyPayload(KnowledgeFSSyncPolicyFields):
@@ -1872,11 +1816,6 @@ class KnowledgeFSSourceConnectionResponse(ResponseModel):
 class KnowledgeFSSourceConnectionListResponse(ResponseModel):
     data: list[KnowledgeFSSourceConnectionResponse] = Field(validation_alias=AliasChoices("data", "items"))
     next_cursor: str | None = Field(default=None, validation_alias=AliasChoices("next_cursor", "nextCursor"))
-
-
-class KnowledgeFSSourceSyncPolicyPayload(KnowledgeFSSyncPolicyFields):
-    expected_revision: int = Field(ge=0, alias="expectedRevision")
-    expected_source_version: int = Field(ge=1, alias="expectedSourceVersion")
 
 
 class KnowledgeFSSourceWorkflowCancelPayload(BaseModel):
@@ -2369,12 +2308,6 @@ class KnowledgeFSTraceProfileResponse(ResponseModel):
     retrieval_profile_revision: int | None = Field(
         default=None, ge=1, validation_alias=AliasChoices("retrieval_profile_revision", "retrievalProfileRevision")
     )
-
-
-class KnowledgeFSTraceScoresResponse(ResponseModel):
-    final: float | None = Field(default=None, ge=0, le=1)
-    rerank: float | None = Field(default=None, ge=0, le=1)
-    retrieval: float | None = Field(default=None, ge=0, le=1)
 
 
 class KnowledgeFSTraceStageResponse(ResponseModel):

@@ -35,6 +35,10 @@ from controllers.console.knowledge_fs.source_requests import (
 )
 from enums.knowledge_fs import KnowledgeFSSourceStatus
 from extensions.ext_application_services import application_services
+from fields.knowledge_fs.sources import (
+    KnowledgeFSOnlineDocumentWorkflowImportItemPayload,
+    KnowledgeFSOnlineDriveWorkflowImportItemPayload,
+)
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
@@ -46,9 +50,7 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSCrawlPreviewPageListResponse,
     KnowledgeFSCrawlPreviewSelectionPayload,
     KnowledgeFSDeferredSyncPolicyPayload,
-    KnowledgeFSOnlineDocumentWorkflowImportItemPayload,
     KnowledgeFSOnlineDocumentWorkflowImportPayload,
-    KnowledgeFSOnlineDriveWorkflowImportItemPayload,
     KnowledgeFSSourceCrawlResponse,
     KnowledgeFSSourceEditSyncPolicyPayload,
     KnowledgeFSSourceFilesQuery,

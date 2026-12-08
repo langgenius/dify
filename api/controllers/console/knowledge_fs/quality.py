@@ -32,6 +32,7 @@ from controllers.console.knowledge_fs.request_checks import (
 from enums.knowledge_fs import KnowledgeFSRetrievalMode
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
+from fields.knowledge_fs.quality import KnowledgeFSTraceScoresResponse
 from fields.knowledge_fs.query_image import KnowledgeFSQueryImageResponse
 from libs.external_api import error_responses
 from libs.helper import dump_response
@@ -338,12 +339,6 @@ class KnowledgeFSTraceProfileResponse(ResponseModel):
     reasoning_model: str | None = None
     rerank_model: str | None = None
     retrieval_profile_revision: int | None = Field(default=None, ge=1)
-
-
-class KnowledgeFSTraceScoresResponse(ResponseModel):
-    final: float | None = Field(default=None, ge=0, le=1)
-    rerank: float | None = Field(default=None, ge=0, le=1)
-    retrieval: float | None = Field(default=None, ge=0, le=1)
 
 
 class KnowledgeFSTraceStageResponse(ResponseModel):

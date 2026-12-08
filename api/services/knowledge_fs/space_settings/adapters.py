@@ -2,12 +2,12 @@
 
 from datetime import datetime
 
-from pydantic import AliasChoices, AliasGenerator, BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
 from pydantic.alias_generators import to_camel
 
 from enums.knowledge_fs import KnowledgeFSRetrievalMode
-from services.knowledge_fs.errors import KnowledgeFSRemoteReplyInvalidError
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
+from services.knowledge_fs.remote_replies import KnowledgeFSReply, check_reply, read_reply
 from services.knowledge_fs.space_access.contracts import SpaceGrant
 from services.knowledge_fs.space_settings.contracts import (
     KnowledgeFSConfigurationState,
@@ -27,17 +27,6 @@ from services.knowledge_fs.space_settings.contracts import (
 
 # The fields by which KnowledgeFS marks the reply to a profile replacement as a started migration.
 _MIGRATION_MARKERS = frozenset({"runState", "run_state"})
-
-
-def _either_spelling(name: str) -> AliasChoices:
-    # KnowledgeFS releases differ in spelling; when a reply carries both, the snake_case one counts.
-    return AliasChoices(name, to_camel(name))
-
-
-class _Reply(BaseModel):
-    """A KnowledgeFS reply body: snake_case or camelCase keys, unknown fields ignored."""
-
-    model_config = ConfigDict(alias_generator=AliasGenerator(validation_alias=_either_spelling), extra="ignore")
 
 
 class _StrictReply(BaseModel):
@@ -63,7 +52,7 @@ class _ScoreThresholdReply(_StrictReply):
     value: float | None = Field(default=None, ge=0, le=1)
 
 
-class _ModelSettingsReply(_Reply):
+class _ModelSettingsReply(KnowledgeFSReply):
     model: str
     plugin_id: str
     provider: str
@@ -72,7 +61,7 @@ class _ModelSettingsReply(_Reply):
     vector_space_id: str | None = None
 
 
-class _RetrievalSettingsReply(_Reply):
+class _RetrievalSettingsReply(KnowledgeFSReply):
     default_mode: KnowledgeFSRetrievalMode
     reasoning_model: _ModelSettingsReply
     rerank: _RerankReply
@@ -81,7 +70,7 @@ class _RetrievalSettingsReply(_Reply):
     revision: int | None = Field(default=None, ge=1)
 
 
-class _CapabilitiesReply(_Reply):
+class _CapabilitiesReply(KnowledgeFSReply):
     deep: bool
     ingest: bool
     index: bool
@@ -90,18 +79,18 @@ class _CapabilitiesReply(_Reply):
     research: bool
 
 
-class _IssueReply(_Reply):
+class _IssueReply(KnowledgeFSReply):
     field: KnowledgeFSReadinessIssueField
     code: KnowledgeFSReadinessIssueCode
     retryable: bool
 
 
-class _ActiveProfileRevisionsReply(_Reply):
+class _ActiveProfileRevisionsReply(KnowledgeFSReply):
     embedding: int | None = Field(default=None, ge=1)
     retrieval: int | None = Field(default=None, ge=1)
 
 
-class _SettingsReply(_Reply):
+class _SettingsReply(KnowledgeFSReply):
     revision: int = Field(ge=1)
     configuration_state: KnowledgeFSConfigurationState
     active_profile_available: bool
@@ -112,7 +101,7 @@ class _SettingsReply(_Reply):
     retrieval: _RetrievalSettingsReply | None
 
 
-class _MigrationReply(_Reply):
+class _MigrationReply(KnowledgeFSReply):
     id: str
     knowledge_space_id: str
     changed_kind: KnowledgeFSProfileKind
@@ -131,26 +120,19 @@ _SETTINGS = TypeAdapter(SpaceSettings)
 _MIGRATION = TypeAdapter(ProfileMigration)
 
 
-def _validated[ReplyT: BaseModel](reply: type[ReplyT], body: JsonValue) -> ReplyT:
-    try:
-        return reply.model_validate(body)
-    except ValidationError as error:
-        raise KnowledgeFSRemoteReplyInvalidError("KnowledgeFS returned an invalid settings reply") from error
-
-
 def _settings(body: JsonValue) -> SpaceSettings:
-    return _SETTINGS.validate_python(_validated(_SettingsReply, body).model_dump())
+    return read_reply(_SettingsReply, _SETTINGS, body, subject="settings")
 
 
 def _migration(body: JsonValue) -> ProfileMigration:
-    return _MIGRATION.validate_python(_validated(_MigrationReply, body).model_dump())
+    return read_reply(_MigrationReply, _MIGRATION, body, subject="settings")
 
 
 def _started_migration(body: JsonValue, *, applied: type[BaseModel]) -> ProfileMigration | None:
     """Read the reply to a profile replacement: a started migration, or the ``applied`` profile."""
     if isinstance(body, dict) and not _MIGRATION_MARKERS.isdisjoint(body):
         return _migration(body)
-    _validated(applied, body)
+    check_reply(applied, body, subject="settings")
     return None
 
 

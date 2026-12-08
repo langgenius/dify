@@ -33,3 +33,14 @@ def read_reply[RecordT](reply: type[BaseModel], record: TypeAdapter[RecordT], bo
         return record.validate_python(reply.model_validate(body).model_dump(by_alias=False))
     except ValidationError as error:
         raise KnowledgeFSRemoteReplyInvalidError(f"KnowledgeFS returned an invalid {subject} reply") from error
+
+
+def check_reply(reply: type[BaseModel], body: object, *, subject: str) -> None:
+    """Validate ``body`` against ``reply`` when only its shape matters, not its content.
+
+    Raises ``KnowledgeFSRemoteReplyInvalidError`` naming ``subject`` when the body does not fit.
+    """
+    try:
+        reply.model_validate(body)
+    except ValidationError as error:
+        raise KnowledgeFSRemoteReplyInvalidError(f"KnowledgeFS returned an invalid {subject} reply") from error

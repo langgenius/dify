@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from enum import StrEnum
 from http import HTTPStatus
-from typing import Annotated, Literal
+from typing import Annotated
 
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, field_validator, model_validator
@@ -45,6 +45,10 @@ from fields.knowledge_fs.sources import (
     KnowledgeFSSourceConnectionListQuery,
     KnowledgeFSSourceConnectionRefreshPayload,
     KnowledgeFSSourceDeletePayload,
+    KnowledgeFSSourceEditOnlineDocumentSelectionPayload,
+    KnowledgeFSSourceEditOnlineDriveSelectionPayload,
+    KnowledgeFSSourceEditWebsiteSelectionPayload,
+    KnowledgeFSSourceSyncPolicyPayload,
 )
 from libs.external_api import error_responses
 from libs.helper import dump_response
@@ -54,11 +58,8 @@ from services.knowledge_fs.documents.contracts import KnowledgeFSDeletionMode
 # Shared with the source import routes and the Service API, which take or answer with them too.
 from services.knowledge_fs.product_dto import (
     KnowledgeFSDurableDeletionAcceptedResponse,
-    KnowledgeFSOnlineDocumentWorkflowImportItemPayload,
-    KnowledgeFSOnlineDriveWorkflowImportItemPayload,
     KnowledgeFSSourceEditSyncPolicyPayload,
     KnowledgeFSSourceWorkflowResponse,
-    KnowledgeFSSyncPolicyFields,
 )
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSPublicErrorCode, KnowledgeFSPublicFailureResponse
 from services.knowledge_fs.sources.contracts import (
@@ -129,27 +130,6 @@ class KnowledgeFSSourceCreatePayload(BaseModel):
         return self
 
 
-class KnowledgeFSSourceEditWebsiteSelectionPayload(BaseModel):
-    kind: Literal["website_crawl"]
-    source_urls: list[str] = Field(min_length=1, max_length=200, alias="sourceUrls")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSSourceEditOnlineDocumentSelectionPayload(BaseModel):
-    items: list[KnowledgeFSOnlineDocumentWorkflowImportItemPayload] = Field(min_length=1, max_length=200)
-    kind: Literal["online_document"]
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class KnowledgeFSSourceEditOnlineDriveSelectionPayload(BaseModel):
-    items: list[KnowledgeFSOnlineDriveWorkflowImportItemPayload] = Field(min_length=1, max_length=200)
-    kind: Literal["online_drive"]
-
-    model_config = ConfigDict(extra="forbid")
-
-
 KnowledgeFSSourceEditSelectionPayload = Annotated[
     KnowledgeFSSourceEditWebsiteSelectionPayload
     | KnowledgeFSSourceEditOnlineDocumentSelectionPayload
@@ -202,11 +182,6 @@ class KnowledgeFSSourceUpdatePayload(BaseModel):
         ):
             raise ValueError("At least one source update is required")
         return self
-
-
-class KnowledgeFSSourceSyncPolicyPayload(KnowledgeFSSyncPolicyFields):
-    expected_revision: int = Field(ge=0, alias="expectedRevision")
-    expected_source_version: int = Field(ge=1, alias="expectedSourceVersion")
 
 
 class KnowledgeFSSourceSyncPolicyResponse(ResponseModel):

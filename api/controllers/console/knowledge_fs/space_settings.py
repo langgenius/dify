@@ -23,6 +23,7 @@ from controllers.console.knowledge_fs.request_checks import knowledge_fs_enabled
 from enums.knowledge_fs import KnowledgeFSRetrievalMode
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
+from fields.knowledge_fs.space_settings import KnowledgeFSActiveProfileRevisions
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
@@ -171,11 +172,6 @@ class KnowledgeFSReadinessIssue(ResponseModel):
     field: KnowledgeFSReadinessIssueField
     code: KnowledgeFSReadinessIssueCode
     retryable: bool
-
-
-class KnowledgeFSActiveProfileRevisions(ResponseModel):
-    embedding: int | None = Field(default=None, ge=1)
-    retrieval: int | None = Field(default=None, ge=1)
 
 
 class KnowledgeFSSettingsResponse(ResponseModel):

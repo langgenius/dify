@@ -7,7 +7,7 @@ the import and reselect field mappings aligned while each route keeps its own us
 from collections.abc import Iterable
 
 from enums.knowledge_fs import KnowledgeFSSyncPolicyMode
-from services.knowledge_fs.product_dto import (
+from fields.knowledge_fs.sources import (
     KnowledgeFSOnlineDocumentWorkflowImportItemPayload,
     KnowledgeFSOnlineDriveWorkflowImportItemPayload,
     KnowledgeFSSyncPolicyFields,
