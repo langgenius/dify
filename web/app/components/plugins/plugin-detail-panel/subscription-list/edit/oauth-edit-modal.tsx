@@ -1,5 +1,5 @@
 'use client'
-import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
+import type { FormSchema } from '@/app/components/base/schema-form/types'
 import type { ParametersSchema, PluginDetail } from '@/app/components/plugins/types'
 import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -12,12 +12,14 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { Form } from '@langgenius/dify-ui/form'
 import { useMutation } from '@tanstack/react-query'
 import { isEqual } from 'es-toolkit/predicate'
-import { useMemo, useRef } from 'react'
+import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import BaseForm from '@/app/components/base/form/components/base/base-form'
-import { FormTypeEnum } from '@/app/components/base/form/types'
+import { SchemaFormFields } from '@/app/components/base/schema-form/schema-fields'
+import { FormTypeEnum } from '@/app/components/base/schema-form/types'
+import { useSchemaFormValues } from '@/app/components/base/schema-form/use-schema-form-values'
 import { ReadmeEntrance } from '@/app/components/plugins/readme-panel/entrance'
 import { toast } from '@/app/notifications'
 import { updateTriggerSubscriptionMutationOptions } from '@/service/trigger-queries'
@@ -75,6 +77,7 @@ export const OAuthEditModal = ({ open = true, onClose, subscription, pluginDetai
 
 function OAuthEditModalContent({ onClose, subscription, pluginDetail }: Omit<Props, 'open'>) {
   const { t } = useTranslation(['common', 'pluginTrigger'])
+  const formId = useId()
   const detail = usePluginStore((state) => state.detail)
   const { refetch } = useSubscriptionList()
 
@@ -87,46 +90,6 @@ function OAuthEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pro
     () => detail?.declaration?.trigger?.subscription_constructor?.parameters || [],
     [detail?.declaration?.trigger?.subscription_constructor?.parameters],
   )
-
-  const formRef = useRef<FormRefObject>(null)
-
-  const handleConfirm = () => {
-    const formValues = formRef.current?.getFormValues({
-      needTransformWhenSecretFieldIsPristine: true,
-    })
-    if (!formValues?.isCheckValidated) return
-
-    const name = formValues.values.subscription_name as string
-
-    // Extract parameters (exclude subscription_name and callback_url)
-    const newParameters = { ...formValues.values }
-    delete newParameters.subscription_name
-    delete newParameters.callback_url
-
-    // Only send parameters if changed
-    const hasChanged = !isEqual(newParameters, subscription.parameters || {})
-    const parameters = hasChanged ? newParameters : undefined
-
-    updateSubscription(
-      {
-        subscriptionId: subscription.id,
-        name,
-        parameters,
-      },
-      {
-        onSuccess: () => {
-          refetch?.()
-          onClose()
-        },
-        onError: (error: unknown) => {
-          toast.error(
-            getErrorMessage(error) ??
-              t(($) => $['subscription.list.item.actions.edit.error'], { ns: 'pluginTrigger' }),
-          )
-        },
-      },
-    )
-  }
 
   const formSchemas: FormSchema[] = useMemo(
     () => [
@@ -186,6 +149,42 @@ function OAuthEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pro
     ],
   )
 
+  const { values, handleValueChange, getSubmitValues } = useSchemaFormValues(formSchemas)
+
+  const handleConfirm = () => {
+    const submitted = getSubmitValues({ maskPristineSecrets: true })
+    const name = submitted.subscription_name as string
+
+    // Extract parameters (exclude subscription_name and callback_url)
+    const newParameters = { ...submitted }
+    delete newParameters.subscription_name
+    delete newParameters.callback_url
+
+    // Only send parameters if changed
+    const hasChanged = !isEqual(newParameters, subscription.parameters || {})
+    const parameters = hasChanged ? newParameters : undefined
+
+    updateSubscription(
+      {
+        subscriptionId: subscription.id,
+        name,
+        parameters,
+      },
+      {
+        onSuccess: () => {
+          refetch?.()
+          onClose()
+        },
+        onError: (error: unknown) => {
+          toast.error(
+            getErrorMessage(error) ??
+              t(($) => $['subscription.list.item.actions.edit.error'], { ns: 'pluginTrigger' }),
+          )
+        },
+      },
+    )
+  }
+
   const title = t(($) => $['subscription.list.item.actions.edit.title'], { ns: 'pluginTrigger' })
   const confirmButtonText = isUpdating
     ? t(($) => $['operation.saving'], { ns: 'common' })
@@ -199,18 +198,20 @@ function OAuthEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pro
       </DialogHeader>
       <DialogBody>
         {pluginDetail && <ReadmeEntrance pluginDetail={pluginDetail} presentation="dialog" />}
-        <BaseForm
-          formSchemas={formSchemas}
-          ref={formRef}
-          labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
-          formClassName="space-y-4"
-        />
+        <Form id={formId} className="space-y-4" onFormSubmit={handleConfirm}>
+          <SchemaFormFields
+            schemas={formSchemas}
+            values={values}
+            onValueChange={handleValueChange}
+            labelClassName="mb-2 gap-1 text-text-primary"
+          />
+        </Form>
       </DialogBody>
       <DialogFooter>
         <Button onClick={onClose} disabled={isUpdating}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </Button>
-        <Button variant="primary" onClick={handleConfirm} disabled={isUpdating}>
+        <Button type="submit" form={formId} variant="primary" disabled={isUpdating}>
           {confirmButtonText}
         </Button>
       </DialogFooter>

@@ -11,6 +11,7 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EncryptedBottom } from '@/app/components/base/encrypted-bottom'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'
@@ -46,22 +47,23 @@ export const CommonCreateModal = ({ open = true, onClose, createType, builder }:
 
 function CommonCreateModalContent({ onClose, createType, builder }: Omit<Props, 'open'>) {
   const { t } = useTranslation(['common', 'pluginTrigger'])
+  const formId = useId()
 
   const {
     currentStep,
     subscriptionBuilder,
     isVerifyingCredentials,
     isBuilding,
-    formRefs,
+    verifyErrors,
     detail,
     manualPropertiesSchema,
     autoCommonParametersSchema,
     apiKeyCredentialsSchema,
     logData,
     confirmButtonText,
-    handleConfirm,
+    handleVerify,
+    handleCreate,
     handleManualPropertiesChange,
-    handleApiKeyCredentialsChange,
   } = useCommonModalState({
     createType,
     builder,
@@ -87,22 +89,22 @@ function CommonCreateModalContent({ onClose, createType, builder }: Omit<Props, 
 
         {isVerifyStep && (
           <VerifyStepContent
+            formId={formId}
             apiKeyCredentialsSchema={apiKeyCredentialsSchema}
-            apiKeyCredentialsFormRef={formRefs.apiKeyCredentialsFormRef}
-            onChange={handleApiKeyCredentialsChange}
+            errors={verifyErrors}
+            onVerify={handleVerify}
           />
         )}
 
         {isConfigurationStep && (
           <ConfigurationStepContent
+            formId={formId}
             createType={createType}
             subscriptionBuilder={subscriptionBuilder}
-            subscriptionFormRef={formRefs.subscriptionFormRef}
             autoCommonParametersSchema={autoCommonParametersSchema}
-            autoCommonParametersFormRef={formRefs.autoCommonParametersFormRef}
             manualPropertiesSchema={manualPropertiesSchema}
-            manualPropertiesFormRef={formRefs.manualPropertiesFormRef}
             onManualPropertiesChange={handleManualPropertiesChange}
+            onCreate={handleCreate}
             logs={logData?.logs || []}
             pluginId={detail?.plugin_id || ''}
             pluginName={detail?.name || ''}
@@ -116,10 +118,11 @@ function CommonCreateModalContent({ onClose, createType, builder }: Omit<Props, 
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </Button>
         <Button
+          type="submit"
+          form={formId}
           variant="primary"
           disabled={isDisabled}
           data-testid="modal-confirm"
-          onClick={handleConfirm}
         >
           {confirmButtonText}
         </Button>

@@ -1,5 +1,5 @@
 'use client'
-import type { FormRefObject } from '@/app/components/base/form/types'
+import type { FormSchema, SchemaFormValues } from '@/app/components/base/schema-form/types'
 import type {
   TriggerOAuthClientParams,
   TriggerOAuthConfig,
@@ -7,8 +7,9 @@ import type {
 } from '@/app/components/workflow/block-selector/types'
 import type { ConfigureTriggerOAuthPayload } from '@/service/trigger-queries'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { HIDDEN_SECRET_VALUE } from '@/app/components/base/schema-form/utils'
 import { toast } from '@/app/notifications'
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import {
@@ -50,17 +51,14 @@ type UseOAuthClientStateReturn = {
   setClientType: (type: ClientTypeEnum) => void
   authorizationStatus: AuthorizationStatusEnum | undefined
 
-  // Refs
-  clientFormRef: React.RefObject<FormRefObject | null>
-
   // Computed values
-  oauthClientSchema: TriggerOAuthConfig['oauth_client_schema']
+  oauthClientSchema: FormSchema[]
   confirmButtonText: string
 
   // Handlers
   handleAuthorization: () => void
   handleRemove: () => void
-  handleSave: (needAuth: boolean) => void
+  handleSave: (needAuth: boolean, formValues?: SchemaFormValues) => void
 }
 
 export const useOAuthClientState = ({
@@ -80,8 +78,6 @@ export const useOAuthClientState = ({
     oauthConfig?.system_configured ? ClientTypeEnum.Default : ClientTypeEnum.Custom,
   )
 
-  const clientFormRef = useRef<FormRefObject>(null)
-
   // Mutations
   const { mutate: initiateOAuth } = useMutation(initiateTriggerOAuthMutationOptions())
   const { mutate: verifyBuilder } = useMutation(
@@ -94,7 +90,7 @@ export const useOAuthClientState = ({
   })
 
   // Compute OAuth client schema with default values
-  const oauthClientSchema = useMemo(() => {
+  const oauthClientSchema = useMemo<FormSchema[]>(() => {
     const { oauth_client_schema, params } = oauthConfig || {}
     if (!oauth_client_schema?.length || !params) return []
 
@@ -102,7 +98,7 @@ export const useOAuthClientState = ({
     return oauth_client_schema.map((schema) => ({
       ...schema,
       default: paramKeys.includes(schema.name) ? params[schema.name] : schema.default,
-    }))
+    })) as FormSchema[]
   }, [oauthConfig])
 
   // Compute confirm button text based on authorization status
@@ -157,28 +153,21 @@ export const useOAuthClientState = ({
 
   // Save handler
   const handleSave = useCallback(
-    (needAuth: boolean) => {
+    (needAuth: boolean, formValues?: SchemaFormValues) => {
       const isCustom = clientType === ClientTypeEnum.Custom
       const params: ConfigureTriggerOAuthPayload = {
         provider: providerName,
         enabled: isCustom,
       }
 
-      if (isCustom && oauthClientSchema?.length) {
-        const clientFormValues = clientFormRef.current?.getFormValues({}) as
-          | {
-              values: TriggerOAuthClientParams
-              isCheckValidated: boolean
-            }
-          | undefined
-        // Handle missing ref or form values
-        if (!clientFormValues || !clientFormValues.isCheckValidated) return
-        const clientParams = { ...clientFormValues.values }
+      if (isCustom && oauthClientSchema.length) {
+        if (!formValues) return
+        const clientParams = { ...formValues } as TriggerOAuthClientParams
         // Preserve hidden values if unchanged
         if (clientParams.client_id === oauthConfig?.params.client_id)
-          clientParams.client_id = '[__HIDDEN__]'
+          clientParams.client_id = HIDDEN_SECRET_VALUE
         if (clientParams.client_secret === oauthConfig?.params.client_secret)
-          clientParams.client_secret = '[__HIDDEN__]'
+          clientParams.client_secret = HIDDEN_SECRET_VALUE
         params.client_params = clientParams
       }
 
@@ -239,7 +228,6 @@ export const useOAuthClientState = ({
     clientType,
     setClientType,
     authorizationStatus,
-    clientFormRef,
     oauthClientSchema,
     confirmButtonText,
     handleAuthorization,

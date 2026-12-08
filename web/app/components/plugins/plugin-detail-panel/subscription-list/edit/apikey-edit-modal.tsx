@@ -1,5 +1,5 @@
 'use client'
-import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
+import type { FormSchema, SchemaFormValues } from '@/app/components/base/schema-form/types'
 import type { ParametersSchema, PluginDetail } from '@/app/components/plugins/types'
 import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -12,13 +12,16 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { Form } from '@langgenius/dify-ui/form'
 import { useMutation } from '@tanstack/react-query'
 import { isEqual } from 'es-toolkit/predicate'
-import { useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EncryptedBottom } from '@/app/components/base/encrypted-bottom'
-import BaseForm from '@/app/components/base/form/components/base/base-form'
-import { FormTypeEnum } from '@/app/components/base/form/types'
+import { SchemaFormFields } from '@/app/components/base/schema-form/schema-fields'
+import { FormTypeEnum } from '@/app/components/base/schema-form/types'
+import { useSchemaFormValues } from '@/app/components/base/schema-form/use-schema-form-values'
+import { HIDDEN_SECRET_VALUE } from '@/app/components/base/schema-form/utils'
 import { ReadmeEntrance } from '@/app/components/plugins/readme-panel/entrance'
 import { toast } from '@/app/notifications'
 import {
@@ -63,8 +66,6 @@ const normalizeFormType = (type: string): FormTypeEnum => {
       return FormTypeEnum.textInput
   }
 }
-
-const HIDDEN_SECRET_VALUE = '[__HIDDEN__]'
 
 const areAllCredentialsHidden = (credentials: Record<string, unknown>): boolean => {
   return Object.values(credentials).every((value) => value === HIDDEN_SECRET_VALUE)
@@ -128,6 +129,89 @@ const MultiSteps = ({
   )
 }
 
+function CredentialsStepForm({
+  formId,
+  schemas,
+  onSubmit,
+}: {
+  formId: string
+  schemas: FormSchema[]
+  onSubmit: (values: SchemaFormValues) => void
+}) {
+  const { values, handleValueChange, getSubmitValues } = useSchemaFormValues(schemas)
+
+  return (
+    <div className="mb-4">
+      <Form
+        id={formId}
+        className="space-y-4"
+        onFormSubmit={() => {
+          onSubmit(getSubmitValues({ maskPristineSecrets: true }))
+        }}
+      >
+        <SchemaFormFields
+          schemas={schemas}
+          values={values}
+          onValueChange={handleValueChange}
+          labelClassName="mb-2 gap-1 text-text-primary"
+        />
+      </Form>
+    </div>
+  )
+}
+
+function ConfigurationStepForm({
+  formId,
+  basicSchemas,
+  parametersSchemas,
+  onSubmit,
+}: {
+  formId: string
+  basicSchemas: FormSchema[]
+  parametersSchemas: FormSchema[]
+  onSubmit: (values: { basicValues: SchemaFormValues; parameterValues: SchemaFormValues }) => void
+}) {
+  const { values: basicValues, handleValueChange: handleBasicChange } =
+    useSchemaFormValues(basicSchemas)
+  const {
+    values: parameterValues,
+    handleValueChange: handleParameterChange,
+    getSubmitValues: getParameterSubmitValues,
+  } = useSchemaFormValues(parametersSchemas)
+
+  return (
+    <Form
+      id={formId}
+      className="max-h-[70vh] space-y-4"
+      onFormSubmit={() => {
+        onSubmit({
+          basicValues,
+          parameterValues: getParameterSubmitValues({ maskPristineSecrets: true }),
+        })
+      }}
+    >
+      <div className="space-y-4">
+        <SchemaFormFields
+          schemas={basicSchemas}
+          values={basicValues}
+          onValueChange={handleBasicChange}
+          labelClassName="mb-2 gap-1 text-text-primary"
+        />
+      </div>
+      {parametersSchemas.length > 0 && (
+        <div className="space-y-4">
+          <SchemaFormFields
+            schemas={parametersSchemas}
+            values={parameterValues}
+            onValueChange={handleParameterChange}
+            labelClassName="mb-2 gap-1 text-text-primary"
+          />
+        </div>
+      )}
+    </Form>
+  )
+}
+
 export const ApiKeyEditModal = ({ open = true, onClose, subscription, pluginDetail }: Props) => {
   return (
     <Dialog
@@ -150,6 +234,7 @@ export const ApiKeyEditModal = ({ open = true, onClose, subscription, pluginDeta
 
 function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Props, 'open'>) {
   const { t } = useTranslation(['common', 'pluginTrigger'])
+  const formId = useId()
   const detail = usePluginStore((state) => state.detail)
   const { refetch } = useSubscriptionList()
 
@@ -180,19 +265,7 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
     }))
   }, [detail?.declaration?.trigger?.subscription_constructor?.credentials_schema])
 
-  const basicFormRef = useRef<FormRefObject>(null)
-  const parametersFormRef = useRef<FormRefObject>(null)
-  const credentialsFormRef = useRef<FormRefObject>(null)
-
-  const handleVerifyCredentials = () => {
-    const credentialsFormValues = credentialsFormRef.current?.getFormValues({
-      needTransformWhenSecretFieldIsPristine: true,
-    }) || { values: {}, isCheckValidated: false }
-
-    if (!credentialsFormValues.isCheckValidated) return
-
-    const credentials = credentialsFormValues.values
-
+  const handleVerifyCredentials = (credentials: SchemaFormValues) => {
     verifyCredentials(
       {
         provider: subscription.provider,
@@ -216,23 +289,20 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
     )
   }
 
-  const handleUpdate = () => {
-    const basicFormValues = basicFormRef.current?.getFormValues({})
-    if (!basicFormValues?.isCheckValidated) return
-
-    const name = basicFormValues.values.subscription_name as string
-
+  const handleUpdate = ({
+    basicValues,
+    parameterValues,
+  }: {
+    basicValues: SchemaFormValues
+    parameterValues: SchemaFormValues
+  }) => {
+    const name = basicValues.subscription_name as string
     let parameters: Record<string, unknown> | undefined
 
     if (parametersSchema.length > 0) {
-      const paramsFormValues = parametersFormRef.current?.getFormValues({
-        needTransformWhenSecretFieldIsPristine: true,
-      })
-      if (!paramsFormValues?.isCheckValidated) return
-
       // Only send parameters if changed
-      const hasChanged = !isEqual(paramsFormValues.values, subscription.parameters || {})
-      parameters = hasChanged ? paramsFormValues.values : undefined
+      const hasChanged = !isEqual(parameterValues, subscription.parameters || {})
+      parameters = hasChanged ? parameterValues : undefined
     }
 
     updateSubscription(
@@ -255,11 +325,6 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
         },
       },
     )
-  }
-
-  const handleConfirm = () => {
-    if (currentStep === EditStep.EditCredentials) handleVerifyCredentials()
-    else handleUpdate()
   }
 
   const basicFormSchemas: FormSchema[] = useMemo(
@@ -362,37 +427,22 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
         <MultiSteps currentStep={currentStep} onStepClick={handleBack} />
 
         {currentStep === EditStep.EditCredentials ? (
-          <div className="mb-4">
-            {credentialsFormSchemas.length > 0 && (
-              <BaseForm
-                key="credentials"
-                formSchemas={credentialsFormSchemas}
-                ref={credentialsFormRef}
-                labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
-                formClassName="space-y-4"
-                preventDefaultSubmit={true}
-              />
-            )}
-          </div>
-        ) : (
-          <div className="max-h-[70vh]">
-            <BaseForm
-              key="configuration"
-              formSchemas={basicFormSchemas}
-              ref={basicFormRef}
-              labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
-              formClassName="space-y-4 mb-4"
+          credentialsFormSchemas.length > 0 && (
+            <CredentialsStepForm
+              key="credentials"
+              formId={formId}
+              schemas={credentialsFormSchemas}
+              onSubmit={handleVerifyCredentials}
             />
-
-            {parametersFormSchemas.length > 0 && (
-              <BaseForm
-                formSchemas={parametersFormSchemas}
-                ref={parametersFormRef}
-                labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
-                formClassName="space-y-4"
-              />
-            )}
-          </div>
+          )
+        ) : (
+          <ConfigurationStepForm
+            key="configuration"
+            formId={formId}
+            basicSchemas={basicFormSchemas}
+            parametersSchemas={parametersFormSchemas}
+            onSubmit={handleUpdate}
+          />
         )}
       </DialogBody>
       <DialogFooter>
@@ -407,7 +457,7 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
         <Button onClick={onClose} disabled={isDisabled}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </Button>
-        <Button variant="primary" onClick={handleConfirm} disabled={isDisabled}>
+        <Button type="submit" form={formId} variant="primary" disabled={isDisabled}>
           {confirmButtonText}
         </Button>
       </DialogFooter>

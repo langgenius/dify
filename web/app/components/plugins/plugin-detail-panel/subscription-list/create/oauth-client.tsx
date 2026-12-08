@@ -1,4 +1,5 @@
 'use client'
+import type { FormSchema, SchemaFormValues } from '@/app/components/base/schema-form/types'
 import type {
   TriggerOAuthConfig,
   TriggerSubscriptionBuilder,
@@ -13,9 +14,11 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { useCallback } from 'react'
+import { Form } from '@langgenius/dify-ui/form'
+import { useCallback, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import BaseForm from '@/app/components/base/form/components/base/base-form'
+import { SchemaFormFields } from '@/app/components/base/schema-form/schema-fields'
+import { useSchemaFormValues } from '@/app/components/base/schema-form/use-schema-form-values'
 import OptionCard from '@/app/components/workflow/nodes/_base/components/option-card'
 import { toast } from '@/app/notifications'
 import { usePluginStore } from '../../store'
@@ -33,6 +36,35 @@ type Props = {
 
 const CLIENT_TYPE_OPTIONS = [ClientTypeEnum.Default, ClientTypeEnum.Custom] as const
 
+function OAuthClientForm({
+  formId,
+  schemas,
+  onSubmit,
+}: {
+  formId: string
+  schemas: FormSchema[]
+  onSubmit: (values: SchemaFormValues) => void
+}) {
+  const { values, handleValueChange } = useSchemaFormValues(schemas)
+
+  return (
+    <Form
+      id={formId}
+      className="space-y-4"
+      onFormSubmit={() => {
+        onSubmit(values)
+      }}
+    >
+      <SchemaFormFields
+        schemas={schemas}
+        values={values}
+        onValueChange={handleValueChange}
+        labelClassName="mb-2 text-text-secondary"
+      />
+    </Form>
+  )
+}
+
 export const OAuthClientSettingsModal = ({
   open,
   oauthConfig,
@@ -40,6 +72,8 @@ export const OAuthClientSettingsModal = ({
   showOAuthCreateModal,
 }: Props) => {
   const { t } = useTranslation(['common', 'plugin', 'pluginTrigger'])
+  const formId = useId()
+  const needAuthRef = useRef(false)
   const detail = usePluginStore((state) => state.detail)
   const providerName = detail?.provider || ''
   const closeModal = useCallback(() => onOpenChange(false), [onOpenChange])
@@ -53,7 +87,6 @@ export const OAuthClientSettingsModal = ({
   const {
     clientType,
     setClientType,
-    clientFormRef,
     oauthClientSchema,
     confirmButtonText,
     handleRemove,
@@ -126,11 +159,14 @@ export const OAuthClientSettingsModal = ({
           )}
 
           {showClientForm && (
-            <BaseForm
-              formSchemas={oauthClientSchema}
-              ref={clientFormRef}
-              labelClassName="system-sm-medium mb-2 block text-text-secondary"
-              formClassName="space-y-4"
+            <OAuthClientForm
+              formId={formId}
+              schemas={oauthClientSchema}
+              onSubmit={(values) => {
+                const needAuth = needAuthRef.current
+                needAuthRef.current = false
+                handleSave(needAuth, values)
+              }}
             />
           )}
         </DialogBody>
@@ -148,10 +184,25 @@ export const OAuthClientSettingsModal = ({
             {t(($) => $['operation.cancel'], { ns: 'common' })}
           </Button>
           <div className="mx-1 h-4 w-px bg-divider-regular"></div>
-          <Button onClick={() => handleSave(false)}>
+          <Button
+            type={showClientForm ? 'submit' : 'button'}
+            form={showClientForm ? formId : undefined}
+            onClick={() => {
+              if (showClientForm) needAuthRef.current = false
+              else handleSave(false)
+            }}
+          >
             {t(($) => $['auth.saveOnly'], { ns: 'plugin' })}
           </Button>
-          <Button variant="primary" onClick={() => handleSave(true)}>
+          <Button
+            type={showClientForm ? 'submit' : 'button'}
+            form={showClientForm ? formId : undefined}
+            variant="primary"
+            onClick={() => {
+              if (showClientForm) needAuthRef.current = true
+              else handleSave(true)
+            }}
+          >
             {confirmButtonText}
           </Button>
         </DialogFooter>
