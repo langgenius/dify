@@ -6,7 +6,6 @@ import {
   PopoverPortal,
   PopoverPositioner,
 } from '@langgenius/dify-ui/popover'
-import { RiExternalLinkLine } from '@remixicon/react'
 import { escape } from 'es-toolkit/string'
 import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -117,7 +116,7 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  <RiExternalLinkLine className="me-1 size-3" />
+                  <span aria-hidden="true" className="me-1 i-ri-external-link-line size-3" />
                   <div className="me-1">
                     {t(($) => $['nodes.note.editor.openLink'], { ns: 'workflow' })}
                   </div>

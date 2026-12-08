@@ -289,6 +289,8 @@
   "structOutput.structuredTip": "संरचित आउटपुट एक विशेषता है जो यह सुनिश्चित करती है कि मॉडल हमेशा आपके प्रदान किए गए JSON स्कीमा के अनुसार प्रतिक्रियाएँ生成 करेगा।",
   "studio.allApps": "सभी ऐप्स",
   "studio.filters.creators": "निर्माता",
+  "studio.filters.publishStatus": "प्रकाशन स्थिति",
+  "studio.filters.publishStatusScope": "केवल वर्कफ़्लो और चैटफ़्लो के लिए",
   "studio.filters.reset": "रीसेट करें",
   "studio.filters.searchCreators": "निर्माता खोजें...",
   "studio.filters.types": "प्रकार",

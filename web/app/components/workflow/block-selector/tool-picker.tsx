@@ -8,7 +8,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import dynamic from 'next/dynamic'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -27,17 +26,14 @@ const ToolBrowser = dynamic(() => import('./tool-browser'), {
   loading: () => <div className="h-24 animate-pulse rounded-lg bg-background-section" />,
 })
 
-type Props = Readonly<
-  Pick<PopoverContentProps, 'side' | 'align' | 'sideOffset'> & {
-    disabled: boolean
-    trigger: ReactElement
-    isShow: boolean
-    onShowChange: (isShow: boolean) => void
-  }
-> &
-  ToolPickerContentProps
+type Props = Pick<PopoverContentProps, 'side' | 'align' | 'sideOffset'> & {
+  disabled: boolean
+  trigger: ReactElement
+  isShow: boolean
+  onShowChange: (isShow: boolean) => void
+} & ToolPickerContentProps
 
-export type ToolPickerContentProps = Readonly<{
+export type ToolPickerContentProps = {
   focusSearchOnMount?: boolean
   panelClassName?: string
   onSelect: (tool: ToolDefaultValue) => void
@@ -45,7 +41,7 @@ export type ToolPickerContentProps = Readonly<{
   supportAddCustomTool?: boolean
   scope?: ToolPickerScope
   selectedTools?: ToolValue[]
-}>
+}
 
 export type ToolPickerScope = 'all' | 'plugins' | 'custom' | 'workflow'
 
@@ -136,10 +132,7 @@ export function ToolPickerContent({
     onSelectMultiple(tools)
   }
 
-  const [
-    isShowEditCollectionToolModal,
-    { setFalse: hideEditCustomCollectionModal, setTrue: showEditCustomCollectionModal },
-  ] = useBoolean(false)
+  const [isShowEditCollectionToolModal, setIsShowEditCollectionToolModal] = useState(false)
 
   const doCreateCustomToolCollection = async (data: CustomCollectionBackend) => {
     if (!canManageTools) return
@@ -150,7 +143,7 @@ export function ToolPickerContent({
       reportRequestError(error)
       return
     }
-    hideEditCustomCollectionModal()
+    setIsShowEditCollectionToolModal(false)
     void invalidateQueryKeys(queryClient, [
       consoleQuery.workspaces.current.tools.api.get.queryKey(),
     ])
@@ -163,7 +156,7 @@ export function ToolPickerContent({
           open={isShowEditCollectionToolModal}
           dialogClassName="bg-background-overlay"
           payload={null}
-          onHide={hideEditCustomCollectionModal}
+          onHide={() => setIsShowEditCollectionToolModal(false)}
           onAdd={doCreateCustomToolCollection}
         />
       )}
@@ -192,7 +185,7 @@ export function ToolPickerContent({
               size="md"
               aria-label={t(($) => $['addToolModal.custom.tip'], { ns: 'tools' })}
               className="shrink-0 rounded-full"
-              onClick={showEditCustomCollectionModal}
+              onClick={() => setIsShowEditCollectionToolModal(true)}
             >
               <span className="i-ri-add-line size-4" aria-hidden />
             </IconButton>

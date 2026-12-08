@@ -89,8 +89,8 @@ type ContextValue = Omit<
   commit: (value: string | null, details: TimePickerChangeEventDetails) => boolean
 }
 const Context = React.createContext<ContextValue | null>(null)
-function useContext() {
-  const context = React.useContext(Context)
+function useTimePickerContext() {
+  const context = React.use(Context)
   if (!context) throw new Error('TimePicker parts require TimePicker.')
   return context
 }
@@ -138,7 +138,7 @@ function TimePicker({
   const labels = { ...defaultLabels, ...props.labels }
 
   return (
-    <Context.Provider value={{ ...props, value, commit, labels }}>
+    <Context value={{ ...props, value, commit, labels }}>
       <PickerRoot
         {...props}
         invalid={props.invalid || unavailable}
@@ -161,7 +161,7 @@ function TimePicker({
       >
         {children}
       </PickerRoot>
-    </Context.Provider>
+    </Context>
   )
 }
 type TimePickerTriggerProps = PickerTriggerProps
@@ -170,7 +170,7 @@ type TimePickerClearProps = PickerClearProps
 type TimePickerLabelProps = PickerLabelProps
 type TimePickerValueProps = PickerValueProps
 function TimePickerTrigger(props: TimePickerTriggerProps) {
-  return <PickerTrigger {...props} glyph="i-ri-time-line" />
+  return <PickerTrigger {...props} glyph="i-dify-ui-ri-time-line" />
 }
 const TimePickerClear = PickerClear
 type TimePickerGroupProps = PickerGroupProps
@@ -181,12 +181,12 @@ const TimePickerGroup = PickerGroup
  * Renders a `<span>` element.
  */
 function TimePickerIcon(props: TimePickerIconProps) {
-  return <PickerIcon {...props} glyph="i-ri-time-line" />
+  return <PickerIcon {...props} glyph="i-dify-ui-ri-time-line" />
 }
 const TimePickerLabel = PickerLabel
 const TimePickerValue = PickerValue
 function TimePickerContent(props: TimePickerContentProps) {
-  const { value, timeZone, labels } = useContext()
+  const { value, timeZone, labels } = useTimePickerContext()
   return (
     <PickerContent {...props} closeLabel={labels.close}>
       <Session key={`${value ?? ''}-${timeZone ?? ''}`} />
@@ -210,7 +210,7 @@ function Session() {
     hourCycle,
     timeZone,
     minuteStep = 1,
-  } = useContext()
+  } = useTimePickerContext()
   const { close, canEdit, readOnly } = usePickerContext()
   const [draft, setDraft] = React.useState(() => value ?? currentTime(timeZone, minuteStep))
   const unavailable = Boolean(

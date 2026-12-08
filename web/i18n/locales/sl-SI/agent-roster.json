@@ -116,6 +116,7 @@
   "external.filters.disabled": "Onemogočeni",
   "external.filters.enabled": "Omogočeni",
   "external.filters.label": "Stanje zunanjega agenta",
+  "external.list.noAccess": "Vaša vloga v delovnem prostoru ne dovoljuje ogleda zunanjih agentov.",
   "external.monitoring.allApps": "Vse aplikacije",
   "external.monitoring.apps": "Aplikacije",
   "external.monitoring.averageCallDuration": "Povprečno trajanje klica",

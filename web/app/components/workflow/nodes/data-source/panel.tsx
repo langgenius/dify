@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { DataSourceNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { useAtomValue } from 'jotai'
@@ -21,7 +20,7 @@ import { COMMON_OUTPUT, LOCAL_FILE_OUTPUT } from './constants'
 import { useConfig } from './hooks/use-config'
 import { DataSourceClassification } from './types'
 
-const Panel: FC<NodePanelProps<DataSourceNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<DataSourceNodeType>) => {
   const { t } = useTranslation(['workflow'] as const)
   const { nodesReadOnly } = useNodesReadOnly()
   const dataSourceList = useStore((s) => s.dataSourceList)

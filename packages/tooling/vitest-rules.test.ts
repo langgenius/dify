@@ -85,6 +85,7 @@ it('forbids toHaveClass in Dify UI and docs test files while preserving default 
       'packages/dify-ui/src/button/__tests__/index.spec.tsx',
       'packages/dify-ui/src/button/button.spec.tsx',
       'packages/dify-ui/src/button/__tests__/helper.ts',
+      'packages/dify-ui/test-utils/helper.tsx',
       'packages/dify-ui-docs/src/ui/__tests__/index.spec.tsx',
       'packages/dify-ui-docs/src/ui/button.test.tsx',
     ]) {

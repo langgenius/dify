@@ -1,15 +1,15 @@
 'use client'
-import type { FC } from 'react'
+import type { MouseEvent } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   className?: string
-  onClick: (e: React.MouseEvent) => void
-}>
+  onClick: (e: MouseEvent) => void
+}
 
-const Remove: FC<Props> = ({ onClick }) => {
+const Remove = ({ onClick }: Props) => {
   const { t } = useTranslation(['common'])
   return (
     <IconButton
@@ -23,4 +23,4 @@ const Remove: FC<Props> = ({ onClick }) => {
     </IconButton>
   )
 }
-export default React.memo(Remove)
+export default memo(Remove)

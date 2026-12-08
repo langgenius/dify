@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from constants import HIDDEN_VALUE
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
+from extensions.application_services.data_sources import WebsiteSourceServices
+from extensions.application_services.rag_pipeline import PipelineDslServices, build_pipeline_dsl_services
 from extensions.ext_redis import RedisClientWrapper
 from libs.helper import generate_text_hash
 from repositories.app.console_repository import ConsoleAppRepository
@@ -26,7 +28,6 @@ from services.data_source.credential_gateway import (
     TrustedStoredDatasourceCredentialGateway,
 )
 from services.data_source.provider_service import DatasourceProviderService
-from services.data_source.website_service import WebsiteService
 from services.extraction.contracts import DatasourceType
 from services.feature_service import FeatureService
 from services.file_scan.admission import reject_dataset_upload_file
@@ -118,6 +119,7 @@ class KnowledgeServices:
     segments: DatasetSegmentApplicationService
     pipeline_generator: PipelineGenerator
     upgrades: KnowledgeUpgradeApplicationService
+    pipeline_dsl: PipelineDslServices
 
 
 def build_dataset_api_key_service(
@@ -142,6 +144,7 @@ def build_knowledge_services(
     actor_credentials: ActorAwareDatasourceCredentialGateway,
     stored_credentials: TrustedStoredDatasourceCredentialGateway,
     providers: DatasourceProviderService,
+    website_sources: WebsiteSourceServices,
     redis: RedisClientWrapper,
     tags: TagTargetQuery,
     rbac_members: MemberService,
@@ -160,17 +163,14 @@ def build_knowledge_services(
         stored_credentials=stored_credentials,
     )
     file_sources = FileSourceAdapter(uploads=uploads)
-    website_jobs = WebsiteService(
-        providers=providers,
-    )
-    website_sources = WebsiteSourceAdapter(
-        jobs=website_jobs,
+    website_source_adapter = WebsiteSourceAdapter(
+        claims=website_sources.claims, stored_sources=website_sources.stored_sources
     )
     stored_sources = CompositeStoredSourceResolver(
         adapters={
             DatasourceType.FILE.value: file_sources,
             DatasourceType.NOTION.value: notion_sources,
-            DatasourceType.WEBSITE.value: website_sources,
+            DatasourceType.WEBSITE.value: website_source_adapter,
         }
     )
     segments = SQLAlchemySegmentRepository(
@@ -246,6 +246,7 @@ def build_knowledge_services(
         tidb_fulltext=dify_config.TIDB_VECTOR_ENABLE_FULLTEXT_SEARCH,
     )
     return KnowledgeServices(
+        pipeline_dsl=build_pipeline_dsl_services(database_client=database_client, redis=redis),
         inner_retrieval=InnerKnowledgeRetrievalService(
             scope=SQLAlchemyInnerKnowledgeRetrievalScope(session_factory=database_client),
             retrieval=retrieval,
@@ -284,7 +285,9 @@ def build_knowledge_services(
             ),
             uploads=DocumentUploadAdapter(files=files),
             source_authorization=DocumentSourceAuthorizationAdapter(
-                actor_credentials=actor_credentials, website_jobs=website_jobs
+                actor_credentials=actor_credentials,
+                website_claims=website_sources.claims,
+                website_stored_sources=website_sources.stored_sources,
             ),
             indexing_locks=indexing_locks,
             lifecycle_cache=RedisDocumentLifecycleCache(redis=redis),
@@ -312,11 +315,11 @@ def build_knowledge_services(
             datasets=datasets,
             documents=documents,
             files=file_sources,
-            websites=website_sources,
+            websites=website_source_adapter,
             stored_sources=stored_sources,
             notion=notion_sources,
             process_rules=SQLAlchemyProcessRuleReader(session_factory=database_client),
-            runner=IndexingEstimateAdapter(session_factory=database_client, files=files, website=website_jobs),
+            runner=IndexingEstimateAdapter(session_factory=database_client, files=files, website=website_sources.pages),
         ),
         segments=DatasetSegmentApplicationService(
             presenter=SegmentPresentationAdapter(),

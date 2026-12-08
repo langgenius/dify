@@ -59,12 +59,6 @@ vi.mock('@/app/components/plugins/marketplace/query', async (importOriginal) => 
   useMarketplacePlugins: vi.fn(),
 }))
 
-vi.mock('ahooks', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('ahooks')>()),
-  // Searches run on the typed text; the debounce itself is ahooks' behavior.
-  useDebounce: <T>(value: T) => value,
-}))
-
 /** The infinite search result the marketplace plugins hook returns. */
 const searchResult = (plugins?: unknown[], { isLoading = false, isError = false } = {}) => ({
   data: plugins && { pages: [{ plugins }] },

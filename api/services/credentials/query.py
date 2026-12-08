@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from core.plugin.entities.plugin_daemon import CredentialType
+from enums.credentials import CredentialType
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,14 +1,12 @@
 'use client'
 import type { FileDropRejection } from '@langgenius/dify-ui/file-drop'
-import type { FC } from 'react'
 import type { FileItem } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop, FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import SimplePieChart from '@/app/components/base/simple-pie-chart'
 import { toast } from '@/app/notifications'
@@ -16,11 +14,11 @@ import { useResolvedTheme } from '@/features/theme/hooks'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 
-type Props = Readonly<{
+type Props = {
   file: FileItem | undefined
   updateFile: (file?: FileItem) => void
-}>
-const CSVUploader: FC<Props> = ({ file, updateFile }) => {
+}
+const CSVUploader = ({ file, updateFile }: Props) => {
   const { t } = useTranslation(['common', 'datasetCreation', 'datasetDocuments'])
   const describeRequestError = useRequestErrorDescriber()
   const { data: fileUploadConfigResponse } = useQuery(consoleQuery.files.upload.get.queryOptions())
@@ -194,4 +192,4 @@ const CSVUploader: FC<Props> = ({ file, updateFile }) => {
     </div>
   )
 }
-export default React.memo(CSVUploader)
+export default memo(CSVUploader)

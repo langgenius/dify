@@ -15,7 +15,7 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -48,7 +48,7 @@ function AddAccessSubjectMenuContent({
   onAddAccessSubject,
 }: AddAccessSubjectMenuContentProps) {
   const { t } = useTranslation(['common', 'permission', 'contacts'])
-  const keyword = useDebounce(search.trim(), { wait: 200 })
+  const keyword = useDebouncedValue(search.trim(), 200)
   const query = useInfiniteQuery(
     consoleQuery.workspaces.current.members.get.infiniteOptions({
       initialPageParam: 1,

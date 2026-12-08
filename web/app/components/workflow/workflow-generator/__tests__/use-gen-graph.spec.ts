@@ -25,7 +25,7 @@ describe('useGenGraph', () => {
   })
 
   it('should handle undefined versions and index gracefully (e.g. during hydration or bad storage)', () => {
-    // If sessionStorage contains the literal string "null", ahooks returns null
+    // If sessionStorage contains the literal string "null", deserialization returns null
     sessionStorage.setItem('workflow-gen-workflow-test-versions', 'null')
     sessionStorage.setItem('workflow-gen-workflow-test-version-index', 'null')
 

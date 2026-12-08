@@ -290,6 +290,8 @@
   "structOutput.structuredTip": "Le Uscite Strutturate sono una funzione che garantisce che il modello generi sempre risposte che aderiscano al tuo Schema JSON fornito.",
   "studio.allApps": "Tutte le app",
   "studio.filters.creators": "Creatori",
+  "studio.filters.publishStatus": "Stato di pubblicazione",
+  "studio.filters.publishStatusScope": "Solo per workflow e chatflow",
   "studio.filters.reset": "Ripristina",
   "studio.filters.searchCreators": "Cerca creatore...",
   "studio.filters.types": "Tipi",

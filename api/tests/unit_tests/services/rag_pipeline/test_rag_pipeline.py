@@ -1,7 +1,7 @@
 import json
 import time
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from types import SimpleNamespace
 from typing import Never
@@ -38,6 +38,7 @@ from graphon.node_events.base import NodeRunResult
 from graphon.nodes.start.entities import StartNodeData
 from graphon.nodes.start.start_node import StartNode
 from graphon.runtime import InitParams, RuntimeState, VariablePool
+from machinery.context import RequestContext
 from models import Account, Tenant
 from models.dataset import (
     Dataset,
@@ -159,6 +160,20 @@ def _make_pipeline(
 
 def _make_template_args(name: str = "New Template") -> dict[str, object]:
     return {"name": name, "description": "Desc", "icon_info": {"icon": "star"}}
+
+
+_EXPORT_CONTEXT = RequestContext(request_id="request-1", trace_id=None, account_id="u1", active_workspace_id="t1")
+
+
+@dataclass
+class _RecordingDslExporter:
+    """Stands in for the pipeline DSL slice's exporter and records what it was asked to export."""
+
+    exports: list[tuple[RequestContext, str, bool]] = field(default_factory=list)
+
+    def export(self, context: RequestContext, pipeline_id: str, *, include_secret: bool) -> str:
+        self.exports.append((context, pipeline_id, include_secret))
+        return "dsl: content"
 
 
 def _make_workflow(
@@ -1060,21 +1075,24 @@ class TestRagPipelineServiceCases:
         dataset.chunk_structure = "paragraph"
         _persist(session, pipeline, workflow, dataset)
 
-        # Mock RagPipelineDslService
-        mock_dsl_service = mocker.Mock()
-        mock_dsl_service.export_rag_pipeline_dsl.return_value = "dsl: content"
-        mocker.patch.object(rag_pipeline_module, "RagPipelineDslService", return_value=mock_dsl_service)
-
+        dsl_export = _RecordingDslExporter()
         account = _make_account(account_id="user-123")
 
         rag_pipeline_service.service.publish_customized_pipeline_template(
-            pipeline, dataset, _make_template_args(), account, session=session
+            pipeline,
+            dataset,
+            _make_template_args(),
+            account,
+            session=session,
+            context=_EXPORT_CONTEXT,
+            dsl_export=dsl_export,
         )
 
-        mock_dsl_service.export_rag_pipeline_dsl.assert_called_once_with(pipeline=pipeline, include_secret=True)
+        assert dsl_export.exports == [(_EXPORT_CONTEXT, pipeline.id, True)]
         templates = session.query(PipelineCustomizedTemplate).all()
         assert len(templates) == 1
         assert templates[0].name == "New Template"
+        assert templates[0].yaml_content == "dsl: content"
 
     # --- get_datasource_plugins ---
 
@@ -2141,7 +2159,13 @@ class TestRagPipelineServiceCases:
 
         with pytest.raises(RagPipelineResourceNotFoundError, match="Pipeline workflow not found"):
             rag_pipeline_service.service.publish_customized_pipeline_template(
-                pipeline, _make_dataset(), _make_template_args(), _make_account(), session=rag_pipeline_service.session
+                pipeline,
+                _make_dataset(),
+                _make_template_args(),
+                _make_account(),
+                session=rag_pipeline_service.session,
+                context=_EXPORT_CONTEXT,
+                dsl_export=_RecordingDslExporter(),
             )
 
     @staticmethod
@@ -2455,7 +2479,7 @@ class TestRagPipelineServiceCases:
         pipeline = _make_pipeline(workflow_id="wf-1")
         workflow = _make_workflow(workflow_id="wf-1", tenant_id=workflow_tenant_id, app_id=workflow_app_id)
         _persist(rag_pipeline_service.session, pipeline, workflow)
-        dsl_service = mocker.patch.object(rag_pipeline_module, "RagPipelineDslService")
+        dsl_export = _RecordingDslExporter()
 
         with pytest.raises(RagPipelineResourceNotFoundError, match="Workflow not found"):
             rag_pipeline_service.service.publish_customized_pipeline_template(
@@ -2464,9 +2488,11 @@ class TestRagPipelineServiceCases:
                 _make_template_args(),
                 _make_account(),
                 session=rag_pipeline_service.session,
+                context=_EXPORT_CONTEXT,
+                dsl_export=dsl_export,
             )
 
-        dsl_service.assert_not_called()
+        assert dsl_export.exports == []
         assert rag_pipeline_service.session.query(PipelineCustomizedTemplate).count() == 0
 
     @staticmethod
@@ -2498,14 +2524,20 @@ class TestRagPipelineServiceCases:
         if draft_tenant_id and draft_app_id:
             resources.append(_make_workflow(workflow_id="wf-draft", tenant_id=draft_tenant_id, app_id=draft_app_id))
         _persist(session, *resources)
-        dsl_service = mocker.patch.object(rag_pipeline_module, "RagPipelineDslService")
+        dsl_export = _RecordingDslExporter()
 
         with pytest.raises(RagPipelineResourceNotFoundError, match="Draft workflow not found"):
             rag_pipeline_service.service.publish_customized_pipeline_template(
-                pipeline, dataset, _make_template_args(), _make_account(), session=session
+                pipeline,
+                dataset,
+                _make_template_args(),
+                _make_account(),
+                session=session,
+                context=_EXPORT_CONTEXT,
+                dsl_export=dsl_export,
             )
 
-        dsl_service.assert_not_called()
+        assert dsl_export.exports == []
         assert session.query(PipelineCustomizedTemplate).count() == 0
 
     @staticmethod

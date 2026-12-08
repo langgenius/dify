@@ -2,6 +2,7 @@
 import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { AutoUpdateConfig } from '@/app/components/plugins/reference-setting-modal/auto-update-setting/types'
 import type { PluginCategoryEnum } from '@/app/components/plugins/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -95,11 +96,7 @@ export function UpdateSettingDialog({ category }: Props) {
           <Button variant="secondary" className="h-8 system-sm-medium">
             <span aria-hidden className="i-custom-vender-system-auto-update-line size-4" />
             <span>{t(($) => $['autoUpdate.autoUpdate'], { ns: 'plugin' })}</span>
-            {selectedStrategyLabel && (
-              <span className="flex min-w-4 items-center justify-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary">
-                {selectedStrategyLabel}
-              </span>
-            )}
+            {selectedStrategyLabel && <Badge size="xs">{selectedStrategyLabel}</Badge>}
           </Button>
         }
       />

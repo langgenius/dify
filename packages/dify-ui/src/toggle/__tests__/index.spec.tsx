@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
 import { IconButton } from '../../icon-button'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import { Toggle } from '../index'
 
 describe('Toggle', () => {

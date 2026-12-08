@@ -29,7 +29,10 @@ it('filters the active source while sharing the search and avoiding Dify request
     .toHaveAttribute('aria-selected', 'true')
   await expect.element(picker.getByRole('button', { name: /Research Agent/ })).toBeVisible()
   await expect.element(picker.getByRole('button', { name: /Contract Review Agent/ })).toBeVisible()
-  await picker.getByRole('tab', { name: 'External', exact: true }).click()
+  const externalTab = picker.getByRole('tab', { name: 'External', exact: true })
+  await expect.element(externalTab.getByText('beta', { exact: true })).toBeVisible()
+  await expect.element(externalTab).toHaveAccessibleDescription('beta')
+  await externalTab.click()
   await expect
     .element(picker.getByRole('button', { name: /Research Agent/ }))
     .not.toBeInTheDocument()
