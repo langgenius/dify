@@ -370,7 +370,6 @@ describe('workflow performance regressions', () => {
     })
 
     expect(result.current.getAfterNodesInSameBranch('root')).toHaveLength(nodes.length)
-    expect(result.current.getRootNodesById(prevId).map((node) => node.id)).toEqual(['root'])
     expect(result.current.getBeforeNodesInSameBranch(prevId)).toHaveLength(nodes.length - 2)
     expect(
       result.current.isValidConnection({
@@ -426,10 +425,6 @@ describe('workflow performance regressions', () => {
       'branch-b',
       'start',
       'branch-a',
-    ])
-    expect(result.current.getBeforeNodeById('merge').map((node) => node.id)).toEqual([
-      'branch-a',
-      'branch-b',
     ])
   })
 })

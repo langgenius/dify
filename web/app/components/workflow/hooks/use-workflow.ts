@@ -1,6 +1,4 @@
 import type { Connection } from 'reactflow'
-import type { IterationNodeType } from '../nodes/iteration/types'
-import type { LoopNodeType } from '../nodes/loop/types'
 import type { Edge, Node, ValueSelector } from '../types'
 import { useCallback } from 'react'
 import { CUSTOM_ITERATION_START_NODE } from '@/app/components/workflow/nodes/iteration-start/constants'
@@ -25,6 +23,15 @@ type WorkflowGraphIndex = {
   outgoersMap: Map<string, Node[]>
 }
 
+const getOrCreate = <K, V>(map: Map<K, V>, key: K, create: () => V): V => {
+  let value = map.get(key)
+  if (!value) {
+    value = create()
+    map.set(key, value)
+  }
+  return value
+}
+
 const buildWorkflowGraphIndex = (nodes: Node[], edges: Edge[]): WorkflowGraphIndex => {
   const nodeMap = new Map<string, Node>()
   for (const node of nodes) nodeMap.set(node.id, node)
@@ -33,48 +40,26 @@ const buildWorkflowGraphIndex = (nodes: Node[], edges: Edge[]): WorkflowGraphInd
   const sourceIdsByTarget = new Map<string, Set<string>>()
 
   for (const edge of edges) {
-    let targets = targetIdsBySource.get(edge.source)
-    if (!targets) {
-      targets = new Set()
-      targetIdsBySource.set(edge.source, targets)
-    }
-    targets.add(edge.target)
-
-    let sources = sourceIdsByTarget.get(edge.target)
-    if (!sources) {
-      sources = new Set()
-      sourceIdsByTarget.set(edge.target, sources)
-    }
-    sources.add(edge.source)
+    getOrCreate(targetIdsBySource, edge.source, () => new Set()).add(edge.target)
+    getOrCreate(sourceIdsByTarget, edge.target, () => new Set()).add(edge.source)
   }
 
   const incomersMap = new Map<string, Node[]>()
   const outgoersMap = new Map<string, Node[]>()
 
-  // Walking `nodes` in array order populates both neighbor lists in exact `nodes` order
-  // (matching ReactFlow's getIncomers/getOutgoers without a separate sort pass).
+  // Walk `nodes` in array order so neighbor lists match ReactFlow's getIncomers/getOutgoers order.
   for (const node of nodes) {
     const targets = targetIdsBySource.get(node.id)
     if (targets) {
       for (const targetId of targets) {
-        let incomers = incomersMap.get(targetId)
-        if (!incomers) {
-          incomers = []
-          incomersMap.set(targetId, incomers)
-        }
-        incomers.push(node)
+        getOrCreate(incomersMap, targetId, () => []).push(node)
       }
     }
 
     const sources = sourceIdsByTarget.get(node.id)
     if (sources) {
       for (const sourceId of sources) {
-        let outgoers = outgoersMap.get(sourceId)
-        if (!outgoers) {
-          outgoers = []
-          outgoersMap.set(sourceId, outgoers)
-        }
-        outgoers.push(node)
+        getOrCreate(outgoersMap, sourceId, () => []).push(node)
       }
     }
   }
@@ -246,14 +231,6 @@ export const useWorkflow = () => {
     [collaborativeWorkflow],
   )
 
-  const getBeforeNodeById = useCallback(
-    (nodeId: string) => {
-      const { nodes, edges } = collaborativeWorkflow.getState()
-      return buildWorkflowGraphIndex(nodes, edges).incomersMap.get(nodeId) ?? []
-    },
-    [collaborativeWorkflow],
-  )
-
   const getIterationNodeChildren = useCallback(
     (nodeId: string) => {
       const { nodes } = collaborativeWorkflow.getState()
@@ -316,67 +293,6 @@ export const useWorkflow = () => {
       }
     },
     [getAfterNodesInSameBranch, collaborativeWorkflow],
-  )
-
-  const getRootNodesById = useCallback(
-    (nodeId: string) => {
-      const { nodes, edges } = collaborativeWorkflow.getState()
-      const { nodeMap, incomersMap } = buildWorkflowGraphIndex(nodes, edges)
-
-      const rootNodes: Node[] = []
-      const addedRoots = new Set<string>()
-      const visited = new Set<string>()
-
-      const collect = (targetId: string) => {
-        const currentNode = nodeMap.get(targetId)
-        if (!currentNode) return
-
-        if (currentNode.parentId && nodeMap.has(currentNode.parentId)) {
-          collect(currentNode.parentId)
-        }
-
-        const traverse = (root: Node) => {
-          if (visited.has(root.id)) return
-          visited.add(root.id)
-          const incomers = incomersMap.get(root.id)
-          if (incomers?.length) {
-            for (const incomer of incomers) traverse(incomer)
-          } else if (!addedRoots.has(root.id)) {
-            addedRoots.add(root.id)
-            rootNodes.push(root)
-          }
-        }
-        traverse(currentNode)
-      }
-
-      collect(nodeId)
-      return rootNodes
-    },
-    [collaborativeWorkflow],
-  )
-
-  const getStartNodes = useCallback(
-    (nodes: Node[], currentNode?: Node) => {
-      const { id, parentId } = currentNode || {}
-      let startNodes: Node[] = []
-
-      if (parentId) {
-        const parentNode = nodes.find((node) => node.id === parentId)
-        if (!parentNode) throw new Error('Parent node not found')
-
-        const startNode = nodes.find(
-          (node) => node.id === (parentNode.data as IterationNodeType | LoopNodeType).start_node_id,
-        )
-        if (startNode) startNodes = [startNode]
-      } else {
-        startNodes = nodes.filter((node) => nodesMap?.[node.data.type]?.metaData.isStart) || []
-      }
-
-      if (!startNodes.length) startNodes = getRootNodesById(id || '')
-
-      return startNodes
-    },
-    [nodesMap, getRootNodesById],
   )
 
   const isValidConnection = useCallback(
@@ -446,11 +362,8 @@ export const useWorkflow = () => {
     isVarUsedInNodes,
     removeUsedVarInNodes,
     isValidConnection,
-    getBeforeNodeById,
     getIterationNodeChildren,
     getLoopNodeChildren,
-    getRootNodesById,
-    getStartNodes,
     getNode,
   }
 }
