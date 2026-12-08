@@ -8,6 +8,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
@@ -59,6 +60,8 @@ vi.mock('@/service/console', async (importOriginal) => {
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.toolProvider.api.delete.post': api.customRemove,
       'workspaces.current.toolProvider.workflow.delete.post': api.workflowRemove,
+      'workspaces.current.toolProvider.api.update.post': api.customUpdate,
+      'workspaces.current.toolProvider.workflow.update.post': api.workflowUpdate,
       // The action settings drawer reads the same lists through queries.
       'workspaces.current.toolProvider.builtin.byProvider.tools.get': api.builtinTools,
       'workspaces.current.toolProvider.api.tools.get': api.customTools,
@@ -67,9 +70,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.toolProvider.builtin.byProvider.tools.get': api.builtinTools,
       'workspaces.current.toolProvider.api.tools.get': api.customTools,
       'workspaces.current.toolProvider.api.get.get': api.customDetail,
-      'workspaces.current.toolProvider.api.update.post': api.customUpdate,
       'workspaces.current.toolProvider.workflow.get.get': api.workflowDetail,
-      'workspaces.current.toolProvider.workflow.update.post': api.workflowUpdate,
     }),
   }
 })
@@ -144,7 +145,8 @@ const workflow = selectToolProvider(
 )
 
 const renderDetail = (collection: Collection, permissions = ['tool.manage']) => {
-  const queryClient = createConsoleQueryClient()
+  // The app's client refreshes the tool-provider reads after a successful write.
+  const queryClient = createConsoleQueryClient({ invalidation: createMutationInvalidation() })
   seedModelProviderQueries(queryClient)
   const onRefreshData = vi.fn()
   renderWithConsoleQuery(

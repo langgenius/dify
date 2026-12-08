@@ -77,7 +77,10 @@ it.each([
 it('keeps a saved Bearer credential without sending a mask and saves the verified connection revision', async () => {
   requests().verify.mockResolvedValue(
     createExternalVerification({
-      warnings: { technical: ['streaming_removed'], business: ['agent_info_changed'] },
+      warnings: {
+        technical: ['streaming_removed'],
+        business: ['agent_info_changed', 'skills_changed'],
+      },
       auth_check: 'passed_for_read_endpoint',
     }),
   )
@@ -101,12 +104,11 @@ it('keeps a saved Bearer credential without sending a mask and saves the verifie
     )
     .toBeVisible()
   await expect
-    .element(
-      dialog().getByText('Service information has changed. Save to apply the updates.', {
-        exact: true,
-      }),
-    )
+    .element(dialog().getByText('Agent skills have changed.', { exact: true }))
     .toBeVisible()
+  await expect
+    .element(dialog())
+    .not.toMatchTextContent(/service information has changed|agent_info_changed/i)
   expect(requests().verify).toHaveBeenCalledExactlyOnceWith({
     body: {
       endpoint: 'https://my-change.example.test/agent',

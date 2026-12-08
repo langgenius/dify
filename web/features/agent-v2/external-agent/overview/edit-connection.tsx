@@ -25,7 +25,15 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Form } from '@langgenius/dify-ui/form'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -212,7 +220,9 @@ function EditConnectionSession({
     Boolean(verification.evidence) ||
     (executionEnabled && verification.canVerify && (hasChanges || allowVerificationWithoutEdits))
   const scopeRef = useRef(verification.scope)
-  scopeRef.current = verification.scope
+  useLayoutEffect(() => {
+    scopeRef.current = verification.scope
+  }, [verification.scope])
 
   const { refetch } = detail
   const loadInitialSettings = useCallback(() => {
@@ -455,6 +465,7 @@ function EditConnectionSession({
             {review && (
               <EditConnectionReview
                 agentId={base.asset.id}
+                className="border-t border-divider-subtle pt-4"
                 review={review}
                 verified={Boolean(verification.evidence) && !saveUnknown}
               />
