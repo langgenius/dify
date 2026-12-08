@@ -120,7 +120,7 @@ it('links from the external Agent header and configuration guidance', async () =
     .element(waitLimitHelp.getByRole('link', { name: /Learn more/ }))
     .toHaveAttribute(
       'href',
-      expect.stringMatching(/\/self-host\/use-dify\/nodes\/agent#external-time-limits$/),
+      expect.stringMatching(/\/self-host\/use-dify\/nodes\/agent#set-time-limits$/),
     )
 
   await expect
