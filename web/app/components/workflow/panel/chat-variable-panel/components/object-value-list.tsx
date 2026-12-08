@@ -1,15 +1,14 @@
 'use client'
-import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ObjectValueItem from '@/app/components/workflow/panel/chat-variable-panel/components/object-value-item'
 
-type Props = Readonly<{
+type Props = {
   list: any[]
   onChange: (list: any[]) => void
-}>
+}
 
-const ObjectValueList: FC<Props> = ({ list, onChange }) => {
+const ObjectValueList = ({ list, onChange }: Props) => {
   const { t } = useTranslation(['workflow'])
 
   return (
@@ -31,4 +30,4 @@ const ObjectValueList: FC<Props> = ({ list, onChange }) => {
     </div>
   )
 }
-export default React.memo(ObjectValueList)
+export default memo(ObjectValueList)

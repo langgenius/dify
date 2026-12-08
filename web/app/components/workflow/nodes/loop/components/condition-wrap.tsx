@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Node, NodeOutPutVar, Var } from '../../../types'
 import type {
   Condition,
@@ -25,9 +24,7 @@ import {
   SelectPositioner,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import { RiAddLine } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '../../../types'
 import { useGetAvailableVars } from '../../variable-assigner/hooks'
@@ -35,7 +32,7 @@ import { SUB_VARIABLES } from './../default'
 import ConditionAdd from './condition-add'
 import ConditionList from './condition-list'
 
-type Props = Readonly<{
+type Props = {
   isSubVariable?: boolean
   conditionId?: string
   conditions: Condition[]
@@ -52,11 +49,11 @@ type Props = Readonly<{
   nodeId: string
   availableNodes: Node[]
   availableVars: NodeOutPutVar[]
-}>
+}
 
 export type ConditionWrapProps = Props
 
-const ConditionWrap: FC<Props> = ({
+const ConditionWrap = ({
   isSubVariable,
   conditionId,
   conditions,
@@ -73,7 +70,7 @@ const ConditionWrap: FC<Props> = ({
   handleToggleSubVariableConditionLogicalOperator,
   availableNodes = [],
   availableVars = [],
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflowLogic'])
 
   const getAvailableVars = useGetAvailableVars()
@@ -147,7 +144,7 @@ const ConditionWrap: FC<Props> = ({
                   className="border-0 bg-transparent p-0 hover:bg-transparent focus-visible:bg-transparent [&>*:last-child]:hidden"
                 >
                   <Button size="small" disabled={readOnly}>
-                    <RiAddLine className="size-3.5" />
+                    <span aria-hidden="true" className="i-ri-add-line size-3.5" />
                     {t(($) => $['nodes.ifElse.addSubVariable'], { ns: 'workflowLogic' })}
                   </Button>
                 </SelectTrigger>
@@ -179,7 +176,7 @@ const ConditionWrap: FC<Props> = ({
   )
 }
 
-const MemoConditionWrap = React.memo(ConditionWrap)
+const MemoConditionWrap = memo(ConditionWrap)
 
 function renderConditionWrap(props: ConditionWrapProps) {
   return <MemoConditionWrap {...props} />

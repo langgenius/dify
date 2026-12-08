@@ -11,6 +11,7 @@ import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createDeferred } from '@/test/deferred'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AgentLogsPage } from '../page'
 
@@ -196,7 +197,7 @@ const messagesResponse: AgentLogMessageListResponse = {
   total: 1,
 }
 
-const renderPage = () => {
+const renderPage = (agentId = 'agent-1') => {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
@@ -213,15 +214,18 @@ const renderPage = () => {
 
   const { wrapper: UrlState } = createNuqsTestWrapper()
 
-  render(
+  const page = (agentId: string) => (
     <QueryClientTestProvider queryClient={queryClient}>
       <UrlState>
-        <AgentLogsPage agentId="agent-1" />
+        <AgentLogsPage agentId={agentId} />
       </UrlState>
-    </QueryClientTestProvider>,
+    </QueryClientTestProvider>
   )
+  const { rerender } = render(page(agentId))
 
-  return queryClient
+  return Object.assign(queryClient, {
+    switchAgent: (nextAgentId: string) => rerender(page(nextAgentId)),
+  })
 }
 
 const getLatestLogsQueryInput = () => {
@@ -416,6 +420,31 @@ describe('AgentLogsPage', () => {
       await waitFor(() => {
         expect(screen.queryByText('Previous conversation')).not.toBeInTheDocument()
       })
+    })
+
+    it('should drop the previous agent log rows while another agent loads', async () => {
+      const otherAgentLogs = createDeferred<AgentLogListResponse>()
+      mocks.logsQueryFn.mockImplementation(({ params }) =>
+        params.agent_id === 'agent-1' ? populatedLogsResponse : otherAgentLogs.promise,
+      )
+
+      const { switchAgent } = renderPage()
+
+      expect(await screen.findByText('Previous conversation')).toBeInTheDocument()
+
+      switchAgent('agent-2')
+
+      await waitFor(() => {
+        expect(getLatestLogsQueryInput().params).toEqual({ agent_id: 'agent-2' })
+      })
+      expect(screen.queryByText('Previous conversation')).not.toBeInTheDocument()
+
+      otherAgentLogs.resolve({
+        ...populatedLogsResponse,
+        data: [{ ...populatedLogsResponse.data[0]!, title: 'Other agent conversation' }],
+      })
+
+      expect(await screen.findByText('Other agent conversation')).toBeInTheDocument()
     })
 
     it('should open chatbot-style log detail drawer with generated messages contract when a row is clicked', async () => {

@@ -8,9 +8,7 @@ type DataSourceProviderProps = {
 const DataSourceProvider = ({ children }: DataSourceProviderProps) => {
   const storeRef = useRefWithInit(createDataSourceStore)
 
-  return (
-    <DataSourceContext.Provider value={storeRef.current}>{children}</DataSourceContext.Provider>
-  )
+  return <DataSourceContext value={storeRef.current}>{children}</DataSourceContext>
 }
 
 export default DataSourceProvider

@@ -7,8 +7,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   KnowledgeCardFooter,
@@ -100,4 +99,4 @@ const DatasetCardFooter = ({ dataset }: DatasetCardFooterProps) => {
   )
 }
 
-export default React.memo(DatasetCardFooter)
+export default memo(DatasetCardFooter)

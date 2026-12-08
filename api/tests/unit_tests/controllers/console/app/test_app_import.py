@@ -35,7 +35,7 @@ from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.model import App, AppMode
 from services import app_import_source
 from services.agent.errors import InvalidRosterAgentPackageError
-from services.agent.roster_package_importer import RosterAgentPackageImportResult
+from services.agent.roster_package import RosterAgentPackageImportResult
 from services.app.console_gateway import AppTransferGateway, EnterpriseConsoleAppAccess
 from services.app_dsl_service import AppDslService, PendingData
 from services.app_package_service import AppPackageService, PreparedAppPackage
@@ -307,7 +307,8 @@ def _mock_download(monkeypatch: pytest.MonkeyPatch, content: bytes | None = None
 @dataclass(frozen=True)
 class AgentImportCall:
     tenant_id: str
-    account: Account
+    account_id: str
+    interface_language: str | None
     content: bytes
 
 
@@ -332,8 +333,10 @@ class Imports:
             self.packages.append(package)
         return Import(id="import-1", status=self.status, app_id="app-1", app_created=self.app_created)
 
-    def agent(self, *, source: BinaryIO, tenant_id: str, account: Account) -> RosterAgentPackageImportResult:
-        self.agent_calls.append(AgentImportCall(tenant_id, account, source.read()))
+    def agent(
+        self, *, source: BinaryIO, tenant_id: str, account_id: str, interface_language: str | None
+    ) -> RosterAgentPackageImportResult:
+        self.agent_calls.append(AgentImportCall(tenant_id, account_id, interface_language, source.read()))
         return RosterAgentPackageImportResult(app_id="app-1", agent_id="agent-1", warnings=self.warnings)
 
 
@@ -360,7 +363,7 @@ class TestRosterPackageRoutesCases:
     ) -> Imports:
         config_overrides(RBAC_ENABLED=False, DEPLOYMENT_EDITION="COMMUNITY")
         actor, tenant = str(uuid4()), str(uuid4())
-        account = Account(name="Importer", email="importer@example.com")
+        account = Account(name="Importer", email="importer@example.com", interface_language="ja-JP")
         account.id = actor
         workspace = Tenant(name="Workspace")
         workspace.id = tenant
@@ -411,8 +414,8 @@ class TestRosterPackageRoutesCases:
         assert imports.dsl_calls == []
         (call,) = imports.agent_calls
         assert call.tenant_id == imports.context.active_workspace_id
-        assert call.account.id == imports.context.account_id
-        assert call.account.is_admin_or_owner is True
+        assert call.account_id == imports.context.account_id
+        assert call.interface_language == "ja-JP"
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -668,7 +671,8 @@ class TestRosterPackageRoutesCases:
         assert import_template.call_args.kwargs["source"] == source
         assert import_template.call_args.kwargs["exporter"] is transfers._agent_packages
         assert import_template.call_args.kwargs["tenant_id"] == imports.context.active_workspace_id
-        assert import_template.call_args.kwargs["account"].id == imports.context.account_id
+        assert import_template.call_args.kwargs["account_id"] == imports.context.account_id
+        assert import_template.call_args.kwargs["interface_language"] == "ja-JP"
         assert import_template.call_args.kwargs["name"] == "My Agent"
 
     @staticmethod

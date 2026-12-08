@@ -604,7 +604,16 @@ class Workflow(TypeBase):
 
         :return: hash
         """
-        entity = {"graph": self.graph_dict}
+        entity: dict[str, Any] = {"graph": self.graph_dict}
+        if self.type == WorkflowType.RAG_PIPELINE:
+            # An editor saves graph and variables together. Reject stale variable-only edits as well.
+            for name, raw in (
+                ("environment", self._environment_variables),
+                ("conversation", self._conversation_variables),
+                ("rag", self._rag_pipeline_variables),
+            ):
+                if values := json.loads(raw or "{}"):
+                    entity[name] = list(values.items()) if isinstance(values, dict) else values
 
         return helper.generate_text_hash(json.dumps(entity, sort_keys=True))
 
@@ -671,6 +680,9 @@ class Workflow(TypeBase):
         # Compare inputs and origin variables,
         # if the value is HIDDEN_VALUE, use the origin variable value.
         origin_variables_dictionary = {var.id: var for var in self.environment_variables}
+        ciphertexts = {
+            item.get("id"): item.get("value") for item in json.loads(self._environment_variables or "{}").values()
+        }
         for i, variable in enumerate(value):
             if variable.id in origin_variables_dictionary and variable.value == HIDDEN_VALUE:
                 value[i] = origin_variables_dictionary[variable.id].model_copy(
@@ -680,6 +692,9 @@ class Workflow(TypeBase):
         # encrypt secret variables value
         def encrypt_func(var: VariableBase) -> VariableBase:
             if isinstance(var, SecretVariable):
+                origin = origin_variables_dictionary.get(var.id)
+                if isinstance(origin, SecretVariable) and var.value == origin.value:
+                    return var.model_copy(update={"value": ciphertexts[var.id]})
                 encrypted = (
                     encrypt_secret(var.value)
                     if encrypt_secret is not None

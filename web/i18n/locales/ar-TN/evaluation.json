@@ -173,7 +173,11 @@
   "results.status.passed": "نجح",
   "results.title": "تفاصيل الاختبار",
   "title": "التقييم",
-  "unavailableUntilPublished": "انشر أولاً لإعداد التقييم.",
+  "unpublishedPreview.apps.description": "يعمل التقييم على سير العمل المنشور فقط.",
+  "unpublishedPreview.apps.title": "انشر سير العمل قبل إعداد التقييم.",
+  "unpublishedPreview.goToOrchestrate": "الانتقال إلى التنسيق",
+  "unpublishedPreview.snippets.description": "يعمل التقييم على المقتطفات المنشورة فقط.",
+  "unpublishedPreview.snippets.title": "انشر المقتطف قبل إعداد التقييم.",
   "upgradePreview.description": "شغّل اختبارات دفعية بمقاييس متعددة لتقييم الأداء وتحسينه.",
   "upgradePreview.title": "قم بالترقية لتقييم تطبيقاتك وقواعد المعرفة والوكلاء"
 }

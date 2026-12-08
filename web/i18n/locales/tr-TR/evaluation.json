@@ -169,7 +169,11 @@
   "results.status.passed": "Başarılı",
   "results.title": "Test Ayrıntıları",
   "title": "Değerlendirme",
-  "unavailableUntilPublished": "Değerlendirmeyi ayarlamak için önce yayınlayın.",
+  "unpublishedPreview.apps.description": "Değerlendirme yalnızca yayınlanmış iş akışlarında çalışır.",
+  "unpublishedPreview.apps.title": "Değerlendirmeyi ayarlamadan önce iş akışınızı yayınlayın.",
+  "unpublishedPreview.goToOrchestrate": "Düzenle'ye git",
+  "unpublishedPreview.snippets.description": "Değerlendirme yalnızca yayınlanmış parçacıklarda çalışır.",
+  "unpublishedPreview.snippets.title": "Değerlendirmeyi ayarlamadan önce parçacığınızı yayınlayın.",
   "upgradePreview.description": "Performansı değerlendirmek ve iyileştirmek için birden çok metrikle toplu testler çalıştırın.",
   "upgradePreview.title": "Uygulamalarınızı, bilgi tabanlarınızı ve ajanlarınızı değerlendirmek için yükseltin"
 }

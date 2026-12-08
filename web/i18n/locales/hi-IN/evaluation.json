@@ -169,7 +169,11 @@
   "results.status.passed": "पास",
   "results.title": "परीक्षण विवरण",
   "title": "मूल्यांकन",
-  "unavailableUntilPublished": "मूल्यांकन सेट करने के लिए पहले प्रकाशित करें।",
+  "unpublishedPreview.apps.description": "मूल्यांकन केवल प्रकाशित वर्कफ़्लो पर चलता है।",
+  "unpublishedPreview.apps.title": "मूल्यांकन सेट करने से पहले अपना वर्कफ़्लो प्रकाशित करें।",
+  "unpublishedPreview.goToOrchestrate": "समन्वय पर जाएँ",
+  "unpublishedPreview.snippets.description": "मूल्यांकन केवल प्रकाशित स्निपेट पर चलता है।",
+  "unpublishedPreview.snippets.title": "मूल्यांकन सेट करने से पहले अपना स्निपेट प्रकाशित करें।",
   "upgradePreview.description": "प्रदर्शन का आकलन करने और उसे बेहतर बनाने के लिए कई मेट्रिक्स के साथ बैच परीक्षण चलाएँ।",
   "upgradePreview.title": "अपने ऐप्स, ज्ञान आधार और एजेंट का मूल्यांकन करने के लिए अपग्रेड करें"
 }

@@ -1,4 +1,4 @@
-import { userEvent } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { createExternalAgentReferences } from '@/test/console/external-agents'
 import { createDeferred } from '@/test/deferred'
 import { apiError } from '@/test/fake-api'
@@ -14,6 +14,18 @@ import { createExternalOperation, createExternalVerification } from './external-
 vi.unmock('react-i18next')
 
 const { requests, server, setup } = createEditConnectionFixture()
+
+it('keeps the endpoint guide available for an existing connection', async () => {
+  await setup()
+  await dialog().getByRole('button', { name: 'A2A endpoint', exact: true }).click()
+  const help = page.getByRole('dialog', { name: 'A2A endpoint', exact: true })
+  await expect
+    .element(help.getByRole('link', { name: /^Learn more/ }))
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/en/self-host/use-dify/build/new-agent/external-agents#connect',
+    )
+})
 
 it('enables verification only while the connection has edits and disables it again when restored', async () => {
   await setup()
@@ -65,7 +77,10 @@ it.each([
 it('keeps a saved Bearer credential without sending a mask and saves the verified connection revision', async () => {
   requests().verify.mockResolvedValue(
     createExternalVerification({
-      warnings: { technical: ['streaming_removed'], business: ['agent_info_changed'] },
+      warnings: {
+        technical: ['streaming_removed'],
+        business: ['agent_info_changed', 'skills_changed'],
+      },
       auth_check: 'passed_for_read_endpoint',
     }),
   )
@@ -89,12 +104,11 @@ it('keeps a saved Bearer credential without sending a mask and saves the verifie
     )
     .toBeVisible()
   await expect
-    .element(
-      dialog().getByText('Service information has changed. Save to apply the updates.', {
-        exact: true,
-      }),
-    )
+    .element(dialog().getByText('Agent skills have changed.', { exact: true }))
     .toBeVisible()
+  await expect
+    .element(dialog())
+    .not.toMatchTextContent(/service information has changed|agent_info_changed/i)
   expect(requests().verify).toHaveBeenCalledExactlyOnceWith({
     body: {
       endpoint: 'https://my-change.example.test/agent',

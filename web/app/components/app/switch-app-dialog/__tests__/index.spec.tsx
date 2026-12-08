@@ -3,7 +3,6 @@ import type { ReactElement } from 'react'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { mockEmojiData } from '@/test/emoji-picker'
 import { SwitchAppDialogContent } from '../index'
@@ -45,6 +44,7 @@ let mockPlan = {
     annotatedResponse: 0,
     documentsUploadQuota: 0,
     apiRateLimit: 0,
+    appRequestRateLimit: 0,
     triggerEvents: 0,
     vectorSpace: 0,
   },
@@ -54,6 +54,7 @@ let mockPlan = {
     annotatedResponse: 0,
     documentsUploadQuota: 0,
     apiRateLimit: 0,
+    appRequestRateLimit: 0,
     triggerEvents: 0,
     vectorSpace: 0,
   },
@@ -175,6 +176,7 @@ describe('SwitchAppDialogContent', () => {
         annotatedResponse: 0,
         documentsUploadQuota: 0,
         apiRateLimit: 0,
+        appRequestRateLimit: 0,
         triggerEvents: 0,
         vectorSpace: 0,
       },
@@ -184,6 +186,7 @@ describe('SwitchAppDialogContent', () => {
         annotatedResponse: 0,
         documentsUploadQuota: 0,
         apiRateLimit: 0,
+        appRequestRateLimit: 0,
         triggerEvents: 0,
         vectorSpace: 0,
       },

@@ -10,7 +10,6 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { PricingContent } from './content'
 

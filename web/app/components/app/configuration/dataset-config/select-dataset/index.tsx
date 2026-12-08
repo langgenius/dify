@@ -1,6 +1,6 @@
 'use client'
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -14,11 +14,9 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import Badge from '@/app/components/base/badge'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
@@ -38,13 +36,7 @@ type ISelectDataSetProps = {
   onSelect: (dataSet: DatasetDetailWithPartialMembersResponse[]) => void
 }
 
-const SelectDataSet: FC<ISelectDataSetProps> = ({
-  isShow,
-  modal,
-  onClose,
-  selectedIds,
-  onSelect,
-}) => {
+const SelectDataSet = ({ isShow, modal, onClose, selectedIds, onSelect }: ISelectDataSetProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'dataset'])
   const [selectedIdsInModal, setSelectedIdsInModal] = useState(() => selectedIds)
   const canSelectMulti = true
@@ -170,9 +162,9 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
                         {item.name}
                       </div>
                       {!item.embedding_available && (
-                        <span className="ms-1 shrink-0 rounded-md border border-divider-deep px-1 text-xs leading-4.5 font-normal text-text-tertiary">
+                        <Badge size="md" className="ms-1">
                           {t(($) => $.unavailable, { ns: 'dataset' })}
-                        </span>
+                        </Badge>
                       )}
                     </div>
                     {item.is_multimodal && (
@@ -181,19 +173,15 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
                       </div>
                     )}
                     {!!item.indexing_technique && (
-                      <Badge
-                        className="shrink-0"
-                        text={formatIndexingTechniqueAndMethod(
+                      <Badge>
+                        {formatIndexingTechniqueAndMethod(
                           item.indexing_technique,
                           item.retrieval_model_dict?.search_method,
                         )}
-                      />
+                      </Badge>
                     )}
                     {item.provider === 'external' && (
-                      <Badge
-                        className="shrink-0"
-                        text={t(($) => $.externalTag, { ns: 'dataset' })}
-                      />
+                      <Badge>{t(($) => $.externalTag, { ns: 'dataset' })}</Badge>
                     )}
                   </button>
                 ))}
@@ -230,4 +218,4 @@ const SelectDataSet: FC<ISelectDataSetProps> = ({
     </Dialog>
   )
 }
-export default React.memo(SelectDataSet)
+export default memo(SelectDataSet)

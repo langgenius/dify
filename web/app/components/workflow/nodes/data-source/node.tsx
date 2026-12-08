@@ -1,11 +1,10 @@
-import type { FC } from 'react'
 import type { DataSourceNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { memo } from 'react'
 import { InstallPluginButton } from '@/app/components/workflow/nodes/_base/components/install-plugin-button'
 import { useNodePluginInstallation } from '../../hooks/use-node-plugin-installation'
 
-const Node: FC<NodeProps<DataSourceNodeType>> = ({ data }) => {
+const Node = ({ data }: NodeProps<DataSourceNodeType>) => {
   const { isChecking, isMissing, uniqueIdentifier, canInstall, onInstallSuccess } =
     useNodePluginInstallation(data)
 

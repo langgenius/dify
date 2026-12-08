@@ -57,8 +57,7 @@ const { mockInitiateOAuth, mockCreateBuilder, mockBuildSubscription, mockGetOAut
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses, withConsoleResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
@@ -68,8 +67,6 @@ vi.mock('@/service/console', async (importOriginal) => {
       },
       'workspaces.current.triggerProvider.byProvider.subscriptions.builder.logs.bySubscriptionBuilderId.get':
         async () => ({ logs: [] }),
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.triggerProvider.byProvider.subscriptions.oauth.authorize.get':
         mockInitiateOAuth,
       'workspaces.current.triggerProvider.byProvider.subscriptions.builder.create.post':

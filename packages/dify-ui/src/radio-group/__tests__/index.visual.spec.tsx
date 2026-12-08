@@ -1,7 +1,7 @@
 import { Radio, RadioControl, RadioGroup, RadioItem, RadioSkeleton } from '..'
+import { describeVisual } from '../../../test-utils/visual-test'
 import { Field, FieldItem, FieldLabel } from '../../field'
 import { Fieldset, FieldsetLegend } from '../../fieldset'
-import { describeVisual } from '../../internal/visual-test'
 
 describeVisual('radio-group', {
   matrix: {

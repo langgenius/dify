@@ -76,8 +76,12 @@ class ModelProviderService:
     Model Provider Service
     """
 
-    @staticmethod
-    def _get_provider_manager(tenant_id: str) -> ProviderManager:
+    def __init__(self, provider_manager: ProviderManager | None = None) -> None:
+        self._provider_manager = provider_manager
+
+    def _get_provider_manager(self, tenant_id: str) -> ProviderManager:
+        if self._provider_manager is not None:
+            return self._provider_manager
         return create_plugin_provider_manager(tenant_id=tenant_id)
 
     def get_default_model_selection(
