@@ -635,11 +635,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/form/components/base/base-form.tsx": {
-    "typescript/no-explicit-any": {
-      "count": 6
-    }
-  },
   "web/app/components/base/form/components/form/__tests__/actions.browser.spec.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -658,16 +653,6 @@
   "web/app/components/base/form/form-scenarios/input-field/types.ts": {
     "typescript/no-explicit-any": {
       "count": 2
-    }
-  },
-  "web/app/components/base/form/hooks/use-check-validated.ts": {
-    "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/form/types.ts": {
-    "typescript/no-explicit-any": {
-      "count": 15
     }
   },
   "web/app/components/base/image-uploader/__tests__/hooks.spec.ts": {
@@ -1483,14 +1468,9 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/plugin-auth/authorize/api-key-modal.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/plugin-auth/authorize/oauth-client-settings.tsx": {
     "typescript/no-misused-promises": {
-      "count": 3
+      "count": 1
     }
   },
   "web/app/components/plugins/plugin-auth/authorize/oauth-visibility-dialog.tsx": {

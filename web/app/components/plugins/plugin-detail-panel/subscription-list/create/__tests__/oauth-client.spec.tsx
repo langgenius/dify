@@ -5,7 +5,7 @@ import type {
 } from '@/app/components/workflow/block-selector/types'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { FormTypeEnum } from '@/app/components/base/form/types'
+import { FormTypeEnum } from '@/app/components/base/schema-form/types'
 import { TriggerCredentialType } from '@/app/components/workflow/block-selector/types'
 import { toast } from '@/app/notifications'
 import { openOAuthPopup } from '@/hooks/use-oauth'

@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import type { FormSchema } from '@/app/components/base/form/types'
+import type { FormSchema } from '@/app/components/base/schema-form/types'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
