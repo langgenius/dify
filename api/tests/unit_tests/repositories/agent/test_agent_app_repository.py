@@ -1,7 +1,7 @@
 """Runtime App materialization must persist or roll back as one transaction."""
 
 from collections.abc import Iterator
-from typing import Literal
+from enum import StrEnum
 
 import pytest
 from sqlalchemy import event, select
@@ -17,7 +17,10 @@ from services.entities.app_entities import AppListParams
 from services.evaluation_service import EvaluationService
 from tests.helpers.unit.model_factories import make_app
 
-type Resolver = Literal["repository", "caller-session"]
+
+class Resolver(StrEnum):
+    REPOSITORY = "repository"
+    CALLER_SESSION = "caller-session"
 
 
 @pytest.mark.usefixtures("_inline_agent")
@@ -57,13 +60,13 @@ def _inline_agent(sqlite_session_factory: sessionmaker[Session]) -> None:
         )
 
 
-@pytest.fixture(params=["repository", "caller-session"])
+@pytest.fixture(params=[Resolver.REPOSITORY, Resolver.CALLER_SESSION])
 def resolver(request: pytest.FixtureRequest) -> Resolver:
-    return "repository" if request.param == "repository" else "caller-session"
+    return Resolver(request.param)
 
 
 def resolve_runtime_app(factory: sessionmaker[Session], resolver: Resolver) -> str:
-    if resolver == "repository":
+    if resolver == Resolver.REPOSITORY:
         return AgentAppRepository(
             session_factory=factory, stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup
         ).resolve_runtime_app_id(tenant_id="tenant-1", agent_id="inline-agent")
