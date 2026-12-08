@@ -13,7 +13,7 @@ import { useOptionalWebAppConnections } from '@/app/components/share/connections
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useParams } from '@/next/navigation'
-import { fetchTextGenerationMessage } from '@/service/debug'
+import { consoleClient } from '@/service/console'
 import { prepareHumanInputFormSubmission } from '@/service/human-input-submission'
 import {
   AppSourceType,
@@ -180,11 +180,10 @@ const GenerationItem = ({
 
   const handleOpenLog = async () => {
     if (!onOpenLog) return
-    let data: Awaited<ReturnType<typeof fetchTextGenerationMessage>>
+    let data: Awaited<ReturnType<typeof consoleClient.apps.byAppId.messages.byMessageId.get>>
     try {
-      data = await fetchTextGenerationMessage({
-        appId: params.appId as string,
-        messageId: messageId!,
+      data = await consoleClient.apps.byAppId.messages.byMessageId.get({
+        params: { app_id: params.appId as string, message_id: messageId! },
       })
     } catch (error) {
       reportRequestError(error)

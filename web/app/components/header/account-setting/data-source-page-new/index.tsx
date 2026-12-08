@@ -11,8 +11,9 @@ import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/ta
 import { useMarketplace } from '@/features/marketplace/client'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { consoleQuery } from '@/service/console'
+import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
-import { useInstalledPluginList, useInvalidateInstalledPluginList } from '@/service/use-plugins'
+import { useInstalledPluginList } from '@/service/use-plugins'
 import { UpdateSettingDialog } from '../update-setting-dialog'
 import Card from './card'
 import InstallFromMarketplace from './install-from-marketplace'
@@ -67,7 +68,6 @@ const DataSourcePage = ({ layout, onOpenMarketplace, stickyToolbar }: DataSource
     category: PluginCategoryEnum.datasource,
   })
   const pluginListWithLatestVersion = usePluginsWithLatestVersion(installedPluginList?.plugins)
-  const invalidateInstalledPluginList = useInvalidateInstalledPluginList()
   const dataSources = useMemo(() => data?.result ?? [], [data?.result])
   const dataSourcePluginDetails = useMemo(() => {
     return pluginListWithLatestVersion.filter(
@@ -93,12 +93,12 @@ const DataSourcePage = ({ layout, onOpenMarketplace, stickyToolbar }: DataSource
     })
   }, [dataSources, renderI18nObject, searchText])
   const handlePluginUpdate = useCallback(() => {
-    void invalidateInstalledPluginList()
+    void invalidateInstalledPluginList(queryClient)
     void invalidateQueryKeys(queryClient, [
       consoleQuery.auth.plugin.datasource.list.get.queryKey(),
       consoleQuery.rag.pipelines.datasourcePlugins.get.key(),
     ])
-  }, [queryClient, invalidateInstalledPluginList])
+  }, [queryClient])
 
   const toolbar = (
     <div
