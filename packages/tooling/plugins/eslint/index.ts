@@ -14,6 +14,7 @@ import noRedundantCursorPointer from './rules/no-redundant-cursor-pointer.ts'
 import noRestrictedDisable from './rules/no-restricted-disable.ts'
 import preferFieldset from './rules/prefer-fieldset.ts'
 import preferInvalidateQueryKeys from './rules/prefer-invalidate-query-keys.ts'
+import preferReactComponent from './rules/prefer-react-component.ts'
 import preferTailwindIcons from './rules/prefer-tailwind-icons.ts'
 import preferTextLink from './rules/prefer-text-link.ts'
 import requireDisableDirectiveDescription from './rules/require-disable-directive-description.ts'
@@ -42,6 +43,7 @@ const plugin: ESLint.Plugin = {
     'no-restricted-disable': noRestrictedDisable,
     'prefer-fieldset': preferFieldset,
     'prefer-invalidate-query-keys': preferInvalidateQueryKeys,
+    'prefer-react-component': preferReactComponent,
     'prefer-tailwind-icons': preferTailwindIcons,
     'prefer-text-link': preferTextLink,
     'require-disable-directive-description': requireDisableDirectiveDescription,

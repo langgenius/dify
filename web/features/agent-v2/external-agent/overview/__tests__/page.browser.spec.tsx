@@ -190,6 +190,35 @@ it('switches from the overview loading indicator to the app references loading s
   await unmountSession()
 })
 
+it('offers both connection and tracing documentation on the overview', async () => {
+  const { unmountSession } = await setup()
+
+  const connection = page.getByRole('link', { name: 'View Docs', exact: true })
+  await expect.element(connection).toBeVisible()
+  await expect.element(connection).toHaveAttribute('target', '_blank')
+  await expect
+    .element(connection)
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/en/self-host/use-dify/build/new-agent/external-agents#connect',
+    )
+  await userEvent.keyboard('{Tab}')
+  connection.element().focus()
+  await expect.element(connection).toHaveFocus()
+  await expect.element(page.getByText('View Docs', { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Tracing', exact: true }).click()
+  const tracingHelp = page.getByRole('dialog', { name: 'Tracing', exact: true })
+  await expect.element(tracingHelp).toMatchTextContent(agentRoster['external.overview.tracingHint'])
+  await expect
+    .element(tracingHelp.getByRole('link', { name: /^Learn more/ }))
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/en/self-host/use-dify/build/new-agent/external-agents#internal-tracing',
+    )
+  await unmountSession()
+})
+
 it('renders saved asset and service declarations and waits for the server before changing tracing', async () => {
   const { unmountSession } = await setup()
   await expect

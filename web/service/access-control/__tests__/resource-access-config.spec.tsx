@@ -9,17 +9,21 @@ import {
   useAppUserAccessSettings,
   useRemoveAppAccessPolicyMemberBindings,
   useUpdateAppAutomaticIncludeWorkspaceMembers,
+  useUpdateAppUserAccessSettings,
 } from '../use-app-access-config'
 import {
   useDatasetResourceWhitelistConfig,
   useDatasetUserAccessSettings,
   useRemoveDatasetAccessPolicyMemberBindings,
   useUpdateDatasetAutomaticIncludeWorkspaceMembers,
+  useUpdateDatasetUserAccessSettings,
 } from '../use-dataset-access-config'
 
 const mocks = vi.hoisted(() => ({
   appPut: vi.fn(),
   datasetPut: vi.fn(),
+  appUserPut: vi.fn(),
+  datasetUserPut: vi.fn(),
   appDeleteMemberBindings: vi.fn(),
   datasetDeleteMemberBindings: vi.fn(),
   appUserGet: vi.fn(),
@@ -31,8 +35,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
@@ -42,8 +45,10 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.rbac.apps.byAppId.whitelistConfig.get': mocks.appWhitelistConfigGet,
       'workspaces.current.rbac.datasets.byDatasetId.whitelistConfig.get':
         mocks.datasetWhitelistConfigGet,
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.rbac.apps.byAppId.users.byTargetAccountId.accessPolicies.put':
+        mocks.appUserPut,
+      'workspaces.current.rbac.datasets.byDatasetId.users.byTargetAccountId.accessPolicies.put':
+        mocks.datasetUserPut,
       'workspaces.current.rbac.apps.byAppId.whitelist.put': mocks.appPut,
       'workspaces.current.rbac.datasets.byDatasetId.whitelist.put': mocks.datasetPut,
       'workspaces.current.rbac.apps.byAppId.accessPolicies.byPolicyId.memberBindings.delete':
@@ -77,6 +82,12 @@ function seedAccessQueries(client: QueryClient) {
     }),
     'dataset-whitelist': dataset.whitelist.get.queryKey(datasetInput),
     'dataset-whitelist-config': dataset.whitelistConfig.get.queryKey(datasetInput),
+    'other-app-whitelist': app.whitelist.get.queryKey({
+      input: { params: { app_id: 'app-2' } },
+    }),
+    'other-dataset-whitelist': dataset.whitelist.get.queryKey({
+      input: { params: { dataset_id: 'dataset-2' } },
+    }),
   }
   for (const key of Object.values(keys)) client.setQueryData(key, {})
   return keys
@@ -132,6 +143,8 @@ describe('resource access config queries and mutations', () => {
     mocks.datasetPut.mockResolvedValue({
       account_ids: [],
     })
+    mocks.appUserPut.mockResolvedValue({})
+    mocks.datasetUserPut.mockResolvedValue({})
     mocks.appDeleteMemberBindings.mockResolvedValue({ account_ids: [] })
     mocks.datasetDeleteMemberBindings.mockResolvedValue({ account_ids: [] })
   })
@@ -209,11 +222,16 @@ describe('resource access config queries and mutations', () => {
   it('should update automatic inclusion and invalidate the app member list and whitelist data', async () => {
     const { queryClient, wrapper } = createHarness()
     const keys = seedAccessQueries(queryClient)
-    const { result } = renderHook(() => useUpdateAppAutomaticIncludeWorkspaceMembers('app-1'), {
+    const { result } = renderHook(() => useUpdateAppAutomaticIncludeWorkspaceMembers(), {
       wrapper,
     })
 
-    await act(async () => result.current.mutateAsync(true))
+    await act(async () =>
+      result.current.mutateAsync({
+        params: { app_id: 'app-1' },
+        body: { automatic_include_workspace_members: true },
+      }),
+    )
 
     expect(mocks.appPut).toHaveBeenCalledWith({
       params: { app_id: 'app-1' },
@@ -222,17 +240,23 @@ describe('resource access config queries and mutations', () => {
     expect(queryClient.getQueryState(keys['app-user-access-policies'])?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(keys['app-whitelist'])?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(keys['app-whitelist-config'])?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(keys['other-app-whitelist'])?.isInvalidated).toBe(false)
+    expect(queryClient.getQueryState(keys['dataset-whitelist'])?.isInvalidated).toBe(false)
   })
 
   it('should update automatic inclusion and invalidate the dataset member list and whitelist data', async () => {
     const { queryClient, wrapper } = createHarness()
     const keys = seedAccessQueries(queryClient)
-    const { result } = renderHook(
-      () => useUpdateDatasetAutomaticIncludeWorkspaceMembers('dataset-1'),
-      { wrapper },
-    )
+    const { result } = renderHook(() => useUpdateDatasetAutomaticIncludeWorkspaceMembers(), {
+      wrapper,
+    })
 
-    await act(async () => result.current.mutateAsync(false))
+    await act(async () =>
+      result.current.mutateAsync({
+        params: { dataset_id: 'dataset-1' },
+        body: { automatic_include_workspace_members: false },
+      }),
+    )
 
     expect(mocks.datasetPut).toHaveBeenCalledWith({
       params: { dataset_id: 'dataset-1' },
@@ -243,7 +267,117 @@ describe('resource access config queries and mutations', () => {
     )
     expect(queryClient.getQueryState(keys['dataset-whitelist'])?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(keys['dataset-whitelist-config'])?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(keys['other-dataset-whitelist'])?.isInvalidated).toBe(false)
+    expect(queryClient.getQueryState(keys['app-whitelist'])?.isInvalidated).toBe(false)
   })
+
+  it('should update app member policies through the generated mutation and refresh the app access data', async () => {
+    const { queryClient, wrapper } = createHarness()
+    const keys = seedAccessQueries(queryClient)
+    const { result } = renderHook(() => useUpdateAppUserAccessSettings(), { wrapper })
+
+    await act(async () =>
+      result.current.mutateAsync({
+        params: { app_id: 'app-1', target_account_id: 'account-1' },
+        body: { access_policy_ids: ['policy-1'] },
+      }),
+    )
+
+    expect(mocks.appUserPut).toHaveBeenCalledWith({
+      params: { app_id: 'app-1', target_account_id: 'account-1' },
+      body: { access_policy_ids: ['policy-1'] },
+    })
+    expect(queryClient.getQueryState(keys['app-user-access-policies'])?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(keys['app-access-policy'])?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(keys['app-whitelist'])?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(keys['other-app-whitelist'])?.isInvalidated).toBe(false)
+  })
+
+  it('should update dataset member policies through the generated mutation and refresh the dataset access data', async () => {
+    const { queryClient, wrapper } = createHarness()
+    const keys = seedAccessQueries(queryClient)
+    const { result } = renderHook(() => useUpdateDatasetUserAccessSettings(), { wrapper })
+
+    await act(async () =>
+      result.current.mutateAsync({
+        params: { dataset_id: 'dataset-1', target_account_id: 'account-1' },
+        body: { access_policy_ids: ['policy-1'] },
+      }),
+    )
+
+    expect(mocks.datasetUserPut).toHaveBeenCalledWith({
+      params: { dataset_id: 'dataset-1', target_account_id: 'account-1' },
+      body: { access_policy_ids: ['policy-1'] },
+    })
+    expect(queryClient.getQueryState(keys['dataset-user-access-policies'])?.isInvalidated).toBe(
+      true,
+    )
+    expect(queryClient.getQueryState(keys['dataset-access-policy'])?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(keys['dataset-whitelist'])?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(keys['other-dataset-whitelist'])?.isInvalidated).toBe(false)
+  })
+
+  it('should refresh after the removals that succeeded when one of a batch fails', async () => {
+    const { queryClient, wrapper } = createHarness()
+    const keys = seedAccessQueries(queryClient)
+    mocks.appDeleteMemberBindings
+      .mockResolvedValueOnce({ account_ids: [] })
+      .mockRejectedValueOnce(new Error('rejected'))
+    const { result } = renderHook(() => useRemoveAppAccessPolicyMemberBindings('app-1'), {
+      wrapper,
+    })
+
+    await act(async () => {
+      await expect(
+        result.current.mutateAsync([
+          { accessPolicyId: 'policy-1', accountIds: ['account-1'] },
+          { accessPolicyId: 'policy-2', accountIds: ['account-2'] },
+        ]),
+      ).rejects.toThrow('rejected')
+    })
+
+    await waitFor(() =>
+      expect(queryClient.getQueryState(keys['app-user-access-policies'])?.isInvalidated).toBe(true),
+    )
+  })
+
+  it.each([
+    ['app', mocks.appUserGet, useAppUserAccessSettings],
+    ['dataset', mocks.datasetUserGet, useDatasetUserAccessSettings],
+  ] as const)(
+    'should keep the previous page of %s members only while paging within the same %s',
+    async (resource, get, useUserAccessSettings) => {
+      const { wrapper } = createHarness()
+      const page = (accountId: string) => ({
+        data: [{ account: { account_id: accountId, account_name: accountId }, roles: [] }],
+        pagination: { current_page: 1, per_page: 20, total_count: 1, total_pages: 1 },
+      })
+      const nextPage = createDeferred<ReturnType<typeof page>>()
+      const otherResource = createDeferred<ReturnType<typeof page>>()
+      get
+        .mockResolvedValueOnce(page('first-page'))
+        .mockReturnValueOnce(nextPage.promise)
+        .mockReturnValueOnce(otherResource.promise)
+      const { result, rerender } = renderHook(
+        ({ id, pageNumber }) => useUserAccessSettings(id, 'en', pageNumber, 20),
+        { wrapper, initialProps: { id: `${resource}-1`, pageNumber: 1 } },
+      )
+      const accountIds = () => result.current.data?.data.map((item) => item.account.account_id)
+      await waitFor(() => expect(accountIds()).toEqual(['first-page']))
+
+      rerender({ id: `${resource}-1`, pageNumber: 2 })
+      expect(result.current.isPlaceholderData).toBe(true)
+      expect(accountIds()).toEqual(['first-page'])
+      await act(async () => nextPage.resolve(page('second-page')))
+      await waitFor(() => expect(accountIds()).toEqual(['second-page']))
+
+      rerender({ id: `${resource}-2`, pageNumber: 1 })
+      expect(result.current.isPlaceholderData).toBe(false)
+      expect(result.current.data).toBeUndefined()
+      await act(async () => otherResource.resolve(page('other-resource')))
+      await waitFor(() => expect(accountIds()).toEqual(['other-resource']))
+    },
+  )
 
   it('should remove app member bindings in one mutation and refresh cached access data', async () => {
     const { queryClient, wrapper } = createHarness()
@@ -332,14 +466,19 @@ describe('resource access config queries and mutations', () => {
     const { result } = renderHook(
       () => ({
         settings: useAppUserAccessSettings('app-1', 'en', 1, 20),
-        update: useUpdateAppAutomaticIncludeWorkspaceMembers('app-1'),
+        update: useUpdateAppAutomaticIncludeWorkspaceMembers(),
       }),
       { wrapper },
     )
 
     await waitFor(() => expect(mocks.appUserGet).toHaveBeenCalledTimes(1))
 
-    await act(async () => result.current.update.mutateAsync(true))
+    await act(async () =>
+      result.current.update.mutateAsync({
+        params: { app_id: 'app-1' },
+        body: { automatic_include_workspace_members: true },
+      }),
+    )
     await act(async () => {
       firstLoad.resolve({
         data: [
@@ -389,14 +528,19 @@ describe('resource access config queries and mutations', () => {
     const { result } = renderHook(
       () => ({
         settings: useDatasetUserAccessSettings('dataset-1', 'en', 1, 20),
-        update: useUpdateDatasetAutomaticIncludeWorkspaceMembers('dataset-1'),
+        update: useUpdateDatasetAutomaticIncludeWorkspaceMembers(),
       }),
       { wrapper },
     )
 
     await waitFor(() => expect(mocks.datasetUserGet).toHaveBeenCalledTimes(1))
 
-    await act(async () => result.current.update.mutateAsync(false))
+    await act(async () =>
+      result.current.update.mutateAsync({
+        params: { dataset_id: 'dataset-1' },
+        body: { automatic_include_workspace_members: false },
+      }),
+    )
     await act(async () => {
       firstLoad.resolve({
         data: [
