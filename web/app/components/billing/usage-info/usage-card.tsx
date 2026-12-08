@@ -19,23 +19,23 @@ const UsageCard = ({ className, iconClassName, name, help, value, aside, footer 
   return (
     <div
       role="group"
-      aria-label={name}
+      aria-labelledby={labelId}
       className={cn('flex flex-col gap-2 rounded-xl bg-components-panel-bg p-4', className)}
     >
-      {iconClassName && (
+      {iconClassName ? (
         <span aria-hidden className={cn(iconClassName, 'size-4 text-text-tertiary')} />
-      )}
+      ) : null}
       <dl className="flex flex-col gap-2">
         <dt className="flex items-center gap-1 system-xs-medium text-text-tertiary">
           <span id={labelId}>{name}</span>
-          {help && (
+          {help ? (
             <Infotip>
               <InfotipTrigger aria-labelledby={labelId} />
               <InfotipContent aria-labelledby={labelId} className="w-45">
                 {help}
               </InfotipContent>
             </Infotip>
-          )}
+          ) : null}
         </dt>
         <dd
           data-testid="billing-quota-value"

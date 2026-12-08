@@ -116,7 +116,7 @@ it.each([
   },
 )
 
-it('renders unlimited trigger event and App Runs quotas when limit is -1', async () => {
+it('renders unlimited trigger event and App Runs quotas without a meter when limit is -1', async () => {
   renderBillingQuotas(-1, 25)
 
   for (const name of ['billing.usagePage.triggerEvents', 'billing.usagePage.appRuns']) {
@@ -124,7 +124,7 @@ it('renders unlimited trigger event and App Runs quotas when limit is -1', async
     expect(quota.getByTestId('billing-quota-value')).toHaveTextContent(
       '25/billing.plansCommon.unlimited',
     )
-    expect(quota.getByRole('meter', { name })).toHaveAttribute('aria-valuenow', '0')
+    expect(quota.queryByRole('meter')).not.toBeInTheDocument()
   }
 
   const apps = within(screen.getByRole('group', { name: 'billing.usagePage.buildApps' }))

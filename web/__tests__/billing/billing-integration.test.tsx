@@ -110,7 +110,7 @@ describe('Billing Page + Plan Integration', () => {
   })
 
   describe('Rendering complete plan information', () => {
-    it('should display all 7 usage metrics for sandbox plan', () => {
+    it('should display every usage quota for sandbox plan', () => {
       setupBilling({
         billing: { subscription: { plan: 'sandbox' } },
         apps: { size: 3, limit: 5 },
@@ -118,7 +118,7 @@ describe('Billing Page + Plan Integration', () => {
         documents_upload_quota: { size: 10, limit: 50 },
         annotation_quota_limit: { size: 5, limit: 10 },
         trigger_event: { usage: 1000, limit: 3000 },
-        api_rate_limit: { usage: 2000, limit: 5000 },
+        app_runs: { usage: 200, limit: 500, reset_date: -1 },
         vectorSpace: { size: 20, limit: 50 },
       })
 
@@ -129,11 +129,11 @@ describe('Billing Page + Plan Integration', () => {
       for (const [name, value] of [
         ['usagePage.buildApps', /3\s*\/\s*5/],
         ['usagePage.teamMembers', /1\s*\/\s*1/],
-        ['usagePage.documentsUploadQuota', /10\s*\/\s*50/],
+        ['usagePage.knowledgeDocuments', /10\s*\/\s*50/],
         ['usagePage.vectorSpace', /< 50\s*MB/],
         ['usagePage.annotationQuota', /5\s*\/\s*10/],
         ['usagePage.triggerEvents', /1000\s*\/\s*3000/],
-        ['plansCommon.apiRateLimit', /2000\s*\/\s*5000/],
+        ['usagePage.appRuns', /200\s*\/\s*500/],
       ] as const) {
         const card = screen.getByRole('group', { name: `billing.${name}` })
         expect(within(card).getByRole('definition').textContent).toMatch(value)
@@ -154,18 +154,16 @@ describe('Billing Page + Plan Integration', () => {
       expect(quotaValue).not.toHaveTextContent('< 50')
     })
 
-    it('should show "unlimited" for infinite quotas (professional API rate limit)', () => {
+    it('should show "unlimited" for infinite quotas (professional App Runs)', () => {
       setupBilling({
         billing: { subscription: { plan: 'professional' } },
-        api_rate_limit: { limit: -1 },
+        app_runs: { usage: 0, limit: -1, reset_date: -1 },
       })
 
       render(<PlanComp loc="test" />)
 
       expect(
-        within(screen.getByRole('group', { name: /plansCommon\.apiRateLimit/i })).getByRole(
-          'definition',
-        ),
+        within(screen.getByRole('group', { name: /usagePage\.appRuns/i })).getByRole('definition'),
       ).toHaveTextContent('billing.plansCommon.unlimited')
     })
   })

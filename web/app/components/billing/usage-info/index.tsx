@@ -131,6 +131,8 @@ const UsageInfo = ({
         )}
       />
     </div>
+  ) : isUnlimited ? (
+    <div aria-hidden="true" className="h-1 rounded-md bg-components-progress-bar-bg" />
   ) : (
     <Meter value={effectivePercent} max={100} aria-label={name}>
       <MeterTrack>
@@ -145,12 +147,12 @@ const UsageInfo = ({
       iconClassName={hideIcon ? undefined : iconClassName}
       name={name}
       help={
-        (tooltip || storageHelp) && (
+        tooltip || storageHelp ? (
           <>
-            {tooltip && <p>{tooltip}</p>}
-            {storageHelp && <p>{storageHelp}</p>}
+            {tooltip ? <p>{tooltip}</p> : null}
+            {storageHelp ? <p>{storageHelp}</p> : null}
           </>
-        )
+        ) : undefined
       }
       value={usageDisplay}
       aside={rightInfo}
