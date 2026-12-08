@@ -4,6 +4,8 @@ import re
 from pathlib import Path
 from typing import override
 
+from markdown_it import MarkdownIt
+
 from core.rag.extractor.extractor_base import BaseExtractor
 from core.rag.extractor.helpers import detect_file_encodings
 from core.rag.models.document import Document
@@ -47,42 +49,34 @@ class MarkdownExtractor(BaseExtractor):
         return documents
 
     def markdown_to_tups(self, markdown_text: str) -> list[tuple[str | None, str]]:
-        """Convert a markdown file to a dictionary.
-
-        The keys are the headers and the values are the text under each header.
-
-        """
+        """Split Markdown source text into (heading, body) pairs, preserving code as body text."""
         markdown_tups: list[tuple[str | None, str]] = []
         lines = markdown_text.split("\n")
 
+        fence_ends: dict[int, int] = {}
+        heading_lines: set[int] = set()
+        if "```" in markdown_text or "~~~" in markdown_text:
+            # Use block positions without normalizing or rendering the source lines.
+            parser = MarkdownIt("commonmark").disable(["normalize", "inline"])
+            for token in parser.parse(markdown_text):
+                if token.map is not None:
+                    start, end = token.map
+                    if token.type == "fence":
+                        fence_ends[start] = end
+                    elif token.type == "heading_open" and token.level == 0 and token.markup.startswith("#"):
+                        heading_lines.add(start)
+
         current_header = None
         current_text = ""
-        fence_marker = None
-        fence_length = 0
+        fence_end = 0
 
-        for line in lines:
-            fence_match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
-            if fence_marker is not None:
-                if (
-                    fence_match
-                    and fence_match.group(1)[0] == fence_marker
-                    and len(fence_match.group(1)) >= fence_length
-                    and re.fullmatch(r"[ \t]*", fence_match.group(2))
-                ):
-                    fence_marker = None
-                    fence_length = 0
-                current_text += line + "\n"
-                continue
-            if fence_match:
-                marker = fence_match.group(1)
-                info = fence_match.group(2)
-                if marker[0] == "~" or "`" not in info:
-                    fence_marker = marker[0]
-                    fence_length = len(marker)
-                    current_text += line + "\n"
-                    continue
-            header_match = re.match(r"^#+\s", line)
-            if header_match:
+        for line_number, line in enumerate(lines):
+            fence_end = fence_ends.get(line_number, fence_end)
+            if (
+                line_number >= fence_end
+                and (line.startswith("#") or (fence_ends and line_number in heading_lines))
+                and re.match(r"^ {0,3}#{1,6}\s", line)
+            ):
                 markdown_tups.append((current_header, current_text))
                 current_header = line
                 current_text = ""
