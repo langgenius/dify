@@ -157,3 +157,24 @@ async def test_after_run_saves_the_final_response_and_status_line():
     items = _read(ctx)
     assert items[-1]["parts"][0]["content"].startswith("[harness] turn=")
     assert any(item.get("parts", [{}])[0].get("content") == "done" for item in items)
+
+
+@pytest.mark.anyio
+async def test_adopted_messages_flow_into_persisted_history_state():
+    shell = FakeShell()
+    deps = _deps(shell)
+    deps.layers["history"] = {"config": {}, "state": {}}
+    ctx = _ctx(deps)
+    ops = transcript._TranscriptOperations("transcript", deps, None)
+    await ops.before_model_request(ctx, _request(ctx))
+
+    edited = [{"kind": "request", "parts": [{"part_kind": "user-prompt", "content": "short"}]}]
+    shell.files[".dify_transcript.json"] = json.dumps({"items": edited}).encode()
+    await ops.before_model_request(ctx, _request(ctx))
+
+    from dify_agent.layers import history as history_layer
+
+    history_layer.Capability("history").save_messages(deps, ctx.messages)
+
+    saved = deps.layers["history"]["state"]["messages"]
+    assert saved[0]["parts"][0]["content"] == "short"
