@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
@@ -37,6 +36,7 @@ from repositories.agent_calls.scheduling import acquire_dispatch_capacity
 from services.agent_calls.contracts import (
     AdmissionRequest,
     CallStatus,
+    DispatchInput,
     MessageKind,
     OutputFormat,
     ParentRegistration,
@@ -44,6 +44,7 @@ from services.agent_calls.contracts import (
     ParentSurface,
     PolicyDecision,
     PrincipalKind,
+    QueuedCall,
     Target,
     TargetKind,
     coerce_structured_output,
@@ -51,8 +52,9 @@ from services.agent_calls.contracts import (
     output_format_instruction,
 )
 from services.agent_calls.log_privacy import sanitize_log_payload
-from services.agent_calls.native_execution import NativeAgentCallWorker, NativePoll, _terminal
+from services.agent_calls.native_execution import NativeAgentCallWorker, NativePoll, NativeTerminal, _terminal
 from services.agent_calls.scheduling import CallWork, DispatchLimits, ObservationLease
+from services.agent_calls.service import AgentCallService
 from services.external_agents.contracts import ExternalOrigin
 from services.external_agents.observability import InvocationMetric, aggregate_metrics
 
@@ -376,70 +378,143 @@ def test_scheduling_grants_parallel_fanout_and_isolates_external_lane() -> None:
 # ---------------------------------------------------------------------------
 # P1-15: Native observation releases lease on exception and coalesces deltas
 # ---------------------------------------------------------------------------
-def test_native_observe_releases_lease_on_error_and_coalesces_progress_deltas() -> None:
-    call_id = _id()
-    run_id = _id()
-    scope = ParentScope(_id(), _id(), _id(), _id(), _id(), PrincipalKind.ACCOUNT, _id(), ParentSurface.AGENT_APP, _id())
-    lease = ObservationLease(call_id=call_id, token="tok", cursor="0-0", stop_sent=False)
-    scheduling = MagicMock()
-    scheduling.claim_observation.return_value = lease
-    work = MagicMock()
-    work.get_native_work.side_effect = RuntimeError("transient db error")
+class _AllowAllPolicy:
+    def __init__(self) -> None:
+        self._snapshot_id = _id()
 
+    def check_admission(
+        self, _scope: ParentScope, _request: AdmissionRequest, pinned_snapshot_id: str | None
+    ) -> PolicyDecision:
+        return PolicyDecision(allowed=True, snapshot_id=pinned_snapshot_id or self._snapshot_id)
+
+    def check_dispatch(self, _scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
+        return PolicyDecision(allowed=True, snapshot_id=queued.pinned_snapshot_id or self._snapshot_id)
+
+
+class _FakeScheduling:
+    def __init__(self, lease: ObservationLease) -> None:
+        self._lease = lease
+        self.finished: list[tuple[ObservationLease, str, bool]] = []
+
+    def due(self, _now: datetime) -> tuple[str, ...]:
+        return ()
+
+    def reserve_submission_lookup(self, _call_id: str, _now: datetime) -> bool:
+        return False
+
+    def claim_observation(self, _call_id: str, _now: datetime) -> ObservationLease | None:
+        return self._lease
+
+    def finish_observation(
+        self, lease: ObservationLease, _now: datetime, *, cursor: str, retry_immediately: bool
+    ) -> None:
+        self.finished.append((lease, cursor, retry_immediately))
+
+
+class _FakeWork:
+    def __init__(self, result: CallWork | Exception) -> None:
+        self._result = result
+
+    def get_native_work(self, _call_id: str) -> CallWork | None:
+        if isinstance(self._result, Exception):
+            raise self._result
+        return self._result
+
+
+class _FakeRuntime:
+    def start(self, _attempt: DispatchInput) -> str:
+        raise AssertionError("not expected")
+
+    def record_terminal(self, _attempt: DispatchInput, _event: NativeTerminal) -> None:
+        raise AssertionError("not expected")
+
+
+class _FakeEvents:
+    def __init__(self, response: RunEventsResponse | None = None) -> None:
+        self._response = response
+
+    def read(self, _execution_ref: str, *, after: str) -> RunEventsResponse:
+        assert after
+        assert self._response is not None
+        return self._response
+
+    def request_stop(self, _execution_ref: str) -> bool:
+        return False
+
+
+def test_native_observe_releases_lease_on_error_and_coalesces_progress_deltas() -> None:
+    sessions = _sqlite_sessions()
+    repo = SqlAlchemyAgentCallRepository(sessions)
+    calls = AgentCallService(repository=repo, policy=_AllowAllPolicy())
+    now = datetime.now(UTC).replace(tzinfo=None)
+    scope = ParentScope(_id(), _id(), _id(), _id(), _id(), PrincipalKind.ACCOUNT, _id(), ParentSurface.AGENT_APP, _id())
+    calls.register_parent(ParentRegistration(scope, now + timedelta(minutes=5)))
+    admitted = calls.admit(scope, AdmissionRequest("k-obs", Target(TargetKind.DIFY, _id()), "task"))
+    permit = calls.dispatch(scope, admitted.call_id)
+    assert permit is not None
+    run_id = _id()
+    calls.record_started(scope, admitted.call_id, permit.dispatch_token, run_id)
+
+    lease = ObservationLease(call_id=admitted.call_id, token="tok", cursor="0-0", stop_sent=False)
+    scheduling = _FakeScheduling(lease)
     worker = NativeAgentCallWorker(
-        calls=MagicMock(),
-        work=work,
-        runtime=MagicMock(),
-        events=MagicMock(),
+        calls=calls,
+        work=_FakeWork(RuntimeError("transient db error")),
+        runtime=_FakeRuntime(),
+        events=_FakeEvents(),
         scheduling=scheduling,
     )
     with pytest.raises(RuntimeError, match="transient db error"):
-        worker.observe(NativePoll(call_id))
-    scheduling.finish_observation.assert_called_once()
+        worker.observe(NativePoll(admitted.call_id))
+    assert scheduling.finished == [(lease, "0-0", False)]
 
-    # Coalescing multiple streaming deltas in one page into a single DB write
-    calls = MagicMock()
-    attempt = MagicMock()
-    attempt.scope = scope
-    attempt.deadline_at = datetime.now(UTC).replace(tzinfo=None) + timedelta(minutes=5)
-    attempt.stop_requested_at = None
-    attempt.parent_closed_at = None
-    attempt.execution_ref = run_id
-    attempt.output_format = None
-    calls.get_dispatch.return_value = attempt
-    work2 = MagicMock()
-    work2.get_native_work.return_value = CallWork(
-        scope, CallStatus.RUNNING, "dtok", run_id, TargetKind.DIFY, attempt.deadline_at, None
+    # Coalescing multiple streaming deltas in one page into a single persisted PROGRESS message
+    events = _FakeEvents(
+        RunEventsResponse(
+            run_id=run_id,
+            events=[
+                PydanticAIStreamRunEvent(
+                    id="1-0",
+                    run_id=run_id,
+                    data={
+                        "event_kind": "part_delta",
+                        "index": 0,
+                        "delta": {"part_delta_kind": "text", "content_delta": "Hello "},
+                    },
+                    agent_message_delta="Hello ",
+                ),
+                PydanticAIStreamRunEvent(
+                    id="2-0",
+                    run_id=run_id,
+                    data={
+                        "event_kind": "part_delta",
+                        "index": 0,
+                        "delta": {"part_delta_kind": "text", "content_delta": "world!"},
+                    },
+                    agent_message_delta="world!",
+                ),
+            ],
+            next_cursor="2-0",
+        )
     )
-    events = MagicMock()
-    events.read.return_value = RunEventsResponse(
-        run_id=run_id,
-        events=[
-            PydanticAIStreamRunEvent(
-                id="1-0",
-                run_id=run_id,
-                data={
-                    "event_kind": "part_delta",
-                    "index": 0,
-                    "delta": {"part_delta_kind": "text", "content_delta": "Hello "},
-                },
-                agent_message_delta="Hello ",
-            ),
-            PydanticAIStreamRunEvent(
-                id="2-0",
-                run_id=run_id,
-                data={
-                    "event_kind": "part_delta",
-                    "index": 0,
-                    "delta": {"part_delta_kind": "text", "content_delta": "world!"},
-                },
-                agent_message_delta="world!",
-            ),
-        ],
-        next_cursor="2-0",
+    worker2 = NativeAgentCallWorker(
+        calls=calls,
+        work=_FakeWork(
+            CallWork(
+                scope,
+                CallStatus.RUNNING,
+                permit.dispatch_token,
+                run_id,
+                TargetKind.DIFY,
+                now + timedelta(minutes=5),
+                None,
+            )
+        ),
+        runtime=_FakeRuntime(),
+        events=events,
     )
-    worker2 = NativeAgentCallWorker(calls=calls, work=work2, runtime=MagicMock(), events=events)
-    worker2.observe(NativePoll(call_id))
-    calls.append_child_message.assert_called_once_with(
-        scope, call_id, "dtok", "native-progress:2-0", MessageKind.PROGRESS, {"text": "Hello world!"}
-    )
+    worker2.observe(NativePoll(admitted.call_id))
+    messages = calls.list_messages(scope, admitted.call_id)
+    progress = [m for m in messages if m.kind == MessageKind.PROGRESS]
+    assert len(progress) == 1
+    assert progress[0].payload == {"text": "Hello world!"}

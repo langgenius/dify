@@ -1252,10 +1252,10 @@ class PublishedWorkflowApi(Resource):
                     app_model_in_session.updated_at = naive_utc_now()
 
                 workflow_created_at = TimestampField().format(workflow.created_at)
+                graph_text = workflow.graph
         except CallAgentPublicationError as exc:
             context = publication_request_context(tenant_id=app_model.tenant_id, account_id=current_user.id)
             raise workflow_call_agent_publication_http_error(exc, context, app_id=app_model.id) from exc
-            graph_text = workflow.graph
 
         warning = advisory_variable_reference_warning(graph_text)
         payload: dict[str, object] = {
