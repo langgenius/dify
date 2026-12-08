@@ -67,17 +67,20 @@ export function useExternalAgentCardRefresh(agentId: string) {
           dialog.close()
           if (result.changed === true) {
             const { business, technical } = attempt.review.warnings
-            const detailsChanged = t(($) => $['external.cardRefresh.detailsChanged'])
-            const description = [...business, ...technical]
-              .map((warning) =>
-                warning === 'agent_info_changed' ? detailsChanged : warningLabels[warning],
-              )
-              .filter(Boolean)
-              .join(' ')
+            const reasons = [...business, ...technical].flatMap((warning) => {
+              const label = warningLabels[warning]
+              return label
+                ? [
+                    <span key={warning} className="block">
+                      {label}
+                    </span>,
+                  ]
+                : []
+            })
             toast.success(
               t(($) => $['external.cardRefresh.updated']),
               {
-                description: description || detailsChanged,
+                description: reasons.length ? reasons : undefined,
               },
             )
           } else {

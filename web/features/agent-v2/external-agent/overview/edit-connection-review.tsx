@@ -17,7 +17,8 @@ export function EditConnectionReview({
 }) {
   const { t } = useTranslation(['agentRoster'])
   const labels = useExternalConnectionWarningLabels()
-  const { technical, business } = review.warnings
+  const { technical } = review.warnings
+  const business = review.warnings.business.filter((warning) => warning !== 'agent_info_changed')
   return (
     <section className={cn('space-y-2.5', className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">

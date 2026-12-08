@@ -318,6 +318,26 @@ it('refreshes the visible skills using the saved Bearer connection', async () =>
   await unmountSession()
 })
 
+it('saves a card with only an identity change and shows a title without change details', async () => {
+  const proof = createExternalVerification({
+    warnings: { business: ['agent_info_changed'], technical: [] },
+  })
+  requests().verify.mockResolvedValueOnce(proof)
+  const { unmountSession } = await setup()
+
+  await checkForAgentCardUpdates()
+  await expect.element(notification('Agent Card updated.')).toHaveTextContent('Agent Card updated.')
+  expect(requests().saveConnection).toHaveBeenCalledExactlyOnceWith({
+    params: { agent_id: detail.asset.id },
+    body: {
+      verification_id: proof.verification_id,
+      expected_revision_id: detail.connection.revision_id,
+      idempotency_key: expect.any(String),
+    },
+  })
+  await unmountSession()
+})
+
 it('reports an up-to-date card from the save result for a connection without authentication', async () => {
   detail.connection = { ...detail.connection, auth_type: 'none', has_credential: false }
   requests().saveConnection.mockResolvedValueOnce(
@@ -360,10 +380,13 @@ it('shows the actionable verification failure without saving the connection', as
   await unmountSession()
 })
 
-it('requires approval before applying a card update that removes streaming', async () => {
+it('requires approval for technical changes and shows each saved change on its own row', async () => {
   const proof = createExternalVerification({
     capabilities: { streaming: false, traceability_supported: true },
-    warnings: { technical: ['streaming_removed'], business: [] },
+    warnings: {
+      business: ['agent_info_changed', 'skills_changed'],
+      technical: ['input_modes_narrowed', 'streaming_removed'],
+    },
   })
   requests().verify.mockResolvedValueOnce(proof).mockResolvedValueOnce(proof)
   const { unmountSession } = await setup()
@@ -372,6 +395,9 @@ it('requires approval before applying a card update that removes streaming', asy
   const refresh = await checkForAgentCardUpdates()
   await expect.element(review.getByText('What changes if you save')).toBeVisible()
   await expect.element(review.getByText(/Streaming is no longer supported/)).toBeVisible()
+  await expect
+    .element(review)
+    .not.toMatchTextContent(/service information has changed|agent_info_changed/i)
   expect(requests().saveConnection).not.toHaveBeenCalled()
   await review.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect.element(review).not.toBeInTheDocument()
@@ -381,7 +407,24 @@ it('requires approval before applying a card update that removes streaming', asy
   await refresh.click()
   await review.getByRole('button', { name: 'Save changes', exact: true }).click()
   await expect.element(review).not.toBeInTheDocument()
-  await expect.element(notification('Agent Card updated.')).toBeVisible()
+  const updated = notification('Agent Card updated.')
+  const skills = updated.getByText('Agent skills have changed.', { exact: true })
+  const inputFormats = updated.getByText('Supported input formats have been narrowed.', {
+    exact: true,
+  })
+  const streaming = updated.getByText('Streaming is no longer supported.', { exact: true })
+  await expect.element(skills).toBeVisible()
+  await expect.element(inputFormats).toBeVisible()
+  await expect.element(streaming).toBeVisible()
+  await expect
+    .element(updated)
+    .not.toMatchTextContent(/service information has changed|agent_info_changed/i)
+  expect(inputFormats.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    skills.element().getBoundingClientRect().bottom,
+  )
+  expect(streaming.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    inputFormats.element().getBoundingClientRect().bottom,
+  )
   expect(requests().saveConnection).toHaveBeenCalledExactlyOnceWith({
     params: { agent_id: detail.asset.id },
     body: {
