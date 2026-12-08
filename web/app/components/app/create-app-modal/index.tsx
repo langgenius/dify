@@ -12,11 +12,11 @@ import { Input } from '@langgenius/dify-ui/input'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Textarea } from '@langgenius/dify-ui/textarea'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useDebounceFn } from 'ahooks'
 import { useAtomValue } from 'jotai'
-import { useCallback, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   IconPicker,
@@ -164,7 +164,17 @@ function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppP
     createApp,
   ])
 
-  const { run: handleCreateApp } = useDebounceFn(onCreate, { wait: 300 })
+  const onCreateRef = useRef(onCreate)
+  useEffect(() => {
+    onCreateRef.current = onCreate
+  }, [onCreate])
+
+  const createAppTimeout = useTimeout()
+  const handleCreateApp = () => {
+    createAppTimeout.start(300, () => {
+      void onCreateRef.current()
+    })
+  }
   const createDisabled = isAppQuotaUnavailable || isAppsFull || !canCreateApp || !name.trim()
   useHotkey(
     CREATE_APP_HOTKEY,

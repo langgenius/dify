@@ -1,4 +1,4 @@
-import type { FC, ReactNode, Ref, RefObject } from 'react'
+import type { ReactNode, Ref, RefObject } from 'react'
 import type { Theme } from '../embedded-chatbot/theme/theme'
 import type { ChatConfig, ChatItem, OnFeedback, OnRegenerate, OnSend } from '../types'
 import type { HumanInputFormSubmitData } from './answer/human-input-content/type'
@@ -94,7 +94,7 @@ export type ChatProps = {
   getHumanInputNodeData?: (nodeID: string) => Node<HumanInputNodeType> | undefined
 }
 
-const Chat: FC<ChatProps> = ({
+const Chat = ({
   answerActionPosition,
   isTryApp,
   readonly = false,
@@ -154,7 +154,7 @@ const Chat: FC<ChatProps> = ({
   humanInputFormDisabled,
   onHumanInputFormSubmit,
   getHumanInputNodeData,
-}) => {
+}: ChatProps) => {
   const { t } = useTranslation(['agentV2', 'appDebug'])
   const responseStatusRef = useRef<HTMLDivElement>(null)
   const wasRespondingRef = useRef(false)

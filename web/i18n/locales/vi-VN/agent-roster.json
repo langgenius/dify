@@ -112,6 +112,7 @@
   "external.filters.disabled": "Đã tắt",
   "external.filters.enabled": "Đã bật",
   "external.filters.label": "Trạng thái tác nhân bên ngoài",
+  "external.list.noAccess": "Vai trò của bạn trong không gian làm việc không cho phép xem các tác nhân bên ngoài.",
   "external.monitoring.allApps": "Tất cả ứng dụng",
   "external.monitoring.apps": "Ứng dụng",
   "external.monitoring.averageCallDuration": "Thời lượng gọi trung bình",

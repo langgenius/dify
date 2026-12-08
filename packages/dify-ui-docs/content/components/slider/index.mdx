@@ -1,0 +1,91 @@
+---
+title: Slider
+description: A track and thumb that picks a number or range by dragging.
+---
+
+import { SliderCommittedDemo } from './demos/committed'
+import { SliderDisabledDemo } from './demos/disabled'
+import { SliderHeroDemo } from './demos/hero'
+import { SliderRangeDemo } from './demos/range'
+
+<Demo preview={<SliderHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Slider` for a number or range picked by dragging, where the approximate position matters more than an exact value. Use `NumberField` for exact numbers.
+- Name the slider with `SliderLabel`. In a range slider, also give each `SliderThumb` an `aria-label` so the two thumbs are distinguishable.
+- Show the current value with `SliderValue` when the number matters to the decision. Format it with the root `format` option rather than formatting text by hand, and pass the app language to `locale`; without it, units and separators follow the browser's runtime locale.
+- Set `step` to the precision the value needs; keyboard and pointer changes snap to it. `largeStep` sets the jump for `PageUp`, `PageDown` and `Shift` with an arrow key. It defaults to `10`, so set it for small ranges.
+- Pass a tuple to `value` or `defaultValue` for a range and type the root, such as `Slider<readonly [number, number]>`, so `onValueChange` receives the same shape.
+
+## Anatomy
+
+```tsx
+import {
+  Slider,
+  SliderControl,
+  SliderIndicator,
+  SliderLabel,
+  SliderThumb,
+  SliderTrack,
+  SliderValue,
+} from '@langgenius/dify-ui/slider'
+```
+
+```tsx
+<Slider>
+  <SliderLabel />
+  <SliderValue />
+  <SliderControl>
+    <SliderTrack>
+      <SliderIndicator />
+      <SliderThumb />
+    </SliderTrack>
+  </SliderControl>
+</Slider>
+```
+
+`SliderControl` is the pointer area, `SliderIndicator` fills the selected part of the track, and each `SliderThumb` renders a native range input.
+
+## Examples
+
+### Range
+
+Render one `SliderThumb` per value with its `index` and an `aria-label`. `SliderValue` shows both ends, formatted by `format` in the given `locale`.
+
+<Demo preview={<SliderRangeDemo />}>
+  <include meta='title="range.tsx"'>./demos/range.tsx</include>
+</Demo>
+
+### Commit on release
+
+Use `onValueCommitted` to trigger expensive work such as re-querying retrieval results only after the pointer is released or a keyboard step finishes, while `SliderValue` updates live during the drag.
+
+<Demo preview={<SliderCommittedDemo />}>
+  <include meta='title="committed.tsx"'>./demos/committed.tsx</include>
+</Demo>
+
+### Disabled
+
+Set `disabled` on `Field` (or on `Slider` directly) to dim the slider and block pointer and keyboard input. Keep `FieldDescription` on the field to explain why it is locked; it stays readable and becomes the thumb's accessible description.
+
+<Demo preview={<SliderDisabledDemo />}>
+  <include meta='title="disabled.tsx"'>./demos/disabled.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                      | Action                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------ |
+| `ArrowRight`, `ArrowUp`  | Increases the focused thumb by one `step`.                                                 |
+| `ArrowLeft`, `ArrowDown` | Decreases the focused thumb by one `step`.                                                 |
+| `Shift` + arrow key      | Changes the focused thumb by `largeStep`.                                                  |
+| `PageUp`, `PageDown`     | Increases or decreases by `largeStep`.                                                     |
+| `Home`, `End`            | Moves the focused thumb to the minimum or maximum. A range thumb stops at the other thumb. |
+| `Tab`                    | Moves focus between thumbs, then out of the slider.                                        |
+
+## API reference
+
+<ApiReference module="slider" />

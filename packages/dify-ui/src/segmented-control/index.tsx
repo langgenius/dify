@@ -178,6 +178,10 @@ function SegmentedControlItem<Value = string>({
 
 type SegmentedControlDividerProps = React.ComponentProps<'span'>
 
+/**
+ * A decorative divider between items, hidden next to the selected item.
+ * Renders a `<span>` element.
+ */
 function SegmentedControlDivider({ className, ...props }: SegmentedControlDividerProps) {
   return (
     <span

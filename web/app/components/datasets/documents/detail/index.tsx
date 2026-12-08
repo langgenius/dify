@@ -1,7 +1,6 @@
 'use client'
 
 import type { DocumentDetailResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import type { FileItem } from '@/models/datasets'
 import type { SegmentImportStatus } from '@/types/dataset'
 import {
@@ -28,7 +27,6 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import FloatRightContainer from '@/app/components/base/float-right-container'
@@ -67,7 +65,7 @@ const NON_TERMINAL_DISPLAY_STATUSES = new Set<(typeof DisplayStatusList)[number]
   DisplayStatusList.filter((s) => s === 'queuing' || s === 'indexing' || s === 'paused'),
 )
 
-const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
+const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const deletion = useMutation(
     consoleQuery.datasets.byDatasetId.documents.delete.mutationOptions({

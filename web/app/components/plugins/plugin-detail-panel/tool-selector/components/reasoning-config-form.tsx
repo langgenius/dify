@@ -57,14 +57,14 @@ export type ReasoningConfigValue = Record<
   }
 >
 
-type Props = Readonly<{
+type Props = {
   value: ReasoningConfigValue
   onChange: (val: ReasoningConfigValue) => void
   schemas: ToolFormSchema[]
   nodeOutputVars: NodeOutPutVar[]
   availableNodes: Node[]
   nodeId: string
-}>
+}
 
 export function ReasoningConfigForm({
   value,

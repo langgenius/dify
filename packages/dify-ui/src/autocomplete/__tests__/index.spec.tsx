@@ -2,8 +2,8 @@ import * as React from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Field, FieldLabel } from '../../field'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import {
   Autocomplete,
   AutocompleteClear,

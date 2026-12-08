@@ -3,22 +3,19 @@ import type { ButtonProps } from '@langgenius/dify-ui/button'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
 
-type Props = Readonly<
-  {
-    open: boolean
-    provider?: ToolWithProvider
-    value?: {
-      provider_name: string
-      tool_name: string
-    }
-    isConfigure?: boolean
-  } & Omit<ButtonProps, 'children' | 'size' | 'value' | 'variant'>
->
+type Props = {
+  open: boolean
+  provider?: ToolWithProvider
+  value?: {
+    provider_name: string
+    tool_name: string
+  }
+  isConfigure?: boolean
+} & Omit<ButtonProps, 'children' | 'size' | 'value' | 'variant'>
 
 export function ToolTrigger({
   open,

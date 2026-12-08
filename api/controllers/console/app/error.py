@@ -183,6 +183,15 @@ class DraftWorkflowNotSync(BaseHTTPException):
     code = 409
 
 
+class SecretVariableResetUnsupportedHTTPError(BaseHTTPException):
+    error_code = "secret_variable_reset_unsupported"
+    description = (
+        "This Secret variable cannot be restored to its last run value. "
+        "Rerun the node that produced it to generate a new value."
+    )
+    code = HTTPStatus.CONFLICT
+
+
 class TracingConfigNotFoundError(BaseHTTPException):
     error_code = "trace_config_not_found"
     description = "Tracing configuration not found."

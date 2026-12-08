@@ -1,19 +1,12 @@
 'use client'
+import type { MouseEvent } from 'react'
 import type { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
 import type { InputVar } from '@/models/pipeline'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import {
-  RiArrowDownLine,
-  RiArrowUpLine,
-  RiDeleteBinLine,
-  RiDraggable,
-  RiEditLine,
-} from '@remixicon/react'
-import * as React from 'react'
-import { useCallback, useId } from 'react'
+import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import InputVarTypeIcon from '@/app/components/workflow/nodes/_base/components/input-var-type-icon'
 
 type FieldItemProps = {
@@ -42,7 +35,7 @@ const FieldItem = ({
   const fieldNameId = useId()
 
   const handleOnClickEdit = useCallback(
-    (e: React.MouseEvent) => {
+    (e: MouseEvent) => {
       e.stopPropagation()
       if (readonly) return
       onClickEdit(payload.variable)
@@ -51,7 +44,7 @@ const FieldItem = ({
   )
 
   const handleRemove = useCallback(
-    (e: React.MouseEvent) => {
+    (e: MouseEvent) => {
       e.stopPropagation()
       if (readonly) return
       onRemove(index)
@@ -84,7 +77,7 @@ const FieldItem = ({
             {...dragHandleProps}
             className="handle pointer-events-none absolute -inset-s-1 -top-1 cursor-grab opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 aria-pressed:bg-state-accent-hover"
           >
-            <RiDraggable aria-hidden="true" className="size-4 text-text-quaternary" />
+            <span aria-hidden="true" className="i-ri-draggable size-4 text-text-quaternary" />
           </IconButton>
         )}
       </div>
@@ -118,7 +111,7 @@ const FieldItem = ({
                 disabled={!onMoveUp}
                 onClick={onMoveUp}
               >
-                <RiArrowUpLine aria-hidden="true" className="size-4" />
+                <span aria-hidden="true" className="i-ri-arrow-up-line size-4" />
               </IconButton>
               <IconButton
                 aria-label={t(($) => $['operation.moveDown'], { ns: 'common' })}
@@ -126,7 +119,7 @@ const FieldItem = ({
                 disabled={!onMoveDown}
                 onClick={onMoveDown}
               >
-                <RiArrowDownLine aria-hidden="true" className="size-4" />
+                <span aria-hidden="true" className="i-ri-arrow-down-line size-4" />
               </IconButton>
             </>
           )}
@@ -135,16 +128,16 @@ const FieldItem = ({
             aria-label={t(($) => $['operation.edit'], { ns: 'common' })}
             onClick={handleOnClickEdit}
           >
-            <RiEditLine aria-hidden="true" className="size-4 text-text-tertiary" />
+            <span aria-hidden="true" className="i-ri-edit-line size-4 text-text-tertiary" />
           </IconButton>
           <IconButton
             aria-describedby={fieldNameId}
             aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
             onClick={handleRemove}
           >
-            <RiDeleteBinLine
+            <span
               aria-hidden="true"
-              className="size-4 text-text-tertiary group-hover:text-text-destructive"
+              className="i-ri-delete-bin-line size-4 text-text-tertiary group-hover:text-text-destructive"
             />
           </IconButton>
         </div>
@@ -158,4 +151,4 @@ const FieldItem = ({
     </div>
   )
 }
-export default React.memo(FieldItem)
+export default memo(FieldItem)

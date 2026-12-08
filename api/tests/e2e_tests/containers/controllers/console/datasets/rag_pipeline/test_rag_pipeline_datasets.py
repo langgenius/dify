@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from controllers.console.datasets.rag_pipeline.rag_pipeline_datasets import CreateEmptyRagPipelineDatasetApi
 from machinery.context import RequestContext
-from models.account import Account, TenantAccountRole
 from models.dataset import Dataset, DatasetPermissionEnum, DatasetRuntimeMode, Pipeline
 from services.knowledge.dataset_read_service import load_dataset_detail
 from services.knowledge.entities.datasets import DatasetDetailRecord
@@ -72,9 +71,12 @@ def test_create_empty_rag_pipeline_dataset_serializes_persisted_models(
 
     detail = load_dataset_detail(dataset, session=db_session_with_containers)
     app_services = _ApplicationServices(knowledge=_KnowledgeServices(datasets=_DatasetCommands(detail)))
-    current_user = Account(name="Dataset Editor", email="dataset-editor@example.com")
-    current_user.id = account_id
-    current_user.role = TenantAccountRole.EDITOR
+    request_context = RequestContext(
+        request_id=str(uuid4()),
+        trace_id=None,
+        account_id=account_id,
+        active_workspace_id=tenant_id,
+    )
     with (
         flask_app_with_containers.test_request_context("/"),
         patch(
@@ -83,7 +85,7 @@ def test_create_empty_rag_pipeline_dataset_serializes_persisted_models(
         ),
     ):
         response, status = unwrap(CreateEmptyRagPipelineDatasetApi().post)(
-            CreateEmptyRagPipelineDatasetApi(), tenant_id, current_user
+            CreateEmptyRagPipelineDatasetApi(), request_context
         )
 
     assert status == 201

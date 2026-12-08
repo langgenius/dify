@@ -29,13 +29,13 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AuthHeaderPrefix, AuthType } from '@/app/components/tools/types'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   positionCenter?: boolean
   credential: Credential
   onChange: (credential: Credential) => void
   onHide: () => void
-}>
+}
 
 type ItemProps<Value = string> = {
   text: string
@@ -272,6 +272,7 @@ function ConfigCredentialContent({
                   <Input
                     id={apiKeyHeaderValueInputId}
                     value={tempCredential.api_key_value}
+                    autoComplete="off"
                     onChange={(e) =>
                       setTempCredential({
                         ...tempCredential,
@@ -325,6 +326,7 @@ function ConfigCredentialContent({
                   <Input
                     id={apiKeyQueryValueInputId}
                     value={tempCredential.api_key_value}
+                    autoComplete="off"
                     onChange={(e) =>
                       setTempCredential({
                         ...tempCredential,

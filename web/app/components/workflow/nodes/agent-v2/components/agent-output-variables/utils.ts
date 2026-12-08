@@ -3,7 +3,6 @@ import type {
   DeclaredOutputType,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { TFunction } from 'i18next'
-import { AGENT_V2_RESERVED_OUTPUT_NAMES } from '../../output-variables'
 
 export type DeclaredOutputChildConfig = NonNullable<DeclaredOutputConfig['children']>[number]
 
@@ -285,10 +284,6 @@ export function getDefaultValueErrorKey(
     return 'nodes.agent.outputVars.defaultValueTypeMismatch'
 
   return null
-}
-
-export function isDefaultOutput(output: DeclaredOutputConfig) {
-  return AGENT_V2_RESERVED_OUTPUT_NAMES.has(output.name)
 }
 
 export function getOutputDescription(output: EditableOutputConfig, t: TFunction<['workflow']>) {

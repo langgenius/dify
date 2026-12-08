@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import * as React from 'react'
 import HorizontalLine from './horizontal-line'
 import VerticalLine from './vertical-line'
 
