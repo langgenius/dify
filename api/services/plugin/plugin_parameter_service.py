@@ -9,7 +9,7 @@ from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.utils.encryption import create_tool_provider_encrypter
 from models.provider_ids import TriggerProviderID
 from services.credentials.query import ToolCredentialSnapshot
-from services.credentials.secret_credentials import SecretUpdates, merge_credentials
+from services.credentials.secret_credentials import SecretUpdates, ensure_secret_updates_supported, merge_credentials
 from services.trigger.credential_encryption import create_trigger_provider_encrypter
 from services.trigger.plugin_provider import PluginTriggerProvider
 from services.trigger.subscription_service import TriggerSubscriptionSnapshot
@@ -164,15 +164,16 @@ class PluginParameterService:
 
         The merge follows ``merge_credentials``: with ``secret_updates`` the request
         carries non-secret fields plus a secret patch; without it, ``[__HIDDEN__]``
-        values resolve to the stored ones. Raises ``CredentialSecretUpdateError`` when
-        the merged request does not match the schema, and ``ValueError`` when the
-        subscription does not exist.
+        values resolve to the stored ones; only API-key subscriptions accept
+        ``secret_updates``. Raises ``CredentialSecretUpdateError`` when the request does
+        not match the schema, and ``ValueError`` when the subscription does not exist.
         """
         provider_name = provider if "/" in provider else f"{plugin_id}/{provider}"
         provider_id = TriggerProviderID(provider_name)
         subscription = self._require_subscription(
             tenant_id=tenant_id, provider_id=provider_id, subscription_id=credential_id
         )
+        ensure_secret_updates_supported(subscription.credential_type, secret_updates)
         trigger = self._plugins.get_trigger_provider(tenant_id=tenant_id, provider_id=provider_id)
         encrypter, _ = create_trigger_provider_encrypter(
             tenant_id=tenant_id,

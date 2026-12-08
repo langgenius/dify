@@ -12,7 +12,7 @@ from core.tools.errors import ToolProviderCredentialValidationError
 from core.trigger.entities.entities import Subscription, SubscriptionConstructor
 from models.provider_ids import TriggerProviderID
 from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
-from services.credentials.secret_credentials import describe_secrets, merge_credentials
+from services.credentials.secret_credentials import describe_secrets, ensure_secret_updates_supported, merge_credentials
 from services.trigger.api_entities import SubscriptionBuilderApiEntity
 from services.trigger.builder_entities import RequestLog, SubscriptionBuilder, SubscriptionBuilderUpdater
 from services.trigger.builder_store import TriggerSubscriptionBuilderStore
@@ -309,10 +309,12 @@ class TriggerSubscriptionBuilderService:
 
         With ``secret_updates``, the updater's credentials hold only non-secret fields
         and are merged with the builder's stored credentials by ``merge_credentials``;
-        a ``CredentialSecretUpdateError`` leaves ``builder`` unchanged.
+        only API-key drafts accept it. A ``CredentialSecretUpdateError`` leaves
+        ``builder`` unchanged.
         """
         if updater.secret_updates is not None:
             credential_type = updater.credential_type or builder.credential_type or CredentialType.UNAUTHORIZED
+            ensure_secret_updates_supported(credential_type, updater.secret_updates)
             updater = updater.model_copy(
                 update={
                     "credentials": merge_credentials(

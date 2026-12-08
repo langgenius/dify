@@ -21,6 +21,7 @@ from typing import Any
 
 from constants import HIDDEN_VALUE, UNKNOWN_VALUE
 from core.entities.provider_entities import BasicProviderConfig, ProviderConfig, ProviderConfigType, SecretState
+from enums.credentials import CredentialType
 
 type SecretUpdates = Mapping[str, str | None]
 """Patch for secret fields: absent key keeps, string sets, None clears."""
@@ -46,6 +47,25 @@ class MissingRequiredCredentialError(CredentialSecretUpdateError):
     """The merged credentials lack a value for a required field."""
 
 
+class SecretUpdatesNotSupportedError(CredentialSecretUpdateError):
+    """A request sends ``secret_updates`` for credentials that are not API keys."""
+
+
+def ensure_secret_updates_supported(credential_type: str | None, secret_updates: SecretUpdates | None) -> None:
+    """Reject ``secret_updates`` unless the credentials are API keys.
+
+    OAuth credentials come from the authorization flow and may hold fields their
+    schema does not declare; a patch replaces the values as a whole and would drop
+    them. Credentials without a type are not API keys.
+    """
+    if secret_updates is None:
+        return
+    if not credential_type or CredentialType.of(credential_type) != CredentialType.API_KEY:
+        raise SecretUpdatesNotSupportedError(
+            f"secret_updates is only supported for API key credentials, not {credential_type or 'untyped'} ones."
+        )
+
+
 def secret_field_names(schema: Sequence[BasicProviderConfig]) -> frozenset[str]:
     """Return the names of the ``secret-input`` fields in ``schema``."""
     return frozenset(field.name for field in schema if field.type == ProviderConfigType.SECRET_INPUT)
@@ -56,8 +76,9 @@ def describe_secrets(schema: Sequence[BasicProviderConfig], stored: Mapping[str,
 
     Precondition: ``stored`` holds decrypted values.
     Postcondition: the result has exactly one entry per secret field. A hint is
-    given only for values longer than eight characters, so it never reveals more
-    than half of a secret.
+    given only for values of at least twelve characters: together with the legacy
+    mask in the same response (first and last two characters), at most half of a
+    secret is revealed.
     """
     return {name: _secret_state(stored.get(name)) for name in secret_field_names(schema)}
 
@@ -133,4 +154,4 @@ def merge_credentials(
 def _secret_state(value: object) -> SecretState:
     if not isinstance(value, str) or value == "":
         return SecretState(configured=False, hint=None)
-    return SecretState(configured=True, hint=value[-4:] if len(value) > 8 else None)
+    return SecretState(configured=True, hint=value[-4:] if len(value) >= 12 else None)

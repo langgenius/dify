@@ -2,12 +2,15 @@ import pytest
 
 from constants import HIDDEN_VALUE, UNKNOWN_VALUE
 from core.entities.provider_entities import BasicProviderConfig, ProviderConfig, ProviderConfigType, SecretState
+from enums.credentials import CredentialType
 from services.credentials.secret_credentials import (
     MissingRequiredCredentialError,
     RequiredSecretClearedError,
     SecretInCredentialsError,
+    SecretUpdatesNotSupportedError,
     UnknownCredentialFieldError,
     describe_secrets,
+    ensure_secret_updates_supported,
     merge_credentials,
 )
 
@@ -105,3 +108,26 @@ def test_describe_secrets_reports_state_without_revealing_short_values() -> None
         "api_key": SecretState(configured=False, hint=None),
         "token": SecretState(configured=False, hint=None),
     }
+
+
+@pytest.mark.parametrize(
+    ("value", "hint"),
+    [
+        pytest.param("a" * 11 + "Z", "aaaZ", id="twelve characters get a hint"),
+        pytest.param("a" * 10 + "Z", None, id="eleven characters get none"),
+    ],
+)
+def test_hint_with_legacy_mask_reveals_at_most_half(value: str, hint: str | None) -> None:
+    assert describe_secrets(SCHEMA, {"api_key": value})["api_key"] == SecretState(configured=True, hint=hint)
+
+
+@pytest.mark.parametrize("credential_type", [CredentialType.OAUTH2, CredentialType.UNAUTHORIZED, None, ""])
+def test_secret_updates_are_rejected_for_non_api_key_credentials(credential_type: str | None) -> None:
+    with pytest.raises(SecretUpdatesNotSupportedError):
+        ensure_secret_updates_supported(credential_type, {})
+
+    ensure_secret_updates_supported(credential_type, None)
+
+
+def test_secret_updates_are_accepted_for_api_key_credentials() -> None:
+    ensure_secret_updates_supported(CredentialType.API_KEY, {"api_key": "new"})

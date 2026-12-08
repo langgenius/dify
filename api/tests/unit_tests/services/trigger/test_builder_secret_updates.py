@@ -17,7 +17,7 @@ from core.trigger.entities.entities import (
     TriggerProviderIdentity,
 )
 from models.provider_ids import TriggerProviderID
-from services.credentials.secret_credentials import RequiredSecretClearedError
+from services.credentials.secret_credentials import RequiredSecretClearedError, SecretUpdatesNotSupportedError
 from services.trigger.builder_entities import RequestLog, SubscriptionBuilder, SubscriptionBuilderUpdater
 from services.trigger.plugin_provider import PluginTriggerProvider
 from services.trigger.trigger_subscription_builder_service import TriggerSubscriptionBuilderService
@@ -91,7 +91,9 @@ def _unexpected_create(**kwargs: object) -> Mapping[str, object]:
     raise AssertionError(f"Verification never creates subscriptions: {kwargs}")
 
 
-def _service() -> tuple[TriggerSubscriptionBuilderService, _Builders, _RecordingTriggerProvider]:
+def _service(
+    credential_type: CredentialType = CredentialType.API_KEY,
+) -> tuple[TriggerSubscriptionBuilderService, _Builders, _RecordingTriggerProvider]:
     builders = _Builders(
         SubscriptionBuilder(
             id="builder-1",
@@ -102,7 +104,7 @@ def _service() -> tuple[TriggerSubscriptionBuilderService, _Builders, _Recording
             parameters={},
             properties={},
             credentials=dict(STORED),
-            credential_type=CredentialType.API_KEY,
+            credential_type=credential_type,
             expires_at=-1,
         )
     )
@@ -161,6 +163,22 @@ def test_verify_rejects_clearing_a_required_secret_without_changing_the_builder(
             subscription_builder_updater=SubscriptionBuilderUpdater(
                 credentials={"region": "eu"}, secret_updates={"api_key": None}
             ),
+        )
+
+    assert provider.validated == []
+    assert builders.builder.credentials == STORED
+
+
+def test_verify_rejects_secret_updates_for_oauth_drafts_without_changing_the_builder() -> None:
+    service, builders, provider = _service(CredentialType.OAUTH2)
+
+    with pytest.raises(SecretUpdatesNotSupportedError, match="oauth2"):
+        service.update_and_verify_builder(
+            tenant_id="tenant-1",
+            user_id="user-1",
+            provider_id=PROVIDER_ID,
+            subscription_builder_id="builder-1",
+            subscription_builder_updater=SubscriptionBuilderUpdater(credentials={}, secret_updates={}),
         )
 
     assert provider.validated == []

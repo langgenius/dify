@@ -405,7 +405,7 @@ def test_rebuild_preserves_owner_and_endpoint_while_replacing_provider_state(
 def test_rebuild_with_secret_patch_keeps_the_stored_secret_and_replaces_other_values(
     harness: _Harness, daemon: _Daemon
 ) -> None:
-    subscription = _seed(harness, daemon, CredentialType.OAUTH2)
+    subscription = _seed(harness, daemon, CredentialType.API_KEY)
     daemon.responses_by_path = {
         f"/plugin/{harness.tenant_id}/dispatch/trigger/unsubscribe": {"subscription": {"success": True}},
         f"/plugin/{harness.tenant_id}/dispatch/trigger/subscribe": {
@@ -431,7 +431,7 @@ def test_rebuild_with_secret_patch_keeps_the_stored_secret_and_replaces_other_va
         {
             "provider": "github",
             "credentials": {"token": "stored-token", "username": "new"},
-            "credential_type": "oauth2",
+            "credential_type": "api-key",
             "endpoint": generate_plugin_trigger_endpoint_url(subscription.endpoint_id),
             "parameters": {"event": "push"},
         }

@@ -12,7 +12,7 @@ from core.trigger.entities.entities import Subscription, UnsubscribeResult
 from models.enums import PermissionEnum
 from models.provider_ids import TriggerProviderID
 from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
-from services.credentials.secret_credentials import SecretUpdates, merge_credentials
+from services.credentials.secret_credentials import SecretUpdates, ensure_secret_updates_supported, merge_credentials
 from services.trigger.subscription_query_service import TriggerSubscriptionSchemas
 
 logger = logging.getLogger(__name__)
@@ -241,8 +241,9 @@ class TriggerSubscriptionService:
 
         Credentials are merged with the stored ones through ``merge_credentials`` using
         ``secret_updates``; user-edited properties of manual subscriptions likewise use
-        ``property_secret_updates``. A ``CredentialSecretUpdateError`` is raised before
-        any provider call. A lease is required through the write; on lease loss no
+        ``property_secret_updates``. ``secret_updates`` is accepted only for API-key
+        subscriptions. A ``CredentialSecretUpdateError`` is raised before any provider
+        call or write. A lease is required through the write; on lease loss no
         further provider call or database write is attempted. Already completed remote
         effects cannot be undone.
         """
@@ -251,6 +252,7 @@ class TriggerSubscriptionService:
         self._require(tenant_id=tenant_id, subscription_id=subscription_id)
         with self._locks.for_subscription(tenant_id=tenant_id, subscription_id=subscription_id) as lease:
             snapshot = self._require(tenant_id=tenant_id, subscription_id=subscription_id)
+            ensure_secret_updates_supported(snapshot.credential_type, secret_updates)
             provider_id = TriggerProviderID(snapshot.provider_id)
             schemas = self._providers.get_schemas(
                 tenant_id=tenant_id, provider_id=provider_id, credential_type=snapshot.credential_type
@@ -394,12 +396,14 @@ class TriggerSubscriptionService:
     ) -> Mapping[str, bool]:
         """Validate edited credentials merged with the stored ones, without persisting them.
 
-        Only API-key subscriptions are validated; others report verified. Raises
-        ``CredentialSecretUpdateError`` when the merged request does not match the schema.
+        Only API-key subscriptions are validated; others report verified, and reject
+        ``secret_updates``. Raises ``CredentialSecretUpdateError`` when the request does
+        not match the schema.
         """
         snapshot = self._require(tenant_id=tenant_id, subscription_id=subscription_id)
         if snapshot.provider_id != str(provider_id):
             raise TriggerSubscriptionNotFoundError(f"Trigger subscription {subscription_id} not found.")
+        ensure_secret_updates_supported(snapshot.credential_type, secret_updates)
         if snapshot.credential_type != CredentialType.API_KEY:
             return {"verified": True}
         schemas = self._providers.get_schemas(

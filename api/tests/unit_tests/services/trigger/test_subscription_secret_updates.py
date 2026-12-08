@@ -13,7 +13,7 @@ from core.plugin.entities.plugin_daemon import CredentialType
 from core.trigger.entities.entities import Subscription, UnsubscribeResult
 from models.enums import PermissionEnum
 from models.provider_ids import TriggerProviderID
-from services.credentials.secret_credentials import RequiredSecretClearedError
+from services.credentials.secret_credentials import RequiredSecretClearedError, SecretUpdatesNotSupportedError
 from services.trigger.subscription_query_service import TriggerSubscriptionSchemas
 from services.trigger.subscription_service import TriggerSubscriptionService, TriggerSubscriptionSnapshot
 
@@ -222,6 +222,28 @@ def test_update_rejects_clearing_a_required_secret_before_provider_calls() -> No
             parameters=None,
             properties=None,
             secret_updates={"api_key": None},
+        )
+
+    assert provider.subscribed == []
+    assert store.snapshot == snapshot
+
+
+@pytest.mark.parametrize("credential_type", [CredentialType.OAUTH2, CredentialType.UNAUTHORIZED])
+def test_update_rejects_secret_updates_for_non_api_key_subscriptions_before_provider_calls(
+    credential_type: CredentialType,
+) -> None:
+    snapshot = _snapshot(credential_type)
+    service, store, provider = _service(snapshot)
+
+    with pytest.raises(SecretUpdatesNotSupportedError, match=credential_type.value):
+        service.update(
+            tenant_id="tenant-1",
+            subscription_id="subscription-1",
+            name=None,
+            credentials={},
+            parameters={"event": "push"},
+            properties=None,
+            secret_updates={},
         )
 
     assert provider.subscribed == []

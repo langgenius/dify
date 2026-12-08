@@ -15,7 +15,7 @@ from core.trigger.entities.entities import SubscriptionConstructor, TriggerProvi
 from models.enums import PermissionEnum
 from models.provider_ids import TriggerProviderID
 from services.credentials.query import ToolCredentialSnapshot
-from services.credentials.secret_credentials import RequiredSecretClearedError
+from services.credentials.secret_credentials import RequiredSecretClearedError, SecretUpdatesNotSupportedError
 from services.plugin import plugin_parameter_service as service_module
 from services.plugin.plugin_parameter_service import PluginParameterService
 from services.trigger.builder_entities import SubscriptionBuilder
@@ -37,6 +37,9 @@ class _Credentials:
 
 
 class _Subscriptions:
+    def __init__(self, credential_type: CredentialType) -> None:
+        self.credential_type = credential_type
+
     def get_for_provider(
         self, *, tenant_id: str, provider_id: TriggerProviderID, subscription_id: str | None
     ) -> TriggerSubscriptionSnapshot | None:
@@ -49,7 +52,7 @@ class _Subscriptions:
             user_id="user-1",
             provider_id=str(provider_id),
             endpoint_id="endpoint-1",
-            credential_type=CredentialType.API_KEY,
+            credential_type=self.credential_type,
             parameters={},
             properties={},
             credentials={"encrypted": "stored"},
@@ -130,10 +133,16 @@ def plugins(monkeypatch: pytest.MonkeyPatch) -> _Plugins:
 
 
 def _fetch(
-    plugins: _Plugins, values: Mapping[str, object], secret_updates: Mapping[str, str | None] | None
+    plugins: _Plugins,
+    values: Mapping[str, object],
+    secret_updates: Mapping[str, str | None] | None,
+    credential_type: CredentialType = CredentialType.API_KEY,
 ) -> Sequence[PluginParameterOption]:
     service = PluginParameterService(
-        credentials=_Credentials(), subscriptions=_Subscriptions(), builders=_Builders(), plugins=plugins
+        credentials=_Credentials(),
+        subscriptions=_Subscriptions(credential_type),
+        builders=_Builders(),
+        plugins=plugins,
     )
     return service.get_dynamic_select_options_with_credentials(
         tenant_id="tenant-1",
@@ -172,5 +181,12 @@ def test_options_use_credentials_merged_with_the_subscription(
 def test_options_reject_clearing_a_required_secret(plugins: _Plugins) -> None:
     with pytest.raises(RequiredSecretClearedError, match="api_key"):
         _fetch(plugins, {"region": "eu"}, {"api_key": None})
+
+    assert plugins.fetched == []
+
+
+def test_options_reject_secret_updates_for_oauth_subscriptions(plugins: _Plugins) -> None:
+    with pytest.raises(SecretUpdatesNotSupportedError, match="oauth2"):
+        _fetch(plugins, {}, {}, credential_type=CredentialType.OAUTH2)
 
     assert plugins.fetched == []
