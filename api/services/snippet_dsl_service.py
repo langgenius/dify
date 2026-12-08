@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from core.helper import ssrf_proxy
 from core.plugin.entities.plugin import PluginDependency
+from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.ext_redis import redis_client
 from graphon.enums import BuiltinNodeTypes
 from graphon.model_runtime.utils.encoders import jsonable_encoder
@@ -21,7 +22,6 @@ from models.snippet import CustomizedSnippet, SnippetType
 from models.workflow import Workflow
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.dsl_service import AgentDslService
-from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_version import check_version_compatibility
@@ -505,7 +505,7 @@ class SnippetDslService:
 
         self._session.commit()
         if workflow_data:
-            WorkflowAgentRetirementService.retire_unowned(
+            retire_unowned_workflow_agents(
                 tenant_id=snippet.tenant_id,
                 agent_ids=retirement_candidates,
                 account_id=account.id,

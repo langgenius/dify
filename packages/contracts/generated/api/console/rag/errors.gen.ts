@@ -18,6 +18,14 @@ const zPipelineNotFoundError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zDatasetConcurrentUpdateError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('dataset_concurrent_update'),
+      status: z.literal(409),
+    }),
+  ))()
+
 const zDraftWorkflowNotExistError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -58,17 +66,16 @@ const zSecretVariableResetUnsupportedError = /* @__PURE__ */ (() =>
     }),
   ))()
 
-const zDatasetConcurrentUpdateError = /* @__PURE__ */ (() =>
-  zErrorResponse.and(
-    z.object({
-      code: z.literal('dataset_concurrent_update'),
-      status: z.literal(409),
-    }),
-  ))()
-
 export const get4Errors = { pipeline_not_found: { status: 404, data: zPipelineNotFoundError } }
 
-export const post7Errors = { pipeline_not_found: { status: 404, data: zPipelineNotFoundError } }
+export const post6Errors = {
+  dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError },
+}
+
+export const post7Errors = {
+  dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError },
+  pipeline_not_found: { status: 404, data: zPipelineNotFoundError },
+}
 
 export const get6Errors = { pipeline_not_found: { status: 404, data: zPipelineNotFoundError } }
 

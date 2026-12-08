@@ -26,30 +26,15 @@ from repositories.knowledge.rag_pipeline_repository import (
 )
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.knowledge.datasets.contracts import RagPipelineDatasetSettings
-from services.rag_pipeline.dsl.contracts import ImportWriteRules, PipelineImportWrite
-from services.rag_pipeline.dsl.errors import PendingImportError, PipelineExportError, PipelineNotFoundError
-from tests.helpers.unit.model_factories import make_dataset, make_workflow
+from services.rag_pipeline.dsl.contracts import PipelineImportWrite
+from services.rag_pipeline.dsl.errors import PipelineExportError, PipelineNotFoundError
+from tests.helpers.unit.model_factories import make_dataset, make_tenant, make_workflow
 
 WORKSPACE_ID = "00000000-0000-0000-0000-000000000001"
 OTHER_WORKSPACE_ID = "00000000-0000-0000-0000-000000000002"
 ACCOUNT_ID = "00000000-0000-0000-0000-000000000011"
 PIPELINE_ID = "00000000-0000-0000-0000-000000000021"
 UNKNOWN_PIPELINE_ID = "00000000-0000-0000-0000-000000000099"
-
-DIRECT = ImportWriteRules(
-    target_required=True,
-    fallback_dataset_name="Untitled",
-    number_dataset_name=True,
-    keep_published_chunk_structure=True,
-    replace_dataset_settings=False,
-)
-CONFIRMED = ImportWriteRules(
-    target_required=False,
-    fallback_dataset_name="",
-    number_dataset_name=False,
-    keep_published_chunk_structure=False,
-    replace_dataset_settings=True,
-)
 
 HIGH_QUALITY = RagPipelineDatasetSettings(
     chunk_structure="text_model",
@@ -100,12 +85,15 @@ def reversible_secret_encryption(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def repository(sqlite_session_factory: sessionmaker[Session]) -> SQLAlchemyPipelineDslRepository:
+    with sqlite_session_factory.begin() as session:
+        session.add(make_tenant(tenant_id=WORKSPACE_ID, name="DSL workspace"))
     return SQLAlchemyPipelineDslRepository(session_factory=sqlite_session_factory)
 
 
 def _write(
     *,
-    rules: ImportWriteRules = DIRECT,
+    dataset_name: str | None = None,
+    expected_dataset_id: str | None = None,
     target_pipeline_id: str | None = None,
     pipeline: dict[str, object] | None = None,
     workflow: dict[str, object] | None = None,
@@ -121,7 +109,8 @@ def _write(
     return PipelineImportWrite(
         workspace_id=WORKSPACE_ID,
         account_id=ACCOUNT_ID,
-        rules=rules,
+        dataset_name=dataset_name,
+        expected_dataset_id=expected_dataset_id,
         target_pipeline_id=target_pipeline_id,
         metadata=dsl.metadata(),
         icon=icon or PipelineIcon(icon="🤖", icon_type="emoji"),
@@ -292,15 +281,15 @@ class TestNewPipeline:
         assert _only(sqlite_session, Pipeline).name == ""
         assert sqlite_session.get_one(Dataset, written.dataset_id).name == "Untitled 1"
 
-    def test_a_confirmed_import_names_the_knowledge_base_after_the_pipeline(
+    def test_a_requested_dataset_name_is_numbered_independently_of_the_pipeline(
         self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
     ) -> None:
         sqlite_session.add(make_dataset(dataset_id=None, tenant_id=WORKSPACE_ID, name="FAQ", created_by=ACCOUNT_ID))
         sqlite_session.commit()
 
-        written = repository.save_import(_write(rules=CONFIRMED))
+        written = repository.save_import(_write(dataset_name="Caller"))
 
-        assert sqlite_session.get_one(Dataset, written.dataset_id).name == "FAQ"
+        assert sqlite_session.get_one(Dataset, written.dataset_id).name == "Caller 1"
 
     def test_an_economy_index_takes_the_keyword_number_and_no_binding(
         self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
@@ -335,13 +324,13 @@ class TestNewPipeline:
         assert dataset.keyword_number == 7
         assert dataset.embedding_model == "text-embedding-3"
 
-    def test_a_confirmed_import_with_an_unknown_target_creates_a_pipeline(
+    def test_a_rebound_target_cannot_be_overwritten(
         self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
     ) -> None:
-        written = repository.save_import(_write(rules=CONFIRMED, target_pipeline_id=UNKNOWN_PIPELINE_ID))
-
-        assert written.pipeline_id != UNKNOWN_PIPELINE_ID
-        assert _only(sqlite_session, Pipeline).id == written.pipeline_id
+        _seed_pipeline(sqlite_session)
+        with pytest.raises(PipelineNotFoundError):
+            repository.save_import(_write(target_pipeline_id=PIPELINE_ID, expected_dataset_id=UNKNOWN_PIPELINE_ID))
+        assert _only(sqlite_session, Pipeline).name == "Existing"
 
 
 class TestOverwrite:
@@ -373,19 +362,18 @@ class TestOverwrite:
         assert dataset.collection_binding_id is not None
         assert dataset.summary_index_setting == {"enable": True}
 
-    def test_a_confirmed_import_also_replaces_the_knowledge_base_settings(
+    def test_import_into_a_published_pipeline_preserves_live_index_settings(
         self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
     ) -> None:
         _seed_pipeline(sqlite_session, published=True)
-
-        written = repository.save_import(_write(rules=CONFIRMED, target_pipeline_id=PIPELINE_ID, settings=(ECONOMY,)))
-
         dataset = _only(sqlite_session, Dataset)
-        assert written.dataset_created is False
-        assert (dataset.indexing_technique, dataset.chunk_structure) == ("economy", "hierarchical_model")
-        assert dataset.retrieval_model == {"search_method": "keyword_search", "top_k": 2}
-        assert dataset.runtime_mode == DatasetRuntimeMode.RAG_PIPELINE
-        assert dataset.keyword_number == 7
+        before = dataset.keyword_number
+        repository.save_import(
+            _write(target_pipeline_id=PIPELINE_ID, settings=(replace(ECONOMY, chunk_structure="text_model"),))
+        )
+        sqlite_session.refresh(dataset)
+        assert dataset.keyword_number == before
+        assert dataset.retrieval_model is None
 
     def test_a_document_without_name_and_description_keeps_the_pipelines(
         self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
@@ -513,28 +501,18 @@ class TestFailedWrites:
 
         assert sqlite_session.scalars(select(Dataset)).all() == []
 
-    def test_an_error_before_the_commit_writes_nothing(
-        self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
+    def test_a_commit_failure_writes_nothing(
+        self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        def fail() -> None:
-            raise PendingImportError("Failed to remove the confirmed import information")
+        def fail(_session: Session) -> None:
+            raise RuntimeError("commit failed")
 
-        with pytest.raises(PendingImportError):
-            repository.save_import(_write(), before_commit=fail)
-
+        monkeypatch.setattr(Session, "commit", fail)
+        with pytest.raises(RuntimeError, match="commit failed"):
+            repository.save_import(_write())
         assert sqlite_session.scalars(select(Pipeline)).all() == []
         assert sqlite_session.scalars(select(Workflow)).all() == []
         assert sqlite_session.scalars(select(Dataset)).all() == []
-
-    def test_before_commit_runs_once_and_the_writes_commit(
-        self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
-    ) -> None:
-        calls: list[str] = []
-
-        written = repository.save_import(_write(), before_commit=lambda: calls.append("consumed"))
-
-        assert calls == ["consumed"]
-        assert _only(sqlite_session, Pipeline).id == written.pipeline_id
 
     @pytest.mark.parametrize(
         ("workflow", "message"),

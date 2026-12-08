@@ -169,7 +169,11 @@
   "results.status.passed": "Bestanden",
   "results.title": "Testdetails",
   "title": "Evaluierung",
-  "unavailableUntilPublished": "Veröffentlichen Sie zuerst, um die Evaluierung einzurichten.",
+  "unpublishedPreview.apps.description": "Die Evaluierung läuft nur auf veröffentlichten Workflows.",
+  "unpublishedPreview.apps.title": "Veröffentlichen Sie Ihren Workflow, bevor Sie die Evaluierung einrichten.",
+  "unpublishedPreview.goToOrchestrate": "Zum Orchestrieren",
+  "unpublishedPreview.snippets.description": "Die Evaluierung läuft nur auf veröffentlichten Ausschnitten.",
+  "unpublishedPreview.snippets.title": "Veröffentlichen Sie Ihren Ausschnitt, bevor Sie die Evaluierung einrichten.",
   "upgradePreview.description": "Führen Sie Batch-Tests mit mehreren Metriken aus, um die Leistung zu bewerten und zu verbessern.",
   "upgradePreview.title": "Upgraden Sie, um Ihre Apps, Wissensdatenbanken und Agenten zu evaluieren"
 }

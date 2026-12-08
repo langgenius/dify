@@ -1,10 +1,7 @@
 """Application dependencies shared by controller tests."""
 
-import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
-from functools import cache
-from types import SimpleNamespace
 from unittest.mock import create_autospec
 
 import pytest
@@ -61,27 +58,6 @@ def error_response_contract(request: pytest.FixtureRequest) -> Iterator[None]:
         pytest.fail("error responses contradict the documented contract:\n" + "\n".join(violations))
 
 
-@pytest.fixture(autouse=True)
-def datasource_application_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Most controller tests never use these services. Build the mock on demand,
-    # with a fresh cache for each test to preserve mock isolation.
-    @cache
-    def application_services() -> SimpleNamespace:
-        return SimpleNamespace(
-            data_sources=SimpleNamespace(
-                providers=create_autospec(DatasourceProviderService, instance=True, spec_set=True)
-            )
-        )
-
-    for name in (
-        "controllers.console.datasets.rag_pipeline.rag_pipeline_workflow",
-        "controllers.console.datasets.rag_pipeline.datasource_content_preview",
-    ):
-        module = sys.modules.get(name)
-        if module is not None:
-            monkeypatch.setattr(module, "application_services", application_services)
-
-
 @dataclass(frozen=True)
 class PipelineKnowledgeStub:
     pipeline_generator: PipelineGenerator
@@ -101,7 +77,6 @@ class PipelineApplicationStub:
 
 @pytest.fixture
 def pipeline_application(monkeypatch: pytest.MonkeyPatch) -> PipelineGenerator:
-    from controllers.console.datasets.rag_pipeline import rag_pipeline_workflow as console_workflow
     from controllers.service_api.dataset.rag_pipeline import rag_pipeline_workflow as service_api_workflow
 
     generator = create_autospec(PipelineGenerator, instance=True, spec_set=True)
@@ -112,7 +87,6 @@ def pipeline_application(monkeypatch: pytest.MonkeyPatch) -> PipelineGenerator:
             providers=create_autospec(DatasourceProviderService, instance=True, spec_set=True)
         ),
     )
-    monkeypatch.setattr(console_workflow, "application_services", lambda: registry)
     monkeypatch.setattr(service_api_workflow, "application_services", lambda: registry)
     return generator
 

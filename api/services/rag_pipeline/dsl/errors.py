@@ -33,3 +33,7 @@ class PipelineDslDependencyError(PipelineDslOperationError):
 
 class PipelineExportError(PipelineDslOperationError):
     """The pipeline cannot be exported in its current state."""
+
+
+class PipelineImportCommitUnknownError(RuntimeError):
+    """The connection was lost during commit and retrying could create a second dataset."""

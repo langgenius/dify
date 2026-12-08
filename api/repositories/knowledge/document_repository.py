@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.rag.index_processor.constant.built_in_field import BuiltInField
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.workflow.file_reference import resolve_file_record_id
+from core.workflow.file_reference import resolve_local_file_record_id
 from domain.website_crawl.job_ref import StoredWebsiteSource
 from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id
 from libs.datetime_utils import naive_utc_now
@@ -194,6 +194,16 @@ def _get_document(session: Session, document_ref: DocumentRef) -> Document | Non
             Document.dataset_id == document_ref.dataset.dataset_id,
             Document.tenant_id == document_ref.dataset.tenant_id,
         )
+        .limit(1)
+    )
+
+
+def latest_document_execution_log(session: Session, document_id: str) -> DocumentPipelineExecutionLog | None:
+    """Read the latest logged inputs for a scoped document, or return None if it has never run."""
+    return session.scalar(
+        select(DocumentPipelineExecutionLog)
+        .where(DocumentPipelineExecutionLog.document_id == document_id)
+        .order_by(DocumentPipelineExecutionLog.created_at.desc())
         .limit(1)
     )
 
@@ -1514,21 +1524,35 @@ class SQLAlchemyDocumentRepository:
                 enabled=bool(dataset.summary_index_setting and dataset.summary_index_setting.get("enable")),
             )
 
-    def get_pipeline_dataset(self, pipeline: Pipeline, *, session: Session) -> Dataset | None:
+    def get_pipeline_dataset(self, pipeline: Pipeline, *, session: Session, dataset_id: str) -> Dataset | None:
         """Read within the pipeline caller's transaction, including uncommitted changes."""
-        return get_pipeline_dataset(pipeline, session=session)
+        return get_pipeline_dataset(pipeline, session=session, dataset_id=dataset_id)
+
+    def prepare_pipeline_replacement(self, session: Session, ref: DocumentRef) -> None:
+        """Mark the document waiting in the caller's transaction if it belongs to the admitted dataset."""
+        document = _get_document(session, ref)
+        if document is None:
+            raise ValueError("Pipeline document not found")
+        document.indexing_status = IndexingStatus.WAITING
 
     def next_document_position(self, session: Session, *, workspace_id: str, dataset_id: str) -> int:
         return get_documents_position(session, tenant_id=workspace_id, dataset_id=dataset_id)
 
+    @staticmethod
     def lock_new_upload_file_references(
-        self,
         session: Session,
         *,
         workspace_id: str,
+        datasource_type: str,
         payloads: Sequence[Mapping[str, object]],
     ) -> None:
         file_ids = {file_id for payload in payloads for file_id in trusted_upload_file_ids(payload)}
+        if datasource_type == DataSourceType.LOCAL_FILE:
+            for payload in payloads:
+                file_id = resolve_local_file_record_id(payload)
+                if not file_id:
+                    raise ValueError("A local file datasource requires an upload file reference")
+                file_ids.add(file_id)
         lock_and_validate_owned_upload_files_in_session(
             session,
             tenant_id=workspace_id,
@@ -1665,12 +1689,7 @@ class SQLAlchemyDocumentRepository:
         with self._session_factory() as session:
             if _get_document(session, ref) is None:
                 raise DocumentPersistenceNotFoundError("Document not found.")
-            log = session.scalar(
-                select(DocumentPipelineExecutionLog)
-                .where(DocumentPipelineExecutionLog.document_id == ref.document_id)
-                .order_by(DocumentPipelineExecutionLog.created_at.desc())
-                .limit(1)
-            )
+            log = latest_document_execution_log(session, ref.document_id)
             if log is None:
                 return {}
             return {
@@ -1710,10 +1729,7 @@ class SQLAlchemyDocumentRepository:
             if source_type == "upload_file":
                 upload_file_id = source_info.get("upload_file_id")
             elif source_type == "local_file":
-                reference = (
-                    source_info.get("real_file_id") or source_info.get("related_id") or source_info.get("reference")
-                )
-                upload_file_id = resolve_file_record_id(reference) if isinstance(reference, str) else None
+                upload_file_id = resolve_local_file_record_id(source_info)
             else:
                 return None
             if not upload_file_id:
@@ -1848,6 +1864,19 @@ class SQLAlchemyDocumentRepository:
                 )
                 .values(indexing_status=IndexingStatus.ERROR, error=error)
             )
+
+    def get_converted_website_source(self, ref: DocumentRef) -> StoredSource:
+        """Load the legacy crawl identity for a pipeline replay from its owning document."""
+        with self._session_factory() as session:
+            document = _get_document(session, ref)
+            if (
+                document is None
+                or document.data_source_type != DataSourceType.WEBSITE_CRAWL
+                or document.created_from == DocumentCreatedFrom.RAG_PIPELINE
+                or document.data_source_info_dict.get("source_document_id") != ref.document_id
+            ):
+                raise ValueError("Converted website document not found")
+            return StoredSource(ref, document.data_source_type, document.data_source_info_dict, document.doc_form)
 
     def get_estimate_document(self, document_ref: DocumentRef) -> EstimateDocumentRecord | None:
         with self._session_factory() as session:

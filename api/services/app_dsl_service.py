@@ -36,6 +36,7 @@ from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
 from core.workflow.nodes.trigger_schedule.trigger_schedule_node import TriggerScheduleNode
 from enums import DeploymentEdition
 from events.app_event import app_model_config_was_updated, app_was_created
+from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.ext_redis import redis_client
 from factories import variable_factory
 from graphon.enums import BuiltinNodeTypes
@@ -59,7 +60,6 @@ from services.agent.dsl_service import AgentDslService, is_agent_v2_graph
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.agent.package_resource import AgentPackageResourceExporter
 from services.agent.package_store import AgentPackageSourceMissingError, AgentPackageVersionMissingError
-from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.session_policy import (
     apply_workflow_agent_session_policy_to_node_data,
     merge_workflow_agent_session_policy,
@@ -963,7 +963,7 @@ class AppDslService:
                         draft_workflow=draft_workflow,
                     )
                     self._session.commit()
-                    WorkflowAgentRetirementService.retire_unowned(
+                    retire_unowned_workflow_agents(
                         tenant_id=app.tenant_id,
                         agent_ids=retirement_candidates,
                         account_id=account.id,

@@ -3122,11 +3122,6 @@
       "count": 1
     }
   },
-  "web/features/dify-builder/session/__tests__/use-session-controller.lifecycle.spec.tsx": {
-    "vitest/no-conditional-expect": {
-      "count": 16
-    }
-  },
   "web/features/home/home-content/home-content.tsx": {
     "typescript/no-floating-promises": {
       "count": 3
