@@ -173,4 +173,33 @@
 - 完成（真实 qwen transcript 验证）：本机 Docker + `qwen4-max` 创建临时 Agent（minimal, compaction off）并验证：①`.dify_transcript.json` 首轮生成且含当前消息；②`shell_run` 改为 `TRANSCRIPT_ADOPTED_MARKER` 后，文件包含 marker + 保留 tail + `[harness]` 状态行；③下一轮模型回答 `TRANSCRIPT_ADOPTED_MARKER`，证明轮内采纳进入历史；④写入 `not json` 后恢复合法 last_good 并持久记录 `transcript.json was edited but could not be loaded`；⑤新会话 transcript 大小正常且不含旧 marker。验证中发现并修复两个真实 bug：shell 输出含非 ASCII 时 `base64.b64decode(str)` 崩溃；last_good 恢复误按 base64 解码（应为 raw `cat`）。新增非 ASCII 回归测试。最终结果：`file_initialized/edit_saved_with_tail/adoption_visible/invalid_reverted/new_session_isolated` 全部 true；临时 Agent 已删除
 - 完成（Checkpoint B）：SPEC 成功标准 2-10 已有单测/集成/E2E/真实 qwen 证据；定向回归 API **292 passed**、dify-agent **211 passed / 4 skipped**、Web **5 files / 154 passed**、Go 除既有 unix-socket 环境 flake 外通过；PR #48022 描述已更新为新范围（config_note 回退 + minimal transcript + 工具/知识对齐），分支已推送至 `d2b2364`
 - 修复（transcript notice 重复与状态行时机）：`_append_notice` 只写入持久历史 `ctx.messages`，再把 `request_context.messages` 指向该列表，避免运行时同列表双写导致 `[harness] loaded your edited transcript.json` 重复；采纳后以包含 notice 的消息数更新 `last_saved_item_count`，不再在请求前写入 `turn=0/tokens 0` 的状态行，状态行改为在响应/工具步骤后按实际 usage 保存。新增 notice 仅一次、采纳不提前写状态行、状态行使用 `turn=1/tokens_in/tokens_out` 的回归测试。验证：transcript 单测 **7 passed**；typecheck **0 errors**；真实 Docker + `qwen4-max` 手工场景复跑通过，最终 transcript 为 marker + 新用户消息 + 单条 notice + 模型回复 + `[harness] turn=1 | context=1242 tokens | tokens_in=838 | tokens_out=186`
+- [ ] **Phase C：Minimal transcript 自动压缩（FreeHand 完全对齐，含 threshold_tokens）** — 计划见 `tasks/plan.md` Phase C；四个配置项全部由 `AGENT_TRANSCRIPT_COMPACTION_*` 环境变量控制，默认关闭，`threshold_tokens=100000`，不改 Web UI
+- [ ] **Task C1**: env/transcript/LLM 配置贯通（四个 env；`compaction=transcript` 模式；threshold/reserve/keep 透传；`context_window_tokens` 由模型 profile 注入且 `gt=0`；启用标志单点派生，仅在 transcript 层存在时校验一致，standard/workflow 跳过；归档目录 config 层复用 `path` 校验拒绝绝对路径/`..`/NUL）
+  - Acceptance: env 默认关闭；standard 不受影响；minimal+env off 走 fallback、minimal+env on 走 transcript；threshold 默认 100000 且为正整数；已知窗口 `gt=0`、未知窗口为 None；transcript 与 LLM compaction 错配 fail closed，standard 无 transcript 层时跳过；config 层拒绝绝对路径/`..`/NUL；旧配置不破坏
+  - Verify: API config/request builder + dify-agent config/runner + typecheck
+- [ ] **Task C2**: 压缩引擎核心（阈值、估算、安全切分、结构化无工具摘要、`compact_if_smaller` 收缩保护；阈值/输出上限边界 guard；窗口已知时自适应 `effective_keep_recent = min(keep_recent, max(1024, window//4))`；窗口未知禁用主动压缩；摘要失败就地保留原历史）
+  - Acceptance: 低于阈值不压缩；窗口已知取 `min(threshold, window - reserve)`、窗口未知安全禁用并 warning；`max_tokens=None` 不收紧；有效阈值 <=0 或 <= `effective_keep_recent + RECEIPT_RESERVE_TOKENS` 时安全禁用；32k 窗口经自适应 keep 仍可压缩；保留首条用户与近期 token；不拆分工具调用；只接受 `compact_if_smaller` 判定的更小结果，不收缩则保留原历史；`summary_prompt` 含 `{messages}`；摘要输出上限按窗口未知/>=256/<256 三支处理，摘要失败/溢出时保留原历史且 run 继续
+  - Verify: `tests/local/dify_agent/layers/transcript`（含摘要抛错、非收缩、占位符、窗口未知禁用）
+- [ ] **Task C3**: 归档、并发保护、压缩后落盘
+  - Acceptance: 原文件归档且路径不逃出 workspace；归档权限与 transcript 一致且不经静态文件暴露；保留最近 20 个归档并清理旧文件；摘要期间编辑不被覆盖；last_good/状态行正确
+  - Verify: transcript 单元测试（含归档路径逃逸、权限与保留数量）
+- [ ] **Task C4**: transcript 生命周期接入（采纳 → 压缩 → 请求 → 保存）
+  - Acceptance: 先采纳再压缩；receipt/状态行反映压缩后上下文；同一轮只主动压缩一次；压缩成功后恰好一条 `[harness] auto-compacted transcript` notice；不重复 notice
+  - Verify: fake model 多步集成测试（含节流与 notice）
+- [ ] **Task C5**: context overflow 强制压缩一次（`compact_history`），不静默截断
+  - Acceptance: 通过 `compact_history`/`_retry_overflow` 重试且第二次请求收到压缩后 messages；只强制一次；第二次抛出；429 不触发；溢出可绕过主动阈值 guard，但无安全切分/无法收缩时抛出原错误；不注册 SlidingWindow；`compact_history` 不可用时有 pending 标记回退
+  - Verify: fake model `ModelContextWindowExceededError`/413 测试（含 window<=reserve、threshold<=keep、第二次 payload 断言）
+- [ ] **Task C6a**: env 样例与文档（无 Web 改动）
+  - Acceptance: `api/.env.example` 含四个变量与注释；文档说明默认值、threshold=100000、窗口已知取 min(window-reserve)、窗口未知禁用主动压缩、仅 minimal 生效、standard 不变；修改 env 后需重启 API/worker
+  - Verify: 人工检查 + `git diff` 确认无 `web/` 改动
+- [ ] **Task C6b**: API 契约与 request builder 回归
+  - Acceptance: 三路组合请求正确；threshold 默认 100000/显式值透传；env 默认关闭
+  - Verify: agent backend + agent app request builder 测试
+- [x] **Task C7**: transcript 提示增加上下文自管理策略
+  - Acceptance: 未收到 `[harness] auto-compacted transcript` notice 时，提示模型在 context 使用率较高/URGENT 时自行判断是否压缩，不写死百分比；看到 notice 不重复；仅 minimal
+  - Verify: transcript 指令测试
+- [ ] **Task C8**: E2E/真实模型验证与 SPEC/PR 文档
+  - Acceptance: `@compaction` 场景通过（默认关闭、默认 100000、min(window-reserve)、32k 自适应 keep、显式 threshold、窗口 <= reserve 安全禁用、窗口未知安全禁用、溢出第二次请求收到压缩历史、同一轮只压缩一次、归档保留数量）；fake model 有摘要响应与长历史 fixture；真实 run 有摘要 usage、归档、单条 auto-compacted notice 证据；文档记录 env 默认关闭与四个变量语义
+  - Verify: E2E + 本地 Docker 手工验证
+- [ ] **Checkpoint C**: 三路行为矩阵（standard / minimal+env off / minimal+env on）+ 全量定向回归 + 人工评审（含自适应 keep、窗口未知禁用、overflow `compact_history` 第二次 payload、摘要失败保留原历史、归档权限/保留数量、同一轮节流）
 - [ ] 人工评审后合并

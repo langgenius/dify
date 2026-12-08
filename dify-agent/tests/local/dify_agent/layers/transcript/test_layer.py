@@ -83,6 +83,23 @@ def _read(ctx: RunContext[Deps]) -> list[dict]:
     return json.loads(ctx.deps.resources.shells["shell"].files[".dify_transcript.json"])["items"]
 
 
+def test_instructions_describe_context_self_management():
+    ctx = _ctx(_deps(FakeShell()))
+
+    instructions = transcript.Capability("transcript")._instructions(ctx)
+
+    assert "`./.dify_transcript.json`" in instructions
+    assert "context usage" in instructions
+    assert "URGENT" in instructions
+    assert "[harness] auto-compacted transcript" in instructions
+    assert "do not wait for 100%" in instructions
+    assert "70" not in instructions
+    assert "first user message" in instructions
+    assert "current goal" in instructions
+    assert "unfinished work" in instructions
+    assert '{"items": [...]}' in instructions
+
+
 @pytest.mark.anyio
 async def test_first_request_initializes_the_transcript_file():
     shell = FakeShell()

@@ -39,7 +39,15 @@ _TRANSCRIPT_HINT = (
     "This run has an editable session transcript at `./{path}`. It contains "
     '`{{"items": [...]}}` in the model-native message format. You may shorten or '
     "reorganize it with shell_run; edits take effect on the next model request. "
-    "Invalid edits are reverted and reported. Never write secrets into it."
+    "Invalid edits are reverted and reported. Never write secrets into it. "
+    "Watch the context usage reported in the per-turn receipt. When context usage "
+    "is high or you see an URGENT warning, decide for yourself whether to condense "
+    "the transcript; do not wait for 100%. If this turn already has a "
+    "`[harness] auto-compacted transcript` notice, the framework has compacted for "
+    "you, so do not compact again. When you condense, keep the first user message, "
+    "the current goal, key findings, file paths, IDs, and unfinished work; drop "
+    "verbose tool output, repeated attempts, and completed intermediate steps. "
+    'Keep the file valid `{{"items": [...]}}`.'
 )
 _STATUS_PREFIX = "[harness]"
 _READ_LIMIT_BYTES = 16 * 1024 * 1024
