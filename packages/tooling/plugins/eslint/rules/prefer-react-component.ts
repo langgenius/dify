@@ -50,6 +50,30 @@ function getFunctionName(node: FunctionNode): string | null {
   return null
 }
 
+function isUseCallbackCall(node: TSESTree.Node | undefined): node is TSESTree.CallExpression {
+  if (node?.type !== 'CallExpression') return false
+
+  const { callee } = node
+  if (callee.type === 'Identifier') return callee.name === 'useCallback'
+
+  return (
+    callee.type === 'MemberExpression' &&
+    !callee.computed &&
+    callee.property.type === 'Identifier' &&
+    callee.property.name === 'useCallback'
+  )
+}
+
+function getBinding(node: FunctionNode): TSESTree.Identifier | null {
+  if (node.type === 'FunctionDeclaration') return node.id
+
+  // `useCallback(fn, deps)` returns `fn`, so the wrapped helper is bound to the hook result.
+  let parent: TSESTree.Node | undefined = node.parent
+  if (isUseCallbackCall(parent) && parent.arguments[0] === node) parent = parent.parent
+
+  return parent?.type === 'VariableDeclarator' && parent.id.type === 'Identifier' ? parent.id : null
+}
+
 function isReactScope(frame: FunctionFrame): boolean {
   return frame.hasJsx || /^(?:[A-Z]|use[A-Z])/.test(getFunctionName(frame.node) ?? '')
 }
@@ -111,12 +135,7 @@ const rule: TSESLint.RuleModule<'useComponent', []> = {
 
     function exitFunction(node: FunctionNode) {
       const frame = stack.pop()
-      const binding =
-        node.type === 'FunctionDeclaration'
-          ? node.id
-          : node.parent.type === 'VariableDeclarator' && node.parent.id.type === 'Identifier'
-            ? node.parent.id
-            : null
+      const binding = getBinding(node)
 
       if (
         !frame?.parent ||

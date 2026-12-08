@@ -1234,9 +1234,19 @@
       "count": 2
     }
   },
+  "web/app/components/base/file-uploader/file-uploader-in-attachment/index.tsx": {
+    "dify/prefer-react-component": {
+      "count": 1
+    }
+  },
   "web/app/components/base/file-uploader/file-uploader-in-chat-input/__tests__/file-item.browser.spec.tsx": {
     "react/button-has-type": {
       "count": 2
+    }
+  },
+  "web/app/components/base/file-uploader/file-uploader-in-chat-input/index.tsx": {
+    "dify/prefer-react-component": {
+      "count": 1
     }
   },
   "web/app/components/base/file-uploader/hooks.ts": {
@@ -3946,6 +3956,9 @@
     }
   },
   "web/app/components/workflow/block-selector/start-blocks.tsx": {
+    "dify/prefer-react-component": {
+      "count": 1
+    },
     "react/no-object-type-as-default-prop": {
       "count": 1
     }

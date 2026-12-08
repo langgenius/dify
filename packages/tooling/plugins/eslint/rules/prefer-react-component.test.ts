@@ -86,6 +86,58 @@ it('reports helpers inside custom hooks', () => {
   expect(diagnostics[0]!.message).toContain('"renderBadge"')
 })
 
+it('reports directly invoked helpers wrapped in useCallback', () => {
+  const diagnostics = lintFixture(
+    [
+      "import * as React from 'react'",
+      "import { useCallback } from 'react'",
+      'function Panel({ title }: { title: string }) {',
+      '  const renderHeader = useCallback(() => <header>{title}</header>, [title])',
+      '  const renderFooter = React.useCallback(function () {',
+      '    return <footer>{title}</footer>',
+      '  }, [title])',
+      '  return (',
+      '    <section>',
+      '      {renderHeader()}',
+      '      {renderFooter()}',
+      '    </section>',
+      '  )',
+      '}',
+    ].join('\n'),
+  )
+
+  expect(diagnostics.map((d) => d.line)).toEqual([4, 5])
+  expect(diagnostics[0]!.message).toContain('"renderHeader"')
+  expect(diagnostics[1]!.message).toContain('"renderFooter"')
+})
+
+it('allows useCallback helpers that are only passed along and functions wrapped by other calls', () => {
+  expect(
+    lintFixture(
+      [
+        "import { useCallback, useMemo } from 'react'",
+        'function List({ items }: { items: string[] }) {',
+        '  const renderItem = useCallback((item: string) => <li key={item}>{item}</li>, [])',
+        '  const header = useMemo(() => <header />, [])',
+        '  const deps = useCallback(() => null, [() => <span />])',
+        '  return (',
+        '    <div>',
+        '      {header}',
+        '      <ListRenderer renderItem={renderItem} items={items} onEmpty={deps} />',
+        '    </div>',
+        '  )',
+        '}',
+        'declare function ListRenderer(props: {',
+        '  items: string[]',
+        '  onEmpty: () => null',
+        '  renderItem: (item: string) => unknown',
+        '}): null',
+        'void List',
+      ].join('\n'),
+    ),
+  ).toEqual([])
+})
+
 it('allows top-level components, callbacks passed as props, non-JSX helpers, and uninvoked functions', () => {
   expect(
     lintFixture(
