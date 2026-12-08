@@ -116,4 +116,54 @@
 - 后续（A/B 真实采集脚手架）：新增 `minimal_harness_ab/collect.py`，复用既有 `AgentRunner` 协议（不重复定义 cell 协议），负责完整 task×model×profile 矩阵遍历、单格异常转 `RunOutcome.error` 不中断、`task_id/profile/model` 校验、`write_runs` 输出可直接喂给 `evaluate` 的 runs JSON；提供 `AgentBackendRunner`（`create_run` + `stream_events`，映射 succeeded/failed/cancelled 到 RunOutcome）与 `module:factory` 适配器加载，CLI `collect_main`（`--taskset/--out/--adapter/--profiles`）。README 补真实模型采集三步与参考适配器。新增 15 个测试覆盖矩阵顺序、错误捕获、越界结果拒绝、往返、适配器校验与事件映射。验证：`minimal_harness_ab` **37 passed**；ruff check/format 全绿
 - 后续（极简模式界面提示/禁用）：配置面板按 harness 档位联动——极简下「工具」「知识检索」禁用（隐藏添加入口、行内 inert/降透明度、关闭对话框）并提示不生效；「技能」「文件」保留编辑，但提示仅提示词中用 @ 引用的项才会进入上下文。新增中英文文案并重新生成 `resources.generated.d.ts`。验证：harness/tools/knowledge/skills/files 定向 Vitest **5 files / 154 passed**；type-check 仅剩既有 Next 生成类型 `initialDetailSidebarMode` 报错（与本次无关）
 - 后续（第 5 步真实 A/B 评测）：用本机 Docker 部署 + 通义真实模型验证。`qwen4-35b-a3b` 供应商未提供，弱档改用 `qwen3.8-flash`；每个模型/档位跑 3 个任务，共 12 次真实调用全部成功，离线评测器 exit 0、weak-tier guard PASS、四组平均分均 1.000。prompt tokens：qwen4-max 19,336→3,741（−80.7%），qwen3.8-flash 19,818→4,228（−78.7%）；成本（RMB）：qwen4-max 0.19862→0.04175（−79.0%），qwen3.8-flash 0.0160919→0.0035971（−77.6%）。turns/上下文占用服务 API 未暴露，记为 0/n/a；临时 Agent 已全部删除
+
+## Phase 6: config_note 回退（config-note-baseline）
+
+- [x] **Task A1**: 回退 API 配置面（request builders + repository）
+  - Acceptance: 移除 `expose_note`/`note_writable`；`_commit_snapshot_note` 删除；`commit()` 对 snapshot 一律拒绝；保留 harness 与 shell timeout ceiling
+  - Verify: API agent_app/agent_v2 request builder + repository 定向测试
+  - Files: `api/core/app/apps/agent_app/runtime_request_builder.py`、`api/core/workflow/nodes/agent_v2/runtime_request_builder.py`、`api/repositories/agent/agent_config_repository.py`
+- [x] **Task A2**: 回退 service 写旁路与审计
+  - Acceptance: `update_note` 仅 Build-Draft 可写；删除 note 审计 logger/测试；正常 run 与 snapshot 写 note 被拒
+  - Verify: `test_config_service.py`、`test_ext_logging.py`、ruff
+  - Files: `api/services/agent/config_service.py`、`api/core/logging/__init__.py`、`api/extensions/ext_logging.py`、对应测试
+- [x] **Task A3**: 回退 dify-agent config 层 note 渲染
+  - Acceptance: 删除 note 专用渲染/提示/`note_writable`；manifest 恢复 note 只读；保留 `expose_cli_help`
+  - Verify: dify-agent layers/config 测试 + typecheck
+  - Files: `dify-agent/src/dify_agent/layers/config/{configs.py,layer.py}`、`dify-agent/tests/local/dify_agent/layers/config/test_layer.py`
+- [x] **Task A4**: 回退 Go CLI note 路径限制
+  - Acceptance: 删除 `resolveConfigNotePath`/`resolveExistingPath`，恢复 upstream 路径行为；帮助与 `_agent_cli_help.json` 同步
+  - Verify: `go test ./internal/agentcli ./cmd/dify-agent-cli`、gofmt、`gen-cli-help`
+  - Files: `dify-agent-runtime/internal/agentcli/{config.go,config_test.go}`、`cmd/dify-agent-cli/{main.go,main_test.go}`、`_agent_cli_help.json`
+- [x] **Checkpoint A**: SPEC 成功标准 1 全绿；无 `expose_note|note_writable|AGENT_AUDIT_LOGGER_NAME|resolveConfigNotePath` 残留；提交 `refactor(agent): restore baseline config_note behavior`
+
+## Phase 7: minimal transcript（minimal-transcript）
+
+- 完成（九次变更：config_note 回退）：config_note 完整恢复 upstream Build-Draft-only —— request builder 不再下发 `expose_note`/`note_writable`，repository 删除 `_commit_snapshot_note`（snapshot 一律不可写），service 删除 note 写旁路与审计 logger，dify-agent config 层删除 note 专用渲染/提示并把 note 恢复为 manifest 只读数据，Go CLI 删除 `resolveConfigNotePath` 与 `./.dify_conf` 限制并重新生成 `_agent_cli_help.json`。保留 harness、shell timeout ceiling、`expose_cli_help`、shell_run-only、compaction off、receipt。验证：API 定向 **206 passed**（agent_app/agent_v2 request builder + config service + ext logging，含新增 normal-run/snapshot 写 note 被拒用例）；dify-agent layers/config **17 passed**、typecheck 0 errors；Go `./internal/agentcli ./cmd/dify-agent-cli` 除既有 unix-socket 环境 flake 外全绿；ruff check/format 全绿
+
+- [ ] **Task B1**: transcript 模块契约与注册
+  - Acceptance: 新增 `DifyTranscriptLayerConfig(path, shell)` / `State(last_saved_hash, last_saved_item_count, last_notified_hash)`；`REGISTRY` 注册；minimal 提示含路径与编辑规则
+  - Verify: 新模块测试 + `make -C dify-agent typecheck`
+  - Files: `dify-agent/src/dify_agent/layers/transcript/`、`dify-agent/src/dify_agent/runtime/modules.py`
+- [ ] **Task B2**: 文件读写、校验与 last_good
+  - Acceptance: 固定路径 `./.dify_transcript.json`；`ModelMessagesTypeAdapter` 校验；无字节上限；非法编辑可恢复 last_good
+  - Verify: `tests/local/dify_agent/layers/transcript`
+  - Files: `dify-agent/src/dify_agent/layers/transcript/`
+- [ ] **Task B3**: 采纳、tail 保留、持久 notice 与状态行
+  - Acceptance: `before_model_request` 采纳编辑到 `ctx.messages` 并保留 snapshot 之后的 tail；非法回退 + 持久 `[harness]` notice；`after_run` 保存无后续请求的最终回复；状态行写入 transcript
+  - Verify: 单元 + fake model 多步集成；断言 history 持久化采纳结果、receipt 不写入 transcript
+  - Files: `dify-agent/src/dify_agent/layers/transcript/`、runtime/history 相关测试
+- [ ] **Task B4**: API 组合与 layer id
+  - Acceptance: 仅 minimal early-return 路径加入 transcript（history 后、model 前）；standard/workflow 层集合不变
+  - Verify: `tests/unit_tests/clients/agent_backend/test_request_builder.py`
+  - Files: `api/clients/agent_backend/{__init__.py,request_builder.py}`
+- [ ] **Task B5**: E2E `@transcript` 场景
+  - Acceptance: 首轮生成文件、轮内编辑生效、非法编辑回退并出现 notice
+  - Verify: Node 24 + `DEPLOYMENT_EDITION=COMMUNITY` 的 `e2e:full --tags "@agent-v2 and @fake-model and @transcript"`
+  - Files: `e2e/features/agent-v2/`、必要时 OpenSpec
+- [ ] **Task B6**: 真实 qwen 验证（临时脚本，不提交）
+  - Acceptance: 本机 Docker + `qwen4-max` 验证文件生成、轮内编辑生效、非法回退、新会话不继承；清理临时 Agent
+  - Verify: 脚本输出 + API/agent 日志
+- [ ] **Checkpoint B**: SPEC 成功标准 2-10 逐条有证据；transcript 单测/集成/E2E + 定向回归全绿；更新 SPEC/tracker/PR #48022/issue #48023
+
 - [ ] 人工评审后合并

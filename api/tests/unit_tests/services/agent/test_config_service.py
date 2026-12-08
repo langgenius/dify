@@ -1687,6 +1687,37 @@ def test_update_note_rolls_back_when_database_rejects_draft_write(
         assert session.get_one(AgentConfigDraft, BUILD_DRAFT).config_snapshot == original
 
 
+@pytest.mark.parametrize("kind", [AgentConfigVersionKind.SNAPSHOT, AgentConfigVersionKind.DRAFT])
+def test_update_note_stays_build_draft_only_for_normal_runs(
+    kind: AgentConfigVersionKind, sqlite_session: Session
+) -> None:
+    """config_note is agent memory only inside Build drafts, never a normal-run write."""
+    version = (
+        _snapshot(soul=_soul(config_note="keep"))
+        if kind == AgentConfigVersionKind.SNAPSHOT
+        else _draft(soul=_soul(config_note="keep"))
+    )
+    _persist_target(sqlite_session, version)
+
+    with pytest.raises(AgentConfigServiceError) as exc_info:
+        _service(sqlite_session).update_note(
+            tenant_id=TENANT,
+            agent_id=AGENT,
+            user_id=USER,
+            config_version_id=version.id,
+            config_version_kind=kind,
+            note="should not persist",
+        )
+
+    assert (exc_info.value.code, exc_info.value.status_code) == ("config_not_writable", 403)
+    sqlite_session.expire_all()
+    persisted = sqlite_session.get(
+        AgentConfigSnapshot if kind == AgentConfigVersionKind.SNAPSHOT else AgentConfigDraft, version.id
+    )
+    assert persisted is not None
+    assert persisted.config_snapshot.config_note == "keep"
+
+
 @pytest.mark.parametrize("dirty_cached_draft", [False, True], ids=["cached", "dirty-cached"])
 def test_push_files_for_console_locks_parent_then_draft_and_refreshes_cached_snapshot(
     sqlite_session: Session,

@@ -1039,7 +1039,7 @@ class TestAgentAppConfigLayer:
         assert names.index(DIFY_SHELL_LAYER_ID) == names.index("execution_context") + 2
         assert names.index(DIFY_CONFIG_LAYER_ID) == names.index(DIFY_SHELL_LAYER_ID) + 1
 
-    def test_config_layer_exposes_note_for_every_agent_app_run(self):
+    def test_config_layer_includes_note_as_read_only_data_for_every_agent_app_run(self):
         builder = AgentAppRuntimeRequestBuilder(
             dify_tools_builder=_NoToolsBuilder(),  # type: ignore[arg-type]
         )
@@ -1053,7 +1053,7 @@ class TestAgentAppConfigLayer:
         )
         minimal_note = DifyConfigLayerConfig.model_validate(minimal_config.config)
         assert minimal_note.note == "Read the proposal first."
-        assert minimal_note.note_writable is True
+        assert "note_writable" not in minimal_note.model_dump()
 
         standard = builder.build(_ctx(_soul_with_model_and_skill()))
         standard_config = next(
@@ -1061,7 +1061,7 @@ class TestAgentAppConfigLayer:
         )
         standard_note = DifyConfigLayerConfig.model_validate(standard_config.config)
         assert standard_note.note == "Read the proposal first."
-        assert standard_note.note_writable is True
+        assert "note_writable" not in standard_note.model_dump()
 
     def test_config_layer_present_when_agent_soul_has_no_config_assets(self, monkeypatch: pytest.MonkeyPatch):
         apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
@@ -1080,7 +1080,6 @@ class TestAgentAppConfigLayer:
             "files": [],
             "env_keys": [],
             "note": "",
-            "note_writable": True,
             "mentioned_skill_names": [],
             "mentioned_file_names": [],
             "expose_cli_help": True,
@@ -1111,7 +1110,6 @@ class TestAgentAppConfigLayer:
             "files": [{"name": "sample.pdf", "size": None, "mime_type": None}],
             "env_keys": [],
             "note": "Read the proposal first.",
-            "note_writable": True,
             "mentioned_skill_names": ["tender-analyzer"],
             "mentioned_file_names": [],
             "expose_cli_help": True,

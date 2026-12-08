@@ -1997,7 +1997,6 @@ def test_build_config_layer_config_includes_soul_context_and_mentions():
         _soul_with_config_assets(),
         agent_id="agent-1",
         config_version_id="snapshot-1",
-        expose_note=True,
     )
 
     assert config is not None
@@ -2014,14 +2013,14 @@ def test_build_config_layer_config_includes_soul_context_and_mentions():
     assert warnings == []
 
 
-def test_build_config_layer_config_hides_note_by_default():
+def test_build_config_layer_config_includes_note_by_default():
     from core.workflow.nodes.agent_v2.runtime_request_builder import build_config_layer_config
 
     config, warnings = build_config_layer_config(_soul_with_config_assets())
 
     assert config is not None
-    assert config.note == ""
-    assert config.note_writable is False
+    assert config.note == "Read the proposal first."
+    assert "note_writable" not in config.model_dump()
     assert warnings == []
 
 
@@ -2066,7 +2065,6 @@ def test_build_config_layer_config_returns_empty_config_for_empty_agent_soul():
         "files": [],
         "env_keys": [],
         "note": "",
-        "note_writable": False,
         "mentioned_skill_names": [],
         "mentioned_file_names": [],
         "expose_cli_help": True,
@@ -2089,7 +2087,6 @@ def test_workflow_run_request_has_config_layer_with_empty_agent_soul(monkeypatch
         "files": [],
         "env_keys": [],
         "note": "",
-        "note_writable": False,
         "mentioned_skill_names": [],
         "mentioned_file_names": [],
         "expose_cli_help": True,
@@ -2127,8 +2124,7 @@ def test_workflow_run_request_contains_config_layer():
         ],
         "files": [{"name": "sample.pdf", "size": None, "mime_type": None}],
         "env_keys": [],
-        "note": "",
-        "note_writable": False,
+        "note": "Read the proposal first.",
         "mentioned_skill_names": ["tender-analyzer"],
         "mentioned_file_names": ["sample.pdf"],
         "expose_cli_help": True,

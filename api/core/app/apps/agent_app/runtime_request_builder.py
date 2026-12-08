@@ -177,11 +177,6 @@ class AgentAppRuntimeRequestBuilder:
             config_version_id=context.agent_config_snapshot_id,
             config_version_kind=context.agent_config_version_kind,
             runtime_config_skills=runtime_config_skills,
-            # The agent-maintained note is writable by the model and shared across
-            # end users. Every Agent App run surfaces it (the dify-agent config
-            # layer labels it as untrusted data); the workflow path still keeps it
-            # out of the model context.
-            expose_note=True,
         )
         append_runtime_warnings(metadata, config_warnings)
         soul_prompt_resolver = build_config_aware_soul_mention_resolver(
