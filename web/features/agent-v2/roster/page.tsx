@@ -1,6 +1,5 @@
 'use client'
 
-import type { DocPathMap } from '@/context/i18n'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { defaultRateLimit, useQueryStates } from 'nuqs'
@@ -11,12 +10,6 @@ import useDocumentTitle from '@/hooks/use-document-title'
 import { DifyRoster } from './dify-roster'
 import { ExternalRoster } from './external-roster'
 import { rosterTabQueryParsers } from './query-params'
-
-const externalAgentGuide = '/use-dify/build/new-agent/external-agents'
-const beforeYouConnectByLocale = {
-  'zh-Hans': `${externalAgentGuide}#${encodeURIComponent('连接前的准备')}`,
-  'ja-JP': `${externalAgentGuide}#${encodeURIComponent('接続前の準備')}`,
-} satisfies DocPathMap
 
 export default function RosterPage() {
   const { t } = useTranslation(['agentRoster', 'navigation'])
@@ -66,10 +59,7 @@ export default function RosterPage() {
           <a
             href={
               type === 'external'
-                ? externalDocLink(
-                    `${externalAgentGuide}#before-you-connect`,
-                    beforeYouConnectByLocale,
-                  )
+                ? externalDocLink('/use-dify/build/new-agent/external-agents#before-you-connect')
                 : docLink('/use-dify/build/new-agent/overview')
             }
             target="_blank"

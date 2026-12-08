@@ -190,7 +190,7 @@ export function AgentTaskField({
             <TextLink
               href={docLink(
                 external
-                  ? '/use-dify/nodes/agent#give-it-a-task-2'
+                  ? '/use-dify/nodes/agent#external-task'
                   : '/use-dify/nodes/agent#give-it-a-task',
               )}
               target="_blank"

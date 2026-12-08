@@ -151,7 +151,7 @@ function ExternalAgentOutputHelp({ titleId }: { titleId: string }) {
       <InfotipTrigger aria-label={t(($) => $['nodes.agent.outputVars.help'])} />
       <InfotipContent aria-labelledby={titleId}>
         {t(($) => $['nodes.agent.outputVars.tip'])}{' '}
-        <TextLink href={docLink('/use-dify/nodes/agent#set-up-its-outputs')} target="_blank">
+        <TextLink href={docLink('/use-dify/nodes/agent#external-outputs')} target="_blank">
           {t(($) => $['operation.learnMore'], { ns: 'common' })}
         </TextLink>
       </InfotipContent>

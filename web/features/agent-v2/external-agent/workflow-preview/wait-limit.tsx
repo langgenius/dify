@@ -78,7 +78,10 @@ export function ExternalAgentWaitLimit({
             <InfotipTrigger aria-labelledby={titleId} />
             <InfotipContent aria-labelledby={titleId}>
               {hint}{' '}
-              <TextLink href={docLink('/use-dify/nodes/agent#set-time-limits')} target="_blank">
+              <TextLink
+                href={docLink('/use-dify/nodes/agent#external-time-limits')}
+                target="_blank"
+              >
                 {t(($) => $['operation.learnMore'], { ns: 'common' })}
               </TextLink>
             </InfotipContent>

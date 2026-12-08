@@ -100,6 +100,7 @@ it('shows the external badge and updates the canvas agent through the change pic
 
 it('links from the external Agent header and configuration guidance', async () => {
   const { panel } = await setup({
+    locale: 'zh-Hans',
     graph: createExternalAgentWorkflowGraph({
       nodeData: { error_strategy: ErrorHandleTypeEnum.failBranch },
     }),
@@ -108,16 +109,13 @@ it('links from the external Agent header and configuration guidance', async () =
     .element(panel.getByRole('link', { name: 'View Docs', exact: true }))
     .toHaveAttribute(
       'href',
-      expect.stringMatching(/\/self-host\/use-dify\/nodes\/agent#external-agents$/),
+      'https://docs.dify.ai/zh/self-host/use-dify/nodes/agent#external-agents',
     )
 
   await panel.getByRole('button', { name: 'Agent task', exact: true }).click()
   await expect
     .element(page.getByRole('link', { name: /External agent task guide/ }))
-    .toHaveAttribute(
-      'href',
-      expect.stringMatching(/\/self-host\/use-dify\/nodes\/agent#give-it-a-task-2$/),
-    )
+    .toHaveAttribute('href', 'https://docs.dify.ai/zh/self-host/use-dify/nodes/agent#external-task')
 
   await panel.getByRole('button', { name: 'External agent wait limit', exact: true }).click()
   const waitLimitHelp = page.getByRole('dialog', { name: 'External agent wait limit', exact: true })
@@ -125,7 +123,7 @@ it('links from the external Agent header and configuration guidance', async () =
     .element(waitLimitHelp.getByRole('link', { name: /Learn more/ }))
     .toHaveAttribute(
       'href',
-      expect.stringMatching(/\/self-host\/use-dify\/nodes\/agent#set-time-limits$/),
+      'https://docs.dify.ai/zh/self-host/use-dify/nodes/agent#external-time-limits',
     )
   await userEvent.keyboard('{Escape}')
   await expect.element(waitLimitHelp).not.toBeInTheDocument()
@@ -143,7 +141,7 @@ it('links from the external Agent header and configuration guidance', async () =
     .element(errorHelp.getByRole('link', { name: /Learn more/ }))
     .toHaveAttribute(
       'href',
-      expect.stringMatching(/\/use-dify\/build\/predefined-error-handling-logic#page-title$/),
+      'https://docs.dify.ai/zh/self-host/use-dify/build/predefined-error-handling-logic',
     )
 })
 

@@ -267,6 +267,7 @@ it('appends actual server pages in returned order and resets pagination on a new
 
 it('loads only the active roster and removes outgoing filters from the URL on tab changes', async () => {
   const { onUrlUpdate } = await setup({
+    locale: 'ja-JP',
     pageOwner: true,
     searchParams:
       '?agent_type=external&external_keyword=Contract&external_status=enabled' +
@@ -280,7 +281,7 @@ it('loads only the active roster and removes outgoing filters from the URL on ta
     .element(page.getByRole('link', { name: 'Learn more about external agents' }))
     .toHaveAttribute(
       'href',
-      'https://docs.dify.ai/en/self-host/use-dify/build/new-agent/external-agents#before-you-connect',
+      'https://docs.dify.ai/ja/self-host/use-dify/build/new-agent/external-agents#before-you-connect',
     )
 
   await page.getByRole('tab', { name: 'Dify agents', exact: true }).click()

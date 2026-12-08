@@ -28,7 +28,7 @@ const ErrorHandle = ({ id, data }: ErrorHandleProps) => {
   const titleId = useId()
 
   const { t } = useTranslation(['workflow', 'common'])
-  const docLink = useDocLink()
+  const docLink = useDocLink({ product: 'self-host' })
   const isExternalAgent = isExternalAgentWorkflowPreviewData(data)
   const { error_strategy, default_value } = data
   const { collapsed, setCollapsed, handleErrorHandleTypeChange } = useErrorHandle(id, data)
@@ -62,7 +62,7 @@ const ErrorHandle = ({ id, data }: ErrorHandleProps) => {
                 <>
                   {' '}
                   <TextLink
-                    href={docLink('/use-dify/build/predefined-error-handling-logic#page-title')}
+                    href={docLink('/use-dify/build/predefined-error-handling-logic')}
                     target="_blank"
                   >
                     {t(($) => $['operation.learnMore'], { ns: 'common' })}
