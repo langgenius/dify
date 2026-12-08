@@ -14,14 +14,15 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
+import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { ORPCError } from '@orpc/client'
-import { useForm, useSelector } from '@tanstack/react-form'
-import { useId, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import AuthForm from '@/app/components/base/form/form-scenarios/auth'
+import { SchemaFormFields } from '@/app/components/base/schema-form/schema-fields'
+import { useSchemaFormValues } from '@/app/components/base/schema-form/use-schema-form-values'
+import { areRequiredSchemaFieldsFilled } from '@/app/components/base/schema-form/utils'
 import { toast } from '@/app/notifications'
-import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { isAbortError } from '@/service/client-error'
 import { selectCredentialFormSchema } from '@/service/console/plugin-auth-select'
 import ConnectionReadme from './connection-readme'
@@ -42,12 +43,6 @@ export type ApiKeyFormProps = {
   disabled?: boolean
 }
 
-const hasRequiredValue = (value: unknown) =>
-  value !== undefined &&
-  value !== null &&
-  (typeof value !== 'string' || !!value.trim()) &&
-  (!Array.isArray(value) || value.length > 0)
-
 export function ApiKeyForm({
   mode,
   schemas,
@@ -59,7 +54,6 @@ export function ApiKeyForm({
   disabled = false,
 }: ApiKeyFormProps) {
   const { t } = useTranslation(['share', 'plugin', 'common'])
-  const renderI18nObject = useRenderI18nObject()
   const [saving, setSaving] = useState(false)
   const [name, setName] = useState(connectionName)
   const [credentialRejection, setCredentialRejection] = useState<{
@@ -69,34 +63,10 @@ export function ApiKeyForm({
   const savingRef = useRef(false)
   const formId = useId()
   const nameLabel = t(($) => $['auth.authorizationName'], { ns: 'plugin' })
-  const requiredMessage = (field: string) =>
-    t(($) => $['errorMsg.fieldRequired'], { ns: 'common', field })
-  const formSchemas = schemas.map((schema) => {
-    const field = selectCredentialFormSchema(schema)
-    if (!field.required) return field
-
-    const validate = ({ value }: { value: unknown }) =>
-      hasRequiredValue(value)
-        ? undefined
-        : requiredMessage(schema.label ? renderI18nObject(schema.label) : schema.name)
-    return {
-      ...field,
-      validators: { onMount: validate, onChange: validate },
-    }
-  })
-  const [defaultValues] = useState(() => {
-    const values: ApiKeyValues['credentials'] = {}
-    for (const schema of schemas) {
-      if (schema.default != null) values[schema.name] = schema.default
-    }
-    return values
-  })
-  const form = useForm({ defaultValues })
-  const credentials = useSelector(form.store, (state) => state.values)
+  const formSchemas = useMemo(() => schemas.map(selectCredentialFormSchema), [schemas])
+  const { values: credentials, handleValueChange } = useSchemaFormValues(formSchemas)
   const credentialsInvalid = credentialRejection?.credentials === credentials
-  const complete = schemas.every(
-    (schema) => !schema.required || hasRequiredValue(credentials[schema.name]),
-  )
+  const complete = areRequiredSchemaFieldsFilled(formSchemas, credentials, { trimStrings: true })
 
   const save = async () => {
     if (disabled || savingRef.current || credentialsInvalid || !complete) return
@@ -145,28 +115,25 @@ export function ApiKeyForm({
       </DialogHeader>
       <DialogBody className="space-y-5">
         {readmeService && <ConnectionReadme service={readmeService} />}
-        <Field name="name" disabled={disabled || saving}>
-          <FieldLabel>{nameLabel}</FieldLabel>
-          <Input form={formId} value={name} autoComplete="off" onValueChange={setName} />
-        </Field>
-        {schemas.length ? (
-          <AuthForm
-            id={formId}
-            formSchemas={formSchemas}
-            formFromProps={form}
+        <Form
+          id={formId}
+          validationMode="onBlur"
+          className="space-y-4"
+          onFormSubmit={() => void save()}
+        >
+          <Field name="__authorization_name__" disabled={disabled || saving}>
+            <FieldLabel>{nameLabel}</FieldLabel>
+            <Input value={name} autoComplete="off" onValueChange={setName} />
+          </Field>
+          <SchemaFormFields
+            schemas={formSchemas}
+            values={credentials}
+            onValueChange={handleValueChange}
             disabled={disabled || saving}
-            preventDefaultSubmit
-            onSubmit={() => void save()}
+            trimRequiredStrings
+            labelClassName="h-6 mb-1"
           />
-        ) : (
-          <form
-            id={formId}
-            onSubmit={(event) => {
-              event.preventDefault()
-              void save()
-            }}
-          />
-        )}
+        </Form>
         {credentialsInvalid && (
           <p role="alert" className="system-sm-regular text-text-destructive">
             {credentialRejection.message}
