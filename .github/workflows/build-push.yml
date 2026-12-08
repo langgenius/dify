@@ -6,6 +6,7 @@ on:
       - 'main'
       - 'deploy/**'
       - 'build/**'
+      - '!build/fix-loop-streaming-ee-3.13.2'
       - 'release/e-*'
       - 'hotfix/**'
     tags:
