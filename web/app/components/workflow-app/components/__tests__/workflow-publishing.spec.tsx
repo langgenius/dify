@@ -88,13 +88,13 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.byAppId.triggers.get': async () => ({ data: [] }),
       'enterprise.appDeploy.deploymentService.listAppEnvironments': async () => ({ data: [] }),
       'codeBasedExtension.get': async () => undefined,
+      'workspaces.current.toolProvider.workflow.create.post': api.createTool,
       // Refetched by the invalidation fallback after a publish.
       'agent.byAgentId.get': async () => createAgentFixture(),
       'agent.byAgentId.referencingWorkflows.get': async () => ({ data: [] }),
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'apps.byAppId.workflows.draft.post': api.save,
-      'workspaces.current.toolProvider.workflow.create.post': api.createTool,
       'apps.byAppId.workflows.draft.variables.get': async () => ({ items: [], total: 0 }),
       'apps.byAppId.workflow.comments.get': async () => ({ data: [] }),
     }),

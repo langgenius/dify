@@ -129,7 +129,7 @@ package = false
 exclude-dependencies = ["diskcache"]
 override-dependencies = [
     "litellm>=1.100.4,<2.0.0",
-    "pyarrow>=23.0.1,<24.0.0",
+    "pyarrow>=26.0.1,<27.0.0",
     "cryptography>=50.0.0,<51.0.0",
     "setuptools>=84.0.0,<85",
     # Remediate GHSA-x9r9-c232-4q39 (CVE-2026-80047), fixed in transformers 5.17.0.

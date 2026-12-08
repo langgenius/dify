@@ -41,11 +41,9 @@ import { useMarketplace, useMarketplacePluginVersions } from '@/features/marketp
 import useTimestamp from '@/hooks/use-timestamp'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
-import {
-  normalizeInstalledPluginDetail,
-  useInvalidateInstalledPluginList,
-} from '@/service/use-plugins'
+import { normalizeInstalledPluginDetail } from '@/service/use-plugins'
 
 type PluginVersionSelection = {
   plugin: PluginDetail
@@ -67,7 +65,6 @@ export const SwitchPluginVersion = (props: SwitchPluginVersionProps) => {
   const [installDialog] = useState(() => createDialogHandle<PluginVersionSelection>())
   const { getIconUrl } = useGetIcon()
   const queryClient = useQueryClient()
-  const invalidatePluginList = useInvalidateInstalledPluginList()
   const { canUpdatePlugin } = useWorkspacePluginInstallPermission()
   const marketplace = useMarketplace()
   const pluginDetails = useQuery(
@@ -128,7 +125,7 @@ export const SwitchPluginVersion = (props: SwitchPluginVersionProps) => {
         )
       }
       void invalidateQueryKeys(queryClient, queryKeys)
-      void invalidatePluginList(category)
+      void invalidateInstalledPluginList(queryClient, category)
     },
   })
   const versionMenuLabelId = useId()

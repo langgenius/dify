@@ -38,9 +38,9 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/service/use-plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/use-plugins')>()),
-  useInvalidateInstalledPluginList: () => requests.invalidate,
+vi.mock('@/service/plugin-refresh', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/plugin-refresh')>()),
+  invalidateInstalledPluginList: requests.invalidate,
 }))
 
 type ActionProps = {
@@ -165,7 +165,7 @@ describe('installed plugin actions', () => {
     expect(requests.invalidate).not.toHaveBeenCalled()
     pending.resolve({ all_installed: true, task_id: '' })
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(requests.invalidate).toHaveBeenCalledExactlyOnceWith('tool')
+    expect(requests.invalidate).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'tool')
   })
 
   it('falls back to plugin identity for incomplete repository metadata and reports an up-to-date version', async () => {
