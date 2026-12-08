@@ -29,8 +29,9 @@ import { TextLink } from '@/app/components/base/text-link'
 import LabelSelector from '@/app/components/tools/labels/selector'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
-import { parseParamsSchema } from '@/service/tools'
+import { consoleClient } from '@/service/console'
 import { AuthHeaderPrefix, AuthType } from '../types'
+import { selectApiSchemaParameters } from '../utils/query-select'
 import ConfigCredentials from './config-credentials'
 import GetSchema from './get-schema'
 import TestApi from './test-api'
@@ -164,7 +165,11 @@ function EditCustomCollectionModalContent({
     lastParsedSchemaRef.current = debouncedSchema
     ;(async () => {
       try {
-        const { parameters_schema, schema_type } = await parseParamsSchema(debouncedSchema)
+        const { parameters_schema, schema_type } = selectApiSchemaParameters(
+          await consoleClient.workspaces.current.toolProvider.api.schema.post({
+            body: { schema: debouncedSchema },
+          }),
+        )
         setCustomCollection((prev) =>
           produce(prev, (draft) => {
             draft.schema_type = schema_type

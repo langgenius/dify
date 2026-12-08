@@ -162,34 +162,36 @@ it('queues material while the original response is busy without saving or interr
   })
 })
 
-it.each([
-  { status: 409, expected: null },
-  { status: undefined, expected: 'unknown' },
-])(
-  'keeps a $status material rejection separate from the original session and never retries uncertain delivery',
-  async ({ status, expected }) => {
-    const { result, store } = renderSessionHook()
-    const view = createSessionView({ version: 4 })
+const sendRejectedMaterial = async (error: Error) => {
+  const { result, store } = renderSessionHook()
+  const view = createSessionView({ version: 4 })
+  act(() => {
     store.set(difyBuilderSessionViewAtom, view)
     store.set(difyBuilderActiveSessionIdAtom, view.session_id)
-    api.message.mockRejectedValue(
-      Object.assign(new Error('Delivery failed'), status ? { status } : {}),
-    )
-    const attachments = [{ upload_file_id: 'upload-1' }]
-    await act(async () =>
-      expect(await result.current.sendMessage('Rules', undefined, attachments)).toBe(false),
-    )
-    expect(store.get(difyBuilderMaterialControlAtom)?.phase ?? null).toBe(expected)
-    expect(store.get(difyBuilderSessionViewAtom)).toEqual(view)
-    expect(api.message).toHaveBeenCalledOnce()
-    if (expected === 'unknown') {
-      await act(async () =>
-        expect(await result.current.sendMessage('Rules', undefined, attachments)).toBe(false),
-      )
-      expect(api.message).toHaveBeenCalledOnce()
-    }
-  },
-)
+  })
+  api.message.mockRejectedValue(error)
+  const sendMaterial = () =>
+    result.current.sendMessage('Rules', undefined, [{ upload_file_id: 'upload-1' }])
+  await act(async () => expect(await sendMaterial()).toBe(false))
+  expect(store.get(difyBuilderSessionViewAtom)).toEqual(view)
+  expect(api.message).toHaveBeenCalledOnce()
+  return { store, sendMaterial }
+}
+
+it('keeps a 409 material rejection separate from the original session', async () => {
+  const error = Object.assign(new Error('Delivery failed'), { status: 409 })
+  const { store } = await sendRejectedMaterial(error)
+
+  expect(store.get(difyBuilderMaterialControlAtom)).toBeNull()
+})
+
+it('keeps uncertain material delivery separate from the original session and blocks retry', async () => {
+  const { store, sendMaterial } = await sendRejectedMaterial(new Error('Delivery failed'))
+
+  expect(store.get(difyBuilderMaterialControlAtom)?.phase).toBe('unknown')
+  await act(async () => expect(await sendMaterial()).toBe(false))
+  expect(api.message).toHaveBeenCalledOnce()
+})
 
 it('consumes an actual material command without the draft-save barrier and resolves unknown delivery using GET only', async () => {
   const prepare = vi.fn(async () => {})

@@ -301,10 +301,6 @@ vi.mock('@/app/components/plugins/plugin-page/use-reference-setting', () => ({
 
 vi.mock('@/service/use-plugins', () => ({
   useInstalledPluginList: () => ({ data: { plugins: [] }, isLoading: false }),
-  useMutationPluginAutoUpgradeSettings: () => ({
-    mutate: mockSaveAutoUpgrade,
-    isPending: false,
-  }),
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -318,6 +314,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'workspaces.current.defaultModel.get': mockDefaultModelQuery,
       'workspaces.current.models.modelTypes.byModelType.get': () => ({ data: [] }),
       'workspaces.current.plugin.list.latestVersions.post': () => new Promise(() => {}),
+      'workspaces.current.plugin.autoUpgrade.change.post': mockSaveAutoUpgrade,
       'workspaces.current.plugin.autoUpgrade.fetch.get': async () => {
         if (mockAutoUpgradeError.value) throw mockAutoUpgradeError.value
         if (!mockReferenceSetting.auto_upgrade) return new Promise(() => {})
@@ -466,23 +463,30 @@ describe('ModelProviderPage', () => {
     expect(mockSaveAutoUpgrade).not.toHaveBeenCalled()
   })
 
-  it('should update scope from the dialog while keeping the backend returned strategy', () => {
+  it('should update scope from the dialog while keeping the backend returned strategy', async () => {
     renderModelProviderPage()
 
     openUpdateSettings()
     fireEvent.click(screen.getByRole('radio', { name: 'plugin.autoUpdate.upgradeMode.partial' }))
     saveUpdateSettings()
+    // The save is a real mutation; let it reach the transport.
+    await act(() => vi.advanceTimersByTimeAsync(0))
 
     expect(mockSaveAutoUpgrade).toHaveBeenCalledWith({
-      strategy_setting: 'latest',
-      upgrade_time_of_day: 0,
-      upgrade_mode: 'partial',
-      exclude_plugins: [],
-      include_plugins: [],
+      body: {
+        category: 'model',
+        auto_upgrade: {
+          strategy_setting: 'latest',
+          upgrade_time_of_day: 0,
+          upgrade_mode: 'partial',
+          exclude_plugins: [],
+          include_plugins: [],
+        },
+      },
     })
   })
 
-  it('should update time from the popover while keeping the model provider default strategy as latest', () => {
+  it('should update time from the popover while keeping the model provider default strategy as latest', async () => {
     renderModelProviderPage()
 
     openUpdateSettings()
@@ -502,13 +506,20 @@ describe('ModelProviderPage', () => {
     expect(screen.getByRole('button', { name: /1:15 AM/ })).toBeInTheDocument()
 
     saveUpdateSettings()
+    // The save is a real mutation; let it reach the transport.
+    await act(() => vi.advanceTimersByTimeAsync(0))
 
     expect(mockSaveAutoUpgrade).toHaveBeenCalledWith({
-      strategy_setting: 'latest',
-      upgrade_time_of_day: 4500,
-      upgrade_mode: 'all',
-      exclude_plugins: [],
-      include_plugins: [],
+      body: {
+        category: 'model',
+        auto_upgrade: {
+          strategy_setting: 'latest',
+          upgrade_time_of_day: 4500,
+          upgrade_mode: 'all',
+          exclude_plugins: [],
+          include_plugins: [],
+        },
+      },
     })
   })
 

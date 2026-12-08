@@ -190,7 +190,6 @@ from services.rag_pipeline.dsl.adapters import (
     KnowledgeConfigurationSettingsReader,
     PluginPipelineDependencies,
     RemoteDslSourceFetcher,
-    restrict_pipeline_dataset_to_creator,
     sync_pipeline_dataset_creator_access,
 )
 from services.rag_pipeline.dsl.exporting import PipelineDslExportService
@@ -591,8 +590,8 @@ def test_build_application_services_wires_pipeline_dsl(
         redis=_redis(),
     )
 
-    importing = services.knowledge.pipeline_dsl.importing
-    exporting = services.knowledge.pipeline_dsl.exporting
+    importing = services.knowledge.pipeline.importing
+    exporting = services.knowledge.pipeline.exporting
     assert isinstance(importing, PipelineDslImportService)
     assert isinstance(exporting, PipelineDslExportService)
     assert isinstance(importing._pipelines, SQLAlchemyPipelineDslRepository)
@@ -606,10 +605,9 @@ def test_build_application_services_wires_pipeline_dsl(
     assert exporting._dependencies is importing._dependencies
     assert importing._dependencies._records is importing._pending_imports
 
-    dataset_creation = services.knowledge.pipeline_dsl.dataset_creation
+    dataset_creation = services.knowledge.pipeline.datasets._importer
     assert dataset_creation._importer is importing
-    assert dataset_creation._restrict_to_creator is restrict_pipeline_dataset_to_creator
-    assert services.knowledge.pipeline_dsl.template_dsl is exporting
+    assert dataset_creation._restrict_to_creator == importing._initialize_private_dataset
 
 
 def test_build_application_services_wires_api_based_extension_boundary(
@@ -1315,7 +1313,7 @@ def test_build_application_services_groups_dataset_services_and_reuses_repositor
     assert isinstance(actor_credentials, ActorAwareDatasourceCredentialGateway)
     assert actor_credentials is notion_resolver._actor_credentials
     assert services.data_sources.providers._credentials is actor_credentials._credentials
-    assert services.knowledge.pipeline_generator._datasource_providers is services.data_sources.providers
+    assert services.knowledge.pipeline_generator._credentials is actor_credentials
     assert notion_resolver._stored_credentials is not notion_resolver._actor_credentials
     assert services.workspaces.member_queries._members is dataset_access._workspace_roles
 

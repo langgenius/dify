@@ -6,6 +6,7 @@ import yaml
 from services.rag_pipeline.dsl.contracts import PipelineExportSource, WorkflowDependencySource
 from services.rag_pipeline.dsl.errors import PipelineExportError, PipelineNotFoundError
 from services.rag_pipeline.dsl.exporting import PipelineDslExportService
+from services.rag_pipeline.pipeline_template.shared_dsl import remove_workflow_credentials
 from tests.helpers.unit.services.pipeline_dsl_fakes import (
     WORKSPACE_ID,
     InMemoryPipelines,
@@ -101,7 +102,11 @@ def dependencies() -> RecordingDependencies:
 
 @pytest.fixture
 def service(pipelines: InMemoryPipelines, dependencies: RecordingDependencies) -> PipelineDslExportService:
-    return PipelineDslExportService(pipelines=pipelines, dependencies=dependencies)
+    return PipelineDslExportService(
+        pipelines=pipelines,
+        dependencies=dependencies,
+        redact=lambda _workspace, workflow: remove_workflow_credentials(workflow),
+    )
 
 
 def test_the_exported_document_is_unchanged_by_the_rewrite(service: PipelineDslExportService) -> None:
