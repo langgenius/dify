@@ -62,6 +62,30 @@ function enclosingMutationFn(node: Node) {
   return undefined
 }
 
+/**
+ * Whether `mutationFn` only swaps the request inside generated options, as in
+ * `consoleQuery.x.post.mutationOptions({ mutationFn })`. The generated options still supply the
+ * oRPC `mutationKey` and compose the procedure policy around the caller's callbacks, unless the
+ * same object replaces `mutationKey`.
+ */
+function keepsGeneratedPolicy(mutationFn: Node) {
+  const options = mutationFn.parent as Node | null
+  if (options?.type !== 'ObjectExpression') return false
+  const call = options.parent as Node | null
+  if (call?.type !== 'CallExpression' || call.arguments[0] !== options) return false
+  // The generated factory is always a member call. TanStack's bare `mutationOptions()` identity
+  // helper and project `*MutationOptions()` wrappers do not promise to keep the key and policy.
+  const callee = unwrap(call.callee as Node)
+  if (
+    callee.type !== 'MemberExpression' ||
+    callee.computed ||
+    callee.property.type !== 'Identifier' ||
+    callee.property.name !== 'mutationOptions'
+  )
+    return false
+  return !options.properties.some((property) => propertyName(property as Node) === 'mutationKey')
+}
+
 function propertyName(node: Node) {
   if (node.type !== 'Property' || node.computed) return undefined
   if (node.key.type === 'Identifier') return node.key.name
@@ -109,6 +133,7 @@ const rule: Rule.RuleModule = {
       const mutationFn = enclosingMutationFn(node)
       if (!mutationFn || mutationFn.type !== 'Property' || reportedMutationFns.has(mutationFn))
         return
+      if (keepsGeneratedPolicy(mutationFn)) return
       reportedMutationFns.add(mutationFn)
       context.report({ node: mutationFn.key, messageId: 'handwrittenWrite' })
     }

@@ -133,6 +133,33 @@ it('reports mutationFn that calls a consoleClient write directly', () => {
   ).toEqual([1, 3, 8, 11, 12, 13, 14])
 })
 
+it('allows a custom mutationFn inside generated mutation options', () => {
+  expect(
+    lintFixture(
+      [
+        // The generated options still supply the mutation key and compose the policy callbacks.
+        'useMutation(consoleQuery.apps.post.mutationOptions({ mutationFn: (input) => consoleClient.apps.post(input) }))',
+        'useMutation(',
+        '  consoleQuery.apps.byAppId.put.mutationOptions({',
+        '    mutationFn: async ({ id, body }) => {',
+        '      return await consoleClient.apps.byAppId.put({ params: { app_id: id }, body })',
+        '    },',
+        '    onSuccess() {},',
+        '  }),',
+        ')',
+        'useMutation(consoleQuery.apps.post.mutationOptions({ mutationFn: consoleClient.apps.post }))',
+        // Replacing the generated key, or leaving the generated options, loses the guarantee.
+        "useMutation(consoleQuery.apps.post.mutationOptions({ mutationKey: ['apps'], mutationFn: (input) => consoleClient.apps.post(input) }))",
+        'useMutation({ ...consoleQuery.apps.post.mutationOptions(), mutationFn: (input) => consoleClient.apps.post(input) })',
+        'useMutation(mutationOptions({ mutationFn: (input) => consoleClient.apps.post(input) }))',
+        'useMutation(createAppMutationOptions({ mutationFn: (input) => consoleClient.apps.post(input) }))',
+        'useMutation(consoleQuery.apps.post.mutationOptions({ meta: { retry: { mutationFn: () => consoleClient.apps.post({}) } } }))',
+        'useMutation(wrap(extra, { mutationFn: () => consoleClient.apps.post({}) }).mutationOptions(extra, { mutationFn: () => consoleClient.apps.post({}) }))',
+      ].join('\n'),
+    ),
+  ).toEqual([11, 12, 13, 14, 15, 16, 16])
+})
+
 it('allows generated mutation options, reads, and writes outside mutationFn', () => {
   expect(
     lintFixture(

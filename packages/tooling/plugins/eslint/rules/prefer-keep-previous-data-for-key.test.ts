@@ -46,6 +46,58 @@ it('reports hooks that spread entity-scoped options', () => {
   expect(diagnostics).toEqual([4, 9])
 })
 
+it('resolves hoisted input and params bindings', () => {
+  const diagnostics = lintFixture(
+    [
+      IMPORT,
+      'function useLogs(appId) {',
+      '  const input = { params: { app_id: appId } }',
+      '  return useQuery(consoleQuery.apps.byAppId.logs.get.queryOptions({',
+      '    input,',
+      '    placeholderData: keepPreviousData,',
+      '  }))',
+      '}',
+      'function useDocuments(datasetId, query) {',
+      '  const params = { dataset_id: datasetId }',
+      '  return useQuery(consoleQuery.datasets.byDatasetId.documents.get.queryOptions({',
+      '    input: { params, query },',
+      '    placeholderData: keepPreviousData,',
+      '  }))',
+      '}',
+      // Both hoisted, through an aliasing `const` and a callback.
+      'function useSegments(datasetId) {',
+      '  const params = { dataset_id: datasetId } as const',
+      '  const base = { params }',
+      '  const input = (page) => (enabled ? base : skipToken)',
+      '  return useInfiniteQuery(consoleQuery.datasets.byDatasetId.segments.get.infiniteOptions({',
+      '    input,',
+      '    placeholderData: keepPreviousData,',
+      '  }))',
+      '}',
+      // Workspace-wide inputs, shadowed names, reassignable bindings, and cycles stay quiet.
+      'function useApps(query) {',
+      '  const input = { query }',
+      '  return useQuery(consoleQuery.apps.get.queryOptions({ input, placeholderData: keepPreviousData }))',
+      '}',
+      'const input = { params: { app_id: outerId } }',
+      'function useShadowed(input) {',
+      '  return useQuery(consoleQuery.apps.byAppId.get.queryOptions({ input, placeholderData: keepPreviousData }))',
+      '}',
+      'function useReassigned(appId) {',
+      '  let params = { app_id: appId }',
+      '  params = {}',
+      '  return useQuery(consoleQuery.apps.get.queryOptions({ input: { params }, placeholderData: keepPreviousData }))',
+      '}',
+      'function useCycle() {',
+      '  const a = b',
+      '  const b = a',
+      '  return useQuery(consoleQuery.apps.get.queryOptions({ input: a, placeholderData: keepPreviousData }))',
+      '}',
+    ].join('\n'),
+  )
+  expect(diagnostics).toEqual([6, 13, 22])
+})
+
 it('allows workspace-wide lists and key-scoped placeholders', () => {
   expect(
     lintFixture(

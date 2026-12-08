@@ -17,12 +17,47 @@ function findProperty(object: TSESTree.ObjectExpression, name: string) {
   return undefined
 }
 
-/** Resolves the object literals an expression can evaluate to, through branches and callbacks. */
-function objectCandidates(node: TSESTree.Node, depth = 0): TSESTree.ObjectExpression[] {
+function getVariable(sourceCode: TSESLint.SourceCode, node: TSESTree.Identifier) {
+  let scope: TSESLint.Scope.Scope | null = sourceCode.getScope(node)
+  while (scope && !scope.set.has(node.name)) scope = scope.upper
+  return scope?.set.get(node.name)
+}
+
+/** Returns the initializer of the `const` an identifier is lexically bound to, if it has one. */
+function constInitializer(sourceCode: TSESLint.SourceCode, node: TSESTree.Identifier) {
+  const definitions = getVariable(sourceCode, node)?.defs
+  const definition = definitions?.length === 1 ? definitions[0] : undefined
+  if (definition?.type !== 'Variable') return undefined
+  const declarator = definition.node
+  if (declarator.id.type !== 'Identifier' || !declarator.init) return undefined
+  const declaration = declarator.parent
+  return declaration.type === 'VariableDeclaration' && declaration.kind === 'const'
+    ? declarator.init
+    : undefined
+}
+
+const MAX_RESOLUTION_DEPTH = 8
+
+/**
+ * Resolves the object literals an expression can evaluate to, through branches, callbacks, and
+ * local `const` bindings. `seen` and the depth limit stop self-referential initializers.
+ */
+function objectCandidates(
+  sourceCode: TSESLint.SourceCode,
+  node: TSESTree.Node,
+  depth = 0,
+  seen = new Set<TSESTree.Node>(),
+): TSESTree.ObjectExpression[] {
   const target = unwrap(node)
-  if (depth > 4) return []
-  const next = (child: TSESTree.Node) => objectCandidates(child, depth + 1)
+  if (depth > MAX_RESOLUTION_DEPTH || seen.has(target)) return []
+  seen.add(target)
+  const next = (child: TSESTree.Node) => objectCandidates(sourceCode, child, depth + 1, seen)
   if (target.type === 'ObjectExpression') return [target]
+  if (target.type === 'Identifier') {
+    // `const input = { params: { app_id: appId } }; queryOptions({ input })`
+    const init = constInitializer(sourceCode, target)
+    return init ? next(init) : []
+  }
   if (target.type === 'ConditionalExpression')
     return [...next(target.consequent), ...next(target.alternate)]
   if (target.type === 'LogicalExpression') return [...next(target.left), ...next(target.right)]
@@ -35,13 +70,13 @@ function objectCandidates(node: TSESTree.Node, depth = 0): TSESTree.ObjectExpres
 }
 
 /** Returns the entity ID path param (`app_id`, `id`) that `options.input` scopes the query to. */
-function entityParam(options: TSESTree.ObjectExpression) {
+function entityParam(sourceCode: TSESLint.SourceCode, options: TSESTree.ObjectExpression) {
   const input = findProperty(options, 'input')
   if (!input) return undefined
-  for (const candidate of objectCandidates(input.value)) {
+  for (const candidate of objectCandidates(sourceCode, input.value)) {
     const params = findProperty(candidate, 'params')
     if (!params) continue
-    for (const paramsObject of objectCandidates(params.value)) {
+    for (const paramsObject of objectCandidates(sourceCode, params.value)) {
       for (const property of paramsObject.properties) {
         if (property.type !== 'Property') continue
         const name = staticPropertyName(property.key, property.computed)
@@ -61,12 +96,6 @@ function optionsFactoryArgument(node: TSESTree.Node) {
   if (!name || !OPTIONS_FACTORIES.has(name)) return undefined
   const argument = call.arguments[0] && unwrap(call.arguments[0])
   return argument?.type === 'ObjectExpression' ? argument : undefined
-}
-
-function getVariable(sourceCode: TSESLint.SourceCode, node: TSESTree.Identifier) {
-  let scope: TSESLint.Scope.Scope | null = sourceCode.getScope(node)
-  while (scope && !scope.set.has(node.name)) scope = scope.upper
-  return scope?.set.get(node.name)
 }
 
 /** Whether `node` is bound, in its own lexical scope, to TanStack Query's `keepPreviousData` import. */
@@ -139,7 +168,7 @@ const rule: TSESLint.RuleModule<'preferKeepPreviousDataForKey', []> = {
         if (node.parent.type !== 'ObjectExpression') return
         if (!usesKeepPreviousData(context.sourceCode, node.value)) return
         for (const options of relatedOptions(node.parent)) {
-          const param = entityParam(options)
+          const param = entityParam(context.sourceCode, options)
           if (!param) continue
           context.report({
             node: node.value,
