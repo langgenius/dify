@@ -164,10 +164,11 @@
   - Verify: Node 24 + `DEPLOYMENT_EDITION=COMMUNITY` 的 `e2e:full --tags "@agent-v2 and @fake-model and @transcript"`
   - Files: `e2e/features/agent-v2/`、必要时 OpenSpec
 - 完成（transcript E2E）：新增 OpenSpec 场景 `@transcript`「A minimal Agent v2 run initializes and adopts an edited transcript」与步骤定义；fake model 首个 tool call 用 `shell_run` 校验 `.dify_transcript.json` 已存在（`TRANSCRIPT_FILE_EXISTS`）并改写为裁剪后的合法消息，下一次模型请求断言采纳 `TRANSCRIPT_EDIT_APPLIED`，Web app 断言有 assistant 回复。支持辅助 `readAgentModelMessageBodies` / `expectTranscriptFileInitialized` / `expectTranscriptEditAdopted`。验证：`pnpm -C e2e check:scenarios` 160 scenarios / 1868 steps 绑定通过；`pnpm -C e2e type-check` 0 errors；实际 E2E（Node 24 + COMMUNITY + fake model）**1 scenario / 18 steps passed**，E2E_EXIT=0，数据备份/恢复完成
-- [ ] **Task B6**: 真实 qwen 验证（临时脚本，不提交）
+- [x] **Task B6**: 真实 qwen 验证（临时脚本，不提交）
   - Acceptance: 本机 Docker + `qwen4-max` 验证文件生成、轮内编辑生效、非法回退、新会话不继承；清理临时 Agent
   - Verify: 脚本输出 + API/agent 日志
 - [ ] **Checkpoint B**: SPEC 成功标准 2-10 逐条有证据；transcript 单测/集成/E2E + 定向回归全绿；更新 SPEC/tracker/PR #48022/issue #48023
 
 - 后续（minimal 与 standard 对齐）：取消 minimal 对插件工具/核心工具/知识库/知识文件/read_media/output 的裁剪，request builder 与 standard 共享这些 layer，仅保留 shell_run-only、`expose_cli_help=False`、compaction off、receipt 与 transcript；Web 配置面板移除 minimal 下工具/知识检索的禁用与“不生效”提示，恢复可添加/编辑。验证：API agent_app+agent_backend request builder 定向 **101 passed**；Web tools/knowledge/skills/files 定向 Vitest **4 files / 150 passed**；type-check 仅剩既有 Next 生成类型错误；E2E（Node 24 + COMMUNITY + fake model）**2 scenarios / 37 steps passed**，E2E_EXIT=0，数据备份/恢复完成
+- 完成（真实 qwen transcript 验证）：本机 Docker + `qwen4-max` 创建临时 Agent（minimal, compaction off）并验证：①`.dify_transcript.json` 首轮生成且含当前消息；②`shell_run` 改为 `TRANSCRIPT_ADOPTED_MARKER` 后，文件包含 marker + 保留 tail + `[harness]` 状态行；③下一轮模型回答 `TRANSCRIPT_ADOPTED_MARKER`，证明轮内采纳进入历史；④写入 `not json` 后恢复合法 last_good 并持久记录 `transcript.json was edited but could not be loaded`；⑤新会话 transcript 大小正常且不含旧 marker。验证中发现并修复两个真实 bug：shell 输出含非 ASCII 时 `base64.b64decode(str)` 崩溃；last_good 恢复误按 base64 解码（应为 raw `cat`）。新增非 ASCII 回归测试。最终结果：`file_initialized/edit_saved_with_tail/adoption_visible/invalid_reverted/new_session_isolated` 全部 true；临时 Agent 已删除
 - [ ] 人工评审后合并

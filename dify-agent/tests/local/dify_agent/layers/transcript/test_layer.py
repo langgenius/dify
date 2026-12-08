@@ -17,8 +17,9 @@ from dify_agent.runtime.context import Deps, Services
 class FakeShell:
     """Small in-memory stand-in for the shell commands the transcript layer emits."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, read_suffix: str = "") -> None:
         self.files: dict[str, bytes] = {}
+        self.read_suffix = read_suffix
 
     async def run_remote_script_complete(self, script: str, *, timeout: float = 30, max_output_bytes: int = 0, **_):
         if script.startswith("if [ -f"):
@@ -28,8 +29,8 @@ class FakeShell:
                 return self._result("MISSING\n")
             data = self.files[path]
             if "cat" in script:
-                return self._result(base64.b64encode(data).decode())
-            return self._result("PRESENT\n" + base64.b64encode(data).decode())
+                return self._result(data.decode())
+            return self._result("PRESENT\n" + base64.b64encode(data).decode() + self.read_suffix)
         if script.startswith("printf"):
             parts = shlex.split(script)
             encoded, path = parts[2], parts[7]
@@ -178,3 +179,14 @@ async def test_adopted_messages_flow_into_persisted_history_state():
 
     saved = deps.layers["history"]["state"]["messages"]
     assert saved[0]["parts"][0]["content"] == "short"
+
+
+@pytest.mark.anyio
+async def test_non_ascii_shell_output_does_not_break_transcript_reads():
+    shell = FakeShell(read_suffix="\n提示")
+    ctx = _ctx(_deps(shell))
+    ops = transcript._TranscriptOperations("transcript", ctx.deps, None)
+
+    await ops.before_model_request(ctx, _request(ctx))
+
+    assert _read(ctx)[0]["parts"][0]["content"] == "task"

@@ -248,7 +248,7 @@ messages = ModelMessagesTypeAdapter.validate_json(raw)
 7. **小票与状态行**：receipt 在 transcript 采纳之后渲染，反映采纳后的上下文；receipt 不写入 transcript；FreeHand 式持久状态行写入 transcript。
 8. **会话隔离**：新会话不继承旧 transcript；transcript 不写入 `config_note`，也不跨用户/跨会话共享。
 9. **提示暴露**：仅 minimal 提示中出现 transcript 路径与编辑规则；standard 提示不变。
-10. **验证**：transcript 单测 + config_note 回退单测 + 集成测试 + E2E 场景全绿；本地 Docker + `qwen4-max` 真实 run 验证文件生成、轮内编辑生效、非法回退、新会话不继承。
+10. **验证**：transcript 单测 + config_note 回退单测 + 集成测试 + E2E 场景全绿；本地 Docker + `qwen4-max` 真实 run 验证文件生成、轮内编辑生效、非法回退、新会话不继承（已通过；同时修复非 ASCII shell 输出与 last_good raw 恢复两个缺陷）。
 11. **全量回归**：现有 Agent App / agent_v2 / config 测试全绿；PR 描述与 issue 更新为“config_note 回退 + transcript”新范围。
 
 ## Open Questions

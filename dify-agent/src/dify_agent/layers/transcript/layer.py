@@ -210,7 +210,7 @@ class _TranscriptOperations:
         if text.startswith("MISSING"):
             return None
         body = text.split("\n", 1)[1] if "\n" in text else ""
-        raw = base64.b64decode(body, validate=False) if body.strip() else b""
+        raw = base64.b64decode(body.encode("utf-8"), validate=False) if body.strip() else b""
         return raw, hashlib.sha256(raw).hexdigest()
 
     async def _write_messages(self, messages: Sequence[ModelMessage]) -> None:
@@ -233,7 +233,9 @@ class _TranscriptOperations:
         script = f"if [ -f {quoted} ]; then cat {quoted}; else printf '\\n'; fi"
         result = await self._shell().run_remote_script_complete(script, timeout=30, max_output_bytes=_READ_LIMIT_BYTES)
         if result.exit_code in (0, None) and result.output.strip():
-            await self._write_raw(base64.b64decode(result.output, validate=False))
+            # ``cat`` returns the raw last-good transcript, unlike the base64 read
+            # path used for edit detection.
+            await self._write_raw(result.output.encode("utf-8"))
 
     def _last_good_path(self) -> str:
         path = PurePosixPath(self.config.path)
