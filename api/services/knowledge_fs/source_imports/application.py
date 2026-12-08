@@ -58,7 +58,12 @@ from services.knowledge_fs.source_imports.errors import (
     SyncPolicyConflictError,
     SyncPolicyRefusedError,
 )
-from services.knowledge_fs.sources.contracts import ImportedSourceUpdate, SourceWorkflow, SyncPolicySetting
+from services.knowledge_fs.sources.contracts import (
+    ImportedSourceUpdate,
+    SourceWorkflow,
+    SyncPolicyRevisions,
+    SyncPolicySetting,
+)
 from services.knowledge_fs.space_access.contracts import SpaceAccess, SpaceGrant, authorize_request
 
 _ACTIVE_STATES = frozenset(
@@ -73,9 +78,17 @@ _ACTIVE_STATES = frozenset(
 
 
 class SourceImportsService:
-    def __init__(self, *, space_access: SpaceAccess, gateway: SourceImportsGateway, finisher: ImportFinisher) -> None:
+    def __init__(
+        self,
+        *,
+        space_access: SpaceAccess,
+        gateway: SourceImportsGateway,
+        policy_revisions: SyncPolicyRevisions,
+        finisher: ImportFinisher,
+    ) -> None:
         self._space_access = space_access
         self._gateway = gateway
+        self._policy_revisions = policy_revisions
         self._finisher = finisher
 
     def preview_crawl(
@@ -444,8 +457,7 @@ class SourceImportsService:
         read_grant = self._grant_for(
             workspace_id, account_id, control_space_id, KnowledgeFSOperation.GET_SOURCE_SYNC_POLICY, source_id
         )
-        revision = self._gateway.find_sync_policy_revision(grant=read_grant, source_id=source_id)
-        return 0 if revision is None else revision
+        return self._policy_revisions.current(grant=read_grant, source_id=source_id)
 
     def _start(
         self,

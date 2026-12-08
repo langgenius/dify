@@ -10,7 +10,6 @@ from pydantic import Field, JsonValue, TypeAdapter, model_validator
 from enums.knowledge_fs import KnowledgeFSSourceStatus
 from services.knowledge_fs.errors import (
     KnowledgeFSProductRequestRejectedError,
-    KnowledgeFSProductResourceNotFoundError,
 )
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls, compact_body, json_object
 from services.knowledge_fs.remote_replies import ITEMS_OR_DATA, KnowledgeFSReply, ReplyReader
@@ -376,13 +375,6 @@ class RemoteSourceImportsGateway:
         with _refusals({HTTPStatus.CONFLICT: SourceStateConflictError}):
             reply = self._remote.json(grant=grant, path_parameters=source_path(source_id), payload=body)
         return _import_state(read_source(reply))
-
-    def find_sync_policy_revision(self, *, grant: SpaceGrant, source_id: str) -> int | None:
-        try:
-            reply = self._remote.json(grant=grant, path_parameters=source_path(source_id))
-        except KnowledgeFSProductResourceNotFoundError:
-            return None
-        return read_sync_policy(reply).revision
 
     def replace_sync_policy(
         self,

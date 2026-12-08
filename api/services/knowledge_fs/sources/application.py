@@ -37,15 +37,24 @@ from services.knowledge_fs.sources.contracts import (
     SourceUpdate,
     SourceWorkflow,
     SyncPolicyChange,
+    SyncPolicyRevisions,
 )
 from services.knowledge_fs.sources.errors import SourceSelectionKindChangedError
 from services.knowledge_fs.space_access.contracts import SpaceAccess, authorize_request
 
 
 class SourcesService:
-    def __init__(self, *, space_access: SpaceAccess, gateway: SourcesGateway, reimports: SourceReimports) -> None:
+    def __init__(
+        self,
+        *,
+        space_access: SpaceAccess,
+        gateway: SourcesGateway,
+        policy_revisions: SyncPolicyRevisions,
+        reimports: SourceReimports,
+    ) -> None:
         self._space_access = space_access
         self._gateway = gateway
+        self._policy_revisions = policy_revisions
         self._reimports = reimports
 
     def list_source_providers(self, *, context: RequestContext, control_space_id: str) -> SourceProviders:
@@ -130,6 +139,16 @@ class SourcesService:
             if edit_changes_content(current_content, content_edit):
                 return self._reimport(context, control_space_id, source_id, edit, current, content)
         desired_policy = content.sync_policy if content is not None else edit.sync_policy
+        expected_policy_revision: int | None = None
+        if desired_policy is not None:
+            policy_grant = authorize_request(
+                self._space_access,
+                context,
+                control_space_id,
+                KnowledgeFSOperation.GET_SOURCE_SYNC_POLICY,
+                resource_id=source_id,
+            )
+            expected_policy_revision = self._policy_revisions.current(grant=policy_grant, source_id=source_id)
         update = SourceUpdate(
             expected_version=edit.expected_version or (current.version if current is not None else None),
             metadata=edit.metadata,
@@ -139,9 +158,7 @@ class SourcesService:
             sync_policy=desired_policy,
             status=edit.status,
             uri=edit.uri,
-            expected_policy_revision=(
-                self._policy_revision(context, control_space_id, source_id) if desired_policy is not None else None
-            ),
+            expected_policy_revision=expected_policy_revision,
         )
         return self._update(context, control_space_id, source_id, update)
 
@@ -235,17 +252,6 @@ class SourcesService:
             idempotency_key=f"source-edit:{source_id}:{expected_version}",
         )
         return replace(self._read_source(context, control_space_id, source_id), sync_workflow=workflow)
-
-    def _policy_revision(self, context: RequestContext, control_space_id: str, source_id: str) -> int:
-        grant = authorize_request(
-            self._space_access,
-            context,
-            control_space_id,
-            KnowledgeFSOperation.GET_SOURCE_SYNC_POLICY,
-            resource_id=source_id,
-        )
-        revision = self._gateway.find_sync_policy_revision(grant=grant, source_id=source_id)
-        return 0 if revision is None else revision
 
     def _update(self, context: RequestContext, control_space_id: str, source_id: str, update: SourceUpdate) -> Source:
         grant = authorize_request(

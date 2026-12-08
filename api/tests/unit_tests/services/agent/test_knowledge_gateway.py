@@ -3,7 +3,6 @@ from __future__ import annotations
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from functools import partial
 from typing import Unpack, cast
 from uuid import uuid4
 
@@ -41,12 +40,13 @@ from models.knowledge_fs import KnowledgeFSAppSpaceJoinType
 from models.model import App, AppMode, EndUser
 from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
+from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
 from services.agent import knowledge_gateway as gateway
 from services.agent.config_assets_store import AgentConfigTargetError
 from services.agent.knowledge_citations import knowledge_sources_from_tool_part
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.errors import KnowledgeFSWorkflowQueryImageReference
-from services.knowledge_fs.query_images import KnowledgeFSQueryImageMetadata, validate_query_image_references
+from services.knowledge_fs.query_images import KnowledgeFSQueryImageMetadata
 from services.knowledge_fs.runtime import KnowledgeFSRuntime
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.services.knowledge_fs_services_b_fakes import RecordingCallable
@@ -215,7 +215,9 @@ def authorized_gateway(
             contexts=AgentKnowledgeRepository(session_factory=sqlite_session_factory),
             configs=authorized_configs,
             load_runtime=lambda: cast(KnowledgeFSRuntime, runtime),
-            validate_query_images=partial(validate_query_image_references, session_maker=sqlite_session_factory),
+            validate_query_images=SQLAlchemyQueryImageFileRepository(
+                session_maker=sqlite_session_factory
+            ).check_references,
         ),
         runtime,
     )
@@ -446,7 +448,7 @@ def test_real_context_scope_rejects_foreign_tenant_wrong_agent_and_changed_workf
         contexts=AgentKnowledgeRepository(session_factory=sqlite_session_factory),
         configs=authorized_configs,
         load_runtime=lambda: pytest.fail("Context authorization must not load the runtime"),
-        validate_query_images=partial(validate_query_image_references, session_maker=sqlite_session_factory),
+        validate_query_images=SQLAlchemyQueryImageFileRepository(session_maker=sqlite_session_factory).check_references,
     )
     assert service._authorize_context(request()) == SOUL
     with pytest.raises(AgentConfigTargetError):
@@ -494,7 +496,7 @@ def test_execution_admission_closes_its_session_before_config_reads(
         contexts=AgentKnowledgeRepository(session_factory=admission_session),
         configs=AgentConfigRepository(session_factory=config_session),
         load_runtime=lambda: pytest.fail("Context authorization must not load the runtime"),
-        validate_query_images=partial(validate_query_image_references, session_maker=sqlite_session_factory),
+        validate_query_images=SQLAlchemyQueryImageFileRepository(session_maker=sqlite_session_factory).check_references,
     )
     assert service._authorize_context(request()) == SOUL
     assert len(admission_sessions) == len(config_sessions) == 1

@@ -12,7 +12,7 @@ from services.knowledge_fs.documents.contracts import KnowledgeFSDeletionMode
 from services.knowledge_fs.errors import KnowledgeFSAccessDeniedError
 from services.knowledge_fs.operations import KnowledgeFSOperation
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
-from services.knowledge_fs.sources.adapters import RemoteSourcesGateway
+from services.knowledge_fs.sources.adapters import RemoteSourcesGateway, RemoteSyncPolicyRevisions
 from services.knowledge_fs.sources.application import SourcesService
 from services.knowledge_fs.sources.contracts import (
     ContentReselection,
@@ -93,8 +93,14 @@ def _world(*replies: JsonValue, remote: RecordingRemote | None = None) -> _World
     access = RecordingSpaceAccess()
     remote = remote or RecordingRemote(replies=list(replies))
     reimports = _Reimports()
-    gateway = RemoteSourcesGateway(remote=KnowledgeFSRemoteCalls(load_remote=lambda: remote))
-    return _World(SourcesService(space_access=access, gateway=gateway, reimports=reimports), access, remote, reimports)
+    calls = KnowledgeFSRemoteCalls(load_remote=lambda: remote)
+    service = SourcesService(
+        space_access=access,
+        gateway=RemoteSourcesGateway(remote=calls),
+        policy_revisions=RemoteSyncPolicyRevisions(remote=calls),
+        reimports=reimports,
+    )
+    return _World(service, access, remote, reimports)
 
 
 def _edit(

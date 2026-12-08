@@ -224,12 +224,6 @@ class RemoteSourcesGateway:
         reply = self._remote.json(grant=grant, path_parameters=source_path(source_id))
         return read_sync_policy(reply)
 
-    def find_sync_policy_revision(self, *, grant: SpaceGrant, source_id: str) -> int | None:
-        try:
-            return self.get_sync_policy(grant=grant, source_id=source_id).revision
-        except KnowledgeFSProductResourceNotFoundError:
-            return None
-
     def update_sync_policy(self, *, grant: SpaceGrant, source_id: str, change: SyncPolicyChange) -> SourceSyncPolicy:
         body = {
             **sync_policy_body(change.setting),
@@ -238,6 +232,20 @@ class RemoteSourcesGateway:
         }
         reply = self._remote.json(grant=grant, path_parameters=source_path(source_id), payload=body)
         return read_sync_policy(reply)
+
+
+class RemoteSyncPolicyRevisions:
+    """Reads a source's sync policy revision from KnowledgeFS."""
+
+    def __init__(self, *, remote: KnowledgeFSRemoteCalls) -> None:
+        self._remote = remote
+
+    def current(self, *, grant: SpaceGrant, source_id: str) -> int:
+        try:
+            reply = self._remote.json(grant=grant, path_parameters=source_path(source_id))
+        except KnowledgeFSProductResourceNotFoundError:
+            return 0
+        return read_sync_policy(reply).revision
 
 
 class SourceImportReimports:

@@ -336,10 +336,6 @@ class SourceImportsGateway(Protocol):
         """
         ...
 
-    def find_sync_policy_revision(self, *, grant: SpaceGrant, source_id: str) -> int | None:
-        """The revision of the source's sync policy; ``None`` when KnowledgeFS has none for the source."""
-        ...
-
     def replace_sync_policy(
         self,
         *,

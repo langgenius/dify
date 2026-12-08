@@ -11,6 +11,7 @@ from werkzeug.datastructures import FileStorage
 from extensions.storage.storage_type import StorageType
 from models.enums import ApiTokenType, CreatorUserRole
 from models.model import ApiToken, UploadFile
+from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
 from services.knowledge_fs import query_images, service_query_image_upload
 from services.knowledge_fs.errors import KnowledgeFSProductRequestRejectedError, KnowledgeFSQueryImageError
 from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
@@ -125,8 +126,7 @@ def test_query_images_never_cross_creator_role_key_or_tenant(
     sqlite_session.commit()
 
     with pytest.raises(KnowledgeFSQueryImageError, match="not found"):
-        query_images.validate_query_image_references(
-            session_maker=sqlite_session_factory,
+        SQLAlchemyQueryImageFileRepository(session_maker=sqlite_session_factory).check_references(
             tenant_id=TENANT_ID,
             account_id=actor,
             upload_file_ids=[FILE_ID],

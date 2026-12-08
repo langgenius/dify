@@ -4,7 +4,6 @@ from collections.abc import Callable, Sequence
 from typing import Literal, Protocol
 
 from pydantic import Field, JsonValue, TypeAdapter
-from sqlalchemy.orm import Session, sessionmaker
 
 from enums.knowledge_fs import KnowledgeFSRetrievalMode, KnowledgeFSTraceMode
 from services.knowledge_fs.errors import (
@@ -17,7 +16,7 @@ from services.knowledge_fs.product_dto import KnowledgeFSResearchTaskLimits
 from services.knowledge_fs.product_operations import is_operation_ready
 from services.knowledge_fs.product_remote import KnowledgeFSRemoteSSERequest, KnowledgeFSRemoteSSEResponse
 from services.knowledge_fs.query_image_previews.adapters import QueryImageReply
-from services.knowledge_fs.query_images import validate_query_image_references
+from services.knowledge_fs.query_images import KnowledgeFSQueryImageMetadata
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls, compact_body, json_object, resolve_product_path
 from services.knowledge_fs.remote_replies import ITEMS_OR_DATA, KnowledgeFSReply, ReplyReader
 from services.knowledge_fs.retrieval.contracts import (
@@ -299,16 +298,23 @@ class RemoteRetrievalStreams:
         )
 
 
-class UploadedQueryImageReferences:
-    """Checks query images against the workspace's uploaded files, read through ``session_maker``."""
+class QueryImageFileChecks(Protocol):
+    """Checks uploaded query-image files and marks them used when asked."""
 
-    def __init__(self, *, session_maker: sessionmaker[Session]) -> None:
-        self._session_maker = session_maker
+    def check_references(
+        self, *, tenant_id: str, account_id: str, upload_file_ids: Sequence[str], mark_used: bool
+    ) -> Sequence[KnowledgeFSQueryImageMetadata]: ...
+
+
+class UploadedQueryImageReferences:
+    """Checks query images against the workspace's uploaded files."""
+
+    def __init__(self, *, files: QueryImageFileChecks) -> None:
+        self._files = files
 
     def check(self, *, workspace_id: str, account_id: str, upload_file_ids: Sequence[str], mark_used: bool) -> None:
         try:
-            validate_query_image_references(
-                session_maker=self._session_maker,
+            self._files.check_references(
                 tenant_id=workspace_id,
                 account_id=account_id,
                 upload_file_ids=list(upload_file_ids),

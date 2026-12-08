@@ -15,13 +15,10 @@ from pathlib import Path
 import pytest
 from flask.testing import FlaskClient
 from flask_restx import Resource
-from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.console.knowledge_fs import request_checks, retrieval
-from services.knowledge_fs.query_image_previews import adapters as preview_adapters
 from services.knowledge_fs.query_image_previews.adapters import UploadedQueryImagePreviews
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
-from services.knowledge_fs.retrieval import adapters as retrieval_adapters
 from services.knowledge_fs.retrieval.adapters import (
     RemoteRetrievalGateway,
     RemoteRetrievalStreams,
@@ -84,21 +81,18 @@ class RetrievalConsole:
 def console(
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
-    sqlite_session_factory: sessionmaker[Session],
 ) -> RetrievalConsole:
     world = RouteWorld(issuer=RecordingNamespaceIssuer(), remote=StreamingRemote(), log=EngineLog())
     images = RecordingQueryImages(world.log)
-    # The adapters stay real; only the database reads behind them are replaced.
-    monkeypatch.setattr(retrieval_adapters, "validate_query_image_references", images.validate)
-    monkeypatch.setattr(preview_adapters, "load_query_image_previews", images.load_previews)
+    # The adapters stay real; only the repository reading the uploaded files is replaced.
     services = _Services(
         knowledge_fs=_KnowledgeFS(
             retrieval=RetrievalService(
                 space_access=CapabilitySpaceAccess(load_issuer=lambda: world.issuer),
                 gateway=RemoteRetrievalGateway(remote=KnowledgeFSRemoteCalls(load_remote=lambda: world.remote)),
                 streams=RemoteRetrievalStreams(load_remote=lambda: world.remote),
-                query_images=UploadedQueryImageReferences(session_maker=sqlite_session_factory),
-                query_image_previews=UploadedQueryImagePreviews(session_maker=sqlite_session_factory),
+                query_images=UploadedQueryImageReferences(files=images),
+                query_image_previews=UploadedQueryImagePreviews(files=images),
             )
         )
     )

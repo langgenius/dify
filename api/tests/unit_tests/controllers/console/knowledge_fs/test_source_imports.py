@@ -19,6 +19,7 @@ from controllers.console.knowledge_fs import request_checks, source_imports
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
 from services.knowledge_fs.source_imports.adapters import CeleryImportFinisher, RemoteSourceImportsGateway
 from services.knowledge_fs.source_imports.application import SourceImportsService
+from services.knowledge_fs.sources.adapters import RemoteSyncPolicyRevisions
 from services.knowledge_fs.space_access.adapters import CapabilitySpaceAccess
 from tests.helpers.unit.knowledge_fs_console_engines import EngineLog, RecordingNamespaceIssuer, StreamingRemote
 from tests.helpers.unit.knowledge_fs_console_routes import RouteWorld, build_route_client, run_route_case
@@ -73,6 +74,7 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
             source_imports=SourceImportsService(
                 space_access=CapabilitySpaceAccess(load_issuer=lambda: world.issuer),
                 gateway=RemoteSourceImportsGateway(remote=remote),
+                policy_revisions=RemoteSyncPolicyRevisions(remote=remote),
                 finisher=CeleryImportFinisher(),
             )
         )

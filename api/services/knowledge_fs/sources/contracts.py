@@ -355,6 +355,14 @@ class SyncPolicyChange:
     expected_source_version: int
 
 
+class SyncPolicyRevisions(Protocol):
+    """Reads the revision of a source's sync policy; sources and source imports both write against it."""
+
+    def current(self, *, grant: SpaceGrant, source_id: str) -> int:
+        """The source's current sync policy revision; ``0`` while KnowledgeFS has no policy for it."""
+        ...
+
+
 class SourcesGateway(Protocol):
     """Source operations of KnowledgeFS, each run under the grant issued for it.
 
@@ -395,10 +403,6 @@ class SourcesGateway(Protocol):
     def sync_source(self, *, grant: SpaceGrant, source_id: str, idempotency_key: str) -> SourceWorkflow: ...
 
     def get_sync_policy(self, *, grant: SpaceGrant, source_id: str) -> SourceSyncPolicy: ...
-
-    def find_sync_policy_revision(self, *, grant: SpaceGrant, source_id: str) -> int | None:
-        """The revision of the source's sync policy; ``None`` when KnowledgeFS has none for the source."""
-        ...
 
     def update_sync_policy(
         self, *, grant: SpaceGrant, source_id: str, change: SyncPolicyChange

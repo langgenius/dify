@@ -20,6 +20,7 @@ from repositories.agent.agent_observability_repository import SQLAlchemyAgentObs
 from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
 from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
+from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
 from repositories.knowledge_fs_app_bindings import stage_published_agent_knowledge_bindings
 from repositories.workflow_agent_composer_queries import WorkflowComposerRepository
 from services.agent.agent_app_feature_gateway import AgentAppFeatureValidator
@@ -67,7 +68,6 @@ from services.feature_service import FeatureService
 from services.file_request_service import FileRequestService
 from services.knowledge_fs.app_binding_management import KnowledgeFSAppBindingManagementService
 from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
-from services.knowledge_fs.query_images import validate_query_image_references
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from services.model_provider.service import ModelProviderService
 from services.rbac.agent_list_gateway import AgentListVisibilityGateway
@@ -245,7 +245,7 @@ def build_agent_app_services(
             configs=configs,
             contexts=knowledge_store,
             load_runtime=lambda: get_knowledge_fs_runtime(database_client),
-            validate_query_images=partial(validate_query_image_references, session_maker=database_client),
+            validate_query_images=SQLAlchemyQueryImageFileRepository(session_maker=database_client).check_references,
         ),
         composer=AgentAppComposer(
             store=apps,

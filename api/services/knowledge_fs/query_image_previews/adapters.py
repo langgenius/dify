@@ -1,26 +1,33 @@
 """Query image previews read from the files uploaded to Dify."""
 
 from collections.abc import Mapping, Sequence
+from typing import Protocol
 
 from pydantic import Field
-from sqlalchemy.orm import Session, sessionmaker
 
 from services.knowledge_fs.query_image_previews.contracts import QueryImagePreview
-from services.knowledge_fs.query_images import load_query_image_previews
+from services.knowledge_fs.query_images import KnowledgeFSQueryImagePreview
 from services.knowledge_fs.remote_replies import KnowledgeFSReply
 
 
-class UploadedQueryImagePreviews:
-    """Previews of the files uploaded to Dify, read through ``session_maker``."""
+class QueryImagePreviewFiles(Protocol):
+    """Reads previews of the uploaded files that query images name."""
 
-    def __init__(self, *, session_maker: sessionmaker[Session]) -> None:
-        self._session_maker = session_maker
+    def load_previews(
+        self, *, tenant_id: str, account_id: str, upload_file_ids: Sequence[str]
+    ) -> Mapping[str, KnowledgeFSQueryImagePreview]: ...
+
+
+class UploadedQueryImagePreviews:
+    """Previews of the files uploaded to Dify."""
+
+    def __init__(self, *, files: QueryImagePreviewFiles) -> None:
+        self._files = files
 
     def load(
         self, *, workspace_id: str, account_id: str, upload_file_ids: Sequence[str]
     ) -> Mapping[str, QueryImagePreview]:
-        stored = load_query_image_previews(
-            session_maker=self._session_maker,
+        stored = self._files.load_previews(
             tenant_id=workspace_id,
             account_id=account_id,
             upload_file_ids=upload_file_ids,

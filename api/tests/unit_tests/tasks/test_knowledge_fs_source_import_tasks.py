@@ -23,6 +23,7 @@ from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
 from services.knowledge_fs.source_imports.adapters import CeleryImportFinisher, RemoteSourceImportsGateway
 from services.knowledge_fs.source_imports.application import SourceImportsService
 from services.knowledge_fs.source_imports.errors import SourceImportNotReadyError
+from services.knowledge_fs.sources.adapters import RemoteSyncPolicyRevisions
 from services.knowledge_fs.space_access.adapters import CapabilitySpaceAccess
 from tasks import knowledge_fs_source_import_tasks as task_module
 from tasks.knowledge_fs_source_import_tasks import finalize_source_import_once
@@ -109,9 +110,11 @@ def _policy() -> KnowledgeFSSourceSyncPolicyResponse:
 
 
 def _run(remote: _ScriptedRemote) -> str:
+    calls = KnowledgeFSRemoteCalls(load_remote=lambda: remote)
     service = SourceImportsService(
         space_access=CapabilitySpaceAccess(load_issuer=RecordingCapabilityIssuer),
-        gateway=RemoteSourceImportsGateway(remote=KnowledgeFSRemoteCalls(load_remote=lambda: remote)),
+        gateway=RemoteSourceImportsGateway(remote=calls),
+        policy_revisions=RemoteSyncPolicyRevisions(remote=calls),
         finisher=CeleryImportFinisher(),
     )
 

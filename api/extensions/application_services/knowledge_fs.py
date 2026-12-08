@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
+from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
 from repositories.knowledge_fs.staged_upload_repository import SQLAlchemyStagedUploadRepository
 from repositories.sqlalchemy_knowledge_fs_capability_issuance_auditor import (
     SQLAlchemyKnowledgeFSCapabilityIssuanceAuditor,
@@ -50,7 +51,11 @@ from services.knowledge_fs.source_imports.adapters import CeleryImportFinisher, 
 from services.knowledge_fs.source_imports.application import SourceImportsService
 from services.knowledge_fs.source_previews.adapters import PluginDatasourcePreviews, RemotePreviewJobsGateway
 from services.knowledge_fs.source_previews.application import SourcePreviewsService
-from services.knowledge_fs.sources.adapters import RemoteSourcesGateway, SourceImportReimports
+from services.knowledge_fs.sources.adapters import (
+    RemoteSourcesGateway,
+    RemoteSyncPolicyRevisions,
+    SourceImportReimports,
+)
 from services.knowledge_fs.sources.application import SourcesService
 from services.knowledge_fs.space_access.adapters import CapabilitySpaceAccess, CapabilityWorkspaceAccess
 from services.knowledge_fs.space_members.adapters import ControlPlaneSpaceMembers
@@ -114,12 +119,15 @@ def build_knowledge_fs_services(
         return get_knowledge_fs_runtime(database_client)
 
     space_access = CapabilitySpaceAccess(load_issuer=lambda: load_runtime().broker)
+    query_image_files = SQLAlchemyQueryImageFileRepository(session_maker=database_client)
     remote = KnowledgeFSRemoteCalls(load_remote=lambda: load_runtime().remote)
     file_remote = KnowledgeFSFileRemoteCalls(load_remote=lambda: load_runtime().remote)
     object_storage = KnowledgeFSObjectStorageService()
+    policy_revisions = RemoteSyncPolicyRevisions(remote=remote)
     source_imports = SourceImportsService(
         space_access=space_access,
         gateway=RemoteSourceImportsGateway(remote=remote),
+        policy_revisions=policy_revisions,
         finisher=CeleryImportFinisher(),
     )
     return KnowledgeFSServices(
@@ -145,14 +153,14 @@ def build_knowledge_fs_services(
         quality=QualityService(
             space_access=space_access,
             gateway=RemoteQualityGateway(remote=remote),
-            query_image_previews=UploadedQueryImagePreviews(session_maker=database_client),
+            query_image_previews=UploadedQueryImagePreviews(files=query_image_files),
         ),
         retrieval=RetrievalService(
             space_access=space_access,
             gateway=RemoteRetrievalGateway(remote=remote),
             streams=RemoteRetrievalStreams(load_remote=lambda: load_runtime().remote),
-            query_images=UploadedQueryImageReferences(session_maker=database_client),
-            query_image_previews=UploadedQueryImagePreviews(session_maker=database_client),
+            query_images=UploadedQueryImageReferences(files=query_image_files),
+            query_image_previews=UploadedQueryImagePreviews(files=query_image_files),
         ),
         source_imports=source_imports,
         source_previews=SourcePreviewsService(
@@ -165,6 +173,7 @@ def build_knowledge_fs_services(
         sources=SourcesService(
             space_access=space_access,
             gateway=RemoteSourcesGateway(remote=remote),
+            policy_revisions=policy_revisions,
             reimports=SourceImportReimports(source_imports=source_imports),
         ),
         space_members=SpaceMembersService(

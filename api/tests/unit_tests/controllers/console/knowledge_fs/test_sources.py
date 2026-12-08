@@ -25,7 +25,11 @@ from services.knowledge_fs.feature_service import KnowledgeFSFeatures
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
 from services.knowledge_fs.source_imports.adapters import CeleryImportFinisher, RemoteSourceImportsGateway
 from services.knowledge_fs.source_imports.application import SourceImportsService
-from services.knowledge_fs.sources.adapters import RemoteSourcesGateway, SourceImportReimports
+from services.knowledge_fs.sources.adapters import (
+    RemoteSourcesGateway,
+    RemoteSyncPolicyRevisions,
+    SourceImportReimports,
+)
 from services.knowledge_fs.sources.application import SourcesService
 from services.knowledge_fs.space_access.adapters import CapabilitySpaceAccess
 from tasks.knowledge_fs_source_import_tasks import finalize_source_import
@@ -88,14 +92,19 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
     issuer, remote = RecordingCapabilityIssuer(), RecordingRemote()
     space_access = CapabilitySpaceAccess(load_issuer=lambda: issuer)
     calls = KnowledgeFSRemoteCalls(load_remote=lambda: remote)
+    policy_revisions = RemoteSyncPolicyRevisions(remote=calls)
     source_imports = SourceImportsService(
-        space_access=space_access, gateway=RemoteSourceImportsGateway(remote=calls), finisher=CeleryImportFinisher()
+        space_access=space_access,
+        gateway=RemoteSourceImportsGateway(remote=calls),
+        policy_revisions=policy_revisions,
+        finisher=CeleryImportFinisher(),
     )
     services = _Services(
         knowledge_fs=_KnowledgeFS(
             sources=SourcesService(
                 space_access=space_access,
                 gateway=RemoteSourcesGateway(remote=calls),
+                policy_revisions=policy_revisions,
                 reimports=SourceImportReimports(source_imports=source_imports),
             )
         )

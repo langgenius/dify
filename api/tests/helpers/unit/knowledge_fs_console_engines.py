@@ -40,7 +40,7 @@ from services.knowledge_fs.product_dto import (
 )
 from services.knowledge_fs.product_remote import KnowledgeFSRemoteSSERequest, KnowledgeFSRemoteSSEResponse
 from services.knowledge_fs.product_service import AuthorizedKnowledgeFSControlSpace
-from services.knowledge_fs.query_images import KnowledgeFSQueryImagePreview
+from services.knowledge_fs.query_images import KnowledgeFSQueryImageMetadata, KnowledgeFSQueryImagePreview
 from services.knowledge_fs_capability import CapabilityPublicJwk, CapabilityPublicJwks
 from tests.helpers.unit.knowledge_fs_console import RecordingCapabilityIssuer, RecordingRemote
 
@@ -492,24 +492,23 @@ def control_space(**changes: str | int | None) -> KnowledgeFSControlSpace:
 
 
 class RecordingQueryImages:
-    """Stands in for the two query-image functions that read uploaded files from the database.
+    """Stands in for the query-image file repository that reads uploaded files from the database.
 
-    ``validate`` answers from the ``images.validate`` script entry (nothing by default);
+    ``check_references`` answers from the ``images.validate`` script entry (nothing by default);
     ``load_previews`` returns a preview for the first file asked about.
     """
 
     def __init__(self, log: EngineLog) -> None:
         self._log = log
 
-    def validate(
+    def check_references(
         self,
         *,
-        session_maker: object,
         tenant_id: str,
         account_id: str,
         upload_file_ids: Sequence[str],
         mark_used: bool,
-    ) -> list[object]:
+    ) -> list[KnowledgeFSQueryImageMetadata]:
         self._log.call(
             "images.validate",
             tenant_id=tenant_id,
@@ -520,7 +519,7 @@ class RecordingQueryImages:
         return []
 
     def load_previews(
-        self, *, session_maker: object, tenant_id: str, account_id: str, upload_file_ids: Sequence[str]
+        self, *, tenant_id: str, account_id: str, upload_file_ids: Sequence[str]
     ) -> dict[str, KnowledgeFSQueryImagePreview]:
         self._log.call("images.previews", tenant_id=tenant_id, account_id=account_id, ids=list(upload_file_ids))
         return {
