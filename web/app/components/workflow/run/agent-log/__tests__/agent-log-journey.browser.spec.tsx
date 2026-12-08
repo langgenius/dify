@@ -6,6 +6,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { BlockEnum } from '../../../types'
 import { useLogs } from '../../hooks'
+import TracingPanel from '../../tracing-panel'
 import { AgentLogTrigger } from '../agent-log-trigger'
 import AgentResultPanel from '../agent-result-panel'
 
@@ -141,4 +142,48 @@ it('opens an empty strategy view when a run has no strategy metadata or action l
   await expect.element(screen.getByRole('textbox')).not.toBeInTheDocument()
   await screen.getByRole('button', { name: 'AGENT', exact: true }).click()
   await expect.element(trigger).toBeVisible()
+})
+
+it('opens a historical Agent V2 tool failure from the run trace', async () => {
+  onTestFinished(guardUnexpectedFetch())
+  const { queryClient, wrapper: Providers } = createConsoleQueryWrapper()
+  onTestFinished(() => queryClient.clear())
+  const node = trace({
+    title: 'Research agent',
+    execution_metadata: {
+      total_tokens: 0,
+      total_price: 0,
+      currency: 'USD',
+      agent_log: {
+        action_logs_truncated: true,
+        action_logs: [
+          {
+            message_id: 'tool-1',
+            label: 'Search documents',
+            status: 'failed',
+            error: 'Search timed out',
+            data: { tool_input: 'Paris', tool_output: 'No matches' },
+          },
+        ],
+      },
+    },
+  })
+  const screen = await render(
+    <Providers>
+      <TracingPanel list={[node]} />
+    </Providers>,
+  )
+
+  await screen.getByRole('button', { name: /Research agent/ }).click()
+  await expect.element(screen.getByRole('button', { name: /1 Action Logs/ })).toBeVisible()
+  await expect
+    .element(screen.getByText('workflowDebug.debug.variableInspect.largeDataNoExport'))
+    .toBeVisible()
+  await screen.getByRole('button', { name: /runLog.detail/ }).click()
+  await screen.getByText('Search documents', { exact: true }).click()
+  await expect.element(screen.getByText('Search timed out')).toBeVisible()
+  await expect.element(screen.getByText('"tool_input"')).toBeVisible()
+  await expect.element(screen.getByText('"Paris"')).toBeVisible()
+  await expect.element(screen.getByText('"tool_output"')).toBeVisible()
+  await expect.element(screen.getByText('"No matches"')).toBeVisible()
 })

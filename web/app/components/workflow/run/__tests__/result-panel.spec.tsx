@@ -219,6 +219,7 @@ describe('ResultPanel', () => {
     await user.click(
       screen.getByRole('button', { name: /workflowAgent.nodes.agent.strategy.label/ }),
     )
+    expect(screen.queryByText('1 Action Logs')).not.toBeInTheDocument()
     expect(handleShowAgentOrToolLog).toHaveBeenCalledWith({
       message_id: 'trace-node-1',
       children: agentLog,
@@ -235,9 +236,14 @@ describe('ResultPanel', () => {
       />,
     )
 
-    expect(
-      screen.queryByRole('button', { name: /workflowAgent.nodes.agent.strategy.label/ }),
-    ).not.toBeInTheDocument()
+    expect(screen.getByText('1 Action Logs')).toBeVisible()
+    expect(screen.queryByText('workflowDebug.debug.variableInspect.largeDataNoExport')).toBeNull()
+    await user.click(screen.getByRole('button', { name: /runLog.detail/ }))
+    expect(handleShowAgentOrToolLog).toHaveBeenCalledTimes(2)
+    expect(handleShowAgentOrToolLog).toHaveBeenLastCalledWith({
+      message_id: 'trace-node-1',
+      children: agentLog,
+    })
 
     rerender(
       <ResultPanel

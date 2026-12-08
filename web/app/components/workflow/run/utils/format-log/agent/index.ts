@@ -2,7 +2,8 @@ import type { AgentLogItem, AgentLogItemWithChildren, NodeTracing } from '@/type
 import { cloneDeep } from 'es-toolkit/object'
 import { BlockEnum } from '@/app/components/workflow/types'
 
-const supportedAgentLogNodes: BlockEnum[] = [BlockEnum.Agent, BlockEnum.Tool]
+export const supportsAgentLog = (type: BlockEnum) =>
+  type === BlockEnum.Agent || type === BlockEnum.AgentV2 || type === BlockEnum.Tool
 
 const remove = (node: AgentLogItemWithChildren, removeId: string) => {
   let { children } = node
@@ -123,17 +124,12 @@ const listToTree = (logs: AgentLogItem[]) => {
 
 const format = (list: NodeTracing[]): NodeTracing[] => {
   const result: NodeTracing[] = list.map((item) => {
-    let treeList: AgentLogItemWithChildren[] = []
-    let removedCircleTree: AgentLogItemWithChildren[] = []
-    if (
-      supportedAgentLogNodes.includes(item.node_type) &&
-      item.execution_metadata?.agent_log &&
-      item.execution_metadata?.agent_log.length > 0
-    )
-      treeList = listToTree(item.execution_metadata.agent_log)
-    // console.log(JSON.stringify(treeList))
-    removedCircleTree = treeList.length > 0 ? treeList.map((t) => removeCircleLogItem(t)) : []
-    item.agentLog = removedCircleTree
+    const agentLog = item.execution_metadata?.agent_log
+    const logs = Array.isArray(agentLog) ? agentLog : agentLog?.action_logs
+    item.agentLog =
+      supportsAgentLog(item.node_type) && Array.isArray(logs)
+        ? listToTree(logs).map(removeCircleLogItem)
+        : []
 
     return item
   })

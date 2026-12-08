@@ -36,6 +36,7 @@ import LoopLogTrigger from './loop-log/loop-log-trigger'
 import { WorkflowPauseReasonsContext } from './pause-reasons-context'
 import RetryLogTrigger from './retry-log/retry-log-trigger'
 import StatusContainer from './status-container'
+import { supportsAgentLog } from './utils/format-log/agent'
 import { WorkflowToolTracingContext } from './workflow-tool-tracing-context'
 
 type Props = {
@@ -140,8 +141,7 @@ const NodePanel = ({
   const isIterationNode = nodeInfo.node_type === BlockEnum.Iteration && !!nodeInfo.details?.length
   const isLoopNode = nodeInfo.node_type === BlockEnum.Loop && !!nodeInfo.details?.length
   const isRetryNode = hasRetryNode(nodeInfo.node_type) && !!nodeInfo.retryDetail?.length
-  const isAgentNode = nodeInfo.node_type === BlockEnum.Agent && !!nodeInfo.agentLog?.length
-  const isToolNode = nodeInfo.node_type === BlockEnum.Tool && !!nodeInfo.agentLog?.length
+  const hasAgentLog = supportsAgentLog(nodeInfo.node_type) && !!nodeInfo.agentLog?.length
 
   const localizedError = localizeKnowledgeRetrievalV2Error(nodeInfo.error, (key) =>
     t(($) => $[key], { ns: 'workflow' }),
@@ -285,7 +285,7 @@ const NodePanel = ({
                 {isRetryNode && onShowRetryDetail && (
                   <RetryLogTrigger nodeInfo={nodeInfo} onShowRetryResultList={onShowRetryDetail} />
                 )}
-                {(isAgentNode || isToolNode) && onShowAgentOrToolLog && (
+                {hasAgentLog && onShowAgentOrToolLog && (
                   <AgentLogTrigger
                     nodeInfo={nodeInfo}
                     onShowAgentOrToolLog={onShowAgentOrToolLog}

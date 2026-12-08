@@ -1,14 +1,19 @@
 import type { AgentLogItemWithChildren, NodeTracing } from '@/types/workflow'
 import { useTranslation } from 'react-i18next'
+import { BlockEnum } from '@/app/components/workflow/types'
+import { ActionLogCount } from './agent-log-item'
 
 type AgentLogTriggerProps = {
   nodeInfo: NodeTracing
   onShowAgentOrToolLog: (detail?: AgentLogItemWithChildren) => void
 }
 export function AgentLogTrigger({ nodeInfo, onShowAgentOrToolLog }: AgentLogTriggerProps) {
-  const { t } = useTranslation(['runLog', 'workflowAgent'])
+  const { t } = useTranslation(['runLog', 'workflowAgent', 'workflowDebug'])
   const { agentLog, execution_metadata } = nodeInfo
   const agentStrategy = execution_metadata?.tool_info?.agent_strategy
+  const rawLog = execution_metadata?.agent_log
+  const history = Array.isArray(rawLog) ? undefined : rawLog
+  const isAgentV2 = nodeInfo.node_type === BlockEnum.AgentV2 || !!history?.action_logs
 
   return (
     <button
@@ -25,7 +30,16 @@ export function AgentLogTrigger({ nodeInfo, onShowAgentOrToolLog }: AgentLogTrig
         {t(($) => $['nodes.agent.strategy.label'], { ns: 'workflowAgent' })}
       </div>
       <div className="flex items-center ps-3 pe-2 pt-1 pb-1.5">
-        {agentStrategy ? (
+        {isAgentV2 && agentLog?.length ? (
+          <div className="grow system-xs-medium text-text-secondary">
+            <ActionLogCount count={agentLog.length} />
+            {history?.action_logs_truncated && (
+              <div className="system-xs-regular text-text-tertiary">
+                {t(($) => $['debug.variableInspect.largeDataNoExport'], { ns: 'workflowDebug' })}
+              </div>
+            )}
+          </div>
+        ) : agentStrategy ? (
           <div className="grow system-xs-medium text-text-secondary">{agentStrategy}</div>
         ) : (
           <div className="grow" />
