@@ -34,7 +34,7 @@ from controllers.console.app.log_export_response import (
     log_export_status_email_preference,
     update_log_export_email_preference,
 )
-from controllers.console.app.workflow_app_log import _WorkflowLogValidationError, get_workflow_log_scope
+from controllers.console.app.workflow_app_log import WorkflowLogValidationError, get_workflow_log_scope
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, is_cloud_edition_billing_paid_plan, model_validate
 from enums.account import TenantAccountRole
@@ -182,7 +182,7 @@ register_response_schema_models(
 @console_ns.route("/apps/<uuid:app_id>/workflow-log-exports/preview")
 class WorkflowLogExportPreviewApi(Resource):
     @error_responses(
-        AppNotFoundError, ForbiddenError, PaidPlanRequiredError, InvalidArgumentError, _WorkflowLogValidationError
+        AppNotFoundError, ForbiddenError, PaidPlanRequiredError, InvalidArgumentError, WorkflowLogValidationError
     )
     @console_ns.doc("preview_workflow_log_export")
     @console_ns.doc(description="Count CSV rows for published Workflow runs matching the Logs filters")
@@ -197,7 +197,7 @@ class WorkflowLogExportPreviewApi(Resource):
                 WorkflowLogExportPreviewQuery, list_fields=("end_user_ids", "account_ids")
             )
         except ValidationError as exc:
-            raise _WorkflowLogValidationError(
+            raise WorkflowLogValidationError(
                 exc.json(include_url=False, include_input=False, include_context=False)
             ) from None
         row_count = application_services().workflow_app_logs.count_log_export_rows(
@@ -214,7 +214,7 @@ class WorkflowLogExportApi(Resource):
         PaidPlanRequiredError,
         InvalidArgumentError,
         LogExportLimitReachedHTTPError,
-        _WorkflowLogValidationError,
+        WorkflowLogValidationError,
     )
     @console_ns.doc("create_workflow_log_export")
     @console_ns.doc(description="Create a pending CSV export task for published runs in a Workflow app")
@@ -230,7 +230,7 @@ class WorkflowLogExportApi(Resource):
         try:
             payload = WorkflowLogExportCreatePayload.model_validate(request.get_json(silent=True))
         except ValidationError as exc:
-            raise _WorkflowLogValidationError(
+            raise WorkflowLogValidationError(
                 exc.json(include_url=False, include_input=False, include_context=False)
             ) from None
         try:
