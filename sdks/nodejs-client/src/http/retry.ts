@@ -1,4 +1,4 @@
-import { RateLimitError, NetworkError, TimeoutError } from '../errors/dify-error'
+import { NetworkError, RateLimitError, TimeoutError } from '../errors/dify-error'
 
 export const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => {
@@ -14,7 +14,7 @@ export const getRetryDelayMs = (
     return retryAfterSeconds * 1000
   }
   const base = retryDelaySeconds * 1000
-  const exponential = base * Math.pow(2, Math.max(0, attempt - 1))
+  const exponential = base * 2 ** Math.max(0, attempt - 1)
   const jitter = Math.random() * base
   return exponential + jitter
 }

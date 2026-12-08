@@ -4,25 +4,30 @@ SQLAlchemy implementation of the WorkflowExecutionRepository.
 
 import json
 import logging
-from typing import override
+from collections.abc import Callable
+from typing import TypeVar, override
 
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
-from core.repositories.factory import WorkflowExecutionRepository
+from context.connection_execution import ConnectionExecutionContext
+from enums.creator import CreatorUserRole
 from graphon.entities import WorkflowExecution
 from graphon.enums import WorkflowExecutionStatus, WorkflowType
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 from models import (
     Account,
-    CreatorUserRole,
     EndUser,
     WorkflowRun,
 )
 from models.enums import WorkflowRunTriggeredFrom
 from repositories.entities.workflow_execution import WorkflowExecution as TimedWorkflowExecution
+from repositories.entities.workflow_execution import serialize_connection_context
+from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
+from services.workflow.persistence import WorkflowExecutionRepository
 
 logger = logging.getLogger(__name__)
+_SaveResult = TypeVar("_SaveResult")
 
 
 class SQLAlchemyWorkflowExecutionRepository(WorkflowExecutionRepository):
@@ -84,7 +89,7 @@ class SQLAlchemyWorkflowExecutionRepository(WorkflowExecutionRepository):
         # Key: execution_id, Value: WorkflowRun (DB model)
         self._execution_cache: dict[str, WorkflowRun] = {}
 
-    def _to_domain_model(self, db_model: WorkflowRun) -> WorkflowExecution:
+    def _to_domain_model(self, db_model: WorkflowRun) -> TimedWorkflowExecution:
         """
         Convert a database model to a domain model.
 
@@ -118,6 +123,11 @@ class SQLAlchemyWorkflowExecutionRepository(WorkflowExecutionRepository):
             started_at=db_model.created_at,
             finished_at=db_model.finished_at,
             accumulated_elapsed_time=db_model.elapsed_time,
+            connection_context=(
+                ConnectionExecutionContext.model_validate_json(db_model.connection_context)
+                if db_model.connection_context is not None
+                else None
+            ),
         )
 
     def _to_db_model(self, domain_model: WorkflowExecution) -> WorkflowRun:
@@ -144,6 +154,15 @@ class SQLAlchemyWorkflowExecutionRepository(WorkflowExecutionRepository):
         if self._app_id is not None:
             db_model.app_id = self._app_id
         db_model.workflow_id = domain_model.workflow_id
+        if isinstance(domain_model, TimedWorkflowExecution) and domain_model.connection_context is not None:
+            db_model.connection_context = serialize_connection_context(
+                domain_model.connection_context,
+                tenant_id=self._tenant_id,
+                app_id=self._app_id,
+                workflow_id=domain_model.workflow_id,
+                end_user_id=self._creator_user_id if self._creator_user_role == CreatorUserRole.END_USER else None,
+                account_id=self._creator_user_id if self._creator_user_role == CreatorUserRole.ACCOUNT else None,
+            )
         db_model.triggered_from = self._triggered_from
 
         # No sequence number generation needed anymore
@@ -195,6 +214,24 @@ class SQLAlchemyWorkflowExecutionRepository(WorkflowExecutionRepository):
         Args:
             execution: The WorkflowExecution domain entity to persist
         """
+        self._save(execution)
+
+    def save_with_model_callback(
+        self,
+        execution: WorkflowExecution,
+        callback: Callable[[Session, WorkflowRun], _SaveResult],
+    ) -> _SaveResult:
+        """Persist and invoke a thin hook on the exact model being committed."""
+        result = self._save(execution, callback)
+        if result is None:
+            raise AssertionError("workflow execution save callback did not return a result")
+        return result
+
+    def _save(
+        self,
+        execution: WorkflowExecution,
+        callback: Callable[[Session, WorkflowRun], _SaveResult] | None = None,
+    ) -> _SaveResult | None:
         # Convert domain model to database model using tenant context and other attributes
         db_model = self._to_db_model(execution)
 
@@ -202,27 +239,61 @@ class SQLAlchemyWorkflowExecutionRepository(WorkflowExecutionRepository):
         with self._session_factory() as session:
             existing_model = session.get(WorkflowRun, db_model.id, with_for_update=True)
             if existing_model:
-                if existing_model.tenant_id != self._tenant_id:
+                if existing_model.tenant_id != self._tenant_id or (
+                    self._app_id is not None and existing_model.app_id != self._app_id
+                ):
                     raise ValueError("Unauthorized access to workflow run")
                 # A delayed persistence task must not resurrect a durably stopped run.
                 if (
                     existing_model.stop_requested_at is not None
                     and existing_model.status == WorkflowExecutionStatus.STOPPED
                 ):
-                    return
+                    result = callback(session, existing_model) if callback is not None else None
+                    session.commit()
+                    self._execution_cache[existing_model.id] = existing_model
+                    return result
+                if db_model.connection_context is not None:
+                    if (
+                        existing_model.workflow_id != db_model.workflow_id
+                        or existing_model.created_by_role != db_model.created_by_role
+                        or existing_model.created_by != db_model.created_by
+                    ):
+                        raise ValueError("Connection context does not match the workflow execution identity.")
+                    # Runs predating the column can initialize it from their validated
+                    # execution snapshot. The row lock serializes that first write.
+                    if (
+                        existing_model.connection_context is not None
+                        and existing_model.connection_context != db_model.connection_context
+                    ):
+                        raise ValueError("Workflow execution connection choices are immutable.")
+                else:
+                    db_model.connection_context = existing_model.connection_context
                 # Preserve the original start time for pause/resume flows.
                 db_model.created_at = existing_model.created_at
                 # The control repository owns these fields. Dataclass defaults must not clear them on merge.
                 db_model.task_id = existing_model.task_id
                 db_model.stop_requested_at = existing_model.stop_requested_at
 
+            lock_new_workflow_upload_file_references(
+                session,
+                tenant_id=self._tenant_id,
+                previous_payloads=(
+                    existing_model.graph if existing_model is not None else None,
+                    existing_model.inputs if existing_model is not None else None,
+                    existing_model.outputs if existing_model is not None else None,
+                ),
+                current_payloads=(db_model.graph, db_model.inputs, db_model.outputs),
+            )
+
             # SQLAlchemy merge intelligently handles both insert and update operations
             # based on the presence of the primary key
-            session.merge(db_model)
+            persisted_model = session.merge(db_model)
+            result = callback(session, persisted_model) if callback is not None else None
             session.commit()
 
             # Update the in-memory cache for faster subsequent lookups
-            self._execution_cache[db_model.id] = db_model
+            self._execution_cache[persisted_model.id] = persisted_model
+            return result
 
     @override
     def save_synchronously(self, execution: WorkflowExecution) -> None:

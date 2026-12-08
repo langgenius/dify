@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { IndexingType } from '../../../create/step-two'
+import { IndexingType } from '@/models/datasets'
 import IndexMethod from '../index'
 
 const Settings = ({

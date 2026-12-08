@@ -6,11 +6,12 @@ from machinery.context import RequestContext
 from services.knowledge.dataset_access import DatasetAccess
 from services.knowledge.datasets.application import (
     DatasetApplicationService,
-    DatasetListFilter,
+    DatasetModelConfigurationGateway,
+    DatasetMutationStore,
     DatasetOperations,
-    DatasetVisibility,
 )
 from services.knowledge.datasets.availability import is_embedding_available
+from services.knowledge.datasets.contracts import DatasetListFilter, DatasetVisibility
 from services.knowledge.entities.datasets import DatasetAvailabilityFilter
 
 CONTEXT = RequestContext("request", None, "actor", "tenant")
@@ -65,6 +66,9 @@ def service(operations: MagicMock) -> DatasetApplicationService:
     return DatasetApplicationService(
         dataset_access=create_autospec(DatasetAccess, instance=True, spec_set=True),
         operations=operations,
+        mutations=create_autospec(DatasetMutationStore, instance=True, spec_set=True),
+        models=create_autospec(DatasetModelConfigurationGateway, instance=True, spec_set=True),
+        cleanup_dataset=MagicMock(),
         rbac_enabled=True,
         service_api_url="",
         vector_store="milvus",
@@ -89,13 +93,14 @@ def test_list_passes_the_availability_filter_and_active_models_to_the_adapter(
     }
     query = DatasetListFilter(availability=DatasetAvailabilityFilter.AVAILABLE)
 
-    result = service.list_datasets(CONTEXT, query)
+    result = service.list_accessible_datasets(CONTEXT, query)
 
     operations.embedding_models.assert_called_once_with(CONTEXT.active_workspace_id)
     operations.list_datasets.assert_called_once_with(
         CONTEXT,
         query,
         [],
+        False,
         embedding_models={"text-embedding-3-small:langgenius/openai/openai"},
     )
     assert result["data"][0]["embedding_available"] is True
@@ -117,6 +122,8 @@ def test_unavailable_cards_report_the_filtered_status(
         ]
     }
 
-    result = service.list_datasets(CONTEXT, DatasetListFilter(availability=DatasetAvailabilityFilter.UNAVAILABLE))
+    result = service.list_accessible_datasets(
+        CONTEXT, DatasetListFilter(availability=DatasetAvailabilityFilter.UNAVAILABLE)
+    )
 
     assert result["data"][0]["embedding_available"] is False

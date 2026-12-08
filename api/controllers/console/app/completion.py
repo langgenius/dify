@@ -63,7 +63,6 @@ from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.agent.console_runtime import AgentConsoleConversationMissingError, AgentConsolePreviewDisabledError
 from services.agent.errors import AgentNotFoundError
 from services.agent.roster_service import AgentRosterService
-from services.app_generate_service import AppGenerateService
 from services.app_task_service import AppTaskService
 from services.errors.llm import InvokeRateLimitError
 from services.feature_service import FeatureService
@@ -195,7 +194,7 @@ class CompletionMessageApi(Resource):
         args["auto_generate_name"] = False
 
         try:
-            response = AppGenerateService.generate(
+            response = application_services().app_generation.generate(
                 session=session,
                 app_model=app_model,
                 user=current_user,
@@ -553,7 +552,7 @@ def _generate_chat_message(
     streaming: bool,
 ):
     with _chat_generation_errors():
-        return AppGenerateService.generate(
+        return application_services().app_generation.generate(
             session=session,
             app_model=app_model,
             user=current_user,

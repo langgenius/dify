@@ -1,7 +1,6 @@
 'use client'
-import type { FC } from 'react'
 import type { FileAppearanceType } from '@/app/components/base/file-uploader/types'
-import * as React from 'react'
+import { memo } from 'react'
 import { FileAppearanceTypeEnum } from '@/app/components/base/file-uploader/types'
 import FileTypeIcon from '../../base/file-uploader/file-type-icon'
 
@@ -19,14 +18,14 @@ const extendToFileTypeMap: { [key: string]: FileAppearanceType } = {
   docx: FileAppearanceTypeEnum.word,
 }
 
-type Props = Readonly<{
+type Props = {
   extension?: string
   name?: string
   size?: 'sm' | 'md' | 'lg' | 'xl'
   className?: string
-}>
+}
 
-const DocumentFileIcon: FC<Props> = ({ extension, name, size = 'md', className }) => {
+const DocumentFileIcon = ({ extension, name, size = 'md', className }: Props) => {
   const localExtension = extension?.toLowerCase() || name?.split('.')?.pop()?.toLowerCase()
   return (
     <FileTypeIcon
@@ -36,4 +35,4 @@ const DocumentFileIcon: FC<Props> = ({ extension, name, size = 'md', className }
     />
   )
 }
-export default React.memo(DocumentFileIcon)
+export default memo(DocumentFileIcon)

@@ -1,10 +1,13 @@
 import type { PersonalAccessTokenListResponse } from '@dify/contracts/api/console/account/types.gen'
+import type { EmailCodeLoginPayload } from '@dify/contracts/api/console/email-code-login/types.gen'
+import type { EmailRegisterResetPayload } from '@dify/contracts/api/console/email-register/types.gen'
+import type { LoginPayload } from '@dify/contracts/api/console/login/types.gen'
 import type { RouterUtils } from '@orpc/tanstack-query'
 import type { QueryClient } from '@tanstack/react-query'
 import type { ConsoleClient } from '../index'
 import type { ConsolePolicies, ConsoleQuery } from './types'
 import { getHttpErrorStatus } from '@/service/http-error'
-import { invalidateQueryKeys } from './shared'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 
 // Signing in replaces the account, so the redirect waits for its profile to reload from
 // scratch; resetting also drops an earlier 401.
@@ -18,10 +21,13 @@ export function authPolicies(
     mutationOptions: {
       onSuccess: (
         response: { result: string },
-        _v: unknown,
+        { body }: { body: LoginPayload | EmailCodeLoginPayload | EmailRegisterResetPayload },
         _r: unknown,
         { client }: { client: QueryClient },
-      ) => (response.result === 'success' ? resetProfile(consoleQuery, client) : undefined),
+      ) => {
+        if (response.result !== 'success' || ('mode' in body && body.mode === 'end_user')) return
+        return resetProfile(consoleQuery, client)
+      },
     },
   }
   return {
@@ -135,9 +141,7 @@ export function accountPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['ac
           // Waits for the education status.
           onSuccess: (data, _variables, _onMutateResult, context) => {
             if (data.message !== 'success') return
-            return context.client.invalidateQueries({
-              queryKey: consoleQuery.account.education.get.key(),
-            })
+            return invalidateQueryKeys(context.client, [consoleQuery.account.education.get.key()])
           },
         },
       },

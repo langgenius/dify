@@ -9,10 +9,9 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
 import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileUploaderInAttachmentWrapper } from '@/app/components/base/file-uploader'
+import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import BoolInput from '@/app/components/workflow/nodes/_base/components/before-run-form/bool-input'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
@@ -20,9 +19,9 @@ import { InputVarType } from '@/app/components/workflow/types'
 import { AppSourceType } from '@/service/share'
 import { useEmbeddedChatbotContext } from '../context'
 
-type Props = Readonly<{
+type Props = {
   showTip?: boolean
-}>
+}
 
 const InputsFormContent = ({ showTip }: Props) => {
   const { t } = useTranslation(['share', 'workflow'])

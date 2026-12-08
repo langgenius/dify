@@ -2,7 +2,6 @@
 import type { MemberInviteSuccessResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import copy from 'copy-to-clipboard'
-import * as React from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import s from './index.module.css'
@@ -42,7 +41,7 @@ export const InvitationLink = ({ value }: IInvitationLinkProps) => {
               render={
                 <button
                   type="button"
-                  className="absolute inset-x-0 top-0 block w-full cursor-pointer truncate border-none bg-transparent p-0 px-2 text-start text-text-primary"
+                  className="absolute inset-x-0 top-0 block w-full truncate border-none bg-transparent p-0 px-2 text-start text-text-primary"
                   onClick={copyHandle}
                 >
                   <span dir="ltr">{value.url}</span>
@@ -62,7 +61,7 @@ export const InvitationLink = ({ value }: IInvitationLinkProps) => {
                 <button
                   type="button"
                   aria-label={t(($) => $.copy, { ns: 'appApi' })}
-                  className={`box-border flex h-7.5 w-7.5 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent p-0 hover:bg-state-base-hover ${s.copyIcon} ${isCopied ? s.copied : ''}`}
+                  className={`box-border flex h-7.5 w-7.5 items-center justify-center rounded-lg border-none bg-transparent p-0 hover:bg-state-base-hover ${s.copyIcon} ${isCopied ? s.copied : ''}`}
                   onClick={copyHandle}
                 />
               </div>

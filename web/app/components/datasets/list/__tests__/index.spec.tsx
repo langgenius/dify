@@ -430,7 +430,7 @@ it('opens only the first real card menu for the knowledge management walkthrough
   await waitFor(() =>
     expect(
       screen
-        .getAllByRole('button', { name: 'common.operation.more' })
+        .getAllByRole('button', { name: /common\.operation\.moreActionsFor/ })
         .map((button) => button.getAttribute('aria-expanded')),
     ).toEqual(['true', 'false']),
   )

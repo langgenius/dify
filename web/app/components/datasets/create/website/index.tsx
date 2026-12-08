@@ -1,12 +1,10 @@
 'use client'
 import type { DatasourceProviderAuthResponse } from '@dify/contracts/api/console/auth/types.gen'
-import type { FC } from 'react'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { useQueryState } from 'nuqs'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   settingsQueryParamName,
@@ -24,7 +22,7 @@ import JinaReader from './jina-reader'
 import NoData from './no-data'
 import Watercrawl from './watercrawl'
 
-type Props = Readonly<{
+type Props = {
   onPreview: (payload: CrawlResultItem) => void
   checkedCrawlResult: CrawlResultItem[]
   onCheckedCrawlResultChange: (payload: CrawlResultItem[]) => void
@@ -33,9 +31,9 @@ type Props = Readonly<{
   crawlOptions: CrawlOptions
   onCrawlOptionsChange: (payload: CrawlOptions) => void
   authedDataSourceList: DatasourceProviderAuthResponse[]
-}>
+}
 
-const Website: FC<Props> = ({
+const Website = ({
   onPreview,
   checkedCrawlResult,
   onCheckedCrawlResultChange,
@@ -44,9 +42,9 @@ const Website: FC<Props> = ({
   crawlOptions,
   onCrawlOptionsChange,
   authedDataSourceList,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['datasetCreation'])
-  const providerLabelId = React.useId()
+  const providerLabelId = useId()
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const [selectedProvider, setSelectedProvider] = useState<DataSourceProvider>(
     DataSourceProvider.jinaReader,
@@ -164,4 +162,4 @@ const Website: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(Website)
+export default memo(Website)

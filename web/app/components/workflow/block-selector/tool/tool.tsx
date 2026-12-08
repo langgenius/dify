@@ -6,12 +6,10 @@ import type { ToolActionPreviewCardHandle } from './action-item'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMCPToolAvailability } from '@/app/components/workflow/nodes/_base/components/mcp-tool-availability'
+import { useMCPToolAvailability } from '@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability'
 import { useGetLanguage } from '@/context/i18n'
-import { useResolvedTheme } from '@/features/theme/hooks'
 import { getProviderReference, matchesProviderReference } from '@/utils/provider-reference'
 import { basePath } from '@/utils/var'
 import { CollectionType } from '../../../tools/types'
@@ -33,7 +31,7 @@ const normalizeProviderIcon = (icon?: ToolWithProvider['icon']) => {
   return icon
 }
 
-type Props = Readonly<{
+type Props = {
   className?: string
   payload: ToolWithProvider
   previewCardHandle: ToolActionPreviewCardHandle
@@ -44,7 +42,7 @@ type Props = Readonly<{
   onSelectMultiple?: (type: BlockEnum, tools: ToolDefaultValue[]) => void
   selectedTools?: ToolValue[]
   isShowLetterIndex?: boolean
-}>
+}
 
 function Tool({
   className,
@@ -63,12 +61,11 @@ function Tool({
   const isFlatView = viewType === ViewType.flat
   const notShowProvider = payload.type === CollectionType.workflow
   const actions = payload.tools
-  const panelId = React.useId()
-  const [open, setOpen] = React.useState(hasSearchText)
-  const [previousHasSearchText, setPreviousHasSearchText] = React.useState(hasSearchText)
+  const panelId = useId()
+  const [open, setOpen] = useState(hasSearchText)
+  const [previousHasSearchText, setPreviousHasSearchText] = useState(hasSearchText)
   const isMCPTool = payload.type === CollectionType.mcp
   const isShowCanNotChooseMCPTip = !isMCPToolAllowed && isMCPTool
-  const theme = useResolvedTheme()
   const normalizedIcon = useMemo<ToolWithProvider['icon']>(() => {
     return normalizeProviderIcon(payload.icon) ?? payload.icon
   }, [payload.icon])
@@ -76,10 +73,6 @@ function Tool({
     if (!payload.icon_dark) return undefined!
     return normalizeProviderIcon(payload.icon_dark) ?? payload.icon_dark
   }, [payload.icon_dark])
-  const providerIcon = useMemo<ToolWithProvider['icon']>(() => {
-    if (theme === 'dark' && normalizedIconDark) return normalizedIconDark
-    return normalizedIcon
-  }, [theme, normalizedIcon, normalizedIconDark])
   const getIsDisabled = useCallback(
     (tool: ToolType) => {
       if (!selectedTools || !selectedTools.length) return false
@@ -118,7 +111,13 @@ function Tool({
     <div
       className={cn('flex h-8 min-w-0 grow items-center', isShowCanNotChooseMCPTip && 'opacity-30')}
     >
-      <BlockIcon className="shrink-0" type={BlockEnum.Tool} toolIcon={providerIcon} />
+      <BlockIcon
+        className="shrink-0"
+        type={BlockEnum.Tool}
+        toolIcon={normalizedIcon}
+        toolIconDark={normalizedIconDark}
+        toolProviderType={payload.type}
+      />
       <div className="ms-2 flex w-0 grow items-center text-sm text-text-primary">
         <span className="max-w-62.5 truncate">
           {notShowProvider ? actions[0]?.label[language] : payload.label[language]}
@@ -203,7 +202,7 @@ function Tool({
       <div className={cn('mb-1 last-of-type:mb-0', className)}>
         <button
           type="button"
-          className="flex h-8 w-full cursor-pointer items-center rounded-lg border-0 bg-transparent ps-3 pe-2 text-start hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden"
+          className="flex h-8 w-full items-center rounded-lg border-0 bg-transparent ps-3 pe-2 text-start hover:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={handleWorkflowToolSelect}
         >
           {providerDetails}
@@ -226,7 +225,7 @@ function Tool({
       <div className="group/item relative flex w-full items-center rounded-lg">
         <CollapsibleTrigger
           aria-controls={panelId}
-          className="group/collapsible flex h-8 min-h-8 w-full min-w-0 touch-manipulation items-center justify-start gap-0 rounded-lg bg-transparent ps-3 pe-2 text-start system-sm-medium text-text-secondary select-none group-hover/item:bg-state-base-hover hover:bg-state-base-hover hover:text-text-primary focus-visible:ring-inset data-panel-open:text-text-primary"
+          className="group/collapsible flex h-8 min-h-8 w-full min-w-0 touch-manipulation items-center justify-start gap-0 rounded-lg bg-transparent ps-3 pe-2 text-start system-sm-medium text-text-secondary select-none group-hover/item:bg-state-base-hover hover:bg-state-base-hover hover:text-text-primary focus-visible:-outline-offset-2 data-panel-open:text-text-primary"
         >
           {providerDetails}
           {!isShowCanNotChooseMCPTip && !canNotSelectMultiple && selectedStatus && (
@@ -293,4 +292,4 @@ function Tool({
     </Collapsible>
   )
 }
-export default React.memo(Tool)
+export default memo(Tool)

@@ -1,13 +1,11 @@
 'use client'
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
-import { PlusIcon } from '@heroicons/react/20/solid'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiInformation2Line } from '@remixicon/react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import AppIcon from '@/app/components/base/app-icon'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { AppTypeIcon, AppTypeLabel } from '../../type-selector'
@@ -86,7 +84,7 @@ const AppCard = ({ app, canCreate, onCreate, onPreview }: AppCardProps) => {
           >
             {canCreate && (
               <Button variant="primary" aria-labelledby={`${id}-use ${id}-name`} onClick={onCreate}>
-                <PlusIcon aria-hidden="true" className="size-4" />
+                <span aria-hidden="true" className="i-ri-add-line size-4" />
                 <span id={`${id}-use`} className="text-xs">
                   {t(($) => $['newApp.useTemplate'], { ns: 'app' })}
                 </span>
@@ -94,7 +92,7 @@ const AppCard = ({ app, canCreate, onCreate, onPreview }: AppCardProps) => {
             )}
             {canViewApp && (
               <Button aria-labelledby={`${id}-details ${id}-name`} onClick={handleShowTryAppPanel}>
-                <RiInformation2Line aria-hidden="true" className="size-4" />
+                <span aria-hidden="true" className="i-ri-information-2-line size-4" />
                 <span id={`${id}-details`}>{t(($) => $['appCard.try'], { ns: 'explore' })}</span>
               </Button>
             )}
