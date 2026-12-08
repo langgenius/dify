@@ -1038,7 +1038,7 @@ def test_create_or_update_app_forwards_imported_agent_purge_ids(monkeypatch: pyt
     )
     retire_unowned = Mock()
     monkeypatch.setattr(
-        "services.app_dsl_service.WorkflowAgentRetirementService.retire_unowned",
+        "services.app_dsl_service.retire_unowned_workflow_agents",
         retire_unowned,
     )
 

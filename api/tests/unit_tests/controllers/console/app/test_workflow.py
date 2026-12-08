@@ -310,6 +310,7 @@ def test_delete_workflow_retires_candidates_only_after_transaction_exit(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     transaction_fails: bool,
+    application_service_graph: ApplicationServices,
 ) -> None:
     current_user = SimpleNamespace(id="account-1")
     app_model = SimpleNamespace(id="app-1", tenant_id="tenant-1")
@@ -336,7 +337,8 @@ def test_delete_workflow_retires_candidates_only_after_transaction_exit(
     )
     monkeypatch.setattr(workflow_module, "db", SimpleNamespace(engine=object()))
     retire_unowned = Mock(side_effect=lambda **_kwargs: events.append("retire"))
-    monkeypatch.setattr(workflow_module.WorkflowAgentRetirementService, "retire_unowned", retire_unowned)
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
+    monkeypatch.setattr(application_service_graph.workflow_agent_retirement, "retire_unowned", retire_unowned)
 
     with app.test_request_context("/apps/app-1/workflows/workflow-1", method="DELETE"):
         if transaction_fails:

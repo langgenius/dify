@@ -77,7 +77,6 @@ from models.dataset import Pipeline
 from models.model import EndUser
 from models.workflow import Workflow
 from repositories.knowledge.dataset_read_repository import get_dataset_for_tenant
-from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
 from services.errors.llm import InvokeRateLimitError
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
@@ -874,7 +873,7 @@ class RagPipelineByIdApi(Resource):
             except ValueError as e:
                 raise NotFound(str(e)) from e
 
-        WorkflowAgentRetirementService.retire_unowned(
+        application_services().workflow_agent_retirement.retire_unowned(
             tenant_id=pipeline.tenant_id,
             agent_ids=retirement_candidates,
             account_id=current_user.id,
