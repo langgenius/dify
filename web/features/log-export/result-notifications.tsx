@@ -17,9 +17,10 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
+import { MAIN_CONTENT_ID } from '@/app/components/main-nav/skip-link'
 import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 import { subscribeLogExportResultChanges } from '@/service/console/policies/shared'
@@ -91,6 +92,10 @@ function LogExportResultTracker({
     result: Result
     task: LogExportRetryResponse
   }>()
+  const cardsRef = useRef<HTMLElement>(null)
+  const focusedControlRef = useRef<HTMLElement>(null)
+  const retryPopupRef = useRef<HTMLDivElement>(null)
+  const retryReturnFocusRef = useRef<HTMLElement>(null)
   const liveRegionRef = useRef<HTMLDivElement>(null)
   const observedResultsRef = useRef<{
     ids: Set<string>
@@ -142,6 +147,21 @@ function LogExportResultTracker({
     ...pageResults.map((result) => Date.parse(result.expires_at)).filter((expiry) => expiry > now),
   )
   const { fetchNextPage, hasNextPage, isFetching, isError } = query
+
+  function fallbackFocus() {
+    return (
+      cardsRef.current?.querySelector<HTMLElement>(
+        'button:not([disabled]):not([aria-disabled="true"])',
+      ) ?? document.querySelector<HTMLElement>(`a[href="#${MAIN_CONTENT_ID}"]`)
+    )
+  }
+
+  useLayoutEffect(() => {
+    const control = focusedControlRef.current
+    if (!control || control.isConnected || retryDialog) return
+    focusedControlRef.current = null
+    if (document.activeElement === document.body) fallbackFocus()?.focus({ preventScroll: true })
+  })
 
   useEffect(() => {
     const pages = query.data?.pages
@@ -255,8 +275,16 @@ function LogExportResultTracker({
       />
       {shown.length > 0 && (
         <section
+          ref={cardsRef}
           aria-label={t(($) => $['export.title'], { ns: 'appLog' })}
           className="flex shrink-0 flex-col gap-2"
+          onFocusCapture={(event) => {
+            if (event.target instanceof HTMLElement) focusedControlRef.current = event.target
+          }}
+          onBlurCapture={(event) => {
+            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
+              focusedControlRef.current = null
+          }}
         >
           {shown.map((result) => (
             <LogExportResultCard
@@ -285,7 +313,12 @@ function LogExportResultTracker({
                   downloadUrl({ url })
                 } else {
                   retry.mutate(resultInput(result, scope), {
-                    onSuccess: (task) => setRetryDialog({ result, task }),
+                    onSuccess: (task) => {
+                      const active = document.activeElement
+                      retryReturnFocusRef.current =
+                        active instanceof HTMLElement && active !== document.body ? active : null
+                      setRetryDialog({ result, task })
+                    },
                   })
                 }
               }}
@@ -318,7 +351,16 @@ function LogExportResultTracker({
         open={retryDialog !== undefined}
         onOpenChange={(open) => !open && !retryPending && setRetryDialog(undefined)}
       >
-        <DialogContent>
+        <DialogContent
+          ref={retryPopupRef}
+          finalFocus={() => {
+            const active = document.activeElement
+            if (active !== document.body && !retryPopupRef.current?.contains(active)) return false
+            return retryReturnFocusRef.current?.isConnected
+              ? retryReturnFocusRef.current
+              : fallbackFocus()
+          }}
+        >
           {retryDialog && (
             <LogExportResultRetryContent
               scope={scope}

@@ -18,6 +18,7 @@ import {
   taskId,
 } from '@/app/components/app/log/__tests__/log-export-fixtures'
 import { logsStateCache } from '@/app/components/app/log/list-query'
+import { MAIN_CONTENT_ID, SkipLink } from '@/app/components/main-nav/skip-link'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import appLog from '@/i18n/locales/en-US/app-log.json'
@@ -185,6 +186,7 @@ function ConsolePage({ withLogs }: { withLogs: boolean }) {
   const [logs, setLogs] = useState(withLogs)
   return (
     <div className="flex h-dvh flex-col bg-background-body">
+      <SkipLink>{common['navigation.skipToMain']}</SkipLink>
       {logs ? (
         <>
           <button type="button" onClick={() => setLogs(false)}>
@@ -199,7 +201,7 @@ function ConsolePage({ withLogs }: { withLogs: boolean }) {
           />
         </>
       ) : (
-        <main className="p-8">
+        <main id={MAIN_CONTENT_ID} className="p-8">
           <h1 className="title-2xl-semi-bold text-text-primary">Workspace</h1>
           <button type="button">Workspace control</button>
         </main>
@@ -374,8 +376,12 @@ it('shows at most three offline results, refills on dismissal, and uses one card
   await expect.element(cardRegion().getByText('Agent logs')).not.toBeInTheDocument()
   await cardRegion().getByRole('button', { name: 'View 1 more' }).click()
   await expect.element(cardRegion().getByText('Agent logs')).toBeVisible()
+  await expect.element(cardRegion().getByRole('button', { name: 'Download' })).toHaveFocus()
   await cardRegion().getByRole('button', { name: 'Back' }).click()
   expect(cardRegion().getByRole('article').elements()).toHaveLength(3)
+  await expect
+    .element(cardRegion().getByRole('article').first().getByRole('button', { name: 'Download' }))
+    .toHaveFocus()
   await cardRegion().getByRole('article').first().getByRole('button', { name: 'Close' }).click()
   await expect.element(cardRegion().getByText('Agent logs')).toBeVisible()
   await expect.poll(() => resultActions().delete.mock.calls.length).toBe(1)
@@ -437,6 +443,7 @@ it('does not advance on a failed or filtered-empty next page, and can still reac
   await viewMore.click()
   await expect.element(cardRegion().getByText('Later')).toBeVisible()
   await expect.element(cardRegion().getByText('First')).not.toBeInTheDocument()
+  await expect.element(cardRegion().getByRole('button', { name: 'Download' })).toHaveFocus()
   await expect.element(announcement()).toHaveTextContent('')
   await cardRegion().getByRole('button', { name: 'Back' }).click()
   await expect.element(cardRegion().getByText('First')).toBeVisible()
@@ -516,6 +523,32 @@ it('announces new terminal results once without announcing initial history, pagi
   announceOtherTab()
   await expect.element(cardRegion()).not.toBeInTheDocument()
   await expect.element(announcement()).toHaveTextContent('')
+})
+
+it('restores keyboard focus after a dismissed card disappears without moving focus from another control', async () => {
+  resultsByScope.set(scopeKey(currentScope), [
+    createResult(),
+    createResult({ task_id: retryId, status: 'failed' }),
+  ])
+  const pending = hold(resultActions().delete)
+  await renderConsole()
+  const other = page.getByRole('button', { name: 'Workspace control' })
+  const close = readyCard().getByRole('button', { name: 'Close' })
+  await other.click()
+  await userEvent.tab()
+  await userEvent.tab()
+  await expect.element(close).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  await pending.arrived
+  await other.click()
+  pending.release()
+  await expect.element(readyCard()).not.toBeInTheDocument()
+  await expect.element(other).toHaveFocus()
+  await failedCard().getByRole('button', { name: 'Close' }).click()
+  await expect.element(cardRegion()).not.toBeInTheDocument()
+  await expect
+    .element(page.getByRole('link', { name: common['navigation.skipToMain'] }))
+    .toHaveFocus()
 })
 
 it('downloads through the existing kind/workspace route, and consumes the card across tabs', async () => {
@@ -629,9 +662,29 @@ it('keeps a failed result on retry error and opens progress for a successful ret
     query: currentScope,
   })
   await dialog().getByRole('button', { name: 'Close' }).last().click()
+  await expect.element(dialog()).not.toBeInTheDocument()
+  await expect
+    .element(page.getByRole('link', { name: common['navigation.skipToMain'] }))
+    .toHaveFocus()
   finish('failed', retryId)
   await expect.element(failedCard()).toBeVisible()
   expect(resultPage(currentScope)[0]?.task_id).toBe(retryId)
+})
+
+it('returns keyboard focus to a remaining card when the retry opener is consumed', async () => {
+  resultsByScope.set(scopeKey(currentScope), [
+    createResult({ status: 'failed' }),
+    createResult({ task_id: v4(), app_name: 'Other export' }),
+  ])
+  await renderConsole()
+  await page.getByRole('button', { name: 'Workspace control' }).click()
+  await userEvent.tab()
+  await expect.element(failedCard().getByRole('button', { name: 'Try again' })).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  await expect.element(dialog().getByText('Waiting to start…')).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(dialog()).not.toBeInTheDocument()
+  await expect.element(readyCard().getByRole('button', { name: 'Download' })).toHaveFocus()
 })
 
 it('uses the active account and workspace after switching, and hides results after a role change', async () => {
