@@ -415,7 +415,7 @@ async function editAllSettings(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
     within(picker).getByRole('radio', { name: 'datasetSettings.form.permissionsInvitedMembers' }),
   )
-  await user.click(within(picker).getByRole('button', { name: /Team Member/ }))
+  await user.click(within(picker).getByRole('option', { name: /Team Member/ }))
   await user.keyboard('{Escape}')
   expectNoWrites()
   for (const name of ['knowledgeSpace.apiAgentAccess', 'knowledgeSettings.workflowAccess']) {
@@ -1458,19 +1458,12 @@ describe('KnowledgeSettingsPage workflows', () => {
       }),
     )
 
-    const search = within(picker).getByRole('searchbox', { name: 'common.operation.search' })
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    try {
-      const searchUser = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-      await searchUser.type(search, 'Team')
-      await act(async () => vi.advanceTimersByTimeAsync(500))
-      expect(within(picker).getByRole('button', { name: /Team Member/ })).toBeInTheDocument()
-      expect(
-        within(picker).queryByRole('button', { name: /Workspace owner/ }),
-      ).not.toBeInTheDocument()
-    } finally {
-      vi.useRealTimers()
-    }
+    const search = within(picker).getByRole('combobox', { name: 'common.operation.search' })
+    await user.type(search, 'team')
+    expect(within(picker).getByRole('option', { name: /Team Member/ })).toBeInTheDocument()
+    expect(
+      within(picker).queryByRole('option', { name: /Workspace owner/ }),
+    ).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'common.operation.add' })).not.toBeInTheDocument()
   })
 
@@ -2679,7 +2672,7 @@ describe('KnowledgeSettingsPage workflows', () => {
         name: /datasetSettings\.form\.permissionsOnlyMe/,
       }),
     ).toBeDisabled()
-    await user.click(within(picker).getByRole('button', { name: /Team Member/ }))
+    await user.click(within(picker).getByRole('option', { name: /Team Member/ }))
     await user.click(screen.getByRole('button', { name: 'knowledgeSettings.settings.saveChanges' }))
 
     await waitFor(() =>

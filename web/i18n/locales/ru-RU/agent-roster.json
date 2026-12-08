@@ -116,6 +116,7 @@
   "external.filters.disabled": "Отключены",
   "external.filters.enabled": "Включены",
   "external.filters.label": "Статус внешнего агента",
+  "external.list.noAccess": "Ваша роль в рабочем пространстве не позволяет просматривать внешних агентов.",
   "external.monitoring.allApps": "Все приложения",
   "external.monitoring.apps": "Приложения",
   "external.monitoring.averageCallDuration": "Средняя длительность вызова",

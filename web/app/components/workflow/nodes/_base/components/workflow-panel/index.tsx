@@ -1,4 +1,4 @@
-import type { CSSProperties, FC, KeyboardEvent, ReactNode } from 'react'
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import type { SimpleSubscription } from '@/app/components/plugins/plugin-detail-panel/subscription-list/types'
 import type { TracingPanelProps } from '@/app/components/workflow/run/tracing-panel'
 import type { Node } from '@/app/components/workflow/types'
@@ -6,12 +6,10 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiCloseLine } from '@remixicon/react'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { debounce } from 'es-toolkit/compat'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
-import * as React from 'react'
 import { cloneElement, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ResizeHandle from '@/app/components/base/resize-handle'
@@ -105,7 +103,7 @@ type BasePanelProps = {
   data: Node['data']
 }
 
-const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
+const BasePanel = ({ id, data, children }: BasePanelProps) => {
   const { t } = useTranslation(['common', 'workflow', 'workflowDebug', 'agentRoster'])
   const panelId = useId()
   const language = useLanguage()
@@ -743,7 +741,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
                 aria-label={t(($) => $['operation.close'], { ns: 'common' })}
                 onClick={() => handleNodeSelect(id, true)}
               >
-                <RiCloseLine aria-hidden className="size-4" />
+                <span aria-hidden="true" className="i-ri-close-line size-4" />
               </IconButton>
             </div>
           </div>
@@ -795,7 +793,11 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
         )}
 
         {!isStartPlaceholderPanel && (
-          <TabsPanel value={TabType.settings} className="flex flex-1 flex-col overflow-y-auto">
+          <TabsPanel
+            value={TabType.settings}
+            data-workflow-node-editor-area
+            className="flex flex-1 flex-col overflow-y-auto"
+          >
             {needsToolAuth && (
               <ToolAuthorization
                 nodeId={id}

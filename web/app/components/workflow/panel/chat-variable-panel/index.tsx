@@ -1,4 +1,5 @@
 import type { ConversationVariable } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -227,9 +228,7 @@ const ChatVariablePanel = () => {
       </div>
       <CollapsiblePanel render={<div className="shrink-0 px-3 pt-2.5 pb-2" />}>
         <div className="relative rounded-2xl bg-background-section-burn p-3">
-          <div className="inline-block rounded-[5px] border border-divider-deep px-1.25 py-0.75 system-2xs-medium-uppercase text-text-tertiary">
-            TIPS
-          </div>
+          <Badge>TIPS</Badge>
           <div className="mt-1 mb-4 system-sm-regular text-text-secondary">
             {t(($) => $['chatVariable.panelDescription'], { ns: 'workflow' })}
           </div>

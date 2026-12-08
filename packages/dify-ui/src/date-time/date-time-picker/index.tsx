@@ -5,6 +5,8 @@ import type {
   PickerClearProps,
   PickerContentProps,
   PickerFieldProps,
+  PickerGroupProps,
+  PickerIconProps,
   PickerLabelProps,
   PickerTriggerProps,
   PickerValueProps,
@@ -25,6 +27,8 @@ import { PickerPanel, PickerPanelHeader } from '../internal/picker-panel'
 import {
   PickerClear,
   PickerContent,
+  PickerGroup,
+  PickerIcon,
   PickerLabel,
   PickerRoot,
   PickerTrigger,
@@ -81,8 +85,8 @@ type ContextValue = Omit<
   commit: (value: Date | null, details: DateTimePickerChangeEventDetails) => boolean
 }
 const Context = React.createContext<ContextValue | null>(null)
-function useContext() {
-  const context = React.useContext(Context)
+function useDateTimePickerContext() {
+  const context = React.use(Context)
   if (!context) throw new Error('DateTimePicker parts require DateTimePicker.')
   return context
 }
@@ -145,7 +149,7 @@ function DateTimePicker({
   const labels = { ...defaultLabels, ...props.labels }
 
   return (
-    <Context.Provider value={{ ...props, value, commit, labels }}>
+    <Context value={{ ...props, value, commit, labels }}>
       <PickerRoot
         {...props}
         invalid={props.invalid || unavailable}
@@ -172,7 +176,7 @@ function DateTimePicker({
       >
         {children}
       </PickerRoot>
-    </Context.Provider>
+    </Context>
   )
 }
 type DateTimePickerTriggerProps = PickerTriggerProps
@@ -182,10 +186,20 @@ type DateTimePickerLabelProps = PickerLabelProps
 type DateTimePickerValueProps = PickerValueProps
 const DateTimePickerTrigger = PickerTrigger
 const DateTimePickerClear = PickerClear
+type DateTimePickerGroupProps = PickerGroupProps
+type DateTimePickerIconProps = PickerIconProps
+const DateTimePickerGroup = PickerGroup
+/**
+ * The decorative trailing icon of a custom Trigger, hidden while Clear takes its place.
+ * Renders a `<span>` element.
+ */
+function DateTimePickerIcon(props: DateTimePickerIconProps) {
+  return <PickerIcon {...props} glyph="i-dify-ui-ri-calendar-line" />
+}
 const DateTimePickerLabel = PickerLabel
 const DateTimePickerValue = PickerValue
 function DateTimePickerContent(props: DateTimePickerContentProps) {
-  const { value, timeZone, labels } = useContext()
+  const { value, timeZone, labels } = useDateTimePickerContext()
   return (
     <PickerContent {...props} closeLabel={labels.close}>
       <Session key={`${value?.getTime() ?? ''}-${timeZone}`} />
@@ -204,7 +218,7 @@ function Session() {
     isTimeUnavailable,
     labels,
     hourCycle,
-  } = useContext()
+  } = useDateTimePickerContext()
   const { close, canEdit, readOnly } = usePickerContext()
   const [draft, setDraft] = React.useState(() => getZonedWallTime(value ?? new Date(), timeZone))
   const [displayMonth, setDisplayMonth] = React.useState(() =>
@@ -305,7 +319,7 @@ function Session() {
                 onClick={() => changeView('time')}
               >
                 <span
-                  className="i-ri-time-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+                  className="i-dify-ui-ri-time-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
                   aria-hidden="true"
                 />
                 {timeText}
@@ -334,7 +348,7 @@ function Session() {
               >
                 <span
                   aria-hidden="true"
-                  className="i-ri-calendar-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+                  className="i-dify-ui-ri-calendar-line size-3 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
                 />
                 {labels.backToDate}
               </Button>
@@ -379,6 +393,8 @@ export {
   DateTimePicker,
   DateTimePickerClear,
   DateTimePickerContent,
+  DateTimePickerGroup,
+  DateTimePickerIcon,
   DateTimePickerLabel,
   DateTimePickerTrigger,
   DateTimePickerValue,
@@ -388,6 +404,8 @@ export type {
   DateTimePickerChangeEventReason,
   DateTimePickerClearProps,
   DateTimePickerContentProps,
+  DateTimePickerGroupProps,
+  DateTimePickerIconProps,
   DateTimePickerLabelProps,
   DateTimePickerProps,
   DateTimePickerTriggerProps,

@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ToolIconSources } from './hooks/use-tool-icon'
 import type { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -121,7 +120,7 @@ const pluginCategories: Partial<Record<BlockEnum, PluginCategoryEnum>> = {
 
 const artworkSizes = { xs: 16, sm: 20, md: 24 } as const
 
-const BlockIcon: FC<BlockIconProps> = (props) => {
+const BlockIcon = (props: BlockIconProps) => {
   const { type, size = 'sm', className, iconClassName, toolIcon, toolIconDark } = props
   const isStart = type === BlockEnum.Start
   const isStartPlaceholder = type === BlockEnum.StartPlaceholder
@@ -198,7 +197,7 @@ const BlockIcon: FC<BlockIconProps> = (props) => {
   )
 }
 
-export const VarBlockIcon: FC<BlockIconProps> = ({ type, className }) => {
+export const VarBlockIcon = ({ type, className }: BlockIconProps) => {
   return <>{getIcon(type, `w-3 h-3 ${className}`)}</>
 }
 

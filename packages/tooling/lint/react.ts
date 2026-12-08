@@ -22,12 +22,13 @@ export const disabledReactCompilerRules = {
   'react/void-use-memo': 'off',
 } satisfies OxlintRules
 
-/** React, TanStack Query, styling-contract, and UI-governance overrides for `web/` and shared `packages/dify-ui/`. */
+/** React, TanStack Query, styling-contract, and UI-governance overrides for `web/` and Dify UI with its documentation site. */
 export const webReactOverrides = [
   {
     files: [
       'web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
       'packages/dify-ui/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+      'packages/dify-ui-docs/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     ],
     rules: {
       'react/iframe-missing-sandbox': 'error',
@@ -45,13 +46,13 @@ export const webReactOverrides = [
       'eslint-react/no-component-will-mount': 'error',
       'eslint-react/no-component-will-receive-props': 'error',
       'eslint-react/no-component-will-update': 'error',
-      'eslint-react/no-context-provider': 'warn',
+      'eslint-react/no-context-provider': 'error',
       'eslint-react/no-create-ref': 'error',
       'eslint-react/no-forward-ref': 'error',
       'eslint-react/no-nested-lazy-component-declarations': 'error',
       'eslint-react/no-unnecessary-use-prefix': 'error',
       'eslint-react/no-unused-class-component-members': 'error',
-      'eslint-react/no-use-context': 'warn',
+      'eslint-react/no-use-context': 'error',
       'eslint-react/use-state': 'warn',
       'eslint-react/jsx-no-children-prop-with-children': 'error',
       'eslint-react/jsx-no-key-after-spread': 'error',
@@ -89,6 +90,18 @@ export const webReactOverrides = [
       'no-barrel-files/no-barrel-files': 'error',
       ...tanstackQueryRules,
       'dify/no-query-data-type-parameters': 'error',
+      'unicorn/import-style': [
+        'error',
+        {
+          extendDefaultStyles: false,
+          styles: {
+            react: { named: true },
+            'react-dom': { named: true },
+            'react-dom/client': { named: true },
+            'react-dom/server': { named: true },
+          },
+        },
+      ],
       'react/only-export-components': [
         'error',
         {
@@ -99,14 +112,14 @@ export const webReactOverrides = [
     },
   },
   {
-    files: ['web/**/*.{jsx,tsx}'],
+    files: ['web/**/*.{jsx,tsx}', 'packages/dify-ui-docs/**/*.{jsx,tsx}'],
     rules: stylingContractRules,
   },
   {
-    files: ['web/**/*.tsx'],
+    files: ['web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
     rules: {
       'dify/prefer-tailwind-icons': [
-        'warn',
+        'error',
         {
           prefix: 'i-',
           propMappings: {
@@ -119,18 +132,6 @@ export const webReactOverrides = [
               source: '^@remixicon/react$',
               name: '^(?<set>Ri)(?<name>.+)$',
             },
-            {
-              source: '^@(?<set>heroicons)/react/24/outline$',
-              name: '^(?<name>.*)Icon$',
-            },
-            {
-              source: '^@(?<set>heroicons)/react/24/(?<variant>solid)$',
-              name: '^(?<name>.*)Icon$',
-            },
-            {
-              source: '^@(?<set>heroicons)/react/(?<variant>\\d+/(?:solid|outline))$',
-              name: '^(?<name>.*)Icon$',
-            },
           ],
         },
       ],
@@ -140,6 +141,7 @@ export const webReactOverrides = [
     files: [
       'web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
       'packages/dify-ui/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+      'packages/dify-ui-docs/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     ],
     excludeFiles: [
       '**/__tests__/**',
@@ -173,9 +175,12 @@ export const webReactOverrides = [
   },
 ] satisfies OxlintOverride[]
 
-/** Component and hook style rules specific to `packages/dify-ui`. */
+/** Component and hook style rules for Dify UI and its documentation site. */
 export const difyUiComponentReactOverride = {
-  files: ['packages/dify-ui/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
+  files: [
+    'packages/dify-ui/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    'packages/dify-ui-docs/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+  ],
   rules: {
     'func-names': ['error', 'as-needed'],
     'id-denylist': ['error', 'e'],
@@ -206,7 +211,5 @@ export const difyUiComponentReactOverride = {
         additionalHooks: 'useIsoLayoutEffect',
       },
     ],
-    'eslint-react/no-context-provider': 'off',
-    'eslint-react/no-use-context': 'off',
   },
 } satisfies OxlintOverride

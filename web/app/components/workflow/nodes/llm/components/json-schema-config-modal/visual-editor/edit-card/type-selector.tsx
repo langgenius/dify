@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ArrayType, Type } from '../../../../types'
 import {
   Select,
@@ -12,7 +11,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import { RiCheckLine } from '@remixicon/react'
 
 export type TypeItem = {
   value: Type | ArrayType
@@ -25,7 +23,7 @@ type TypeSelectorProps = {
   onSelect: (item: TypeItem) => void
 }
 
-const TypeSelector: FC<TypeSelectorProps> = ({ items, currentValue, onSelect }) => {
+const TypeSelector = ({ items, currentValue, onSelect }: TypeSelectorProps) => {
   return (
     <Select<Type | ArrayType>
       value={currentValue}
@@ -51,7 +49,12 @@ const TypeSelector: FC<TypeSelectorProps> = ({ items, currentValue, onSelect }) 
                       <SelectItemText className="px-1 system-sm-medium text-text-secondary">
                         {item.text}
                       </SelectItemText>
-                      {state.selected && <RiCheckLine className="size-4 text-text-accent" />}
+                      {state.selected && (
+                        <span
+                          aria-hidden="true"
+                          className="i-ri-check-line size-4 text-text-accent"
+                        />
+                      )}
                       <SelectItemIndicator className="hidden" />
                     </div>
                   )}

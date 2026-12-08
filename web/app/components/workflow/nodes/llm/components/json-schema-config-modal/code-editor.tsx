@@ -1,10 +1,9 @@
 import type { OnMount } from '@monaco-editor/react'
-import type { FC } from 'react'
+import type { HTMLAttributes, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import copy from 'copy-to-clipboard'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import LazyMonacoEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor/lazy-monaco-editor'
 import { useResolvedTheme } from '@/features/theme/hooks'
@@ -18,8 +17,8 @@ type CodeEditorProps = {
   hideTopMenu?: boolean
   onFocus?: () => void
   onBlur?: () => void
-  topContent?: React.ReactNode
-} & React.HTMLAttributes<HTMLDivElement>
+  topContent?: ReactNode
+} & HTMLAttributes<HTMLDivElement>
 
 type MonacoEditor = {
   getAction: (id: string) => { run: () => unknown } | null
@@ -31,7 +30,7 @@ type Monaco = {
   }
 }
 
-const CodeEditor: FC<CodeEditorProps> = ({
+const CodeEditor = ({
   value,
   onUpdate,
   showFormatButton = true,
@@ -42,12 +41,12 @@ const CodeEditor: FC<CodeEditorProps> = ({
   className,
   onFocus,
   onBlur,
-}) => {
+}: CodeEditorProps) => {
   const { t } = useTranslation(['common'])
   const theme = useResolvedTheme()
   const monacoRef = useRef<Monaco | null>(null)
   const editorRef = useRef<MonacoEditor | null>(null)
-  const [isMounted, setIsMounted] = React.useState(false)
+  const [isMounted, setIsMounted] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -209,4 +208,4 @@ const CodeEditor: FC<CodeEditorProps> = ({
   )
 }
 
-export default React.memo(CodeEditor)
+export default memo(CodeEditor)

@@ -4,7 +4,7 @@ import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
-import { setupFakeApi } from '@/test/fake-api'
+import { apiError, setupFakeApi } from '@/test/fake-api'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import SelectDataSet from '../index'
 
@@ -148,6 +148,56 @@ it('appends the next page after native scrolling while keeping the first page an
   await expect
     .element(screen.getByRole('list', { name: 'Selected knowledge' }).getByRole('listitem'))
     .toHaveTextContent('Final dataset')
+  expect(fake.console.datasets.get).toHaveBeenCalledTimes(2)
+})
+
+it('requests the next page only after the list scrolls near its end', async () => {
+  fake.console.datasets.get
+    .mockResolvedValueOnce(
+      response(
+        Array.from({ length: 20 }, (_, index) => dataset(`Dataset ${index + 1}`)),
+        1,
+        true,
+      ),
+    )
+    .mockResolvedValueOnce(response([dataset('Final dataset')], 2))
+  const screen = await setup()
+  const dialog = screen.getByRole('dialog')
+  const lastOfFirstPage = dialog.getByRole('button', { name: /^Dataset 20 / })
+  await expect.element(lastOfFirstPage).toBeInTheDocument()
+  await new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  )
+  expect(fake.console.datasets.get).toHaveBeenCalledOnce()
+
+  lastOfFirstPage.element().scrollIntoView({ block: 'end' })
+
+  await expect.element(dialog.getByRole('button', { name: /^Final dataset/ })).toBeInTheDocument()
+  expect(fake.console.datasets.get).toHaveBeenCalledTimes(2)
+})
+
+it('keeps loading when the first page has no selectable knowledge', async () => {
+  fake.console.datasets.get
+    .mockResolvedValueOnce(response([dataset('Unindexed', { indexing_technique: null })], 1, true))
+    .mockResolvedValueOnce(response([dataset('Indexed')], 2))
+  const screen = await setup()
+  const dialog = screen.getByRole('dialog')
+  await expect.element(dialog.getByRole('button', { name: /^Indexed/ })).toBeInTheDocument()
+  await expect
+    .element(dialog.getByText('appDebug.feature.dataSet.noDataSet'))
+    .not.toBeInTheDocument()
+})
+
+it('shows the empty state when the next page fails before any knowledge is selectable', async () => {
+  fake.console.datasets.get
+    .mockResolvedValueOnce(response([dataset('Unindexed', { indexing_technique: null })], 1, true))
+    .mockRejectedValueOnce(apiError({ status: 503, message: 'datasets unavailable' }))
+  const screen = await setup()
+  const dialog = screen.getByRole('dialog')
+  await expect.element(dialog.getByText('appDebug.feature.dataSet.noDataSet')).toBeVisible()
+  await expect
+    .element(dialog.getByRole('button', { name: 'common.operation.add', exact: true }))
+    .toBeDisabled()
   expect(fake.console.datasets.get).toHaveBeenCalledTimes(2)
 })
 

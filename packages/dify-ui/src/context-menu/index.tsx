@@ -231,7 +231,7 @@ function ContextMenuCheckboxItemIndicator({
       className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
       {...props}
     >
-      <span aria-hidden className="i-ri-check-line h-4 w-4" />
+      <span aria-hidden className="i-dify-ui-ri-check-line h-4 w-4" />
     </BaseContextMenu.CheckboxItemIndicator>
   )
 }
@@ -250,7 +250,7 @@ function ContextMenuRadioItemIndicator({
       className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
       {...props}
     >
-      <span aria-hidden className="i-ri-check-line h-4 w-4" />
+      <span aria-hidden className="i-dify-ui-ri-check-line h-4 w-4" />
     </BaseContextMenu.RadioItemIndicator>
   )
 }
@@ -282,7 +282,7 @@ function ContextMenuSubmenuTrigger({
       {children}
       <span
         aria-hidden
-        className="ms-auto i-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary [&:dir(rtl)]:-scale-x-100"
+        className="ms-auto i-dify-ui-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary [&:dir(rtl)]:-scale-x-100"
       />
     </BaseContextMenu.SubmenuTrigger>
   )

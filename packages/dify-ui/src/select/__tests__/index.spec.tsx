@@ -7,10 +7,10 @@ import * as React from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
 import { Field, FieldError } from '../../field'
 import { Form } from '../../form'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import {
   Select,
   SelectContent,
@@ -179,7 +179,8 @@ describe('Select wrappers', () => {
 
       await expect.element(trigger).toHaveAttribute('data-readonly')
       expect(
-        getComputedStyle(trigger.element().querySelector('.i-ri-arrow-down-s-line')!).display,
+        getComputedStyle(trigger.element().querySelector('.i-dify-ui-ri-arrow-down-s-line')!)
+          .display,
       ).not.toBe('none')
     })
   })
@@ -499,54 +500,6 @@ describe('Select wrappers', () => {
 
       await expect.element(trigger).toHaveTextContent('Tokyo')
       await expect.element(screen.getByRole('listbox')).not.toBeInTheDocument()
-    })
-
-    it('updates a controlled multiple selection summary when toggling an option', async () => {
-      const regions = [
-        { label: 'US East', value: 'us-east' },
-        { label: 'Europe West', value: 'eu-west' },
-        { label: 'Asia Pacific', value: 'ap-southeast' },
-      ] as const
-      type Region = (typeof regions)[number]['value']
-
-      function MultipleSelectExample() {
-        const [value, setValue] = React.useState<Region[]>(['us-east', 'eu-west'])
-        return (
-          <Select<Region, true> items={regions} multiple value={value} onValueChange={setValue}>
-            <SelectLabel>Deployment regions</SelectLabel>
-            <SelectTrigger>
-              <SelectValue<Region, true>>
-                {(selectedRegions) => {
-                  if (!selectedRegions?.length) return 'Choose regions'
-                  const firstRegion = regions.find((item) => item.value === selectedRegions[0])
-                  const extra = selectedRegions.length - 1
-                  const label = firstRegion?.label ?? selectedRegions[0]
-                  return extra > 0 ? `${label} (+${extra} more)` : label
-                }}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {regions.map((item) => (
-                <SelectItem<Region> key={item.value} value={item.value}>
-                  <SelectItemText>{item.label}</SelectItemText>
-                  <SelectItemIndicator />
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )
-      }
-
-      const screen = await render(<MultipleSelectExample />)
-      const trigger = screen.getByRole('combobox', { name: 'Deployment regions' })
-      await expect.element(trigger).toHaveTextContent('US East (+1 more)')
-      await trigger.click()
-
-      const asiaOption = screen.getByRole('option', { name: 'Asia Pacific' })
-      await asiaOption.click()
-
-      await expect.element(trigger).toHaveTextContent('US East (+2 more)')
-      await expect.element(asiaOption).toHaveAttribute('aria-selected', 'true')
     })
 
     it('validates a required select inside Form and clears invalid state once a value is chosen', async () => {

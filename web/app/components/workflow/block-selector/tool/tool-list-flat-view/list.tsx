@@ -1,18 +1,17 @@
 'use client'
-import type { FC, RefObject } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import type { BlockEnum, ToolWithProvider } from '../../../types'
 import type { ToolDefaultValue, ToolValue } from '../../types'
 import type { ToolActionPreviewCardHandle } from '../action-item'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { ViewType } from '../../types'
 import Tool from '../tool'
 
-type Props = Readonly<{
+type Props = {
   payload: ToolWithProvider[]
   previewCardHandle: ToolActionPreviewCardHandle
   isShowLetterIndex: boolean
-  indexBar: React.ReactNode
+  indexBar: ReactNode
   hasSearchText: boolean
   onSelect: (type: BlockEnum, tool: ToolDefaultValue) => void
   canNotSelectMultiple?: boolean
@@ -20,9 +19,9 @@ type Props = Readonly<{
   letters: string[]
   toolRefs: RefObject<Record<string, HTMLDivElement | null>>
   selectedTools?: ToolValue[]
-}>
+}
 
-const ToolViewFlatView: FC<Props> = ({
+const ToolViewFlatView = ({
   letters,
   payload,
   previewCardHandle,
@@ -34,7 +33,7 @@ const ToolViewFlatView: FC<Props> = ({
   onSelectMultiple,
   toolRefs,
   selectedTools,
-}) => {
+}: Props) => {
   const firstLetterToolIds = useMemo(() => {
     const res: Record<string, string> = {}
     letters.forEach((letter) => {
@@ -72,4 +71,4 @@ const ToolViewFlatView: FC<Props> = ({
   )
 }
 
-export default React.memo(ToolViewFlatView)
+export default memo(ToolViewFlatView)

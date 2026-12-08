@@ -20,6 +20,9 @@ from .contracts import ExternalOrigin
 from .io_contracts import ExternalActorRole, JsonObject, OutputField
 from .protocol import ConnectionSpec, GatewayReceipt, ResponseIssue, SendRequest
 
+# Server-owned Overview job option. Its absence identifies existing snapshots.
+OVERVIEW_TEST_FILE_RESULTS = "overview_test_file_results"
+
 
 class RuntimeError(ValueError):
     """Safe use-case failure; code carries no HTTP status or framework object."""

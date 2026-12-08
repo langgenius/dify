@@ -307,6 +307,35 @@ describe('SettingsModal', () => {
       await user.click(permission)
       expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     })
+
+    it('saves toggled partial members without adding the current user to the member list', async () => {
+      const user = userEvent.setup()
+      await renderSettingsModal(
+        createDataset({
+          permission: PermissionLevel.partialMembers,
+          partial_member_list: createMemberList(),
+        }),
+      )
+
+      await user.click(screen.getByRole('button', { name: 'Test User, Member Two' }))
+      const memberTwo = screen.getByRole('option', { name: /Member Two/ })
+      await user.click(memberTwo)
+      expect(memberTwo).toHaveAttribute('aria-selected', 'false')
+      await user.click(memberTwo)
+      expect(memberTwo).toHaveAttribute('aria-selected', 'true')
+      await user.keyboard('{Escape}')
+      await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+
+      await waitFor(() => expect(mockUpdateDatasetSetting).toHaveBeenCalled())
+      expect(mockUpdateDatasetSetting).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            permission: PermissionLevel.partialMembers,
+            partial_member_list: [{ user_id: 'member-2', role: 'editor' }],
+          }),
+        }),
+      )
+    })
   })
 
   // Validation guardrails before saving.

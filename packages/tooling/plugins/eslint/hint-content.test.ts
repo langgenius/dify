@@ -355,13 +355,72 @@ it('allows focus placement, state visibility and decoration without adding an in
 it('rejects nested focus variants while keeping relative feature imports outside the web contract', () => {
   const diagnostics = lintFixture(`
     import { Button as Action } from '@langgenius/dify-ui/button'
+    import { ScrollArea } from '@langgenius/dify-ui/scroll-area'
     import { Input } from './feature'
     const examples = <>
-      <Action className="focus-visible:hover:inset-ring-0 dark:focus-within:inset-ring-red-500! focus:hover:inset-ring-2" />
+      <Action className="focus-visible:hover:inset-ring-0 dark:focus-within:inset-ring-red-500! focus:hover:inset-ring-2 focus:!inset-ring-0 focus-visible:!inset-ring-0 dark:focus:!inset-ring-0 dark:focus-visible:!inset-ring-0 focus-visible:!outline-offset-2 focus:inset-ring focus-visible:inset-ring focus-visible:!inset-ring has-focus:inset-ring-2 group-focus-visible:inset-ring-2 peer-focus:inset-ring-2 in-focus-visible:inset-ring-2 data-focused:inset-ring-2 outline-offset-10 focus-visible:-outline-offset-10 [outline:none] focus-visible:[outline:2px_solid_red] focus-visible:[--tw-ring-color:red]" />
+      <ScrollArea className="inset-ring !inset-ring focus-visible:inset-ring" />
       <Input className="focus:ring-0" />
     </>
   `)
-  expect(diagnostics).toHaveLength(3)
+  expect(diagnostics).toHaveLength(24)
+})
+
+it('rejects InfotipTrigger sizing, arbitrary property, distortion, and pseudo-element bypasses across variants and important modifiers', () => {
+  const rejected = [
+    'size-5',
+    'w-5',
+    'h-5',
+    '[width:32px]',
+    'hover:[width:32px]',
+    '[width:32px]!',
+    '![width:32px]',
+    'md:[height:20px]',
+    'dark:[inline-size:24px]',
+    '[block-size:24px]!',
+    'hover:[min-width:20px]',
+    '[max-height:20px]!',
+    '[aspect-ratio:2/1]',
+    '[scale:1.2]',
+    '[zoom:1.2]',
+    '[display:block]',
+    '[overflow:hidden]',
+    '[background-image:linear-gradient(red,blue)]',
+    'scale-x-125',
+    'zoom-150',
+    'overflow-x-hidden',
+    'block',
+    'shrink-0',
+    'static',
+    'before:-inset-2',
+    'hover:before:-inset-2',
+    "after:content-['x']",
+    "dark:after:content-['x']",
+    '[&::before]:-inset-2',
+    'hover:[&:before]:-inset-2',
+    '[&::BEFORE]:-inset-2',
+    '[&>span]:hidden',
+    '[&::after]:absolute',
+    '[--spacing:1rem]',
+    '[position:static]',
+    'pointer-events-none',
+    '[pointer-events:none]',
+  ]
+  const diagnostics = lintFixture(`
+    import { InfotipTrigger } from '@langgenius/dify-ui/infotip'
+    const example = <InfotipTrigger aria-label="Help" className="${rejected.join(' ')}" />
+  `)
+  expect(diagnostics).toHaveLength(rejected.length)
+  for (const className of rejected) {
+    expect(
+      diagnostics.some(
+        ({ message }) =>
+          message.includes(`"${className}"`) &&
+          message.includes('is outside the InfotipTrigger styling contract.'),
+      ),
+      `Expected diagnostic for "${className}"`,
+    ).toBe(true)
+  }
 })
 
 it('allows segmented control layout and reserves the selection surface for the primitive', () => {
