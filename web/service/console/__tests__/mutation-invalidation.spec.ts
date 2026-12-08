@@ -688,7 +688,7 @@ describe('mutation invalidation with console policies', () => {
     const observer = new MutationObserver(
       client,
       consoleQuery.apps.byAppId.workflows.publish.post.mutationOptions({
-        mutationFn: async () => ({ result: 'success', created_at: 1, has_external_agent: false }),
+        mutationFn: async () => ({ result: 'success', created_at: 1 }),
       }),
     )
     await observer.mutate({ params: { app_id: 'app-1' }, body: {} })

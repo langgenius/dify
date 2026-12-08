@@ -128,7 +128,6 @@ from services.errors.evaluation import (
 )
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
-from services.external_agents.workflow_portability import has_bound_external_node
 from services.external_agents.workflow_runtime import is_external_node
 from services.feature_service import FeatureService
 from services.file_adapters import build_file_service
@@ -1014,8 +1013,8 @@ class WorkflowService:
         account: Account,
         marked_name: str = "",
         marked_comment: str = "",
-    ) -> tuple[datetime, bool]:
-        """Publish and activate a validated evaluator, then return its timestamp and External Agent flag."""
+    ) -> datetime:
+        """Publish and activate an evaluator in one transaction."""
         with sessionmaker(db.engine).begin() as session:
             workflow = self.publish_evaluation_workflow(
                 session=session,
@@ -1029,7 +1028,7 @@ class WorkflowService:
                 app_in_session.workflow_id = workflow.id
                 app_in_session.updated_by = account.id
                 app_in_session.updated_at = naive_utc_now()
-            return workflow.created_at, has_bound_external_node(workflow.graph_dict)
+            return workflow.created_at
 
     def convert_published_workflow_kind(
         self,

@@ -1811,9 +1811,8 @@ export type PublishWorkflowPayload = {
   marked_name?: string | null
 }
 
-export type AppWorkflowPublishResponse = {
+export type WorkflowPublishResponse = {
   created_at: number
-  has_external_agent: boolean
   result: string
   warning?: string | null
 }
@@ -10609,7 +10608,7 @@ export type PostAppsByAppIdWorkflowsPublishError =
   PostAppsByAppIdWorkflowsPublishErrors[keyof PostAppsByAppIdWorkflowsPublishErrors]
 
 export type PostAppsByAppIdWorkflowsPublishResponses = {
-  200: AppWorkflowPublishResponse
+  200: WorkflowPublishResponse
 }
 
 export type PostAppsByAppIdWorkflowsPublishResponse =
@@ -10634,7 +10633,7 @@ export type PostAppsByAppIdWorkflowsPublishEvaluationError =
   PostAppsByAppIdWorkflowsPublishEvaluationErrors[keyof PostAppsByAppIdWorkflowsPublishEvaluationErrors]
 
 export type PostAppsByAppIdWorkflowsPublishEvaluationResponses = {
-  200: AppWorkflowPublishResponse
+  200: WorkflowPublishResponse
 }
 
 export type PostAppsByAppIdWorkflowsPublishEvaluationResponse =

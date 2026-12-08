@@ -1769,11 +1769,10 @@ export const zPublishWorkflowPayload = z.object({
 })
 
 /**
- * AppWorkflowPublishResponse
+ * WorkflowPublishResponse
  */
-export const zAppWorkflowPublishResponse = z.object({
+export const zWorkflowPublishResponse = z.object({
   created_at: z.int(),
-  has_external_agent: z.boolean(),
   result: z.string(),
   warning: z.string().nullish(),
 })
@@ -9891,7 +9890,7 @@ export const zPostAppsByAppIdWorkflowsPublishPath = z.object({
 /**
  * Workflow published successfully
  */
-export const zPostAppsByAppIdWorkflowsPublishResponse = zAppWorkflowPublishResponse
+export const zPostAppsByAppIdWorkflowsPublishResponse = zWorkflowPublishResponse
 
 export const zPostAppsByAppIdWorkflowsPublishEvaluationBody = zPublishWorkflowPayload
 
@@ -9902,7 +9901,7 @@ export const zPostAppsByAppIdWorkflowsPublishEvaluationPath = z.object({
 /**
  * Evaluation workflow published successfully
  */
-export const zPostAppsByAppIdWorkflowsPublishEvaluationResponse = zAppWorkflowPublishResponse
+export const zPostAppsByAppIdWorkflowsPublishEvaluationResponse = zWorkflowPublishResponse
 
 export const zGetAppsByAppIdWorkflowsPublishedRunsByRunIdNodeOutputsPath = z.object({
   app_id: z.uuid(),
