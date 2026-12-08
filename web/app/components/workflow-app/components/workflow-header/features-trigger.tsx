@@ -196,8 +196,9 @@ const FeaturesTrigger = () => {
             toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
           workflowStore.getState().setPublishedAt(res.created_at)
           workflowStore.getState().setLastPublishedHasUserInput(hasUserInputNode)
-          resetWorkflowVersionHistory()
+          void resetWorkflowVersionHistory()
         }
+        return res
       } else {
         throw new Error('Checklist failed')
       }
