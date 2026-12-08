@@ -5,7 +5,7 @@ import type {
   CustomModel,
   ModelProvider,
 } from '../declarations'
-import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
+import type { FormSchema, SchemaFormValues } from '@/app/components/base/schema-form/types'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -26,12 +26,14 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { Form } from '@langgenius/dify-ui/form'
 import { ORPCError } from '@orpc/client'
-import { memo, useCallback, useId, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useId, useImperativeHandle, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EncryptedBottom } from '@/app/components/base/encrypted-bottom'
-import AuthForm from '@/app/components/base/form/form-scenarios/auth'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { SchemaFormFields } from '@/app/components/base/schema-form/schema-fields'
+import { useSchemaFormValues } from '@/app/components/base/schema-form/use-schema-form-values'
 import { TextLink } from '@/app/components/base/text-link'
 import { useAuth } from '@/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-auth'
 import { useCredentialData } from '@/app/components/header/account-setting/model-provider-page/model-auth/hooks/use-credential-data'
@@ -46,6 +48,44 @@ import { useLanguage } from '../hooks'
 import CredentialSelector from '../model-auth/credential-selector'
 import { useModelFormSchemas } from '../model-auth/hooks/use-model-form-schemas'
 import { modelTypeFormat } from '../utils'
+
+const ModelCredentialForm = ({
+  formId,
+  formSchemas,
+  defaultValues,
+  disabled,
+  onSubmit,
+}: {
+  formId: string
+  formSchemas: FormSchema[]
+  defaultValues: SchemaFormValues
+  disabled?: boolean
+  onSubmit: (values: SchemaFormValues) => void
+}) => {
+  const { values, handleValueChange, getSubmitValues } = useSchemaFormValues(
+    formSchemas,
+    defaultValues,
+  )
+
+  return (
+    <Form
+      id={formId}
+      className="space-y-4"
+      onFormSubmit={() => {
+        onSubmit(getSubmitValues({ maskPristineSecrets: true }))
+      }}
+    >
+      <SchemaFormFields
+        schemas={formSchemas}
+        values={values}
+        onValueChange={handleValueChange}
+        disabled={disabled}
+        labelClassName="h-6 mb-1"
+        inputClassName="justify-start"
+      />
+    </Form>
+  )
+}
 
 type ModelModalProps = {
   provider: ModelProvider
@@ -107,7 +147,6 @@ const ModelModal = ({
   const [selectedCredential, setSelectedCredential] = useState<
     (Credential & { addNewCredential?: boolean }) | undefined
   >()
-  const credentialFormRef = useRef<FormRefObject>(null)
   const isEditMode =
     !!credential &&
     !!Object.keys(formSchemasValue || {}).filter((key) => {
@@ -134,7 +173,7 @@ const ModelModal = ({
     [onSuccess, t],
   )
 
-  const handleSave = useCallback(() => {
+  const handleActivateSelectedCredential = useCallback(() => {
     if (doingActionRef.current) return
     if (
       mode === ModelModalModeEnum.addCustomModelToModelList &&
@@ -144,71 +183,78 @@ const ModelModal = ({
       if (!canUseCredential) return
 
       void finish(handleActiveCredential(selectedCredential, model))
-      return
     }
-
-    const canSubmitCredentialForm = credential ? canManageCredential : canCreateCredential
-    if (!canSubmitCredentialForm) return
-
-    const { isCheckValidated, values } = credentialFormRef.current?.getFormValues({
-      needCheckValidatedValues: true,
-      needTransformWhenSecretFieldIsPristine: true,
-    }) || { isCheckValidated: false, values: {} }
-    if (!isCheckValidated) return
-
-    let modelNameAndTypeValues = values
-    if (
-      mode === ModelModalModeEnum.configModelCredential ||
-      (mode === ModelModalModeEnum.addCustomModelToModelList &&
-        selectedCredential?.addNewCredential)
-    ) {
-      const modelContext =
-        model ??
-        (currentCustomConfigurationModelFixedFields
-          ? {
-              model: currentCustomConfigurationModelFixedFields.__model_name,
-              model_type: currentCustomConfigurationModelFixedFields.__model_type,
-            }
-          : undefined)
-      if (!modelContext) return
-
-      modelNameAndTypeValues = {
-        __model_name: modelContext.model,
-        __model_type: modelContext.model_type,
-      }
-    }
-    const { __model_name, __model_type } = modelNameAndTypeValues
-    const { __authorization_name__, ...rest } = values
-    const shouldSaveModelCredential =
-      mode === ModelModalModeEnum.configCustomModel ||
-      mode === ModelModalModeEnum.configModelCredential ||
-      (mode === ModelModalModeEnum.addCustomModelToModelList &&
-        selectedCredential?.addNewCredential)
-    if (shouldSaveModelCredential && (!__model_name || !__model_type)) return
-
-    void finish(
-      handleSaveCredential({
-        credential_id: credential?.credential_id,
-        credentials: rest,
-        name: __authorization_name__,
-        ...(shouldSaveModelCredential ? { model: __model_name, model_type: __model_type } : {}),
-      }),
-      values,
-    )
   }, [
     mode,
     selectedCredential,
     model,
-    currentCustomConfigurationModelFixedFields,
     canUseCredential,
-    canCreateCredential,
-    canManageCredential,
     finish,
     doingActionRef,
     handleActiveCredential,
-    handleSaveCredential,
-    credential,
   ])
+
+  const handleSaveCredentialForm = useCallback(
+    (values: SchemaFormValues) => {
+      if (doingActionRef.current) return
+      const canSubmitCredentialForm = credential ? canManageCredential : canCreateCredential
+      if (!canSubmitCredentialForm) return
+
+      let modelNameAndTypeValues = values
+      if (
+        mode === ModelModalModeEnum.configModelCredential ||
+        (mode === ModelModalModeEnum.addCustomModelToModelList &&
+          selectedCredential?.addNewCredential)
+      ) {
+        const modelContext =
+          model ??
+          (currentCustomConfigurationModelFixedFields
+            ? {
+                model: currentCustomConfigurationModelFixedFields.__model_name,
+                model_type: currentCustomConfigurationModelFixedFields.__model_type,
+              }
+            : undefined)
+        if (!modelContext) return
+
+        modelNameAndTypeValues = {
+          __model_name: modelContext.model,
+          __model_type: modelContext.model_type,
+        }
+      }
+      const { __model_name, __model_type } = modelNameAndTypeValues
+      const { __authorization_name__, ...rest } = values
+      const shouldSaveModelCredential =
+        mode === ModelModalModeEnum.configCustomModel ||
+        mode === ModelModalModeEnum.configModelCredential ||
+        (mode === ModelModalModeEnum.addCustomModelToModelList &&
+          selectedCredential?.addNewCredential)
+      if (shouldSaveModelCredential && (!__model_name || !__model_type)) return
+
+      void finish(
+        handleSaveCredential({
+          credential_id: credential?.credential_id,
+          credentials: rest,
+          name: typeof __authorization_name__ === 'string' ? __authorization_name__ : undefined,
+          ...(shouldSaveModelCredential
+            ? { model: String(__model_name), model_type: String(__model_type) }
+            : {}),
+        }),
+        values,
+      )
+    },
+    [
+      mode,
+      selectedCredential,
+      model,
+      currentCustomConfigurationModelFixedFields,
+      canCreateCredential,
+      canManageCredential,
+      finish,
+      doingActionRef,
+      handleSaveCredential,
+      credential,
+    ],
+  )
 
   const modalTitle = useMemo(() => {
     let label: string = t(($) => $['modelProvider.auth.apiKeyModal.title'], { ns: 'modelProvider' })
@@ -329,11 +375,10 @@ const ModelModal = ({
           </div>
         )}
         {!isLoading && showCredentialForm && (
-          <AuthForm
+          <ModelCredentialForm
+            formId={formId}
             disabled={doingAction}
-            id={formId}
-            preventDefaultSubmit
-            onSubmit={handleSave}
+            onSubmit={handleSaveCredentialForm}
             formSchemas={
               fields.map((formSchema) => {
                 return {
@@ -351,8 +396,6 @@ const ModelModal = ({
               }) as FormSchema[]
             }
             defaultValues={formValues}
-            inputClassName="justify-start"
-            ref={credentialFormRef}
           />
         )}
       </DialogBody>
@@ -387,7 +430,7 @@ const ModelModal = ({
           variant="primary"
           type={showCredentialForm ? 'submit' : 'button'}
           form={showCredentialForm ? formId : undefined}
-          onClick={showCredentialForm ? undefined : handleSave}
+          onClick={showCredentialForm ? undefined : handleActivateSelectedCredential}
           disabled={isLoading || doingAction || !canSaveCredentialChange}
         >
           {saveButtonText}
