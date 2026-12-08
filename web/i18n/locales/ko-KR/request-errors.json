@@ -92,6 +92,7 @@
   "code.invitation_account_mismatch": "이 초대는 다른 계정으로 전송되었습니다. 초대받은 계정으로 로그인하세요.",
   "code.knowledge_fs_space_not_found": "Agent 지식 베이스를 찾을 수 없습니다.",
   "code.limit_exceeded": "플랜 또는 라이선스의 멤버, 좌석 또는 워크스페이스 한도를 초과하게 됩니다.",
+  "code.log_export_result_not_found": "실패한 이 로그 내보내기는 더 이상 사용할 수 없습니다.",
   "code.malformed_upload_token": "업로드 링크 형식이 올바르지 않습니다.",
   "code.member_not_in_tenant": "이 멤버는 이 워크스페이스에 속해 있지 않습니다.",
   "code.message_cursor_not_found": "메시지 목록이 변경되었습니다. 새로 고친 후 다시 시도하세요.",

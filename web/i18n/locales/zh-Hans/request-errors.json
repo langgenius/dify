@@ -92,6 +92,7 @@
   "code.invitation_account_mismatch": "该邀请发送给了其他账号。请使用受邀账号登录。",
   "code.knowledge_fs_space_not_found": "未找到该 Agent 知识库。",
   "code.limit_exceeded": "此操作将超出你的套餐或许可证的成员、席位或工作空间上限。",
+  "code.log_export_result_not_found": "此失败的日志导出已不可用。",
   "code.malformed_upload_token": "上传链接格式错误。",
   "code.member_not_in_tenant": "该成员不在此工作空间中。",
   "code.message_cursor_not_found": "消息列表已变化。请刷新后重试。",

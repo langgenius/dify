@@ -186,8 +186,13 @@ def _require_agent_log_export_scope(
 ) -> None:
     """Require export access and an existing runtime App within the caller's workspace."""
     _require_agent_log_export_access(context, role=role)
+    _get_agent_log_export_name(context, agent_id)
+
+
+def _get_agent_log_export_name(context: RequestContext, agent_id: UUID) -> str:
+    """Resolve the Agent target after workspace and RBAC admission."""
     try:
-        application_services().agent_observability.require_log_export_scope(context, str(agent_id))
+        return application_services().agent_observability.get_log_export_target_name(context, str(agent_id))
     except AgentObservabilityNotFoundError as exc:
         raise AgentNotFoundError from exc
 

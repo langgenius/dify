@@ -10,6 +10,7 @@ import type { ConsolePolicies, ConsoleQuery } from './types'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { humanInputPolicies } from './human-input'
 import { workspacePluginPolicies } from './plugins'
+import { refreshLogExportResults, removeLogExportResult } from './shared'
 import { skillPolicies } from './skills'
 
 // Resources whose details show the permission sets they are bound to.
@@ -18,9 +19,15 @@ const accessPolicyReaders = [
   'agent.byAgentId.get',
   'apps.byAppId.get',
   'datasets.byDatasetId.get',
+  'workspaces.current.logExports',
 ]
 // An agent's access changes the agent lists and who can be invited to it.
-const agentAccessReaders = ['agent.get', 'agent.inviteOptions', 'agent.byAgentId.get']
+const agentAccessReaders = [
+  'agent.get',
+  'agent.inviteOptions',
+  'agent.byAgentId.get',
+  'workspaces.current.logExports',
+]
 const appNetworkAccessGroupPath = 'apps.byAppId.networkAccessGroup'
 const humanInputContactPaths = [
   'workspaces.current.humanInput.v2.contacts',
@@ -74,6 +81,46 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
       },
     },
     current: {
+      logExports: {
+        results: {
+          byExportKind: {
+            byTargetId: {
+              byTaskId: {
+                delete: {
+                  mutationOptions: {
+                    meta: { invalidate: false },
+                    onSuccess: (_data, { params }, _result, { client }) =>
+                      removeLogExportResult(consoleQuery, client, params.task_id),
+                    onSettled: (_data, _error, _variables, _result, { client }) =>
+                      refreshLogExportResults(consoleQuery, client),
+                  },
+                },
+                post: {
+                  mutationOptions: {
+                    meta: { invalidate: false },
+                    onSuccess: (_data, { params }, _result, { client }) =>
+                      removeLogExportResult(consoleQuery, client, params.task_id),
+                    onSettled: (_data, _error, { params }, _result, { client }) => {
+                      refreshLogExportResults(consoleQuery, client)
+                      const key =
+                        params.export_kind === 'agent'
+                          ? consoleQuery.agent.byAgentId.logExports.latest.get.key({
+                              input: { params: { agent_id: params.target_id } },
+                            })
+                          : consoleQuery.apps.byAppId[
+                              params.export_kind === 'workflow'
+                                ? 'workflowLogExports'
+                                : 'conversationLogExports'
+                            ].latest.get.key({ input: { params: { app_id: params.target_id } } })
+                      void invalidateQueryKeys(client, [key])
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
       customizedSnippets: {
         post: {
           mutationOptions: {
@@ -260,6 +307,7 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
           byRoleId: {
             put: {
               mutationOptions: {
+                meta: { alsoInvalidate: ['workspaces.current.logExports'] },
                 onSettled: (_data, error, _variables, _result, { client }) => {
                   if (error) return
                   return invalidateQueryKeys(client, [
@@ -271,7 +319,9 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
             delete: {
               mutationOptions: {
                 // Removing a role changes the roles shown on member rows.
-                meta: { alsoInvalidate: ['workspaces.current.members'] },
+                meta: {
+                  alsoInvalidate: ['workspaces.current.members', 'workspaces.current.logExports'],
+                },
                 // The role leaves at once; the refetch confirms it.
                 onSettled: async (_data, error, { params }, _result, { client }) => {
                   if (error) return

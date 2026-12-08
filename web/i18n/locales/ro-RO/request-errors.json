@@ -92,6 +92,7 @@
   "code.invitation_account_mismatch": "Această invitație a fost trimisă altui cont. Conectați-vă cu contul invitat.",
   "code.knowledge_fs_space_not_found": "Baza de cunoștințe Agent nu a fost găsită.",
   "code.limit_exceeded": "Astfel s-ar depăși limita de membri, locuri sau spații de lucru a planului sau licenței dvs.",
+  "code.log_export_result_not_found": "Acest export nereușit al jurnalelor nu mai este disponibil.",
   "code.malformed_upload_token": "Linkul de încărcare este incorect formatat.",
   "code.member_not_in_tenant": "Membrul nu face parte din acest spațiu de lucru.",
   "code.message_cursor_not_found": "Lista de mesaje s-a modificat. Reîmprospătați-o și încercați din nou.",

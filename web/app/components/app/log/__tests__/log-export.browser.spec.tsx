@@ -8,6 +8,7 @@ import {
   captureLogExportDownloads,
   clearLogExportSubmissionStorage,
   expectedAutoLogExportDownload,
+  logExportResultDismissHandlers,
 } from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { setupFakeApi } from '@/test/fake-api'
@@ -153,6 +154,7 @@ const fake = setupFakeApi(() => {
   latestTask = null
   return {
     console: {
+      workspaces: { current: { logExports: logExportResultDismissHandlers } },
       apps: {
         byAppId: {
           annotations: { count: { get: () => ({ count: 2 }) } },

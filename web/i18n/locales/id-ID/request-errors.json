@@ -92,6 +92,7 @@
   "code.invitation_account_mismatch": "Undangan ini dikirim ke akun lain. Masuk dengan akun yang diundang.",
   "code.knowledge_fs_space_not_found": "Basis pengetahuan Agent tidak ditemukan.",
   "code.limit_exceeded": "Tindakan ini akan melebihi batas anggota, slot, atau workspace pada paket atau lisensi Anda.",
+  "code.log_export_result_not_found": "Ekspor log yang gagal ini sudah tidak tersedia.",
   "code.malformed_upload_token": "Format tautan unggah tidak valid.",
   "code.member_not_in_tenant": "Anggota tidak berada di workspace ini.",
   "code.message_cursor_not_found": "Daftar pesan telah berubah. Segarkan lalu coba lagi.",

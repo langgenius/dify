@@ -92,6 +92,7 @@
   "code.invitation_account_mismatch": "此邀請已傳送給其他帳號。請使用受邀的帳號登入。",
   "code.knowledge_fs_space_not_found": "找不到此 Agent 知識庫。",
   "code.limit_exceeded": "此操作將超出你的套餐或授權的成員、席次或工作空間上限。",
+  "code.log_export_result_not_found": "此失敗的日誌匯出已無法使用。",
   "code.malformed_upload_token": "上傳連結格式錯誤。",
   "code.member_not_in_tenant": "此成員不在這個工作空間中。",
   "code.message_cursor_not_found": "訊息清單已變更。請重新整理後再試一次。",

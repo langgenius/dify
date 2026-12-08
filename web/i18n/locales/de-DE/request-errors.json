@@ -92,6 +92,7 @@
   "code.invitation_account_mismatch": "Diese Einladung wurde an ein anderes Konto gesendet. Melden Sie sich mit dem eingeladenen Konto an.",
   "code.knowledge_fs_space_not_found": "Die Agent-Wissensdatenbank wurde nicht gefunden.",
   "code.limit_exceeded": "Dadurch würde das Mitglieder-, Platz- oder Arbeitsbereichslimit Ihres Plans oder Ihrer Lizenz überschritten.",
+  "code.log_export_result_not_found": "Dieser fehlgeschlagene Protokollexport ist nicht mehr verfügbar.",
   "code.malformed_upload_token": "Der Upload-Link ist fehlerhaft.",
   "code.member_not_in_tenant": "Das Mitglied gehört nicht zu diesem Arbeitsbereich.",
   "code.message_cursor_not_found": "Die Nachrichtenliste hat sich geändert. Aktualisieren Sie sie und versuchen Sie es erneut.",

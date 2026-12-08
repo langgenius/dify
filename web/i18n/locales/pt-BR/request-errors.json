@@ -92,6 +92,7 @@
   "code.invitation_account_mismatch": "Este convite foi enviado para outra conta. Entre com a conta convidada.",
   "code.knowledge_fs_space_not_found": "A Base de conhecimento Agent não foi encontrada.",
   "code.limit_exceeded": "Isso excederia o limite de membros, assentos ou espaços de trabalho do seu plano ou licença.",
+  "code.log_export_result_not_found": "Esta exportação de logs que falhou não está mais disponível.",
   "code.malformed_upload_token": "O link de upload está malformado.",
   "code.member_not_in_tenant": "O membro não está neste espaço de trabalho.",
   "code.message_cursor_not_found": "A lista de mensagens foi alterada. Atualize-a e tente novamente.",

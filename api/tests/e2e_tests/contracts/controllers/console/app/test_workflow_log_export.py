@@ -3,7 +3,7 @@
 import csv
 import json
 from collections.abc import Callable, Generator, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from io import StringIO
@@ -20,9 +20,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
 
 from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN
-from controllers.console.app import workflow_app_log, workflow_log_export
+from controllers.console.app import log_export_results, workflow_app_log, workflow_log_export
 from enums import DeploymentEdition
 from enums.account import TenantAccountRole
+from extensions.application_services.rbac import RBACServices
 from extensions.ext_database import db
 from extensions.ext_login import DifyLoginManager, unauthorized_handler
 from extensions.storage.storage_type import StorageType
@@ -40,6 +41,8 @@ from services.retention.log_export_email import LogExportEmailNotifications
 from services.retention.log_export_storage import open_log_export_csv, store_console_log_export_csv
 from services.retention.log_export_task import (
     LogExportKind,
+    LogExportResult,
+    LogExportResultPage,
     LogExportStatus,
     LogExportTaskService,
     WorkflowLogExportTask,
@@ -53,6 +56,23 @@ from tasks.mail_log_export_task import dispatch_log_export_email
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.log_export_fixtures import LogExportArchiveStorageIo, LogExportRedisIo, LogExportStorageIo
 from tests.helpers.unit.model_factories import make_account, make_app
+from tests.helpers.unit.rbac_fakes import RBACDomain
+
+
+@dataclass
+class _ResultIndex:
+    """Script the result read port; the Redis lifecycle is exercised separately."""
+
+    page: LogExportResultPage = field(default_factory=lambda: LogExportResultPage((), False, None))
+    reads: list[tuple[str, str, int]] = field(default_factory=list)
+    dismissed: list[tuple[str, str, LogExportKind, str, str]] = field(default_factory=list)
+
+    def list_page(self, *, tenant_id: str, requested_by: str, offset: int) -> LogExportResultPage:
+        self.reads.append((tenant_id, requested_by, offset))
+        return self.page
+
+    def dismiss(self, *, tenant_id: str, requested_by: str, kind: LogExportKind, app_id: str, task_id: str) -> None:
+        self.dismissed.append((tenant_id, requested_by, kind, app_id, task_id))
 
 
 @dataclass(frozen=True)
@@ -60,6 +80,8 @@ class _Services:
     workflow_app_logs: WorkflowAppLogQueryService
     workflow_log_exports: LogExportTaskService[WorkflowLogExportFilters]
     log_export_email_notifications: LogExportEmailNotifications
+    log_export_results: _ResultIndex
+    rbac: RBACServices | None = None
 
 
 @dataclass(frozen=True)
@@ -77,6 +99,7 @@ class _ExportClient:
     archive_storage: LogExportArchiveStorageIo
     files: dict[str, str]
     run_id: str
+    results: _ResultIndex
 
     def task_key(self, task_id: str) -> str:
         """Locate the task state for this Workflow app."""
@@ -190,8 +213,10 @@ def export_client(
 
     storage.save_from_path.side_effect = save_from_path
     logs = WorkflowAppLogQueryService(logs=WorkflowAppLogQueryRepository(session_factory=sqlite_session_factory))
+    result_index = _ResultIndex()
     app.extensions["application_services"] = _Services(
         workflow_app_logs=logs,
+        log_export_results=result_index,
         log_export_email_notifications=LogExportEmailNotifications(
             redis=redis.client, dispatch=dispatch_log_export_email
         ),
@@ -218,6 +243,11 @@ def export_client(
     api.add_resource(workflow_log_export.WorkflowLogExportTaskApi, f"{path}/<uuid:task_id>")
     api.add_resource(workflow_log_export.WorkflowLogExportCancelApi, f"{path}/<uuid:task_id>/cancel")
     api.add_resource(workflow_log_export.WorkflowLogExportFileApi, f"/console/api{path}/<uuid:task_id>/file")
+    api.add_resource(log_export_results.LogExportResultsApi, "/workspaces/current/log-exports/results")
+    api.add_resource(
+        log_export_results.LogExportResultApi,
+        "/workspaces/current/log-exports/results/<string:export_kind>/<uuid:target_id>/<uuid:task_id>",
+    )
 
     client = app.test_client()
     with client.session_transaction() as session:
@@ -225,7 +255,10 @@ def export_client(
         session["_fresh"] = True
     token = generate_csrf_token(account.id)
     client.set_cookie(COOKIE_NAME_CSRF_TOKEN, token)
-    with patch.object(workflow_log_export, "is_cloud_edition_billing_paid_plan", return_value=True) as paid:
+    with (
+        patch.object(workflow_log_export, "is_cloud_edition_billing_paid_plan", return_value=True) as paid,
+        patch.object(log_export_results, "is_cloud_edition_billing_paid_plan", paid),
+    ):
         yield _ExportClient(
             client,
             {HEADER_NAME_CSRF_TOKEN: token},
@@ -240,10 +273,154 @@ def export_client(
             archive_storage,
             files,
             run.id,
+            result_index,
         )
     with app.app_context():
         db.session.remove()
         db.engine.dispose()
+
+
+_RESULTS_PATH = "/workspaces/current/log-exports/results"
+
+
+def _result_scope(harness: _ExportClient) -> dict[str, str]:
+    return {"workspace_id": harness.tenant_id, "account_id": harness.account_id}
+
+
+def _result(harness: _ExportClient) -> LogExportResult:
+    return LogExportResult(
+        kind=LogExportKind.WORKFLOW,
+        app_id=harness.app_id,
+        task_id=str(uuid4()),
+        status=LogExportStatus.READY,
+        expires_at=utc_now() + timedelta(days=7),
+        start=datetime(2026, 1, 1, tzinfo=UTC),
+        end=datetime(2026, 1, 2, tzinfo=UTC),
+    )
+
+
+def test_result_list_admits_current_identity_and_only_live_app_targets(export_client: _ExportClient) -> None:
+    harness = export_client
+    scope = _result_scope(harness)
+    empty = harness.client.get(_RESULTS_PATH, query_string=scope, headers=harness.headers)
+    assert (empty.status_code, empty.json) == (200, {"results": [], "has_active": False, "next_offset": None})
+    harness.paid.assert_not_called()
+    result = _result(harness)
+    harness.results.page = LogExportResultPage((result, replace(result, app_id=str(uuid4()))), True, 20)
+    response = harness.client.get(_RESULTS_PATH, query_string=scope, headers=harness.headers)
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.json == {
+        "has_active": True,
+        "next_offset": 20,
+        "results": [
+            {
+                "kind": "workflow",
+                "app_id": harness.app_id,
+                "app_name": "Test App",
+                "task_id": result.task_id,
+                "status": "ready",
+                "expires_at": result.expires_at.isoformat().replace("+00:00", "Z"),
+                "start": "2026-01-01T00:00:00Z",
+                "end": "2026-01-02T00:00:00Z",
+            }
+        ],
+    }
+    assert harness.results.reads[-1] == (harness.tenant_id, harness.account_id, 0)
+    for field_name in ("account_id", "workspace_id"):
+        response = harness.client.get(
+            _RESULTS_PATH, query_string=scope | {field_name: str(uuid4())}, headers=harness.headers
+        )
+        assert response.status_code == 403
+    assert len(harness.results.reads) == 2
+
+
+def test_result_access_reconciles_role_plan_and_rbac(
+    export_client: _ExportClient,
+    sqlite_session_factory: sessionmaker[Session],
+    config_overrides: Callable[..., None],
+    rbac_domain: RBACDomain,
+) -> None:
+    harness = export_client
+    scope = _result_scope(harness)
+    result = _result(harness)
+    harness.results.page = LogExportResultPage((result,), False, None)
+    path = f"{_RESULTS_PATH}/workflow/{result.app_id}/{result.task_id}"
+
+    def get() -> TestResponse:
+        return harness.client.get(_RESULTS_PATH, query_string=scope, headers=harness.headers)
+
+    harness.paid.return_value = False
+    assert get().json["results"] == []
+    assert harness.client.delete(path, query_string=scope, headers=harness.headers).status_code == 403
+    harness.paid.return_value = True
+    with sqlite_session_factory.begin() as session:
+        membership = session.scalar(select(TenantAccountJoin).where(TenantAccountJoin.account_id == harness.account_id))
+        assert membership is not None
+        membership.role = TenantAccountRole.EDITOR
+    assert get().json["results"] == []
+    assert harness.client.post(path, query_string=scope, headers=harness.headers).status_code == 403
+    with sqlite_session_factory.begin() as session:
+        membership = session.scalar(select(TenantAccountJoin).where(TenantAccountJoin.account_id == harness.account_id))
+        assert membership is not None
+        membership.role = TenantAccountRole.OWNER
+
+    services = harness.client.application.extensions["application_services"]
+    harness.client.application.extensions["application_services"] = replace(services, rbac=rbac_domain.rbac)
+    config_overrides(RBAC_ENABLED=True)
+    rbac_domain.transport.response = {"allowed": False}
+    assert get().json["results"] == []
+    assert harness.client.delete(path, query_string=scope, headers=harness.headers).status_code == 403
+    assert harness.results.dismissed == []
+    rbac_domain.transport.response = {"allowed": True}
+    assert get().json["results"][0]["task_id"] == result.task_id
+    assert harness.client.delete(path, query_string=scope, headers=harness.headers).status_code == 204
+    assert harness.results.dismissed == [
+        (harness.tenant_id, harness.account_id, LogExportKind.WORKFLOW, result.app_id, result.task_id)
+    ]
+
+
+def test_result_retry_uses_the_saved_filters_and_acknowledges_the_same_attempt(export_client: _ExportClient) -> None:
+    harness = export_client
+    response = harness.client.post(
+        harness.path,
+        headers=harness.headers,
+        json={
+            "keyword": "original query",
+            "status": "failed",
+            "created_at__after": "2026-01-02T12:00:00+08:00",
+            "created_at__before": "2026-01-02T16:00:00+08:00",
+            "account_ids": [str(uuid4())],
+            "end_user_ids": [str(uuid4())],
+            "estimated_rows": 12,
+        },
+    )
+    task_id = response.json["task_id"]
+    tasks = RedisLogExportTasks(
+        redis=harness.redis.client, task_type=WorkflowLogExportTask, export_kind=LogExportKind.WORKFLOW
+    )
+    original = tasks.get(tenant_id=harness.tenant_id, app_id=harness.app_id, task_id=task_id)
+    assert original is not None
+    claimed = tasks.claim(original)
+    assert claimed is not None
+    assert tasks.finish(claimed, status=LogExportStatus.FAILED) is not None
+    path = f"{_RESULTS_PATH}/workflow/{harness.app_id}/{task_id}"
+    retried = harness.client.post(path, query_string=_result_scope(harness), headers=harness.headers)
+    repeated = harness.client.post(path, query_string=_result_scope(harness), headers=harness.headers)
+    assert retried.status_code == repeated.status_code == 202
+    assert retried.json == repeated.json
+    retry_id = retried.json["task_id"]
+    assert retry_id != task_id
+    task = tasks.get(tenant_id=harness.tenant_id, app_id=harness.app_id, task_id=retry_id)
+    assert task is not None
+    assert task.filters == original.filters
+    assert task.estimated_rows == 12
+    denied = harness.client.post(
+        f"{_RESULTS_PATH}/workflow/{harness.app_id}/{retry_id}",
+        query_string=_result_scope(harness),
+        headers=harness.headers,
+    )
+    assert denied.status_code == 404
 
 
 def test_create_workflow_log_export_saves_the_admitted_scope_and_filters(export_client: _ExportClient) -> None:

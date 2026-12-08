@@ -254,6 +254,7 @@ export const catalogedRequestErrorCodes = [
   'invitation_account_mismatch',
   'knowledge_fs_space_not_found',
   'limit_exceeded',
+  'log_export_result_not_found',
   'malformed_upload_token',
   'member_not_in_tenant',
   'message_cursor_not_found',

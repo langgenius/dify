@@ -92,6 +92,7 @@
   "code.invitation_account_mismatch": "أُرسلت هذه الدعوة إلى حساب آخر. سجّل الدخول باستخدام الحساب المدعو.",
   "code.knowledge_fs_space_not_found": "لم يتم العثور على قاعدة معرفة Agent.",
   "code.limit_exceeded": "سيؤدي ذلك إلى تجاوز حد الأعضاء أو المقاعد أو مساحات العمل في خطتك أو ترخيصك.",
+  "code.log_export_result_not_found": "لم يعد تصدير السجلات الفاشل متاحًا.",
   "code.malformed_upload_token": "رابط الرفع غير سليم.",
   "code.member_not_in_tenant": "العضو ليس ضمن مساحة العمل هذه.",
   "code.message_cursor_not_found": "تغيّرت قائمة الرسائل. حدّثها وحاول مرة أخرى.",

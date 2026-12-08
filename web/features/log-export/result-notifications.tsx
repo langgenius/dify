@@ -1,0 +1,354 @@
+'use client'
+
+import type {
+  LogExportResultResponse,
+  LogExportRetryResponse,
+} from '@dify/contracts/api/console/workspaces/types.gen'
+import type { LogExportResultInput, LogExportResultScope } from './result-state'
+import { Button } from '@langgenius/dify-ui/button'
+import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
+import {
+  useInfiniteQuery,
+  useIsMutating,
+  useMutation,
+  useMutationState as usePendingMutationValues,
+  useQueryClient,
+} from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
+import { useEffect, useId, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useLocale } from '#i18n'
+import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
+import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
+import { subscribeLogExportResultChanges } from '@/service/console/policies/shared'
+import { getHttpErrorStatus, isTransientHttpError } from '@/service/http-error'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { describeRequestError } from '@/service/request-error-message'
+import { downloadUrl } from '@/utils/download'
+import { LogExportResultRetryContent } from './result-retry-dialog'
+import {
+  logExportResultApi,
+  logExportResultInput,
+  logExportResultsApi,
+  useLogExportResultScope,
+  visibleLogExportProgressAtom,
+} from './result-state'
+import { formatLocalizedDateTime, logExportDownloadHref } from './utils'
+
+type Result = LogExportResultResponse
+function resultInput(result: Result, query: LogExportResultScope): LogExportResultInput {
+  return logExportResultInput(result.kind, result.app_id, result.task_id, query)
+}
+
+function canRetryRead(error: unknown) {
+  return getHttpErrorStatus(error) === undefined || isTransientHttpError(error)
+}
+
+export default function LogExportNotifications() {
+  const { workspaceId, accountId, timezone } = useLogExportResultScope()
+  const canExport = useAtomValue(isCurrentWorkspaceManagerAtom)
+  const plan = useCloudSandboxPlanStatus()
+  if (!workspaceId || !accountId || !canExport || plan !== 'unrestricted') return null
+
+  return (
+    <LogExportResultTracker
+      key={`${workspaceId}:${accountId}`}
+      scope={{ workspace_id: workspaceId, account_id: accountId }}
+      timezone={timezone}
+    />
+  )
+}
+
+function LogExportResultTracker({
+  scope,
+  timezone,
+}: {
+  scope: LogExportResultScope
+  timezone: string
+}) {
+  const { t } = useTranslation(['appLog', 'common'])
+  const queryClient = useQueryClient()
+  const visibleProgress = useAtomValue(visibleLogExportProgressAtom)
+  const narrow = useMediaQuery('(width < 48rem)', {})
+  const capacity = narrow ? 1 : 3
+  const [first, setFirst] = useState(0)
+  const [clock, setClock] = useState(() => Date.now())
+  const [retryDialog, setRetryDialog] = useState<{
+    result: Result
+    task: LogExportRetryResponse
+  }>()
+  const options = logExportResultsApi.get.infiniteOptions({
+    input: (offset: number) => ({ query: { ...scope, offset } }),
+    initialPageParam: 0,
+    getNextPageParam: (page) => page.next_offset ?? undefined,
+    staleTime: 0,
+    meta: { errorToast: false },
+    retry: (count, error) => count < 1 && canRetryRead(error),
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+    refetchInterval: ({ state }) =>
+      state.data?.pages[0]?.has_active && (!state.error || canRetryRead(state.error))
+        ? 1500
+        : false,
+  })
+  const query = useInfiniteQuery(options)
+  const dismiss = useMutation(logExportResultApi.delete.mutationOptions())
+  const retry = useMutation(
+    logExportResultApi.post.mutationOptions({ meta: { errorToast: false } }),
+  )
+  const retryPending = useIsMutating({ mutationKey: logExportResultApi.post.mutationKey() }) > 0
+  const dismissing = usePendingMutationValues({
+    filters: { mutationKey: logExportResultApi.delete.mutationKey(), status: 'pending' },
+    select: (mutation) =>
+      (mutation.state.variables as LogExportResultInput | undefined)?.params.task_id,
+  })
+
+  const pageResults = query.data?.pages.flatMap((page) => page.results) ?? []
+  const now = Math.max(clock, query.dataUpdatedAt)
+  const candidates =
+    !query.isFetchedAfterMount || (query.isError && !canRetryRead(query.error))
+      ? []
+      : [
+          ...new Map(
+            pageResults
+              .filter(
+                (result) =>
+                  Date.parse(result.expires_at) > now &&
+                  !visibleProgress.has(result.task_id) &&
+                  !dismissing.includes(result.task_id),
+              )
+              .map((result) => [result.task_id, result]),
+          ).values(),
+        ]
+  const start = Math.min(first, Math.max(0, candidates.length - 1))
+  const shown = candidates.slice(start, start + capacity)
+  const more = candidates.length - start - shown.length
+  const nextExpiry = Math.min(
+    ...pageResults.map((result) => Date.parse(result.expires_at)).filter((expiry) => expiry > now),
+  )
+  const { fetchNextPage, hasNextPage, isFetching, isError } = query
+
+  useEffect(() => {
+    if (
+      !hasNextPage ||
+      isFetching ||
+      isError ||
+      dismissing.length > 0 ||
+      retry.isPending ||
+      shown.length >= capacity
+    )
+      return
+    void fetchNextPage()
+  }, [
+    capacity,
+    dismissing.length,
+    fetchNextPage,
+    hasNextPage,
+    isError,
+    isFetching,
+    retry.isPending,
+    shown.length,
+  ])
+
+  useEffect(() => {
+    const refresh = () => {
+      void invalidateQueryKeys(queryClient, [logExportResultsApi.get.key()])
+    }
+    return subscribeLogExportResultChanges(refresh)
+  }, [queryClient])
+
+  // An idle tracker still drops a card at its real deadline, without a periodic request.
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return
+    const timer = window.setTimeout(
+      () => {
+        setClock(Date.now())
+        void invalidateQueryKeys(queryClient, [logExportResultsApi.get.key()])
+      },
+      Math.max(0, nextExpiry - Date.now() + 1),
+    )
+    return () => window.clearTimeout(timer)
+  }, [nextExpiry, queryClient])
+
+  async function viewMore() {
+    if (more < capacity && hasNextPage) await fetchNextPage()
+    setFirst(start + shown.length)
+  }
+
+  return (
+    <>
+      {shown.length > 0 && (
+        <section
+          aria-label={t(($) => $['export.title'], { ns: 'appLog' })}
+          className="pointer-events-none fixed inset-e-6 bottom-6 z-40 flex w-90 max-w-[calc(100vw-3rem)] flex-col gap-2"
+        >
+          {shown.map((result) => (
+            <LogExportResultCard
+              key={result.task_id}
+              result={result}
+              timezone={timezone}
+              retrying={retry.isPending && retry.variables.params.task_id === result.task_id}
+              retryDisabled={retry.isPending || retryDialog !== undefined}
+              retryError={
+                retry.isError && retry.variables.params.task_id === result.task_id
+                  ? retry.error
+                  : null
+              }
+              onDismiss={() => dismiss.mutate(resultInput(result, scope))}
+              onAction={() => {
+                if (result.status === 'ready') {
+                  const url = logExportDownloadHref({
+                    workspaceId: scope.workspace_id,
+                    kind: result.kind,
+                    appId: result.app_id,
+                    taskId: result.task_id,
+                  })
+                  // A native redirect must not interrupt saving the user's choice.
+                  // The file remains downloadable if dismissal itself fails.
+                  void dismiss
+                    .mutateAsync(resultInput(result, scope))
+                    .catch(() => {})
+                    .finally(() => {
+                      if (url) downloadUrl({ url })
+                    })
+                } else {
+                  retry.mutate(resultInput(result, scope), {
+                    onSuccess: (task) => setRetryDialog({ result, task }),
+                  })
+                }
+              }}
+            />
+          ))}
+          {(start > 0 || more > 0 || hasNextPage) && (
+            <div className="pointer-events-auto flex justify-end gap-1">
+              {start > 0 && (
+                <Button variant="tertiary" size="small" onClick={() => setFirst(0)}>
+                  {t(($) => $['operation.back'], { ns: 'common' })}
+                </Button>
+              )}
+              {(more > 0 || hasNextPage) && (
+                <Button
+                  variant="secondary"
+                  size="small"
+                  loading={query.isFetchingNextPage}
+                  onClick={() => void viewMore()}
+                >
+                  {hasNextPage
+                    ? t(($) => $['operation.viewMore'], { ns: 'common' })
+                    : t(($) => $['export.notificationMore'], { ns: 'appLog', count: more })}
+                </Button>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+      <Dialog
+        open={retryDialog !== undefined}
+        onOpenChange={(open) => !open && !retryPending && setRetryDialog(undefined)}
+      >
+        <DialogContent>
+          {retryDialog && (
+            <LogExportResultRetryContent
+              scope={scope}
+              result={retryDialog.result}
+              initialTask={retryDialog.task}
+              onClose={() => setRetryDialog(undefined)}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+
+function LogExportResultCard({
+  result,
+  timezone,
+  retrying,
+  retryDisabled,
+  retryError,
+  onAction,
+  onDismiss,
+}: {
+  result: Result
+  timezone: string
+  retrying: boolean
+  retryDisabled: boolean
+  retryError: unknown
+  onAction: () => void
+  onDismiss: () => void
+}) {
+  const { t } = useTranslation(['appLog', 'common'])
+  const { t: tRequestErrors } = useTranslation(['requestErrors'])
+  const locale = useLocale()
+  const titleId = useId()
+  const detailsId = useId()
+  const ready = result.status === 'ready'
+  const start = result.start && formatLocalizedDateTime(result.start, locale, timezone, 'short')
+  const end = result.end && formatLocalizedDateTime(result.end, locale, timezone, 'short')
+  const range = start
+    ? end
+      ? t(($) => $['export.lastRange'], { ns: 'appLog', start, end })
+      : t(($) => $['export.lastFrom'], { ns: 'appLog', start })
+    : end
+      ? t(($) => $['export.lastUntil'], { ns: 'appLog', end })
+      : t(($) => $['filter.period.allTime'], { ns: 'appLog' })
+
+  return (
+    <article
+      aria-labelledby={titleId}
+      aria-describedby={detailsId}
+      className="pointer-events-auto flex items-start gap-3 rounded-xl border border-components-panel-border bg-components-panel-bg p-3 shadow-lg shadow-shadow-shadow-5"
+    >
+      <span
+        aria-hidden
+        className={
+          ready
+            ? 'i-ri-checkbox-circle-fill size-5 shrink-0 text-text-success'
+            : 'i-ri-error-warning-fill size-5 shrink-0 text-text-destructive'
+        }
+      />
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <p id={titleId} className="system-sm-semibold text-text-primary">
+          {ready
+            ? t(($) => $['export.notificationReady'], { ns: 'appLog' })
+            : t(($) => $['export.notificationFailed'], { ns: 'appLog' })}
+        </p>
+        <div id={detailsId} className="system-sm-regular wrap-anywhere text-text-secondary">
+          <p>{result.app_name}</p>
+          <p className="text-text-tertiary">{range}</p>
+        </div>
+        {retryError != null && (
+          <p role="alert" className="system-xs-regular text-text-destructive">
+            {describeRequestError(retryError, {
+              t: tRequestErrors,
+              fallback: t(($) => $['export.failed'], { ns: 'appLog' }),
+            })}
+          </p>
+        )}
+        <Button
+          variant="secondary"
+          size="small"
+          loading={retrying}
+          disabled={!ready && retryDisabled}
+          onClick={onAction}
+        >
+          {ready
+            ? t(($) => $['operation.download'], { ns: 'common' })
+            : t(($) => $['export.tryAgain'], { ns: 'appLog' })}
+        </Button>
+      </div>
+      <IconButton
+        size="sm"
+        aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+        disabled={retrying}
+        onClick={onDismiss}
+      >
+        <span className="i-ri-close-line size-4" aria-hidden />
+      </IconButton>
+    </article>
+  )
+}

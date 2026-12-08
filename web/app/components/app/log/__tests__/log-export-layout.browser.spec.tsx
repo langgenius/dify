@@ -1,6 +1,10 @@
 import type { ConversationWithSummary } from '@dify/contracts/api/console/apps/types.gen'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import {
+  logExportAccountId,
+  logExportResultDismissHandlers,
+} from '@/features/log-export/__tests__/test-helpers'
 import appLog from '@/i18n/locales/en-US/app-log.json'
 import time from '@/i18n/locales/en-US/time.json'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
@@ -60,6 +64,7 @@ const sampleConversation: ConversationWithSummary = {
 
 const fake = setupFakeApi({
   console: {
+    workspaces: { current: { logExports: logExportResultDismissHandlers } },
     apps: {
       byAppId: {
         annotations: { count: { get: () => ({ count: 0 }) } },
@@ -84,7 +89,7 @@ const fake = setupFakeApi({
 
 async function renderExportDialog() {
   const { wrapper: ConsoleProvider } = createConsoleQueryWrapper({
-    accountProfile: { timezone: 'UTC' },
+    accountProfile: { id: logExportAccountId, timezone: 'UTC' },
     currentWorkspace: { id: TEST_WORKSPACE_ID, role: 'admin' },
     systemFeatures: { deployment_edition: 'COMMUNITY' },
   })

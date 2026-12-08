@@ -4,6 +4,21 @@ import { basePath } from '@/utils/var'
 
 export const LOG_EXPORT_AUTO_DOWNLOAD_PARAM = 'auto_download'
 
+export function formatLocalizedDateTime(
+  value: string,
+  locale: string,
+  timezone: string,
+  dateStyle: 'medium' | 'short' = 'medium',
+) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle,
+    timeStyle: 'short',
+    timeZone: timezone,
+  }).format(date)
+}
+
 export function canUseLogExportDownloadFrame(headers: Headers) {
   const destination = headers.get('sec-fetch-dest')
   // Browsers can omit Fetch Metadata on HTTP. The download response still enforces same-origin framing.

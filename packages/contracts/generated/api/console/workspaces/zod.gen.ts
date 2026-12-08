@@ -301,6 +301,66 @@ export const zSetContactImOverrideRequest = z.object({
 })
 
 /**
+ * ForbiddenError
+ *
+ * You don't have the permission to access the requested resource.
+ */
+export const zForbiddenError = zErrorResponse.and(
+  z.object({
+    code: z.literal('forbidden'),
+    status: z.literal(403),
+  }),
+)
+
+/**
+ * AgentNotFoundError
+ *
+ * Agent not found.
+ */
+export const zAgentNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('agent_not_found_error'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * AppNotFoundError
+ *
+ * App not found.
+ */
+export const zAppNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * LogExportResultNotFoundError
+ *
+ * The failed log export is no longer available.
+ */
+export const zLogExportResultNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('log_export_result_not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
+ * LogExportLimitReachedError
+ *
+ * There is already an active log export for this requester and app.
+ */
+export const zLogExportLimitReachedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('log_export_limit_reached'),
+    status: z.literal(429),
+  }),
+)
+
+/**
  * MemberInvitePayload
  */
 export const zMemberInvitePayload = z.object({
@@ -463,18 +523,6 @@ export const zCannotOperateSelfError = zErrorResponse.and(
   z.object({
     code: z.literal('cannot_operate_self'),
     status: z.literal(400),
-  }),
-)
-
-/**
- * ForbiddenError
- *
- * You don't have the permission to access the requested resource.
- */
-export const zForbiddenError = zErrorResponse.and(
-  z.object({
-    code: z.literal('forbidden'),
-    status: z.literal(403),
   }),
 )
 
@@ -2051,6 +2099,11 @@ export const zDebugChannel = z.enum([
 export const zHumanInputTestChannelsResponse = z.object({
   channels: z.array(zDebugChannel),
 })
+
+/**
+ * LogExportStatus
+ */
+export const zLogExportStatus = z.enum(['canceled', 'failed', 'pending', 'processing', 'ready'])
 
 /**
  * MemberInviteSuccessResponse
@@ -3677,6 +3730,59 @@ export const zCreateImSyncRunResponse = z.object({
  */
 export const zGetLatestImSyncRunResponse = z.object({
   run: zImSyncRun,
+})
+
+/**
+ * LogExportKind
+ */
+export const zLogExportKind = z.enum(['agent', 'conversation', 'workflow'])
+
+/**
+ * LogExportResultResponse
+ */
+export const zLogExportResultResponse = z.object({
+  app_id: z.string(),
+  app_name: z.string(),
+  end: z.iso.datetime().nullable(),
+  expires_at: z.iso.datetime(),
+  kind: zLogExportKind,
+  start: z.iso.datetime().nullable(),
+  status: z.enum(['failed', 'ready']),
+  task_id: z.string(),
+})
+
+/**
+ * LogExportResultsResponse
+ */
+export const zLogExportResultsResponse = z.object({
+  has_active: z.boolean(),
+  next_offset: z.int().nullable(),
+  results: z.array(zLogExportResultResponse),
+})
+
+/**
+ * LogExportStage
+ */
+export const zLogExportStage = z.enum(['preparing', 'uploading', 'writing'])
+
+/**
+ * LogExportProgressResponse
+ *
+ * The last reported stage and CSV data-row count for the current attempt.
+ */
+export const zLogExportProgressResponse = z.object({
+  rows_written: z.int().gte(0),
+  stage: zLogExportStage,
+})
+
+/**
+ * LogExportRetryResponse
+ */
+export const zLogExportRetryResponse = z.object({
+  estimated_rows: z.int().gte(0).nullish(),
+  progress: zLogExportProgressResponse.nullish(),
+  status: zLogExportStatus,
+  task_id: z.string(),
 })
 
 /**
@@ -7270,6 +7376,54 @@ export const zGetWorkspacesCurrentHumanInputV2OrganizationCandidatesResponse =
  * Success
  */
 export const zGetWorkspacesCurrentHumanInputV2TestChannelsResponse = zHumanInputTestChannelsResponse
+
+export const zGetWorkspacesCurrentLogExportsResultsQuery = z.object({
+  account_id: z.uuid(),
+  offset: z.int().gte(0).lte(2147483647).optional().default(0),
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Export results
+ */
+export const zGetWorkspacesCurrentLogExportsResultsResponse = zLogExportResultsResponse
+
+export const zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdPath = z.object(
+  {
+    export_kind: z.string(),
+    target_id: z.uuid(),
+    task_id: z.uuid(),
+  },
+)
+
+export const zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdQuery =
+  z.object({
+    account_id: z.uuid(),
+    workspace_id: z.uuid(),
+  })
+
+/**
+ * Export result dismissed
+ */
+export const zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponse =
+  z.void()
+
+export const zPostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdPath = z.object({
+  export_kind: z.string(),
+  target_id: z.uuid(),
+  task_id: z.uuid(),
+})
+
+export const zPostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdQuery = z.object({
+  account_id: z.uuid(),
+  workspace_id: z.uuid(),
+})
+
+/**
+ * Export retry accepted
+ */
+export const zPostWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponse =
+  zLogExportRetryResponse
 
 export const zGetWorkspacesCurrentMembersQuery = z.object({
   keyword: z.string().max(255).optional(),

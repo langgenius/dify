@@ -1,9 +1,67 @@
+import type { LogExportResultsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { RouterUtils } from '@orpc/tanstack-query'
-import type { MutationFunctionContext, QueryClient, QueryKey } from '@tanstack/react-query'
+import type {
+  InfiniteData,
+  MutationFunctionContext,
+  QueryClient,
+  QueryKey,
+} from '@tanstack/react-query'
 import type { ConsoleClient } from '../index'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 
+export const LOG_EXPORT_RESULTS_CHANGED = 'dify-log-export-results-changed'
+let logExportResultsChannel: BroadcastChannel | undefined
+
+function openResultChannel() {
+  if (typeof window === 'undefined' || typeof window.BroadcastChannel !== 'function') return
+  try {
+    return new BroadcastChannel(LOG_EXPORT_RESULTS_CHANGED)
+  } catch {
+    // Refocus/reconnect will reconcile if cross-tab messaging is unavailable.
+  }
+}
+
+export function subscribeLogExportResultChanges(onChange: () => void) {
+  const channel = openResultChannel()
+  if (!channel) return () => {}
+  logExportResultsChannel = channel
+  channel.addEventListener('message', onChange)
+  return () => {
+    channel.close()
+    if (logExportResultsChannel === channel) logExportResultsChannel = undefined
+  }
+}
+
+export function refreshLogExportResults(query: RouterUtils<ConsoleClient>, client: QueryClient) {
+  void invalidateQueryKeys(client, [query.workspaces.current.logExports.results.get.key()])
+  // The shared channel does not deliver a message back to its own observer.
+  const channel = logExportResultsChannel ?? openResultChannel()
+  channel?.postMessage(null)
+  if (channel !== logExportResultsChannel) channel?.close()
+}
+
+export async function removeLogExportResult(
+  query: RouterUtils<ConsoleClient>,
+  client: QueryClient,
+  taskId: string,
+) {
+  const queryKey = query.workspaces.current.logExports.results.get.key({ type: 'infinite' })
+  await client.cancelQueries({ queryKey })
+  client.setQueriesData<InfiniteData<LogExportResultsResponse>>(
+    { queryKey },
+    (data) =>
+      data && {
+        ...data,
+        pages: data.pages.map((page) => ({
+          ...page,
+          results: page.results.filter((result) => result.task_id !== taskId),
+        })),
+      },
+  )
+}
+
 export function logExportMutationPolicies<Scope>(
+  query: RouterUtils<ConsoleClient>,
   latestKey: (params: Scope) => QueryKey,
   statusKey: (params: Scope & { task_id: string }) => QueryKey,
 ) {
@@ -21,6 +79,7 @@ export function logExportMutationPolicies<Scope>(
           _result: unknown,
           { client }: MutationFunctionContext,
         ) => {
+          refreshLogExportResults(query, client)
           const key = latestKey(params)
           await client.cancelQueries({ queryKey: key, exact: true })
           return invalidateQueryKeys(client, [key], { exact: true, refetchType: 'none' })
@@ -31,6 +90,7 @@ export function logExportMutationPolicies<Scope>(
           _result: unknown,
           { client }: MutationFunctionContext,
         ) => {
+          refreshLogExportResults(query, client)
           return invalidateQueryKeys(client, [latestKey(params)])
         },
       },
@@ -47,6 +107,7 @@ export function logExportMutationPolicies<Scope>(
               _result: unknown,
               { client }: MutationFunctionContext,
             ) => {
+              refreshLogExportResults(query, client)
               const taskKey = statusKey(params)
               const latest = latestKey(params)
               if (!canceled) return invalidateQueryKeys(client, [taskKey, latest])

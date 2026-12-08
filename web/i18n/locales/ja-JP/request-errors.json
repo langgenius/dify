@@ -92,6 +92,7 @@
   "code.invitation_account_mismatch": "この招待は別のアカウント宛てに送信されています。招待されたアカウントでサインインしてください。",
   "code.knowledge_fs_space_not_found": "Agent ナレッジベースが見つかりません。",
   "code.limit_exceeded": "プランまたはライセンスのメンバー数、シート数、またはワークスペース数の上限を超えてしまいます。",
+  "code.log_export_result_not_found": "失敗したこのログエクスポートは利用できなくなりました。",
   "code.malformed_upload_token": "アップロードリンクの形式が正しくありません。",
   "code.member_not_in_tenant": "このメンバーはこのワークスペースに所属していません。",
   "code.message_cursor_not_found": "メッセージリストが変更されました。更新して再試行してください。",

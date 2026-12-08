@@ -92,6 +92,7 @@
   "code.invitation_account_mismatch": "Lời mời này được gửi tới một tài khoản khác. Hãy đăng nhập bằng tài khoản được mời.",
   "code.knowledge_fs_space_not_found": "Không tìm thấy cơ sở tri thức Agent.",
   "code.limit_exceeded": "Thao tác này sẽ vượt quá giới hạn thành viên, chỗ hoặc không gian làm việc của gói hoặc giấy phép của bạn.",
+  "code.log_export_result_not_found": "Bản xuất nhật ký thất bại này không còn khả dụng.",
   "code.malformed_upload_token": "Liên kết tải lên không đúng định dạng.",
   "code.member_not_in_tenant": "Thành viên không thuộc không gian làm việc này.",
   "code.message_cursor_not_found": "Danh sách tin nhắn đã thay đổi. Hãy làm mới rồi thử lại.",

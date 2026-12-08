@@ -286,10 +286,11 @@ from services.retention.log_export_task import (
     AgentLogExportTask,
     ConversationLogExportTask,
     LogExportKind,
+    LogExportResults,
     LogExportTaskService,
     WorkflowLogExportTask,
 )
-from services.retention.log_export_task_cache import RedisLogExportTasks
+from services.retention.log_export_task_cache import RedisLogExportResults, RedisLogExportTasks
 from services.retention.workflow_run.archive_download_adapters import (
     dispatch_workflow_run_archive_deletion_task,
     dispatch_workflow_run_archive_download_task,
@@ -459,6 +460,7 @@ class ApplicationServices:
     log_export_command: LogExportCommandService
     log_export_email_notifications: LogExportEmailNotifications
     log_export_email_repository: LogExportEmailRepository
+    log_export_results: LogExportResults
     data_sources: DataSourceServices
     knowledge: KnowledgeServices
     app_scoped_end_users: AppScopedEndUserServices
@@ -961,6 +963,7 @@ def build_application_services(
         ),
         log_export_email_notifications=LogExportEmailNotifications(redis=redis, dispatch=dispatch_log_export_email),
         log_export_email_repository=LogExportEmailRepository(session_factory=database_client),
+        log_export_results=RedisLogExportResults(redis=redis),
         accounts=account_services,
         apps=apps,
         credential_queries=credential_queries,
