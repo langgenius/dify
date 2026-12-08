@@ -46,6 +46,18 @@ function canRetryRead(error: unknown) {
   return getHttpErrorStatus(error) === undefined || isTransientHttpError(error)
 }
 
+function availableResults(results: Result[], now: number, visibleProgress: ReadonlySet<string>) {
+  return [
+    ...new Map(
+      results
+        .filter(
+          (result) => Date.parse(result.expires_at) > now && !visibleProgress.has(result.task_id),
+        )
+        .map((result) => [result.task_id, result]),
+    ).values(),
+  ]
+}
+
 export default function LogExportNotifications() {
   const { workspaceId, accountId, timezone } = useLogExportResultScope()
   const canExport = useAtomValue(isCurrentWorkspaceManagerAtom)
@@ -111,19 +123,11 @@ function LogExportResultTracker({
 
   const pageResults = query.data?.pages.flatMap((page) => page.results) ?? []
   const now = Math.max(clock, query.dataUpdatedAt)
+  const readDenied = query.isError && !canRetryRead(query.error)
   const candidates =
-    !query.isFetchedAfterMount || (query.isError && !canRetryRead(query.error))
+    !query.isFetchedAfterMount || readDenied
       ? []
-      : [
-          ...new Map(
-            pageResults
-              .filter(
-                (result) =>
-                  Date.parse(result.expires_at) > now && !visibleProgress.has(result.task_id),
-              )
-              .map((result) => [result.task_id, result]),
-          ).values(),
-        ]
+      : availableResults(pageResults, now, visibleProgress)
   const start = Math.min(first, Math.max(0, candidates.length - 1))
   const shown = candidates.slice(start, start + capacity)
   const more = candidates.length - start - shown.length
@@ -175,8 +179,22 @@ function LogExportResultTracker({
   }, [nextExpiry, queryClient])
 
   async function viewMore() {
-    if (more < capacity && hasNextPage) await fetchNextPage()
-    setFirst(start + shown.length)
+    let nextStart = start + shown.length
+    if (more === 0 && hasNextPage) {
+      const next = await fetchNextPage()
+      if (next.isError) return
+      const nextCandidates = availableResults(
+        next.data?.pages.flatMap((page) => page.results) ?? [],
+        Math.max(now, next.dataUpdatedAt),
+        visibleProgress,
+      )
+      const lastShown = nextCandidates.findIndex(
+        (result) => result.task_id === shown.at(-1)?.task_id,
+      )
+      if (lastShown === -1 || lastShown === nextCandidates.length - 1) return
+      nextStart = lastShown + 1
+    }
+    setFirst((current) => (current === first ? nextStart : current))
   }
 
   return (

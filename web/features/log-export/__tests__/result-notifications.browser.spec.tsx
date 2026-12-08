@@ -8,7 +8,7 @@ import { createInstance } from 'i18next'
 import { useState } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { v4 } from 'uuid'
-import { page } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import Logs from '@/app/components/app/log'
 import {
@@ -195,6 +195,7 @@ function ConsolePage({ withLogs }: { withLogs: boolean }) {
       ) : (
         <main className="p-8">
           <h1 className="title-2xl-semi-bold text-text-primary">Workspace</h1>
+          <button type="button">Workspace control</button>
         </main>
       )}
       <LogExportNotifications />
@@ -377,6 +378,52 @@ it('shows at most three offline results, refills on dismissal, and uses one card
   await expect.element(cardRegion().getByText('Newest export')).not.toBeInTheDocument()
   await expect.element(cardRegion().getByText('Expired export')).not.toBeInTheDocument()
   await page.viewport(1280, 800)
+})
+
+it('does not advance on a failed or filtered-empty next page, and can still reach a later page', async () => {
+  await page.viewport(1280, 800)
+  const current = [
+    createResult({ app_name: 'First' }),
+    createResult({ task_id: retryId, app_name: 'Second' }),
+    createResult({ task_id: v4(), app_name: 'Third' }),
+  ]
+  const later = createResult({ task_id: v4(), app_name: 'Later' })
+  let fail = true
+  resultApi().get.mockImplementation(({ query }) => {
+    if (!query.offset) return { results: current, next_offset: 3, has_active: false }
+    if (query.offset === 3) {
+      if (fail) throw apiError({ status: 503, message: 'Temporary outage' })
+      return { results: [], next_offset: 6, has_active: false }
+    }
+    return { results: [later], next_offset: null, has_active: false }
+  })
+  await renderConsole()
+  const viewMore = cardRegion().getByRole('button', { name: 'VIEW MORE' })
+  await page.getByRole('button', { name: 'Workspace control' }).click()
+  for (let i = 0; i < 7; i++) await userEvent.tab()
+  await expect.element(viewMore).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  await expect
+    .poll(() => resultApi().get.mock.calls.filter(([input]) => input.query.offset === 3).length, {
+      timeout: 3000,
+    })
+    .toBe(2)
+  await expect.element(viewMore).toBeEnabled()
+  expect(cardRegion().getByRole('article').elements()).toHaveLength(3)
+  await expect.element(cardRegion().getByText('First')).toBeVisible()
+  fail = false
+  await viewMore.click()
+  await expect
+    .poll(() => resultApi().get.mock.calls.filter(([input]) => input.query.offset === 3).length)
+    .toBe(3)
+  await expect.element(viewMore).toBeEnabled()
+  expect(cardRegion().getByRole('article').elements()).toHaveLength(3)
+  await expect.element(cardRegion().getByText('First')).toBeVisible()
+  await viewMore.click()
+  await expect.element(cardRegion().getByText('Later')).toBeVisible()
+  await expect.element(cardRegion().getByText('First')).not.toBeInTheDocument()
+  await cardRegion().getByRole('button', { name: 'Back' }).click()
+  await expect.element(cardRegion().getByText('First')).toBeVisible()
 })
 
 it('downloads through the existing kind/workspace route, and consumes the card across tabs', async () => {
