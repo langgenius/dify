@@ -645,7 +645,7 @@ class AgentCallFileRepository:
             return frozenset()
         with self._sessions() as session:
             parent = _parent(session, scope, lock=False)
-            if parent.native_run_id != str(UUID(native_run_id)) or scope.workflow_run_id is None:
+            if parent.native_run_id != str(UUID(native_run_id)) or scope.surface != ParentSurface.WORKFLOW:
                 raise CallFileError("permission_denied")
             delivered = (
                 select(AgentCallFile.file_id)

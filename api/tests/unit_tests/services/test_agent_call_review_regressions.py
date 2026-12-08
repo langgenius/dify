@@ -37,6 +37,8 @@ from services.agent_calls.contracts import (
     AdmissionRequest,
     CallStatus,
     DispatchInput,
+    InvalidAgentCallError,
+    JsonValue,
     MessageKind,
     OutputFormat,
     ParentRegistration,
@@ -241,7 +243,7 @@ def test_retire_workflow_run_cascades_to_native_child_and_nested_temporary_works
                 owner_scope_key=f"{app_id}:{owner_type.value}:{owner_id}",
                 backend_workspace_ref=f"ws-ref-{ws_id}",
                 status=AgentWorkingResourceStatus.ACTIVE,
-                active_guard=f"{tenant_id}:{app_id}:{owner_type.value}:{owner_id}",
+                active_guard=1,
             )
 
         ws_root = make_ws(_id(), root_app_id, AgentWorkspaceOwnerType.WORKFLOW_RUN, wf_run_id)
@@ -309,7 +311,7 @@ def test_byoa_monitoring_aggregate_includes_agent_call_and_excludes_test() -> No
 # P1-11: Log privacy redaction closes query token / secret_key / URL userinfo gaps
 # ---------------------------------------------------------------------------
 def test_log_privacy_redacts_query_tokens_secret_keys_and_url_userinfo() -> None:
-    payload = {
+    payload: dict[str, JsonValue] = {
         "note": (
             "fetch https://alice:topsecretpass@example.com/path?token=supersecret123 "
             "secret_key=mysecret123 x_api_key=sk-67890"
@@ -383,11 +385,13 @@ class _AllowAllPolicy:
         self._snapshot_id = _id()
 
     def check_admission(
-        self, _scope: ParentScope, _request: AdmissionRequest, pinned_snapshot_id: str | None
+        self, scope: ParentScope, request: AdmissionRequest, pinned_snapshot_id: str | None
     ) -> PolicyDecision:
+        del scope, request
         return PolicyDecision(allowed=True, snapshot_id=pinned_snapshot_id or self._snapshot_id)
 
-    def check_dispatch(self, _scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
+    def check_dispatch(self, scope: ParentScope, queued: QueuedCall) -> PolicyDecision:
+        del scope
         return PolicyDecision(allowed=True, snapshot_id=queued.pinned_snapshot_id or self._snapshot_id)
 
 
@@ -396,18 +400,22 @@ class _FakeScheduling:
         self._lease = lease
         self.finished: list[tuple[ObservationLease, str, bool]] = []
 
-    def due(self, _now: datetime) -> tuple[str, ...]:
+    def due(self, now: datetime) -> tuple[str, ...]:
+        del now
         return ()
 
-    def reserve_submission_lookup(self, _call_id: str, _now: datetime) -> bool:
+    def reserve_submission_lookup(self, call_id: str, now: datetime) -> bool:
+        del call_id, now
         return False
 
-    def claim_observation(self, _call_id: str, _now: datetime) -> ObservationLease | None:
+    def claim_observation(self, call_id: str, now: datetime) -> ObservationLease | None:
+        del call_id, now
         return self._lease
 
     def finish_observation(
-        self, lease: ObservationLease, _now: datetime, *, cursor: str, retry_immediately: bool
+        self, lease: ObservationLease, now: datetime, *, cursor: str, retry_immediately: bool
     ) -> None:
+        del now
         self.finished.append((lease, cursor, retry_immediately))
 
 
@@ -415,17 +423,20 @@ class _FakeWork:
     def __init__(self, result: CallWork | Exception) -> None:
         self._result = result
 
-    def get_native_work(self, _call_id: str) -> CallWork | None:
+    def get_native_work(self, call_id: str) -> CallWork | None:
+        del call_id
         if isinstance(self._result, Exception):
             raise self._result
         return self._result
 
 
 class _FakeRuntime:
-    def start(self, _attempt: DispatchInput) -> str:
+    def start(self, attempt: DispatchInput) -> str:
+        del attempt
         raise AssertionError("not expected")
 
-    def record_terminal(self, _attempt: DispatchInput, _event: NativeTerminal) -> None:
+    def record_terminal(self, attempt: DispatchInput, event: NativeTerminal) -> None:
+        del attempt, event
         raise AssertionError("not expected")
 
 
@@ -433,12 +444,14 @@ class _FakeEvents:
     def __init__(self, response: RunEventsResponse | None = None) -> None:
         self._response = response
 
-    def read(self, _execution_ref: str, *, after: str) -> RunEventsResponse:
+    def read(self, execution_ref: str, *, after: str) -> RunEventsResponse:
+        del execution_ref
         assert after
         assert self._response is not None
         return self._response
 
-    def request_stop(self, _execution_ref: str) -> bool:
+    def request_stop(self, execution_ref: str) -> bool:
+        del execution_ref
         return False
 
 
@@ -518,3 +531,48 @@ def test_native_observe_releases_lease_on_error_and_coalesces_progress_deltas() 
     progress = [m for m in messages if m.kind == MessageKind.PROGRESS]
     assert len(progress) == 1
     assert progress[0].payload == {"text": "Hello world!"}
+
+
+# ---------------------------------------------------------------------------
+# P1-7: Single-step Workflow node debug (workflow_run_id=None) registers cleanly
+# ---------------------------------------------------------------------------
+def test_register_parent_allows_single_step_workflow_debug_without_workflow_run_id() -> None:
+    sessions = _sqlite_sessions()
+    repo = SqlAlchemyAgentCallRepository(sessions)
+    calls = AgentCallService(repository=repo, policy=_AllowAllPolicy())
+    now = datetime.now(UTC).replace(tzinfo=None)
+    node_exec_id = _id()
+
+    # Single-step debug: root_run_id == parent_node_execution_id and workflow_run_id is None
+    debug_scope = ParentScope(
+        tenant_id=_id(),
+        app_id=_id(),
+        root_run_id=node_exec_id,
+        parent_run_id=_id(),
+        parent_agent_id=_id(),
+        principal_kind=PrincipalKind.ACCOUNT,
+        principal_id=_id(),
+        surface=ParentSurface.WORKFLOW,
+        workflow_run_id=None,
+        parent_node_execution_id=node_exec_id,
+    )
+    calls.register_parent(ParentRegistration(debug_scope, now + timedelta(minutes=5)))
+    admitted = calls.admit(debug_scope, AdmissionRequest("k-dbg", Target(TargetKind.DIFY, _id()), "debug"))
+    permit = calls.dispatch(debug_scope, admitted.call_id)
+    assert permit is not None
+
+    # Mismatched root_run_id without workflow_run_id must still be rejected
+    bad_scope = ParentScope(
+        tenant_id=_id(),
+        app_id=_id(),
+        root_run_id=_id(),
+        parent_run_id=_id(),
+        parent_agent_id=_id(),
+        principal_kind=PrincipalKind.ACCOUNT,
+        principal_id=_id(),
+        surface=ParentSurface.WORKFLOW,
+        workflow_run_id=None,
+        parent_node_execution_id=_id(),
+    )
+    with pytest.raises(InvalidAgentCallError, match="invalid_parent_surface"):
+        calls.register_parent(ParentRegistration(bad_scope, now + timedelta(minutes=5)))
