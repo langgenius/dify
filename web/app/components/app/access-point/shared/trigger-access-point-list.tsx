@@ -2,15 +2,27 @@
 
 import type { ReactNode } from 'react'
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
+import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useTranslation } from 'react-i18next'
 import { AccessPointEmptyContent } from '@/app/components/base/access-point/card'
+import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { TextLink } from '@/app/components/base/text-link'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { useDocLink } from '@/context/i18n'
 import { canFindTool } from '@/utils'
+
+const WEBHOOK_URL_TAIL_LENGTH = 8
+
+function splitWebhookUrl(url: string) {
+  if (url.length <= WEBHOOK_URL_TAIL_LENGTH) return { head: '', tail: url }
+  return {
+    head: url.slice(0, -WEBHOOK_URL_TAIL_LENGTH),
+    tail: url.slice(-WEBHOOK_URL_TAIL_LENGTH),
+  }
+}
 
 function TriggerIcon({
   triggerType,
@@ -54,6 +66,7 @@ export function TriggerAccessPointRow({
   title,
   triggerType,
   providerName,
+  webhookUrl,
   enabled,
   paused = false,
   canManageAccessPoint,
@@ -63,6 +76,7 @@ export function TriggerAccessPointRow({
   title?: string
   triggerType?: string
   providerName?: string
+  webhookUrl?: string
   enabled: boolean
   paused?: boolean
   canManageAccessPoint: boolean
@@ -82,38 +96,83 @@ export function TriggerAccessPointRow({
       : t(($) => $['overview.status.disable'], {
           ns: 'appOverview',
         })
+  const showWebhookUrl = triggerType === 'trigger-webhook' && Boolean(webhookUrl)
+  const webhookParts = showWebhookUrl && webhookUrl ? splitWebhookUrl(webhookUrl) : null
+  const webhookDimmed = !enabled || isPaused
 
   return (
-    <div className="flex min-h-11 items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-state-base-hover">
-      <TriggerIcon
-        triggerType={triggerType}
-        providerName={providerName}
-        triggerPlugins={triggerPlugins}
-      />
-      <span className="w-28 shrink-0 truncate system-sm-medium text-text-secondary">{title}</span>
-      <span className="min-w-0 flex-1 truncate system-xs-regular text-text-tertiary">
-        {providerName}
-      </span>
-      <span
-        className={`flex shrink-0 items-center gap-1 system-xs-semibold-uppercase ${
-          isPaused
-            ? 'text-util-colors-orange-orange-700'
-            : enabled
-              ? 'text-text-secondary'
-              : 'text-text-tertiary'
-        }`}
-      >
-        <StatusDot size="small" status={isPaused ? 'warning' : enabled ? 'success' : 'disabled'} />
-        {statusLabel}
-      </span>
-      <Switch
-        checked={enabled}
-        disabled={!canManageAccessPoint}
-        aria-label={title}
-        onCheckedChange={(nextEnabled) => {
-          if (canManageAccessPoint) onEnabledChange(nextEnabled)
-        }}
-      />
+    <div
+      className={cn(
+        'flex flex-col gap-1.5 rounded-lg px-2 py-1.5 hover:bg-state-base-hover',
+        !showWebhookUrl && 'min-h-11 justify-center',
+      )}
+    >
+      <div className="flex min-h-7 items-center gap-3">
+        <TriggerIcon
+          triggerType={triggerType}
+          providerName={providerName}
+          triggerPlugins={triggerPlugins}
+        />
+        {providerName ? (
+          <>
+            <span className="w-28 shrink-0 truncate system-sm-medium text-text-secondary">
+              {title}
+            </span>
+            <span className="min-w-0 flex-1 truncate system-xs-regular text-text-tertiary">
+              {providerName}
+            </span>
+          </>
+        ) : (
+          <span className="min-w-0 flex-1 truncate system-sm-medium text-text-secondary">
+            {title}
+          </span>
+        )}
+        <span
+          className={cn(
+            'flex shrink-0 items-center gap-1 system-xs-semibold-uppercase',
+            isPaused
+              ? 'text-util-colors-orange-orange-700'
+              : enabled
+                ? 'text-text-secondary'
+                : 'text-text-tertiary',
+          )}
+        >
+          <StatusDot
+            size="small"
+            status={isPaused ? 'warning' : enabled ? 'success' : 'disabled'}
+          />
+          {statusLabel}
+        </span>
+        <Switch
+          checked={enabled}
+          disabled={!canManageAccessPoint}
+          aria-label={title}
+          onCheckedChange={(nextEnabled) => {
+            if (canManageAccessPoint) onEnabledChange(nextEnabled)
+          }}
+        />
+      </div>
+      {webhookParts && webhookUrl && (
+        <div className="min-w-0 sm:ps-9">
+          <div className="flex min-h-9 min-w-0 items-center gap-0.5 rounded-lg border-[0.5px] border-divider-subtle bg-components-input-bg-normal py-1 ps-2 pe-1">
+            <span
+              className={cn(
+                'flex min-w-0 flex-1 items-center overflow-hidden px-1 system-sm-regular text-text-secondary',
+                webhookDimmed && 'text-text-tertiary',
+              )}
+              translate="no"
+            >
+              {webhookParts.head && (
+                <span className="min-w-0 shrink truncate">{webhookParts.head}</span>
+              )}
+              <span className="shrink-0 whitespace-nowrap">{webhookParts.tail}</span>
+            </span>
+            <div className="ms-auto flex shrink-0 items-center gap-0.5">
+              <CopyFeedback content={webhookUrl} />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

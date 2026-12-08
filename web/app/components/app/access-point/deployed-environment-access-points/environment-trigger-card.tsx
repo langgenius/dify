@@ -2,7 +2,7 @@
 
 import type { EnvironmentTrigger } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { AccessPointCard } from '@/app/components/base/access-point/card'
 import { consoleQuery } from '@/service/console'
@@ -29,19 +29,11 @@ function EnvironmentTriggerItem({
   triggerPlugins: TriggerWithProvider[]
 }) {
   const { t } = useTranslation(['common'])
-  const queryClient = useQueryClient()
   const nodeId = trigger.node_id ?? ''
   const updateMutation = useMutation(
     consoleQuery.enterprise.appDeploy.accessService.updateEnvironmentTriggerNode.mutationOptions({
       meta: { errorMessage: t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }) },
       scope: { id: `environment-trigger-node:${appId}:${environmentId}:${nodeId}` },
-      onSuccess: () =>
-        queryClient.invalidateQueries({
-          queryKey:
-            consoleQuery.enterprise.appDeploy.accessService.listEnvironmentTriggers.queryKey({
-              input: { params: { app_id: appId, environment_id: environmentId } },
-            }),
-        }),
     }),
   )
   const pendingStatus = updateMutation.variables?.body.status
@@ -52,6 +44,7 @@ function EnvironmentTriggerItem({
       title={trigger.title}
       triggerType={trigger.trigger_type}
       providerName={trigger.provider_name}
+      webhookUrl={trigger.webhook_url || undefined}
       enabled={status === 'enabled'}
       paused={paused}
       canManageAccessPoint={canManageAccessPoint}
@@ -73,39 +66,24 @@ export function EnvironmentTriggerCard({
   highlighted,
   paused = false,
 }: EnvironmentProps & { highlighted?: boolean; paused?: boolean }) {
-  const { t } = useTranslation(['common', 'deployments', 'navigation'])
-  const queryClient = useQueryClient()
+  const { t } = useTranslation(['deployments', 'navigation'])
   const access = consoleQuery.enterprise.appDeploy.accessService
   const input = { params: { app_id: appId, environment_id: environmentId } }
-  const settingQueryOptions = access.getEnvironmentTrigger.queryOptions({ input })
-  const settingQuery = useQuery(settingQueryOptions)
   const triggersQuery = useQuery(access.listEnvironmentTriggers.queryOptions({ input }))
   const { data: triggerPlugins = [] } = useQuery(allTriggerPluginsQueryOptions())
-  // Unlike Built-in, a deployed environment runs triggers only after this switch is on.
-  const settingMutation = useMutation(
-    access.updateEnvironmentTrigger.mutationOptions({
-      meta: { errorMessage: t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }) },
-      scope: { id: `environment-trigger-toggle:${appId}:${environmentId}` },
-      onSuccess: (updated) => queryClient.setQueryData(settingQueryOptions.queryKey, updated),
-    }),
-  )
   const triggers = triggersQuery.data?.data ?? []
-  const pendingEnabled = settingMutation.variables?.body.enabled
-  const enabled =
-    settingMutation.isPending && pendingEnabled !== undefined
-      ? pendingEnabled
-      : Boolean(settingQuery.data?.enabled)
-  const loading = settingQuery.isPending || triggersQuery.isPending
-  const unavailable = settingQuery.isError || triggersQuery.isError
+  const loading = triggersQuery.isPending
+  const unavailable = triggersQuery.isError
+  const active = !loading && !unavailable
+  const enabledCount = triggers.filter((trigger) => trigger.status === 'enabled').length
+  const showPaused = active && paused && enabledCount > 0
   const status = loading
     ? 'loading'
     : unavailable
       ? 'unavailable'
-      : enabled
-        ? paused
-          ? 'paused'
-          : 'inService'
-        : 'disabled'
+      : showPaused
+        ? 'paused'
+        : 'inService'
   const statusLabel = useAccessPointStatusLabel(status)
 
   return (
@@ -116,18 +94,12 @@ export function EnvironmentTriggerCard({
       status={status}
       statusLabel={statusLabel}
       highlighted={highlighted}
-      switchDisabled={!canManageAccessPoint}
-      switchLabel={t(($) => $['settings.trigger'], { ns: 'navigation' })}
-      onEnabledChange={
-        loading || unavailable
-          ? undefined
-          : (nextEnabled) => settingMutation.mutate({ ...input, body: { enabled: nextEnabled } })
-      }
+      showStatus={!active || showPaused}
     >
       <TriggerAccessPointList
         loading={loading}
-        active={!loading && !unavailable}
-        enabledCount={triggers.filter((trigger) => trigger.status === 'enabled').length}
+        active={active}
+        enabledCount={enabledCount}
         total={triggers.length}
       >
         {triggers.map((trigger) => (

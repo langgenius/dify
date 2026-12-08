@@ -52,12 +52,8 @@ export function seedAccessPointQueries(
       {
         enabled: true,
         server_code: 'mcp-code',
-        url: `https://${environmentId}.api.example.com/mcp/environment/mcp-code/mcp`,
+        url: `https://${environmentId}.api.example.com/environment/mcp/mcp-code/mcp`,
       },
-    )
-    queryClient.setQueryData(
-      consoleQuery.enterprise.appDeploy.accessService.getEnvironmentTrigger.queryKey({ input }),
-      { enabled: true },
     )
     queryClient.setQueryData(
       consoleQuery.enterprise.appDeploy.accessService.listEnvironmentTriggers.queryKey({ input }),

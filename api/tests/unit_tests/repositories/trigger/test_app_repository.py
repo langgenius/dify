@@ -114,13 +114,16 @@ def test_reads_return_detached_records_and_release_connections(
     assert trigger.node_id == scope.node_id
     assert trigger.provider_name is None
     assert trigger.status == AppTriggerStatus.ENABLED
+    assert trigger.webhook_id == "webhook-endpoint"
     assert trigger.created_at == _CREATED_AT
     assert webhook.id == scope.webhook_id
     assert webhook.webhook_id == "webhook-endpoint"
     assert webhook.node_id == scope.node_id
     assert webhook.created_at == _CREATED_AT
 
-    repository.set_enabled(scope.context, scope.app_id, scope.trigger_id, enabled=False)
+    updated = repository.set_enabled(scope.context, scope.app_id, scope.trigger_id, enabled=False)
+    assert updated.status == AppTriggerStatus.DISABLED
+    assert updated.webhook_id == "webhook-endpoint"
     # Existing query results remain snapshots even after the database changes.
     assert trigger.status == AppTriggerStatus.ENABLED
     assert not open_connections

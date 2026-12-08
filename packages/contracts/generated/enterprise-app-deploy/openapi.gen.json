@@ -705,102 +705,6 @@
         ]
       }
     },
-    "/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/trigger": {
-      "get": {
-        "tags": [
-          "ConsoleAccessService"
-        ],
-        "operationId": "ConsoleAccessService_GetEnvironmentTrigger",
-        "parameters": [
-          {
-            "name": "app_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "environment_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.EnvironmentTriggerSetting"
-                }
-              }
-            }
-          }
-        },
-        "x-client-path": [
-          "enterprise",
-          "appDeploy",
-          "accessService",
-          "getEnvironmentTrigger"
-        ]
-      },
-      "patch": {
-        "tags": [
-          "ConsoleAccessService"
-        ],
-        "operationId": "ConsoleAccessService_UpdateEnvironmentTrigger",
-        "parameters": [
-          {
-            "name": "app_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "environment_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.EnvironmentTriggerSetting"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/dify.enterprise.api.appdeploy.v1.EnvironmentTriggerSetting"
-                }
-              }
-            }
-          }
-        },
-        "x-client-path": [
-          "enterprise",
-          "appDeploy",
-          "accessService",
-          "updateEnvironmentTrigger"
-        ]
-      }
-    },
     "/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/trigger-logs": {
       "get": {
         "tags": [
@@ -1868,17 +1772,6 @@
         }
       },
       "dify.enterprise.api.appdeploy.v1.EnvironmentSiteUpdate": {
-        "required": [
-          "enabled"
-        ],
-        "type": "object",
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          }
-        }
-      },
-      "dify.enterprise.api.appdeploy.v1.EnvironmentTriggerSetting": {
         "required": [
           "enabled"
         ],

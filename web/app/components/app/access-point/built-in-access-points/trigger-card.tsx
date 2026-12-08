@@ -67,6 +67,7 @@ function TriggerAccessPointItem({
       title={trigger.title}
       triggerType={trigger.trigger_type}
       providerName={trigger.provider_name ?? undefined}
+      webhookUrl={trigger.webhook_url || undefined}
       enabled={enabled}
       paused={paused}
       canManageAccessPoint={canManageAccessPoint}

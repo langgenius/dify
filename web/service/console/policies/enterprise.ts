@@ -3,11 +3,19 @@ import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { addCreatedKeyToLists } from './shared'
 
 export function enterprisePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['enterprise'] {
-  const deploymentKeys = ({ app_id, environment_id }: { app_id: string; environment_id: string }) => {
+  const deploymentKeys = ({
+    app_id,
+    environment_id,
+  }: {
+    app_id: string
+    environment_id: string
+  }) => {
     const deployments = consoleQuery.enterprise.appDeploy.deploymentService
     return [
       deployments.listEnvironmentDeployments.queryKey({ input: { params: { app_id } } }),
-      deployments.getEnvironmentDeployment.queryKey({ input: { params: { app_id, environment_id } } }),
+      deployments.getEnvironmentDeployment.queryKey({
+        input: { params: { app_id, environment_id } },
+      }),
     ]
   }
 
@@ -80,10 +88,17 @@ export function enterprisePolicies(consoleQuery: ConsoleQuery): ConsolePolicies[
               invalidateQueryKeys(client, deploymentKeys(params)),
           },
         },
-        updateEnvironmentTrigger: {
+        updateEnvironmentTriggerNode: {
           mutationOptions: {
             onSuccess: (_updated, { params }, _result, { client }) =>
-              invalidateQueryKeys(client, deploymentKeys(params)),
+              invalidateQueryKeys(client, [
+                ...deploymentKeys(params),
+                consoleQuery.enterprise.appDeploy.accessService.listEnvironmentTriggers.queryKey({
+                  input: {
+                    params: { app_id: params.app_id, environment_id: params.environment_id },
+                  },
+                }),
+              ]),
           },
         },
         updateEnvironmentSite: {

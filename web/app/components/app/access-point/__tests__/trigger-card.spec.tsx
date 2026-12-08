@@ -74,6 +74,7 @@ const appInfo = createAppDetailFixture({
 function createTrigger(
   id: string,
   status: WorkflowTriggerResponse['status'],
+  overrides: Partial<WorkflowTriggerResponse> = {},
 ): WorkflowTriggerResponse {
   return {
     id,
@@ -85,6 +86,7 @@ function createTrigger(
     status,
     created_at: '2026-08-04T00:00:00Z',
     updated_at: '2026-08-04T00:00:00Z',
+    ...overrides,
   }
 }
 
@@ -265,5 +267,40 @@ describe('TriggerAccessPointCard', () => {
       expect(invalidateQueries).toHaveBeenCalledTimes(2)
     })
     expect(triggerSwitch).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('displays webhook URLs with copy action even when disabled and omits URLs for other trigger types', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+    const webhookUrl = 'https://trigger.dify.test/triggers/webhook/abcdef1234567890'
+    mocks.triggerQuery.data = {
+      data: [
+        createTrigger('hook', 'disabled', {
+          provider_name: '',
+          webhook_url: webhookUrl,
+        }),
+        createTrigger('sched', 'enabled', {
+          trigger_type: 'trigger-schedule',
+          provider_name: '',
+        }),
+      ],
+    }
+
+    renderCard('available')
+
+    const urlContainer = screen.getByText(
+      (_, element) => element?.tagName === 'SPAN' && element.textContent === webhookUrl,
+    )
+    expect(urlContainer).toHaveClass('text-text-tertiary')
+    expect(urlContainer).not.toHaveAttribute('title')
+
+    const copyButtons = screen.getAllByRole('button', { name: 'common.operation.copy' })
+    expect(copyButtons).toHaveLength(1)
+    await user.click(copyButtons[0]!)
+    expect(writeText).toHaveBeenCalledWith(webhookUrl)
   })
 })

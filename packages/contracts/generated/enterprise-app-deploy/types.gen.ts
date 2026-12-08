@@ -683,10 +683,6 @@ export type EnvironmentTriggerNodeUpdate = {
   status?: string
 }
 
-export type EnvironmentTriggerSetting = {
-  enabled: boolean
-}
-
 export type EnvironmentVariableGroup = {
   from_app?: WorkflowReference
   from_workflow_as_tool?: WorkflowAsToolSource
@@ -772,6 +768,7 @@ export type Error = {
     | 'APPDEPLOY_APP_RUNNER_INVALID_JOIN_TOKEN'
     | 'APPDEPLOY_APP_RUNNER_INVALID_CONTROL_TOKEN'
     | 'APPDEPLOY_WEB_APP_ACCESS_DENIED'
+    | 'APPDEPLOY_RUN_TOKEN_INVALID'
     | 'APPDEPLOY_ENVIRONMENT_NOT_FOUND'
     | 'APPDEPLOY_DEPLOYMENT_NOT_FOUND'
     | 'APPDEPLOY_REVISION_NOT_FOUND'
@@ -891,6 +888,7 @@ export type GetEnvironmentCapabilitiesResponse = {
     'ENVIRONMENT_MODE_UNSPECIFIED' | 'ENVIRONMENT_MODE_SHARED' | 'ENVIRONMENT_MODE_ISOLATED'
   >
   namespaceRequired: boolean
+  readonly workersPerCore?: number
 }
 
 export type GetEnvironmentDeploymentResponse = {
@@ -994,7 +992,6 @@ export type ListTriggerLogsResponse = {
 }
 
 export type MintServiceApiFileGrantRequest = {
-  user?: string
   token?: string
 }
 
@@ -1002,6 +999,7 @@ export type MintServiceApiFileGrantResponse = {
   grant?: string
   expiresAt?: string
   decision?: string
+  suspended?: boolean
 }
 
 export type NamedRef = {
@@ -1387,6 +1385,14 @@ export type EnvironmentDeployedAppWritable = {
   suspendedBy?: Operator
 }
 
+export type GetEnvironmentCapabilitiesResponseWritable = {
+  backend: EnvironmentBackend
+  supportedModes: Array<
+    'ENVIRONMENT_MODE_UNSPECIFIED' | 'ENVIRONMENT_MODE_SHARED' | 'ENVIRONMENT_MODE_ISOLATED'
+  >
+  namespaceRequired: boolean
+}
+
 export type GetEnvironmentResponseWritable = {
   environment: EnvironmentWritable
   pool?: EnvironmentPoolComposition
@@ -1700,40 +1706,6 @@ export type ConsoleAccessServiceResetEnvironmentSiteAccessTokenResponses = {
 
 export type ConsoleAccessServiceResetEnvironmentSiteAccessTokenResponse =
   ConsoleAccessServiceResetEnvironmentSiteAccessTokenResponses[keyof ConsoleAccessServiceResetEnvironmentSiteAccessTokenResponses]
-
-export type ConsoleAccessServiceGetEnvironmentTriggerData = {
-  body?: never
-  path: {
-    app_id: string
-    environment_id: string
-  }
-  query?: never
-  url: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/trigger'
-}
-
-export type ConsoleAccessServiceGetEnvironmentTriggerResponses = {
-  200: EnvironmentTriggerSetting
-}
-
-export type ConsoleAccessServiceGetEnvironmentTriggerResponse =
-  ConsoleAccessServiceGetEnvironmentTriggerResponses[keyof ConsoleAccessServiceGetEnvironmentTriggerResponses]
-
-export type ConsoleAccessServiceUpdateEnvironmentTriggerData = {
-  body: EnvironmentTriggerSetting
-  path: {
-    app_id: string
-    environment_id: string
-  }
-  query?: never
-  url: '/enterprise/app-deploy/apps/{app_id}/environments/{environment_id}/trigger'
-}
-
-export type ConsoleAccessServiceUpdateEnvironmentTriggerResponses = {
-  200: EnvironmentTriggerSetting
-}
-
-export type ConsoleAccessServiceUpdateEnvironmentTriggerResponse =
-  ConsoleAccessServiceUpdateEnvironmentTriggerResponses[keyof ConsoleAccessServiceUpdateEnvironmentTriggerResponses]
 
 export type ConsoleAccessServiceListTriggerLogsData = {
   body?: never

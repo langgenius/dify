@@ -434,10 +434,6 @@ export const zEnvironmentTriggerNodeUpdate = z.object({
   status: z.string().optional(),
 })
 
-export const zEnvironmentTriggerSetting = z.object({
-  enabled: z.boolean(),
-})
-
 export const zEnvironmentVariableInput = z.object({
   key: z.string(),
   value_source: zEnvVarValueSource,
@@ -522,6 +518,7 @@ export const zError = z.object({
       'APPDEPLOY_APP_RUNNER_INVALID_JOIN_TOKEN',
       'APPDEPLOY_APP_RUNNER_INVALID_CONTROL_TOKEN',
       'APPDEPLOY_WEB_APP_ACCESS_DENIED',
+      'APPDEPLOY_RUN_TOKEN_INVALID',
       'APPDEPLOY_ENVIRONMENT_NOT_FOUND',
       'APPDEPLOY_DEPLOYMENT_NOT_FOUND',
       'APPDEPLOY_REVISION_NOT_FOUND',
@@ -638,6 +635,12 @@ export const zGetEnvironmentCapabilitiesResponse = z.object({
     ]),
   ),
   namespaceRequired: z.boolean(),
+  workersPerCore: z
+    .int()
+    .min(-2147483648, { error: 'Invalid value: Expected int32 to be >= -2147483648' })
+    .max(2147483647, { error: 'Invalid value: Expected int32 to be <= 2147483647' })
+    .readonly()
+    .optional(),
 })
 
 export const zGetEnvironmentWebAppSubjectsResponse = z.object({
@@ -666,7 +669,6 @@ export const zListEnvironmentTriggersResponse = z.object({
 })
 
 export const zMintServiceApiFileGrantRequest = z.object({
-  user: z.string().optional(),
   token: z.string().optional(),
 })
 
@@ -674,6 +676,7 @@ export const zMintServiceApiFileGrantResponse = z.object({
   grant: z.string().optional(),
   expiresAt: z.string().optional(),
   decision: z.string().optional(),
+  suspended: z.boolean().optional(),
 })
 
 export const zNamedRef = z.object({
@@ -1388,6 +1391,18 @@ export const zDeleteEnvironmentResponseWritable = z.record(z.string(), z.unknown
 
 export const zDeleteServiceApiConversationResponseWritable = z.record(z.string(), z.unknown())
 
+export const zGetEnvironmentCapabilitiesResponseWritable = z.object({
+  backend: zEnvironmentBackend,
+  supportedModes: z.array(
+    z.enum([
+      'ENVIRONMENT_MODE_UNSPECIFIED',
+      'ENVIRONMENT_MODE_SHARED',
+      'ENVIRONMENT_MODE_ISOLATED',
+    ]),
+  ),
+  namespaceRequired: z.boolean(),
+})
+
 /**
  * RunnerMemory sizes one app-runner. max_mib is absent when the operator chose
  * nothing, in which case the runner gets effective_max_mib.
@@ -1658,28 +1673,6 @@ export const zConsoleAccessServiceResetEnvironmentSiteAccessTokenPath = z.object
  * OK
  */
 export const zConsoleAccessServiceResetEnvironmentSiteAccessTokenResponse = zEnvironmentSite
-
-export const zConsoleAccessServiceGetEnvironmentTriggerPath = z.object({
-  app_id: z.string(),
-  environment_id: z.string(),
-})
-
-/**
- * OK
- */
-export const zConsoleAccessServiceGetEnvironmentTriggerResponse = zEnvironmentTriggerSetting
-
-export const zConsoleAccessServiceUpdateEnvironmentTriggerBody = zEnvironmentTriggerSetting
-
-export const zConsoleAccessServiceUpdateEnvironmentTriggerPath = z.object({
-  app_id: z.string(),
-  environment_id: z.string(),
-})
-
-/**
- * OK
- */
-export const zConsoleAccessServiceUpdateEnvironmentTriggerResponse = zEnvironmentTriggerSetting
 
 export const zConsoleAccessServiceListTriggerLogsPath = z.object({
   app_id: z.string(),

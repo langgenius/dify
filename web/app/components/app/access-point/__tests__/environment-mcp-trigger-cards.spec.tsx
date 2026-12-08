@@ -24,7 +24,6 @@ vi.mock('@/app/notifications', () => {
 // every server answer describes the serving revision.
 let server: EnvironmentMcpServer | null
 let serving: Pick<EnvironmentMcpServer, 'inputs' | 'trigger_workflow'>
-let triggerEnabled: boolean
 let triggers: EnvironmentTrigger[]
 let requests: string[]
 
@@ -39,7 +38,6 @@ const writes = () => requests.filter((request) => !request.startsWith('GET'))
 beforeEach(() => {
   server = null
   serving = { inputs: [], trigger_workflow: false }
-  triggerEnabled = false
   triggers = []
   requests = []
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -60,7 +58,7 @@ beforeEach(() => {
       case 'POST server':
         server = {
           server_code: 'code-1',
-          url: 'https://api.test/mcp/environment/code-1/mcp',
+          url: 'https://api.test/environment/mcp/code-1/mcp',
           enabled: true,
           description: '',
         }
@@ -69,11 +67,6 @@ beforeEach(() => {
         if (!server) return Response.json({ code: 404 }, { status: 404 })
         server = { ...server, ...body }
         return Response.json({ ...server, ...serving })
-      case 'GET trigger':
-        return Response.json({ enabled: triggerEnabled })
-      case 'PATCH trigger':
-        triggerEnabled = body.enabled
-        return Response.json({ enabled: triggerEnabled })
       case 'GET triggers':
         return Response.json({ data: triggers })
     }
@@ -114,7 +107,7 @@ describe('EnvironmentMcpCard', () => {
       'POST server',
       'PUT server {"enabled":true,"description":"Searches the docs","parameters":{"topic":"What to search for"}}',
     ])
-    expect(screen.getByText('https://api.test/mcp/environment/code-1/mcp')).toBeInTheDocument()
+    expect(screen.getByText('https://api.test/environment/mcp/code-1/mcp')).toBeInTheDocument()
   })
 
   it('edits an existing server without changing whether it serves', async () => {
@@ -156,7 +149,8 @@ describe('EnvironmentMcpCard', () => {
 })
 
 describe('EnvironmentTriggerCard', () => {
-  it('lists triggers like Built-in and switches the environment and each node', async () => {
+  it('lists triggers like Built-in, shows webhook URLs, and switches each node without a card toggle', async () => {
+    const webhookUrl = 'https://trigger.test/environment/trigger/webhook/1234567890abcdef'
     triggers = [
       {
         node_id: 'hook',
@@ -164,6 +158,7 @@ describe('EnvironmentTriggerCard', () => {
         trigger_type: 'trigger-webhook',
         status: 'enabled',
         native_enabled: true,
+        webhook_url: webhookUrl,
       },
       {
         node_id: '1794983262004',
@@ -182,22 +177,43 @@ describe('EnvironmentTriggerCard', () => {
     renderCard(
       <EnvironmentTriggerCard appId="app-1" environmentId="staging" canManageAccessPoint />,
     )
-    const environment = await screen.findByRole('switch', { name: 'navigation.settings.trigger' })
     const nightly = await screen.findByRole('switch', { name: 'Nightly' })
+    expect(
+      screen.queryByRole('switch', { name: 'navigation.settings.trigger' }),
+    ).not.toBeInTheDocument()
     // Rows carry the node title and provider, never the node ID.
     expect(screen.getByText('github')).toBeInTheDocument()
     expect(screen.queryByText('1794983262004')).not.toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Order webhook' })).toBeChecked()
-    expect(environment).not.toBeChecked()
+    // Webhook URL renders in full (split for middle truncation) with a copy button and no hover title.
+    const urlElement = screen.getByText(
+      (_, element) => element?.tagName === 'SPAN' && element.textContent === webhookUrl,
+    )
+    expect(urlElement).toBeInTheDocument()
+    expect(urlElement).not.toHaveAttribute('title')
+    expect(screen.getAllByRole('button', { name: 'common.operation.copy' })).toHaveLength(1)
 
-    await userEvent.click(environment)
-    await waitFor(() => expect(environment).toBeChecked())
     await userEvent.click(nightly)
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Nightly' })).toBeChecked())
 
-    expect(writes()).toEqual([
-      'PATCH trigger {"enabled":true}',
-      'PATCH triggers/1794983262004 {"status":"enabled"}',
-    ])
+    expect(writes()).toEqual(['PATCH triggers/1794983262004 {"status":"enabled"}'])
+  })
+
+  it('shows paused status only when the environment is paused with at least one enabled trigger', async () => {
+    triggers = [
+      {
+        node_id: 'hook',
+        title: 'Order webhook',
+        trigger_type: 'trigger-webhook',
+        status: 'enabled',
+        webhook_url: 'https://trigger.test/environment/trigger/webhook/1234567890abcdef',
+      },
+    ]
+    renderCard(
+      <EnvironmentTriggerCard appId="app-1" environmentId="staging" canManageAccessPoint paused />,
+    )
+
+    await screen.findByRole('switch', { name: 'Order webhook' })
+    expect(screen.getAllByText('deployments.studio.suspended').length).toBeGreaterThanOrEqual(2)
   })
 })

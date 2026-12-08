@@ -31,7 +31,7 @@ describe('DeployedEnvironmentAccessPoints', () => {
     const triggerCard = screen.getByRole('region', { name: /settings\.trigger/ })
 
     expect(
-      within(mcpCard).getByText('https://staging.api.example.com/mcp/environment/mcp-code/mcp'),
+      within(mcpCard).getByText('https://staging.api.example.com/environment/mcp/mcp-code/mcp'),
     ).toBeInTheDocument()
     expect(
       within(triggerCard).getByText('appOverview.overview.triggerInfo.triggerStatusDescription'),
@@ -57,6 +57,23 @@ describe('DeployedEnvironmentAccessPoints', () => {
       }),
       { enabled: true, server_code: 'mcp-code', url: 'https://x/mcp', trigger_workflow: true },
     )
+    queryClient.setQueryData(
+      consoleQuery.enterprise.appDeploy.accessService.listEnvironmentTriggers.queryKey({
+        input: { params: { app_id: 'app-1', environment_id: 'staging' } },
+      }),
+      {
+        data: [
+          {
+            node_id: 'hook',
+            title: 'Published webhook',
+            trigger_type: 'trigger-webhook',
+            status: 'enabled',
+            webhook_url:
+              'https://staging.trigger.example.com/environment/trigger/webhook/1234567890abcdef',
+          },
+        ],
+      },
+    )
     renderWithConsoleQuery(
       <NuqsTestingAdapter>
         <DeployedEnvironmentAccessPoints
@@ -71,12 +88,12 @@ describe('DeployedEnvironmentAccessPoints', () => {
     expect(
       await screen.findByText('deployments.studio.accessPoint.triggerExclusiveNotice'),
     ).toBeInTheDocument()
-    // Seeded as switched on, yet none of them serves; the trigger switch stays usable.
+    // Seeded as switched on, yet none of them serves; the trigger node switch stays usable.
     const checked = screen
       .getAllByRole('switch')
       .filter((control) => control.getAttribute('aria-checked') === 'true')
     expect(checked.map((control) => control.getAttribute('aria-label'))).toEqual([
-      'navigation.settings.trigger',
+      'Published webhook',
     ])
   })
 

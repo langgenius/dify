@@ -32,7 +32,7 @@ def _require_workflow_app(session: Session, context: RequestContext, app_id: str
         raise ConsoleAppNotFoundError(f"App mode is not in the supported list: {{{AppMode.WORKFLOW.value!r}}}")
 
 
-def _trigger_record(trigger: AppTrigger) -> AppTriggerRecord:
+def _trigger_record(trigger: AppTrigger, *, webhook_id: str | None = None) -> AppTriggerRecord:
     return AppTriggerRecord(
         id=trigger.id,
         trigger_type=trigger.trigger_type,
@@ -42,6 +42,7 @@ def _trigger_record(trigger: AppTrigger) -> AppTriggerRecord:
         status=trigger.status,
         created_at=trigger.created_at,
         updated_at=trigger.updated_at,
+        webhook_id=webhook_id,
     )
 
 
@@ -194,8 +195,30 @@ class SQLAlchemyAppTriggerRepository(AppTriggerStore):
                 select(AppTrigger)
                 .where(AppTrigger.tenant_id == context.active_workspace_id, AppTrigger.app_id == app_id)
                 .order_by(AppTrigger.created_at.desc(), AppTrigger.id.desc())
+            ).all()
+            webhook_node_ids = [
+                trigger.node_id
+                for trigger in triggers
+                if trigger.trigger_type == AppTriggerType.TRIGGER_WEBHOOK and trigger.node_id
+            ]
+            webhook_ids: dict[str, str] = {}
+            if webhook_node_ids:
+                webhook_ids = dict(
+                    session.execute(
+                        select(WorkflowWebhookTrigger.node_id, WorkflowWebhookTrigger.webhook_id).where(
+                            WorkflowWebhookTrigger.tenant_id == context.active_workspace_id,
+                            WorkflowWebhookTrigger.app_id == app_id,
+                            WorkflowWebhookTrigger.node_id.in_(webhook_node_ids),
+                        )
+                    ).all()
+                )
+            return tuple(
+                _trigger_record(
+                    trigger,
+                    webhook_id=webhook_ids.get(trigger.node_id) if trigger.node_id else None,
+                )
+                for trigger in triggers
             )
-            return tuple(_trigger_record(trigger) for trigger in triggers)
 
     @override
     def set_enabled(self, context: RequestContext, app_id: str, trigger_id: str, *, enabled: bool) -> AppTriggerRecord:
@@ -212,7 +235,16 @@ class SQLAlchemyAppTriggerRepository(AppTriggerStore):
                 raise AppTriggerNotFoundError("Trigger not found")
             trigger.status = AppTriggerStatus.ENABLED if enabled else AppTriggerStatus.DISABLED
             session.flush()
-            return _trigger_record(trigger)
+            webhook_id: str | None = None
+            if trigger.trigger_type == AppTriggerType.TRIGGER_WEBHOOK and trigger.node_id:
+                webhook_id = session.scalar(
+                    select(WorkflowWebhookTrigger.webhook_id).where(
+                        WorkflowWebhookTrigger.tenant_id == context.active_workspace_id,
+                        WorkflowWebhookTrigger.app_id == app_id,
+                        WorkflowWebhookTrigger.node_id == trigger.node_id,
+                    )
+                )
+            return _trigger_record(trigger, webhook_id=webhook_id)
 
     def sync_publication(
         self, *, session: Session, tenant_id: str, app_id: str, triggers: Sequence[PublishedAppTrigger]
