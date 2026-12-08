@@ -211,7 +211,7 @@ class TestWorkflowEntryRun:
 
         assert events == [sentinel.filtered_event]
         from_engine.assert_called_once_with(graph_engine)
-        container_stream_filter_cls.assert_called_once_with()
+        container_stream_filter_cls.assert_called_once_with(response_stream_filter=sentinel.response_stream_filter)
         response_stream_filter_cls.assert_called_once_with()
         filter_graph_events.assert_called_once_with(
             graph_engine.run.return_value,
