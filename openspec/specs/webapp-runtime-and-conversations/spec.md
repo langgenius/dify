@@ -51,6 +51,7 @@ In legacy Agent (`agent-chat`) conversations, completing a tool step SHALL prese
 - **WHEN** a visitor sends a message that runs the container for three rounds
 - **THEN** the visitor sees the start of each reply before the model finishes generating it
 - **AND** the three replies appear exactly once in round order
+- **AND** if an `Answer` references a value from a skipped outer branch, the reply omits that value and keeps the text that follows it
 - **AND** the final `Answer` appears after the container finishes and before the workflow completes
 
 ### Requirement: Stream workflow execution events for end-user runs
