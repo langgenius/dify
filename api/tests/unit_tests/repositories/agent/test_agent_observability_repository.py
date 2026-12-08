@@ -1683,7 +1683,7 @@ class TestWorkflowToolAgentStatisticsCases:
             )
             first.conversation_id = conversation.id
             first.from_source = ConversationFromSource.API
-            first.invoke_from = _workflow_tool_agent_statistics_InvokeFrom.WEB_APP
+            first.invoke_from = InvokeFrom.WEB_APP
             first.from_account_id = None
             first.from_end_user_id = "end-user-1"
             sqlite_session.add_all([conversation, first])
