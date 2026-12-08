@@ -153,6 +153,14 @@ class AgentCallFiles:
             or self._repository.is_managed_tool(owner.scope.tenant_id, record_id(reference))
         )
 
+    def can_use_model_media(self, owner: RunFileOwner, reference: str, *, local_file: bool) -> bool:
+        """Allow ordinary model-media relay only for a top-level Parent's own authorized files."""
+        if owner.child_call_id is not None:
+            return False
+        if local_file:
+            return True
+        return self._repository.is_own_run_tool(owner, record_id(reference))
+
     def download_uri(self, owner: RunFileOwner, reference: str, *, local_file: bool) -> tuple[CallFile, str]:
         """Authorize this reference and mint a fresh link without storing a transport token."""
         file_id = record_id(reference)

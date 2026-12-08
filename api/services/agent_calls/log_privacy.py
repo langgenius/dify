@@ -48,9 +48,12 @@ _SECRET_NAMES = frozenset(
 )
 _SECRET_ALIASES = frozenset(name.replace("_", "") for name in _SECRET_NAMES)
 _BEARER = re.compile(r"(?i)\b(Bearer|Basic)[ \t]+[A-Za-z0-9._~+/%=-]+")
+_URL_USERINFO = re.compile(r"(https?://)([^/\s:@]+):([^/\s@]+)@")
 _KEY_VALUE = re.compile(
-    r"""(?i)(\b(?:access[_-]?token|refresh[_-]?token|api[_-]?key|client[_-]?secret|"""
-    r"""password|cookie|authorization|credential|dispatch[_-]?token|capability|signature|ticket)"""
+    r"""(?i)(\b(?:access[_-]?token|refresh[_-]?token|auth[_-]?token|dispatch[_-]?token|token|"""
+    r"""x[_-]?api[_-]?key|x[_-]?inner[_-]?api[_-]?key|api[_-]?key|secret[_-]?key|secret[_-]?access[_-]?key|"""
+    r"""client[_-]?secret|private[_-]?key|secret|password|cookie|authorization|credentials?|"""
+    r"""capability|signature|ticket)"""
     r"""["']?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s&#,;{}<>]+)"""
 )
 _REASON = re.compile(r"[a-z][a-z0-9_:-]{0,95}\Z")
@@ -70,7 +73,8 @@ def _safe_text(value: str, depth: int) -> str:
         else:
             if isinstance(parsed, (dict, list)):
                 return json.dumps(sanitize_log_payload(parsed, depth=depth + 1), ensure_ascii=False)
-    result = _BEARER.sub(r"\1 [redacted]", bounded)
+    result = _URL_USERINFO.sub(r"\1\2:[redacted]@", bounded)
+    result = _BEARER.sub(r"\1 [redacted]", result)
     result = _KEY_VALUE.sub(r"\1[redacted]", result)
     return result + ("[truncated]" if len(value) > _MAX_TEXT else "")
 

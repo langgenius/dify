@@ -919,7 +919,7 @@ class ExternalObservabilityRepository:
             .where(
                 invocation.tenant_id == tenant_id,
                 invocation.agent_id == agent_id,
-                invocation.origin == "production",
+                invocation.origin.in_(("production", ExternalOrigin.AGENT_CALL)),
                 invocation.dispatched_at >= _db_time(query.start),
                 invocation.dispatched_at < _db_time(query.end),
                 invocation.deleted_at.is_(None),
@@ -1026,7 +1026,7 @@ class ExternalObservabilityRepository:
                 .where(
                     invocation.tenant_id == tenant_id,
                     invocation.agent_id == agent_id,
-                    invocation.origin == "production",
+                    invocation.origin.in_(("production", ExternalOrigin.AGENT_CALL)),
                     invocation.dispatched_at >= _db_time(query.start),
                     invocation.dispatched_at < _db_time(query.end),
                     invocation.deleted_at.is_(None),

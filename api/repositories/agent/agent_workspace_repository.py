@@ -31,7 +31,7 @@ from models.agent import (
     AgentWorkspaceOwnerType,
     WorkflowAgentNodeBinding,
 )
-from models.agent_call import AgentCallContext
+from models.agent_call import AgentCall, AgentCallContext, AgentCallParentRun
 from models.model import App, AppMode, Site
 from models.workflow import Workflow, WorkflowNodeExecutionModel
 from repositories.file.upload_file_repository import lock_added_snapshot_upload_references
@@ -118,6 +118,70 @@ def _temporary_context_workspace_owned_by(
             AgentCallContext.app_id == AgentWorkspace.app_id,
             AgentCallContext.target_kind == TargetKind.TEMPORARY.value,
             *owner_filters,
+        )
+        .correlate(AgentWorkspace)
+        .exists()
+    )
+
+
+def _direct_native_context_workspace_owned_by(
+    tenant_id: str, app_id: str, *owner_filters: ColumnElement[bool]
+) -> ColumnElement[bool]:
+    """Match direct Native (dify) child Conversation workspaces owned by the parent execution."""
+    return (
+        select(AgentCallContext.id)
+        .where(
+            AgentWorkspace.owner_type == AgentWorkspaceOwnerType.CONVERSATION,
+            AgentCallContext.id == AgentWorkspace.owner_id,
+            AgentCallContext.tenant_id == tenant_id,
+            AgentCallContext.tenant_id == AgentWorkspace.tenant_id,
+            AgentCallContext.app_id == app_id,
+            AgentCallContext.target_kind == TargetKind.DIFY.value,
+            *owner_filters,
+        )
+        .correlate(AgentWorkspace)
+        .exists()
+    )
+
+
+def _call_tree_workspace_owned_by_root(
+    tenant_id: str, app_id: str, *root_filters: ColumnElement[bool]
+) -> ColumnElement[bool]:
+    """Match all descendant Native (CONVERSATION) and Temporary (AGENT_CALL_CONTEXT) workspaces in a root Call tree."""
+    return (
+        select(AgentCallContext.id)
+        .join(
+            AgentCall,
+            and_(
+                AgentCall.tenant_id == AgentCallContext.tenant_id,
+                AgentCall.context_id == AgentCallContext.id,
+            ),
+        )
+        .join(
+            AgentCallParentRun,
+            and_(
+                AgentCallParentRun.tenant_id == AgentCall.tenant_id,
+                AgentCallParentRun.root_run_id == AgentCall.root_run_id,
+            ),
+        )
+        .where(
+            AgentCallContext.tenant_id == tenant_id,
+            AgentCallContext.tenant_id == AgentWorkspace.tenant_id,
+            AgentCallContext.id == AgentWorkspace.owner_id,
+            AgentCallParentRun.app_id == app_id,
+            AgentCallParentRun.parent_call_id.is_(None),
+            *root_filters,
+            or_(
+                and_(
+                    AgentCallContext.target_kind == TargetKind.TEMPORARY.value,
+                    AgentWorkspace.owner_type == AgentWorkspaceOwnerType.AGENT_CALL_CONTEXT,
+                    AgentWorkspace.app_id == AgentCallContext.app_id,
+                ),
+                and_(
+                    AgentCallContext.target_kind == TargetKind.DIFY.value,
+                    AgentWorkspace.owner_type == AgentWorkspaceOwnerType.CONVERSATION,
+                ),
+            ),
         )
         .correlate(AgentWorkspace)
         .exists()
@@ -383,7 +447,12 @@ class AgentWorkspaceRepository:
         workspaces = self._session.scalars(
             select(AgentWorkspace).where(
                 AgentWorkspace.tenant_id == tenant_id,
-                or_(AgentWorkspace.app_id == app_id, workflow_tool_workspace_owned_by_app(tenant_id, app_id)),
+                or_(
+                    AgentWorkspace.app_id == app_id,
+                    workflow_tool_workspace_owned_by_app(tenant_id, app_id),
+                    _direct_native_context_workspace_owned_by(tenant_id, app_id),
+                    _call_tree_workspace_owned_by_root(tenant_id, app_id),
+                ),
                 AgentWorkspace.status == AgentWorkingResourceStatus.ACTIVE,
             )
         ).all()
@@ -417,6 +486,18 @@ class AgentWorkspaceRepository:
                         AgentCallContext.surface == ParentSurface.WORKFLOW.value,
                         AgentCallContext.workflow_run_id == workflow_run_id,
                     ),
+                    _direct_native_context_workspace_owned_by(
+                        tenant_id,
+                        app_id,
+                        AgentCallContext.surface == ParentSurface.WORKFLOW.value,
+                        AgentCallContext.workflow_run_id == workflow_run_id,
+                    ),
+                    _call_tree_workspace_owned_by_root(
+                        tenant_id,
+                        app_id,
+                        AgentCallParentRun.surface == ParentSurface.WORKFLOW.value,
+                        AgentCallParentRun.workflow_run_id == workflow_run_id,
+                    ),
                 ),
                 AgentWorkspace.status.in_((AgentWorkingResourceStatus.ACTIVE, AgentWorkingResourceStatus.RETIRED)),
             )
@@ -449,9 +530,9 @@ class AgentWorkspaceRepository:
             select(AgentWorkspace)
             .where(
                 AgentWorkspace.tenant_id == tenant_id,
-                AgentWorkspace.app_id == app_id,
                 or_(
                     and_(
+                        AgentWorkspace.app_id == app_id,
                         AgentWorkspace.owner_type == AgentWorkspaceOwnerType.CONVERSATION,
                         AgentWorkspace.owner_id.in_(conversation_ids),
                     ),
@@ -460,6 +541,18 @@ class AgentWorkspaceRepository:
                         app_id,
                         AgentCallContext.surface == ParentSurface.AGENT_APP.value,
                         AgentCallContext.conversation_id.in_(conversation_ids),
+                    ),
+                    _direct_native_context_workspace_owned_by(
+                        tenant_id,
+                        app_id,
+                        AgentCallContext.surface == ParentSurface.AGENT_APP.value,
+                        AgentCallContext.conversation_id.in_(conversation_ids),
+                    ),
+                    _call_tree_workspace_owned_by_root(
+                        tenant_id,
+                        app_id,
+                        AgentCallParentRun.surface == ParentSurface.AGENT_APP.value,
+                        AgentCallParentRun.conversation_id.in_(conversation_ids),
                     ),
                 ),
                 AgentWorkspace.status == AgentWorkingResourceStatus.ACTIVE,

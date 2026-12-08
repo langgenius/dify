@@ -18,7 +18,7 @@ from libs.uuid_utils import uuidv7
 from models.agent import Agent, AgentConfigSnapshot, AgentKind, AgentScope, AgentStatus
 from models.agent_config_entities import AgentCallCandidateKind, AgentCallCandidateRef, AgentSoulConfig
 from models.composer_candidate import ComposerCandidateOperation, ComposerDraftRevision
-from models.external_agent import ExternalAgentHead
+from models.external_agent import ExternalAgentConnectionRevision, ExternalAgentHead
 from services.agent.composer_candidate_contracts import (
     ComposerCandidateUnavailableError,
     ComposerRevisionConflictError,
@@ -184,12 +184,20 @@ def _validated_candidate(
         raise ComposerCandidateUnavailableError
     if actual_kind == AgentCallCandidateKind.EXTERNAL:
         head = session.scalar(
-            select(ExternalAgentHead).where(
+            select(ExternalAgentHead)
+            .join(
+                ExternalAgentConnectionRevision,
+                (ExternalAgentConnectionRevision.id == ExternalAgentHead.active_connection_revision_id)
+                & (ExternalAgentConnectionRevision.tenant_id == ExternalAgentHead.tenant_id)
+                & (ExternalAgentConnectionRevision.agent_id == ExternalAgentHead.agent_id),
+            )
+            .where(
                 ExternalAgentHead.tenant_id == tenant_id,
                 ExternalAgentHead.agent_id == agent.id,
                 ExternalAgentHead.active_connection_revision_id.is_not(None),
                 ExternalAgentHead.enabled.is_(True),
                 ExternalAgentHead.deleted_at.is_(None),
+                ExternalAgentConnectionRevision.secret_cleared_at.is_(None),
             )
         )
         if head is None or (connected_by is not None and agent.created_by != connected_by):

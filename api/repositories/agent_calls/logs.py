@@ -88,12 +88,15 @@ def _summary(
     lifecycle = CallStatus(row.status)
     target_kind = TargetKind(row.target_kind)
     status = CallLogStatus(lifecycle.value)
-    if target_kind == TargetKind.EXTERNAL and lifecycle == CallStatus.RUNNING and row.stop_requested_at is None:
-        match row.last_execution_state:
-            case "input-required":
-                status = CallLogStatus.INPUT_REQUIRED
-            case "auth-required":
-                status = CallLogStatus.AUTHORIZATION_REQUIRED
+    if target_kind == TargetKind.EXTERNAL and lifecycle == CallStatus.RUNNING:
+        if row.stop_requested_at is None:
+            match row.last_execution_state:
+                case "input-required":
+                    status = CallLogStatus.INPUT_REQUIRED
+                case "auth-required":
+                    status = CallLogStatus.AUTHORIZATION_REQUIRED
+        elif row.last_execution_state == "auth-required" and row.stop_requested_reason == "external_auth_required":
+            status = CallLogStatus.AUTHORIZATION_REQUIRED
     if row.output_data is not None or row.log_output is not None:
         reply = CallReplyState.RECEIVED
     else:

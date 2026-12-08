@@ -20,7 +20,9 @@ from .contracts import (
     CallStatus,
     DispatchInput,
     MessageKind,
+    OutputFormat,
     TerminalResult,
+    coerce_structured_output,
     native_call_idempotency_key,
 )
 from .scheduling import TERMINAL_GRACE, CallWork, NativeCallScheduling
@@ -198,13 +200,16 @@ class NativeAgentCallWorker:
         lease = scheduling.claim_observation(poll.call_id, self._clock())
         if lease is None:
             return None
-        next_poll = self._observe(NativePoll(lease.call_id, lease.cursor, lease.stop_sent))
-        scheduling.finish_observation(
-            lease,
-            self._clock(),
-            cursor=next_poll.cursor if next_poll is not None else lease.cursor,
-            retry_immediately=next_poll is not None,
-        )
+        next_poll: NativePoll | None = None
+        try:
+            next_poll = self._observe(NativePoll(lease.call_id, lease.cursor, lease.stop_sent))
+        finally:
+            scheduling.finish_observation(
+                lease,
+                self._clock(),
+                cursor=next_poll.cursor if next_poll is not None else lease.cursor,
+                retry_immediately=next_poll is not None,
+            )
         return next_poll
 
     def _observe(self, poll: NativePoll) -> NativePoll | None:
@@ -235,8 +240,26 @@ class NativeAgentCallWorker:
             self._cancel_if_needed(attempt, poll, now >= boundary)
             self._uncertain(attempt, "native_execution_mismatch")
             return None
+        pending_delta_chunks: list[str] = []
+        pending_delta_id: str | None = None
+
+        def flush_progress() -> None:
+            nonlocal pending_delta_id
+            if pending_delta_chunks and pending_delta_id is not None:
+                self._calls.append_child_message(
+                    work.scope,
+                    poll.call_id,
+                    work.dispatch_token,
+                    f"native-progress:{pending_delta_id}",
+                    MessageKind.PROGRESS,
+                    {"text": "".join(pending_delta_chunks)},
+                )
+                pending_delta_chunks.clear()
+                pending_delta_id = None
+
         for event in page.events:
             if isinstance(event, RunSucceededEvent | RunFailedEvent | RunCancelledEvent):
+                flush_progress()
                 try:
                     self._runtime.record_terminal(attempt, event)
                 except NativeObservationUnavailableError:
@@ -244,17 +267,17 @@ class NativeAgentCallWorker:
                         return poll
                     self._uncertain(attempt, "native_checkpoint_unavailable")
                     return None
-                self._calls.finish_call(work.scope, poll.call_id, work.dispatch_token, _terminal(event))
-                return None
-            if isinstance(event, PydanticAIStreamRunEvent) and event.agent_message_delta and event.id is not None:
-                self._calls.append_child_message(
+                self._calls.finish_call(
                     work.scope,
                     poll.call_id,
                     work.dispatch_token,
-                    f"native-progress:{event.id}",
-                    MessageKind.PROGRESS,
-                    {"text": event.agent_message_delta},
+                    _terminal(event, expected_output_format=attempt.output_format),
                 )
+                return None
+            if isinstance(event, PydanticAIStreamRunEvent) and event.agent_message_delta and event.id is not None:
+                pending_delta_chunks.append(event.agent_message_delta)
+                pending_delta_id = event.id
+        flush_progress()
         next_poll = replace(poll, cursor=page.next_cursor or poll.cursor)
         # Drain a backlog before losing the opportunity to observe a terminal.
         if page.events:
@@ -280,11 +303,12 @@ class NativeAgentCallWorker:
         self._calls.record_uncertain(attempt.scope, attempt.permit.call_id, attempt.permit.dispatch_token, reason)
 
 
-def _terminal(event: NativeTerminal) -> TerminalResult:
+def _terminal(event: NativeTerminal, *, expected_output_format: OutputFormat | None = None) -> TerminalResult:
     """Project an authoritative backend terminal without exposing transport details."""
     key = f"native:{event.id or event.type}"
     if isinstance(event, RunSucceededEvent):
-        return TerminalResult(key, CallStatus.SUCCEEDED, event.data.output)
+        output = coerce_structured_output(event.data.output, expected_output_format)
+        return TerminalResult(key, CallStatus.SUCCEEDED, output)
     if isinstance(event, RunCancelledEvent):
         return TerminalResult(
             key,

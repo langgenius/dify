@@ -28,6 +28,7 @@ from controllers.inner_api.agent import child_calls as child_calls_module
 from controllers.inner_api.agent import files as file_requests
 from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeBuildContext
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from core.workflow.file_reference import build_file_reference
 from extensions.ext_storage import storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from models.agent_call import AgentCall
@@ -874,3 +875,87 @@ def test_transferred_upload_requires_the_grant_even_under_the_same_original_acto
     assert read_uploaded(actual_owner, upload_id) == b"authorized upload"
     with pytest.raises(CallFileError, match="permission_denied"):
         read_uploaded(receiver, upload_id)
+
+
+def test_datasource_file_cannot_bypass_agent_call_authority_and_parent_keeps_model_media(
+    transport: _Transport,
+    sqlite_session_factory: sessionmaker[Session],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
+    launch = transport.launch()
+    with sqlite_session_factory.begin() as session:
+        secret_upload = make_upload_file(
+            tenant_id=launch.scope.tenant_id,
+            name="secret.txt",
+            key="uploads/secret.txt",
+            created_by=launch.scope.principal_id,
+            mime_type="text/plain",
+        )
+        parent_upload = make_upload_file(
+            tenant_id=launch.scope.tenant_id,
+            name="chart.png",
+            key="uploads/chart.png",
+            created_by=launch.scope.principal_id,
+            mime_type="image/png",
+        )
+        session.add_all([secret_upload, parent_upload])
+        session.flush()
+        secret_id, parent_upload_id = secret_upload.id, parent_upload.id
+        storage.save(secret_upload.key, b"unselected-secret")
+        storage.save(parent_upload.key, b"\x89PNG\r\n\x1a\n")
+
+    selected = transport.launch(prior=launch, granted_upload_ids=frozenset({parent_upload_id}))
+    capability = selected.layer.config["capability"]
+    assert isinstance(capability, str)
+    parent_run = _id()
+    transport.services.agent_call_files.open(FileAuthority(parent_run, capability))
+
+    # Top-level Parent reading its own granted local_file gets allow_model_media=True for read_media
+    parent_resp = transport.client.post(
+        "/inner/api/agent/files/download-request",
+        headers=_HEADERS,
+        json={
+            "tenant_id": selected.scope.tenant_id,
+            "user_id": selected.scope.principal_id,
+            "user_from": "account",
+            "invoke_from": "debugger",
+            "for_frontend": False,
+            "agent_call_authority": {"run_id": parent_run, "capability": capability},
+            "file": {"transfer_method": "local_file", "reference": build_file_reference(record_id=parent_upload_id)},
+        },
+    )
+    assert parent_resp.status_code == 200
+    assert parent_resp.get_json()["allow_model_media"] is True
+
+    # Start a child WITHOUT granting secret_id
+    calls = transport.services.agent_calls
+    req = AdmissionRequest("sec-child", Target(TargetKind.TEMPORARY, _id()), None)
+    call_id = calls.admit(selected.scope, req).call_id
+    permit = calls.dispatch(selected.scope, call_id)
+    assert permit is not None
+    child_run = _id()
+    calls.record_started(selected.scope, call_id, permit.dispatch_token, child_run)
+    child_auth = {"run_id": child_run, "call_id": call_id, "dispatch_token": permit.dispatch_token}
+
+    # Neither local_file nor datasource_file nor remote_url may bypass agent_call_files for a child!
+    for method, extra in (
+        ("local_file", {"reference": build_file_reference(record_id=secret_id)}),
+        ("datasource_file", {"reference": build_file_reference(record_id=secret_id)}),
+        ("remote_url", {"url": "https://example.com/secret.txt"}),
+    ):
+        denied = transport.client.post(
+            "/inner/api/agent/files/download-request",
+            headers=_HEADERS,
+            json={
+                "tenant_id": selected.scope.tenant_id,
+                "user_id": selected.scope.principal_id,
+                "user_from": "account",
+                "invoke_from": "debugger",
+                "for_frontend": False,
+                "agent_call_authority": child_auth,
+                "file": {"transfer_method": method, **extra},
+            },
+        )
+        assert denied.status_code == 403, (method, denied.get_json())

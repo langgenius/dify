@@ -439,6 +439,22 @@ class AgentCallFileRepository:
                 is not None
             )
 
+    def is_own_run_tool(self, owner: RunFileOwner, file_id: str) -> bool:
+        """Return True only when this top-level Parent run itself uploaded the ToolFile."""
+        if owner.child_call_id is not None:
+            return False
+        with self._sessions() as session:
+            return (
+                session.scalar(
+                    select(ToolFile.id).where(
+                        ToolFile.tenant_id == owner.scope.tenant_id,
+                        ToolFile.id == file_id,
+                        ToolFile.agent_run_id == owner.run_id,
+                    )
+                )
+                is not None
+            )
+
     def has_storage_reference(self, tenant_id: str, key: str) -> bool:
         """Avoid deleting a committed file when a concurrent replay wins."""
         with self._sessions() as session:

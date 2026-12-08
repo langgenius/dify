@@ -150,12 +150,20 @@ class ExternalAgentCallWorker:
             return False
         if attempt.stop_requested_at is not None and not cancel_sent:
             receipt = self._transport.cancel(attempt)
-            if receipt.accepted:
+            terminal_refusal = receipt.reason in {
+                "cancellation_unsupported",
+                "cancellation_rejected",
+                "task_not_cancelable",
+                "unsupported_operation",
+            }
+            if receipt.accepted or terminal_refusal:
                 self._calls.record_cancel_dispatched(scope, permit.call_id, permit.dispatch_token)
             if receipt.observation is not None and not self._apply(attempt, receipt.observation):
                 return False
             if receipt.reason is not None or now >= attempt.stop_requested_at + TERMINAL_GRACE:
                 self._uncertain(attempt, receipt.reason or "external_stop_unconfirmed")
+                if terminal_refusal:
+                    return False
             # Even a declined command must leave the exact Task observable.
         if attempt.stop_requested_at is None and snapshot.state == ExternalCallState.INPUT_REQUIRED:
             supplement = self._calls.claim_external_supplement(

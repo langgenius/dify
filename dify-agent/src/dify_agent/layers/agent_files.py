@@ -30,6 +30,7 @@ class AgentFileDownload(BaseModel):
     mime_type: str | None = None
     size: int = Field(ge=-1)
     download_uri: str
+    allow_model_media: bool | None = None
 
 
 def file_mapping_from_link(url: str) -> AgentStubFileMapping:

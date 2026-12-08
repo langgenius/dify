@@ -54,36 +54,64 @@ class _Arguments(BaseModel):
 
 
 class _Start(_Arguments):
-    selector: str
-    input: JsonValue
-    material_ids: list[str] = Field(default_factory=list)
-    output_format: AgentCallOutputFormat | None = None
+    selector: str = Field(
+        description='Target Agent UUID from configured call_agents, or "temporary" when temporary sub-agents are enabled.'
+    )
+    input: JsonValue = Field(description="Task prompt or structured JSON input for the sub-agent.")
+    material_ids: list[str] = Field(
+        default_factory=list,
+        description="Optional list of authorized file references (e.g. dify-file-ref:...) to pass to the sub-agent.",
+    )
+    output_format: AgentCallOutputFormat | None = Field(
+        default=None,
+        description="Optional expected output representation: text, json_object, json_array, number, or boolean.",
+    )
 
 
 class _Continue(_Arguments):
-    previous_call_id: str
-    target_id: str
-    input: JsonValue
-    material_ids: list[str] = Field(default_factory=list)
-    temporary: bool = False
-    output_format: AgentCallOutputFormat | None = None
+    previous_call_id: str = Field(description="UUID of the finished Call whose context you want to continue.")
+    target_id: str = Field(description="Target Agent UUID (or temporary context target_id) from the previous Call.")
+    input: JsonValue = Field(description="Follow-up prompt or structured JSON input for the continued Call.")
+    material_ids: list[str] = Field(
+        default_factory=list,
+        description="Optional list of authorized file references to pass to this continued Call.",
+    )
+    temporary: bool = Field(default=False, description="Set true when continuing a temporary sub-agent context.")
+    output_format: AgentCallOutputFormat | None = Field(
+        default=None,
+        description="Optional expected output representation: text, json_object, json_array, number, or boolean.",
+    )
 
 
 class _CallId(_Arguments):
-    call_id: str
+    call_id: str = Field(description="UUID of an owned Agent Call returned by call_agent or continue_agent_call.")
 
 
 class _Wait(_CallId):
-    timeout_seconds: float = Field(default=30, ge=0, le=60, allow_inf_nan=False)
+    timeout_seconds: float = Field(
+        default=30,
+        ge=0,
+        le=60,
+        allow_inf_nan=False,
+        description="Maximum seconds to wait for the Call to produce an actionable update or finish (0-60).",
+    )
 
 
 class _Query(_CallId):
-    after_sequence: int = Field(default=0, ge=0)
+    after_sequence: int = Field(
+        default=0,
+        ge=0,
+        description="Return Call messages with sequence strictly greater than this number.",
+    )
 
 
 class _Supplement(_CallId):
-    input: JsonValue
-    material_ids: list[str] = Field(default_factory=list, max_length=100)
+    input: JsonValue = Field(description="Additional answer or information requested by a waiting sub-agent.")
+    material_ids: list[str] = Field(
+        default_factory=list,
+        max_length=100,
+        description="Optional authorized file references to include with the supplement.",
+    )
 
 
 _TOOLS: tuple[tuple[str, AgentCallAction, type[BaseModel], str], ...] = (

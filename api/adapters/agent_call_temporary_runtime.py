@@ -20,7 +20,13 @@ from core.workflow.nodes.agent_v2.dify_tools_builder import (
 )
 from graphon.file import File, FileTransferMethod
 from models.agent_config_entities import AgentSoulToolsConfig
-from services.agent_calls.contracts import DispatchInput, PrincipalKind, TargetKind
+from services.agent_calls.contracts import (
+    DispatchInput,
+    PrincipalKind,
+    TargetKind,
+    native_call_idempotency_key,
+    output_format_instruction,
+)
 from services.agent_calls.native_execution import NativeChildUnavailableError
 
 
@@ -111,6 +117,12 @@ def prepare_temporary_run(
             )
         value = attempt.input_data
         query = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, allow_nan=False)
+        base_soul_prompt = (
+            "Complete only the assigned task. Write files requested for delivery under "
+            f"{output_directory}/ in this workspace."
+        )
+        format_note = output_format_instruction(attempt.output_format)
+        temp_soul_prompt = f"{base_soul_prompt}\n\n{format_note}" if format_note is not None else base_soul_prompt
         prepared = AgentBackendRunRequestBuilder().build_for_agent_app(
             AgentBackendAgentAppRunInput(
                 model=plan.model.model_copy(update={"supported_modalities": modalities}),
@@ -137,10 +149,7 @@ def prepare_temporary_run(
                     }
                 ),
                 backend_binding_ref=backend_binding_ref,
-                agent_soul_prompt=(
-                    "Complete only the assigned task. Write files requested for delivery under "
-                    f"{output_directory}/ in this workspace."
-                ),
+                agent_soul_prompt=temp_soul_prompt,
                 user_prompt=query,
                 user_files=user_files,
                 tools=tool_layers.plugin_tools,
@@ -148,9 +157,10 @@ def prepare_temporary_run(
                 knowledge=plan.knowledge,
                 knowledge_fs=plan.knowledge_fs,
                 config_layer_config=DifyConfigLayerConfig(skills=list(plan.skill_descriptions)),
+                include_shell=True,
                 shell_config=plan.shell.model_copy(update={"output_directory": output_directory}),
                 session_snapshot=session_snapshot,
-                idempotency_key=f"agent-call-native:{attempt.permit.call_id}",
+                idempotency_key=native_call_idempotency_key(attempt.permit.target.kind, attempt.permit.call_id),
             )
         )
     except (WorkflowAgentDifyToolsBuildError, ValueError) as exc:

@@ -82,15 +82,16 @@ def _older(call: AgentCall) -> ColumnElement[bool]:
     )
 
 
-def _has_earlier_queued(
+def _earlier_queued_count(
     session: Session,
     call: AgentCall,
     limits: DispatchLimits,
     now: datetime,
     lane: ColumnElement[bool],
-) -> bool:
-    earlier = session.scalar(
-        select(AgentCall.id)
+) -> int:
+    count = session.scalar(
+        select(func.count())
+        .select_from(AgentCall)
         .join(AgentCallParentRun, _parent_join())
         .where(
             AgentCall.tenant_id == call.tenant_id,
@@ -103,9 +104,18 @@ def _has_earlier_queued(
             _older(call),
             lane,
         )
-        .limit(1)
     )
-    return earlier is not None
+    return int(count or 0)
+
+
+def _has_earlier_queued(
+    session: Session,
+    call: AgentCall,
+    limits: DispatchLimits,
+    now: datetime,
+    lane: ColumnElement[bool],
+) -> bool:
+    return _earlier_queued_count(session, call, limits, now, lane) > 0
 
 
 def _can_borrow(
@@ -171,7 +181,14 @@ def acquire_dispatch_capacity(
     )
     primary = occupied is not None and occupied < limits.concurrent_slots
     if primary:
-        granted = not _has_earlier_queued(session, call, limits, now, AgentCall.id.is_not(None))
+        assert occupied is not None
+        available_slots = limits.concurrent_slots - occupied
+        same_lane = (
+            AgentCall.target_kind.in_(tuple(kind.value for kind in LOCAL_TARGETS))
+            if call.target_kind in (TargetKind.DIFY.value, TargetKind.TEMPORARY.value)
+            else AgentCall.target_kind == call.target_kind
+        )
+        granted = _earlier_queued_count(session, call, limits, now, same_lane) < available_slots
     else:
         granted = _can_borrow(session, parent, call, limits, now)
     if not granted:

@@ -1753,6 +1753,7 @@ class ExternalRuntimeRepository:
             rows = session.scalars(
                 select(ExternalAgentInvocation)
                 .where(
+                    ExternalAgentInvocation.origin != ExternalOrigin.AGENT_CALL,
                     ExternalAgentInvocation.deleted_at.is_(None),
                     ExternalAgentInvocation.local_state.in_((LocalState.WAITING, LocalState.RETRY_PENDING)),
                     or_(ExternalAgentInvocation.logical_deadline <= _db_time(now), unavailable),

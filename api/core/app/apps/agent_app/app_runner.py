@@ -570,7 +570,7 @@ class _AgentProcessRecorder:
             if index >= 0 and thought_id is not None:
                 self._tool_by_index[index] = thought_id
             return
-        if self._use_call_ledger and (thought_id is None or tool_name is None):
+        if self._use_call_ledger and thought_id is None and tool_name is None:
             return
         activity = self._activity(tool_call_id=tool_call_id, tool_name=tool_name, status="started")
         if thought_id is None:

@@ -68,6 +68,7 @@ from services.agent_calls.contracts import (
     TargetKind,
     TemporaryCallConfiguration,
     native_call_idempotency_key,
+    output_format_instruction,
 )
 from services.agent_calls.log_privacy import sanitize_log_payload
 from services.agent_calls.native_execution import (
@@ -197,6 +198,13 @@ class NativeAgentCallAdapter:
             except AgentCallError as exc:
                 raise NativeChildUnavailableError("native_delegation_unavailable") from exc
 
+        effective_soul = child.soul
+        format_note = output_format_instruction(attempt.output_format)
+        if format_note is not None:
+            effective_soul = child.soul.model_copy(deep=True)
+            base_prompt = (effective_soul.prompt.system_prompt or "").strip()
+            effective_soul.prompt.system_prompt = f"{base_prompt}\n\n{format_note}" if base_prompt else format_note
+
         context = AgentAppRuntimeBuildContext(
             dify_context=DifyRunContext(
                 tenant_id=child.tenant_id,
@@ -212,7 +220,7 @@ class NativeAgentCallAdapter:
             ),
             agent_id=child.agent_id,
             agent_config_snapshot_id=child.snapshot_id,
-            agent_soul=child.soul,
+            agent_soul=effective_soul,
             conversation_id=child.conversation_id,
             user_query=_task(attempt.input_data),
             idempotency_key=native_call_idempotency_key(attempt.permit.target.kind, attempt.permit.call_id),
@@ -288,16 +296,19 @@ class NativeAgentCallAdapter:
                 )
                 if not facts or facts[0].state != TargetState.AVAILABLE:
                     raise NativeChildUnavailableError("snapshot_unavailable")
-                app = create_hidden_backing_app(
-                    session,
-                    tenant_id=agent.tenant_id,
-                    account_id=agent.created_by,
-                    name=agent.name,
-                    description=agent.description,
-                    icon_type=agent.icon_type,
-                    icon=agent.icon,
-                    icon_background=agent.icon_background,
-                )
+                try:
+                    app = create_hidden_backing_app(
+                        session,
+                        tenant_id=agent.tenant_id,
+                        account_id=agent.created_by,
+                        name=agent.name,
+                        description=agent.description,
+                        icon_type=agent.icon_type,
+                        icon=agent.icon,
+                        icon_background=agent.icon_background,
+                    )
+                except ValueError as exc:
+                    raise NativeChildUnavailableError("native_runtime_app_unavailable") from exc
                 agent.backing_app_id = app.id
                 session.flush()
 
@@ -504,11 +515,14 @@ class NativeAgentCallAdapter:
                     raise NativeObservationUnavailableError()
             else:
                 if snapshot is not None:
-                    AgentWorkspaceRepository(session=session).save_binding_session_snapshot(
-                        tenant_id=attempt.scope.tenant_id,
-                        binding_id=conversation.agent_workspace_binding_id,
-                        session_snapshot=snapshot.model_dump_json(),
-                    )
+                    try:
+                        AgentWorkspaceRepository(session=session).save_binding_session_snapshot(
+                            tenant_id=attempt.scope.tenant_id,
+                            binding_id=conversation.agent_workspace_binding_id,
+                            session_snapshot=snapshot.model_dump_json(),
+                        )
+                    except AgentWorkspaceError as exc:
+                        raise NativeObservationUnavailableError() from exc
                 message = Message(
                     id=attempt.permit.call_id,
                     app_id=conversation.app_id,

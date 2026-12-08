@@ -406,22 +406,26 @@ class ExternalAgentCallAdapter:
                 timeout_seconds=self._submit_timeout(attempt, streaming=False),
             )
             self._assert_identity(owned, response)
-            completed = (
-                self._observation(owned, connection, response)
-                if self._call_files is not None and response.state == "TASK_STATE_COMPLETED"
-                else None
-            )
+            observed = self._observation(owned, connection, response)
             if owned.invocation.tracing_enabled:
                 self._status_message(response)
             wire = response
         except (GatewayError, RuntimeError) as error:
-            snapshot = replace(current, reason=error.code, can_supplement=False)
+            unsupported = error.code in {
+                "input_not_supported",
+                "unsupported_operation",
+                "task_not_found",
+                "invalid_state",
+            }
+            snapshot = replace(
+                current,
+                reason=error.code,
+                can_supplement=False if unsupported else current.can_supplement,
+            )
         except ExternalCallUnavailableError as error:
             snapshot = replace(current, reason=str(error), can_supplement=False)
         else:
-            if completed is not None:
-                return self._write_observation(attempt, owned, completed, response, connection)
-            snapshot = replace(current, reason=None)
+            return self._write_observation(attempt, owned, observed, response, connection)
         return self._write_observation(attempt, owned, snapshot, wire, connection)
 
     def cancel(self, attempt: DispatchInput) -> ExternalCancelReceipt:

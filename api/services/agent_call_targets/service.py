@@ -102,6 +102,27 @@ class CallTargetCatalog:
             for target in targets
         )
 
+    def can_select(self, context: RequestContext, *, target_id: str, kind: TargetKind | None) -> bool:
+        """Check whether the caller's RBAC visibility allows selecting this candidate target.
+
+        Enforces the workspace preview visibility cohort when RBAC is enabled, without
+        blocking legacy non-RBAC Composer candidate tests that add External fixtures
+        independent of the deployment toggle.
+        """
+        from configs import dify_config
+
+        if not dify_config.RBAC_ENABLED:
+            return True
+        try:
+            visibility = self._access.visibility(context)
+        except TargetReadError:
+            return False
+        if kind is not None:
+            return visibility.contains(Target(kind, target_id))
+        return visibility.contains(Target(TargetKind.DIFY, target_id)) or visibility.contains(
+            Target(TargetKind.EXTERNAL, target_id)
+        )
+
     def card(self, context: RequestContext, *, parent_agent_id: str | None, target: Target) -> EditableCard:
         """Show a safe Card only for an available target the caller may use."""
         if target.id == parent_agent_id or not self._access.visibility(context).contains(target):

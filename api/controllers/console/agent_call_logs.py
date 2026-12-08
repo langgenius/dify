@@ -287,6 +287,7 @@ def _authorized_trace_link(
             return None
         if detail.target_kind == TargetKind.EXTERNAL:
             _check(context, _AGENT_LOG, agent_id=detail.target_id)
+            application_services().external_agents.call_internal_trace.status(context, scope, detail.call_id)
         bound = application_services().agent_call_trace_repository.link(scope, detail.call_id)
         if bound is None:
             return None
@@ -295,7 +296,7 @@ def _authorized_trace_link(
         else:
             _check(context, _AGENT_LOG, agent_id=bound.root_agent_id)
         return bound.link
-    except (Forbidden, NotFound, CallNotFoundError):
+    except (Forbidden, NotFound, CallNotFoundError, ObservationAccessDeniedError, ObservationNotFoundError):
         return None
 
 

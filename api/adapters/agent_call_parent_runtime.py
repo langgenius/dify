@@ -98,8 +98,14 @@ class AgentCallParentRuntime:
         workflow_run_id = context.workflow_run_id
         snapshot = context.snapshot
         runtime = context.dify_context
-        if (
+        single_step_debug = (
             workflow_run_id is None
+            and bool(context.node_execution_id)
+            and runtime.user_from == UserFrom.ACCOUNT
+            and runtime.invoke_from == InvokeFrom.DEBUGGER
+        )
+        if (
+            (workflow_run_id is None and not single_step_debug)
             or snapshot.tenant_id != runtime.tenant_id
             or context.agent.tenant_id != runtime.tenant_id
             or snapshot.agent_id != context.agent.id
@@ -112,7 +118,7 @@ class AgentCallParentRuntime:
             raise InvalidAgentCallError("parent_binding_unavailable")
         scope = ParentScope(
             **_identity(runtime),
-            root_run_id=workflow_run_id,
+            root_run_id=workflow_run_id or context.node_execution_id,
             parent_run_id=_runtime_id(backend_run_id),
             parent_agent_id=context.agent.id,
             surface=ParentSurface.WORKFLOW,

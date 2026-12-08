@@ -1223,37 +1223,38 @@ class PublishedWorkflowApi(Resource):
         """
 
         workflow_service = WorkflowService()
-        with session_factory.get_session_maker().begin() as session:
-            try:
-                workflow = workflow_service.publish_workflow(
-                    session=session,
-                    app_model=app_model,
-                    account=current_user,
-                    marked_name=args.marked_name or "",
-                    marked_comment=args.marked_comment or "",
-                )
-            except CallAgentPublicationError as exc:
-                context = publication_request_context(tenant_id=app_model.tenant_id, account_id=current_user.id)
-                raise workflow_call_agent_publication_http_error(exc, context, app_id=app_model.id) from exc
-            except WorkflowToolEndUserAuthError as exc:
-                raise BadRequest(str(exc)) from exc
-            except EvaluationDisabledError as exc:
-                raise NotFound() from exc
-            except EvaluationPlanRequiredError as exc:
-                raise PaidPlanRequiredError() from exc
-            except EvaluationEntitlementUnavailableError as exc:
-                raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
-            except TriggerNodeLimitExceededServiceError as exc:
-                raise TriggerNodeLimitExceededError(count=exc.count, limit=exc.limit) from exc
+        try:
+            with session_factory.get_session_maker().begin() as session:
+                try:
+                    workflow = workflow_service.publish_workflow(
+                        session=session,
+                        app_model=app_model,
+                        account=current_user,
+                        marked_name=args.marked_name or "",
+                        marked_comment=args.marked_comment or "",
+                    )
+                except WorkflowToolEndUserAuthError as exc:
+                    raise BadRequest(str(exc)) from exc
+                except EvaluationDisabledError as exc:
+                    raise NotFound() from exc
+                except EvaluationPlanRequiredError as exc:
+                    raise PaidPlanRequiredError() from exc
+                except EvaluationEntitlementUnavailableError as exc:
+                    raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
+                except TriggerNodeLimitExceededServiceError as exc:
+                    raise TriggerNodeLimitExceededError(count=exc.count, limit=exc.limit) from exc
 
-            # Update app_model within the same session to ensure atomicity
-            app_model_in_session = session.get(App, app_model.id)
-            if app_model_in_session:
-                app_model_in_session.workflow_id = workflow.id
-                app_model_in_session.updated_by = current_user.id
-                app_model_in_session.updated_at = naive_utc_now()
+                # Update app_model within the same session to ensure atomicity
+                app_model_in_session = session.get(App, app_model.id)
+                if app_model_in_session:
+                    app_model_in_session.workflow_id = workflow.id
+                    app_model_in_session.updated_by = current_user.id
+                    app_model_in_session.updated_at = naive_utc_now()
 
-            workflow_created_at = TimestampField().format(workflow.created_at)
+                workflow_created_at = TimestampField().format(workflow.created_at)
+        except CallAgentPublicationError as exc:
+            context = publication_request_context(tenant_id=app_model.tenant_id, account_id=current_user.id)
+            raise workflow_call_agent_publication_http_error(exc, context, app_id=app_model.id) from exc
             graph_text = workflow.graph
 
         warning = advisory_variable_reference_warning(graph_text)

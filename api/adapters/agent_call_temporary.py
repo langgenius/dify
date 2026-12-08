@@ -235,6 +235,8 @@ class TemporaryAgentCallAdapter:
                 Conversation.is_deleted.is_(False),
                 select(App.id).where(App.id == scope.app_id, App.tenant_id == scope.tenant_id).exists(),
             )
+        elif scope.workflow_run_id is None:
+            query = select(App.id).where(App.id == scope.app_id, App.tenant_id == scope.tenant_id)
         else:
             query = select(WorkflowRun.id).where(
                 WorkflowRun.id == scope.workflow_run_id,

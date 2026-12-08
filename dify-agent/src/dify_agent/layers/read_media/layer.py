@@ -160,7 +160,10 @@ async def _read_media(
                 return fallback("remote_url requires an HTTP(S) URL.")
         execution_context = file_execution_context(deps, config.execution_context)
         metadata = await request_agent_file_download(deps.services, execution_context, mapping, for_frontend=False)
-        if urlsplit(metadata.download_uri).path == "/files/agent-call/download":
+        if (
+            urlsplit(metadata.download_uri).path == "/files/agent-call/download"
+            and metadata.allow_model_media is not True
+        ):
             # The ordinary model-media relay has no Call file scope. Keep the
             # fresh signed ticket out of model content and let the Sandbox read
             # the same reference through its authorized control plane.

@@ -216,6 +216,12 @@ class WorkflowAgentPublishService:
             agent = agents.get(binding.agent_id or "")
             if agent is not None and agent.agent_kind != AgentKind.DIFY_AGENT:
                 agent = None
+            # Archived, deleted, or unpublished Roster node bindings are deterministic
+            # Workflow validation errors (HTTP 400), not retryable incomplete Call checks.
+            if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT and (
+                agent is None or agent.status != AgentStatus.ACTIVE or agent.active_config_snapshot_id is None
+            ):
+                continue
             title = nodes[binding.node_id].get("title")
             snapshot_id = None
             soul = None
@@ -434,16 +440,6 @@ class WorkflowAgentPublishService:
         retirement_candidates: set[str] = set()
 
         for binding in existing_bindings:
-            if (
-                binding.node_id in external_node_ids
-                and binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
-                and is_managed_composer(
-                    session, tenant_id=draft_workflow.tenant_id, scope=workflow_composer_scope(binding.id)
-                )
-            ):
-                raise WorkflowAgentNodeValidationError(
-                    "Change a managed inline Agent through its Composer before replacing its binding."
-                )
             if binding.node_id not in agent_nodes and binding.node_id not in external_node_ids:
                 if binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT and binding.agent_id:
                     retirement_candidates.add(binding.agent_id)
@@ -493,6 +489,15 @@ class WorkflowAgentPublishService:
                     node_data=node_data,
                     node_job=WorkflowNodeJobConfig.model_validate(binding.node_job_config_dict),
                 )
+                if (
+                    binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+                    and binding.current_snapshot_id
+                    and isinstance(node_data.get(cls._AGENT_BINDING_KEY), dict)
+                    and node_data[cls._AGENT_BINDING_KEY].get("binding_type")
+                    == WorkflowAgentBindingType.INLINE_AGENT.value
+                ):
+                    node_data[cls._AGENT_BINDING_KEY]["agent_id"] = binding.agent_id
+                    node_data[cls._AGENT_BINDING_KEY]["current_snapshot_id"] = binding.current_snapshot_id
             elif isinstance(node_data, dict):
                 node_data.pop("agent_session_generation", None)
         draft_workflow.graph = json.dumps(graph)
@@ -557,19 +562,25 @@ class WorkflowAgentPublishService:
         if (
             existing_binding is not None
             and existing_binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+            and binding_type == WorkflowAgentBindingType.INLINE_AGENT.value
+            and agent_id != existing_binding.agent_id
             and is_managed_composer(
                 session, tenant_id=draft_workflow.tenant_id, scope=workflow_composer_scope(existing_binding.id)
-            )
-            and (
-                binding_type != WorkflowAgentBindingType.INLINE_AGENT.value
-                or agent_id != existing_binding.agent_id
-                or node_binding.get("current_snapshot_id") != existing_binding.current_snapshot_id
-                or node_job_config != WorkflowNodeJobConfig.model_validate(existing_binding.node_job_config_dict)
             )
         ):
             raise WorkflowAgentNodeValidationError(
                 "The managed inline Agent changed. Reload and save through its revision-aware Composer."
             )
+
+        managed_inline_same_agent = (
+            existing_binding is not None
+            and existing_binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+            and binding_type == WorkflowAgentBindingType.INLINE_AGENT.value
+            and agent_id == existing_binding.agent_id
+            and is_managed_composer(
+                session, tenant_id=draft_workflow.tenant_id, scope=workflow_composer_scope(existing_binding.id)
+            )
+        )
 
         if binding_type == WorkflowAgentBindingType.ROSTER_AGENT.value:
             agent, current_snapshot_id = cls._resolve_roster_agent_graph_binding(
@@ -583,7 +594,15 @@ class WorkflowAgentPublishService:
             raw_current_snapshot_id = node_binding.get("current_snapshot_id")
             if not isinstance(raw_current_snapshot_id, str) or not raw_current_snapshot_id:
                 raise ValueError(f"Workflow Agent node {node_id} inline_agent binding requires current_snapshot_id.")
-            current_snapshot_id = raw_current_snapshot_id
+            # Preserve the latest Composer-managed snapshot so stale canvas autosaves
+            # cannot silently roll back call_agents or fail node_job/task edits.
+            current_snapshot_id = (
+                existing_binding.current_snapshot_id
+                if managed_inline_same_agent
+                and existing_binding is not None
+                and existing_binding.current_snapshot_id is not None
+                else raw_current_snapshot_id
+            )
             try:
                 agent = cls._resolve_inline_agent_graph_binding(
                     session=session,

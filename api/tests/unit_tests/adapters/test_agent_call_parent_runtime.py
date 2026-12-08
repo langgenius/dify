@@ -279,10 +279,19 @@ def test_workflow_registration_rejects_mismatched_owner_tuple_before_registering
 
 
 def test_workflow_registration_requires_a_real_workflow_run_identity(boundary: _RegistrationBoundary) -> None:
-    context = replace(_workflow_context(roster=False, user_from=UserFrom.ACCOUNT), workflow_run_id=None)
+    # Non-debugger runs without a workflow_run_id must still be rejected.
+    end_user_ctx = replace(_workflow_context(roster=False, user_from=UserFrom.END_USER), workflow_run_id=None)
     with pytest.raises(InvalidAgentCallError, match="parent_binding_unavailable"):
-        boundary.adapter.register_workflow(context, backend_run_id=uuid4().hex, deadline_at=_DEADLINE)
+        boundary.adapter.register_workflow(end_user_ctx, backend_run_id=uuid4().hex, deadline_at=_DEADLINE)
     boundary.calls.register_parent.assert_not_called()
+
+    # Account single-step debugger runs (workflow_run_id=None, valid node_execution_id) are allowed
+    # and anchor root_run_id to node_execution_id (matching AgentCallLogSources._workflow_scopes).
+    debug_ctx = replace(_workflow_context(roster=False, user_from=UserFrom.ACCOUNT), workflow_run_id=None)
+    scope = boundary.adapter.register_workflow(debug_ctx, backend_run_id=uuid4().hex, deadline_at=_DEADLINE)
+    assert scope.workflow_run_id is None
+    assert scope.root_run_id == debug_ctx.node_execution_id
+    assert scope.parent_node_execution_id == debug_ctx.node_execution_id
 
 
 @pytest.mark.parametrize("surface", list(ParentSurface))

@@ -565,10 +565,11 @@ def test_roster_node_cannot_add_candidates_to_its_source(
 def test_managed_inline_graph_autosave_cannot_overwrite_composer_state(
     harness: Harness, node_composer_target: NodeComposerTarget, change: str
 ) -> None:
-    """The public graph-sync owner cannot roll back a newer snapshot or apply an unchecked node job."""
+    """Stale autosave preserves Composer-managed call_agents without bricking task edits or binding switches."""
     target = node_composer_target
     initial = _inline_composer(harness, target)
     candidate_id = _external_candidate(harness)
+    roster_id = _native_candidate(harness)
     added = harness.client.put(
         target.path, headers=harness.headers, json=_add_payload(candidate_id, initial["config_revision"])
     )
@@ -585,13 +586,6 @@ def test_managed_inline_graph_autosave_cannot_overwrite_composer_state(
         node_data = {"agent_task": binding.node_job_config.workflow_prompt}
         if change == "snapshot":
             graph_binding["current_snapshot_id"] = initial["binding"]["current_snapshot_id"]
-        elif change == "agent":
-            graph_binding["agent_id"] = str(uuid4())
-        elif change == "binding_type":
-            graph_binding["binding_type"] = "roster_agent"
-        else:
-            node_data["agent_task"] = "Unchecked task from a stale graph"
-        with pytest.raises(WorkflowAgentNodeValidationError, match="revision-aware Composer"):
             WorkflowAgentPublishService._sync_agent_binding_for_node(
                 session=session,
                 draft_workflow=workflow,
@@ -601,11 +595,52 @@ def test_managed_inline_graph_autosave_cannot_overwrite_composer_state(
                 existing_binding=binding,
                 account_id=harness.account_id,
             )
-        assert binding.current_snapshot_id == current["binding"]["current_snapshot_id"]
-        assert binding.node_job_config.workflow_prompt == "Preserve the node task"
+            assert binding.current_snapshot_id == current["binding"]["current_snapshot_id"]
+            assert binding.node_job_config.workflow_prompt == "Preserve the node task"
+        elif change == "agent":
+            graph_binding["agent_id"] = str(uuid4())
+            with pytest.raises(WorkflowAgentNodeValidationError, match="revision-aware Composer"):
+                WorkflowAgentPublishService._sync_agent_binding_for_node(
+                    session=session,
+                    draft_workflow=workflow,
+                    node_id="node-1",
+                    node_data=node_data,
+                    node_binding=graph_binding,
+                    existing_binding=binding,
+                    account_id=harness.account_id,
+                )
+            assert binding.current_snapshot_id == current["binding"]["current_snapshot_id"]
+        elif change == "binding_type":
+            graph_binding = {"binding_type": "roster_agent", "agent_id": roster_id}
+            WorkflowAgentPublishService._sync_agent_binding_for_node(
+                session=session,
+                draft_workflow=workflow,
+                node_id="node-1",
+                node_data=node_data,
+                node_binding=graph_binding,
+                existing_binding=binding,
+                account_id=harness.account_id,
+            )
+            assert binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT
+            assert binding.agent_id == roster_id
+            return
+        else:
+            node_data["agent_task"] = "Updated task on workflow canvas"
+            WorkflowAgentPublishService._sync_agent_binding_for_node(
+                session=session,
+                draft_workflow=workflow,
+                node_id="node-1",
+                node_data=node_data,
+                node_binding=graph_binding,
+                existing_binding=binding,
+                account_id=harness.account_id,
+            )
+            assert binding.current_snapshot_id == current["binding"]["current_snapshot_id"]
+            assert binding.node_job_config.workflow_prompt == "Updated task on workflow canvas"
     loaded = harness.client.get(target.path, headers=harness.headers)
     assert loaded.get_json()["agent_soul"]["call_agents"] == current["agent_soul"]["call_agents"]
-    assert loaded.get_json()["config_revision"] == current["config_revision"]
+    if change != "node_job":
+        assert loaded.get_json()["config_revision"] == current["config_revision"]
 
 
 def test_managed_inline_unchanged_graph_autosave_preserves_revision(

@@ -573,13 +573,13 @@ class WorkflowComposerRepository:
         """Read only the current tenant-owned Agent and its effective snapshot references."""
         with self._sessions() as session:
             app_id = require_workflow_composer_target(session, tenant_id=tenant_id, target=target)
-            workflow = require_workflow_composer_draft(session, tenant_id=tenant_id, app_id=app_id, for_update=True)
+            workflow = require_workflow_composer_draft(session, tenant_id=tenant_id, app_id=app_id, for_update=False)
             binding = find_workflow_composer_binding(
                 session, tenant_id=tenant_id, workflow_id=workflow.id, node_id=node_id
             )
             if binding is None:
                 return None, ()
-            agent = find_composer_agent(session, tenant_id=tenant_id, agent_id=binding.agent_id, for_update=True)
+            agent = find_composer_agent(session, tenant_id=tenant_id, agent_id=binding.agent_id, for_update=False)
             version = _select_workflow_composer_snapshot(session, tenant_id, binding, agent, None)
             if agent is None or version is None:
                 raise AgentComposerSnapshotMissingError
@@ -1091,6 +1091,14 @@ def stage_workflow_session_policy(*, workflow: Workflow, binding: WorkflowAgentN
     for node in graph.get("nodes", []):
         if isinstance(node, dict) and node.get("id") == binding.node_id and isinstance(node.get("data"), dict):
             apply_workflow_agent_session_policy_to_node_data(node_data=node["data"], node_job=node_job)
+            if (
+                binding.binding_type == WorkflowAgentBindingType.INLINE_AGENT
+                and binding.current_snapshot_id
+                and isinstance(node["data"].get("agent_binding"), dict)
+                and node["data"]["agent_binding"].get("binding_type") == WorkflowAgentBindingType.INLINE_AGENT.value
+            ):
+                node["data"]["agent_binding"]["agent_id"] = binding.agent_id
+                node["data"]["agent_binding"]["current_snapshot_id"] = binding.current_snapshot_id
     workflow.graph = json.dumps(graph)
 
 

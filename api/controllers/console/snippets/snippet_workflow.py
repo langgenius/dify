@@ -319,6 +319,7 @@ class SnippetPublishedWorkflowApi(Resource):
             )
             workflow_created_at = TimestampField().format(workflow.created_at)
         except CallAgentPublicationError as exc:
+            session.rollback()  # guard-ignore: no-new-controller-sqlalchemy -- release locks before RBAC HTTP checks
             context = publication_request_context(tenant_id=snippet.tenant_id, account_id=current_user.id)
             raise call_agent_publication_http_error(exc, context, inline_edit_allowed=True) from exc
         except ValueError as e:

@@ -84,13 +84,19 @@ class AgentAppComposer:
         backfill_cli_tool_ids(soul)
         ComposerConfigValidator.validate_draft_save_payload(payload)
         self._authorize_knowledge(tenant_id=context.active_workspace_id, account_id=context.account_id, soul=soul)
-        validation = composer_validation_findings(payload)
         state = self._store.save_composer(
             tenant_id=context.active_workspace_id,
             agent_id=agent_id,
             account_id=context.account_id,
             soul=soul,
             expected_config_revision=payload.expected_config_revision,
+        )
+        validation = composer_validation_findings(
+            ComposerSavePayload(
+                variant=ComposerVariant.AGENT_APP,
+                save_strategy=ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION,
+                agent_soul=AgentSoulConfig.model_validate(state.agent_soul),
+            )
         )
         return AgentComposerSaveResult(state, validation)
 

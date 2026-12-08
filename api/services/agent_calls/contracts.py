@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+import math
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -65,6 +68,75 @@ class OutputFormat(StrEnum):
     JSON_ARRAY = "json_array"
     NUMBER = "number"
     BOOLEAN = "boolean"
+
+
+_FENCED_JSON_RE = re.compile(r"^\s*```(?:json)?\s*\n?(.*?)\n?\s*```\s*$", re.IGNORECASE | re.DOTALL)
+
+
+def output_format_instruction(output_format: OutputFormat | None) -> str | None:
+    """Return a concise model-facing format contract when structured output is requested."""
+    match output_format:
+        case OutputFormat.JSON_OBJECT:
+            return (
+                "Output format requirement: respond with ONLY a single valid JSON object "
+                '(for example {"key": "value"}), with no prose or markdown fences.'
+            )
+        case OutputFormat.JSON_ARRAY:
+            return (
+                "Output format requirement: respond with ONLY a single valid JSON array "
+                "(for example [...]), with no prose or markdown fences."
+            )
+        case OutputFormat.NUMBER:
+            return (
+                "Output format requirement: respond with ONLY a single finite JSON number "
+                "(for example 42 or 3.14), with no surrounding text or units."
+            )
+        case OutputFormat.BOOLEAN:
+            return (
+                "Output format requirement: respond with ONLY true or false "
+                "(valid JSON boolean), with no surrounding text."
+            )
+        case _:
+            return None
+
+
+def _reject_non_finite(token: str) -> JsonValue:
+    raise ValueError(f"Non-finite JSON constant not allowed: {token}")
+
+
+def coerce_structured_output(value: JsonValue, expected: OutputFormat | None) -> JsonValue:
+    """Parse a JSON string returned by a Native/Temporary run into the declared JSON value type.
+
+    Returns the original value unchanged if parsing fails or the parsed JSON type does not
+    match ``expected``, allowing downstream format validation to report ``output_format_invalid``.
+    """
+    if expected is None or expected == OutputFormat.TEXT or not isinstance(value, str):
+        return value
+    candidate = value.strip()
+    if not candidate:
+        return value
+    fenced = _FENCED_JSON_RE.match(candidate)
+    if fenced is not None:
+        candidate = fenced.group(1).strip()
+    try:
+        parsed = json.loads(candidate, parse_constant=_reject_non_finite)
+    except (TypeError, ValueError):
+        return value
+    match expected:
+        case OutputFormat.JSON_OBJECT:
+            return parsed if isinstance(parsed, dict) else value
+        case OutputFormat.JSON_ARRAY:
+            return parsed if isinstance(parsed, list) else value
+        case OutputFormat.NUMBER:
+            return (
+                parsed
+                if isinstance(parsed, int | float) and not isinstance(parsed, bool) and math.isfinite(parsed)
+                else value
+            )
+        case OutputFormat.BOOLEAN:
+            return parsed if isinstance(parsed, bool) else value
+        case _:
+            return value
 
 
 class DeliveryKind(StrEnum):

@@ -170,19 +170,29 @@ class AgentCallLaunchGateway:
         granted_upload_ids: frozenset[str],
         temporary_configuration: TemporaryCallConfiguration | None = None,
     ) -> AgentCallLaunch | None:
-        """Give every actual Workflow Agent attempt a separate call owner."""
-        if not self._secret or context.workflow_run_id is None:
+        """Give every actual Workflow Agent attempt (including single-step debug) a separate call owner."""
+        if not self._secret:
             return None
         if not (soul.call_agents or soul.allow_temporary_agents):
             return None
-        launch_id = agent_call_launch_id(
-            "workflow", context.workflow_run_id, context.node_execution_id, str(context.attempt)
+        launch_id = (
+            agent_call_launch_id("workflow", context.workflow_run_id, context.node_execution_id, str(context.attempt))
+            if context.workflow_run_id is not None
+            else agent_call_launch_id("workflow-node", context.node_execution_id, str(context.attempt))
         )
-        started_at = self._registrations.workflow_started_at(
-            tenant_id=context.dify_context.tenant_id,
-            app_id=context.dify_context.app_id,
-            workflow_run_id=context.workflow_run_id,
+        started_at = (
+            self._registrations.workflow_started_at(
+                tenant_id=context.dify_context.tenant_id,
+                app_id=context.dify_context.app_id,
+                workflow_run_id=context.workflow_run_id,
+            )
+            if context.workflow_run_id is not None
+            else None
         )
+        # HITL-resumed workflows can legitimately resume past WORKFLOW_MAX_EXECUTION_TIME;
+        # fall back to a fresh bounded window instead of hard-crashing on an expired created_at.
+        if started_at is not None and started_at + timedelta(seconds=self._workflow_timeout) <= naive_utc_now():
+            started_at = None
         return self._prepare(
             launch_id,
             partial(
