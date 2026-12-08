@@ -211,6 +211,26 @@ describe('Run NodePanel', () => {
     expect(screen.getByText('agentRoster.external.workflow.externalTask')).toBeVisible()
     expect(screen.getByText('task-072')).toBeVisible()
     expect(screen.getByText(notice)).toBeVisible()
+
+    rerender(
+      <NodePanel
+        nodeInfo={{
+          ...nodeInfo,
+          status: NodeRunningStatus.Paused,
+          error: undefined,
+          execution_metadata: {
+            agent_log: {
+              invocation_id: 'inv-1',
+              external_task_id: 'task-072',
+              cancellation_state: 'confirmed',
+              cancel_request_sent: true,
+            } as unknown as NonNullable<NodeTracing['execution_metadata']>['agent_log'],
+          },
+        }}
+      />,
+    )
+    expect(screen.queryByText('agentRoster.external.workflow.waiting')).not.toBeInTheDocument()
+    expect(screen.getByText(notice)).toBeVisible()
   })
 
   it('localizes a KnowledgeFS Workflow access rejection instead of exposing its backend fallback', () => {
