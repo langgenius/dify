@@ -27,6 +27,7 @@ export const ALL_PLANS = {
     annotatedResponse: 10,
     logHistory: 30,
     apiRateLimit: 5000,
+    appRequestRateLimit: 50,
   },
   professional: {
     level: 2,
@@ -44,6 +45,7 @@ export const ALL_PLANS = {
     annotatedResponse: 2000,
     logHistory: 'unlimited',
     apiRateLimit: 'unlimited',
+    appRequestRateLimit: 300,
   },
   team: {
     level: 3,
@@ -61,5 +63,6 @@ export const ALL_PLANS = {
     annotatedResponse: 5000,
     logHistory: 'unlimited',
     apiRateLimit: 'unlimited',
+    appRequestRateLimit: 600,
   },
 } satisfies Record<CloudPlan, PlanInfo>

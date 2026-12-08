@@ -3,10 +3,10 @@ import type { MeterTone } from '@langgenius/dify-ui/meter'
 import type { ReactNode } from 'react'
 import type { BillingQuota } from '../quota'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Meter, MeterIndicator, MeterTrack } from '@langgenius/dify-ui/meter'
-import { memo, useId } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import UsageCard from './usage-card'
 
 type Props = {
   className?: string
@@ -42,8 +42,6 @@ const UsageInfo = ({
   isSandboxPlan = false,
   usageUnknown = false,
 }: Props) => {
-  const labelId = useId()
-
   const { t } = useTranslation(['billing'])
   const { usage, limit, resetInDays } = quota
 
@@ -142,37 +140,22 @@ const UsageInfo = ({
   )
 
   return (
-    <div
-      role="group"
-      aria-label={name}
-      className={cn('flex flex-col gap-2 rounded-xl bg-components-panel-bg p-4', className)}
-    >
-      {!hideIcon && iconClassName && (
-        <span aria-hidden className={cn(iconClassName, 'size-4 text-text-tertiary')} />
-      )}
-      <dl className="flex flex-col gap-2">
-        <dt className="flex items-center gap-1 system-xs-medium text-text-tertiary">
-          <span id={labelId}>{name}</span>
-          {(tooltip || storageHelp) && (
-            <Infotip>
-              <InfotipTrigger aria-labelledby={labelId} />
-              <InfotipContent aria-labelledby={labelId} className="w-45">
-                {tooltip && <p>{tooltip}</p>}
-                {storageHelp && <p>{storageHelp}</p>}
-              </InfotipContent>
-            </Infotip>
-          )}
-        </dt>
-        <dd
-          data-testid="billing-quota-value"
-          className="flex items-center gap-1 system-md-semibold text-text-primary"
-        >
-          {usageDisplay}
-          {rightInfo}
-        </dd>
-      </dl>
-      {!usageUnknown && bar}
-    </div>
+    <UsageCard
+      className={className}
+      iconClassName={hideIcon ? undefined : iconClassName}
+      name={name}
+      help={
+        (tooltip || storageHelp) && (
+          <>
+            {tooltip && <p>{tooltip}</p>}
+            {storageHelp && <p>{storageHelp}</p>}
+          </>
+        )
+      }
+      value={usageDisplay}
+      aside={rightInfo}
+      footer={!usageUnknown && bar}
+    />
   )
 }
 export default memo(UsageInfo)

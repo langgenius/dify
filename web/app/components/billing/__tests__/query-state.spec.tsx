@@ -83,7 +83,7 @@ function renderBillingQuotas(limit: number, usage: number) {
     systemFeatures: { deployment_edition: 'CLOUD' },
     features: {
       trigger_event: { limit, usage },
-      api_rate_limit: { limit, usage },
+      app_runs: { limit, usage, reset_date: -1 },
       apps: { size: 4, limit: 0 },
     },
   })
@@ -100,11 +100,11 @@ it.each([
   { limit: 100, usage: 25, percent: 25 },
   { limit: 100, usage: 100, percent: 100 },
 ])(
-  'renders event and API quotas with limit $limit and usage $usage',
+  'renders trigger event and App Runs quotas with limit $limit and usage $usage',
   async ({ limit, usage, percent }) => {
     renderBillingQuotas(limit, usage)
 
-    for (const name of ['billing.usagePage.triggerEvents', 'billing.plansCommon.apiRateLimit']) {
+    for (const name of ['billing.usagePage.triggerEvents', 'billing.usagePage.appRuns']) {
       const quota = within(await screen.findByRole('group', { name }))
       expect(quota.getByTestId('billing-quota-value')).toHaveTextContent(`${usage}/${limit}`)
       expect(quota.getByRole('meter', { name })).toHaveAttribute('aria-valuenow', String(percent))
@@ -116,10 +116,10 @@ it.each([
   },
 )
 
-it('renders unlimited event and API quotas when limit is -1', async () => {
+it('renders unlimited trigger event and App Runs quotas when limit is -1', async () => {
   renderBillingQuotas(-1, 25)
 
-  for (const name of ['billing.usagePage.triggerEvents', 'billing.plansCommon.apiRateLimit']) {
+  for (const name of ['billing.usagePage.triggerEvents', 'billing.usagePage.appRuns']) {
     const quota = within(await screen.findByRole('group', { name }))
     expect(quota.getByTestId('billing-quota-value')).toHaveTextContent(
       '25/billing.plansCommon.unlimited',
@@ -129,6 +129,73 @@ it('renders unlimited event and API quotas when limit is -1', async () => {
 
   const apps = within(screen.getByRole('group', { name: 'billing.usagePage.buildApps' }))
   expect(apps.getByText('billing.plansCommon.unlimited')).toBeInTheDocument()
+})
+
+it('omits the App Runs card when Billing does not report App Runs', async () => {
+  const { queryClient, wrapper } = createConsoleQueryWrapper({
+    systemFeatures: { deployment_edition: 'CLOUD' },
+    features: { trigger_event: { usage: 1, limit: 100, reset_date: -1 } },
+  })
+  queryClient.setQueryData(consoleQuery.features.vectorSpace.get.queryKey(), {
+    size: 256,
+    limit: 900,
+    usage_unknown: false,
+  })
+  render(<Billing />, { wrapper })
+
+  expect(
+    await screen.findByRole('group', { name: 'billing.usagePage.triggerEvents' }),
+  ).toBeInTheDocument()
+  expect(screen.queryByRole('group', { name: 'billing.usagePage.appRuns' })).not.toBeInTheDocument()
+})
+
+it('shows the Cloud plan request limits and queue priorities without usage meters', async () => {
+  const { queryClient, wrapper } = createConsoleQueryWrapper({
+    systemFeatures: { deployment_edition: 'CLOUD' },
+    features: { billing: { subscription: { plan: 'team' } } },
+  })
+  queryClient.setQueryData(consoleQuery.features.vectorSpace.get.queryKey(), {
+    size: 256,
+    limit: 900,
+    usage_unknown: false,
+  })
+  render(<Billing />, { wrapper })
+
+  for (const [name, value] of [
+    ['billing.usagePage.appRequestRateLimit', '600billing.usagePage.perMinute'],
+    ['billing.usagePage.knowledgeRequestRateLimit', '1,000billing.usagePage.perMinute'],
+    [
+      'billing.usagePage.workflowExecutionQueue',
+      'billing.usagePage.workflowExecutionSpeed.priority',
+    ],
+    [
+      'billing.usagePage.documentProcessing',
+      'billing.usagePage.documentProcessingPriority.top-priority',
+    ],
+  ] as const) {
+    const card = within(await screen.findByRole('group', { name }))
+    expect(card.getByTestId('billing-quota-value')).toHaveTextContent(value)
+    expect(card.queryByRole('meter')).not.toBeInTheDocument()
+  }
+})
+
+it('hides Cloud plan entitlements outside Cloud', async () => {
+  const { queryClient, wrapper } = createConsoleQueryWrapper({
+    systemFeatures: { deployment_edition: 'COMMUNITY' },
+  })
+  queryClient.setQueryData(consoleQuery.features.vectorSpace.get.queryKey(), {
+    size: 256,
+    limit: 900,
+    usage_unknown: false,
+  })
+  render(<Billing />, { wrapper })
+
+  expect(
+    await screen.findByRole('group', { name: 'billing.usagePage.triggerEvents' }),
+  ).toBeInTheDocument()
+  expect(
+    screen.queryByRole('group', { name: 'billing.usagePage.appRequestRateLimit' }),
+  ).not.toBeInTheDocument()
 })
 
 it('shows a dismissible limit dialog when the workspace receives a zero event quota', async () => {

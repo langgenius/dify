@@ -12,9 +12,12 @@ import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { formatNumber } from '@/utils/format'
+import { ALL_PLANS } from '../config'
 import { useEducationDiscount } from '../hooks/use-education-discount'
 import { getAppRunsQuota, getCountQuota, getTriggerEventsQuota } from '../quota'
 import UpgradeBtn from '../upgrade-btn'
+import PlanLimitInfo from '../usage-info/plan-limit-info'
 import VectorSpaceInfo from '../usage-info/vector-space-info'
 import Professional from './assets/professional'
 import Sandbox from './assets/sandbox'
@@ -58,7 +61,8 @@ const PlanComp = ({ loc }: Props) => {
   )
   const { isAboutToExpire = false, isEducationAccount = false } = educationStatus ?? {}
   const type = features.billing.subscription.plan
-  const appRunsQuota = getAppRunsQuota(features.api_rate_limit, type)
+  const planInfo = ALL_PLANS[type]
+  const perMinute = t(($) => $['usagePage.perMinute'], { ns: 'billing' })
 
   const { handleEducationDiscount, isEducationDiscountLoading } = useEducationDiscount()
   if (isVectorSpacePending && !hasFetchedVectorSpace) return <PlanLoading />
@@ -137,9 +141,17 @@ const PlanComp = ({ loc }: Props) => {
           name={t(($) => $['usagePage.teamMembers'], { ns: 'billing' })}
           quota={getCountQuota(features.members)}
         />
+        {features.app_runs && (
+          <UsageInfo
+            iconClassName="i-ri-play-circle-line"
+            name={t(($) => $['usagePage.appRuns'], { ns: 'billing' })}
+            quota={getAppRunsQuota(features.app_runs)}
+            tooltip={t(($) => $['usagePage.appRunsTooltip'], { ns: 'billing' })}
+          />
+        )}
         <UsageInfo
           iconClassName="i-ri-book-2-line"
-          name={t(($) => $['usagePage.documentsUploadQuota'], { ns: 'billing' })}
+          name={t(($) => $['usagePage.knowledgeDocuments'], { ns: 'billing' })}
           quota={getCountQuota(features.documents_upload_quota)}
         />
         <VectorSpaceInfo isSandboxPlan={type === 'sandbox'} vectorSpace={vectorSpace} />
@@ -154,16 +166,40 @@ const PlanComp = ({ loc }: Props) => {
           quota={getTriggerEventsQuota(features.trigger_event, type)}
           tooltip={t(($) => $['plansCommon.triggerEvents.tooltip'], { ns: 'billing' }) as string}
         />
-        <UsageInfo
-          iconClassName={'i-custom-vender-workflow-api-aggregate'}
-          name={t(($) => $['plansCommon.apiRateLimit'], { ns: 'billing' })}
-          quota={appRunsQuota}
-          tooltip={
-            appRunsQuota.limit === 'unlimited'
-              ? undefined
-              : (t(($) => $['plansCommon.apiRateLimitTooltip'], { ns: 'billing' }) as string)
-          }
-        />
+        {isCloudEdition && (
+          <>
+            <PlanLimitInfo
+              iconClassName="i-custom-vender-workflow-api-aggregate"
+              name={t(($) => $['usagePage.appRequestRateLimit'], { ns: 'billing' })}
+              tooltip={t(($) => $['usagePage.appRequestRateLimitTooltip'], { ns: 'billing' })}
+              value={formatNumber(planInfo.appRequestRateLimit)}
+              unit={perMinute}
+            />
+            <PlanLimitInfo
+              iconClassName="i-ri-book-read-line"
+              name={t(($) => $['usagePage.knowledgeRequestRateLimit'], { ns: 'billing' })}
+              value={formatNumber(planInfo.documentsRequestQuota)}
+              unit={perMinute}
+            />
+            <PlanLimitInfo
+              iconClassName="i-ri-node-tree"
+              name={t(($) => $['usagePage.workflowExecutionQueue'], { ns: 'billing' })}
+              value={t(($) => $[`usagePage.workflowExecutionSpeed.${planInfo.workflowExecution}`], {
+                ns: 'billing',
+              })}
+            />
+            <PlanLimitInfo
+              iconClassName="i-ri-file-settings-line"
+              name={t(($) => $['usagePage.documentProcessing'], { ns: 'billing' })}
+              tooltip={t(($) => $['usagePage.documentProcessingTooltip'], { ns: 'billing' })}
+              value={t(
+                ($) =>
+                  $[`usagePage.documentProcessingPriority.${planInfo.documentProcessingPriority}`],
+                { ns: 'billing' },
+              )}
+            />
+          </>
+        )}
       </div>
     </div>
   )
