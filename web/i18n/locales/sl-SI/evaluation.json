@@ -71,7 +71,7 @@
   "conditions.valueTypes.number": "Število",
   "conditions.valueTypes.string": "Besedilo",
   "config.saveFailed": "Konfiguracije vrednotenja ni bilo mogoče shraniti.",
-  "description": "Nastavite samodejne teste za poteke dela, izrezke in iskanje znanja.",
+  "description": "Nastavite samodejne teste za poteke dela, izrezke, iskanje znanja in agente.",
   "entry.checkFailed": "Objavljene različice ni bilo mogoče preveriti. Poskusite znova.",
   "entry.duplicateNodeNames": "Objavljena različica vsebuje vozlišča z enakim imenom ({{names}}). Vrednotenje lahko nadaljujete, vendar bodo rezultati lažje razločljivi, če vozlišča preimenujete in objavite novo različico.",
   "entry.duplicateNodeNamesTitle": "Podvojena imena vozlišč",

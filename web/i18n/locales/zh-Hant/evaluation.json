@@ -71,7 +71,7 @@
   "conditions.valueTypes.number": "數值",
   "conditions.valueTypes.string": "文字",
   "config.saveFailed": "儲存評測設定失敗。",
-  "description": "為工作流程、片段和知識檢索設定自動化評測。",
+  "description": "為工作流程、片段、知識檢索和 Agent 設定自動化評測。",
   "entry.checkFailed": "無法檢查已發布版本，請重試。",
   "entry.duplicateNodeNames": "已發布版本中存在同名節點（{{names}}）。你可以繼續評測；建議修改節點名稱並發布新版本，方便區分結果。",
   "entry.duplicateNodeNamesTitle": "節點名稱重複",

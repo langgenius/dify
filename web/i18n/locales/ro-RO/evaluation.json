@@ -71,7 +71,7 @@
   "conditions.valueTypes.number": "Număr",
   "conditions.valueTypes.string": "Text",
   "config.saveFailed": "Salvarea configurației de evaluare a eșuat.",
-  "description": "Configurați teste automate pentru fluxuri de lucru, fragmente și regăsirea cunoștințelor.",
+  "description": "Configurați teste automate pentru fluxuri de lucru, fragmente, regăsirea cunoștințelor și agenți.",
   "entry.checkFailed": "Versiunea publicată nu a putut fi verificată. Încercați din nou.",
   "entry.duplicateNodeNames": "Versiunea publicată conține noduri cu același nume ({{names}}). Puteți continua evaluarea, dar redenumirea lor și publicarea unei versiuni noi vor face rezultatele mai ușor de deosebit.",
   "entry.duplicateNodeNamesTitle": "Nume de noduri duplicate",

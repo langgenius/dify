@@ -71,7 +71,7 @@
   "conditions.valueTypes.number": "Angka",
   "conditions.valueTypes.string": "String",
   "config.saveFailed": "Gagal menyimpan konfigurasi evaluasi.",
-  "description": "Konfigurasikan pengujian otomatis untuk alur kerja, cuplikan, dan pengambilan pengetahuan.",
+  "description": "Konfigurasikan pengujian otomatis untuk alur kerja, cuplikan, pengambilan pengetahuan, dan agen.",
   "entry.checkFailed": "Versi yang diterbitkan tidak dapat diperiksa. Silakan coba lagi.",
   "entry.duplicateNodeNames": "Versi yang diterbitkan memiliki node dengan nama yang sama ({{names}}). Anda dapat melanjutkan evaluasi, tetapi mengganti namanya dan menerbitkan versi baru akan memudahkan pembedaan hasil.",
   "entry.duplicateNodeNamesTitle": "Nama node duplikat",

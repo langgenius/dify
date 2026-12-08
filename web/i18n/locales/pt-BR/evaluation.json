@@ -71,7 +71,7 @@
   "conditions.valueTypes.number": "Número",
   "conditions.valueTypes.string": "Texto",
   "config.saveFailed": "Falha ao salvar a configuração de avaliação.",
-  "description": "Configure testes automatizados para fluxos de trabalho, snippets e recuperação de conhecimento.",
+  "description": "Configure testes automatizados para fluxos de trabalho, snippets, recuperação de conhecimento e agentes.",
   "entry.checkFailed": "Não foi possível verificar a versão publicada. Tente novamente.",
   "entry.duplicateNodeNames": "A versão publicada contém nós com o mesmo nome ({{names}}). Você pode continuar a avaliação, mas renomeá-los e publicar uma nova versão facilitará a distinção dos resultados.",
   "entry.duplicateNodeNamesTitle": "Nomes de nós duplicados",

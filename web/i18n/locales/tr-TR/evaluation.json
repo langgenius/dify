@@ -71,7 +71,7 @@
   "conditions.valueTypes.number": "Sayı",
   "conditions.valueTypes.string": "Metin",
   "config.saveFailed": "Değerlendirme yapılandırması kaydedilemedi.",
-  "description": "İş akışları, snippet'ler ve bilgi erişimi için otomatik testler yapılandırın.",
+  "description": "İş akışları, snippet'ler, bilgi erişimi ve ajanlar için otomatik testler yapılandırın.",
   "entry.checkFailed": "Yayınlanan sürüm kontrol edilemedi. Lütfen tekrar deneyin.",
   "entry.duplicateNodeNames": "Yayınlanan sürümde aynı ada sahip düğümler var ({{names}}). Değerlendirmeye devam edebilirsiniz; ancak düğümleri yeniden adlandırıp yeni bir sürüm yayınlamak sonuçları ayırt etmeyi kolaylaştırır.",
   "entry.duplicateNodeNamesTitle": "Yinelenen düğüm adları",

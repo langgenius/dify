@@ -71,7 +71,7 @@
   "conditions.valueTypes.number": "Getal",
   "conditions.valueTypes.string": "Tekst",
   "config.saveFailed": "Kan evaluatieconfiguratie niet opslaan.",
-  "description": "Configureer geautomatiseerde tests voor workflows, fragmenten en kennis ophalen.",
+  "description": "Configureer geautomatiseerde tests voor workflows, fragmenten, kennis ophalen en agenten.",
   "entry.checkFailed": "De gepubliceerde versie kon niet worden gecontroleerd. Probeer het opnieuw.",
   "entry.duplicateNodeNames": "De gepubliceerde versie bevat nodes met dezelfde naam ({{names}}). Je kunt doorgaan met de evaluatie, maar als je ze hernoemt en een nieuwe versie publiceert, zijn de resultaten gemakkelijker te onderscheiden.",
   "entry.duplicateNodeNamesTitle": "Dubbele nodenamen",
