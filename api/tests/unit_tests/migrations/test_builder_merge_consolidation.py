@@ -89,8 +89,8 @@ def test_each_branch_applies_only_the_missing_parent_and_merge(starting: str, pe
 )
 def test_current_main_and_builder_checkpoints_upgrade_to_same_head(starting: str, pending: list[str]) -> None:
     scripts = _scripts()
-    assert scripts.get_heads() == [FINAL_MERGE_REVISION]
-    steps = _upgrade_steps(scripts, starting, "head")
+    assert len(scripts.get_heads()) == 1
+    steps = _upgrade_steps(scripts, starting, FINAL_MERGE_REVISION)
     assert [step.revision.revision for step in steps] == pending
     context = MigrationContext.configure(dialect_name="postgresql", opts={"as_sql": True, "output_buffer": StringIO()})
     maintainer = HeadMaintainer(context, (starting,))

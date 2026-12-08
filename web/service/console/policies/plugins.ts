@@ -65,6 +65,19 @@ export function workspacePluginPolicies(
         models: {
           enable: { patch: { mutationOptions: { meta: { alsoInvalidate: [modelTypeLists] } } } },
           disable: { patch: { mutationOptions: { meta: { alsoInvalidate: [modelTypeLists] } } } },
+          order: {
+            patch: {
+              mutationOptions: {
+                meta: { alsoInvalidate: [modelTypeLists] },
+                onSuccess: (_data, variables, _result, { client }) =>
+                  invalidateQueryKeys(client, [
+                    consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
+                      input: { params: { provider: variables.params.provider } },
+                    }),
+                  ]),
+              },
+            },
+          },
         },
       },
     },

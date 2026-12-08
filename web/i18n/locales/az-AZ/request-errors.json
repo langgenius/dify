@@ -40,6 +40,8 @@
   "code.conversation_not_found": "Söhbət tapılmadı.",
   "code.current_password_incorrect": "Cari parol yanlışdır.",
   "code.current_workspace_archived": "Cari iş sahəsi arxivləşdirilib.",
+  "code.custom_model_order_conflict": "Model siyahısı dəyişib. Yenidən yükləyin və təkrar cəhd edin.",
+  "code.custom_model_order_invalid": "Hər model sıralamada yalnız bir dəfə görünə bilər.",
   "code.data_source_credential_validation_failed": "Məlumat mənbəyinin giriş məlumatlarını yoxlamaq mümkün olmadı.",
   "code.data_source_credential_validation_rate_limited": "Giriş məlumatlarının yoxlanması üçün həddən artıq sorğu göndərilib. Bir az sonra yenidən cəhd edin.",
   "code.data_source_credential_validation_unavailable": "Giriş məlumatlarının yoxlanması müvəqqəti olaraq əlçatan deyil. Daha sonra yenidən cəhd edin.",

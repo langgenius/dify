@@ -40,6 +40,8 @@
   "code.conversation_not_found": "گفتگو پیدا نشد.",
   "code.current_password_incorrect": "گذرواژه فعلی نادرست است.",
   "code.current_workspace_archived": "فضای کاری فعلی بایگانی شده است.",
+  "code.custom_model_order_conflict": "فهرست مدل‌ها تغییر کرده است. صفحه را دوباره بارگذاری کنید و دوباره تلاش کنید.",
+  "code.custom_model_order_invalid": "هر مدل فقط یک بار می‌تواند در ترتیب ظاهر شود.",
   "code.data_source_credential_validation_failed": "اطلاعات احراز هویت منبع داده تأیید نشد.",
   "code.data_source_credential_validation_rate_limited": "تعداد درخواست‌های اعتبارسنجی اطلاعات احراز هویت بیش از حد مجاز است. کمی بعد دوباره تلاش کنید.",
   "code.data_source_credential_validation_unavailable": "اعتبارسنجی اطلاعات احراز هویت موقتاً در دسترس نیست. بعداً دوباره تلاش کنید.",

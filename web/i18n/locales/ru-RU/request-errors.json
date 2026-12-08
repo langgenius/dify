@@ -40,6 +40,8 @@
   "code.conversation_not_found": "Разговор не найден.",
   "code.current_password_incorrect": "Текущий пароль неверен.",
   "code.current_workspace_archived": "Текущее рабочее пространство архивировано.",
+  "code.custom_model_order_conflict": "Список моделей изменился. Обновите страницу и повторите попытку.",
+  "code.custom_model_order_invalid": "Каждая модель может встречаться в порядке только один раз.",
   "code.data_source_credential_validation_failed": "Не удалось проверить учётные данные источника данных.",
   "code.data_source_credential_validation_rate_limited": "Слишком много запросов на проверку учётных данных. Повторите попытку через некоторое время.",
   "code.data_source_credential_validation_unavailable": "Проверка учётных данных временно недоступна. Повторите попытку позже.",

@@ -1807,23 +1807,31 @@ class ProviderConfiguration(BaseModel):
         if only_active:
             provider_models = [m for m in provider_models if m.status == ModelStatus.ACTIVE]
 
-        # resort provider_models
-        # Optimize sorting logic: first sort by provider.position order, then by model_type.value
-        # Get the position list for model types (retrieve only once for better performance)
+        # Within each model type: workspace-ranked custom models, then the plugin's position list, then the rest.
         model_type_positions = {}
         if hasattr(self.provider, "position") and self.provider.position:
             model_type_positions = self.provider.position
 
-        def get_sort_key(model: ModelWithProviderEntity):
-            # Get the position list for the current model type
+        workspace_positions = {
+            (configuration.model_type, configuration.model): configuration.position
+            for configuration in self.custom_configuration.models
+            if configuration.position is not None and not configuration.unadded_to_model_list
+        }
+
+        def get_sort_key(model: ModelWithProviderEntity) -> tuple[str, int, int]:
+            workspace_position = (
+                workspace_positions.get((model.model_type, model.model))
+                if model.fetch_from == FetchFrom.CUSTOMIZABLE_MODEL
+                else None
+            )
+            if workspace_position is not None:
+                return (model.model_type.value, 0, workspace_position)
+
             positions = model_type_positions.get(model.model_type.value, [])
+            if model.model in positions:
+                return (model.model_type.value, 1, positions.index(model.model))
 
-            # If the model name is in the position list, use its index for sorting
-            # Otherwise use a large value (list length) to place undefined models at the end
-            position_index = positions.index(model.model) if model.model in positions else len(positions)
-
-            # Return composite sort key: (model_type value, model position index)
-            return (model.model_type.value, position_index)
+            return (model.model_type.value, 2, 0)
 
         # Deduplicate
         provider_models = list({(m.model, m.model_type, m.fetch_from): m for m in provider_models}.values())

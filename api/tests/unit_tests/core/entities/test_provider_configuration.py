@@ -610,6 +610,63 @@ class TestEntitiesProviderConfigurationCases:
         assert [entry.model for entry in config.get_provider_models(only_active=True)] == ["free", "metered"]
 
     @staticmethod
+    def test_workspace_positions_rank_custom_models_before_plugin_order() -> None:
+        config = _build_provider_configuration()
+        config.using_provider_type = ProviderType.CUSTOM
+        config.custom_configuration.provider = CustomProviderConfiguration(credentials={"api_key": "workspace"})
+        config.provider.position = {"llm": ["listed-b", "listed-a"]}
+        config.provider.models = [_build_ai_model("listed-a"), _build_ai_model("unlisted"), _build_ai_model("listed-b")]
+        config.custom_configuration.models = [
+            CustomModelConfiguration(model=name, model_type=ModelType.LLM, credentials={"k": "v"}, position=position)
+            for name, position in (
+                ("custom-new", None),
+                ("custom-second", 1),
+                ("custom-first", 0),
+                ("custom-old", None),
+            )
+        ]
+
+        with patch.object(
+            ProviderConfiguration,
+            "get_model_schema",
+            side_effect=lambda *, model_type, model, credentials: _build_ai_model(model, model_type=model_type),
+        ):
+            models = config.get_provider_models(model_type=ModelType.LLM)
+
+        assert [model.model for model in models] == [
+            "custom-first",
+            "custom-second",
+            "listed-b",
+            "listed-a",
+            "unlisted",
+            "custom-new",
+            "custom-old",
+        ]
+
+    @staticmethod
+    def test_workspace_positions_do_not_reorder_predefined_models_of_the_same_name() -> None:
+        config = _build_provider_configuration()
+        config.using_provider_type = ProviderType.CUSTOM
+        config.custom_configuration.provider = CustomProviderConfiguration(credentials={"api_key": "workspace"})
+        config.provider.models = [_build_ai_model("first"), _build_ai_model("shared")]
+        config.custom_configuration.models = [
+            CustomModelConfiguration(model="shared", model_type=ModelType.LLM, credentials={"k": "v"}, position=0)
+        ]
+
+        with patch.object(
+            ProviderConfiguration,
+            "get_model_schema",
+            side_effect=lambda *, model_type, model, credentials: _build_ai_model(model, model_type=model_type),
+        ):
+            models = config.get_provider_models(model_type=ModelType.LLM)
+
+        assert [(model.model, model.fetch_from) for model in models] == [
+            ("shared", FetchFrom.CUSTOMIZABLE_MODEL),
+            ("first", FetchFrom.PREDEFINED_MODEL),
+            ("shared", FetchFrom.PREDEFINED_MODEL),
+        ]
+
+    @staticmethod
     def test_get_provider_models_system_filters_requested_model() -> None:
         configuration = _build_provider_configuration()
         provider_schema = ProviderEntity(

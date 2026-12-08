@@ -40,6 +40,8 @@
   "code.conversation_not_found": "La conversation est introuvable.",
   "code.current_password_incorrect": "Le mot de passe actuel est incorrect.",
   "code.current_workspace_archived": "L'espace de travail actuel a été archivé.",
+  "code.custom_model_order_conflict": "La liste des modèles a changé. Rechargez et réessayez.",
+  "code.custom_model_order_invalid": "Chaque modèle ne peut apparaître qu’une seule fois dans l’ordre.",
   "code.data_source_credential_validation_failed": "Impossible de vérifier les identifiants de la source de données.",
   "code.data_source_credential_validation_rate_limited": "Trop de demandes de vérification des identifiants. Réessayez dans un instant.",
   "code.data_source_credential_validation_unavailable": "La vérification des identifiants est temporairement indisponible. Réessayez plus tard.",

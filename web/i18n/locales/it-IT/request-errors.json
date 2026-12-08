@@ -40,6 +40,8 @@
   "code.conversation_not_found": "Conversazione non trovata.",
   "code.current_password_incorrect": "La password attuale non è corretta.",
   "code.current_workspace_archived": "Il workspace attuale è stato archiviato.",
+  "code.custom_model_order_conflict": "L’elenco dei modelli è cambiato. Ricarica e riprova.",
+  "code.custom_model_order_invalid": "Ogni modello può comparire una sola volta nell’ordine.",
   "code.data_source_credential_validation_failed": "Non è stato possibile verificare le credenziali della fonte dati.",
   "code.data_source_credential_validation_rate_limited": "Troppe richieste di verifica delle credenziali. Riprova tra poco.",
   "code.data_source_credential_validation_unavailable": "La verifica delle credenziali non è temporaneamente disponibile. Riprova più tardi.",

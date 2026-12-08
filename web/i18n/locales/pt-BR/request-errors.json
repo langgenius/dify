@@ -40,6 +40,8 @@
   "code.conversation_not_found": "A conversa não foi encontrada.",
   "code.current_password_incorrect": "A senha atual está incorreta.",
   "code.current_workspace_archived": "O espaço de trabalho atual foi arquivado.",
+  "code.custom_model_order_conflict": "A lista de modelos mudou. Recarregue e tente novamente.",
+  "code.custom_model_order_invalid": "Cada modelo só pode aparecer uma vez na ordem.",
   "code.data_source_credential_validation_failed": "Não foi possível validar as credenciais da fonte de dados.",
   "code.data_source_credential_validation_rate_limited": "Muitas solicitações de validação de credenciais. Tente novamente em instantes.",
   "code.data_source_credential_validation_unavailable": "A validação de credenciais está temporariamente indisponível. Tente novamente mais tarde.",

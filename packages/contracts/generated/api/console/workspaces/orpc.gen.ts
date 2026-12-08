@@ -11,6 +11,8 @@ import {
   zCannotOperateSelfError,
   zCannotTransferOwnerToSelfError,
   zCurrentWorkspaceArchivedError,
+  zCustomModelOrderConflictError,
+  zCustomModelOrderInvalidError,
   zEmailCodeError,
   zEmailSendIpLimitError,
   zFileTooLargeError,
@@ -385,6 +387,9 @@ import {
   zPatchWorkspacesCurrentModelProvidersByProviderModelsEnableBody,
   zPatchWorkspacesCurrentModelProvidersByProviderModelsEnablePath,
   zPatchWorkspacesCurrentModelProvidersByProviderModelsEnableResponse,
+  zPatchWorkspacesCurrentModelProvidersByProviderModelsOrderBody,
+  zPatchWorkspacesCurrentModelProvidersByProviderModelsOrderPath,
+  zPatchWorkspacesCurrentModelProvidersByProviderModelsOrderResponse,
   zPatchWorkspacesCurrentSkillsBySkillIdBody,
   zPatchWorkspacesCurrentSkillsBySkillIdFilesBody,
   zPatchWorkspacesCurrentSkillsBySkillIdFilesPath,
@@ -2587,6 +2592,34 @@ export const loadBalancingConfigs = {
   byConfigId,
 }
 
+/**
+ * Replace the display order of a provider's custom models of one type
+ */
+export const patch6 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'PATCH',
+    operationId: 'patchWorkspacesCurrentModelProvidersByProviderModelsOrder',
+    path: '/workspaces/current/model-providers/{provider}/models/order',
+    summary: "Replace the display order of a provider's custom models of one type",
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPatchWorkspacesCurrentModelProvidersByProviderModelsOrderBody,
+      params: zPatchWorkspacesCurrentModelProvidersByProviderModelsOrderPath,
+    }),
+  )
+  .output(zPatchWorkspacesCurrentModelProvidersByProviderModelsOrderResponse)
+  .errors({
+    custom_model_order_conflict: { status: 409, data: zCustomModelOrderConflictError },
+    custom_model_order_invalid: { status: 400, data: zCustomModelOrderInvalidError },
+  })
+
+export const order = {
+  patch: patch6,
+}
+
 export const get35 = oc
   .route({
     inputStructure: 'detailed',
@@ -2659,6 +2692,7 @@ export const models = {
   disable: disable2,
   enable: enable2,
   loadBalancingConfigs,
+  order,
   parameterRules,
 }
 
@@ -4928,7 +4962,7 @@ export const preview = {
   get: get99,
 }
 
-export const patch6 = oc
+export const patch7 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PATCH',
@@ -4963,7 +4997,7 @@ export const put25 = oc
   .errors({ invalid_request: { status: 400, data: zInvalidRequestError } })
 
 export const files2 = {
-  patch: patch6,
+  patch: patch7,
   put: put25,
   check,
   content,
@@ -5049,7 +5083,7 @@ export const get101 = oc
   .input(z.object({ params: zGetWorkspacesCurrentSkillsBySkillIdVersionsByVersionIdPath }))
   .output(zGetWorkspacesCurrentSkillsBySkillIdVersionsByVersionIdResponse)
 
-export const patch7 = oc
+export const patch8 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PATCH',
@@ -5069,7 +5103,7 @@ export const patch7 = oc
 export const byVersionId = {
   delete: delete19,
   get: get101,
-  patch: patch7,
+  patch: patch8,
 }
 
 export const get102 = oc
@@ -5116,7 +5150,7 @@ export const get103 = oc
   .input(z.object({ params: zGetWorkspacesCurrentSkillsBySkillIdPath }))
   .output(zGetWorkspacesCurrentSkillsBySkillIdResponse)
 
-export const patch8 = oc
+export const patch9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PATCH',
@@ -5136,7 +5170,7 @@ export const patch8 = oc
 export const bySkillId = {
   delete: delete20,
   get: get103,
-  patch: patch8,
+  patch: patch9,
   assist,
   duplicate,
   export: export2,

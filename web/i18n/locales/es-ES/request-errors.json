@@ -40,6 +40,8 @@
   "code.conversation_not_found": "No se encontró la conversación.",
   "code.current_password_incorrect": "La contraseña actual es incorrecta.",
   "code.current_workspace_archived": "El espacio de trabajo actual se ha archivado.",
+  "code.custom_model_order_conflict": "La lista de modelos ha cambiado. Recarga e inténtalo de nuevo.",
+  "code.custom_model_order_invalid": "Cada modelo solo puede aparecer una vez en el orden.",
   "code.data_source_credential_validation_failed": "No se han podido validar las credenciales de la fuente de datos.",
   "code.data_source_credential_validation_rate_limited": "Demasiadas solicitudes de validación de credenciales. Vuelve a intentarlo en unos instantes.",
   "code.data_source_credential_validation_unavailable": "La validación de credenciales no está disponible temporalmente. Vuelve a intentarlo más tarde.",

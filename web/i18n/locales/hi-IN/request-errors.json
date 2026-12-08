@@ -40,6 +40,8 @@
   "code.conversation_not_found": "संवाद नहीं मिला।",
   "code.current_password_incorrect": "मौजूदा पासवर्ड गलत है।",
   "code.current_workspace_archived": "मौजूदा वर्कस्पेस संग्रहित कर दिया गया है।",
+  "code.custom_model_order_conflict": "मॉडल सूची बदल गई है। पेज रीलोड करें और फिर से प्रयास करें।",
+  "code.custom_model_order_invalid": "क्रम में हर मॉडल केवल एक बार आ सकता है।",
   "code.data_source_credential_validation_failed": "डेटा स्रोत के क्रेडेंशियल सत्यापित नहीं किए जा सके।",
   "code.data_source_credential_validation_rate_limited": "क्रेडेंशियल सत्यापन के लिए बहुत ज़्यादा अनुरोध किए गए हैं। थोड़ी देर बाद फिर कोशिश करें।",
   "code.data_source_credential_validation_unavailable": "क्रेडेंशियल सत्यापन अस्थायी रूप से उपलब्ध नहीं है। बाद में फिर कोशिश करें।",

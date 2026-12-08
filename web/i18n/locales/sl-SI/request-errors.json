@@ -40,6 +40,8 @@
   "code.conversation_not_found": "Pogovora ni bilo mogoče najti.",
   "code.current_password_incorrect": "Trenutno geslo ni pravilno.",
   "code.current_workspace_archived": "Trenutni delovni prostor je bil arhiviran.",
+  "code.custom_model_order_conflict": "Seznam modelov se je spremenil. Znova naložite in poskusite znova.",
+  "code.custom_model_order_invalid": "Vsak model se lahko v vrstnem redu pojavi samo enkrat.",
   "code.data_source_credential_validation_failed": "Poverilnic vira podatkov ni bilo mogoče preveriti.",
   "code.data_source_credential_validation_rate_limited": "Preveč zahtev za preverjanje poverilnic. Poskusite znova čez trenutek.",
   "code.data_source_credential_validation_unavailable": "Preverjanje poverilnic začasno ni na voljo. Poskusite znova pozneje.",

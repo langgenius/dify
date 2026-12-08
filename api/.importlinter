@@ -400,6 +400,34 @@ forbidden_modules =
     sqlalchemy
     werkzeug
 
+[importlinter:contract:custom-model-order-service-boundary]
+name = Custom model order application service is framework and persistence neutral
+type = forbidden
+source_modules =
+    services.model_provider.custom_model_order_service
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+
+[importlinter:contract:custom-model-order-controller-boundary]
+name = Custom model order transport reaches persistence through the application service
+type = forbidden
+source_modules =
+    controllers.console.workspace.model_order
+forbidden_modules =
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:dataset-application-boundary]
 name = Dataset application services and contracts are framework and persistence neutral
 type = forbidden

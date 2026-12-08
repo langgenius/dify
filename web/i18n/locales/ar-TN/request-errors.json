@@ -40,6 +40,8 @@
   "code.conversation_not_found": "لم يتم العثور على المحادثة.",
   "code.current_password_incorrect": "كلمة المرور الحالية غير صحيحة.",
   "code.current_workspace_archived": "تمت أرشفة مساحة العمل الحالية.",
+  "code.custom_model_order_conflict": "تغيّرت قائمة النماذج. أعد التحميل وحاول مرة أخرى.",
+  "code.custom_model_order_invalid": "يمكن أن يظهر كل نموذج مرة واحدة فقط في الترتيب.",
   "code.data_source_credential_validation_failed": "تعذّر التحقق من بيانات اعتماد مصدر البيانات.",
   "code.data_source_credential_validation_rate_limited": "طلبات التحقق من بيانات الاعتماد كثيرة جدًا. حاول مجددًا بعد قليل.",
   "code.data_source_credential_validation_unavailable": "التحقق من بيانات الاعتماد غير متاح مؤقتًا. حاول مجددًا لاحقًا.",

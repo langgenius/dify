@@ -40,6 +40,8 @@
   "code.conversation_not_found": "Không tìm thấy cuộc trò chuyện.",
   "code.current_password_incorrect": "Mật khẩu hiện tại không đúng.",
   "code.current_workspace_archived": "Không gian làm việc hiện tại đã được lưu trữ.",
+  "code.custom_model_order_conflict": "Danh sách mô hình đã thay đổi. Hãy tải lại và thử lại.",
+  "code.custom_model_order_invalid": "Mỗi mô hình chỉ được xuất hiện một lần trong thứ tự.",
   "code.data_source_credential_validation_failed": "Không thể xác thực thông tin đăng nhập của nguồn dữ liệu.",
   "code.data_source_credential_validation_rate_limited": "Có quá nhiều yêu cầu xác thực thông tin đăng nhập. Vui lòng thử lại sau ít phút.",
   "code.data_source_credential_validation_unavailable": "Tính năng xác thực thông tin đăng nhập tạm thời không khả dụng. Vui lòng thử lại sau.",

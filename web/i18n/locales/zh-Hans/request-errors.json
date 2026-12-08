@@ -40,6 +40,8 @@
   "code.conversation_not_found": "未找到该对话。",
   "code.current_password_incorrect": "当前密码错误。",
   "code.current_workspace_archived": "当前工作空间已归档。",
+  "code.custom_model_order_conflict": "模型列表已更改。请刷新后重试。",
+  "code.custom_model_order_invalid": "每个模型在排序中只能出现一次。",
   "code.data_source_credential_validation_failed": "无法验证数据源凭据。",
   "code.data_source_credential_validation_rate_limited": "凭据验证请求过多，请稍后重试。",
   "code.data_source_credential_validation_unavailable": "凭据验证暂时不可用，请稍后重试。",

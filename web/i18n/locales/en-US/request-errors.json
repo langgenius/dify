@@ -40,6 +40,8 @@
   "code.conversation_not_found": "The conversation was not found.",
   "code.current_password_incorrect": "The current password is incorrect.",
   "code.current_workspace_archived": "The current workspace has been archived.",
+  "code.custom_model_order_conflict": "The model list has changed. Reload and try again.",
+  "code.custom_model_order_invalid": "Each model can appear only once in the order.",
   "code.data_source_credential_validation_failed": "Could not validate the data source credentials.",
   "code.data_source_credential_validation_rate_limited": "Too many credential validation requests. Try again shortly.",
   "code.data_source_credential_validation_unavailable": "Credential validation is temporarily unavailable. Try again later.",

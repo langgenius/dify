@@ -40,6 +40,8 @@
   "code.conversation_not_found": "Розмову не знайдено.",
   "code.current_password_incorrect": "Поточний пароль неправильний.",
   "code.current_workspace_archived": "Поточний робочий простір архівовано.",
+  "code.custom_model_order_conflict": "Список моделей змінився. Оновіть сторінку та спробуйте ще раз.",
+  "code.custom_model_order_invalid": "Кожна модель може трапитися в порядку лише один раз.",
   "code.data_source_credential_validation_failed": "Не вдалося перевірити облікові дані джерела даних.",
   "code.data_source_credential_validation_rate_limited": "Забагато запитів на перевірку облікових даних. Спробуйте ще раз за деякий час.",
   "code.data_source_credential_validation_unavailable": "Перевірка облікових даних тимчасово недоступна. Спробуйте ще раз пізніше.",

@@ -40,6 +40,8 @@
   "code.conversation_not_found": "ບໍ່ພົບການສົນທະນາ.",
   "code.current_password_incorrect": "ລະຫັດຜ່ານປັດຈຸບັນບໍ່ຖືກຕ້ອງ.",
   "code.current_workspace_archived": "ພື້ນທີ່ເຮັດວຽກປັດຈຸບັນຖືກເກັບເຂົ້າຄັງແລ້ວ.",
+  "code.custom_model_order_conflict": "ລາຍການໂມເດວມີການປ່ຽນແປງ. ກະລຸນາໂຫຼດໃໝ່ແລ້ວລອງອີກຄັ້ງ.",
+  "code.custom_model_order_invalid": "ແຕ່ລະໂມເດວສາມາດປາກົດໃນລຳດັບໄດ້ພຽງຄັ້ງດຽວ.",
   "code.data_source_credential_validation_failed": "ບໍ່ສາມາດກວດສອບຂໍ້ມູນຢືນຢັນຕົວຕົນຂອງແຫຼ່ງຂໍ້ມູນໄດ້.",
   "code.data_source_credential_validation_rate_limited": "ມີຄຳຂໍກວດສອບຂໍ້ມູນຢືນຢັນຕົວຕົນຫຼາຍເກີນໄປ. ກະລຸນາລໍຖ້າຈັກໜ່ອຍແລ້ວລອງໃໝ່.",
   "code.data_source_credential_validation_unavailable": "ບໍ່ສາມາດກວດສອບຂໍ້ມູນຢືນຢັນຕົວຕົນໄດ້ຊົ່ວຄາວ. ກະລຸນາລອງໃໝ່ໃນພາຍຫຼັງ.",
