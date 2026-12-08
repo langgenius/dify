@@ -12,7 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
+import { memo } from 'react'
 import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
 import { Markdown } from '@/app/components/base/markdown'
@@ -124,4 +124,4 @@ const SubmittedContentItem = ({ content, formInputFields, values }: SubmittedCon
   return null
 }
 
-export default React.memo(SubmittedContentItem)
+export default memo(SubmittedContentItem)

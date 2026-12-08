@@ -169,7 +169,11 @@
   "results.status.passed": "قبول",
   "results.title": "جزئیات آزمون",
   "title": "ارزیابی",
-  "unavailableUntilPublished": "برای راه‌اندازی ارزیابی، ابتدا منتشر کنید.",
+  "unpublishedPreview.apps.description": "ارزیابی فقط روی گردش‌های کار منتشرشده اجرا می‌شود.",
+  "unpublishedPreview.apps.title": "پیش از راه‌اندازی ارزیابی، گردش کار خود را منتشر کنید.",
+  "unpublishedPreview.goToOrchestrate": "رفتن به هماهنگ‌سازی",
+  "unpublishedPreview.snippets.description": "ارزیابی فقط روی قطعه‌های منتشرشده اجرا می‌شود.",
+  "unpublishedPreview.snippets.title": "پیش از راه‌اندازی ارزیابی، قطعه خود را منتشر کنید.",
   "upgradePreview.description": "آزمون‌های دسته‌ای را با چند معیار اجرا کنید تا عملکرد را ارزیابی و بهبود دهید.",
   "upgradePreview.title": "برای ارزیابی برنامه‌ها، پایگاه‌های دانش و عامل‌های خود ارتقا دهید"
 }

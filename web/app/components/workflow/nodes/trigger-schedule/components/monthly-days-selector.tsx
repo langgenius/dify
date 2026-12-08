@@ -2,7 +2,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Toggle } from '@langgenius/dify-ui/toggle'
-import * as React from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const dayToggleClassName =
@@ -15,7 +15,7 @@ type MonthlyDaysSelectorProps = {
 }
 
 const MonthlyDaysSelector = ({ selectedDays, onChange, disabled }: MonthlyDaysSelectorProps) => {
-  const lastDayLabelId = React.useId()
+  const lastDayLabelId = useId()
 
   const { t } = useTranslation(['workflowIntegrations'])
 

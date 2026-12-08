@@ -15,14 +15,14 @@ const importFormats = {
   pipeline: { accept: '.pipeline', displayName: 'PIPELINE' },
 } as const
 
-type Props = Readonly<{
+type Props = {
   file: File | undefined
   updateFile: (file?: File) => void
   browseButtonRef?: RefObject<HTMLButtonElement | null>
   className?: string
   importType?: 'app' | 'dsl' | 'pipeline'
   disabled?: boolean
-}>
+}
 
 export function Uploader({
   file,

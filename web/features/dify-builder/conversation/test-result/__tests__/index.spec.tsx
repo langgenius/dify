@@ -201,22 +201,28 @@ describe('Builder test results', () => {
     )
   })
 
-  it.each(['succeeded', 'failed'] as const)(
-    'loads missing final output from the specific native %s run',
-    async (status) => {
+  it.each([
+    { status: 'succeeded', error: null, visibleText: ['Native final result.'] },
+    {
+      status: 'failed',
+      error: 'Native error.',
+      visibleText: ['Native final result.', 'Native error.'],
+    },
+  ] as const)(
+    'loads missing final output from the specific native $status run',
+    async ({ status, error, visibleText }) => {
       mocks.detail.mockResolvedValue({
         id: 'run-1',
         status,
         graph: {},
         inputs: {},
         outputs: { report: 'Native final result.' },
-        error: status === 'failed' ? 'Native error.' : null,
+        error,
       })
       renderNativeResult({ status, dify_run_id: 'run-1', terminal_outputs: null })
 
-      expect(await screen.findByText('Native final result.')).toBeVisible()
+      for (const text of visibleText) expect(await screen.findByText(text)).toBeVisible()
       expect(mocks.detail).toHaveBeenCalledWith({ params: { app_id: 'app-1', run_id: 'run-1' } })
-      if (status === 'failed') expect(screen.getByText('Native error.')).toBeVisible()
       expect(mocks.executions).not.toHaveBeenCalled()
     },
   )

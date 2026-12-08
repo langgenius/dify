@@ -1,18 +1,11 @@
 'use client'
-import type { FC } from 'react'
 import type { PluginDetail } from '../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import {
-  RiArrowRightUpLine,
-  RiBugLine,
-  RiErrorWarningLine,
-  RiHardDrive3Line,
-  RiLoginCircleLine,
-} from '@remixicon/react'
+import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { getWorkspacePluginIconUrl } from '@/app/components/plugins/utils'
@@ -21,7 +14,6 @@ import { useMarketplace } from '@/features/marketplace/client'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
 import { isEqualOrLaterThanVersion } from '@/utils/semver'
-import Badge from '../../base/badge'
 import Verified from '../base/badges/verified'
 import Description from '../card/base/description'
 import OrgInfo from '../card/base/org-info'
@@ -30,21 +22,21 @@ import { usePluginPageContext } from '../plugin-page/context'
 import { PluginSource } from '../types'
 import Action from './action'
 
-type Props = Readonly<{
+type Props = {
   canDeletePlugin?: boolean
   canUpdatePlugin?: boolean
   className?: string
   onDelete?: () => void
   plugin: PluginDetail
-}>
+}
 
-const PluginItem: FC<Props> = ({
+const PluginItem = ({
   canDeletePlugin = true,
   canUpdatePlugin = true,
   className,
   onDelete,
   plugin,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['plugin'])
   const theme = useResolvedTheme()
   const selectedPluginID = usePluginPageContext((v) =>
@@ -100,7 +92,7 @@ const PluginItem: FC<Props> = ({
 
   const getValueFromI18nObject = useRenderI18nObject()
   const title = getValueFromI18nObject(label)
-  const titleId = React.useId()
+  const titleId = useId()
   const descriptionText = getValueFromI18nObject(description)
   const marketplace = useMarketplace()
   return (
@@ -155,7 +147,10 @@ const PluginItem: FC<Props> = ({
                     })}
                     className="relative z-20 ms-0.5 inline-flex size-4 shrink-0 border-0 bg-transparent p-0"
                   >
-                    <RiErrorWarningLine color="red" className="size-4 text-text-accent" />
+                    <span
+                      aria-hidden="true"
+                      className="i-ri-error-warning-line size-4 text-text-destructive"
+                    />
                   </PopoverTrigger>
                   <PopoverContent className="px-3 py-2 system-xs-regular text-text-tertiary">
                     {t(($) => $.difyVersionNotCompatible, {
@@ -165,15 +160,20 @@ const PluginItem: FC<Props> = ({
                   </PopoverContent>
                 </Popover>
               )}
-              <Badge
-                className="ms-1 shrink-0"
-                text={source === PluginSource.github ? plugin.meta!.version : plugin.version}
-                hasRedCornerMark={
-                  source === PluginSource.marketplace &&
+              <span className="relative ms-1 inline-flex shrink-0">
+                <Badge>
+                  {source === PluginSource.github ? plugin.meta!.version : plugin.version}
+                </Badge>
+                {source === PluginSource.marketplace &&
                   !!plugin.latest_version &&
-                  plugin.latest_version !== plugin.version
-                }
-              />
+                  plugin.latest_version !== plugin.version && (
+                    <StatusDot
+                      status="error"
+                      size="small"
+                      className="absolute -inset-e-0.5 -top-0.5"
+                    />
+                  )}
+              </span>
             </div>
             <div className="relative flex h-4 min-w-0 items-center">
               <Description
@@ -210,7 +210,7 @@ const PluginItem: FC<Props> = ({
             <>
               <div className="mx-2 system-xs-regular text-text-quaternary">·</div>
               <div className="flex items-center gap-x-1 overflow-hidden system-xs-regular text-text-tertiary">
-                <RiLoginCircleLine className="size-3 shrink-0" />
+                <span aria-hidden="true" className="i-ri-login-circle-line size-3 shrink-0" />
                 <span
                   className="truncate"
                   title={t(($) => $.endpointsEnabled, { ns: 'plugin', num: endpointCount })}
@@ -236,7 +236,7 @@ const PluginItem: FC<Props> = ({
                 <div className="flex items-center space-x-0.5 text-text-secondary">
                   <span aria-hidden className="i-custom-public-common-github size-3" />
                   <div className="system-2xs-semibold-uppercase">GitHub</div>
-                  <RiArrowRightUpLine className="size-3" />
+                  <span aria-hidden="true" className="i-ri-arrow-right-up-line size-3" />
                 </div>
               </a>
             </>
@@ -252,14 +252,20 @@ const PluginItem: FC<Props> = ({
                   {t(($) => $.from, { ns: 'plugin' })}{' '}
                   <span className="text-text-secondary">marketplace</span>
                 </div>
-                <RiArrowRightUpLine className="size-3 text-text-secondary" />
+                <span
+                  aria-hidden="true"
+                  className="i-ri-arrow-right-up-line size-3 text-text-secondary"
+                />
               </a>
             </>
           )}
           {source === PluginSource.local && (
             <>
               <div className="flex items-center gap-1">
-                <RiHardDrive3Line className="size-3 text-text-tertiary" />
+                <span
+                  aria-hidden="true"
+                  className="i-ri-hard-drive-3-line size-3 text-text-tertiary"
+                />
                 <div className="system-2xs-medium-uppercase text-text-tertiary">Local Plugin</div>
               </div>
             </>
@@ -267,7 +273,7 @@ const PluginItem: FC<Props> = ({
           {source === PluginSource.debugging && (
             <>
               <div className="flex items-center gap-1">
-                <RiBugLine className="size-3 text-text-warning" />
+                <span aria-hidden="true" className="i-ri-bug-line size-3 text-text-warning" />
                 <div className="system-2xs-medium-uppercase text-text-warning">
                   Debugging Plugin
                 </div>
@@ -291,4 +297,4 @@ const PluginItem: FC<Props> = ({
   )
 }
 
-export default React.memo(PluginItem)
+export default memo(PluginItem)

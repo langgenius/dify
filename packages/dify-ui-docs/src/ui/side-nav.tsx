@@ -47,7 +47,7 @@ function SideNav({ className, children, ...props }: SideNavProps) {
           ref={viewportRef}
           className="docs-scroll-fade relative data-has-overflow-y:overscroll-y-contain"
         >
-          <ScrollAreaContent style={{ minWidth: 0 }} className="ps-3 pe-7 pt-6 pb-10">
+          <ScrollAreaContent style={{ minWidth: 0 }} className="py-6 ps-3 pe-7">
             {children}
           </ScrollAreaContent>
         </ScrollAreaViewport>

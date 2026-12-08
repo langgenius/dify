@@ -13,5 +13,5 @@ export const WorkflowContextProvider = ({
 }: WorkflowProviderProps) => {
   const [store] = useState(() => createWorkflowStore({ injectWorkflowStoreSliceFn }))
 
-  return <WorkflowContext.Provider value={store}>{children}</WorkflowContext.Provider>
+  return <WorkflowContext value={store}>{children}</WorkflowContext>
 }

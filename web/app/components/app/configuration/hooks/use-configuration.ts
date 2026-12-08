@@ -8,7 +8,6 @@ import type { Collection } from '@/app/components/tools/types'
 import type { Inputs, ModelConfig, PromptConfig, PromptVariable } from '@/models/debug'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { produce } from 'immer'
 import { useQueryState } from 'nuqs'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -69,8 +68,9 @@ export const useConfiguration = (): ConfigurationViewModel => {
   const [conversationId, setConversationId] = useState<string | null>('')
 
   const isBelowSm = useMediaQuery('(width < 40rem)', {})
-  const [isShowDebugPanel, { setTrue: showDebugPanel, setFalse: hideDebugPanel }] =
-    useBoolean(false)
+  const [isShowDebugPanel, setIsShowDebugPanel] = useState(false)
+  const showDebugPanel = useCallback(() => setIsShowDebugPanel(true), [])
+  const hideDebugPanel = useCallback(() => setIsShowDebugPanel(false), [])
 
   const {
     externalDataToolsConfig,
@@ -115,12 +115,14 @@ export const useConfiguration = (): ConfigurationViewModel => {
     datasetConfiguration
   const contextVar = modelConfig.configs.prompt_variables.find((item) => item.is_context_var)?.key
   const hasSetContextVar = !!contextVar
-  const [isShowSelectDataSet, { setTrue: showSelectDataSet, setFalse: hideSelectDataSet }] =
-    useBoolean(false)
+  const [isShowSelectDataSet, setIsShowSelectDataSet] = useState(false)
+  const showSelectDataSet = useCallback(() => setIsShowSelectDataSet(true), [])
+  const hideSelectDataSet = useCallback(() => setIsShowSelectDataSet(false), [])
   const selectedIds = dataSets.map((item) => item.id)
   const [rerankSettingModalOpen, setRerankSettingModalOpen] = useState(false)
-  const [isShowHistoryModal, { setTrue: showHistoryModal, setFalse: hideHistoryModal }] =
-    useBoolean(false)
+  const [isShowHistoryModal, setIsShowHistoryModal] = useState(false)
+  const showHistoryModal = useCallback(() => setIsShowHistoryModal(true), [])
+  const hideHistoryModal = useCallback(() => setIsShowHistoryModal(false), [])
   const [showUseGPT4Confirm, setShowUseGPT4Confirm] = useState(false)
 
   const { currentModel: currentRerankModel, currentProvider: currentRerankProvider } =

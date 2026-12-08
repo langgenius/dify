@@ -9,13 +9,13 @@ import { useCanManageMCP } from '@/app/components/tools/hooks/use-tool-permissio
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import OperationMenu from './detail/operation-menu'
 
-type Props = Readonly<{
+type Props = {
   currentProvider?: ToolWithProvider
   data: ToolWithProvider
   handleSelect: (providerID: string) => void
   onEdit: (providerID: string) => void
   onDelete: (providerID: string) => void
-}>
+}
 
 const MCPCard = ({ currentProvider, data, onEdit, onDelete, handleSelect }: Props) => {
   const { t } = useTranslation(['tools'])

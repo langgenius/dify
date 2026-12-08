@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Node, NodeOutPutVar, Var } from '../../../types'
 import type {
   CaseItem,
@@ -25,10 +24,8 @@ import {
   SelectPositioner,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import { RiAddLine, RiDeleteBinLine } from '@remixicon/react'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
@@ -38,7 +35,7 @@ import { useGetAvailableVars } from '../../variable-assigner/hooks'
 import ConditionAdd from './condition-add'
 import ConditionList from './condition-list'
 
-type Props = Readonly<{
+type Props = {
   isSubVariable?: boolean
   caseId?: string
   conditionId?: string
@@ -59,11 +56,11 @@ type Props = Readonly<{
   availableNodes: Node[]
   varsIsVarFileAttribute?: Record<string, boolean>
   filterVar: (varPayload: Var) => boolean
-}>
+}
 
 export type ConditionWrapProps = Props
 
-const ConditionWrap: FC<Props> = ({
+const ConditionWrap = ({
   isSubVariable,
   caseId,
   conditionId,
@@ -84,7 +81,7 @@ const ConditionWrap: FC<Props> = ({
   availableNodes = [],
   varsIsVarFileAttribute = {},
   filterVar = () => true,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'workflowLogic'])
 
   const getAvailableVars = useGetAvailableVars()
@@ -214,7 +211,7 @@ const ConditionWrap: FC<Props> = ({
                       className="border-0 bg-transparent p-0 hover:bg-transparent focus-visible:bg-transparent [&>*:last-child]:hidden"
                     >
                       <Button size="small" disabled={readOnly}>
-                        <RiAddLine className="size-3.5" />
+                        <span aria-hidden="true" className="i-ri-add-line size-3.5" />
                         {t(($) => $['nodes.ifElse.addSubVariable'], { ns: 'workflowLogic' })}
                       </Button>
                     </SelectTrigger>
@@ -251,7 +248,7 @@ const ConditionWrap: FC<Props> = ({
                     onMouseEnter={() => setWillDeleteCaseId(item.case_id)}
                     onMouseLeave={() => setWillDeleteCaseId('')}
                   >
-                    <RiDeleteBinLine className="size-3.5" />
+                    <span aria-hidden="true" className="i-ri-delete-bin-line size-3.5" />
                     {t(($) => $['operation.remove'], { ns: 'common' })}
                   </Button>
                 )}
@@ -267,14 +264,14 @@ const ConditionWrap: FC<Props> = ({
           disabled={readOnly}
           onClick={() => handleAddSubVariableCondition?.(caseId!, conditionId!)}
         >
-          <RiAddLine className="size-3.5" />
+          <span aria-hidden="true" className="i-ri-add-line size-3.5" />
           {t(($) => $['nodes.ifElse.addSubVariable'], { ns: 'workflowLogic' })}
         </Button>
       )}
     </>
   )
 }
-const MemoConditionWrap = React.memo(ConditionWrap)
+const MemoConditionWrap = memo(ConditionWrap)
 
 function renderConditionWrap(props: ConditionWrapProps) {
   return <MemoConditionWrap {...props} />

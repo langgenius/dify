@@ -19,7 +19,7 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
-from services.agent.retirement_service import WorkflowAgentRetirementService
+from services import snippet_dsl_service
 from services.snippet_dsl_service import (
     IMPORT_INFO_REDIS_EXPIRY,
     ImportMode,
@@ -819,14 +819,14 @@ def test_create_or_update_snippet_updates_existing_snippet_and_syncs_workflow(
     sqlite_session.add_all([draft_workflow, binding])
     sqlite_session.commit()
     retirement_calls: list[dict[str, object]] = []
-    original_retire = WorkflowAgentRetirementService.retire_unowned
+    original_retire = snippet_dsl_service.retire_unowned_workflow_agents
 
     def retire_unowned(*, tenant_id: str, agent_ids: Iterable[str], account_id: str | None) -> None:
         assert not sqlite_session.in_transaction()
         retirement_calls.append({"tenant_id": tenant_id, "agent_ids": set(agent_ids), "account_id": account_id})
         original_retire(tenant_id=tenant_id, agent_ids=agent_ids, account_id=account_id)
 
-    monkeypatch.setattr(WorkflowAgentRetirementService, "retire_unowned", retire_unowned)
+    monkeypatch.setattr(snippet_dsl_service, "retire_unowned_workflow_agents", retire_unowned)
 
     result = service._create_or_update_snippet(
         snippet=snippet,

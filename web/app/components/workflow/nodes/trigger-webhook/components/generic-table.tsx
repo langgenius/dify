@@ -1,5 +1,5 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Input } from '@langgenius/dify-ui/input'
@@ -14,8 +14,7 @@ import {
   SelectPositioner,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
 
 // Tiny utility to judge whether a cell value is effectively present
@@ -205,7 +204,7 @@ const renderCustomCell = (
   return column.render ? column.render(value, row, dataIndex ?? -1, handleChange) : null
 }
 
-const GenericTable: FC<GenericTableProps> = ({
+const GenericTable = ({
   title,
   columns,
   data,
@@ -215,7 +214,7 @@ const GenericTable: FC<GenericTableProps> = ({
   emptyRowData,
   className,
   showHeader = false,
-}) => {
+}: GenericTableProps) => {
   const displayRows = useMemo<DisplayRow[]>(() => {
     return getDisplayRows(data, emptyRowData, readonly)
   }, [data, emptyRowData, readonly])
@@ -369,4 +368,4 @@ const GenericTable: FC<GenericTableProps> = ({
   )
 }
 
-export default React.memo(GenericTable)
+export default memo(GenericTable)
