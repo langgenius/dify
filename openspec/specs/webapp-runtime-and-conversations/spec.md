@@ -56,6 +56,24 @@ Feature: Use a shared workflow app
 - **WHEN** a visitor sends a chat request to the `workflow` app or a `blocking` chat request to the `agent` app
 - **THEN** the `workflow` app rejects the chat request as not a chat app and the `agent` app rejects blocking mode
 
+#### Executable Scenarios
+
+```gherkin
+@apps @chatflow @web-app-runtime @core @fake-model @container-answer-streaming @unauthenticated
+Feature: Live replies from repeated Chatflow Answers
+  Scenario Outline: A published <container> streams each reply before its producer finishes
+    Given a published Chatflow repeats an Answer in a "<container>" with a controlled streaming model
+    When I open the shared app URL
+    And I send "container-stream" to the published Chatflow
+    Then each round should display its first selected token before its producer finishes
+    And all three replies should appear once in order before the final Answer and workflow completion
+
+    Examples:
+      | container |
+      | Loop      |
+      | Iteration |
+```
+
 ### Requirement: Stream workflow execution events for end-user runs
 
 Workflow event streaming (`workflow` and `advanced-chat`) SHALL admit only end-user-created runs owned by the caller in that app (reporting unowned or missing runs as not found), returning a single terminal finish event for completed runs or live/snapshot-prefixed SSE events for active runs (remaining open across pauses when `continue_on_pause` is true).

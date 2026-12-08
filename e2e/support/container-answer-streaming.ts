@@ -1,0 +1,141 @@
+import type { LLMock } from '@copilotkit/aimock'
+import type { SyncDraftWorkflowPayload } from '@dify/contracts/api/console/apps/types.gen'
+import type { Response } from '@playwright/test'
+import type { startGatedModel } from './gated-model.ts'
+import { randomUUID } from 'node:crypto'
+import { fakeModel } from './fake-model.ts'
+
+export type AnswerContainer = 'Loop' | 'Iteration'
+
+/** Script unique selected content with a separately gated first frame and tail. */
+export function scriptContainerReplies(server: LLMock) {
+  for (const round of [0, 1, 2]) {
+    server.prependFixture({
+      match: { userMessage: `container-stream:producer:${round}` },
+      response: { content: `round-${round} tail` },
+      chunkSize: 7,
+      latency: 0,
+    })
+  }
+}
+
+export type ContainerAnswerStreamingScenario = {
+  model: Awaited<ReturnType<typeof startGatedModel>>
+  capture: { response?: Response }
+}
+
+/** Build a published-chat fixture using ordinary nodes and a real model-plugin boundary. */
+export function containerAnswerDraft(container: AnswerContainer): SyncDraftWorkflowPayload {
+  const isLoop = container === 'Loop'
+  const round = isLoop ? '{{#repeat.counter#}}' : '{{#repeat.item#}}'
+  const node = (id: string, data: Record<string, unknown>, child = false) => ({
+    id,
+    type: 'custom',
+    position: { x: 100, y: 100 },
+    ...(child ? { parentId: 'repeat' } : {}),
+    data: {
+      id,
+      title: id,
+      ...data,
+      ...(child
+        ? {
+            container_id: 'repeat',
+            ...(isLoop
+              ? { isInLoop: true, loop_id: 'repeat' }
+              : { isInIteration: true, iteration_id: 'repeat' }),
+          }
+        : {}),
+    },
+  })
+  const llm = (id: string) =>
+    node(
+      id,
+      {
+        type: 'llm',
+        model: { ...fakeModel, mode: 'chat', completion_params: { temperature: 0 } },
+        prompt_template: [{ role: 'user', text: `{{#sys.query#}}:${id}:${round}` }],
+        context: { enabled: false, variable_selector: [] },
+        vision: { enabled: false },
+      },
+      true,
+    )
+  const connections = [
+    ['start', 'repeat'],
+    ['repeat', 'root-answer'],
+    ['body-start', 'producer'],
+    ['producer', 'child-answer'],
+    ...(isLoop ? [['child-answer', 'advance']] : []),
+  ]
+  return {
+    graph: {
+      nodes: [
+        node('start', { type: 'start', variables: [] }),
+        node('repeat', {
+          type: isLoop ? 'loop' : 'iteration',
+          start_node_id: 'body-start',
+          error_handle_mode: 'terminated',
+          ...(isLoop
+            ? {
+                loop_count: 3,
+                break_conditions: [],
+                logical_operator: 'and',
+                loop_variables: [
+                  { label: 'counter', var_type: 'number', value_type: 'constant', value: 0 },
+                ],
+              }
+            : {
+                iterator_selector: ['conversation', 'rounds'],
+                output_selector: ['child-answer', 'answer'],
+                output_type: 'array[string]',
+                is_parallel: false,
+                flatten_output: false,
+              }),
+        }),
+        node('body-start', { type: isLoop ? 'loop-start' : 'iteration-start' }, true),
+        llm('producer'),
+        node('child-answer', { type: 'answer', answer: 'result: {{#producer.text#}};\n' }, true),
+        ...(isLoop
+          ? [
+              node(
+                'advance',
+                {
+                  type: 'assigner',
+                  version: '2',
+                  items: [
+                    {
+                      variable_selector: ['repeat', 'counter'],
+                      input_type: 'constant',
+                      operation: '+=',
+                      value: 1,
+                    },
+                  ],
+                },
+                true,
+              ),
+            ]
+          : []),
+        node('root-answer', { type: 'answer', answer: 'done' }),
+      ],
+      edges: connections.map(([source, target]) => ({
+        id: `${source}-${target}`,
+        type: 'custom',
+        source,
+        target,
+        sourceHandle: 'source',
+        targetHandle: 'target',
+      })),
+      viewport: { x: 0, y: 0, zoom: 1 },
+    },
+    features: {},
+    conversation_variables: [
+      {
+        id: randomUUID(),
+        name: 'rounds',
+        selector: ['conversation', 'rounds'],
+        value: [0, 1, 2],
+        value_type: 'array[number]',
+        description: '',
+      },
+    ],
+  }
+}
