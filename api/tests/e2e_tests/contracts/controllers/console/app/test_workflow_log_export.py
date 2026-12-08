@@ -352,14 +352,14 @@ def test_result_access_reconciles_role_plan_and_rbac(
         return harness.client.get(_RESULTS_PATH, query_string=scope, headers=harness.headers)
 
     harness.paid.return_value = False
-    assert get().json["results"] == []
+    assert get().get_json()["results"] == []
     assert harness.client.delete(path, query_string=scope, headers=harness.headers).status_code == 403
     harness.paid.return_value = True
     with sqlite_session_factory.begin() as session:
         membership = session.scalar(select(TenantAccountJoin).where(TenantAccountJoin.account_id == harness.account_id))
         assert membership is not None
         membership.role = TenantAccountRole.EDITOR
-    assert get().json["results"] == []
+    assert get().get_json()["results"] == []
     assert harness.client.post(path, query_string=scope, headers=harness.headers).status_code == 403
     with sqlite_session_factory.begin() as session:
         membership = session.scalar(select(TenantAccountJoin).where(TenantAccountJoin.account_id == harness.account_id))
@@ -370,11 +370,11 @@ def test_result_access_reconciles_role_plan_and_rbac(
     harness.client.application.extensions["application_services"] = replace(services, rbac=rbac_domain.rbac)
     config_overrides(RBAC_ENABLED=True)
     rbac_domain.transport.response = {"allowed": False}
-    assert get().json["results"] == []
+    assert get().get_json()["results"] == []
     assert harness.client.delete(path, query_string=scope, headers=harness.headers).status_code == 403
     assert harness.results.dismissed == []
     rbac_domain.transport.response = {"allowed": True}
-    assert get().json["results"][0]["task_id"] == result.task_id
+    assert get().get_json()["results"][0]["task_id"] == result.task_id
     assert harness.client.delete(path, query_string=scope, headers=harness.headers).status_code == 204
     assert harness.results.dismissed == [
         (harness.tenant_id, harness.account_id, LogExportKind.WORKFLOW, result.app_id, result.task_id)
@@ -396,7 +396,7 @@ def test_result_retry_uses_the_saved_filters_and_acknowledges_the_same_attempt(e
             "estimated_rows": 12,
         },
     )
-    task_id = response.json["task_id"]
+    task_id = response.get_json()["task_id"]
     tasks = RedisLogExportTasks(
         redis=harness.redis.client, task_type=WorkflowLogExportTask, export_kind=LogExportKind.WORKFLOW
     )
@@ -410,7 +410,7 @@ def test_result_retry_uses_the_saved_filters_and_acknowledges_the_same_attempt(e
     repeated = harness.client.post(path, query_string=_result_scope(harness), headers=harness.headers)
     assert retried.status_code == repeated.status_code == 202
     assert retried.json == repeated.json
-    retry_id = retried.json["task_id"]
+    retry_id = retried.get_json()["task_id"]
     assert retry_id != task_id
     task = tasks.get(tenant_id=harness.tenant_id, app_id=harness.app_id, task_id=retry_id)
     assert task is not None
