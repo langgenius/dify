@@ -1,19 +1,12 @@
 'use client'
 import type { TFunction } from 'i18next'
 import type { Dispatch, SetStateAction } from 'react'
-import type { FormRefObject } from '@/app/components/base/form/types'
 import type { TriggerSubscriptionBuilder } from '@/app/components/workflow/block-selector/types'
 import type { BuildTriggerSubscriptionPayload } from '@/service/trigger-queries'
 import { useEffect, useRef } from 'react'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'
 import { toast } from '@/app/notifications'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
-import { isPrivateOrLocalAddress } from '@/utils/urlValidation'
-
-type FormValuesResult = {
-  values: Record<string, unknown>
-  isCheckValidated: boolean
-}
 
 export type PluginTriggerTranslate = TFunction<['pluginTrigger']>
 
@@ -29,28 +22,13 @@ type InitializeBuilderParams = {
   t: PluginTriggerTranslate
 }
 
-type SyncEndpointParams = {
-  endpoint?: string
-  isConfigurationStep: boolean
-  subscriptionFormRef: React.RefObject<FormRefObject | null>
-  t: PluginTriggerTranslate
-}
-
 type BuildPayloadParams = {
   provider: string
   subscriptionBuilderId: string
   createType: SupportedCreationMethods
-  subscriptionFormValues?: FormValuesResult
+  subscriptionName: string
   autoCommonParametersSchemaLength: number
-  autoCommonParametersFormValues?: FormValuesResult
-  manualPropertiesSchemaLength: number
-  manualPropertiesFormValues?: FormValuesResult
-}
-
-const DEFAULT_FORM_VALUES: FormValuesResult = { values: {}, isCheckValidated: false }
-
-export const getFormValues = (formRef: React.RefObject<FormRefObject | null>) => {
-  return formRef.current?.getFormValues({}) || DEFAULT_FORM_VALUES
+  autoCommonParameters?: Record<string, unknown>
 }
 
 export const getFirstFieldName = (
@@ -73,32 +51,18 @@ export const buildSubscriptionPayload = ({
   provider,
   subscriptionBuilderId,
   createType,
-  subscriptionFormValues,
+  subscriptionName,
   autoCommonParametersSchemaLength,
-  autoCommonParametersFormValues,
-  manualPropertiesSchemaLength,
-  manualPropertiesFormValues,
-}: BuildPayloadParams): BuildTriggerSubscriptionPayload | null => {
-  if (!subscriptionFormValues?.isCheckValidated) return null
-
-  const subscriptionNameValue = subscriptionFormValues.values.subscription_name as string
-
+  autoCommonParameters,
+}: BuildPayloadParams): BuildTriggerSubscriptionPayload => {
   const params: BuildTriggerSubscriptionPayload = {
     provider,
     subscriptionBuilderId,
-    name: subscriptionNameValue,
+    name: subscriptionName,
   }
 
-  if (createType !== SupportedCreationMethods.MANUAL) {
-    if (!autoCommonParametersSchemaLength) return params
-
-    if (!autoCommonParametersFormValues?.isCheckValidated) return null
-
-    params.parameters = autoCommonParametersFormValues.values
-    return params
-  }
-
-  if (manualPropertiesSchemaLength && !manualPropertiesFormValues?.isCheckValidated) return null
+  if (createType !== SupportedCreationMethods.MANUAL && autoCommonParametersSchemaLength > 0)
+    params.parameters = autoCommonParameters
 
   return params
 }
@@ -166,29 +130,4 @@ export const useInitializeSubscriptionBuilder = ({
     t,
     describeRequestError,
   ])
-}
-
-export const useSyncSubscriptionEndpoint = ({
-  endpoint,
-  isConfigurationStep,
-  subscriptionFormRef,
-  t,
-}: SyncEndpointParams) => {
-  useEffect(() => {
-    if (!endpoint || !subscriptionFormRef.current || !isConfigurationStep) return
-
-    const form = subscriptionFormRef.current.getForm()
-    if (form) form.setFieldValue('callback_url', endpoint)
-
-    const warnings = isPrivateOrLocalAddress(endpoint)
-      ? [t(($) => $['modal.form.callbackUrl.privateAddressWarning'], { ns: 'pluginTrigger' })]
-      : []
-
-    subscriptionFormRef.current.setFields([
-      {
-        name: 'callback_url',
-        warnings,
-      },
-    ])
-  }, [endpoint, isConfigurationStep, subscriptionFormRef, t])
 }

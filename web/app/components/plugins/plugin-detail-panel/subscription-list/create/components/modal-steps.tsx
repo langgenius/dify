@@ -1,15 +1,17 @@
 'use client'
-import type { RefObject } from 'react'
-import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
+import type { FormSchema, SchemaFormValues } from '@/app/components/base/schema-form/types'
 import type {
   TriggerLogEntity,
   TriggerSubscriptionBuilder,
 } from '@/app/components/workflow/block-selector/types'
-import { useMemo } from 'react'
+import { Form } from '@langgenius/dify-ui/form'
+import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import BaseForm from '@/app/components/base/form/components/base/base-form'
-import { FormTypeEnum } from '@/app/components/base/form/types'
+import { SchemaFormFields } from '@/app/components/base/schema-form/schema-fields'
+import { FormTypeEnum } from '@/app/components/base/schema-form/types'
+import { useSchemaFormValues } from '@/app/components/base/schema-form/use-schema-form-values'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'
+import { isPrivateOrLocalAddress } from '@/utils/urlValidation'
 import LogViewer from '../../log-viewer'
 import { ApiKeyStep } from '../hooks/use-common-modal-state'
 
@@ -58,73 +60,41 @@ export const MultiSteps = ({ currentStep }: MultiStepsProps) => {
 }
 
 type VerifyStepContentProps = {
+  formId: string
   apiKeyCredentialsSchema: SchemaItem[]
-  apiKeyCredentialsFormRef: RefObject<FormRefObject | null>
-  onChange: () => void
+  errors: Record<string, string>
+  onVerify: (credentials: SchemaFormValues) => void
 }
 
 export const VerifyStepContent = ({
+  formId,
   apiKeyCredentialsSchema,
-  apiKeyCredentialsFormRef,
-  onChange,
+  errors,
+  onVerify,
 }: VerifyStepContentProps) => {
-  if (!apiKeyCredentialsSchema.length) return null
+  const schemas = apiKeyCredentialsSchema as FormSchema[]
+  const { values, handleValueChange } = useSchemaFormValues(schemas)
+
+  if (!schemas.length) return null
 
   return (
     <div className="mb-4">
-      <BaseForm
-        formSchemas={apiKeyCredentialsSchema as FormSchema[]}
-        ref={apiKeyCredentialsFormRef}
-        labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
-        preventDefaultSubmit={true}
-        formClassName="space-y-4"
-        onChange={onChange}
-      />
+      <Form
+        id={formId}
+        errors={errors}
+        className="space-y-4"
+        onFormSubmit={() => {
+          onVerify(values)
+        }}
+      >
+        <SchemaFormFields
+          schemas={schemas}
+          values={values}
+          onValueChange={handleValueChange}
+          labelClassName="mb-2 gap-1 text-text-primary"
+        />
+      </Form>
     </div>
-  )
-}
-
-type SubscriptionFormProps = {
-  subscriptionFormRef: RefObject<FormRefObject | null>
-  endpoint?: string
-}
-
-const SubscriptionForm = ({ subscriptionFormRef, endpoint }: SubscriptionFormProps) => {
-  const { t } = useTranslation(['pluginTrigger'])
-
-  const formSchemas = useMemo(
-    () => [
-      {
-        name: 'subscription_name',
-        label: t(($) => $['modal.form.subscriptionName.label'], { ns: 'pluginTrigger' }),
-        placeholder: t(($) => $['modal.form.subscriptionName.placeholder'], {
-          ns: 'pluginTrigger',
-        }),
-        type: FormTypeEnum.textInput,
-        required: true,
-      },
-      {
-        name: 'callback_url',
-        label: t(($) => $['modal.form.callbackUrl.label'], { ns: 'pluginTrigger' }),
-        placeholder: t(($) => $['modal.form.callbackUrl.placeholder'], { ns: 'pluginTrigger' }),
-        type: FormTypeEnum.textInput,
-        required: false,
-        default: endpoint || '',
-        disabled: true,
-        tooltip: t(($) => $['modal.form.callbackUrl.tooltip'], { ns: 'pluginTrigger' }),
-        showCopy: true,
-      },
-    ],
-    [endpoint, t],
-  )
-
-  return (
-    <BaseForm
-      formSchemas={formSchemas}
-      ref={subscriptionFormRef}
-      labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
-      formClassName="space-y-4 mb-4"
-    />
   )
 }
 
@@ -144,24 +114,66 @@ const normalizeFormType = (type: string): FormTypeEnum => {
   return TYPE_MAP[type] || FormTypeEnum.textInput
 }
 
-type AutoParametersFormProps = {
-  schemas: SchemaItem[]
-  formRef: RefObject<FormRefObject | null>
+type ConfigurationStepContentProps = {
+  formId: string
+  createType: SupportedCreationMethods
+  subscriptionBuilder?: TriggerSubscriptionBuilder
+  autoCommonParametersSchema: SchemaItem[]
+  manualPropertiesSchema: SchemaItem[]
+  onManualPropertiesChange: (properties: SchemaFormValues) => void
+  onCreate: (values: { subscriptionName: string; parameters?: SchemaFormValues }) => void
+  logs: TriggerLogEntity[]
   pluginId: string
+  pluginName: string
   provider: string
-  credentialId: string
 }
 
-const AutoParametersForm = ({
-  schemas,
-  formRef,
+export const ConfigurationStepContent = ({
+  formId,
+  createType,
+  subscriptionBuilder,
+  autoCommonParametersSchema,
+  manualPropertiesSchema,
+  onManualPropertiesChange,
+  onCreate,
+  logs,
   pluginId,
+  pluginName,
   provider,
-  credentialId,
-}: AutoParametersFormProps) => {
-  const formSchemas = useMemo(
+}: ConfigurationStepContentProps) => {
+  const { t } = useTranslation(['pluginTrigger'])
+  const isManualType = createType === SupportedCreationMethods.MANUAL
+  const endpoint = subscriptionBuilder?.endpoint || ''
+
+  const subscriptionSchemas = useMemo<FormSchema[]>(
+    () => [
+      {
+        name: 'subscription_name',
+        label: t(($) => $['modal.form.subscriptionName.label'], { ns: 'pluginTrigger' }),
+        placeholder: t(($) => $['modal.form.subscriptionName.placeholder'], {
+          ns: 'pluginTrigger',
+        }),
+        type: FormTypeEnum.textInput,
+        required: true,
+      },
+      {
+        name: 'callback_url',
+        label: t(($) => $['modal.form.callbackUrl.label'], { ns: 'pluginTrigger' }),
+        placeholder: t(($) => $['modal.form.callbackUrl.placeholder'], { ns: 'pluginTrigger' }),
+        type: FormTypeEnum.textInput,
+        required: false,
+        default: endpoint,
+        disabled: true,
+        tooltip: t(($) => $['modal.form.callbackUrl.tooltip'], { ns: 'pluginTrigger' }),
+        showCopy: true,
+      },
+    ],
+    [endpoint, t],
+  )
+
+  const autoParametersSchemas = useMemo<FormSchema[]>(
     () =>
-      schemas.map((schema) => {
+      autoCommonParametersSchema.map((schema) => {
         const normalizedType = normalizeFormType(schema.type || FormTypeEnum.textInput)
         return {
           ...schema,
@@ -174,7 +186,7 @@ const AutoParametersForm = ({
                   provider,
                   action: 'provider',
                   parameter: schema.name,
-                  credential_id: credentialId,
+                  credential_id: subscriptionBuilder?.id || '',
                 }
               : undefined,
           fieldClassName:
@@ -184,139 +196,103 @@ const AutoParametersForm = ({
           labelClassName: normalizedType === FormTypeEnum.boolean ? 'mb-0' : undefined,
         }
       }) as FormSchema[],
-    [schemas, pluginId, provider, credentialId],
+    [autoCommonParametersSchema, pluginId, provider, subscriptionBuilder?.id],
   )
 
-  if (!schemas.length) return null
-
-  return (
-    <BaseForm
-      formSchemas={formSchemas}
-      ref={formRef}
-      labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
-      formClassName="space-y-4"
-    />
-  )
-}
-
-type ManualPropertiesSectionProps = {
-  schemas: SchemaItem[]
-  formRef: RefObject<FormRefObject | null>
-  onChange: () => void
-  logs: TriggerLogEntity[]
-  pluginName: string
-}
-
-const ManualPropertiesSection = ({
-  schemas,
-  formRef,
-  onChange,
-  logs,
-  pluginName,
-}: ManualPropertiesSectionProps) => {
-  const { t } = useTranslation(['pluginTrigger'])
-
-  const formSchemas = useMemo(
+  const manualSchemas = useMemo<FormSchema[]>(
     () =>
-      schemas.map((schema) => ({
+      manualPropertiesSchema.map((schema) => ({
         ...schema,
         tooltip: schema.description,
       })) as FormSchema[],
-    [schemas],
+    [manualPropertiesSchema],
   )
 
+  const { values: subscriptionValues, handleValueChange: handleSubscriptionChange } =
+    useSchemaFormValues(subscriptionSchemas)
+  const { values: autoParameterValues, handleValueChange: handleAutoParameterChange } =
+    useSchemaFormValues(autoParametersSchemas)
+  const { values: manualValues, handleValueChange: setManualField } =
+    useSchemaFormValues(manualSchemas)
+
+  const handleManualChange = useCallback(
+    (name: string, value: unknown) => {
+      setManualField(name, value)
+      onManualPropertiesChange({ ...manualValues, [name]: value })
+    },
+    [manualValues, onManualPropertiesChange, setManualField],
+  )
+
+  const callbackUrlWarning =
+    endpoint && isPrivateOrLocalAddress(endpoint)
+      ? t(($) => $['modal.form.callbackUrl.privateAddressWarning'], { ns: 'pluginTrigger' })
+      : undefined
+
   return (
-    <>
-      {schemas.length > 0 && (
-        <div className="mb-6">
-          <BaseForm
-            formSchemas={formSchemas}
-            ref={formRef}
-            labelClassName="system-sm-medium mb-2 flex items-center gap-1 text-text-primary"
-            formClassName="space-y-4"
-            onChange={onChange}
+    <Form
+      id={formId}
+      className="max-h-[70vh]"
+      onFormSubmit={() => {
+        onCreate({
+          subscriptionName: (subscriptionValues.subscription_name as string) || '',
+          parameters:
+            !isManualType && autoParametersSchemas.length > 0 ? autoParameterValues : undefined,
+        })
+      }}
+    >
+      <div className="mb-4 space-y-4">
+        <SchemaFormFields
+          schemas={subscriptionSchemas}
+          values={{ ...subscriptionValues, callback_url: endpoint }}
+          onValueChange={handleSubscriptionChange}
+          labelClassName="mb-2 gap-1 text-text-primary"
+          fieldWarnings={callbackUrlWarning ? { callback_url: callbackUrlWarning } : undefined}
+        />
+      </div>
+
+      {!isManualType && autoParametersSchemas.length > 0 && (
+        <div className="space-y-4">
+          <SchemaFormFields
+            schemas={autoParametersSchemas}
+            values={autoParameterValues}
+            onValueChange={handleAutoParameterChange}
+            labelClassName="mb-2 gap-1 text-text-primary"
           />
         </div>
       )}
-      <div className="mb-6">
-        <div className="mb-3 flex items-center gap-2">
-          <div className="system-xs-medium-uppercase text-text-tertiary">
-            {t(($) => $['modal.manual.logs.title'], { ns: 'pluginTrigger' })}
-          </div>
-          <div className="h-px flex-1 bg-linear-to-r from-divider-regular to-transparent" />
-        </div>
-
-        <div className="mb-1 flex items-center justify-center gap-1 rounded-lg bg-background-section p-3">
-          <div className="size-3.5">
-            <span aria-hidden="true" className="i-ri-loader-2-line size-full animate-spin" />
-          </div>
-          <div className="system-xs-regular text-text-tertiary">
-            {t(($) => $['modal.manual.logs.loading'], { ns: 'pluginTrigger', pluginName })}
-          </div>
-        </div>
-        <LogViewer logs={logs} />
-      </div>
-    </>
-  )
-}
-
-type ConfigurationStepContentProps = {
-  createType: SupportedCreationMethods
-  subscriptionBuilder?: TriggerSubscriptionBuilder
-  subscriptionFormRef: RefObject<FormRefObject | null>
-  autoCommonParametersSchema: SchemaItem[]
-  autoCommonParametersFormRef: RefObject<FormRefObject | null>
-  manualPropertiesSchema: SchemaItem[]
-  manualPropertiesFormRef: RefObject<FormRefObject | null>
-  onManualPropertiesChange: () => void
-  logs: TriggerLogEntity[]
-  pluginId: string
-  pluginName: string
-  provider: string
-}
-
-export const ConfigurationStepContent = ({
-  createType,
-  subscriptionBuilder,
-  subscriptionFormRef,
-  autoCommonParametersSchema,
-  autoCommonParametersFormRef,
-  manualPropertiesSchema,
-  manualPropertiesFormRef,
-  onManualPropertiesChange,
-  logs,
-  pluginId,
-  pluginName,
-  provider,
-}: ConfigurationStepContentProps) => {
-  const isManualType = createType === SupportedCreationMethods.MANUAL
-
-  return (
-    <div className="max-h-[70vh]">
-      <SubscriptionForm
-        subscriptionFormRef={subscriptionFormRef}
-        endpoint={subscriptionBuilder?.endpoint}
-      />
-
-      {!isManualType && autoCommonParametersSchema.length > 0 && (
-        <AutoParametersForm
-          schemas={autoCommonParametersSchema}
-          formRef={autoCommonParametersFormRef}
-          pluginId={pluginId}
-          provider={provider}
-          credentialId={subscriptionBuilder?.id || ''}
-        />
-      )}
 
       {isManualType && (
-        <ManualPropertiesSection
-          schemas={manualPropertiesSchema}
-          formRef={manualPropertiesFormRef}
-          onChange={onManualPropertiesChange}
-          logs={logs}
-          pluginName={pluginName}
-        />
+        <>
+          {manualSchemas.length > 0 && (
+            <div className="mb-6 space-y-4">
+              <SchemaFormFields
+                schemas={manualSchemas}
+                values={manualValues}
+                onValueChange={handleManualChange}
+                labelClassName="mb-2 gap-1 text-text-primary"
+              />
+            </div>
+          )}
+          <div className="mb-6">
+            <div className="mb-3 flex items-center gap-2">
+              <div className="system-xs-medium-uppercase text-text-tertiary">
+                {t(($) => $['modal.manual.logs.title'], { ns: 'pluginTrigger' })}
+              </div>
+              <div className="h-px flex-1 bg-linear-to-r from-divider-regular to-transparent" />
+            </div>
+
+            <div className="mb-1 flex items-center justify-center gap-1 rounded-lg bg-background-section p-3">
+              <div className="size-3.5">
+                <span aria-hidden="true" className="i-ri-loader-2-line size-full animate-spin" />
+              </div>
+              <div className="system-xs-regular text-text-tertiary">
+                {t(($) => $['modal.manual.logs.loading'], { ns: 'pluginTrigger', pluginName })}
+              </div>
+            </div>
+            <LogViewer logs={logs} />
+          </div>
+        </>
       )}
-    </div>
+    </Form>
   )
 }
