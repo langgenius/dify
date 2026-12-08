@@ -2,7 +2,7 @@
 import type { EducationStatusResponse } from '@dify/contracts/api/console/account/types.gen'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -11,7 +11,6 @@ import { isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
-import { useEducationDiscount } from '../hooks/use-education-discount'
 import { getAppRunsQuota, getCountQuota, getTriggerEventsQuota } from '../quota'
 import UpgradeBtn from '../upgrade-btn'
 import { VectorSpaceInfo } from '../usage-info/vector-space-info'
@@ -24,8 +23,13 @@ type Props = {
   loc: string
 }
 
-const selectEducationPlanStatus = ({ allow_refresh, is_student }: EducationStatusResponse) => ({
+const selectEducationPlanStatus = ({
+  allow_refresh,
+  can_redeem_discount,
+  is_student,
+}: EducationStatusResponse) => ({
   isAboutToExpire: allow_refresh,
+  canRedeemEducationDiscount: can_redeem_discount,
   isEducationAccount: is_student,
 })
 
@@ -56,10 +60,21 @@ export function PlanComp({ loc }: Props) {
       select: selectEducationPlanStatus,
     }),
   )
-  const { isAboutToExpire = false, isEducationAccount = false } = educationStatus ?? {}
+  const {
+    isAboutToExpire = false,
+    canRedeemEducationDiscount = false,
+    isEducationAccount = false,
+  } = educationStatus ?? {}
   const type = features.billing.subscription.plan
 
-  const { handleEducationDiscount, isEducationDiscountLoading } = useEducationDiscount()
+  const educationCheckout = useMutation(
+    consoleQuery.billing.subscription.get.mutationOptions({
+      onSuccess: ({ url }) => {
+        window.location.href = url
+      },
+    }),
+  )
+  const isEducationDiscountLoading = educationCheckout.isPending || educationCheckout.isSuccess
   if (isVectorSpacePending && !hasFetchedVectorSpace) return <PlanLoading />
 
   return (
@@ -95,12 +110,15 @@ export function PlanComp({ loc }: Props) {
             {isCloudEdition &&
               enableEducationPlan &&
               isEducationAccount &&
+              canRedeemEducationDiscount &&
               type === 'sandbox' &&
               isCurrentWorkspaceManager && (
                 <Button
                   variant="ghost"
                   className="h-auto min-h-8 max-w-full wrap-anywhere whitespace-normal"
-                  onClick={handleEducationDiscount}
+                  onClick={() =>
+                    educationCheckout.mutate({ query: { plan: 'professional', interval: 'year' } })
+                  }
                   disabled={isEducationDiscountLoading}
                 >
                   <span className="i-ri-graduation-cap-line size-4 shrink-0" aria-hidden="true" />

@@ -11,19 +11,18 @@ import { createPluginDeclarationFixture, createPluginEntity } from '@/test/fixtu
 import { PermissionType, TaskStatus } from '../../../types'
 import InstallFromLocalPackage from '../index'
 
-const { upload, install, installedPlugins, uninstall, pollTask, refresh } = vi.hoisted(() => ({
-  upload: vi.fn(),
-  install: vi.fn(),
-  installedPlugins: vi.fn(),
-  uninstall: vi.fn(),
-  pollTask: vi.fn(),
-  refresh: vi.fn(),
-}))
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  uploadFile: upload,
-  uninstallPlugin: uninstall,
-}))
+const { uploadPkg, uploadBundle, install, installedPlugins, uninstall, pollTask, refresh } =
+  vi.hoisted(() => ({
+    uploadPkg: vi.fn(),
+    uploadBundle: vi.fn(),
+    install: vi.fn(),
+    installedPlugins: vi.fn(),
+    uninstall: vi.fn(),
+    pollTask: vi.fn(),
+    refresh: vi.fn(),
+  }))
+// Package uploads opt out of the client timeout through the upload-progress transport.
+const uploadOptions = { context: { onUploadProgress: expect.any(Function) } }
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleClientResponses, withConsoleResponses } =
@@ -32,11 +31,14 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.plugin.tasks.byTaskId.get': pollTask,
+      'workspaces.current.plugin.upload.pkg.post': uploadPkg,
+      'workspaces.current.plugin.upload.bundle.post': uploadBundle,
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.list.installations.ids.post': installedPlugins,
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
       'workspaces.current.plugin.install.pkg.post': install,
+      'workspaces.current.plugin.uninstall.post': uninstall,
       'workspaces.current.plugin.permission.fetch.get': async () => ({
         install_permission: PermissionType.everyone,
         debug_permission: PermissionType.everyone,
@@ -86,7 +88,7 @@ const startInstall = async (user: ReturnType<typeof userEvent.setup>) => {
 
 beforeEach(() => {
   vi.resetAllMocks()
-  upload.mockResolvedValue(uploadedPackage)
+  uploadPkg.mockResolvedValue(uploadedPackage)
   installedPlugins.mockResolvedValue({ plugins: [] })
   install.mockResolvedValue({ all_installed: true, task_id: '' })
   uninstall.mockResolvedValue({})
@@ -96,14 +98,15 @@ it('uploads the file, prevents duplicate installs while pending, and shows the c
   const user = userEvent.setup()
   const uploaded = createDeferred<typeof uploadedPackage>()
   const started = createDeferred<PluginInstallTaskStartResponse>()
-  upload.mockReturnValue(uploaded.promise)
+  uploadPkg.mockReturnValue(uploaded.promise)
   install.mockReturnValue(started.promise)
   const { onClose } = renderInstaller()
   expect(screen.getByText(/plugin.installModal.uploadingPackage/)).toHaveTextContent(
     'local.difypkg',
   )
   expect(installButton()).toBeDisabled()
-  expect(upload).toHaveBeenCalledExactlyOnceWith(file, false)
+  expect(uploadPkg).toHaveBeenCalledExactlyOnceWith({ body: { pkg: file } }, uploadOptions)
+  expect(uploadBundle).not.toHaveBeenCalled()
   uploaded.resolve(uploadedPackage)
   await startInstall(user)
   expect(screen.queryByText(/plugin.installModal.uploadingPackage/)).not.toBeInTheDocument()
@@ -133,7 +136,7 @@ it.each(['common.operation.cancel', 'common.operation.close'])(
   'allows %s while upload is pending without installing',
   async (name) => {
     const user = userEvent.setup()
-    upload.mockReturnValue(new Promise(() => {}))
+    uploadPkg.mockReturnValue(new Promise(() => {}))
     const { onClose } = renderInstaller()
     await user.click(screen.getByRole('button', { name }))
     expect(onClose).toHaveBeenCalledOnce()
@@ -154,7 +157,7 @@ it.each([
   },
 ])('shows $reason from upload and allows closing the failure', async ({ error, message }) => {
   const user = userEvent.setup()
-  upload.mockRejectedValue(error)
+  uploadPkg.mockRejectedValue(error)
   const { onClose } = renderInstaller()
   await screen.findByRole('dialog', { name: 'plugin.installModal.uploadFailed' })
   expect(screen.getAllByText(message).length).toBeGreaterThan(0)
@@ -169,7 +172,8 @@ it.each([
 it.each(['local.difypkg', 'local.difybndl'])(
   'rejects an invalid upload response for %s before installing',
   async (name) => {
-    upload.mockResolvedValue({})
+    uploadPkg.mockResolvedValue({})
+    uploadBundle.mockResolvedValue({})
     renderInstaller(new File(['invalid'], name))
     await screen.findByRole('dialog', { name: 'plugin.installModal.uploadFailed' })
     expect(
@@ -197,8 +201,8 @@ it('waits for installed-version lookup, then preserves credentials before replac
   lookup.resolve({ plugins: [previous] })
   await screen.findByText('0.9.0 -> 1.0.0')
   await startInstall(user)
-  expect(uninstall).toHaveBeenCalledExactlyOnceWith('old-installation', {
-    preserveCredentials: true,
+  expect(uninstall).toHaveBeenCalledExactlyOnceWith({
+    body: { plugin_installation_id: 'old-installation', preserve_credentials: true },
   })
   expect(install).not.toHaveBeenCalled()
   removal.resolve()
@@ -276,7 +280,7 @@ it('shows a generic installation failure when the install request rejects', asyn
 it('uploads a bundle and installs its returned package dependency', async () => {
   const user = userEvent.setup()
   const bundle = new File(['bundle'], 'local.difybndl')
-  upload.mockResolvedValue(
+  uploadBundle.mockResolvedValue(
     ['bundled'].map((name) => ({
       type: 'package',
       value: {
@@ -289,7 +293,8 @@ it('uploads a bundle and installs its returned package dependency', async () => 
   await waitFor(() => expect(installButton()).toBeEnabled())
   await user.click(installButton())
   await screen.findByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' })
-  expect(upload).toHaveBeenCalledExactlyOnceWith(bundle, true)
+  expect(uploadBundle).toHaveBeenCalledExactlyOnceWith({ body: { bundle } }, uploadOptions)
+  expect(uploadPkg).not.toHaveBeenCalled()
   expect(install).toHaveBeenCalledExactlyOnceWith({
     body: { plugin_unique_identifiers: ['test/bundled:1.0.0'] },
   })
@@ -302,7 +307,7 @@ const renderWithMinimumVersion = async (
   currentVersion: string | null,
   minimum: string | undefined,
 ) => {
-  upload.mockResolvedValue({
+  uploadPkg.mockResolvedValue({
     ...uploadedPackage,
     manifest: { ...manifest, meta: { version: '1.0.0', minimum_dify_version: minimum } },
   })
