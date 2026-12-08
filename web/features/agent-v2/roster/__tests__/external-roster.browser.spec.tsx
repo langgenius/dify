@@ -276,6 +276,12 @@ it('loads only the active roster and removes outgoing filters from the URL on ta
   await expect.element(card('Contract Review Agent')).toBeVisible()
   expect(requests.difyList).not.toHaveBeenCalled()
   const urlParams = () => Object.fromEntries(onUrlUpdate.mock.lastCall?.[0].searchParams ?? [])
+  await expect
+    .element(page.getByRole('link', { name: 'Learn more about external agents' }))
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/en/self-host/use-dify/build/new-agent/external-agents#before-you-connect',
+    )
 
   await page.getByRole('tab', { name: 'Dify agents', exact: true }).click()
   await expect.poll(urlParams).toEqual({
@@ -285,6 +291,9 @@ it('loads only the active roster and removes outgoing filters from the URL on ta
     sort_by: 'earliest_created',
     utm_source: 'blog',
   })
+  await expect
+    .element(page.getByRole('link', { name: 'Learn more about Agent' }))
+    .toHaveAttribute('href', expect.stringMatching(/\/use-dify\/build\/new-agent\/overview$/))
   await expect.poll(() => requests.difyList.mock.calls).toHaveLength(1)
   expect(requests.difyList).toHaveBeenCalledWith({
     query: {

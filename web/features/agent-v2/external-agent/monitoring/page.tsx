@@ -31,7 +31,7 @@ function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: s
   const canManageTracing = useAtomValue(isCurrentWorkspaceManagerAtom)
   const router = useRouter()
   const locale = useLocale()
-  const docLink = useDocLink()
+  const docLink = useDocLink({ product: 'self-host' })
   const [period, setPeriod] = useState<AgentMonitoringPeriod>(() => getDefaultMonitoringPeriod())
   const [appId, setAppId] = useState('all')
   const monitoring = useQuery(
@@ -82,7 +82,7 @@ function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: s
         </h1>
         <p className="mt-1 system-sm-regular text-text-tertiary">
           {t(($) => $['external.monitoring.description'])}{' '}
-          <TextLink href={docLink('/use-dify/monitor/analysis')} target="_blank">
+          <TextLink href={docLink('/use-dify/monitor/analysis#external-agents')} target="_blank">
             {t(($) => $['operation.learnMore'], { ns: 'common' })}
           </TextLink>
         </p>
