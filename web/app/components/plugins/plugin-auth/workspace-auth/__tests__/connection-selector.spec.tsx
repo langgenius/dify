@@ -88,11 +88,11 @@ const oauthClient = {
       label: { en_US: 'Client ID' },
       type: FormTypeEnum.textInput,
       required: true,
-      multiple: false,
     },
   ],
   is_oauth_custom_client_enabled: false,
   is_system_oauth_params_exists: true,
+  client_secrets: {},
   client_params: {},
   redirect_uri: 'https://example.com/oauth/callback',
 }
@@ -129,7 +129,6 @@ const renderSelector = (
         label: { en_US: 'API Key' },
         type: 'secret-input',
         required: true,
-        multiple: false,
       },
     ],
   )

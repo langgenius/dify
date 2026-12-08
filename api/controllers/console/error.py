@@ -188,3 +188,15 @@ class EvaluationMaxConcurrentRunsHTTPError(BaseHTTPException):
         if limit is not None:
             assert self.data is not None
             self.data["details"] = EvaluationMaxConcurrentRunsDetails(limit=limit).model_dump(mode="json")
+
+
+class InvalidCredentialSecretUpdateError(BaseHTTPException):
+    """A credential request using ``secret_updates`` does not satisfy the provider's schema.
+
+    Raised when ``credentials`` carries a secret field, a field is not declared by the
+    schema, a required secret is cleared, or a required field ends up without a value.
+    """
+
+    error_code = "invalid_credential_secret_update"
+    description = "The credential request does not match the provider's credential schema."
+    code = 400

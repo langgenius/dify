@@ -138,14 +138,12 @@ def _i18n(text: str) -> dict[str, str]:
 
 
 def _provider_config(name: str, type_: str, label: str, *, required: bool = True) -> dict[str, object]:
+    """A text or secret field as served: select-only and selector-only keys are not projected."""
     return {
         "type": type_,
         "name": name,
-        "scope": None,
         "required": required,
         "default": None,
-        "options": None,
-        "multiple": False,
         "label": _i18n(label),
         "help": None,
         "url": None,

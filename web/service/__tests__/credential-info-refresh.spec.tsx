@@ -28,6 +28,7 @@ const credentialInfoResponse = (
     from_other_member: false,
     is_default: false,
     visibility: 'private',
+    secrets: {},
   })),
   is_oauth_custom_client_enabled: false,
   supported_credential_types: ['api-key'],

@@ -26,9 +26,12 @@ export const useOAuthClient = (pluginPayload: PluginPayload, enabled: boolean) =
     default: params[field.name] ?? field.default,
     help: field.help ? renderI18nObject(field.help) : undefined,
     placeholder: field.placeholder ? renderI18nObject(field.placeholder) : undefined,
-    scope: field.scope ?? undefined,
+    scope: 'scope' in field ? (field.scope ?? undefined) : undefined,
     url: field.url ?? undefined,
-    options: field.options?.map((option) => ({ ...option, label: renderI18nObject(option.label) })),
+    options:
+      field.type === 'select'
+        ? field.options.map((option) => ({ ...option, label: renderI18nObject(option.label) }))
+        : undefined,
     show_on: client?.is_system_oauth_params_exists
       ? [{ variable: '__oauth_client__', value: 'custom' }]
       : undefined,

@@ -64,6 +64,7 @@ const fake = setupFakeApi({
                   get: () => ({
                     schema: [],
                     is_system_oauth_params_exists: true,
+                    client_secrets: {},
                     is_oauth_custom_client_enabled: false,
                     client_params: {},
                     redirect_uri: 'https://example.com/oauth/callback',

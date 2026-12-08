@@ -190,6 +190,7 @@ def credential_payload() -> dict[str, object]:
         "credential_type": "api-key",
         "is_default": True,
         "credentials": {"api_key": "masked"},
+        "secrets": {"api_key": {"configured": True, "hint": "1234"}},
         "visibility": "all_team_members",
         "created_by": "user-1",
         "partial_member_list": [],
@@ -243,6 +244,7 @@ def oauth_client_schema_payload() -> dict[str, object]:
         "is_oauth_custom_client_enabled": False,
         "is_system_oauth_params_exists": True,
         "client_params": {"client_id": "masked"},
+        "client_secrets": {"client_secret": {"configured": False, "hint": None}},
         "redirect_uri": "https://console.example.com/oauth/callback",
     }
 
@@ -979,7 +981,7 @@ def _provider_list_item(
 
 
 def _provider_config_response(controller_module: ModuleType) -> tuple[dict, dict]:
-    expected = {
+    stored = {
         "type": "secret-input",
         "name": "api_key",
         "scope": None,
@@ -992,7 +994,9 @@ def _provider_config_response(controller_module: ModuleType) -> tuple[dict, dict
         "url": None,
         "placeholder": None,
     }
-    config = controller_module.ProviderConfig.model_validate(expected)
+    # The response variant for secret-input omits the select-only and selector-only fields.
+    expected = {key: value for key, value in stored.items() if key not in {"scope", "options", "multiple"}}
+    config = controller_module.ProviderConfig.model_validate(stored)
     return config.model_dump(mode="json"), expected
 
 
@@ -1249,6 +1253,7 @@ class TestToolProvidersCases:
             name="MyTool",
             api_type=controller_module.CredentialType.API_KEY,
             visibility=None,
+            secret_updates=None,
         )
 
     @staticmethod

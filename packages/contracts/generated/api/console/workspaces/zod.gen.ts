@@ -868,16 +868,16 @@ export const zParserLatest = z.object({
 })
 
 /**
- * ParserDynamicOptionsWithCredentials
+ * InvalidCredentialSecretUpdateError
+ *
+ * The credential request does not match the provider's credential schema.
  */
-export const zParserDynamicOptionsWithCredentials = z.object({
-  action: z.string(),
-  credential_id: z.string(),
-  credentials: z.record(z.string(), z.unknown()),
-  parameter: z.string(),
-  plugin_id: z.string(),
-  provider: z.string(),
-})
+export const zInvalidCredentialSecretUpdateError = zErrorResponse.and(
+  z.object({
+    code: z.literal('invalid_credential_secret_update'),
+    status: z.literal(400),
+  }),
+)
 
 /**
  * PluginReadmeResponse
@@ -1293,23 +1293,6 @@ export const zBuiltinToolCredentialDeletePayload = z.object({
 })
 
 /**
- * ToolOAuthCustomClientPayload
- */
-export const zToolOAuthCustomClientPayload = z.object({
-  client_params: z.record(z.string(), z.unknown()).nullish(),
-  enable_oauth_custom_client: z.boolean().nullish().default(true),
-})
-
-/**
- * BuiltinToolUpdatePayload
- */
-export const zBuiltinToolUpdatePayload = z.object({
-  credential_id: z.string(),
-  credentials: z.record(z.string(), z.unknown()).nullish(),
-  name: z.string().max(30).nullish(),
-})
-
-/**
  * MCPProviderDeletePayload
  */
 export const zMcpProviderDeletePayload = z.object({
@@ -1352,14 +1335,6 @@ export const zTriggerOauthClientConfigInvalidError = zErrorResponse.and(
 )
 
 /**
- * TriggerOAuthClientPayload
- */
-export const zTriggerOAuthClientPayload = z.object({
-  client_params: z.record(z.string(), z.unknown()).nullish(),
-  enabled: z.boolean().nullish(),
-})
-
-/**
  * TriggerOauthClientChangedError
  *
  * The trigger OAuth client configuration changed. Reload it before saving again.
@@ -1370,16 +1345,6 @@ export const zTriggerOauthClientChangedError = zErrorResponse.and(
     status: z.literal(409),
   }),
 )
-
-/**
- * TriggerSubscriptionBuilderUpdatePayload
- */
-export const zTriggerSubscriptionBuilderUpdatePayload = z.object({
-  credentials: z.record(z.string(), z.unknown()).nullish(),
-  name: z.string().nullish(),
-  parameters: z.record(z.string(), z.unknown()).nullish(),
-  properties: z.record(z.string(), z.unknown()).nullish(),
-})
 
 /**
  * TriggerSubscriptionLimitReachedError
@@ -1425,13 +1390,6 @@ export const zTriggerSubscriptionBuilderCreatePayload = z.object({
 })
 
 /**
- * TriggerSubscriptionBuilderVerifyPayload
- */
-export const zTriggerSubscriptionBuilderVerifyPayload = z.object({
-  credentials: z.record(z.string(), z.unknown()).nullish(),
-})
-
-/**
  * TriggerVerificationResponse
  */
 export const zTriggerVerificationResponse = z.object({
@@ -1456,13 +1414,6 @@ export const zTriggerOauthProviderError = zErrorResponse.and(
     status: z.literal(502),
   }),
 )
-
-/**
- * TriggerSubscriptionVerifyPayload
- */
-export const zTriggerSubscriptionVerifyPayload = z.object({
-  credentials: z.record(z.string(), z.unknown()),
-})
 
 /**
  * TriggerSubscriptionInvalidError
@@ -2248,6 +2199,103 @@ export const zPluginVersionsResponse = z.object({
   versions: z.record(z.string(), zLatestPluginCache.nullable()),
 })
 
+export const zCredentialValue = z
+  .union([
+    z.string(),
+    z.boolean(),
+    z.int(),
+    z.number(),
+    z.array(z.string()),
+    z.record(z.string(), z.unknown()),
+    z.array(z.record(z.string(), z.unknown())),
+  ])
+  .nullable()
+
+/**
+ * Patch for secret fields, keyed by field name: an absent key keeps the stored secret, a string replaces it, and null clears it. When sent, credentials holds only non-secret fields and replaces them as a whole. When omitted, the legacy [__HIDDEN__] placeholder keeps a stored value.
+ */
+export const zSecretUpdatesPayload = z.record(z.string(), z.string().nullable()).nullable()
+
+/**
+ * ParserDynamicOptionsWithCredentials
+ */
+export const zParserDynamicOptionsWithCredentials = z.object({
+  action: z.string(),
+  credential_id: z.string(),
+  credentials: z.record(z.string(), zCredentialValue),
+  parameter: z.string(),
+  plugin_id: z.string(),
+  provider: z.string(),
+  secret_updates: zSecretUpdatesPayload.optional(),
+})
+
+/**
+ * ToolOAuthCustomClientPayload
+ */
+export const zToolOAuthCustomClientPayload = z.object({
+  client_params: z.record(z.string(), zCredentialValue).nullish(),
+  enable_oauth_custom_client: z.boolean().nullish().default(true),
+  secret_updates: zSecretUpdatesPayload.optional(),
+})
+
+/**
+ * BuiltinToolUpdatePayload
+ */
+export const zBuiltinToolUpdatePayload = z.object({
+  credential_id: z.string(),
+  credentials: z.record(z.string(), zCredentialValue).nullish(),
+  name: z.string().max(30).nullish(),
+  secret_updates: zSecretUpdatesPayload.optional(),
+})
+
+/**
+ * TriggerOAuthClientPayload
+ */
+export const zTriggerOAuthClientPayload = z.object({
+  client_params: z.record(z.string(), zCredentialValue).nullish(),
+  enabled: z.boolean().nullish(),
+  secret_updates: zSecretUpdatesPayload.optional(),
+})
+
+/**
+ * TriggerSubscriptionBuilderUpdatePayload
+ */
+export const zTriggerSubscriptionBuilderUpdatePayload = z.object({
+  credentials: z.record(z.string(), zCredentialValue).nullish(),
+  name: z.string().nullish(),
+  parameters: z.record(z.string(), z.unknown()).nullish(),
+  properties: z.record(z.string(), z.unknown()).nullish(),
+  secret_updates: zSecretUpdatesPayload.optional(),
+})
+
+/**
+ * TriggerSubscriptionBuilderVerifyPayload
+ */
+export const zTriggerSubscriptionBuilderVerifyPayload = z.object({
+  credentials: z.record(z.string(), zCredentialValue).nullish(),
+  secret_updates: zSecretUpdatesPayload.optional(),
+})
+
+/**
+ * TriggerSubscriptionVerifyPayload
+ */
+export const zTriggerSubscriptionVerifyPayload = z.object({
+  credentials: z.record(z.string(), zCredentialValue),
+  secret_updates: zSecretUpdatesPayload.optional(),
+})
+
+/**
+ * TriggerSubscriptionUpdatePayload
+ */
+export const zTriggerSubscriptionUpdatePayload = z.object({
+  credentials: z.record(z.string(), zCredentialValue).nullish(),
+  name: z.string().nullish(),
+  parameters: z.record(z.string(), z.unknown()).nullish(),
+  properties: z.record(z.string(), z.unknown()).nullish(),
+  property_secret_updates: zSecretUpdatesPayload.optional(),
+  secret_updates: zSecretUpdatesPayload.optional(),
+})
+
 /**
  * TenantPluginDebugPermission
  */
@@ -2764,71 +2812,12 @@ export const zCredentialType = z.enum(['api-key', 'oauth2', 'unauthorized'])
  * BuiltinToolAddPayload
  */
 export const zBuiltinToolAddPayload = z.object({
-  credentials: z.record(z.string(), z.unknown()),
+  credentials: z.record(z.string(), zCredentialValue),
   name: z.string().max(30).nullish(),
+  secret_updates: zSecretUpdatesPayload.optional(),
   type: zCredentialType,
   visibility: z.string().nullish(),
 })
-
-/**
- * SubscriptionBuilderApiEntity
- */
-export const zSubscriptionBuilderApiEntity = z.object({
-  credential_type: zCredentialType,
-  credentials: z.record(z.string(), z.string()),
-  endpoint: z.string(),
-  id: z.string(),
-  name: z.string(),
-  parameters: z.record(z.string(), z.unknown()),
-  properties: z.record(z.string(), z.unknown()),
-  provider: z.string(),
-})
-
-/**
- * TriggerSubscriptionBuilderCreateResponse
- */
-export const zTriggerSubscriptionBuilderCreateResponse = z.object({
-  subscription_builder: zSubscriptionBuilderApiEntity,
-})
-
-/**
- * TriggerOAuthAuthorizeResponse
- */
-export const zTriggerOAuthAuthorizeResponse = z.object({
-  authorization_url: z.string(),
-  subscription_builder: zSubscriptionBuilderApiEntity,
-  subscription_builder_id: z.string(),
-})
-
-/**
- * ToolProviderCredentialApiEntity
- */
-export const zToolProviderCredentialApiEntity = z.object({
-  created_by: z.string().optional().default(''),
-  credential_type: zCredentialType,
-  credentials: z.record(z.string(), z.unknown()).optional(),
-  from_other_member: z.boolean().optional().default(false),
-  id: z.string(),
-  is_default: z.boolean().optional().default(false),
-  name: z.string(),
-  partial_member_list: z.array(z.string()).optional(),
-  provider: z.string(),
-  visibility: z.string().optional().default('all_team_members'),
-})
-
-/**
- * ToolProviderCredentialInfoApiEntity
- */
-export const zToolProviderCredentialInfoApiEntity = z.object({
-  credentials: z.array(zToolProviderCredentialApiEntity),
-  is_oauth_custom_client_enabled: z.boolean().optional().default(false),
-  supported_credential_types: z.array(zCredentialType),
-})
-
-/**
- * ToolProviderCredentialListResponse
- */
-export const zToolProviderCredentialListResponse = z.array(zToolProviderCredentialApiEntity)
 
 /**
  * MCPAuthentication
@@ -2906,6 +2895,83 @@ export const zToolProviderType = z.enum([
 ])
 
 /**
+ * SecretState
+ *
+ * Write-only view of one stored secret credential field.
+ *
+ * A response never carries the secret itself. ``configured`` is true when a
+ * non-empty value is stored. ``hint`` is at most the last four characters of
+ * that value, and is None when nothing is stored or the value is too short to
+ * reveal any part of it safely.
+ */
+export const zSecretState = z.object({
+  configured: z.boolean(),
+  hint: z.string().nullable(),
+})
+
+/**
+ * SubscriptionBuilderApiEntity
+ */
+export const zSubscriptionBuilderApiEntity = z.object({
+  credential_type: zCredentialType,
+  credentials: z.record(z.string(), z.string()),
+  endpoint: z.string(),
+  id: z.string(),
+  name: z.string(),
+  parameters: z.record(z.string(), z.unknown()),
+  properties: z.record(z.string(), z.unknown()),
+  provider: z.string(),
+  secrets: z.record(z.string(), zSecretState),
+})
+
+/**
+ * TriggerSubscriptionBuilderCreateResponse
+ */
+export const zTriggerSubscriptionBuilderCreateResponse = z.object({
+  subscription_builder: zSubscriptionBuilderApiEntity,
+})
+
+/**
+ * TriggerOAuthAuthorizeResponse
+ */
+export const zTriggerOAuthAuthorizeResponse = z.object({
+  authorization_url: z.string(),
+  subscription_builder: zSubscriptionBuilderApiEntity,
+  subscription_builder_id: z.string(),
+})
+
+/**
+ * ToolProviderCredentialApiEntity
+ */
+export const zToolProviderCredentialApiEntity = z.object({
+  created_by: z.string().optional().default(''),
+  credential_type: zCredentialType,
+  credentials: z.record(z.string(), z.unknown()).optional(),
+  from_other_member: z.boolean().optional().default(false),
+  id: z.string(),
+  is_default: z.boolean().optional().default(false),
+  name: z.string(),
+  partial_member_list: z.array(z.string()).optional(),
+  provider: z.string(),
+  secrets: z.record(z.string(), zSecretState),
+  visibility: z.string().optional().default('all_team_members'),
+})
+
+/**
+ * ToolProviderCredentialInfoApiEntity
+ */
+export const zToolProviderCredentialInfoApiEntity = z.object({
+  credentials: z.array(zToolProviderCredentialApiEntity),
+  is_oauth_custom_client_enabled: z.boolean().optional().default(false),
+  supported_credential_types: z.array(zCredentialType),
+})
+
+/**
+ * ToolProviderCredentialListResponse
+ */
+export const zToolProviderCredentialListResponse = z.array(zToolProviderCredentialApiEntity)
+
+/**
  * IdentityMode
  *
  * How Dify forwards the end-user's identity to an MCP server.
@@ -2979,7 +3045,9 @@ export const zTriggerProviderSubscriptionApiEntity = z.object({
   name: z.string(),
   parameters: z.record(z.string(), z.unknown()),
   properties: z.record(z.string(), z.unknown()),
+  property_secrets: z.record(z.string(), zSecretState),
   provider: z.string(),
+  secrets: z.record(z.string(), zSecretState),
   workflows_in_use: z.int(),
 })
 
@@ -4396,32 +4464,90 @@ export const zProviderConfig = z.object({
 })
 
 /**
- * ProviderConfigListResponse
+ * SecretInputProviderConfigResponse
  */
-export const zProviderConfigListResponse = z.array(zProviderConfig)
-
-/**
- * BuiltinProviderOAuthClientSchemaResponse
- */
-export const zBuiltinProviderOAuthClientSchemaResponse = z.object({
-  client_params: z.record(z.string(), z.unknown()).nullish(),
-  is_oauth_custom_client_enabled: z.boolean(),
-  is_system_oauth_params_exists: z.boolean(),
-  redirect_uri: z.string(),
-  schema: z.array(zProviderConfig),
+export const zSecretInputProviderConfigResponse = z.object({
+  default: z.union([z.int(), z.string(), z.number(), z.boolean()]).nullish(),
+  help: zI18nObject.nullish(),
+  label: zI18nObject.nullish(),
+  name: z.string(),
+  placeholder: zI18nObject.nullish(),
+  required: z.boolean().optional().default(false),
+  type: z.literal('secret-input'),
+  url: z.string().nullish(),
 })
 
 /**
- * TriggerOAuthClientResponse
+ * TextInputProviderConfigResponse
  */
-export const zTriggerOAuthClientResponse = z.object({
-  configured: z.boolean(),
-  custom_configured: z.boolean(),
-  custom_enabled: z.boolean(),
-  oauth_client_schema: z.array(zProviderConfig),
-  params: z.record(z.string(), z.unknown()),
-  redirect_uri: z.string(),
-  system_configured: z.boolean(),
+export const zTextInputProviderConfigResponse = z.object({
+  default: z.union([z.int(), z.string(), z.number(), z.boolean()]).nullish(),
+  help: zI18nObject.nullish(),
+  label: zI18nObject.nullish(),
+  name: z.string(),
+  placeholder: zI18nObject.nullish(),
+  required: z.boolean().optional().default(false),
+  type: z.literal('text-input'),
+  url: z.string().nullish(),
+})
+
+/**
+ * BooleanProviderConfigResponse
+ */
+export const zBooleanProviderConfigResponse = z.object({
+  default: z.union([z.int(), z.string(), z.number(), z.boolean()]).nullish(),
+  help: zI18nObject.nullish(),
+  label: zI18nObject.nullish(),
+  name: z.string(),
+  placeholder: zI18nObject.nullish(),
+  required: z.boolean().optional().default(false),
+  type: z.literal('boolean'),
+  url: z.string().nullish(),
+})
+
+/**
+ * AppSelectorProviderConfigResponse
+ */
+export const zAppSelectorProviderConfigResponse = z.object({
+  default: z.union([z.int(), z.string(), z.number(), z.boolean()]).nullish(),
+  help: zI18nObject.nullish(),
+  label: zI18nObject.nullish(),
+  name: z.string(),
+  placeholder: zI18nObject.nullish(),
+  required: z.boolean().optional().default(false),
+  scope: zAppSelectorScope.nullish(),
+  type: z.literal('app-selector'),
+  url: z.string().nullish(),
+})
+
+/**
+ * ModelSelectorProviderConfigResponse
+ */
+export const zModelSelectorProviderConfigResponse = z.object({
+  default: z.union([z.int(), z.string(), z.number(), z.boolean()]).nullish(),
+  help: zI18nObject.nullish(),
+  label: zI18nObject.nullish(),
+  name: z.string(),
+  placeholder: zI18nObject.nullish(),
+  required: z.boolean().optional().default(false),
+  scope: zModelSelectorScope.nullish(),
+  type: z.literal('model-selector'),
+  url: z.string().nullish(),
+})
+
+/**
+ * ToolsSelectorProviderConfigResponse
+ */
+export const zToolsSelectorProviderConfigResponse = z.object({
+  default: z.union([z.int(), z.string(), z.number(), z.boolean()]).nullish(),
+  help: zI18nObject.nullish(),
+  label: zI18nObject.nullish(),
+  name: z.string(),
+  placeholder: zI18nObject.nullish(),
+  required: z.boolean().optional().default(false),
+  scope: zToolSelectorScope.nullish(),
+  type: z.literal('array[tools]'),
+  url: z.string().nullish(),
 })
 
 /**
@@ -5037,6 +5163,76 @@ export const zToolParameterType = z.enum([
   'string',
   'system-files',
 ])
+
+/**
+ * ProviderConfigOptionResponse
+ */
+export const zProviderConfigOptionResponse = z.object({
+  label: zI18nObject,
+  value: z.string(),
+})
+
+/**
+ * SelectProviderConfigResponse
+ */
+export const zSelectProviderConfigResponse = z.object({
+  default: z.union([z.int(), z.string(), z.number(), z.boolean()]).nullish(),
+  help: zI18nObject.nullish(),
+  label: zI18nObject.nullish(),
+  multiple: z.boolean().optional().default(false),
+  name: z.string(),
+  options: z.array(zProviderConfigOptionResponse),
+  placeholder: zI18nObject.nullish(),
+  required: z.boolean().optional().default(false),
+  type: z.literal('select'),
+  url: z.string().nullish(),
+})
+
+/**
+ * ProviderConfigResponse
+ *
+ * One credential form field, discriminated on ``type``.
+ */
+export const zProviderConfigResponse = z.discriminatedUnion('type', [
+  zSecretInputProviderConfigResponse,
+  zTextInputProviderConfigResponse,
+  zBooleanProviderConfigResponse,
+  zSelectProviderConfigResponse,
+  zAppSelectorProviderConfigResponse,
+  zModelSelectorProviderConfigResponse,
+  zToolsSelectorProviderConfigResponse,
+])
+
+/**
+ * ProviderConfigListResponse
+ */
+export const zProviderConfigListResponse = z.array(zProviderConfigResponse)
+
+/**
+ * BuiltinProviderOAuthClientSchemaResponse
+ */
+export const zBuiltinProviderOAuthClientSchemaResponse = z.object({
+  client_params: z.record(z.string(), z.unknown()).nullish(),
+  client_secrets: z.record(z.string(), zSecretState),
+  is_oauth_custom_client_enabled: z.boolean(),
+  is_system_oauth_params_exists: z.boolean(),
+  redirect_uri: z.string(),
+  schema: z.array(zProviderConfigResponse),
+})
+
+/**
+ * TriggerOAuthClientResponse
+ */
+export const zTriggerOAuthClientResponse = z.object({
+  configured: z.boolean(),
+  custom_configured: z.boolean(),
+  custom_enabled: z.boolean(),
+  oauth_client_schema: z.array(zProviderConfigResponse),
+  params: z.record(z.string(), z.unknown()),
+  redirect_uri: z.string(),
+  secrets: z.record(z.string(), zSecretState),
+  system_configured: z.boolean(),
+})
 
 /**
  * EventParameterType
@@ -9486,7 +9682,7 @@ export const zPostWorkspacesCurrentTriggerProviderBySubscriptionIdSubscriptionsD
   zSimpleResultResponse
 
 export const zPostWorkspacesCurrentTriggerProviderBySubscriptionIdSubscriptionsUpdateBody =
-  zTriggerSubscriptionBuilderUpdatePayload
+  zTriggerSubscriptionUpdatePayload
 
 export const zPostWorkspacesCurrentTriggerProviderBySubscriptionIdSubscriptionsUpdatePath =
   z.object({

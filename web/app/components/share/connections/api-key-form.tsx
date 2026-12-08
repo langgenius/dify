@@ -2,7 +2,7 @@
 
 import type {
   EndUserConnectionCreatePayload,
-  ProviderConfig,
+  ProviderConfigResponse,
 } from '@dify/contracts/api/web/types.gen'
 import type { RequiredConnectionService } from './required-services'
 import { Button } from '@langgenius/dify-ui/button'
@@ -33,7 +33,7 @@ export type ApiKeyValues = {
 
 export type ApiKeyFormProps = {
   mode: 'add' | 'replace'
-  schemas: ProviderConfig[]
+  schemas: ProviderConfigResponse[]
   connectionName?: string
   readmeService?: RequiredConnectionService
   onSave: (values: ApiKeyValues) => void | Promise<void>

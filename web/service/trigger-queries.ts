@@ -1,3 +1,4 @@
+import type { CredentialValue } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { FormOption } from '@/app/components/base/form/types'
 import type {
   ParametersSchema,
@@ -385,7 +386,7 @@ export function updateTriggerSubscriptionBuilderMutationOptions() {
       name?: string
       properties?: Record<string, unknown>
       parameters?: Record<string, unknown>
-      credentials?: Record<string, unknown>
+      credentials?: Record<string, CredentialValue>
     }) => {
       const { provider, subscriptionBuilderId, ...body } = payload
       return consoleClient.workspaces.current.triggerProvider.byProvider.subscriptions.builder.update.bySubscriptionBuilderId
@@ -406,7 +407,7 @@ export function verifyAndUpdateTriggerSubscriptionBuilderMutationOptions() {
     mutationFn: (payload: {
       provider: string
       subscriptionBuilderId: string
-      credentials?: Record<string, unknown>
+      credentials?: Record<string, CredentialValue>
     }) => {
       const { provider, subscriptionBuilderId, credentials } = payload
       return consoleClient.workspaces.current.triggerProvider.byProvider.subscriptions.builder.verifyAndUpdate.bySubscriptionBuilderId.post(
@@ -427,7 +428,7 @@ export function verifyTriggerSubscriptionMutationOptions() {
     mutationFn: (payload: {
       provider: string
       subscriptionId: string
-      credentials?: Record<string, unknown>
+      credentials?: Record<string, CredentialValue>
     }) => {
       const { provider, subscriptionId, credentials } = payload
       return consoleClient.workspaces.current.triggerProvider.byProvider.subscriptions.verify.bySubscriptionId.post(
@@ -482,7 +483,7 @@ type UpdateTriggerSubscriptionPayload = {
   name?: string
   properties?: Record<string, unknown>
   parameters?: Record<string, unknown>
-  credentials?: Record<string, unknown>
+  credentials?: Record<string, CredentialValue>
 }
 
 export function updateTriggerSubscriptionMutationOptions() {
@@ -583,7 +584,7 @@ type TriggerPluginDynamicOptionsPayload = {
   action: string
   parameter: string
   credential_id: string
-  credentials?: Record<string, unknown>
+  credentials?: Record<string, CredentialValue>
   extra?: Record<string, unknown>
 }
 

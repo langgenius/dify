@@ -45,6 +45,7 @@ export const createTriggerOAuthConfigResponseFixture = (
     oauth_client_schema: [],
     params: {},
     redirect_uri: '',
+    secrets: {},
     system_configured: false,
     ...overrides,
   })

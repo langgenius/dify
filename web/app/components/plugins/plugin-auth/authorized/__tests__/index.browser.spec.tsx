@@ -83,6 +83,7 @@ function installCredentialApi() {
                       schema: [],
                       is_oauth_custom_client_enabled: false,
                       is_system_oauth_params_exists: true,
+                      client_secrets: {},
                       redirect_uri: 'https://example.com/oauth/callback',
                     }),
                   },

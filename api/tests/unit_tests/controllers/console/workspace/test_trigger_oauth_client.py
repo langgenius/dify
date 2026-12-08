@@ -68,7 +68,8 @@ _PROVIDER = "langgenius/github/github"
 _URL = f"/console/api/workspaces/current/trigger-provider/{_PROVIDER}/oauth/client"
 _SCHEMA = [
     ProviderConfig(name="client_id", type=ProviderConfigType.TEXT_INPUT),
-    ProviderConfig(name="client_secret", type=ProviderConfigType.SECRET_INPUT),
+    ProviderConfig(name="client_secret", type=ProviderConfigType.SECRET_INPUT, required=True),
+    ProviderConfig(name="signing_secret", type=ProviderConfigType.SECRET_INPUT),
 ]
 
 
@@ -329,9 +330,20 @@ def test_missing_configuration_returns_complete_shape(harness: _Harness) -> None
         "system_configured": False,
         "custom_configured": False,
         "custom_enabled": False,
-        "oauth_client_schema": [field.model_dump(mode="json") for field in _SCHEMA],
+        "oauth_client_schema": [
+            {
+                key: value
+                for key, value in field.model_dump(mode="json").items()
+                if key not in {"scope", "options", "multiple"}
+            }
+            for field in _SCHEMA
+        ],
         "redirect_uri": f"https://console.example.test/console/api/oauth/plugin/{_PROVIDER}/trigger/callback",
         "params": {},
+        "secrets": {
+            "client_secret": {"configured": False, "hint": None},
+            "signing_secret": {"configured": False, "hint": None},
+        },
     }
 
 
@@ -367,6 +379,81 @@ def test_credentials_encrypt_mask_and_preserve_hidden_secret(harness: _Harness) 
     response = harness.call("GET")
     assert response.get_json()["custom_enabled"] is False
     assert response.get_json()["params"]["client_id"] == "after"
+
+
+def _saved_plaintext(harness: _Harness) -> dict[str, object]:
+    saved = harness.saved_params()
+    with harness.app.app_context():
+        return {
+            key: decrypt_token(harness.tenant_id, value)
+            if key.endswith("_secret") and isinstance(value, str)
+            else value
+            for key, value in saved.items()
+        }
+
+
+_STORED_CLIENT = {"client_id": "before", "client_secret": "client-secret-value", "signing_secret": "sig-1"}
+
+
+@pytest.mark.parametrize(
+    ("secret_updates", "expected"),
+    [
+        pytest.param({}, {**_STORED_CLIENT, "client_id": "after"}, id="keep"),
+        pytest.param(
+            {"signing_secret": "rotated-signing"},
+            {**_STORED_CLIENT, "client_id": "after", "signing_secret": "rotated-signing"},
+            id="set",
+        ),
+        pytest.param(
+            {"signing_secret": None},
+            {"client_id": "after", "client_secret": "client-secret-value"},
+            id="clear",
+        ),
+    ],
+)
+def test_secret_updates_patch_stored_secrets(
+    harness: _Harness, secret_updates: dict[str, str | None], expected: dict[str, str]
+) -> None:
+    response = harness.call("POST", payload={"client_params": _STORED_CLIENT})
+    assert response.status_code == HTTPStatus.OK
+
+    response = harness.call("POST", payload={"client_params": {"client_id": "after"}, "secret_updates": secret_updates})
+
+    assert response.status_code == HTTPStatus.OK
+    assert _saved_plaintext(harness) == expected
+
+
+def test_secret_updates_reject_clearing_a_required_secret(harness: _Harness) -> None:
+    response = harness.call("POST", payload={"client_params": _STORED_CLIENT})
+    assert response.status_code == HTTPStatus.OK
+
+    response = harness.call(
+        "POST", payload={"client_params": {"client_id": "after"}, "secret_updates": {"client_secret": None}}
+    )
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.get_json()["code"] == "invalid_credential_secret_update"
+    assert _saved_plaintext(harness) == _STORED_CLIENT
+
+
+def test_secret_updates_require_client_params(harness: _Harness) -> None:
+    response = harness.call("POST", payload={"secret_updates": {"signing_secret": "x"}})
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert harness.metadata.provider_requests == 0
+
+
+def test_read_describes_secrets_without_values(harness: _Harness) -> None:
+    response = harness.call("POST", payload={"client_params": _STORED_CLIENT})
+    assert response.status_code == HTTPStatus.OK
+
+    response = harness.call("GET")
+
+    assert response.get_json()["secrets"] == {
+        "client_secret": {"configured": True, "hint": "alue"},
+        "signing_secret": {"configured": True, "hint": None},
+    }
+    assert "client-secret-value" not in response.get_data(as_text=True)
 
 
 @pytest.mark.parametrize("payload", [{}, {"client_params": None, "enabled": None}])
