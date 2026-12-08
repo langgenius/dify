@@ -113,6 +113,18 @@ async def test_valid_edit_is_adopted_and_the_new_tail_is_kept():
     assert ctx.messages[0].parts[0].content == "short"
     assert any("tool result" in str(getattr(part, "content", "")) for message in ctx.messages for part in message.parts)
     assert request.messages is ctx.messages
+    loaded_notices = [
+        str(getattr(part, "content", ""))
+        for message in ctx.messages
+        for part in message.parts
+        if "[harness] loaded your edited transcript.json" in str(getattr(part, "content", ""))
+    ]
+    assert len(loaded_notices) == 1
+    # Adoption must not persist a status line before the request has run; the
+    # save happens after the response/tool step when usage is available.
+    assert not any(
+        str(getattr(part, "content", "")).startswith("[harness] turn=") for m in ctx.messages for part in m.parts
+    )
 
 
 @pytest.mark.anyio
@@ -158,6 +170,25 @@ async def test_after_run_saves_the_final_response_and_status_line():
     items = _read(ctx)
     assert items[-1]["parts"][0]["content"].startswith("[harness] turn=")
     assert any(item.get("parts", [{}])[0].get("content") == "done" for item in items)
+
+
+@pytest.mark.anyio
+async def test_status_line_uses_usage_accrued_after_the_request():
+    shell = FakeShell()
+    ctx = _ctx(_deps(shell))
+    ops = transcript._TranscriptOperations("transcript", ctx.deps, None)
+    await ops.before_model_request(ctx, _request(ctx))
+    ctx.usage.requests = 1
+    ctx.usage.input_tokens = 120
+    ctx.usage.output_tokens = 30
+    ctx.messages.append(ModelResponse(parts=[TextPart(content="done")]))
+
+    await ops.after_run(ctx)
+
+    status = _read(ctx)[-1]["parts"][0]["content"]
+    assert "turn=1" in status
+    assert "tokens_in=120" in status
+    assert "tokens_out=30" in status
 
 
 @pytest.mark.anyio

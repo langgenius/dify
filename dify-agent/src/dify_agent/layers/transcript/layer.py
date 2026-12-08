@@ -123,15 +123,16 @@ class _TranscriptOperations:
                     tail = list(ctx.messages[state.last_saved_item_count :])
                     merged = [*adopted, *tail]
                     ctx.messages[:] = merged
-                    request_context = replace(request_context, messages=ctx.messages)
-                    self._append_notice(ctx, request_context, "[harness] loaded your edited transcript.json")
+                    request_context = self._append_notice(
+                        ctx, request_context, "[harness] loaded your edited transcript.json"
+                    )
                     state = state.model_copy(
-                        update={"last_saved_hash": current_hash, "last_saved_item_count": len(merged)}
+                        update={"last_saved_hash": current_hash, "last_saved_item_count": len(ctx.messages)}
                     )
                 else:
                     if state.last_notified_hash != current_hash:
                         await self._restore_last_good(raw)
-                        self._append_notice(
+                        request_context = self._append_notice(
                             ctx,
                             request_context,
                             f"[harness] transcript.json was edited but could not be loaded ({error}); "
@@ -147,6 +148,7 @@ class _TranscriptOperations:
 
         if self._has_new_step(ctx, state):
             await self._save_with_status(ctx)
+            request_context = replace(request_context, messages=ctx.messages)
         return request_context
 
     async def after_run(self, ctx: RunContext[Deps]) -> None:
@@ -170,10 +172,15 @@ class _TranscriptOperations:
             )
         )
 
-    def _append_notice(self, ctx: RunContext[Deps], request_context: ModelRequestContext, text: str) -> None:
-        notice = ModelRequest(parts=[UserPromptPart(content=text)])
-        ctx.messages.append(notice)
-        request_context.messages.append(notice)
+    def _append_notice(
+        self, ctx: RunContext[Deps], request_context: ModelRequestContext, text: str
+    ) -> ModelRequestContext:
+        # History is the single owner of the notice. Appending to the
+        # request-only list as well duplicates it when the runtime hands the
+        # same list to the hook, so only the persistent list is touched and the
+        # request is pointed at it.
+        ctx.messages.append(ModelRequest(parts=[UserPromptPart(content=text)]))
+        return replace(request_context, messages=ctx.messages)
 
     def _status_line(self, ctx: RunContext[Deps]) -> str:
         used = estimate_context_tokens(list(ctx.messages))
