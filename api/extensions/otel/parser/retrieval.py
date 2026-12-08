@@ -8,7 +8,7 @@ from typing import Any
 
 from opentelemetry.trace import Span
 
-from extensions.otel.parser.base import DefaultNodeOTelParser, safe_json_dumps
+from extensions.otel.parser.base import DefaultNodeOTelParser, safe_json_dumps, should_include_content
 from extensions.otel.semconv.gen_ai import RetrieverAttributes
 from graphon.graph_events import GraphNodeEventBase
 from graphon.nodes.base.node import Node
@@ -77,6 +77,9 @@ class RetrievalNodeOTelParser:
         self._delegate.parse(node=node, span=span, error=error, result_event=result_event)
 
         if not result_event or not result_event.node_run_result:
+            return
+
+        if not should_include_content():
             return
 
         node_run_result = result_event.node_run_result
