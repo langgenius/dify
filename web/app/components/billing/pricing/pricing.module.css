@@ -7,27 +7,6 @@
   font-display: swap;
 }
 
-@font-face {
-  font-family: PricingSohne;
-  src: url('./assets/soehne-buch.woff2') format('woff2');
-  font-weight: 400;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: PricingSohne;
-  src: url('./assets/soehne-kraftig.woff2') format('woff2');
-  font-weight: 500;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: PricingSohne;
-  src: url('./assets/soehne-halbfett.woff2') format('woff2');
-  font-weight: 600 700;
-  font-display: swap;
-}
-
 .content {
   --pricing-ink: #010916;
   --pricing-muted: #57657a;
@@ -37,7 +16,7 @@
   --pricing-card-border: #cec2b6;
   --pricing-feature-border: #f2f3f8;
   --pricing-info: #b9bece;
-  font-family: PricingSohne, Arial, sans-serif;
+  font-family: 'Söhne', PricingInter, sans-serif;
 }
 
 /* Light cards use the website palette. The dark surface uses product theme tokens. */
