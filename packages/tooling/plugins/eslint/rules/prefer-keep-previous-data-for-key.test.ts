@@ -78,3 +78,43 @@ it('allows workspace-wide lists and key-scoped placeholders', () => {
     ),
   ).toEqual([])
 })
+
+it('resolves the placeholder binding instead of matching its name', () => {
+  expect(
+    lintFixture(
+      [
+        // A local `keepPreviousData` that holds the recommended key-scoped placeholder.
+        'const keepPreviousData = keepPreviousDataForKey(entityKey)',
+        'consoleQuery.apps.byAppId.logs.get.queryOptions({',
+        '  input: { params: { app_id: appId }, query },',
+        '  placeholderData: keepPreviousData,',
+        '})',
+      ].join('\n'),
+    ),
+  ).toEqual([])
+  expect(
+    lintFixture(
+      [
+        "import { keepPreviousData as keepPrevious } from '@tanstack/react-query'",
+        "import { keepPreviousData } from './placeholder'",
+        'consoleQuery.apps.byAppId.logs.get.queryOptions({',
+        '  input: { params: { app_id: appId } },',
+        '  placeholderData: keepPreviousData,',
+        '})',
+        // The imported alias is shadowed by a key-scoped placeholder.
+        'function useLogs(appId) {',
+        '  const keepPrevious = keepPreviousDataForKey(entityKey)',
+        '  return useQuery(consoleQuery.apps.byAppId.logs.get.queryOptions({',
+        '    input: { params: { app_id: appId } },',
+        '    placeholderData: keepPrevious,',
+        '  }))',
+        '}',
+        // The same alias outside the shadowing scope is still TanStack's.
+        'consoleQuery.apps.byAppId.logs.get.queryOptions({',
+        '  input: { params: { app_id: appId } },',
+        '  placeholderData: keepPrevious,',
+        '})',
+      ].join('\n'),
+    ),
+  ).toEqual([16])
+})

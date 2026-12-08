@@ -52,19 +52,6 @@ function entityParam(options: TSESTree.ObjectExpression) {
   return undefined
 }
 
-function usesKeepPreviousData(node: TSESTree.Node, names: Set<string>): boolean {
-  const target = unwrap(node)
-  if (target.type === 'Identifier') return names.has(target.name)
-  if (target.type === 'ConditionalExpression')
-    return (
-      usesKeepPreviousData(target.consequent, names) ||
-      usesKeepPreviousData(target.alternate, names)
-    )
-  if (target.type === 'LogicalExpression')
-    return usesKeepPreviousData(target.left, names) || usesKeepPreviousData(target.right, names)
-  return false
-}
-
 function optionsFactoryArgument(node: TSESTree.Node) {
   const call = unwrap(node)
   if (call.type !== 'CallExpression') return undefined
@@ -82,6 +69,36 @@ function getVariable(sourceCode: TSESLint.SourceCode, node: TSESTree.Identifier)
   return scope?.set.get(node.name)
 }
 
+/** Whether `node` is bound, in its own lexical scope, to TanStack Query's `keepPreviousData` import. */
+function isTanStackKeepPreviousData(sourceCode: TSESLint.SourceCode, node: TSESTree.Identifier) {
+  const definition = getVariable(sourceCode, node)?.defs[0]
+  if (definition?.type !== 'ImportBinding') return false
+  const specifier = definition.node
+  const declaration = definition.parent
+  return (
+    declaration.type === 'ImportDeclaration' &&
+    declaration.source.value === '@tanstack/react-query' &&
+    specifier.type === 'ImportSpecifier' &&
+    staticPropertyName(specifier.imported, false) === 'keepPreviousData'
+  )
+}
+
+function usesKeepPreviousData(sourceCode: TSESLint.SourceCode, node: TSESTree.Node): boolean {
+  const target = unwrap(node)
+  if (target.type === 'Identifier') return isTanStackKeepPreviousData(sourceCode, target)
+  if (target.type === 'ConditionalExpression')
+    return (
+      usesKeepPreviousData(sourceCode, target.consequent) ||
+      usesKeepPreviousData(sourceCode, target.alternate)
+    )
+  if (target.type === 'LogicalExpression')
+    return (
+      usesKeepPreviousData(sourceCode, target.left) ||
+      usesKeepPreviousData(sourceCode, target.right)
+    )
+  return false
+}
+
 const rule: TSESLint.RuleModule<'preferKeepPreviousDataForKey', []> = {
   meta: {
     type: 'problem',
@@ -97,8 +114,6 @@ const rule: TSESLint.RuleModule<'preferKeepPreviousDataForKey', []> = {
     },
   },
   create(context) {
-    const keepPreviousDataNames = new Set(['keepPreviousData'])
-
     /** Options objects whose `input` decides the entity: the literal itself plus spread factories. */
     function relatedOptions(object: TSESTree.ObjectExpression) {
       const related = [object]
@@ -119,21 +134,10 @@ const rule: TSESLint.RuleModule<'preferKeepPreviousDataForKey', []> = {
     }
 
     return {
-      ImportDeclaration(node) {
-        if (node.source.value !== '@tanstack/react-query') return
-        for (const specifier of node.specifiers) {
-          if (
-            specifier.type === 'ImportSpecifier' &&
-            specifier.imported.type === 'Identifier' &&
-            specifier.imported.name === 'keepPreviousData'
-          )
-            keepPreviousDataNames.add(specifier.local.name)
-        }
-      },
       Property(node) {
         if (staticPropertyName(node.key, node.computed) !== 'placeholderData') return
         if (node.parent.type !== 'ObjectExpression') return
-        if (!usesKeepPreviousData(node.value, keepPreviousDataNames)) return
+        if (!usesKeepPreviousData(context.sourceCode, node.value)) return
         for (const options of relatedOptions(node.parent)) {
           const param = entityParam(options)
           if (!param) continue
