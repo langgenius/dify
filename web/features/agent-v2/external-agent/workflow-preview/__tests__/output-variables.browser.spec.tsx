@@ -209,7 +209,7 @@ it('starts with output variables collapsed and retains edits after reopening the
     .element(helpDialog.getByRole('link', { name: /Learn more/ }))
     .toHaveAttribute(
       'href',
-      expect.stringMatching(/\/self-host\/use-dify\/nodes\/agent#external-outputs$/),
+      expect.stringMatching(/\/self-host\/use-dify\/nodes\/agent#set-up-its-outputs$/),
     )
   await expect.element(outputs).toHaveAttribute('aria-expanded', 'false')
   await outputs.click()
