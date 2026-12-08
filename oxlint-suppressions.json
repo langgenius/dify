@@ -1658,11 +1658,6 @@
       "count": 1
     }
   },
-  "web/app/components/billing/plan/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/billing/pricing/__tests__/dialog.spec.tsx": {
     "eslint-react/use-state": {
       "count": 2
@@ -1677,11 +1672,6 @@
   "web/app/components/billing/pricing/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/billing/pricing/plans/cloud-plan-item/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 3
     }
   },
   "web/app/components/billing/upgrade-btn/index.tsx": {
@@ -5666,7 +5656,7 @@
       "count": 2
     },
     "typescript/no-misused-promises": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/education/expire-notice/modal.tsx": {
