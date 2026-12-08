@@ -314,7 +314,7 @@ def test_preview_crawls_a_website_with_exact_declared_parameters(sqlite_session_
     assert response.kind == "website_crawl"
     assert response.pages[0].source_url == "https://example.com/result"
     get_credentials.assert_called_once()
-    lookup = get_credentials.call_args.kwargs
+    lookup = dict(get_credentials.call_args.kwargs)
     # The lookup acts for the member; it reads only the member's id.
     assert lookup.pop("current_user").id == account.id
     assert lookup == {

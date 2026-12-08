@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 from flask.testing import FlaskClient
+from flask_restx import Resource
 
 from controllers.console.knowledge_fs import request_checks, source_previews
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
@@ -31,6 +32,13 @@ from tests.unit_tests.controllers.console.knowledge_fs.source_previews_cases imp
 BASELINE: dict[str, dict[str, object]] = json.loads(
     (Path(__file__).parent / "fixtures" / "source_previews_console_baseline.json").read_text()
 )
+
+
+_HANDLERS: dict[str, type[Resource]] = {
+    "KnowledgeFSInitialSourcePreviewApi": source_previews.KnowledgeFSInitialSourcePreviewApi,
+    "KnowledgeFSInitialSourcePreviewJobsApi": source_previews.KnowledgeFSInitialSourcePreviewJobsApi,
+    "KnowledgeFSInitialSourcePreviewJobApi": source_previews.KnowledgeFSInitialSourcePreviewJobApi,
+}
 
 
 @dataclass(frozen=True)
@@ -69,7 +77,7 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
         monkeypatch,
         config_overrides,
         world,
-        [(getattr(source_previews, name), path) for name, path in RESOURCES],
+        [(_HANDLERS[name], path) for name, path in RESOURCES],
         [request_checks],
     )
     return SourcePreviewsConsole(client=client, world=world)

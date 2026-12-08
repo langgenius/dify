@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 from flask.testing import FlaskClient
+from flask_restx import Resource
 
 from controllers.console.knowledge_fs import request_checks, space_overview
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
@@ -32,6 +33,16 @@ from tests.unit_tests.controllers.console.knowledge_fs.space_overview_cases impo
 BASELINE: dict[str, dict[str, object]] = json.loads(
     (Path(__file__).parent / "fixtures" / "space_overview_console_baseline.json").read_text()
 )
+
+
+_HANDLERS: dict[str, type[Resource]] = {
+    "KnowledgeFSSpaceOverviewStatsApi": space_overview.KnowledgeFSSpaceOverviewStatsApi,
+    "KnowledgeFSSpaceOverviewQueryOutcomesApi": space_overview.KnowledgeFSSpaceOverviewQueryOutcomesApi,
+    "KnowledgeFSSpaceOverviewInventoryApi": space_overview.KnowledgeFSSpaceOverviewInventoryApi,
+    "KnowledgeFSSpaceOverviewAttentionApi": space_overview.KnowledgeFSSpaceOverviewAttentionApi,
+    "KnowledgeFSSpaceOverviewActivityApi": space_overview.KnowledgeFSSpaceOverviewActivityApi,
+    "KnowledgeFSSpaceOverviewHealthApi": space_overview.KnowledgeFSSpaceOverviewHealthApi,
+}
 
 
 @dataclass(frozen=True)
@@ -70,7 +81,7 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
         monkeypatch,
         config_overrides,
         world,
-        [(getattr(space_overview, name), path) for name, path in RESOURCES],
+        [(_HANDLERS[name], path) for name, path in RESOURCES],
         [request_checks],
     )
     return SpaceOverviewConsole(client=client, world=world)

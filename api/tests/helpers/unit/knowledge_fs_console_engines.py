@@ -61,7 +61,11 @@ def to_json(value: object) -> JsonValue:
     if isinstance(value, KnowledgeFSControlSpace):
         return {"__row__": "KnowledgeFSControlSpace", "id": value.id}
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return {item.name: to_json(getattr(value, item.name)) for item in dataclasses.fields(value)}
+        dumped: dict[str, JsonValue] = {}
+        for item in dataclasses.fields(value):
+            field_value = getattr(value, item.name)  # guard-ignore: no-new-getattr -- reads every dataclass field
+            dumped[item.name] = to_json(field_value)
+        return dumped
     if isinstance(value, Mapping):
         return _mapping(value)
     if isinstance(value, str | int | float | bool) or value is None:

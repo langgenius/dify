@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from flask.testing import FlaskClient
+from flask_restx import Resource
 
 from controllers.console.knowledge_fs import request_checks, space_members
 from services.knowledge_fs.space_members.adapters import ControlPlaneSpaceMembers
@@ -28,6 +29,13 @@ from tests.unit_tests.controllers.console.knowledge_fs.space_members_cases impor
 BASELINE: dict[str, dict[str, object]] = json.loads(
     (Path(__file__).parent / "fixtures" / "space_members_console_baseline.json").read_text()
 )
+
+
+_HANDLERS: dict[str, type[Resource]] = {
+    "KnowledgeFSSpacePermissionsApi": space_members.KnowledgeFSSpacePermissionsApi,
+    "KnowledgeFSSpaceMembersApi": space_members.KnowledgeFSSpaceMembersApi,
+    "KnowledgeFSSpaceExternalAccessApi": space_members.KnowledgeFSSpaceExternalAccessApi,
+}
 
 
 @dataclass(frozen=True)
@@ -64,7 +72,7 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
         monkeypatch,
         config_overrides,
         world,
-        [(getattr(space_members, name), path) for name, path in RESOURCES],
+        [(_HANDLERS[name], path) for name, path in RESOURCES],
         [request_checks],
     )
     return SpaceMembersConsole(client=client, world=world)

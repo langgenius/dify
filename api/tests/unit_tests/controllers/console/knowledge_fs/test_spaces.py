@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 from flask.testing import FlaskClient
+from flask_restx import Resource
 
 from controllers.console.knowledge_fs import request_checks, spaces
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
@@ -41,6 +42,13 @@ from tests.unit_tests.controllers.console.knowledge_fs.spaces_cases import CASES
 BASELINE: dict[str, dict[str, object]] = json.loads(
     (Path(__file__).parent / "fixtures" / "spaces_console_baseline.json").read_text()
 )
+
+
+_HANDLERS: dict[str, type[Resource]] = {
+    "KnowledgeFSSpacesApi": spaces.KnowledgeFSSpacesApi,
+    "KnowledgeFSSpaceTagsApi": spaces.KnowledgeFSSpaceTagsApi,
+    "KnowledgeFSSpaceApi": spaces.KnowledgeFSSpaceApi,
+}
 
 
 @dataclass(frozen=True)
@@ -88,7 +96,7 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
         monkeypatch,
         config_overrides,
         world,
-        [(getattr(spaces, name), path) for name, path in RESOURCES],
+        [(_HANDLERS[name], path) for name, path in RESOURCES],
         [request_checks],
     )
     return SpacesConsole(client=client, world=world)

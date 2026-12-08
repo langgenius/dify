@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from services.knowledge_fs import product_dto
 from tests.helpers.unit.knowledge_fs_console_routes import RouteCase, standard_cases
 from tests.unit_tests.controllers.console.knowledge_fs.route_samples import (
     BINDING_FAILURES,
@@ -25,17 +26,17 @@ _LIST = RouteCase(
     BINDINGS,
     engine={
         "bindings.list": model_answer(
-            "KnowledgeFSAppBindingListResponse", replies("KnowledgeFSAppBindingListResponse")[0]
+            product_dto.KnowledgeFSAppBindingListResponse, replies("KnowledgeFSAppBindingListResponse")[0]
         )
     },
 )
 CASES.update(standard_cases("list", _LIST, engine_failures={"bindings.list": BINDING_FAILURES}))
 for _index, _sample in enumerate(replies("KnowledgeFSAppBindingListResponse")):
     CASES[f"list/reply{_index}"] = RouteCase(
-        "GET", BINDINGS, engine={"bindings.list": model_answer("KnowledgeFSAppBindingListResponse", _sample)}
+        "GET", BINDINGS, engine={"bindings.list": model_answer(product_dto.KnowledgeFSAppBindingListResponse, _sample)}
     )
 
-_BOUND = model_answer("KnowledgeFSAppBindingResponse", replies("KnowledgeFSAppBindingResponse")[0])
+_BOUND = model_answer(product_dto.KnowledgeFSAppBindingResponse, replies("KnowledgeFSAppBindingResponse")[0])
 _PUT = RouteCase("PUT", BINDINGS, bodies("KnowledgeFSAppBindingPayload")[0], engine={"bindings.upsert": _BOUND})
 CASES.update(
     standard_cases(
@@ -50,7 +51,7 @@ for _index, _sample in enumerate(replies("KnowledgeFSAppBindingResponse")):
         "PUT",
         BINDINGS,
         bodies("KnowledgeFSAppBindingPayload")[0],
-        engine={"bindings.upsert": model_answer("KnowledgeFSAppBindingResponse", _sample)},
+        engine={"bindings.upsert": model_answer(product_dto.KnowledgeFSAppBindingResponse, _sample)},
     )
 for _caller_kind in ("agent", "workflow", "chat", "AGENT", ""):
     CASES[f"put/kind/{_caller_kind or 'blank'}"] = RouteCase(

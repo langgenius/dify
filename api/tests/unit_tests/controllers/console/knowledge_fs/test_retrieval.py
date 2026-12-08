@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 from flask.testing import FlaskClient
+from flask_restx import Resource
 
 from controllers.console.knowledge_fs import request_checks, retrieval
 from services.knowledge_fs.query_image_previews import adapters as preview_adapters
@@ -44,6 +45,20 @@ BASELINE: dict[str, dict[str, object]] = json.loads(
 PASSED_THROUGH = frozenset(
     name for name, case in CASES.items() if case.stream is not None and case.stream.status >= 400
 )
+
+
+_HANDLERS: dict[str, type[Resource]] = {
+    "KnowledgeFSSpaceQueriesApi": retrieval.KnowledgeFSSpaceQueriesApi,
+    "KnowledgeFSSpaceQueryAdmissionApi": retrieval.KnowledgeFSSpaceQueryAdmissionApi,
+    "KnowledgeFSSpaceResearchTasksApi": retrieval.KnowledgeFSSpaceResearchTasksApi,
+    "KnowledgeFSSpaceResearchTaskPlanApi": retrieval.KnowledgeFSSpaceResearchTaskPlanApi,
+    "KnowledgeFSSpaceResearchTaskApi": retrieval.KnowledgeFSSpaceResearchTaskApi,
+    "KnowledgeFSSpaceResearchTaskPartialsApi": retrieval.KnowledgeFSSpaceResearchTaskPartialsApi,
+    "KnowledgeFSSpaceQueryStreamCapabilityApi": retrieval.KnowledgeFSSpaceQueryStreamCapabilityApi,
+    "KnowledgeFSTaskStreamCapabilityApi": retrieval.KnowledgeFSTaskStreamCapabilityApi,
+    "KnowledgeFSQueryStreamProxyApi": retrieval.KnowledgeFSQueryStreamProxyApi,
+    "KnowledgeFSResearchTaskStreamProxyApi": retrieval.KnowledgeFSResearchTaskStreamProxyApi,
+}
 
 
 @dataclass(frozen=True)
@@ -87,7 +102,7 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
         monkeypatch,
         config_overrides,
         world,
-        [(getattr(retrieval, name), path) for name, path in RESOURCES],
+        [(_HANDLERS[name], path) for name, path in RESOURCES],
         [request_checks],
     )
     return RetrievalConsole(client=client, world=world)

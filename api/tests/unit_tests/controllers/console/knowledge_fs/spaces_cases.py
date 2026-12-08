@@ -10,6 +10,7 @@ from dataclasses import replace
 from pydantic import JsonValue
 
 from models.knowledge_fs import KnowledgeFSLifecycleOperation
+from services.knowledge_fs import product_dto
 from services.knowledge_fs.control_space_commands import (
     KnowledgeFSDeletionIntentResult,
     KnowledgeFSProvisionIntentResult,
@@ -72,7 +73,7 @@ for _index, _sample in enumerate(replies("KnowledgeFSSpaceListResponse")):
         "GET",
         SPACES,
         query=_LIST_QUERY,
-        engine={"product.list_spaces": model_answer("KnowledgeFSSpaceListResponse", _sample)},
+        engine={"product.list_spaces": model_answer(product_dto.KnowledgeFSSpaceListResponse, _sample)},
     )
     if _index == 0:
         CASES.update(standard_cases("list", _list_case, engine_failures={"product.list_spaces": COMMON_FAILURES}))
@@ -96,7 +97,7 @@ for _label, _list_query in {
         query=_list_query,
         engine={
             "product.list_spaces": model_answer(
-                "KnowledgeFSSpaceListResponse", replies("KnowledgeFSSpaceListResponse")[0]
+                product_dto.KnowledgeFSSpaceListResponse, replies("KnowledgeFSSpaceListResponse")[0]
             )
         },
     )
@@ -135,18 +136,20 @@ for _index, _body in enumerate(bodies("KnowledgeFSSpaceCreatePayload")):
 
 # Read.
 _GET = RouteCase(
-    "GET", SPACE_PATH, engine={"product.get_space": model_answer("KnowledgeFSSpaceDetailResponse", _DETAIL[0])}
+    "GET",
+    SPACE_PATH,
+    engine={"product.get_space": model_answer(product_dto.KnowledgeFSSpaceDetailResponse, _DETAIL[0])},
 )
 CASES.update(standard_cases("get", _GET, engine_failures={"product.get_space": COMMON_FAILURES}))
 for _index, _sample in enumerate(_DETAIL):
     CASES[f"get/reply{_index}"] = replace(
-        _GET, engine={"product.get_space": model_answer("KnowledgeFSSpaceDetailResponse", _sample)}
+        _GET, engine={"product.get_space": model_answer(product_dto.KnowledgeFSSpaceDetailResponse, _sample)}
     )
 
 # Edit: metadata through KnowledgeFS, visibility and colour locally, then the space is read again.
 _PATCH_ENGINE: dict[str, Answer] = {
     "product.authorize_control_space": _authorized(),
-    "product.get_space": model_answer("KnowledgeFSSpaceDetailResponse", _DETAIL[0]),
+    "product.get_space": model_answer(product_dto.KnowledgeFSSpaceDetailResponse, _DETAIL[0]),
 }
 _UPDATED: JsonValue = {"id": "ks-1", "revision": 4}
 _PATCH = RouteCase(
@@ -217,7 +220,7 @@ CASES.update(
 
 # Tags.
 _TAGS_GET = RouteCase(
-    "GET", f"{SPACE_PATH}/tags", engine={"tags.list_tags": models_answer("KnowledgeFSSpaceTagResponse")}
+    "GET", f"{SPACE_PATH}/tags", engine={"tags.list_tags": models_answer(product_dto.KnowledgeFSSpaceTagResponse)}
 )
 CASES.update(standard_cases("tags_get", _TAGS_GET, engine_failures={"tags.list_tags": TAG_FAILURES}))
 CASES["tags_get/none"] = replace(_TAGS_GET, engine={"tags.list_tags": lambda: []})
@@ -225,7 +228,7 @@ _TAGS_PUT = RouteCase(
     "PUT",
     f"{SPACE_PATH}/tags",
     bodies("KnowledgeFSSpaceTagsReplacePayload")[0],
-    engine={"tags.replace_tags": models_answer("KnowledgeFSSpaceTagResponse")},
+    engine={"tags.replace_tags": models_answer(product_dto.KnowledgeFSSpaceTagResponse)},
 )
 CASES.update(
     standard_cases(

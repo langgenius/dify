@@ -12,7 +12,6 @@ from pathlib import Path
 
 from pydantic import BaseModel, JsonValue, ValidationError
 
-from services.knowledge_fs import product_dto
 from services.knowledge_fs.app_binding_management import KnowledgeFSAppBindingManagementError
 from services.knowledge_fs.control_plane_service import KnowledgeFSControlPlaneInvariantError
 from services.knowledge_fs.control_space_commands import KnowledgeFSControlSpaceIntentConflictError
@@ -86,13 +85,11 @@ def reply_mutations(reply: JsonValue) -> dict[str, JsonValue]:
     return mutated
 
 
-def model_answer(model: str, sample: JsonValue) -> Callable[[], object]:
-    """An engine answer: ``sample`` parsed as the named product model, fresh on every call."""
-    model_class: type[BaseModel] = getattr(product_dto, model)
-    return lambda: model_class.model_validate(sample)
+def model_answer(model: type[BaseModel], sample: JsonValue) -> Callable[[], object]:
+    """An engine answer: ``sample`` parsed as ``model``, fresh on every call."""
+    return lambda: model.model_validate(sample)
 
 
-def models_answer(model: str) -> Callable[[], object]:
-    """An engine answer: every recorded sample of the named product model, as a list."""
-    model_class: type[BaseModel] = getattr(product_dto, model)
-    return lambda: [model_class.model_validate(sample) for sample in replies(model)]
+def models_answer(model: type[BaseModel]) -> Callable[[], object]:
+    """An engine answer: every recorded sample of ``model`` (by class name), as a list."""
+    return lambda: [model.model_validate(sample) for sample in replies(model.__name__)]

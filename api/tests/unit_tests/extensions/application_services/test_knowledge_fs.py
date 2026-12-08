@@ -70,8 +70,27 @@ def test_services_are_built_without_a_configured_deployment_and_fail_only_when_u
     services = build_knowledge_fs_services(database_client=sqlite_session_factory, files=files)
 
     assert isinstance(services, KnowledgeFSServices)
-    for field, service_type in _SERVICE_TYPES.items():
-        assert isinstance(getattr(services, field), service_type), field
+    wired: dict[str, object] = {
+        "agent_access": services.agent_access,
+        "app_bindings": services.app_bindings,
+        "capability_keys": services.capability_keys,
+        "document_detail": services.document_detail,
+        "documents": services.documents,
+        "quality": services.quality,
+        "retrieval": services.retrieval,
+        "source_imports": services.source_imports,
+        "source_previews": services.source_previews,
+        "sources": services.sources,
+        "space_members": services.space_members,
+        "space_overview": services.space_overview,
+        "space_settings": services.space_settings,
+        "spaces": services.spaces,
+        "tidy": services.tidy,
+        "uploads": services.uploads,
+    }
+    assert wired.keys() == _SERVICE_TYPES.keys()
+    for field, service in wired.items():
+        assert isinstance(service, _SERVICE_TYPES[field]), field
     context = RequestContext(request_id="r", trace_id=None, account_id="account-1", active_workspace_id="ws-1")
     with pytest.raises(KnowledgeFSOperationUnavailableError, match="not configured"):
         services.tidy.get_settings(context=context, control_space_id="space-1")

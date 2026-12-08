@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from flask.testing import FlaskClient
+from flask_restx import Resource
 
 from controllers.console.knowledge_fs import app_bindings, request_checks
 from services.knowledge_fs.app_bindings.adapters import ManagedAppBindings
@@ -28,6 +29,12 @@ from tests.unit_tests.controllers.console.knowledge_fs.app_bindings_cases import
 BASELINE: dict[str, dict[str, object]] = json.loads(
     (Path(__file__).parent / "fixtures" / "app_bindings_console_baseline.json").read_text()
 )
+
+
+_HANDLERS: dict[str, type[Resource]] = {
+    "KnowledgeFSSpaceAppBindingsApi": app_bindings.KnowledgeFSSpaceAppBindingsApi,
+    "KnowledgeFSSpaceAppBindingApi": app_bindings.KnowledgeFSSpaceAppBindingApi,
+}
 
 
 @dataclass(frozen=True)
@@ -62,7 +69,7 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
         monkeypatch,
         config_overrides,
         world,
-        [(getattr(app_bindings, name), path) for name, path in RESOURCES],
+        [(_HANDLERS[name], path) for name, path in RESOURCES],
         [request_checks],
     )
     return AppBindingsConsole(client=client, world=world)

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 from flask.testing import FlaskClient
+from flask_restx import Resource
 
 from controllers.console.knowledge_fs import request_checks, source_imports
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
@@ -26,6 +27,23 @@ from tests.unit_tests.controllers.console.knowledge_fs.source_imports_cases impo
 BASELINE: dict[str, dict[str, object]] = json.loads(
     (Path(__file__).parent / "fixtures" / "source_imports_console_baseline.json").read_text()
 )
+
+
+_HANDLERS: dict[str, type[Resource]] = {
+    "KnowledgeFSSpaceSourceCrawlPreviewApi": source_imports.KnowledgeFSSpaceSourceCrawlPreviewApi,
+    "KnowledgeFSSpaceSourceCrawlImportApi": source_imports.KnowledgeFSSpaceSourceCrawlImportApi,
+    "KnowledgeFSSpaceSourceWorkflowImportApi": source_imports.KnowledgeFSSpaceSourceWorkflowImportApi,
+    "KnowledgeFSSourceWorkflowApi": source_imports.KnowledgeFSSourceWorkflowApi,
+    "KnowledgeFSSourceWorkflowCancelApi": source_imports.KnowledgeFSSourceWorkflowCancelApi,
+    "KnowledgeFSSourceWorkflowRetryApi": source_imports.KnowledgeFSSourceWorkflowRetryApi,
+    "KnowledgeFSSourceWorkflowPagesApi": source_imports.KnowledgeFSSourceWorkflowPagesApi,
+    "KnowledgeFSSourceWorkflowSelectionApi": source_imports.KnowledgeFSSourceWorkflowSelectionApi,
+    "KnowledgeFSSourceAsyncImportApi": source_imports.KnowledgeFSSourceAsyncImportApi,
+    "KnowledgeFSSpaceSourcePagesApi": source_imports.KnowledgeFSSpaceSourcePagesApi,
+    "KnowledgeFSSpaceSourcePageImportApi": source_imports.KnowledgeFSSpaceSourcePageImportApi,
+    "KnowledgeFSSpaceSourceFilesApi": source_imports.KnowledgeFSSpaceSourceFilesApi,
+    "KnowledgeFSSpaceSourceFileImportApi": source_imports.KnowledgeFSSpaceSourceFileImportApi,
+}
 
 
 @dataclass(frozen=True)
@@ -64,7 +82,7 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
         monkeypatch,
         config_overrides,
         world,
-        [(getattr(source_imports, name), path) for name, path in RESOURCES],
+        [(_HANDLERS[name], path) for name, path in RESOURCES],
         [request_checks],
     )
     return SourceImportsConsole(client=client, world=world)

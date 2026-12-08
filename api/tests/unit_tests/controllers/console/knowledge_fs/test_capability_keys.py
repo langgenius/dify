@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from flask.testing import FlaskClient
+from flask_restx import Resource
 
 from controllers.console.knowledge_fs import capability_keys
 from services.knowledge_fs.capability_keys.adapters import ConfiguredPublicKeySource
@@ -28,6 +29,11 @@ from tests.unit_tests.controllers.console.knowledge_fs.capability_keys_cases imp
 BASELINE: dict[str, dict[str, object]] = json.loads(
     (Path(__file__).parent / "fixtures" / "capability_keys_console_baseline.json").read_text()
 )
+
+
+_HANDLERS: dict[str, type[Resource]] = {
+    "KnowledgeFSJWKSApi": capability_keys.KnowledgeFSJWKSApi,
+}
 
 
 @dataclass(frozen=True)
@@ -62,7 +68,7 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
         monkeypatch,
         config_overrides,
         world,
-        [(getattr(capability_keys, name), path) for name, path in RESOURCES],
+        [(_HANDLERS[name], path) for name, path in RESOURCES],
         [capability_keys],
     )
     return CapabilityKeysConsole(client=client, world=world)

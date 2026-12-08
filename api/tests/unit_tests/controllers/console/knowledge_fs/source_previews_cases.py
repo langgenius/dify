@@ -6,6 +6,7 @@ from dataclasses import replace
 
 from pydantic import JsonValue
 
+from services.knowledge_fs import product_dto
 from tests.helpers.unit.knowledge_fs_console_engines import Answer
 from tests.helpers.unit.knowledge_fs_console_routes import RouteCase, standard_cases
 from tests.unit_tests.controllers.console.knowledge_fs.route_samples import (
@@ -40,7 +41,7 @@ _PREVIEW_CASE = RouteCase(
     "POST",
     PREVIEW,
     bodies("KnowledgeFSInitialSourcePreviewPayload")[0],
-    engine={"previews.preview": model_answer("KnowledgeFSInitialSourcePreviewResponse", _PREVIEW_SAMPLES[0])},
+    engine={"previews.preview": model_answer(product_dto.KnowledgeFSInitialSourcePreviewResponse, _PREVIEW_SAMPLES[0])},
 )
 CASES.update(
     standard_cases(
@@ -56,7 +57,7 @@ CASES.update(
 for _index, _sample in enumerate(_PREVIEW_SAMPLES):
     CASES[f"preview/reply{_index}"] = replace(
         _PREVIEW_CASE,
-        engine={"previews.preview": model_answer("KnowledgeFSInitialSourcePreviewResponse", _sample)},
+        engine={"previews.preview": model_answer(product_dto.KnowledgeFSInitialSourcePreviewResponse, _sample)},
     )
 
 _JOB_SAMPLES = replies("KnowledgeFSNamespacePreviewJobResponse")
