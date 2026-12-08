@@ -151,6 +151,7 @@ def test_existing_console_session_crosses_sites_and_reuses_passport(
     )
     assert response.status_code == 200
     assert _json(response)["logged_in"] is True
+    assert _json(response)["account_id"] == ACCOUNT_ID
     assert sqlite_session.get_one(Account, ACCOUNT_ID).be_end_user_at == handoff.clock[0].replace(tzinfo=None)
     target = urlsplit(_text(response, "redirect_url"))
     assert (target.netloc, target.path) == ("apps.example.net", "/webapp-signin")
@@ -227,7 +228,7 @@ def test_webapp_login_and_logout_preserve_console_cookies_on_same_host(
     target = handoff.services.web_login_handoff.authorize(
         WebLoginTarget(app_code="app-a", redirect_url=RETURN_URL, code_challenge=CHALLENGE), handoff.login
     )
-    code = parse_qs(urlsplit(target).query)["login_code"][0]
+    code = parse_qs(urlsplit(target.callback_url).query)["login_code"][0]
     response = client.post(
         "/api/passport",
         base_url="https://apps.example.net",
@@ -318,7 +319,7 @@ def test_personal_portal_login_reuses_console_session_without_app_handoff(
         query_string={"mode": "end_user", **({"redirect_url": target} if target is not None else {})},
     )
     assert response.status_code == 200
-    assert _json(response) == {"logged_in": True, "redirect_url": expected}
+    assert _json(response) == {"logged_in": True, "redirect_url": expected, "account_id": ACCOUNT_ID}
     assert sqlite_session.get_one(Account, ACCOUNT_ID).be_end_user_at == handoff.clock[0].replace(tzinfo=None)
     assert handoff.commands.call_count == 0
     cookie = client.get_cookie("__Host-webapp_access_token", domain="console.example.com")
@@ -399,6 +400,7 @@ def test_portal_handoff_writes_only_a_host_scoped_webapp_cookie(handoff: LoginHa
     response = client.get("/console/api/login", base_url=console_origin, query_string=query)
     assert response.status_code == 200
     assert _json(response)["logged_in"] is True
+    assert _json(response)["account_id"] == ACCOUNT_ID
     assert _json(response)["redirect_url"] == target
     assert response.headers["Cache-Control"] == "no-store"
     assert not response.headers.getlist("Set-Cookie")
@@ -451,7 +453,10 @@ def test_portal_handoff_writes_only_a_host_scoped_webapp_cookie(handoff: LoginHa
 def test_unusable_portal_grant_never_sets_a_cookie(
     handoff: LoginHandoff, sqlite_session: Session, failure: str, status: int
 ) -> None:
-    code = handoff.services.web_login_handoff.authorize_portal(access_token=handoff.login, code_challenge=CHALLENGE)
+    authorization = handoff.services.web_login_handoff.authorize_portal(
+        access_token=handoff.login, code_challenge=CHALLENGE
+    )
+    code = authorization.login_code
     if failure == "expired":
         handoff.clock[0] += timedelta(seconds=60)
     else:
@@ -474,7 +479,7 @@ def test_portal_handoff_does_not_accept_an_app_code_or_foreign_target(handoff: L
     app_callback = service.authorize(
         WebLoginTarget(app_code="app-a", redirect_url=RETURN_URL, code_challenge=CHALLENGE), handoff.login
     )
-    code = parse_qs(urlsplit(app_callback).query)["login_code"][0]
+    code = parse_qs(urlsplit(app_callback.callback_url).query)["login_code"][0]
     response = client.post(
         "/api/account/session",
         base_url=webapp_origin,
@@ -531,7 +536,7 @@ def test_wrong_proof_or_app_does_not_consume_grant(handoff: LoginHandoff) -> Non
     target = service.authorize(
         WebLoginTarget(app_code="app-a", redirect_url=RETURN_URL, code_challenge=CHALLENGE), handoff.login
     )
-    code = parse_qs(urlsplit(target).query)["login_code"][0]
+    code = parse_qs(urlsplit(target.callback_url).query)["login_code"][0]
     for app_code, verifier in [("app-a", "x" * 43), ("app-b", VERIFIER)]:
         with pytest.raises(ValueError, match="Invalid or expired"):
             service.redeem(app_code=app_code, code=code, code_verifier=verifier)
@@ -541,7 +546,7 @@ def test_wrong_proof_or_app_does_not_consume_grant(handoff: LoginHandoff) -> Non
 def test_expired_code_is_rejected(handoff: LoginHandoff) -> None:
     service = handoff.services.web_login_handoff
     target = WebLoginTarget(app_code="app-a", redirect_url=RETURN_URL, code_challenge=CHALLENGE)
-    code = parse_qs(urlsplit(service.authorize(target, handoff.login)).query)["login_code"][0]
+    code = parse_qs(urlsplit(service.authorize(target, handoff.login).callback_url).query)["login_code"][0]
     handoff.clock[0] += timedelta(seconds=61)
     with pytest.raises(ValueError, match="Invalid or expired"):
         service.redeem(app_code="app-a", code=code, code_verifier=VERIFIER)
@@ -767,7 +772,7 @@ def test_handoff_storage_failure_has_documented_retryable_error(
             query_string=target.model_dump(),
         )
     else:
-        code = parse_qs(urlsplit(service.authorize(target, handoff.login)).query)["login_code"][0]
+        code = parse_qs(urlsplit(service.authorize(target, handoff.login).callback_url).query)["login_code"][0]
         response = client.post(
             "/api/passport",
             base_url="https://apps.example.net",

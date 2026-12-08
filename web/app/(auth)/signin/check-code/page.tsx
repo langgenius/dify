@@ -4,11 +4,14 @@ import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import Cookies from 'js-cookie'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { focusOnArrival } from '@/app/components/auth-shell/focus-on-arrival'
+import { rememberRegistrationSuccess } from '@/app/components/base/amplitude/registration-tracking'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
+import { readRegistrationAttribution } from '@/app/components/oauth-registration-attribution'
 import Countdown from '@/app/components/signin/countdown'
 import { COUNT_DOWN_TIME_MS, useSetCountdownLeftTime } from '@/app/components/signin/storage'
 import { TURNSTILE_SITE_KEY } from '@/config'
@@ -18,6 +21,7 @@ import useDocumentTitle from '@/hooks/use-document-title'
 import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { encryptVerificationCode } from '@/utils/encryption'
+import { sendGAEvent } from '@/utils/gtag'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { getBrowserTimezone } from '@/utils/timezone'
 import { basePath } from '@/utils/var'
@@ -35,11 +39,10 @@ export default function CheckCode() {
   const queryClient = useQueryClient()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const searchParams = useSearchParams()
+  const isEndUser = isEndUserSignIn(searchParams)
   const email = decodeURIComponent(searchParams.get('email') as string)
   const token = decodeURIComponent(searchParams.get('token') as string)
-  const invite_token = isEndUserSignIn(searchParams)
-    ? ''
-    : decodeURIComponent(searchParams.get('invite_token') || '')
+  const invite_token = isEndUser ? '' : decodeURIComponent(searchParams.get('invite_token') || '')
   const language = i18n.language
   const [loading, setLoading] = useState(false)
   const { mutateAsync: verifyLoginCode } = useMutation(
@@ -76,12 +79,26 @@ export default function CheckCode() {
           token,
           language,
           timezone: getBrowserTimezone(),
-          ...(isEndUserSignIn(searchParams) ? { mode: 'end_user' } : {}),
+          ...(isEndUser ? { mode: 'end_user' } : {}),
           ...(invite_token ? { invite_token } : {}),
           ...(isTurnstileRequired ? { turnstile_token: verifyTurnstileToken } : {}),
         },
       })
       if (ret.result === 'success') {
+        if (ret.account_created) {
+          const entryMode = isEndUser ? 'end_user' : 'console'
+          const utmInfo = readRegistrationAttribution({
+            cookieValue: Cookies.get('utm_info'),
+            searchParams,
+          })
+          rememberRegistrationSuccess({ method: 'email', entryMode, utmInfo })
+          sendGAEvent(
+            utmInfo ? 'user_registration_success_with_utm' : 'user_registration_success',
+            { method: 'email', ...utmInfo, entry_mode: entryMode },
+          )
+          Cookies.remove('utm_info')
+        }
+
         // Track login success event
         trackEvent('user_login_success', {
           method: 'email_code',
@@ -92,7 +109,7 @@ export default function CheckCode() {
           queryClient.removeQueries({ queryKey: consoleQuery.activate.check.get.key() })
           router.replace(`/signin/invite-settings?${searchParams.toString()}`)
         } else {
-          if (!isEndUserSignIn(searchParams)) await queryClient.query(userProfileQueryOptions())
+          if (!isEndUser) await queryClient.query(userProfileQueryOptions())
           replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
         }
       }
@@ -113,7 +130,7 @@ export default function CheckCode() {
         body: {
           email,
           language: locale,
-          ...(isEndUserSignIn(searchParams) ? { mode: 'end_user' } : {}),
+          ...(isEndUser ? { mode: 'end_user' } : {}),
           ...(isTurnstileRequired ? { turnstile_token: turnstileToken } : {}),
         },
       })

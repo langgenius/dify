@@ -6,6 +6,8 @@ const { mockClient, mockConsent } = vi.hoisted(() => ({
   mockClient: {
     sendEvent: vi.fn(),
     setOptOut: vi.fn(),
+    getProfile: vi.fn(),
+    isCurrentSession: vi.fn(),
   },
   mockConsent: {
     value: 'unknown',
@@ -21,9 +23,20 @@ vi.mock('../web-app-client', () => ({
   setWebAppAmplitudeOptOut: (optOut: boolean) => mockClient.setOptOut(optOut),
 }))
 
+vi.mock('@/app/get-query-client', () => ({
+  getQueryClient: () => ({ query: mockClient.getProfile }),
+}))
+
+vi.mock('@/service/webapp-auth', () => ({
+  captureWebAppAuthSession: () => mockClient.isCurrentSession,
+  getWebAppAuthSessionSnapshot: () => 1,
+}))
+
 describe('WebAppAmplitudeProvider', () => {
   beforeEach(() => {
     mockConsent.value = 'unknown'
+    mockClient.getProfile.mockResolvedValue({ id: 'account-id' })
+    mockClient.isCurrentSession.mockReturnValue(true)
   })
 
   it('registers explicit tracking only while analytics consent is granted', () => {
@@ -60,6 +73,37 @@ describe('WebAppAmplitudeProvider', () => {
     trackWebAppEvent('webapp_run', { app_mode: 'workflow' })
 
     expect(mockClient.setOptOut).toHaveBeenLastCalledWith(true)
+    expect(mockClient.sendEvent).not.toHaveBeenCalled()
+  })
+
+  it('sends a consented End User event with the current account ID', async () => {
+    mockConsent.value = 'granted'
+    render(<WebAppAmplitudeProvider />)
+
+    const properties = { entry_point: 'personal_apps', has_workspace: false } as const
+    trackWebAppEvent('end_user_to_builder_cta', properties)
+
+    await vi.waitFor(() =>
+      expect(mockClient.sendEvent).toHaveBeenCalledExactlyOnceWith(
+        'end_user_to_builder_cta',
+        properties,
+        'account-id',
+      ),
+    )
+  })
+
+  it('drops an event if the account session changes during profile resolution', async () => {
+    mockConsent.value = 'granted'
+    render(<WebAppAmplitudeProvider />)
+
+    trackWebAppEvent('end_user_auth_preflight', {
+      action: 'shown',
+      app_id: 'app-id',
+      app_mode: 'workflow',
+    })
+    mockClient.isCurrentSession.mockReturnValue(false)
+
+    await vi.waitFor(() => expect(mockClient.isCurrentSession).toHaveBeenCalledOnce())
     expect(mockClient.sendEvent).not.toHaveBeenCalled()
   })
 })

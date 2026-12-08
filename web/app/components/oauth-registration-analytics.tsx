@@ -1,5 +1,6 @@
 'use client'
 
+import type { RegistrationEntryMode } from './base/amplitude/registration-session-state'
 import Cookies from 'js-cookie'
 import { useEffect, useRef } from 'react'
 import { useAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
@@ -11,10 +12,7 @@ import {
   markOAuthRegistrationGASent,
 } from './base/amplitude/registration-session-state'
 import { rememberRegistrationSuccess } from './base/amplitude/registration-tracking'
-import {
-  OAUTH_NEW_USER_PARAM,
-  readOAuthRegistrationAttribution,
-} from './oauth-registration-attribution'
+import { OAUTH_NEW_USER_PARAM, readRegistrationAttribution } from './oauth-registration-attribution'
 
 const removeOAuthNewUserParam = () => {
   const url = new URL(window.location.href)
@@ -22,16 +20,18 @@ const removeOAuthNewUserParam = () => {
   window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
 }
 
-export function OAuthRegistrationAnalytics() {
+export function OAuthRegistrationAnalytics({
+  entryMode = 'console',
+}: {
+  entryMode?: RegistrationEntryMode
+}) {
   const analyticsConsent = useAnalyticsConsent()
   const searchParams = useSearchParams()
   const oauthNewUserParam = searchParams.get(OAUTH_NEW_USER_PARAM)
   const gaHandledRef = useRef(false)
   const amplitudeHandledRef = useRef(false)
   const cleanedRef = useRef(false)
-  const utmInfoRef = useRef<ReturnType<typeof readOAuthRegistrationAttribution> | undefined>(
-    undefined,
-  )
+  const utmInfoRef = useRef<ReturnType<typeof readRegistrationAttribution> | undefined>(undefined)
 
   useEffect(() => {
     if (oauthNewUserParam === null) {
@@ -50,7 +50,7 @@ export function OAuthRegistrationAnalytics() {
     }
 
     if (utmInfoRef.current === undefined) {
-      utmInfoRef.current = readOAuthRegistrationAttribution({
+      utmInfoRef.current = readRegistrationAttribution({
         cookieValue: Cookies.get('utm_info'),
         searchParams,
       })
@@ -65,6 +65,7 @@ export function OAuthRegistrationAnalytics() {
         sendGAEvent(eventName, {
           method: 'oauth',
           ...utmInfo,
+          entry_mode: entryMode,
         })
         markOAuthRegistrationGASent()
       }
@@ -74,7 +75,7 @@ export function OAuthRegistrationAnalytics() {
       (analyticsConsent === 'unknown' || analyticsConsent === 'granted') &&
       !amplitudeHandledRef.current
     ) {
-      const persisted = rememberRegistrationSuccess({ method: 'oauth', utmInfo })
+      const persisted = rememberRegistrationSuccess({ method: 'oauth', entryMode, utmInfo })
       if (!persisted) return
       amplitudeHandledRef.current = true
     }
@@ -84,7 +85,7 @@ export function OAuthRegistrationAnalytics() {
       Cookies.remove('utm_info')
       removeOAuthNewUserParam()
     }
-  }, [analyticsConsent, oauthNewUserParam, searchParams])
+  }, [analyticsConsent, entryMode, oauthNewUserParam, searchParams])
 
   return null
 }

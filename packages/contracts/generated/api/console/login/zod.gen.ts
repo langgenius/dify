@@ -6,6 +6,7 @@ import * as z from 'zod'
  * WebAppAccountSessionResponse
  */
 export const zWebAppAccountSessionResponse = z.object({
+  account_id: z.string().nullish(),
   logged_in: z.boolean(),
   login_code: z.string().nullish(),
   redirect_url: z.string().nullable(),

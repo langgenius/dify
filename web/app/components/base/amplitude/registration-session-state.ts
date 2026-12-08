@@ -14,12 +14,14 @@ export const ATTRIBUTION_KEYS = [
 ] as const
 
 export type RegistrationMethod = (typeof REGISTRATION_METHODS)[number]
+export type RegistrationEntryMode = 'console' | 'end_user'
 export type RegistrationAttribution = Partial<Record<(typeof ATTRIBUTION_KEYS)[number], string>>
 
 export type RegistrationIntent = {
   registrationId: string
   occurredAt: number
   method: RegistrationMethod
+  entryMode: RegistrationEntryMode
   attribution: RegistrationAttribution
 }
 

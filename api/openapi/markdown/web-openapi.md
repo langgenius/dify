@@ -3797,6 +3797,7 @@ in form definition, or a variable while the workflow is running.
 | email | string |  | Yes |
 | has_owned_tenant | boolean | Whether the Account owns an existing tenant, including archived tenants. Null means unavailable. | No |
 | has_tenant | boolean | Whether the Account has a tenant membership, including ownership. Null means unavailable. | No |
+| id | string | Stable ID of the authenticated Account. | No |
 | interface_language | string |  | Yes |
 | interface_theme | string |  | Yes |
 | is_password_set | boolean |  | Yes |

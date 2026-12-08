@@ -67,6 +67,7 @@ describe('AmplitudeIdentitySync', () => {
     await waitFor(() => expect(mockTrackEvent).toHaveBeenCalledTimes(1))
     expect(mockSetUserId).toHaveBeenCalledWith('person@example.com')
     expect(mockSetUserProperties).toHaveBeenCalledExactlyOnceWith({
+      account_id: 'account-id',
       email: 'person@example.com',
       name: 'Person',
       has_password: true,

@@ -58,9 +58,26 @@ class WebLoginUnavailableError(Exception):
 
 
 @dataclass(frozen=True)
+class WebAppLoginAuthorization:
+    """Validated callback and verified account for an App-scoped grant."""
+
+    callback_url: str
+    account_id: str
+
+
+@dataclass(frozen=True)
+class WebPortalLoginAuthorization:
+    """One-use portal grant and its verified account."""
+
+    login_code: str
+    account_id: str
+
+
+@dataclass(frozen=True)
 class WebLoginSession:
     access_token: str
     expires_at: int
+    account_id: str
 
 
 class WebLoginGrantStore(Protocol):
@@ -117,7 +134,7 @@ class WebLoginHandoffService:
             raise ValueError("Invalid Web App login target.")
         return redirect_url
 
-    def authorize(self, target: WebLoginTarget, access_token: str) -> str:
+    def authorize(self, target: WebLoginTarget, access_token: str) -> WebAppLoginAuthorization:
         """Return a PKCE callback for an admitted Console Account and an active, matching App."""
         redirect_url = self.validate_target(target)
         account_id, login_expires_at = self._console_identity(access_token)
@@ -136,7 +153,7 @@ class WebLoginHandoffService:
             ),
         )
         base = urlsplit(self._app_web_url or self._console_web_url)
-        return urlunsplit(
+        callback_url = urlunsplit(
             (
                 base.scheme,
                 base.netloc,
@@ -145,6 +162,8 @@ class WebLoginHandoffService:
                 "",
             )
         )
+
+        return WebAppLoginAuthorization(callback_url=callback_url, account_id=account_id)
 
     def personal_session(self, access_token: str) -> WebLoginSession:
         """Issue a personal portal session for a verified Console identity, then record its handoff."""
@@ -155,12 +174,12 @@ class WebLoginHandoffService:
         self._onboarding.record_end_user_handoff(account_id, occurred_at=self._now())
         return session
 
-    def authorize_portal(self, *, access_token: str, code_challenge: str) -> str:
+    def authorize_portal(self, *, access_token: str, code_challenge: str) -> WebPortalLoginAuthorization:
         """Issue a short-lived portal grant for a verified Console session and a validated S256 challenge."""
         if not self._enabled:
             raise WebPassportAccountExchangeDisabledError()
         account_id, login_expires_at = self._console_identity(access_token)
-        return self._store_grant(
+        login_code = self._store_grant(
             WebPortalLoginGrant(
                 kind="portal",
                 account_id=account_id,
@@ -169,6 +188,8 @@ class WebLoginHandoffService:
                 code_challenge=code_challenge,
             ),
         )
+
+        return WebPortalLoginAuthorization(login_code=login_code, account_id=account_id)
 
     def _store_grant(self, grant: WebLoginGrantRecord) -> str:
         """Record the handoff and return its opaque code only after the App or portal grant is stored by digest."""
@@ -254,6 +275,7 @@ class WebLoginHandoffService:
                 }
             ),
             expires_at=expires_at,
+            account_id=account_id,
         )
 
     @staticmethod

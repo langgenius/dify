@@ -3,19 +3,20 @@
 import { useSelectedLayoutSegments } from '@/next/navigation'
 import Script from '@/next/script'
 import { GoogleAnalyticsTagScripts, GoogleConsentDefaults } from '../ga'
+import { AnalyticsDisabled } from './analytics-disabled'
 import { ConsoleAnalyticsRuntime } from './console-analytics-runtime'
 import { WebAppAnalyticsRuntime } from './web-app-analytics-runtime'
-
-const WEBAPP_ROUTE_GROUP_SEGMENT = '(webapp)'
 
 type CloudAnalyticsLayoutBoundaryProps = {
   cookieYesSiteKey: string
   nonce?: string
+  webAppOnly?: boolean
 }
 
 export function CloudAnalyticsLayoutBoundary({
   cookieYesSiteKey,
   nonce,
+  webAppOnly = false,
 }: CloudAnalyticsLayoutBoundaryProps) {
   const layoutSegments = useSelectedLayoutSegments()
   const cookieYesScript = (
@@ -28,7 +29,7 @@ export function CloudAnalyticsLayoutBoundary({
     />
   )
 
-  if (layoutSegments.includes(WEBAPP_ROUTE_GROUP_SEGMENT)) {
+  if (layoutSegments.includes('(webapp)') || layoutSegments.includes('(end-user)')) {
     return (
       <>
         {cookieYesScript}
@@ -36,6 +37,8 @@ export function CloudAnalyticsLayoutBoundary({
       </>
     )
   }
+
+  if (webAppOnly) return <AnalyticsDisabled />
 
   return (
     <>

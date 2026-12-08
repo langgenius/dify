@@ -2,6 +2,7 @@ import { zLicenseStatus } from '@dify/contracts/api/console/system-features/zod.
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { flushEndUserRegistrationBeforeRedirect } from '@/app/components/base/amplitude/registration-tracking'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
@@ -119,8 +120,21 @@ function NormalForm() {
   useEffect(() => {
     if (isEndUser) {
       if (accountSession.data?.logged_in && accountCallback) {
-        if (!accountInput?.app_code && !accountInput?.code_challenge) startWebAppAccountSession()
-        replaceLoginRedirect({ kind: 'absolute', href: accountCallback }, router.replace, basePath)
+        const redirect = () => {
+          if (!accountInput?.app_code && !accountInput?.code_challenge) startWebAppAccountSession()
+          replaceLoginRedirect(
+            { kind: 'absolute', href: accountCallback },
+            router.replace,
+            basePath,
+          )
+        }
+        let active = true
+        void flushEndUserRegistrationBeforeRedirect(accountSession.data.account_id).then(() => {
+          if (active) redirect()
+        })
+        return () => {
+          active = false
+        }
       }
       return
     }

@@ -842,11 +842,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/amplitude/WebAppAmplitudeProvider.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/base/analytics-consent/__tests__/cookieyes-consent-bridge.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1

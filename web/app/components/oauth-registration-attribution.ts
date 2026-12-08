@@ -40,7 +40,7 @@ const parseCookieUtmInfo = (raw: string | undefined) => {
   }
 }
 
-export const readOAuthRegistrationAttribution = ({
+export const readRegistrationAttribution = ({
   cookieValue,
   searchParams,
 }: {
@@ -57,7 +57,7 @@ export const readOAuthRegistrationAttribution = ({
 export const reportOAuthRegistrationIfNewUser = (searchParams: SearchParamReader) => {
   if (searchParams.get(OAUTH_NEW_USER_PARAM) !== 'true') return false
 
-  const utmInfo = readOAuthRegistrationAttribution({
+  const utmInfo = readRegistrationAttribution({
     cookieValue: Cookies.get('utm_info'),
     searchParams,
   })
@@ -66,8 +66,9 @@ export const reportOAuthRegistrationIfNewUser = (searchParams: SearchParamReader
     sendGAEvent(eventName, {
       method: 'oauth',
       ...utmInfo,
+      entry_mode: 'console',
     })
     markOAuthRegistrationGASent()
   }
-  return rememberRegistrationSuccess({ method: 'oauth', utmInfo })
+  return rememberRegistrationSuccess({ method: 'oauth', entryMode: 'console', utmInfo })
 }

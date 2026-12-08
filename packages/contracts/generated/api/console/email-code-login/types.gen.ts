@@ -77,7 +77,8 @@ export type EmailCodeLoginPayload = {
   turnstile_token?: string | null
 }
 
-export type SimpleResultResponse = {
+export type EmailCodeLoginResponse = {
+  account_created?: boolean | null
   result: string
 }
 
@@ -175,7 +176,7 @@ export type PostEmailCodeLoginValidityError =
   PostEmailCodeLoginValidityErrors[keyof PostEmailCodeLoginValidityErrors]
 
 export type PostEmailCodeLoginValidityResponses = {
-  200: SimpleResultResponse
+  200: EmailCodeLoginResponse
 }
 
 export type PostEmailCodeLoginValidityResponse =

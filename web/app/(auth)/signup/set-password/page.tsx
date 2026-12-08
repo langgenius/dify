@@ -82,13 +82,14 @@ const ChangePasswordForm = () => {
           // Defer the Amplitude event until the user ID is attached. The app context
           // external sync replays it after setUserId runs once the redirect lands on /apps.
           // Firing it here would record it under an anonymous Amplitude profile.
-          rememberRegistrationSuccess({ method: 'email', utmInfo })
+          rememberRegistrationSuccess({ method: 'email', entryMode: 'console', utmInfo })
 
           sendGAEvent(
             utmInfo ? 'user_registration_success_with_utm' : 'user_registration_success',
             {
               method: 'email',
               ...utmInfo,
+              entry_mode: 'console',
             },
           )
           Cookies.remove('utm_info') // Clean up: remove utm_info cookie

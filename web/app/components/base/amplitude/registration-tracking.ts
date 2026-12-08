@@ -1,12 +1,13 @@
 import type {
   RegistrationAttribution,
+  RegistrationEntryMode,
   RegistrationIntent,
   RegistrationMethod,
 } from './registration-session-state'
 import type { AnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
 import { v4 as uuid4 } from 'uuid'
 import { getAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
-import { getIsAmplitudeInitialized } from './init'
+import { getIsAmplitudeInitialized, subscribeAmplitudeInitialization } from './init'
 import {
   ATTRIBUTION_KEYS,
   clearRegistrationFlushRetry,
@@ -18,7 +19,7 @@ import {
   removeStoredRegistrationMarker,
   scheduleRegistrationFlushRetry,
 } from './registration-session-state'
-import { trackEvent } from './utils'
+import { flushEvents, trackEvent } from './utils'
 
 const REGISTRATION_MARKER_VERSION = 2
 const REGISTRATION_MARKER_TTL_MS = 24 * 60 * 60 * 1000
@@ -27,6 +28,7 @@ const REGISTRATION_MARKER_TTL_MS = 24 * 60 * 60 * 1000
 const REGISTRATION_FUTURE_CLOCK_SKEW_ALLOWANCE_MS = 5 * 60 * 1000
 const SUCCESSFUL_TRACK_RESULT_MIN = 200
 const SUCCESSFUL_TRACK_RESULT_MAX = 299
+const END_USER_HANDOFF_FLUSH_TIMEOUT_MS = 500
 
 const REGISTRATION_EVENT_NAMES = [
   'user_registration_success',
@@ -80,11 +82,13 @@ export const normalizeRegistrationAttribution = (
 
 const createRegistrationIntent = (
   method: RegistrationMethod,
+  entryMode: RegistrationEntryMode,
   utmInfo?: Record<string, unknown> | null,
 ): RegistrationIntent => ({
   registrationId: createRegistrationId(),
   occurredAt: Date.now(),
   method,
+  entryMode,
   attribution: normalizeRegistrationAttribution(utmInfo) ?? {},
 })
 
@@ -113,9 +117,11 @@ const storeRegistrationIntent = (intent: RegistrationIntent) => {
 
 export const rememberRegistrationSuccess = ({
   method,
+  entryMode = 'console',
   utmInfo,
 }: {
   method: RegistrationMethod
+  entryMode?: RegistrationEntryMode
   utmInfo?: Record<string, unknown> | null
 }) => {
   const consent = getAnalyticsConsent()
@@ -126,7 +132,7 @@ export const rememberRegistrationSuccess = ({
 
   // Persist even while consent is unknown. Flush waits for grant + Amplitude init
   // + user identity, so a later full-page redirect still has the marker.
-  return storeRegistrationIntent(createRegistrationIntent(method, utmInfo))
+  return storeRegistrationIntent(createRegistrationIntent(method, entryMode, utmInfo))
 }
 
 export const coordinateRegistrationConsent = (consent: AnalyticsConsent) => {
@@ -162,18 +168,25 @@ const parsePendingRegistration = (raw: string): PendingRegistrationSuccessEvent 
     if (value.expiresAt !== value.occurredAt + REGISTRATION_MARKER_TTL_MS) return null
     if (!isRegistrationEventName(value.eventName)) return null
     if (!isRegistrationMethod(value.method)) return null
+    if (
+      value.entryMode !== undefined &&
+      value.entryMode !== 'console' &&
+      value.entryMode !== 'end_user'
+    )
+      return null
     if (!isRegistrationAttribution(value.attribution)) return null
 
     const hasAttribution = Object.keys(value.attribution).length > 0
     if (hasAttribution !== (value.eventName === 'user_registration_success_with_utm')) return null
 
-    return value as PendingRegistrationSuccessEvent
+    // Earlier markers were emitted only by Console registration.
+    return { ...value, entryMode: value.entryMode ?? 'console' } as PendingRegistrationSuccessEvent
   } catch {
     return null
   }
 }
 
-const runRegistrationFlush = async (generation: number) => {
+const runRegistrationFlush = async (generation: number, endUserAccountId?: string) => {
   const isStale = () => generation !== getRegistrationDeliveryGeneration()
   if (isStale()) return
 
@@ -210,6 +223,7 @@ const runRegistrationFlush = async (generation: number) => {
       removeStoredRegistrationMarker(storage)
       return
     }
+    if (pending.entryMode === 'end_user' && !endUserAccountId) return
 
     let trackResult: ReturnType<typeof trackEvent>
     try {
@@ -217,6 +231,7 @@ const runRegistrationFlush = async (generation: number) => {
         pending.eventName,
         {
           method: pending.method,
+          entry_mode: pending.entryMode,
           ...pending.attribution,
           registration_id: pending.registrationId,
           event_version: REGISTRATION_MARKER_VERSION,
@@ -225,6 +240,7 @@ const runRegistrationFlush = async (generation: number) => {
         {
           insert_id: pending.registrationId,
           time: pending.occurredAt,
+          ...(pending.entryMode === 'end_user' && { user_id: endUserAccountId }),
         },
       )
     } catch {
@@ -248,10 +264,13 @@ const runRegistrationFlush = async (generation: number) => {
     } catch {
       return
     }
-    if (currentRaw !== raw) continue
+    if (currentRaw !== raw) {
+      if (endUserAccountId) return
+      continue
+    }
     if (!acknowledged) {
       scheduleRegistrationFlushRetry(() => {
-        void flushRegistrationSuccess()
+        void flushRegistrationSuccess(endUserAccountId)
       })
       return
     }
@@ -262,13 +281,62 @@ const runRegistrationFlush = async (generation: number) => {
   }
 }
 
-export function flushRegistrationSuccess() {
+export function flushRegistrationSuccess(endUserAccountId?: string) {
   const generation = getRegistrationDeliveryGeneration()
   if (activeFlush?.generation === generation) return activeFlush.promise
 
-  const promise = runRegistrationFlush(generation).finally(() => {
+  const promise = runRegistrationFlush(generation, endUserAccountId).finally(() => {
     if (activeFlush?.promise === promise) activeFlush = null
   })
   activeFlush = { generation, promise }
   return promise
+}
+
+export async function flushEndUserRegistrationBeforeRedirect(accountId?: string | null) {
+  const storage = getRegistrationSessionStorage()
+  if (!storage) return
+  let raw: string
+  try {
+    const stored = storage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)
+    if (!stored || parsePendingRegistration(stored)?.entryMode !== 'end_user') return
+    raw = stored
+  } catch {
+    return
+  }
+
+  // The Web App may be on another origin and cannot read this pending marker.
+  // Give an already-consented SDK a chance to deliver before leaving the login origin.
+  let unsubscribe: (() => void) | undefined
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  try {
+    const consent = getAnalyticsConsent()
+    if (!accountId || consent === 'denied' || consent === 'disabled') return
+    const endUserAccountId = accountId
+    const deliver = async () => {
+      if (!getIsAmplitudeInitialized()) {
+        await new Promise<void>((resolve) => {
+          unsubscribe = subscribeAmplitudeInitialization(resolve)
+        })
+      }
+      await Promise.all([flushRegistrationSuccess(endUserAccountId), flushEvents()?.promise])
+    }
+    await Promise.race([
+      deliver(),
+      new Promise<void>((resolve) => {
+        timeout = setTimeout(resolve, END_USER_HANDOFF_FLUSH_TIMEOUT_MS)
+      }),
+    ])
+  } catch {
+    // Delivery failures must never prevent a successful sign-in.
+  } finally {
+    unsubscribe?.()
+    clearTimeout(timeout)
+    // A later account can reuse this tab. Never replay an unconfirmed handoff under that identity.
+    try {
+      if (storage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY) === raw) {
+        clearRegistrationFlushRetry()
+        removeStoredRegistrationMarker(storage)
+      }
+    } catch {}
+  }
 }

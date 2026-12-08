@@ -79,4 +79,20 @@ describe('CloudAnalyticsLayoutBoundary', () => {
     expect(screen.queryByTestId('console-analytics-runtime')).not.toBeInTheDocument()
     expect(screen.getByTestId('web-app-analytics-runtime')).toBeInTheDocument()
   })
+
+  it('keeps console analytics off the consumer host and tracks Personal Apps through the Web App runtime', () => {
+    const { container, rerender } = render(
+      <CloudAnalyticsLayoutBoundary cookieYesSiteKey="site-key" webAppOnly />,
+    )
+
+    expect(container.querySelectorAll('script')).toHaveLength(0)
+    expect(screen.queryByTestId('console-analytics-runtime')).not.toBeInTheDocument()
+
+    mockState.layoutSegments = ['(end-user)', 'my-apps']
+    rerender(<CloudAnalyticsLayoutBoundary cookieYesSiteKey="site-key" webAppOnly />)
+
+    expect(container.querySelectorAll('script')).toHaveLength(1)
+    expect(container.querySelector('script[data-id="cookieyes"]')).toBeInTheDocument()
+    expect(screen.getByTestId('web-app-analytics-runtime')).toBeInTheDocument()
+  })
 })

@@ -8965,7 +8965,7 @@ Delete an API key for a dataset
 
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
-| 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 200 | Success | **application/json**: [EmailCodeLoginResponse](#emailcodeloginresponse)<br> |
 | 400 | Bad Request | **application/json**: [AccountBannedError](#accountbannederror)<br>[AccountInFreezeError](#accountinfreezeerror)<br>[AccountNotFoundError](#accountnotfounderror)<br>[EmailCodeError](#emailcodeerror)<br>[EmailDomainSuspendedError](#emaildomainsuspendederror)<br>[InvalidEmailError](#invalidemailerror)<br>[InvalidOrExpiredTokenError](#invalidorexpiredtokenerror)<br>[LimitExceededError](#limitexceedederror)<br>[NormalizedEmailAlreadyInUseError](#normalizedemailalreadyinuseerror)<br>[NotAllowedCreateWorkspaceError](#notallowedcreateworkspaceerror)<br>[TurnstileVerificationFailedError](#turnstileverificationfailederror)<br>[ErrorResponse](#errorresponse)<br> |
 | 503 | Service Unavailable | **application/json**: [EmailCodeLoginServiceUnavailableError](#emailcodeloginserviceunavailableerror)<br>[TurnstileServiceUnavailableError](#turnstileserviceunavailableerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
@@ -30336,6 +30336,13 @@ Too many login emails have been sent. Please try again in {minutes} minutes.
 | ---- | ---- | ----------- | -------- |
 | EmailCodeLoginRateLimitExceededError |  | Too many login emails have been sent. Please try again in {minutes} minutes. |  |
 
+#### EmailCodeLoginResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| account_created | boolean | True when email-code verification created an Account. Omitted for a returning Account. | No |
+| result | string | Operation result. | Yes |
+
 #### EmailCodeLoginServiceUnavailableError
 
 Email code verification is temporarily unavailable. Please try again later.
@@ -43936,6 +43943,7 @@ The app access service is unavailable. Try again later.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| account_id | string | Stable Account ID from the verified session. Omitted before authentication. | No |
 | logged_in | boolean |  | Yes |
 | login_code | string | One-use portal code to exchange on the Webapp API using the matching PKCE verifier. | No |
 | redirect_url | string |  | Yes |

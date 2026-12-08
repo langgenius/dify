@@ -3,7 +3,7 @@ import { getOptionalSystemFeatures } from '@/features/system-features/server'
 import { headers } from '@/next/headers'
 import { AnalyticsDisabled } from './analytics-disabled'
 import { CloudAnalyticsLayoutBoundary } from './cloud-analytics-layout-boundary'
-import { isCloudAnalyticsRequest } from './request-boundary'
+import { getCloudAnalyticsScope } from './request-boundary'
 
 export async function CloudAnalytics() {
   const systemFeatures = await getOptionalSystemFeatures()
@@ -12,17 +12,24 @@ export async function CloudAnalytics() {
 
   const requestHeaders = await headers()
   const requestHost = requestHeaders.get('x-forwarded-host') || requestHeaders.get('host')
-  const enabled = isCloudAnalyticsRequest({
+  const scope = getCloudAnalyticsScope({
     cookieYesSiteKey: COOKIEYES_SITE_KEY,
     deploymentEdition: systemFeatures.deployment_edition,
     isProd: IS_PROD,
     requestHost,
     webPrefix: WEB_PREFIX,
+    appWebUrl: systemFeatures.webapp_url,
   })
 
-  if (!enabled) return <AnalyticsDisabled />
+  if (!scope) return <AnalyticsDisabled />
 
   const nonce = requestHeaders.get('x-nonce') ?? undefined
 
-  return <CloudAnalyticsLayoutBoundary cookieYesSiteKey={COOKIEYES_SITE_KEY} nonce={nonce} />
+  return (
+    <CloudAnalyticsLayoutBoundary
+      cookieYesSiteKey={COOKIEYES_SITE_KEY}
+      nonce={nonce}
+      webAppOnly={scope === 'webapp'}
+    />
+  )
 }

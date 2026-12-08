@@ -167,4 +167,17 @@ describe('WebApp Amplitude client', () => {
     expect(mockWebAppClient.init).not.toHaveBeenCalled()
     expect(mockWebAppClient.track).not.toHaveBeenCalled()
   })
+
+  it('uses the account ID as the event user ID without assigning it to later anonymous runs', async () => {
+    setWebAppAmplitudeOptOut(false)
+    const properties = { entry_point: 'web_app', has_workspace: true } as const
+
+    await sendWebAppAmplitudeEvent('end_user_to_builder_cta', properties, 'account-id')
+    await sendWebAppAmplitudeEvent('webapp_run', { app_mode: 'workflow' })
+
+    expect(mockWebAppClient.track.mock.calls).toEqual([
+      ['end_user_to_builder_cta', properties, { user_id: 'account-id' }],
+      ['webapp_run', { app_mode: 'workflow' }],
+    ])
+  })
 })

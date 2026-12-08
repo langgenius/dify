@@ -56,6 +56,7 @@ from services.account.login_adapters import RedisAccountSessionGateway, SQLAlche
 from services.entities.account_entities import AccountSessionTokens
 from services.entities.account_login_entities import (
     EmailCodeLoginCommand,
+    EmailCodeLoginResult,
     EmailCodeSendCommand,
     LoginMode,
     PasswordLoginCommand,
@@ -79,6 +80,7 @@ class FakeAuthenticationService:
     refresh_tokens: list[str] = field(default_factory=list)
     refresh_modes: list[LoginMode] = field(default_factory=list)
     workspace_found: bool = True
+    account_created: bool = False
 
     def _raise_if_needed(self) -> None:
         if self.error is not None:
@@ -105,10 +107,10 @@ class FakeAuthenticationService:
         self._raise_if_needed()
         return "email-code-token"
 
-    def login_with_email_code(self, command: EmailCodeLoginCommand) -> AccountSessionTokens:
+    def login_with_email_code(self, command: EmailCodeLoginCommand) -> EmailCodeLoginResult:
         self.email_code_login_commands.append(command)
         self._raise_if_needed()
-        return TOKENS
+        return EmailCodeLoginResult(tokens=TOKENS, account_created=self.account_created)
 
     def refresh(self, refresh_token: str, *, mode: LoginMode = LoginMode.CONSOLE) -> AccountSessionTokens:
         self.refresh_modes.append(mode)
@@ -283,6 +285,28 @@ def test_email_code_login_decodes_code_and_serializes_tokens(
             invite_token="invite-token",
         )
     ]
+
+
+def test_end_user_email_code_login_reports_a_created_account(
+    app: Flask, service: FakeAuthenticationService, config_overrides: Callable[..., None]
+) -> None:
+    config_overrides(WEBAPP_ACCOUNT_PASSPORT_ENABLED=True)
+    service.account_created = True
+    with app.test_request_context(
+        "/email-code-login/validity",
+        method="POST",
+        json={
+            "email": "User@Example.com",
+            "code": _encode("123456"),
+            "token": TEST_TOKEN,
+            "mode": "end_user",
+        },
+    ):
+        response = login.EmailCodeLoginApi().post()
+
+    assert response.json == {"result": "success", "account_created": True}
+    assert response.headers["Cache-Control"] == "no-store"
+    assert service.email_code_login_commands[0].mode is LoginMode.END_USER
 
 
 def test_logout_revokes_cookie_and_clears_framework_identity(

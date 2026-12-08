@@ -4,23 +4,27 @@ import {
 } from '../registration-session-state'
 import {
   coordinateRegistrationConsent,
+  flushEndUserRegistrationBeforeRedirect,
   flushRegistrationSuccess,
   rememberRegistrationSuccess,
   subscribeRegistrationSuccess,
 } from '../registration-tracking'
 
 const mockTrackEvent = vi.hoisted(() => vi.fn())
+const mockFlushEvents = vi.hoisted(() => vi.fn())
 const mockAmplitudeInitialized = vi.hoisted(() => ({ value: true }))
 const mockConsent = vi.hoisted(() => ({
   value: 'granted' as 'unknown' | 'denied' | 'granted' | 'disabled',
 }))
 
 vi.mock('../utils', () => ({
+  flushEvents: mockFlushEvents,
   trackEvent: (...args: unknown[]) => mockTrackEvent(...args),
 }))
 
 vi.mock('../init', () => ({
   getIsAmplitudeInitialized: () => mockAmplitudeInitialized.value,
+  subscribeAmplitudeInitialization: () => () => {},
 }))
 
 vi.mock('@/app/components/base/analytics-consent/consent-store', () => ({
@@ -98,6 +102,7 @@ describe('registration tracking', () => {
         expiresAt: occurredAt + 24 * 60 * 60 * 1000,
         eventName: 'user_registration_success_with_utm',
         method: 'email',
+        entryMode: 'console',
         attribution: {
           utm_source: 'linkedin',
           utm_medium: 'social',
@@ -222,6 +227,7 @@ describe('registration tracking', () => {
         'user_registration_success_with_utm',
         {
           method: 'oauth',
+          entry_mode: 'console',
           utm_source: 'blog',
           registration_id: '11111111-1111-4111-8111-111111111111',
           event_version: 2,
@@ -545,6 +551,58 @@ describe('registration tracking', () => {
       expect(rememberRegistrationSuccess({ method: 'email' })).toBe(false)
       await expect(flushRegistrationSuccess()).resolves.toBeUndefined()
       expect(mockTrackEvent).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('End User sign-in handoff', () => {
+    it('uses the verified Account ID and retains attribution on the existing registration event', async () => {
+      rememberRegistrationSuccess({
+        method: 'oauth',
+        entryMode: 'end_user',
+        utmInfo: { utm_source: 'blog' },
+      })
+
+      await flushRegistrationSuccess()
+      expect(mockTrackEvent).not.toHaveBeenCalled()
+
+      await flushEndUserRegistrationBeforeRedirect('end-user-account')
+
+      expect(mockTrackEvent).toHaveBeenCalledExactlyOnceWith(
+        'user_registration_success_with_utm',
+        expect.objectContaining({ method: 'oauth', entry_mode: 'end_user', utm_source: 'blog' }),
+        expect.objectContaining({ user_id: 'end-user-account' }),
+      )
+      expect(mockFlushEvents).toHaveBeenCalledOnce()
+      expect(window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)).toBeNull()
+    })
+
+    it('discards an unconfirmed handoff so another Account cannot send it later', async () => {
+      vi.useFakeTimers()
+      mockAmplitudeInitialized.value = false
+      rememberRegistrationSuccess({ method: 'email', entryMode: 'end_user' })
+
+      const handoff = flushEndUserRegistrationBeforeRedirect('first-account')
+      await vi.advanceTimersByTimeAsync(500)
+      await handoff
+
+      mockAmplitudeInitialized.value = true
+      await flushEndUserRegistrationBeforeRedirect('second-account')
+      expect(mockTrackEvent).not.toHaveBeenCalled()
+      expect(window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)).toBeNull()
+    })
+
+    it('still delivers a marker saved by the previous Console-only registration flow', async () => {
+      rememberRegistrationSuccess({ method: 'email' })
+      const { entryMode: _entryMode, ...legacy } = getStoredMarker()
+      window.sessionStorage.setItem(REGISTRATION_SUCCESS_STORAGE_KEY, JSON.stringify(legacy))
+
+      await flushRegistrationSuccess()
+
+      expect(mockTrackEvent).toHaveBeenCalledExactlyOnceWith(
+        'user_registration_success',
+        expect.objectContaining({ method: 'email', entry_mode: 'console' }),
+        expect.not.objectContaining({ user_id: expect.anything() }),
+      )
     })
   })
 })

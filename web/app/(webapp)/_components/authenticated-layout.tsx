@@ -72,6 +72,7 @@ const AuthenticatedApp = ({
     isInstalledApp: false,
   })
   const entry = getWebAppEntryState({
+    app: appInfo,
     parameters: appParams,
     loginStatus,
     loginStatusError: Boolean(loginStatusError),
