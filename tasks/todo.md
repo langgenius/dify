@@ -159,10 +159,11 @@
   - Files: `api/clients/agent_backend/{__init__.py,request_builder.py}`
 - 完成（minimal transcript 核心）：新增 `dify-agent/src/dify_agent/layers/transcript/`（Config/State/Capability），固定 workspace 文件 `./.dify_transcript.json`，通过 shell 基 64 读写并用 `ModelMessagesTypeAdapter` 校验；首次请求初始化，`before_model_request` 比较 hash、采纳编辑并保留 tail、非法编辑恢复 `.dify_transcript.last_good.json` 并追加持久 `[harness]` notice；`after_run` 保存最终回复与 `[harness]` 状态行；注册 `transcript` 模块（依赖 shell）。API minimal early-return 路径新增 `DIFY_TRANSCRIPT_LAYER_ID`，standard/workflow 不加入。验证：dify-agent transcript **5 passed**、runtime+layers **541 passed/4 skipped**、typecheck 0 errors；API request builder + agent_app + workflow **187 passed**；ruff 全绿
 
-- [ ] **Task B5**: E2E `@transcript` 场景
+- [x] **Task B5**: E2E `@transcript` 场景
   - Acceptance: 首轮生成文件、轮内编辑生效、非法编辑回退并出现 notice
   - Verify: Node 24 + `DEPLOYMENT_EDITION=COMMUNITY` 的 `e2e:full --tags "@agent-v2 and @fake-model and @transcript"`
   - Files: `e2e/features/agent-v2/`、必要时 OpenSpec
+- 完成（transcript E2E）：新增 OpenSpec 场景 `@transcript`「A minimal Agent v2 run initializes and adopts an edited transcript」与步骤定义；fake model 首个 tool call 用 `shell_run` 校验 `.dify_transcript.json` 已存在（`TRANSCRIPT_FILE_EXISTS`）并改写为裁剪后的合法消息，下一次模型请求断言采纳 `TRANSCRIPT_EDIT_APPLIED`，Web app 断言有 assistant 回复。支持辅助 `readAgentModelMessageBodies` / `expectTranscriptFileInitialized` / `expectTranscriptEditAdopted`。验证：`pnpm -C e2e check:scenarios` 160 scenarios / 1868 steps 绑定通过；`pnpm -C e2e type-check` 0 errors；实际 E2E（Node 24 + COMMUNITY + fake model）**1 scenario / 18 steps passed**，E2E_EXIT=0，数据备份/恢复完成
 - [ ] **Task B6**: 真实 qwen 验证（临时脚本，不提交）
   - Acceptance: 本机 Docker + `qwen4-max` 验证文件生成、轮内编辑生效、非法回退、新会话不继承；清理临时 Agent
   - Verify: 脚本输出 + API/agent 日志

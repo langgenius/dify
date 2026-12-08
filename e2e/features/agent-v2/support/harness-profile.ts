@@ -133,6 +133,49 @@ export async function readAgentModelRequest(
   }
 }
 
+export async function readAgentModelMessageBodies(): Promise<ModelMessage[][]> {
+  const server = await getFakeModelServer()
+  return server
+    .getRequests()
+    .map(readModelRequest)
+    .filter((body): body is ModelRequestBody => body !== undefined)
+    .map((body) => body.messages ?? [])
+}
+
+export async function expectTranscriptFileInitialized() {
+  await expect
+    .poll(
+      async () => {
+        const bodies = await readAgentModelMessageBodies()
+        return bodies.some((messages) =>
+          messages.some((message) =>
+            messageText(message.content).includes('TRANSCRIPT_FILE_EXISTS'),
+          ),
+        )
+      },
+      { timeout: 60_000 },
+    )
+    .toBe(true)
+}
+
+export async function expectTranscriptEditAdopted() {
+  await expect
+    .poll(
+      async () => {
+        const bodies = await readAgentModelMessageBodies()
+        return bodies.some((messages) =>
+          messages.some(
+            (message) =>
+              message.role === 'user' &&
+              messageText(message.content).includes('TRANSCRIPT_EDIT_APPLIED'),
+          ),
+        )
+      },
+      { timeout: 60_000 },
+    )
+    .toBe(true)
+}
+
 export async function expectModelToolSurface(toolName: string) {
   const { toolNames } = await readAgentModelRequest()
 
