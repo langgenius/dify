@@ -1,7 +1,7 @@
 # Spec: Agent V2 Minimal Transcript（config_note 回退 + FreeHand transcript.json）
 
 > 状态：已批准（2026-12-08）；实现计划见 `tasks/plan.md` 的 “Plan v2”
-> 本规格**覆写**上一版 minimal-harness 规格；已实现的 minimal-harness 能力（profile、shell_run-only、关闭压缩、receipt）保留，不在本次回退范围。
+> 本规格**覆写**上一版 minimal-harness 规格；已实现的 minimal-harness 能力（profile、shell_run-only、关闭压缩、receipt）保留。新决策：minimal 与 standard 对齐知识库/工具能力，minimal 仍保留 shell/config 指令裁剪、compaction off 与 receipt。
 > 参考：论文《Freehand: The Bitter Lesson Comes to Agent Harnesses》(arXiv:2612.02442) Appendix B / §3 / §5.4，以及 `microsoft/FreeHand` 源码中的 `transcript.json` 采纳机制。
 > 决策（2026-12-08 澄清）：config_note **完整回退到 upstream 初始 AgentV2 行为**；transcript **每次模型请求前**采纳；格式使用 **Pydantic AI `ModelMessage` 原生 JSON**；覆写根 `SPEC.md`；验收为 **单测 + E2E + 真实 qwen**。
 > 决策（2026-12-08 确认）：文件名 `./.dify_transcript.json`；**不设字节上限**（忠实 FreeHand；上下文失控依赖现有上下文窗口、工具输出上限、模型自我管理与可选 compaction）；错误提示使用 **持久 notice message**；保存时机为 **工具执行完之后**采纳编辑、追加 tail 与状态行、再保存；其余按 FreeHand。
@@ -52,6 +52,8 @@
 
 **保留**：minimal harness 的 `harness` 配置、`expose_cli_help`、`shell_run-only`、compaction off、per-turn receipt、A/B 评测资产。
 
+**对齐**：minimal 与 standard 使用相同的插件工具、核心工具、知识库、知识文件、read_media 与 output layer；差异仅限 shell/config 指令暴露、compaction 和 receipt。Web 配置面板不再在 minimal 下禁用工具/知识检索，也不再显示“不生效”提示。
+
 ### B. minimal-transcript
 
 **文件**
@@ -88,7 +90,7 @@
 
 **组合与暴露**
 
-- 在 `api/clients/agent_backend/request_builder.py` 的 minimal early-return 路径中加入 transcript layer；standard 早期路径与 workflow 路径不加入。
+- 在 `api/clients/agent_backend/request_builder.py` 的 minimal 路径中加入 transcript layer；minimal 与 standard 共享工具/知识库/知识文件/read_media/output layer；workflow 路径不加入 transcript。
 - 新增 layer id 常量（例如 `DIFY_TRANSCRIPT_LAYER_ID = "transcript"`），并在 `dify-agent` 模块注册表中注册。
 - minimal 提示中增加一行：transcript 路径、可编辑、下一次模型请求前生效、非法编辑会被回退。
 - transcript 不包含 request-only receipt；receipt 继续使用 `prepare_model_request`，transcript 使用 `before_model_request`（或等价的持久历史钩子）。
@@ -238,7 +240,7 @@ messages = ModelMessagesTypeAdapter.validate_json(raw)
 ## Success Criteria（验收）
 
 1. **config_note 回退**：正常 Agent App run 与 snapshot 均不能写 `config_note`；Build-Draft 仍可写；`commit()` 拒绝 snapshot 编辑；request builder 不再下发 note 写标记；config layer 不再渲染/提示 note push；Go CLI 恢复 upstream 路径行为；相关回退测试全绿。
-2. **minimal 组合**：Agent App + minimal 的请求包含 transcript layer；standard 与 workflow 不包含；现有 minimal harness 能力（shell_run-only、compaction off、receipt）回归通过。
+2. **minimal 组合**：Agent App + minimal 的请求包含 transcript layer，并与 standard 一样包含已配置的工具、知识库、知识文件、read_media 与 output layer；standard 与 workflow 不包含 transcript；现有 minimal harness 能力（shell_run-only、compaction off、receipt）回归通过。
 3. **文件契约**：minimal run 在会话 workspace 生成 `./.dify_transcript.json`，内容为合法 Pydantic AI `ModelMessage` 数组；**不设字节上限**，合法 transcript 不因文件大小被拒绝。
 4. **轮内采纳**：同一用户轮次的多步工具循环中，模型编辑 transcript 后，**下一次模型请求**即使用编辑后的消息（不是等到下一次用户消息）。
 5. **非法回退**：非法 JSON/schema 编辑不进入历史；文件恢复为最后一次合法内容；模型收到**持久 notice message**；run 不中断。

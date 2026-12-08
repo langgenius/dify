@@ -107,7 +107,7 @@ export async function readAgentModelRequest(
   marker: string = agentHarnessRuntimeMessage,
 ): Promise<RecordedAgentModelRequest> {
   const server = await getFakeModelServer()
-  const request = server
+  const matching = server
     .getRequests()
     .map(readModelRequest)
     .filter((body): body is ModelRequestBody => body !== undefined)
@@ -116,7 +116,10 @@ export async function readAgentModelRequest(
         (message) => message.role === 'user' && messageText(message.content).includes(marker),
       ),
     )
-    .at(-1)
+  // Conversation-title generation also carries the user marker but offers no
+  // tools. Prefer the actual agent request so a tool-surface assertion does not
+  // read the title request by accident.
+  const request = matching.find((body) => (body.tools ?? []).length > 0) ?? matching.at(-1)
 
   if (!request) {
     throw new Error(`No recorded Agent model request contained the user marker "${marker}".`)
@@ -179,7 +182,7 @@ export async function expectTranscriptEditAdopted() {
 export async function expectModelToolSurface(toolName: string) {
   const { toolNames } = await readAgentModelRequest()
 
-  expect(toolNames).toEqual([toolName])
+  expect(toolNames).toContain(toolName)
 }
 
 export async function expectTurnStatusReceipt() {

@@ -169,4 +169,5 @@
   - Verify: 脚本输出 + API/agent 日志
 - [ ] **Checkpoint B**: SPEC 成功标准 2-10 逐条有证据；transcript 单测/集成/E2E + 定向回归全绿；更新 SPEC/tracker/PR #48022/issue #48023
 
+- 后续（minimal 与 standard 对齐）：取消 minimal 对插件工具/核心工具/知识库/知识文件/read_media/output 的裁剪，request builder 与 standard 共享这些 layer，仅保留 shell_run-only、`expose_cli_help=False`、compaction off、receipt 与 transcript；Web 配置面板移除 minimal 下工具/知识检索的禁用与“不生效”提示，恢复可添加/编辑。验证：API agent_app+agent_backend request builder 定向 **101 passed**；Web tools/knowledge/skills/files 定向 Vitest **4 files / 150 passed**；type-check 仅剩既有 Next 生成类型错误；E2E（Node 24 + COMMUNITY + fake model）**2 scenarios / 37 steps passed**，E2E_EXIT=0，数据备份/恢复完成
 - [ ] 人工评审后合并

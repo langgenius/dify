@@ -993,28 +993,21 @@ def _fully_loaded_agent_app_input(*, harness: AgentSoulHarnessConfig | None = No
     return run_input
 
 
-def test_minimal_profile_keeps_only_core_layers() -> None:
+def test_minimal_profile_keeps_the_standard_capability_layers() -> None:
     run_input = _fully_loaded_agent_app_input(harness=AgentSoulHarnessConfig(profile=AgentHarnessProfile.MINIMAL))
 
     request = AgentBackendRunRequestBuilder().build_for_agent_app(run_input)
     layer_names = frozenset(layer.name for layer in request.composition.layers)
 
-    assert layer_names == _MINIMAL_CORE_LAYERS | {DIFY_TRANSCRIPT_LAYER_ID}
-
-
-def test_minimal_profile_drops_every_optional_layer_even_when_configured() -> None:
-    run_input = _fully_loaded_agent_app_input(harness=AgentSoulHarnessConfig(profile=AgentHarnessProfile.MINIMAL))
-
-    request = AgentBackendRunRequestBuilder().build_for_agent_app(run_input)
-    layer_names = {layer.name for layer in request.composition.layers}
-
-    assert DIFY_PLUGIN_TOOLS_LAYER_ID not in layer_names
-    assert DIFY_CORE_TOOLS_LAYER_ID not in layer_names
-    assert DIFY_KNOWLEDGE_BASE_LAYER_ID not in layer_names
-    assert "knowledge_fs" not in layer_names
-    assert DIFY_READ_MEDIA_LAYER_ID not in layer_names
-    assert DIFY_AGENT_OUTPUT_LAYER_ID not in layer_names
-    assert DIFY_TRANSCRIPT_LAYER_ID in layer_names
+    assert layer_names == _MINIMAL_CORE_LAYERS | {
+        DIFY_PLUGIN_TOOLS_LAYER_ID,
+        DIFY_CORE_TOOLS_LAYER_ID,
+        DIFY_KNOWLEDGE_BASE_LAYER_ID,
+        "knowledge_fs",
+        DIFY_READ_MEDIA_LAYER_ID,
+        DIFY_AGENT_OUTPUT_LAYER_ID,
+        DIFY_TRANSCRIPT_LAYER_ID,
+    }
 
 
 def test_standard_profile_keeps_every_configured_layer() -> None:

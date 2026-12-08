@@ -306,10 +306,9 @@ class AgentBackendRunRequestBuilder:
         prompt.
         """
         layers: list[RunLayerSpec] = []
-        # The minimal harness profile returns decision ownership to the model and
-        # keeps only the core loop: prompt, user turn, execution context, shell,
-        # config, history and the model itself. Optional capability layers are
-        # skipped even when the caller configured them.
+        # The minimal harness profile keeps the same capability layers as the
+        # standard profile; it only changes shell/config instruction exposure,
+        # compaction, and the per-turn receipt.
         minimal = run_input.harness.profile is AgentHarnessProfile.MINIMAL
         agent_soul_prompt = _agent_soul_prompt_for_layer(
             run_input.agent_soul_prompt,
@@ -415,23 +414,14 @@ class AgentBackendRunRequestBuilder:
             ]
         )
 
-        if not minimal:
-            layers.append(
-                RunLayerSpec(
-                    name=DIFY_READ_MEDIA_LAYER_ID,
-                    config=DifyReadMediaLayerConfig(shell=DIFY_SHELL_LAYER_ID if include_shell else None).model_dump(
-                        mode="json"
-                    ),
-                )
+        layers.append(
+            RunLayerSpec(
+                name=DIFY_READ_MEDIA_LAYER_ID,
+                config=DifyReadMediaLayerConfig(shell=DIFY_SHELL_LAYER_ID if include_shell else None).model_dump(
+                    mode="json"
+                ),
             )
-
-        if minimal:
-            return CreateRunRequest(
-                composition=RunComposition(layers=layers),
-                idempotency_key=run_input.idempotency_key,
-                metadata=run_input.metadata,
-                session_snapshot=run_input.session_snapshot,
-            )
+        )
 
         if run_input.tools is not None and run_input.tools.tools:
             layers.append(

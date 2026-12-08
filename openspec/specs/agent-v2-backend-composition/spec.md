@@ -97,16 +97,16 @@ Without a structured output contract, the run SHALL use text output. With a stru
 - **WHEN** the model receives validation feedback and supplies a conforming object on retry
 - **THEN** the successful result contains the corrected object, not the first candidate
 
-### Requirement: Trim the Model Surface for the Minimal Harness Profile
+### Requirement: Align Minimal Capabilities with the Standard Harness Profile
 
-An Agent App run whose harness profile is `minimal` SHALL offer the model exactly one callable tool, shell execution, and SHALL NOT offer shell job management, config CLI, plugin, core, knowledge, media, or structured-output tools even when the Agent configures them. Every model request in such a run SHALL include a token-only turn status receipt reporting the turn number, context occupancy, cumulative token counts, and elapsed time. The `standard` profile SHALL keep the full configured surface.
+An Agent App run whose harness profile is `minimal` SHALL keep the same configured plugin tools, core tools, knowledge retrieval, knowledge files, media and structured-output layers as the `standard` profile. Among shell tools it SHALL offer only shell execution, without shell job management or the config CLI. Every model request in such a run SHALL include a token-only turn status receipt reporting the turn number, context occupancy, cumulative token counts, and elapsed time.
 
 #### Executable Scenarios
 
 ```gherkin
 @agent-v2 @authenticated @agent-backend-runtime @fake-model
 Feature: Agent v2 minimal harness profile
-  Scenario: Switching an Agent v2 to the minimal harness profile runs with only the shell tool
+  Scenario: Switching an Agent v2 to the minimal harness profile keeps standard capabilities
     Given I am signed in as the default E2E admin
     And the fake model answers "Please reply with the test success marker." with "AGENT_E2E_PASS"
     And an Agent v2 test agent using the fake model has been created via API
@@ -120,7 +120,7 @@ Feature: Agent v2 minimal harness profile
     And I open the Agent v2 Web app URL
     And I send an E2E message in the Agent v2 Web app
     Then the Agent v2 Web app response should include the normal E2E marker
-    And the Agent v2 model request should offer only the "shell_run" tool
+    And the Agent v2 model request should offer the "shell_run" tool
     And the Agent v2 model request should carry a per-turn status receipt
 
   @agent-v2 @authenticated @agent-backend-runtime @fake-model @transcript

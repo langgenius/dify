@@ -53,7 +53,7 @@ Then(
   },
 )
 
-Then('the Agent v2 model request should offer only the {string} tool', async (toolName: string) => {
+Then('the Agent v2 model request should offer the {string} tool', async (toolName: string) => {
   await expectModelToolSurface(toolName)
 })
 

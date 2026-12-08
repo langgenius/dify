@@ -379,7 +379,7 @@ class TestAgentAppRuntimeRequestBuilder:
         result = builder.build(_ctx(soul))
 
         names = [layer.name for layer in result.request.composition.layers]
-        assert names == [
+        assert names[:9] == [
             "agent_soul_prompt",
             "agent_app_user_prompt",
             "execution_context",
@@ -390,6 +390,7 @@ class TestAgentAppRuntimeRequestBuilder:
             "transcript",
             "llm",
         ]
+        assert names[9] == "read_media"
 
     def test_build_sends_images_directly_to_vision_model(
         self, monkeypatch: pytest.MonkeyPatch, model_context_window_calls: list[tuple[object, str, str]]

@@ -404,7 +404,7 @@ function AgentBuildNoteInfotip() {
   )
 }
 
-export function AgentFiles({ minimal = false }: { minimal?: boolean }) {
+export function AgentFiles() {
   const { t } = useTranslation(['agentV2'])
 
   const filesTreeId = 'agent-configure-files-tree'
@@ -512,9 +512,6 @@ export function AgentFiles({ minimal = false }: { minimal?: boolean }) {
         labelId="agent-configure-files-label"
         buildDraftChangeSection="files"
         tip={<AgentConfigureTipContent type="files" />}
-        description={
-          minimal ? t(($) => $['agentDetail.configure.harness.minimal.filesHint']) : undefined
-        }
         actions={
           !readOnly ? (
             <ConfigureSectionAddButton
