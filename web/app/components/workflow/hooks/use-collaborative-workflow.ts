@@ -3,32 +3,42 @@ import { useCallback, useMemo } from 'react'
 import { useStoreApi } from 'reactflow'
 import { collaborationManager } from '../collaboration/core/collaboration-manager'
 
-const sanitizeNodeForBroadcast = (node: Node): Node => {
+const sanitizeNodeForBroadcast = (node: Node, cache: Map<Node, Node>): Node => {
   if (!node.data) return node
 
   if (!Object.prototype.hasOwnProperty.call(node.data, 'selected')) return node
 
+  const cached = cache.get(node)
+  if (cached) return cached
+
   const sanitizedData = { ...node.data }
   delete (sanitizedData as Record<string, unknown>).selected
 
-  return {
+  const sanitized: Node = {
     ...node,
     data: sanitizedData,
   }
+  cache.set(node, sanitized)
+  return sanitized
 }
 
-const sanitizeEdgeForBroadcast = (edge: Edge): Edge => {
+const sanitizeEdgeForBroadcast = (edge: Edge, cache: Map<Edge, Edge>): Edge => {
   if (!edge.data) return edge
 
   if (!Object.prototype.hasOwnProperty.call(edge.data, '_connectedNodeIsSelected')) return edge
 
+  const cached = cache.get(edge)
+  if (cached) return cached
+
   const sanitizedData = { ...edge.data }
   delete (sanitizedData as Record<string, unknown>)._connectedNodeIsSelected
 
-  return {
+  const sanitized: Edge = {
     ...edge,
     data: sanitizedData,
   }
+  cache.set(edge, sanitized)
+  return sanitized
 }
 
 export const useCollaborativeWorkflow = () => {
@@ -46,9 +56,10 @@ export const useCollaborativeWorkflow = () => {
       if (shouldBroadcast) {
         if (!collaborationManager.canApplyLocalGraphMutation()) return false
 
+        const cache = new Map<Node, Node>()
         collabSetNodes(
-          oldNodes.map(sanitizeNodeForBroadcast),
-          newNodes.map(sanitizeNodeForBroadcast),
+          oldNodes.map((node) => sanitizeNodeForBroadcast(node, cache)),
+          newNodes.map((node) => sanitizeNodeForBroadcast(node, cache)),
           source,
         )
       }
@@ -64,7 +75,11 @@ export const useCollaborativeWorkflow = () => {
       if (shouldBroadcast) {
         if (!collaborationManager.canApplyLocalGraphMutation()) return false
 
-        collabSetEdges(edges.map(sanitizeEdgeForBroadcast), newEdges.map(sanitizeEdgeForBroadcast))
+        const cache = new Map<Edge, Edge>()
+        collabSetEdges(
+          edges.map((edge) => sanitizeEdgeForBroadcast(edge, cache)),
+          newEdges.map((edge) => sanitizeEdgeForBroadcast(edge, cache)),
+        )
       }
 
       reactFlowSetEdges(newEdges)

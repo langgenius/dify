@@ -23,7 +23,7 @@ const presence: NodePanelPresenceMap = {
 
 // boundary: supply fixed panel presence without connecting to the collaboration server.
 vi.mock('@/app/components/workflow/collaboration/hooks/use-collaboration', () => ({
-  useCollaboration: () => ({ isConnected: true, nodePanelPresence: presence }),
+  useNodePanelPresence: (nodeId: string) => presence[nodeId],
 }))
 
 it('shows who else is editing a node in their collaborator color', async () => {

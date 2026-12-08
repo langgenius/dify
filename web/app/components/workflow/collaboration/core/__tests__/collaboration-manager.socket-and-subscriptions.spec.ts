@@ -522,6 +522,43 @@ it('removes offline cursors and panel viewers while retaining another tab of the
   })
 })
 
+it('preserves per-node presence snapshot references across sibling updates and retains store listeners across disconnect', async () => {
+  const { manager, connectionId, update } = await createSession()
+  const listener = vi.fn()
+  const unsubscribe = manager.subscribeNodePanelPresence(listener)
+
+  update('node_panel_presence', {
+    nodeId: 'n-1',
+    action: 'open',
+    user: { userId: 'user-1', username: 'Alice' },
+    clientId: 'tab-a',
+    timestamp: 1000,
+  })
+  const firstNodeSnapshot = manager.getNodePanelPresence('n-1', 'app-1')
+  expect(firstNodeSnapshot).toEqual({
+    'tab-a': { userId: 'user-1', username: 'Alice', clientId: 'tab-a', timestamp: 1000 },
+  })
+  expect(manager.getNodePanelPresence('n-1', 'app-2')).toBeUndefined()
+
+  // Updating sibling node n-2 must keep n-1's snapshot referentially identical.
+  update('node_panel_presence', {
+    nodeId: 'n-2',
+    action: 'open',
+    user: { userId: 'user-2', username: 'Bob' },
+    clientId: 'tab-b',
+    timestamp: 1001,
+  })
+  expect(manager.getNodePanelPresence('n-1', 'app-1')).toBe(firstNodeSnapshot)
+
+  // Disconnecting must clear presence and still notify persistent store listeners.
+  const callsBeforeDisconnect = listener.mock.calls.length
+  manager.disconnect(connectionId)
+  expect(listener.mock.calls.length).toBeGreaterThan(callsBeforeDisconnect)
+  expect(manager.getNodePanelPresence('n-1', 'app-1')).toBeUndefined()
+
+  unsubscribe()
+})
+
 it('reports connection loss and recovery through the public state subscription', async () => {
   const { manager, receive } = await createSession()
   const state = vi.fn()

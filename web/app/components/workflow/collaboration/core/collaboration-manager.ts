@@ -11,6 +11,7 @@ import type {
   JoinFailure,
   NodePanelPresenceMap,
   NodePanelPresenceUser,
+  NodePanelPresenceViewers,
   OnlineUser,
   RestoreCompleteData,
   RestoreIntentData,
@@ -202,6 +203,8 @@ export class CollaborationManager {
   private onlineUsers: OnlineUser[] = []
   private cursors: Record<string, CursorPosition> = {}
   private nodePanelPresence: NodePanelPresenceMap = {}
+  private nodePanelPresenceSnapshot: NodePanelPresenceMap = {}
+  private nodePanelPresenceListeners = new Set<() => void>()
   private activeConnections = new Set<string>()
   private isUndoRedoInProgress = false
   private pendingInitialSync = false
@@ -525,12 +528,43 @@ export class CollaborationManager {
     }
   }
 
-  private getNodePanelPresenceSnapshot(): NodePanelPresenceMap {
-    const snapshot: NodePanelPresenceMap = {}
+  private areNodePanelViewersEqual(
+    a: NodePanelPresenceViewers | undefined,
+    b: NodePanelPresenceViewers | undefined,
+  ): boolean {
+    if (a === b) return true
+    if (!a || !b) return false
+    const keysA = Object.keys(a)
+    const keysB = Object.keys(b)
+    if (keysA.length !== keysB.length) return false
+    for (let i = 0; i < keysA.length; i++) {
+      const key = keysA[i]!
+      const entryA = a[key]
+      const entryB = b[key]
+      if (
+        !entryB ||
+        entryA?.userId !== entryB.userId ||
+        entryA?.username !== entryB.username ||
+        entryA?.avatar !== entryB.avatar ||
+        entryA?.timestamp !== entryB.timestamp
+      ) {
+        return false
+      }
+    }
+    return true
+  }
+
+  private emitNodePanelPresenceUpdate(): void {
+    const nextSnapshot: NodePanelPresenceMap = {}
     Object.entries(this.nodePanelPresence).forEach(([nodeId, viewers]) => {
-      snapshot[nodeId] = { ...viewers }
+      const prevViewers = this.nodePanelPresenceSnapshot[nodeId]
+      nextSnapshot[nodeId] = this.areNodePanelViewersEqual(prevViewers, viewers)
+        ? prevViewers!
+        : { ...viewers }
     })
-    return snapshot
+    this.nodePanelPresenceSnapshot = nextSnapshot
+    this.eventEmitter.emit('nodePanelPresence', this.nodePanelPresenceSnapshot)
+    this.nodePanelPresenceListeners.forEach((listener) => listener())
   }
 
   private applyNodePanelPresenceUpdate(update: NodePanelPresenceEventData): void {
@@ -560,7 +594,7 @@ export class CollaborationManager {
       }
     }
 
-    this.eventEmitter.emit('nodePanelPresence', this.getNodePanelPresenceSnapshot())
+    this.emitNodePanelPresenceUpdate()
   }
 
   private cleanupNodePanelPresence(activeClientIds: Set<string>): void {
@@ -579,7 +613,7 @@ export class CollaborationManager {
       if (Object.keys(viewers).length === 0) delete this.nodePanelPresence[nodeId]
     })
 
-    if (hasChanges) this.eventEmitter.emit('nodePanelPresence', this.getNodePanelPresenceSnapshot())
+    if (hasChanges) this.emitNodePanelPresenceUpdate()
   }
 
   init = (appId: string, reactFlowStore: ReactFlowStore): void => {
@@ -845,6 +879,7 @@ export class CollaborationManager {
     this.cursors = {}
     this.onlineUsers = []
     this.nodePanelPresence = {}
+    this.emitNodePanelPresenceUpdate()
     this.isUndoRedoInProgress = false
     this.rejoinInProgress = false
     this.clearGraphImportLog()
@@ -1206,8 +1241,20 @@ export class CollaborationManager {
 
   onNodePanelPresenceUpdate(callback: (presence: NodePanelPresenceMap) => void): () => void {
     const off = this.eventEmitter.on('nodePanelPresence', callback)
-    callback(this.getNodePanelPresenceSnapshot())
+    callback(this.nodePanelPresenceSnapshot)
     return off
+  }
+
+  subscribeNodePanelPresence(listener: () => void): () => void {
+    this.nodePanelPresenceListeners.add(listener)
+    return () => {
+      this.nodePanelPresenceListeners.delete(listener)
+    }
+  }
+
+  getNodePanelPresence(nodeId: string, appId?: string): NodePanelPresenceViewers | undefined {
+    if (appId && this.currentAppId !== appId) return undefined
+    return this.nodePanelPresenceSnapshot[nodeId]
   }
 
   onLeaderChange(callback: (isLeader: boolean) => void): () => void {

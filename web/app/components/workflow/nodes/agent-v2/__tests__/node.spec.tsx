@@ -51,7 +51,7 @@ vi.mock('../../../hooks/use-tool-icon', async (importOriginal) => ({
 }))
 
 vi.mock('@/app/components/workflow/collaboration/hooks/use-collaboration', () => ({
-  useCollaboration: () => ({ nodePanelPresence: {} }),
+  useNodePanelPresence: () => undefined,
 }))
 
 const render: typeof renderWorkflowFlowComponent = (ui, options) => {

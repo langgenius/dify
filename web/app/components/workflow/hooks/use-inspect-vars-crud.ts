@@ -72,4 +72,7 @@ const useInspectVarsCrud = () => {
   }
 }
 
+export const useHasNodeInspectVars = (nodeId: string) =>
+  useStore((s) => s.nodesWithInspectVars.some((node) => node.nodeId === nodeId))
+
 export default useInspectVarsCrud
