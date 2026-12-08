@@ -435,6 +435,6 @@
   "types.all": "Tất cả",
   "types.chatbot": "Chatbot",
   "types.completion": "Hoàn thành",
-  "types.evaluationWorkflow": "Quy trình đánh giá",
+  "types.evaluationWorkflow": "Bộ đánh giá tùy chỉnh",
   "types.workflow": "Quy trình"
 }

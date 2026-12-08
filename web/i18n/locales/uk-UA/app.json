@@ -437,6 +437,6 @@
   "types.all": "Усе",
   "types.chatbot": "Чатбот",
   "types.completion": "Завершення",
-  "types.evaluationWorkflow": "Процес оцінювання",
+  "types.evaluationWorkflow": "Користувацький оцінювач",
   "types.workflow": "Робочий процес"
 }
