@@ -21,6 +21,7 @@ from controllers.common.errors import InvalidArgumentError
 from controllers.console.app import workflow as workflow_module
 from controllers.console.app.error import DraftWorkflowNotExist, DraftWorkflowNotSync, TriggerNodeLimitExceededError
 from controllers.console.app.workflow import EvaluationPublishedWorkflowApi, WorkflowKindConvertApi
+from core.helper import encrypter
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from extensions.ext_application_services import ApplicationServices
 from graphon.file import File, FileTransferMethod, FileType
@@ -40,8 +41,8 @@ from tests.helpers.unit.controllers.error_body import raised_error
 def _identity_workflow_encryption(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep variable serialization focused on ORM behavior, not the external key provider."""
 
-    monkeypatch.setattr(workflow_module.encrypter, "encrypt_token", lambda *, tenant_id, token: token)
-    monkeypatch.setattr(workflow_module.encrypter, "decrypt_token", lambda *, tenant_id, token: token)
+    monkeypatch.setattr(encrypter, "encrypt_token", lambda *, tenant_id, token: token)
+    monkeypatch.setattr(encrypter, "decrypt_token", lambda *, tenant_id, token: token)
 
 
 class _AppGenerationBoundary:
@@ -884,7 +885,7 @@ def test_draft_workflow_get_serializes_response_model(monkeypatch: pytest.Monkey
         {
             "id": "env-1",
             "name": "API_KEY",
-            "value": workflow_module.encrypter.full_mask_token(),
+            "value": encrypter.full_mask_token(),
             "value_type": "secret",
             "description": "API key",
         }
@@ -1010,7 +1011,7 @@ def test_workflow_response_masks_secret_environment_variables(sqlite_session: Se
         {
             "id": "env-secret",
             "name": "API_KEY",
-            "value": workflow_module.encrypter.full_mask_token(),
+            "value": encrypter.full_mask_token(),
             "value_type": "secret",
             "description": "",
         },

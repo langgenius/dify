@@ -73,7 +73,8 @@ class CredentialQuery(Protocol):
     """Return loaded values; implementations own SQL and short read sessions.
 
     An absent actor is reserved for trusted internal callers. Account-scoped
-    callers must supply their actor ID; administrator roles do not bypass it.
+    callers must supply their actor ID; administrator roles do not bypass it. Datasource lists
+    without an actor expose only grants eligible for workspace machine execution.
     Metadata discovery is narrower: without an actor it sees only team-shared
     credentials, never personal or partially shared credentials.
     """

@@ -1,395 +1,291 @@
-"""The pipeline DSL endpoints: admission declarations, payload mapping, status codes and error mapping."""
+"""Exercise DSL authorization and post-commit creator access through the real console routes."""
 
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
-from inspect import getclosurevars, unwrap
+import json
+from collections.abc import Callable
 
 import pytest
-from flask import Flask
-from werkzeug.exceptions import UnprocessableEntity
+from flask.testing import FlaskClient
+from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session, sessionmaker
 
-from controllers.common.errors import InvalidArgumentError
-from controllers.common.rbac import DatasetByPipeline, Workspace
-from controllers.common.schema import JsonResponseWithStatus
-from controllers.console.datasets.error import PipelineNotFoundError as PipelineNotFoundHttpError
-from controllers.console.datasets.rag_pipeline import rag_pipeline_import as module
-from controllers.console.datasets.rag_pipeline.rag_pipeline_import import (
-    RagPipelineExportApi,
-    RagPipelineImportApi,
-    RagPipelineImportCheckDependenciesApi,
-    RagPipelineImportConfirmApi,
-)
-from controllers.console.wraps import RBACPermission
-from enums.account import TenantAccountRole
-from machinery.context import RequestContext
-from services.entities.dsl_import_status import ImportMode, ImportStatus
-from services.rag_pipeline.dsl.contracts import (
-    ImportCompleted,
-    ImportFailed,
-    ImportPending,
-    ImportPipelineCommand,
-    PipelineImportResult,
-)
-from services.rag_pipeline.dsl.errors import (
-    PipelineDslDependencyError,
-    PipelineExportError,
-    PipelineNotFoundError,
-)
-from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
+from core.rbac import RBACPermission
+from models.dataset import Dataset, Pipeline
+from models.enums import DatasetRuntimeMode, PermissionEnum
+from models.workflow import Workflow
+from services.enterprise.rbac_service import RBACService
+from services.rag_pipeline.dsl import adapters as dsl
+from services.rbac.contracts import RBACResourceType
 
-CONTEXT = RequestContext(
-    request_id="request-1", trace_id=None, account_id="account-1", active_workspace_id="workspace-1"
-)
-COMPLETED = ImportCompleted(
-    import_id="import-1",
-    status=ImportStatus.COMPLETED,
-    pipeline_id="pipeline-1",
-    dataset_id="dataset-1",
-    dataset_created=True,
-    imported_dsl_version="0.1.0",
-    current_dsl_version="0.1.0",
-)
-MISSING_DEPENDENCY = {
-    "type": "marketplace",
-    "value": {"marketplace_plugin_unique_identifier": "langgenius/openai:0.0.1@abc", "version": "0.0.1"},
-    "current_identifier": None,
-}
+from .conftest import ACTOR, BASE, DATASET, PIPELINE, TENANT, dsl_payload
+
+IMPORTS = "/console/api/rag/pipelines/imports"
 
 
-@dataclass
-class RecordingImports:
-    result: PipelineImportResult = COMPLETED
-    imports: list[tuple[RequestContext, ImportPipelineCommand]] = field(default_factory=list)
-    confirmations: list[tuple[RequestContext, str]] = field(default_factory=list)
-
-    def import_pipeline(self, context: RequestContext, command: ImportPipelineCommand) -> PipelineImportResult:
-        self.imports.append((context, command))
-        return self.result
-
-    def confirm_import(self, context: RequestContext, import_id: str) -> PipelineImportResult:
-        self.confirmations.append((context, import_id))
-        return self.result
-
-
-@dataclass
-class RecordingExports:
-    document: str = "version: 0.1.0\n"
-    missing: Sequence[Mapping[str, object]] = ()
-    error: Exception | None = None
-    exports: list[tuple[RequestContext, str, bool]] = field(default_factory=list)
-    checks: list[tuple[RequestContext, str]] = field(default_factory=list)
-
-    def export(self, context: RequestContext, pipeline_id: str, *, include_secret: bool) -> str:
-        self.exports.append((context, pipeline_id, include_secret))
-        if self.error is not None:
-            raise self.error
-        return self.document
-
-    def check_dependencies(self, context: RequestContext, pipeline_id: str) -> Sequence[Mapping[str, object]]:
-        self.checks.append((context, pipeline_id))
-        if self.error is not None:
-            raise self.error
-        return self.missing
+def test_private_dsl_is_checked_again_on_confirmation(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session], pending_cache: dict[str, str]
+) -> None:
+    response = client.post(IMPORTS, json={**dsl_payload("1.0.0"), "pipeline_id": PIPELINE})
+    assert response.status_code == 202, response.get_json()
+    target = IMPORTS + "/" + response.get_json()["id"] + "/confirm"
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Dataset, DATASET).maintainer = "another-member"
+    assert client.get(BASE + "/exports?include_secret=true").status_code == 403
+    assert client.get(IMPORTS + "/" + PIPELINE + "/check-dependencies").status_code == 403
+    assert client.post(IMPORTS, json={**dsl_payload(), "pipeline_id": PIPELINE}).status_code == 403
+    assert client.post(target).status_code == 403
+    assert pending_cache
+    with sqlite_session_factory.begin() as session:
+        assert session.get_one(Pipeline, PIPELINE).name == "Pipeline"
+        session.get_one(Dataset, DATASET).maintainer = ACTOR
+    assert client.post(target).status_code == 200
+    assert not pending_cache
+    assert client.post(target).status_code == 400
+    assert client.get(BASE + "/exports").status_code == 200
 
 
-@dataclass(frozen=True)
-class _PipelineDslServices:
-    importing: RecordingImports
-    exporting: RecordingExports
+def test_overwrite_and_confirmation_require_both_dataset_grants(
+    client: FlaskClient,
+    config_overrides: Callable[..., None],
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    pending_cache: dict[str, str],
+) -> None:
+    config_overrides(RBAC_ENABLED=True)
+    with sqlite_session_factory.begin() as session:
+        dataset = session.get_one(Dataset, DATASET)
+        dataset.maintainer = "other-member"
+        dataset.permission = PermissionEnum.ALL_TEAM
+    grants = {RBACPermission.DATASET_EDIT}
+
+    def check(tenant: str, actor: str, *, scene: RBACPermission, resource_id: str | None, **_: object) -> bool:
+        assert (tenant, actor) == (TENANT, ACTOR)
+        assert resource_id == (None if scene == RBACPermission.DATASET_CREATE_AND_MANAGEMENT else DATASET)
+        return scene in grants
+
+    monkeypatch.setattr(RBACService.CheckAccess, "check", check)
+    payload = {**dsl_payload("1.0.0"), "pipeline_id": PIPELINE}
+    assert client.post(IMPORTS, json=payload).status_code == 403
+    grants.add(RBACPermission.DATASET_IMPORT_EXPORT_DSL)
+    assert client.post(IMPORTS, json=dsl_payload()).status_code == 403
+    pending = client.post(IMPORTS, json=payload)
+    assert pending.status_code == 202, pending.get_json()
+    target = IMPORTS + "/" + pending.get_json()["id"] + "/confirm"
+    grants.remove(RBACPermission.DATASET_EDIT)
+    assert client.post(target).status_code == 403
+    assert pending_cache
+    grants.add(RBACPermission.DATASET_EDIT)
+    assert client.post(target).status_code == 200
 
 
-@dataclass(frozen=True)
-class _KnowledgeServices:
-    pipeline_dsl: _PipelineDslServices
+@pytest.mark.parametrize("confirm", [False, True])
+def test_creator_binding_after_persisting_a_new_dataset(
+    client: FlaskClient,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    pending_cache: dict[str, str],
+    confirm: bool,
+) -> None:
+    assert not pending_cache
+    synced: list[tuple[str, str, RBACResourceType, str]] = []
+
+    def sync(tenant: str, actor: str, kind: RBACResourceType, resource: str) -> None:
+        with sqlite_session_factory() as session:
+            assert session.get_one(Dataset, resource).tenant_id == tenant
+        synced.append((tenant, actor, kind, resource))
+
+    monkeypatch.setattr(dsl, "try_sync_creator_access_policy_member_bindings", sync)
+    response = client.post(IMPORTS, json=dsl_payload("1.0.0" if confirm else "0.1.0"))
+    if confirm:
+        assert response.status_code == 202
+        assert not synced
+        response = client.post(IMPORTS + "/" + response.get_json()["id"] + "/confirm")
+    assert response.status_code == 200, response.get_json()
+    assert synced == [(TENANT, ACTOR, RBACResourceType.DATASET, response.get_json()["dataset_id"])]
+    assert "dataset_created" not in response.get_json()
+    assert client.post(IMPORTS, json={**dsl_payload(), "pipeline_id": PIPELINE}).status_code == 200
+    assert client.post(IMPORTS, json={"mode": "yaml-content"}).status_code == 400
+    assert len(synced) == 1
 
 
-@dataclass(frozen=True)
-class _ApplicationServices:
-    knowledge: _KnowledgeServices
+def test_creator_binding_skips_failed_commit(client: FlaskClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(_session: Session) -> None:
+        raise RuntimeError("commit failed")
+
+    called: list[tuple[object, ...]] = []
+    monkeypatch.setattr(dsl, "try_sync_creator_access_policy_member_bindings", lambda *args: called.append(args))
+    monkeypatch.setattr(Session, "commit", fail)
+    assert client.post(IMPORTS, json=dsl_payload()).status_code == 500
+    assert called == []
 
 
-@pytest.fixture
-def app() -> Flask:
-    return Flask("test_rag_pipeline_import")
+def test_pending_confirmation_survives_failed_commit(
+    client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+    pending_cache: dict[str, str],
+) -> None:
+    pending = client.post(IMPORTS, json={**dsl_payload("1.0.0"), "pipeline_id": PIPELINE})
+    assert pending.status_code == 202
+    target = IMPORTS + "/" + pending.get_json()["id"] + "/confirm"
+
+    def fail(_session: Session) -> None:
+        raise RuntimeError("Failed before commit")
+
+    with monkeypatch.context() as failure:
+        failure.setattr(Session, "commit", fail)
+        assert client.post(target).status_code == 500
+    assert pending_cache
+    assert client.post(target).status_code == 200
+    assert client.post(target).status_code == 400
 
 
-@pytest.fixture
-def imports() -> RecordingImports:
-    return RecordingImports()
+def test_confirmation_with_a_lost_commit_acknowledgement_cannot_be_replayed(
+    client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+    pending_cache: dict[str, str],
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    pending = client.post(IMPORTS, json=dsl_payload("1.0.0"))
+    assert pending.status_code == 202
+    target = IMPORTS + "/" + pending.get_json()["id"] + "/confirm"
+    commit = Session.commit
+
+    def commit_then_disconnect(session: Session) -> None:
+        commit(session)
+        raise DBAPIError(None, None, ConnectionError("lost acknowledgement"), connection_invalidated=True)
+
+    with monkeypatch.context() as failure:
+        failure.setattr(Session, "commit", commit_then_disconnect)
+        assert client.post(target).status_code == 500
+    assert pending_cache
+    retry = client.post(target)
+    assert retry.status_code == 400
+    assert retry.get_json()["error"] == "Import confirmation in progress"
+    with sqlite_session_factory() as session:
+        assert len(session.scalars(select(Dataset).where(Dataset.name.like("Imported%"))).all()) == 1
 
 
-@pytest.fixture
-def exports() -> RecordingExports:
-    return RecordingExports()
+def test_confirmation_blocks_a_second_request_until_the_first_commits(
+    client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+    pending_cache: dict[str, str],
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    pending = client.post(IMPORTS, json=dsl_payload("1.0.0")).get_json()
+    target = IMPORTS + "/" + pending["id"] + "/confirm"
+    commit = Session.commit
 
+    def commit_while_confirming(session: Session) -> None:
+        assert pending_cache
+        competing = client.post(target)
+        assert competing.status_code == 400
+        assert competing.get_json()["error"] == "Import confirmation in progress"
+        commit(session)
 
-@pytest.fixture(autouse=True)
-def application_services(monkeypatch: pytest.MonkeyPatch, imports: RecordingImports, exports: RecordingExports) -> None:
-    services = _ApplicationServices(
-        knowledge=_KnowledgeServices(pipeline_dsl=_PipelineDslServices(importing=imports, exporting=exports))
-    )
-    monkeypatch.setattr(module, "application_services", lambda: services)
-
-
-def _admitted(view: Callable[..., object]) -> Callable[..., JsonResponseWithStatus]:
-    """The view as admission calls it: request validation still runs, admission does not."""
-    return unwrap(view, stop=lambda layer: "model" in getclosurevars(layer).nonlocals)
-
-
-class TestAdmission:
-    @pytest.mark.parametrize(
-        ("view", "permission", "locator"),
-        [
-            (RagPipelineImportApi.post, RBACPermission.DATASET_CREATE_AND_MANAGEMENT, Workspace),
-            (RagPipelineImportConfirmApi.post, RBACPermission.DATASET_CREATE_AND_MANAGEMENT, Workspace),
-            (RagPipelineImportCheckDependenciesApi.get, RBACPermission.DATASET_READONLY, DatasetByPipeline),
-            (RagPipelineExportApi.get, RBACPermission.DATASET_IMPORT_EXPORT_DSL, DatasetByPipeline),
-        ],
-    )
-    def test_each_endpoint_keeps_its_permission_and_resource(
-        self, view: Callable[..., object], permission: RBACPermission, locator: type
-    ) -> None:
-        [check] = rbac_checks(view)
-
-        assert check.scene == permission
-        assert isinstance(check.locator, locator)
-
-    @pytest.mark.parametrize(
-        "view",
-        [
-            RagPipelineImportApi.post,
-            RagPipelineImportConfirmApi.post,
-            RagPipelineImportCheckDependenciesApi.get,
-            RagPipelineExportApi.get,
-        ],
-    )
-    def test_each_endpoint_admits_only_editors(self, view: Callable[..., object]) -> None:
-        admission = unwrap(view, stop=lambda layer: "allowed_roles" in getclosurevars(layer).nonlocals)
-
-        assert getclosurevars(admission).nonlocals["allowed_roles"] == frozenset(
-            {TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}
+    monkeypatch.setattr(Session, "commit", commit_while_confirming)
+    result = client.post(target)
+    assert result.status_code == 200, result.get_json()
+    assert not pending_cache
+    with sqlite_session_factory() as session:
+        assert (
+            session.scalars(select(Dataset).where(Dataset.name == "Imported 1")).one().id
+            == result.get_json()["dataset_id"]
         )
 
 
-class TestImport:
-    def _post(self, app: Flask, payload: dict[str, object]) -> JsonResponseWithStatus:
-        api = RagPipelineImportApi()
-        with app.test_request_context("/", method="POST", json=payload):
-            return _admitted(api.post)(api, CONTEXT)
+@pytest.mark.usefixtures("pending_cache")
+def test_confirmed_overwrite_replaces_unpublished_dataset_index_settings(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        dataset = session.get_one(Dataset, DATASET)
+        dataset.indexing_technique = "economy"
+        dataset.retrieval_model = {"search_method": "keyword_search", "top_k": 2}
+        dataset.chunk_structure = "text_model"
 
-    def test_a_completed_import_is_200_with_the_established_body(self, app: Flask, imports: RecordingImports) -> None:
-        response, status = self._post(
-            app,
-            {
-                "mode": "yaml-content",
-                "yaml_content": "version: 0.1.0",
-                "pipeline_id": "pipeline-1",
-                "name": "ignored",
-                "description": "ignored",
-                "icon_type": "ignored",
-                "icon": "ignored",
-                "icon_background": "ignored",
-            },
-        )
-
-        assert status == 200
-        assert response == {
-            "id": "import-1",
-            "status": "completed",
-            "pipeline_id": "pipeline-1",
-            "dataset_id": "dataset-1",
-            "current_dsl_version": "0.1.0",
-            "imported_dsl_version": "0.1.0",
-            "error": "",
-        }
-        assert imports.imports == [
-            (
-                CONTEXT,
-                ImportPipelineCommand(
-                    mode=ImportMode.YAML_CONTENT,
-                    yaml_content="version: 0.1.0",
-                    yaml_url=None,
-                    target_pipeline_id="pipeline-1",
-                ),
-            )
-        ]
-
-    def test_a_link_import_passes_the_link(self, app: Flask, imports: RecordingImports) -> None:
-        self._post(app, {"mode": "yaml-url", "yaml_url": "https://example.com/flow.yml"})
-
-        [(_, command)] = imports.imports
-        assert command == ImportPipelineCommand(mode=ImportMode.YAML_URL, yaml_url="https://example.com/flow.yml")
-
-    @pytest.mark.parametrize(
-        ("result", "status", "body"),
-        [
-            pytest.param(
-                ImportCompleted(
-                    import_id="import-1",
-                    status=ImportStatus.COMPLETED_WITH_WARNINGS,
-                    pipeline_id="pipeline-1",
-                    dataset_id="dataset-1",
-                    dataset_created=False,
-                    imported_dsl_version="0.0.9",
-                    current_dsl_version="0.1.0",
-                ),
-                200,
-                {"status": "completed-with-warnings", "imported_dsl_version": "0.0.9", "dataset_id": "dataset-1"},
-                id="warnings",
-            ),
-            pytest.param(
-                ImportPending(
-                    import_id="import-1", pipeline_id=None, imported_dsl_version="0.2.0", current_dsl_version="0.1.0"
-                ),
-                202,
-                {"status": "pending", "pipeline_id": None, "dataset_id": None, "imported_dsl_version": "0.2.0"},
-                id="pending",
-            ),
-            pytest.param(
-                ImportFailed(import_id="import-1", error="Pipeline not found", current_dsl_version="0.1.0"),
-                400,
-                {
-                    "status": "failed",
-                    "pipeline_id": None,
-                    "dataset_id": None,
-                    "imported_dsl_version": "",
-                    "error": "Pipeline not found",
-                },
-                id="failed",
-            ),
-        ],
+    payload = dsl_payload("1.0.0")
+    spec = json.loads(payload["yaml_content"])
+    spec["workflow"]["graph"]["nodes"][0]["data"].update(
+        indexing_technique="high_quality",
+        embedding_model_provider="langgenius/openai/openai",
+        embedding_model="text-embedding-3",
+        retrieval_model={"search_method": "semantic_search", "top_k": 6},
+        chunk_structure="hierarchical_model",
     )
-    def test_each_result_has_its_status_code(
-        self, app: Flask, imports: RecordingImports, result: PipelineImportResult, status: int, body: dict[str, object]
-    ) -> None:
-        imports.result = result
+    pending = client.post(IMPORTS, json={**payload, "pipeline_id": PIPELINE, "yaml_content": json.dumps(spec)})
+    assert pending.status_code == 202, pending.get_json()
+    with sqlite_session_factory() as session:
+        dataset = session.get_one(Dataset, DATASET)
+        assert dataset.indexing_technique == "economy"
+        assert dataset.embedding_model is None
 
-        response, served_status = self._post(app, {"mode": "yaml-content", "yaml_content": "x"})
-
-        assert served_status == status
-        assert response.items() >= body.items()
-        assert response["current_dsl_version"] == "0.1.0"
-        assert "dataset_created" not in response
-
-    def test_an_unknown_mode_is_an_invalid_argument(self, app: Flask, imports: RecordingImports) -> None:
-        with pytest.raises(InvalidArgumentError) as error:
-            self._post(app, {"mode": "create"})
-
-        assert error.value.description == "Invalid import_mode: create"
-        assert error.value.code == 400
-        assert imports.imports == []
-
-    @pytest.mark.parametrize(
-        "payload", [{"yaml_content": "x"}, {"mode": 5}, {"mode": None}], ids=["missing", "number", "null"]
-    )
-    def test_a_mode_that_is_not_text_is_unprocessable(
-        self, app: Flask, imports: RecordingImports, payload: dict[str, object]
-    ) -> None:
-        with pytest.raises(UnprocessableEntity):
-            self._post(app, payload)
-
-        assert imports.imports == []
+    response = client.post(IMPORTS + "/" + pending.get_json()["id"] + "/confirm")
+    assert response.status_code == 200, response.get_json()
+    with sqlite_session_factory() as session:
+        dataset = session.get_one(Dataset, DATASET)
+        assert dataset.indexing_technique == "high_quality"
+        assert dataset.embedding_model == "text-embedding-3"
+        assert dataset.embedding_model_provider == "langgenius/openai/openai"
+        assert dataset.collection_binding_id is not None
+        assert dataset.retrieval_model["search_method"] == "semantic_search"
+        assert dataset.retrieval_model["top_k"] == 6
+        assert dataset.chunk_structure == "hierarchical_model"
+        assert dataset.runtime_mode == DatasetRuntimeMode.RAG_PIPELINE
 
 
-class TestConfirm:
-    @pytest.mark.parametrize(
-        ("result", "status"),
-        [
-            (COMPLETED, 200),
-            (
-                ImportFailed(
-                    import_id="import-1",
-                    error="Import information expired or does not exist",
-                    current_dsl_version="0.1.0",
-                ),
-                400,
-            ),
-        ],
-        ids=["completed", "failed"],
-    )
-    def test_a_confirmation_is_200_or_400(
-        self, imports: RecordingImports, result: PipelineImportResult, status: int
-    ) -> None:
-        imports.result = result
-        api = RagPipelineImportConfirmApi()
-
-        response, served_status = unwrap(api.post)(api, CONTEXT, "import-1")
-
-        assert served_status == status
-        assert response["id"] == "import-1"
-        assert imports.confirmations == [(CONTEXT, "import-1")]
+def test_confirmed_import_caches_declared_plugin_dependencies(
+    client: FlaskClient, pending_cache: dict[str, str]
+) -> None:
+    payload = dsl_payload("1.0.0")
+    data = json.loads(payload["yaml_content"])
+    dependency = {"type": "marketplace", "value": {"marketplace_plugin_unique_identifier": "org/tool:1"}}
+    data["dependencies"] = [dependency]
+    payload["yaml_content"] = json.dumps(data)
+    pending = client.post(IMPORTS, json={**payload, "pipeline_id": PIPELINE})
+    assert pending.status_code == 202
+    key = f"app_check_dependencies:{PIPELINE}"
+    assert key not in pending_cache
+    assert client.post(IMPORTS + "/" + pending.get_json()["id"] + "/confirm").status_code == 200
+    cached = json.loads(pending_cache[key])
+    assert cached["pipeline_id"] == PIPELINE
+    (cached_dependency,) = cached["dependencies"]
+    assert cached_dependency["type"] == "marketplace"
+    assert cached_dependency["value"]["marketplace_plugin_unique_identifier"] == "org/tool:1"
 
 
-class TestCheckDependencies:
-    def test_missing_dependencies_are_listed(self, exports: RecordingExports) -> None:
-        exports.missing = [MISSING_DEPENDENCY]
-        api = RagPipelineImportCheckDependenciesApi()
+@pytest.mark.parametrize("missing_draft", [False, True])
+@pytest.mark.parametrize("confirm", [False, True])
+@pytest.mark.usefixtures("pending_cache")
+def test_import_into_published_pipeline_changes_only_draft_until_publication(
+    client: FlaskClient,
+    sqlite_session_factory: sessionmaker[Session],
+    missing_draft: bool,
+    confirm: bool,
+) -> None:
+    payload = dsl_payload("1.0.0" if confirm else "0.1.0")
+    spec = json.loads(payload["yaml_content"])
+    config = spec["workflow"]["graph"]["nodes"][0]["data"]
+    config["keyword_number"] = 19
+    assert client.post(BASE + "/workflows/draft", json={"graph": spec["workflow"]["graph"]}).status_code == 200
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    active_id = client.get(BASE + "/workflows/publish").get_json()["id"]
+    if missing_draft:
+        with sqlite_session_factory.begin() as session:
+            previous = session.scalars(
+                select(Workflow).filter_by(tenant_id=TENANT, app_id=PIPELINE, version="draft")
+            ).one()
+            session.delete(previous)
 
-        response, status = unwrap(api.get)(api, CONTEXT, "pipeline-1")
-
-        assert status == 200
-        assert response == {"leaked_dependencies": [MISSING_DEPENDENCY]}
-        assert exports.checks == [(CONTEXT, "pipeline-1")]
-
-    def test_nothing_missing_is_an_empty_list(self) -> None:
-        api = RagPipelineImportCheckDependenciesApi()
-
-        assert unwrap(api.get)(api, CONTEXT, "pipeline-1") == ({"leaked_dependencies": []}, 200)
-
-    def test_an_unknown_pipeline_is_the_pipeline_not_found_error(self, exports: RecordingExports) -> None:
-        exports.error = PipelineNotFoundError("Pipeline not found")
-        api = RagPipelineImportCheckDependenciesApi()
-
-        with pytest.raises(PipelineNotFoundHttpError) as error:
-            unwrap(api.get)(api, CONTEXT, "pipeline-1")
-
-        assert (error.value.code, error.value.error_code) == (404, "pipeline_not_found")
-
-    def test_an_unreadable_record_is_an_invalid_argument(self, exports: RecordingExports) -> None:
-        exports.error = PipelineDslDependencyError("Invalid dependency information")
-        api = RagPipelineImportCheckDependenciesApi()
-
-        with pytest.raises(InvalidArgumentError) as error:
-            unwrap(api.get)(api, CONTEXT, "pipeline-1")
-
-        assert error.value.description == "Invalid dependency information"
-
-
-class TestExport:
-    def _get(self, app: Flask, query: str = "") -> JsonResponseWithStatus:
-        api = RagPipelineExportApi()
-        with app.test_request_context(f"/{query}", method="GET"):
-            return _admitted(api.get)(api, CONTEXT, "pipeline-1")
-
-    def test_the_document_is_returned_as_data(self, app: Flask, exports: RecordingExports) -> None:
-        assert self._get(app) == ({"data": "version: 0.1.0\n"}, 200)
-        assert exports.exports == [(CONTEXT, "pipeline-1", False)]
-
-    @pytest.mark.parametrize(
-        ("query", "include_secret"), [("?include_secret=true", True), ("?include_secret=1", False)]
-    )
-    def test_only_the_literal_true_includes_secrets(
-        self, app: Flask, exports: RecordingExports, query: str, include_secret: bool
-    ) -> None:
-        self._get(app, query)
-
-        assert exports.exports == [(CONTEXT, "pipeline-1", include_secret)]
-
-    def test_an_unknown_pipeline_is_the_pipeline_not_found_error(self, app: Flask, exports: RecordingExports) -> None:
-        exports.error = PipelineNotFoundError("Pipeline not found")
-
-        with pytest.raises(PipelineNotFoundHttpError):
-            self._get(app)
-
-    @pytest.mark.parametrize(
-        "message", ["Missing dataset for rag pipeline", "Missing draft workflow configuration, please check."]
-    )
-    def test_a_pipeline_that_cannot_be_exported_is_an_invalid_argument(
-        self, app: Flask, exports: RecordingExports, message: str
-    ) -> None:
-        exports.error = PipelineExportError(message)
-
-        with pytest.raises(InvalidArgumentError) as error:
-            self._get(app)
-
-        assert (error.value.code, error.value.error_code, error.value.description) == (400, "invalid_param", message)
+    config["keyword_number"] = 5
+    response = client.post(IMPORTS, json={**payload, "pipeline_id": PIPELINE, "yaml_content": json.dumps(spec)})
+    if confirm:
+        assert response.status_code == 202, response.get_json()
+        response = client.post(IMPORTS + "/" + response.get_json()["id"] + "/confirm")
+    assert response.status_code == 200, response.get_json()
+    with sqlite_session_factory() as session:
+        assert session.get_one(Pipeline, PIPELINE).workflow_id == active_id
+        assert session.get_one(Dataset, DATASET).keyword_number == 19
+    assert client.get(BASE + "/workflows/draft").get_json()["graph"]["nodes"][0]["data"]["keyword_number"] == 5
+    assert client.post(BASE + "/workflows/publish").status_code == 200
+    with sqlite_session_factory() as session:
+        assert session.get_one(Dataset, DATASET).keyword_number == 5

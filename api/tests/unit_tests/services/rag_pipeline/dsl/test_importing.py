@@ -16,7 +16,6 @@ from services.rag_pipeline.dsl.contracts import (
     ImportFailed,
     ImportPending,
     ImportPipelineCommand,
-    ImportWriteRules,
     PendingPipelineImport,
     PipelineImportResult,
     PipelineImportWritten,
@@ -36,20 +35,6 @@ from tests.helpers.unit.services.pipeline_dsl_fakes import (
 )
 
 TARGET_ID = "55555555-5555-5555-5555-555555555555"
-DIRECT_RULES = ImportWriteRules(
-    target_required=True,
-    fallback_dataset_name="Untitled",
-    number_dataset_name=True,
-    keep_published_chunk_structure=True,
-    replace_dataset_settings=False,
-)
-CONFIRMED_RULES = ImportWriteRules(
-    target_required=False,
-    fallback_dataset_name="",
-    number_dataset_name=False,
-    keep_published_chunk_structure=False,
-    replace_dataset_settings=True,
-)
 # Exported by workspace WORKSPACE_ID for dataset 22222222-2222-2222-2222-222222222222.
 EXPORTED_REFERENCE = "SBcsvtvAKthTeDGMGHNA4hW8NdUuvwkWLTKZsyUc1oS2tIDHEcBWqpWLQvzip0xo"
 
@@ -96,6 +81,12 @@ class Slice:
             knowledge_index_settings=PlainSettingsReader(),
             sources=self.sources,
             grant_creator_access=self.creator_access,
+            initialize_private_dataset=self.creator_access,
+        )
+
+    def confirm(self, context: RequestContext, import_id: str) -> PipelineImportResult:
+        return self.service.confirm_import(
+            context, import_id, lambda pipeline_id, _private: "dataset-1" if pipeline_id else None
         )
 
     def import_content(self, content: str | None, *, target_pipeline_id: str | None = None) -> PipelineImportResult:
@@ -133,7 +124,6 @@ class TestDirectImport:
         assert result.imported_dsl_version == "0.1.0"
         [write] = slice_.pipelines.writes
         assert (write.workspace_id, write.account_id) == (WORKSPACE_ID, ACCOUNT_ID)
-        assert write.rules == DIRECT_RULES
         assert write.target_pipeline_id is None
         assert (write.metadata.name, write.metadata.description) == ("FAQ", "about")
         assert write.icon == PipelineIcon(icon="🤖")
@@ -298,7 +288,7 @@ class TestRefusedDocuments:
 
     def test_an_unknown_pending_import_is_not_logged(self, slice_: Slice, caplog: pytest.LogCaptureFixture) -> None:
         with caplog.at_level(logging.DEBUG, logger="services.rag_pipeline.dsl.importing"):
-            result = slice_.service.confirm_import(request_context(), "import-1")
+            result = slice_.confirm(request_context(), "import-1")
 
         assert isinstance(result, ImportFailed)
         assert caplog.records == []
@@ -424,7 +414,7 @@ class TestConfirmImport:
     def test_the_held_document_is_written_as_a_confirmed_import(self, slice_: Slice) -> None:
         self._hold(slice_, target_pipeline_id=TARGET_ID)
 
-        result = slice_.service.confirm_import(request_context(), "import-1")
+        result = slice_.confirm(request_context(), "import-1")
 
         assert result == ImportCompleted(
             import_id="import-1",
@@ -436,21 +426,22 @@ class TestConfirmImport:
             current_dsl_version="0.1.0",
         )
         [write] = slice_.pipelines.writes
-        assert write.rules == CONFIRMED_RULES
+        assert write.expected_dataset_id == "dataset-1"
         assert write.target_pipeline_id == TARGET_ID
         assert slice_.pending_imports.consumed == ["import-1"]
         assert slice_.creator_access.granted == [(request_context(), "dataset-1")]
 
-    def test_a_confirmed_import_does_not_check_or_remember_dependencies(self, slice_: Slice) -> None:
+    def test_a_confirmed_import_refuses_invalid_dependencies(self, slice_: Slice) -> None:
         self._hold(slice_, content=_dsl(version="0.2.0", extra="dependencies: text\n"))
 
-        result = slice_.service.confirm_import(request_context(), "import-1")
+        result = slice_.confirm(request_context(), "import-1")
 
-        assert isinstance(result, ImportCompleted)
-        assert slice_.dependencies.events == []
+        assert isinstance(result, ImportFailed)
+        assert slice_.dependencies.events == ["validate"]
+        assert not slice_.pipelines.writes
 
     def test_an_unknown_import_fails(self, slice_: Slice) -> None:
-        result = slice_.service.confirm_import(request_context(), "import-1")
+        result = slice_.confirm(request_context(), "import-1")
 
         assert result == ImportFailed(
             import_id="import-1", error="Import information expired or does not exist", current_dsl_version="0.1.0"
@@ -464,7 +455,7 @@ class TestConfirmImport:
     def test_someone_elses_import_fails_as_unknown_and_stays_held(self, slice_: Slice, context: RequestContext) -> None:
         self._hold(slice_)
 
-        result = slice_.service.confirm_import(context, "import-1")
+        result = slice_.confirm(context, "import-1")
 
         assert result == ImportFailed(
             import_id="import-1", error="Import information expired or does not exist", current_dsl_version="0.1.0"
@@ -475,7 +466,7 @@ class TestConfirmImport:
     def test_an_unreadable_record_fails(self, slice_: Slice) -> None:
         slice_.pending_imports.load_error = PendingImportError("Invalid import information")
 
-        result = slice_.service.confirm_import(request_context(), "import-1")
+        result = slice_.confirm(request_context(), "import-1")
 
         assert result == ImportFailed(
             import_id="import-1", error="Invalid import information", current_dsl_version="0.1.0"
@@ -485,32 +476,31 @@ class TestConfirmImport:
         self._hold(slice_)
         slice_.pipelines.save_error = PipelineDslWorkflowError("missing value type")
 
-        result = slice_.service.confirm_import(request_context(), "import-1")
+        result = slice_.confirm(request_context(), "import-1")
 
         assert result == ImportFailed(import_id="import-1", error="missing value type", current_dsl_version="0.1.0")
         assert "import-1" in slice_.pending_imports.held
         assert slice_.pending_imports.consumed == []
         assert slice_.creator_access.granted == []
 
-    def test_a_failed_removal_of_the_held_import_fails_the_confirmation_before_the_commit(self, slice_: Slice) -> None:
+    def test_a_failed_removal_keeps_the_committed_import_locked(self, slice_: Slice) -> None:
         self._hold(slice_)
         slice_.pending_imports.consume_error = PendingImportError("Failed to remove the confirmed import information")
 
-        result = slice_.service.confirm_import(request_context(), "import-1")
+        result = slice_.confirm(request_context(), "import-1")
 
-        assert result == ImportFailed(
-            import_id="import-1",
-            error="Failed to remove the confirmed import information",
-            current_dsl_version="0.1.0",
-        )
-        assert slice_.pipelines.writes == []
+        assert isinstance(result, ImportCompleted)
+        retry = slice_.confirm(request_context(), "import-1")
+        assert isinstance(retry, ImportFailed)
+        assert retry.error == "Import confirmation in progress"
+        assert len(slice_.pipelines.writes) == 1
         assert "import-1" in slice_.pending_imports.held
-        assert slice_.creator_access.granted == []
+        assert slice_.creator_access.granted == [(request_context(), "dataset-1")]
 
     def test_a_held_document_with_a_broken_workflow_fails_at_confirmation(self, slice_: Slice) -> None:
         self._hold(slice_, content="version: 0.2.0\nrag_pipeline: {name: x}\n")
 
-        result = slice_.service.confirm_import(request_context(), "import-1")
+        result = slice_.confirm(request_context(), "import-1")
 
         assert result == ImportFailed(
             import_id="import-1", error="Missing workflow data for rag pipeline", current_dsl_version="0.1.0"
@@ -526,7 +516,6 @@ class TestImportAsNewDataset:
         assert isinstance(result, ImportCompleted)
         [write] = slice_.pipelines.writes
         assert write.icon == PipelineIcon(icon="📊", icon_type="emoji", icon_background="#CAFFDA")
-        assert write.rules == DIRECT_RULES
         assert write.target_pipeline_id is None
 
     def test_access_to_the_new_knowledge_base_is_left_to_the_caller(self, slice_: Slice) -> None:

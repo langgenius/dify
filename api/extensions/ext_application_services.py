@@ -726,6 +726,8 @@ def build_application_services(
     tag_repository = TagRepository(session_factory=database_client)
     tags = TagApplicationService(tags=tag_repository)
     file_service = build_file_service(session_factory=database_client)
+    agent_resource_store = AgentResourceCollectionRepository(session_factory=database_client)
+    workflow_agent_retirement = build_workflow_agent_retirement_service(store=agent_resource_store)
     knowledge = build_knowledge_services(
         database_client=database_client,
         files=file_service,
@@ -734,13 +736,14 @@ def build_application_services(
         documents=dataset_dependencies.documents,
         actor_credentials=datasource_credentials.actor,
         stored_credentials=datasource_credentials.stored,
-        providers=datasource_credentials.providers,
+        credential_queries=credential_queries,
         website_sources=data_sources.website_sources,
         redis=redis,
         tags=tags,
         rbac_members=rbac.members,
         workspaces=workspace_repository,
         subscription_limits=FeatureService.has_knowledge_subscription_limits(deployment_edition=deployment_edition),
+        retire_workflow_agents=workflow_agent_retirement.retire_unowned,
     )
     app_generation = AppGenerateService(knowledge_retrieval=knowledge.retrieval)
     app_scoped_end_user_repository = AppScopedEndUserRepo(session_factory=database_client)
@@ -905,8 +908,6 @@ def build_application_services(
     external_agents = build_external_agent_services(
         sessions=database_client, workspaces=workspace_repository, rbac=rbac, tracing=tracing, files=file_service
     )
-    agent_resource_store = AgentResourceCollectionRepository(session_factory=database_client)
-    workflow_agent_retirement = build_workflow_agent_retirement_service(store=agent_resource_store)
     workflow_composer_store, workflow_composer = build_workflow_composer(
         database_client=database_client, retirement=workflow_agent_retirement
     )

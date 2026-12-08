@@ -1,24 +1,14 @@
-"""Importing knowledge pipeline DSL documents.
+"""Import knowledge pipeline DSL documents and confirm version changes.
 
-Invariants:
-
-- The document, its dependencies and its Knowledge Index settings are checked before the write. The
-  pipeline, its draft workflow and its knowledge base are then written in one transaction, which also
-  checks what only the write can (variables, stored sizes, JSON) and rolls back on any refusal, so a
-  refused import leaves nothing written.
-- A confirmed pending import is removed inside that transaction, before it commits, as on ``main``: a
-  failed removal fails the import and nothing is written.
-- Effects that cannot join that transaction happen after it commits and never fail the import: the
-  dependency record and creator access.
-- Only the domain's ``PipelineDslError`` and this slice's ``PipelineDslOperationError`` become a failed
-  import. Any other exception is a fault and propagates.
-- The two ways a document reaches the write, directly or from a confirmed pending import, differ only in
-  the ``ImportWriteRules`` this module gives the write. Nothing else knows which way it came.
+A pending document belongs to its originating account and workspace. Confirmation checks the
+current dataset grant and binding again, holds an exclusive lease across the database commit,
+and consumes the document only after the write and creator access setup succeed.
 """
 
 import logging
 import uuid
 from collections.abc import Callable
+from contextlib import ExitStack
 from functools import partial
 
 from domain.rag_pipeline.dsl import CURRENT_PIPELINE_DSL_VERSION, PipelineDsl, PipelineIcon
@@ -33,6 +23,7 @@ from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_dataset_reference import restore_dataset_reference
 from services.dsl_version import check_version_compatibility
 from services.entities.dsl_import_status import ImportMode, ImportStatus
+from services.knowledge.datasets.contracts import DatasetCreationRecoveryError
 from services.rag_pipeline.dsl.contracts import (
     DatasetIconChoice,
     DslSourceFetcher,
@@ -41,7 +32,6 @@ from services.rag_pipeline.dsl.contracts import (
     ImportFailed,
     ImportPending,
     ImportPipelineCommand,
-    ImportWriteRules,
     KnowledgeIndexSettingsReader,
     PendingImportStore,
     PendingPipelineImport,
@@ -52,9 +42,11 @@ from services.rag_pipeline.dsl.contracts import (
     PipelineImportWritten,
 )
 from services.rag_pipeline.dsl.errors import (
+    PendingImportError,
     PendingImportNotFoundError,
     PipelineDslOperationError,
     PipelineDslSourceError,
+    PipelineImportCommitUnknownError,
     PipelineNotFoundError,
 )
 
@@ -73,21 +65,6 @@ _UNLOGGED_REFUSALS = (
     PendingImportNotFoundError,
 )
 
-_DIRECT_IMPORT = ImportWriteRules(
-    target_required=True,
-    fallback_dataset_name="Untitled",
-    number_dataset_name=True,
-    keep_published_chunk_structure=True,
-    replace_dataset_settings=False,
-)
-_CONFIRMED_IMPORT = ImportWriteRules(
-    target_required=False,
-    fallback_dataset_name="",
-    number_dataset_name=False,
-    keep_published_chunk_structure=False,
-    replace_dataset_settings=True,
-)
-
 
 class PipelineDslImportService:
     """Imports documents as pipelines with their knowledge bases."""
@@ -101,7 +78,9 @@ class PipelineDslImportService:
         knowledge_index_settings: KnowledgeIndexSettingsReader,
         sources: DslSourceFetcher,
         grant_creator_access: GrantDatasetCreatorAccess,
+        initialize_private_dataset: Callable[[RequestContext, str], object],
     ) -> None:
+        self._initialize_private_dataset = initialize_private_dataset
         self._pipelines = pipelines
         self._pending_imports = pending_imports
         self._dependencies = dependencies
@@ -124,6 +103,8 @@ class PipelineDslImportService:
                 mode=command.mode,
                 content=content,
                 target_pipeline_id=command.target_pipeline_id,
+                expected_dataset_id=command.expected_dataset_id,
+                dataset_name=command.dataset_name,
                 icon=None,
             )
         except (PipelineDslError, PipelineDslOperationError) as error:
@@ -149,53 +130,75 @@ class PipelineDslImportService:
                     ImportPipelineCommand(mode=ImportMode.YAML_CONTENT, yaml_content=yaml_content)
                 ),
                 target_pipeline_id=None,
-                icon=PipelineIcon(
-                    icon=icon.icon,
-                    icon_type=icon.icon_type,
-                    icon_background=icon.icon_background,
-                    icon_url=icon.icon_url,
-                ),
+                expected_dataset_id=None,
+                dataset_name=None,
+                icon=icon,
             )
         except (PipelineDslError, PipelineDslOperationError) as error:
             return _failed(import_id, error)
 
-    def confirm_import(self, context: RequestContext, import_id: str) -> PipelineImportResult:
-        """Import a held document on its importer's confirmation.
+    def confirm_import(
+        self, context: RequestContext, import_id: str, authorize_target: Callable[[str | None, bool], str | None]
+    ) -> PipelineImportResult:
+        """Reauthorize the held target, commit it once and then consume its pending record.
 
-        Returns ``ImportFailed`` when the pending import is unknown, expired or someone else's, and for
-        every failure of the document itself. A failed confirmation keeps the pending import, so it can be
-        retried until it expires.
+        A definite write failure releases the lease for retry. An uncertain commit or failed
+        acknowledgement keeps the lease until the pending record expires.
         """
-        try:
-            pending = self._pending_imports.load(import_id)
-            # Only the account that started the import, in the workspace it started it in, may confirm it.
-            if pending is None or (pending.workspace_id, pending.account_id) != (
-                context.active_workspace_id,
-                context.account_id,
-            ):
-                raise PendingImportNotFoundError("Import information expired or does not exist")
-            dsl = PipelineDsl.from_yaml(pending.yaml_content)
-            written = self._save(
-                context,
-                dsl,
-                rules=_CONFIRMED_IMPORT,
-                target_pipeline_id=pending.target_pipeline_id,
-                icon=None,
-                before_commit=partial(self._pending_imports.consume, import_id),
+        release = self._pending_imports.acquire_confirmation(import_id, context.account_id)
+        if release is None:
+            return ImportFailed(
+                import_id=import_id,
+                error="Import confirmation in progress",
+                current_dsl_version=CURRENT_PIPELINE_DSL_VERSION,
             )
-        except (PipelineDslError, PipelineDslOperationError) as error:
-            return _failed(import_id, error)
-        result = ImportCompleted(
-            import_id=import_id,
-            status=ImportStatus.COMPLETED,
-            pipeline_id=written.pipeline_id,
-            dataset_id=written.dataset_id,
-            dataset_created=written.dataset_created,
-            imported_dsl_version=dsl.version,
-            current_dsl_version=CURRENT_PIPELINE_DSL_VERSION,
-        )
-        self._grant_access_to_created_dataset(context, result)
-        return result
+        with ExitStack() as lease:
+            lease.callback(release)
+            try:
+                pending = self._pending_imports.load(import_id)
+                if pending is None or (pending.workspace_id, pending.account_id) != (
+                    context.active_workspace_id,
+                    context.account_id,
+                ):
+                    raise PendingImportNotFoundError("Import information expired or does not exist")
+                dataset_id = authorize_target(
+                    pending.target_pipeline_id, pending.icon is not None and pending.target_pipeline_id is None
+                )
+                if pending.expected_dataset_id is not None and dataset_id != pending.expected_dataset_id:
+                    raise PipelineNotFoundError("Pipeline dataset changed")
+                dsl = PipelineDsl.from_yaml(pending.yaml_content)
+                result = self._complete_import(
+                    context,
+                    import_id=import_id,
+                    status=ImportStatus.COMPLETED,
+                    dsl=dsl,
+                    target_pipeline_id=pending.target_pipeline_id,
+                    expected_dataset_id=dataset_id,
+                    dataset_name=pending.dataset_name,
+                    icon=pending.icon,
+                    replace_dataset_settings=pending.target_pipeline_id is not None,
+                )
+            except PipelineImportCommitUnknownError:
+                lease.pop_all()
+                raise
+            except (PipelineDslError, PipelineDslOperationError) as error:
+                return _failed(import_id, error)
+            try:
+                if result.dataset_created and pending.icon is not None:
+                    self._initialize_private_dataset(context, result.dataset_id)
+                else:
+                    self._grant_access_to_created_dataset(context, result)
+            except DatasetCreationRecoveryError:
+                lease.pop_all()
+                raise
+            lease.pop_all()
+            try:
+                self._pending_imports.consume(import_id)
+            except PendingImportError:
+                logger.exception("Failed to clear committed pipeline confirmation %s", import_id)
+            else:
+                release()
+            return result
 
     def _resolve_source(self, command: ImportPipelineCommand) -> str:
         """Return the document text. Raises ``PipelineDslSourceError``."""
@@ -217,7 +220,9 @@ class PipelineDslImportService:
         mode: ImportMode,
         content: str,
         target_pipeline_id: str | None,
-        icon: PipelineIcon | None,
+        icon: DatasetIconChoice | None,
+        expected_dataset_id: str | None,
+        dataset_name: str | None,
     ) -> PipelineImportResult:
         """Import a document's text. Raises an import refusal with nothing written."""
         dsl = PipelineDsl.from_yaml(content)
@@ -226,7 +231,9 @@ class PipelineDslImportService:
             # The version policy is shared by every DSL kind, so it is not the pipeline domain's to own.
             raise InvalidPipelineDslError(f"Invalid DSL version: {dsl.version}")
         workspace_id = context.active_workspace_id
-        if target_pipeline_id and not self._pipelines.pipeline_exists(workspace_id, target_pipeline_id):
+        if target_pipeline_id and not self._pipelines.pipeline_exists(
+            workspace_id, target_pipeline_id, dataset_id=expected_dataset_id
+        ):
             raise PipelineNotFoundError("Pipeline not found")
         if status == ImportStatus.PENDING:
             self._pending_imports.hold(
@@ -237,6 +244,9 @@ class PipelineDslImportService:
                     mode=mode,
                     yaml_content=content,
                     target_pipeline_id=target_pipeline_id,
+                    expected_dataset_id=expected_dataset_id,
+                    dataset_name=dataset_name,
+                    icon=icon,
                 ),
             )
             return ImportPending(
@@ -246,8 +256,42 @@ class PipelineDslImportService:
                 current_dsl_version=CURRENT_PIPELINE_DSL_VERSION,
             )
 
+        return self._complete_import(
+            context,
+            import_id=import_id,
+            status=status,
+            dsl=dsl,
+            target_pipeline_id=target_pipeline_id,
+            expected_dataset_id=expected_dataset_id,
+            dataset_name=dataset_name,
+            icon=icon,
+            replace_dataset_settings=False,
+        )
+
+    def _complete_import(
+        self,
+        context: RequestContext,
+        *,
+        import_id: str,
+        status: ImportStatus,
+        dsl: PipelineDsl,
+        target_pipeline_id: str | None,
+        expected_dataset_id: str | None,
+        dataset_name: str | None,
+        icon: DatasetIconChoice | None,
+        replace_dataset_settings: bool,
+    ) -> ImportCompleted:
+        """Validate the same document and persist its dependencies for direct and confirmed imports."""
         declared = self._dependencies.validate(dsl.dependencies)
-        written = self._save(context, dsl, rules=_DIRECT_IMPORT, target_pipeline_id=target_pipeline_id, icon=icon)
+        written = self._save(
+            context,
+            dsl,
+            target_pipeline_id=target_pipeline_id,
+            expected_dataset_id=expected_dataset_id,
+            dataset_name=dataset_name,
+            icon=icon,
+            replace_dataset_settings=replace_dataset_settings,
+        )
         if declared:
             self._dependencies.remember(written.pipeline_id, declared)
         return ImportCompleted(
@@ -265,10 +309,11 @@ class PipelineDslImportService:
         context: RequestContext,
         dsl: PipelineDsl,
         *,
-        rules: ImportWriteRules,
         target_pipeline_id: str | None,
-        icon: PipelineIcon | None,
-        before_commit: Callable[[], None] | None = None,
+        icon: DatasetIconChoice | None,
+        expected_dataset_id: str | None,
+        dataset_name: str | None,
+        replace_dataset_settings: bool,
     ) -> PipelineImportWritten:
         """Validate the document's parts and write them. ``icon`` None uses the document's icon."""
         metadata = dsl.metadata()
@@ -282,16 +327,25 @@ class PipelineDslImportService:
             PipelineImportWrite(
                 workspace_id=context.active_workspace_id,
                 account_id=context.account_id,
-                rules=rules,
+                expected_dataset_id=expected_dataset_id,
+                dataset_name=dataset_name,
+                selected_icon=icon is not None,
+                replace_dataset_settings=replace_dataset_settings,
                 target_pipeline_id=target_pipeline_id,
                 metadata=metadata,
-                icon=icon or metadata.icon,
+                icon=metadata.icon
+                if icon is None
+                else PipelineIcon(
+                    icon=icon.icon,
+                    icon_type=icon.icon_type,
+                    icon_background=icon.icon_background,
+                    icon_url=icon.icon_url,
+                ),
                 workflow=workflow,
                 knowledge_index_settings=tuple(
                     self._knowledge_index_settings.read(node_data) for node_data in knowledge_index_nodes
                 ),
             ),
-            before_commit=before_commit,
         )
 
     def _grant_access_to_created_dataset(self, context: RequestContext, result: PipelineImportResult) -> None:
