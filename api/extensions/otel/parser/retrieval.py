@@ -11,7 +11,7 @@ from opentelemetry.trace import Span
 from dify_graph.graph_events import GraphNodeEventBase
 from dify_graph.nodes.base.node import Node
 from dify_graph.variables import Segment
-from extensions.otel.parser.base import DefaultNodeOTelParser, safe_json_dumps
+from extensions.otel.parser.base import DefaultNodeOTelParser, safe_json_dumps, should_include_content
 from extensions.otel.semconv.gen_ai import RetrieverAttributes
 
 logger = logging.getLogger(__name__)
@@ -77,6 +77,9 @@ class RetrievalNodeOTelParser:
         self._delegate.parse(node=node, span=span, error=error, result_event=result_event)
 
         if not result_event or not result_event.node_run_result:
+            return
+
+        if not should_include_content():
             return
 
         node_run_result = result_event.node_run_result
