@@ -98,8 +98,6 @@ const ResultPanel = ({
   const isIterationNode = nodeInfo?.node_type === BlockEnum.Iteration && !!nodeInfo?.details?.length
   const isLoopNode = nodeInfo?.node_type === BlockEnum.Loop && !!nodeInfo?.details?.length
   const isRetryNode = hasRetryNode(nodeInfo?.node_type) && !!nodeInfo?.retryDetail?.length
-  const hasAgentLog =
-    nodeInfo && supportsAgentLog(nodeInfo.node_type) && !!nodeInfo.agentLog?.length
   const isExternalWait = external_wait || (Boolean(externalInvocationId) && status === 'paused')
   const { displayStatus, staticExternalWait } = getRunStatusPresentation({
     status,
@@ -142,7 +140,7 @@ const ResultPanel = ({
         {isRetryNode && onShowRetryDetail && (
           <RetryLogTrigger nodeInfo={nodeInfo} onShowRetryResultList={onShowRetryDetail} />
         )}
-        {hasAgentLog && handleShowAgentOrToolLog && (
+        {nodeInfo && supportsAgentLog(nodeInfo.node_type) && (
           <AgentLogTrigger nodeInfo={nodeInfo} onShowAgentOrToolLog={handleShowAgentOrToolLog} />
         )}
       </div>

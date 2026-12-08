@@ -265,6 +265,23 @@ describe('ResultPanel', () => {
     })
   })
 
+  it('shows a notice without a details button when all saved actions were truncated', () => {
+    render(
+      <ResultPanel
+        nodeInfo={createNodeInfo({
+          node_type: BlockEnum.AgentV2,
+          agentLog: [],
+          execution_metadata: { agent_log: { action_logs: [], action_logs_truncated: true } },
+        })}
+        status={NodeRunningStatus.Succeeded}
+        handleShowAgentOrToolLog={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText('workflowDebug.debug.variableInspect.largeDataNoExport')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /runLog.detail/ })).not.toBeInTheDocument()
+  })
+
   it('should still render the output editor while the node is running even without outputs', () => {
     render(
       <ResultPanel nodeInfo={createNodeInfo()} inputs="{}" status={NodeRunningStatus.Running} />,
