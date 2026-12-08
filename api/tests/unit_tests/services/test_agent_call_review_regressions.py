@@ -53,7 +53,7 @@ from services.agent_calls.contracts import (
     native_call_idempotency_key,
     output_format_instruction,
 )
-from services.agent_calls.log_privacy import sanitize_log_payload
+from services.agent_calls.log_privacy import log_reason, sanitize_log_payload
 from services.agent_calls.native_execution import NativeAgentCallWorker, NativePoll, NativeTerminal, _terminal
 from services.agent_calls.scheduling import CallWork, DispatchLimits, ObservationLease
 from services.agent_calls.service import AgentCallService
@@ -576,3 +576,30 @@ def test_register_parent_allows_single_step_workflow_debug_without_workflow_run_
     )
     with pytest.raises(InvalidAgentCallError, match="invalid_parent_surface"):
         calls.register_parent(ParentRegistration(bad_scope, now + timedelta(minutes=5)))
+
+
+def test_contracts_and_log_privacy_edge_branches() -> None:
+    with pytest.raises(ValueError, match="External Calls do not use native admissions"):
+        native_call_idempotency_key(TargetKind.EXTERNAL, _id())
+
+    assert coerce_structured_output("   ", OutputFormat.JSON_OBJECT) == "   "
+    assert coerce_structured_output("false", OutputFormat.BOOLEAN) is False
+    assert coerce_structured_output("123", OutputFormat.BOOLEAN) == "123"
+    assert coerce_structured_output('{"x": 1}', None) == '{"x": 1}'
+
+    # log_privacy: nested JSON string, malformed JSON string, lists, depth truncation, non-finite float, reasons
+    assert sanitize_log_payload('{"api_key": "secret-1", "ok": 1}') == '{"api_key": "[redacted]", "ok": 1}'
+    assert sanitize_log_payload("{not json token=abc123}") == "{not json token=[redacted]}"
+    assert sanitize_log_payload(["https://user:pass@example.com/a", float("nan"), 1]) == [
+        "https://user:[redacted]@example.com/a",
+        None,
+        1,
+    ]
+    deep: JsonValue = "leaf"
+    for _ in range(15):
+        deep = {"n": deep}
+    sanitized_deep = sanitize_log_payload(deep)
+    assert "[truncated]" in str(sanitized_deep)
+    assert log_reason(None) is None
+    assert log_reason("native_execution_failed") == "native_execution_failed"
+    assert log_reason("Unsafe provider text!") == "execution_reason_unavailable"

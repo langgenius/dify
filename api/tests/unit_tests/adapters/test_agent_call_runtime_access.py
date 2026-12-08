@@ -14,7 +14,9 @@ from repositories.agent_calls.repository import SqlAlchemyAgentCallRepository
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo, EndUserRunAccess
 from repositories.workspace.workspace_repository import WorkspaceRepository
+from services.agent_call_targets.contracts import TargetAccessUnavailableError
 from services.agent_calls.contracts import (
+    CallPolicyUnavailableError,
     ParentEntryPoint,
     ParentScope,
     ParentSurface,
@@ -166,3 +168,102 @@ def test_browser_runtime_denies_removed_public_site_and_missing_recheckable_sso_
     harness.webapp.get_access_mode.side_effect = WebAppAccessAppNotFoundError
     assert not harness.access.can_run_parent(descendant_scope)
     harness.webapp.is_user_allowed.assert_not_called()
+
+
+def test_inactive_app_legacy_roles_and_account_agent_app_grants(harness: _AccessHarness) -> None:
+    agent_app_scope = ParentScope(
+        "tenant",
+        "agent-app",
+        "root",
+        "parent-exec",
+        "agent-1",
+        PrincipalKind.ACCOUNT,
+        "account-1",
+        ParentSurface.AGENT_APP,
+        conversation_id="conv-1",
+    )
+    workflow_scope = ParentScope(
+        "tenant",
+        "workflow-app",
+        "wf-run",
+        "parent-exec",
+        "inline-agent",
+        PrincipalKind.ACCOUNT,
+        "account-1",
+        ParentSurface.WORKFLOW,
+        workflow_run_id="wf-run",
+        parent_node_execution_id="node-exec",
+    )
+
+    # Inactive app short-circuits before checking bindings or roles
+    harness.apps.has_active_app.return_value = False
+    assert not harness.access.can_run_parent(agent_app_scope)
+    harness.apps.has_active_app.return_value = True
+
+    # Account on Agent App delegates to _account_can_run_agent
+    harness.resources.get_app_agent_binding.return_value = AppAgentBinding("agent-1", False)
+    harness.resources.get_agent_creator.return_value = "account-1"
+    assert harness.access.can_run_parent(agent_app_scope)
+
+    # Legacy (rbac_enabled=False) role checks for both Workflow and Agent App + external disabled
+    legacy = RuntimeAgentCallAccess(
+        parents=harness.parents,
+        apps=harness.apps,
+        workspaces=harness.workspaces,
+        end_users=harness.end_users,
+        webapp_access=harness.webapp,
+        resources=harness.resources,
+        rbac_enabled=False,
+        external_enabled=False,
+    )
+    harness.workspaces.get_active_account_role.return_value = TenantAccountRole.EDITOR
+    assert legacy.can_run_parent(workflow_scope)
+    assert legacy.can_run_parent(agent_app_scope)
+    harness.workspaces.get_active_account_role.return_value = TenantAccountRole.NORMAL
+    assert not legacy.can_run_parent(workflow_scope)
+    assert not legacy.can_run_parent(agent_app_scope)
+
+    # Temporary targets and disabled external targets are always denied by can_use
+    assert not legacy.can_use(workflow_scope, Target(TargetKind.TEMPORARY, "temp-1"))
+    assert not legacy.can_use(workflow_scope, Target(TargetKind.EXTERNAL, "ext-1"))
+
+
+def test_end_user_edge_branches_and_unavailable_errors(harness: _AccessHarness, descendant_scope: ParentScope) -> None:
+    # Missing root entry
+    harness.parents.get_root_principal_entry.return_value = None
+    assert not harness.access.can_run_parent(descendant_scope)
+
+    # Inactive root app distinct from child app
+    harness.parents.get_root_principal_entry.return_value = ("removed-root-app", ParentEntryPoint.TRIGGER)
+    harness.apps.has_active_app.side_effect = lambda *, tenant_id, app_id: (
+        bool(tenant_id) and app_id != "removed-root-app"
+    )
+    assert not harness.access.can_run_parent(descendant_scope)
+    harness.apps.has_active_app.side_effect = None
+    harness.apps.has_active_app.return_value = True
+
+    # Missing or inactive linked account
+    harness.end_users.get_run_access.return_value = None
+    assert not harness.access.can_run_parent(descendant_scope)
+    harness.end_users.get_run_access.return_value = EndUserRunAccess(True, "disabled-acc", False)
+    assert not harness.access.can_run_parent(descendant_scope)
+
+    # Trigger entry point and public web app both succeed
+    harness.end_users.get_run_access.return_value = EndUserRunAccess(False, None, False)
+    harness.parents.get_root_principal_entry.return_value = ("original-app", ParentEntryPoint.TRIGGER)
+    assert harness.access.can_run_parent(descendant_scope)
+
+    harness.parents.get_root_principal_entry.return_value = ("original-app", ParentEntryPoint.WEB_APP)
+    harness.webapp.get_access_mode.return_value = WebAppAccessMode.PUBLIC
+    assert harness.access.can_run_parent(descendant_scope)
+
+    # Unexpected entry point denies cleanly
+    harness.parents.get_root_principal_entry.return_value = ("original-app", "unsupported")
+    assert not harness.access.can_run_parent(descendant_scope)
+
+    # Infrastructure errors wrap into domain unavailable errors
+    harness.apps.has_active_app.side_effect = RuntimeError("db down")
+    with pytest.raises(CallPolicyUnavailableError, match="parent_access_unavailable"):
+        harness.access.can_run_parent(descendant_scope)
+    with pytest.raises(TargetAccessUnavailableError, match="target_access_unavailable"):
+        harness.access.can_use(descendant_scope, Target(TargetKind.DIFY, "child-1"))

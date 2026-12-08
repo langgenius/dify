@@ -44,6 +44,7 @@ from services.agent_call_targets.contracts import RuntimeTargetAccess
 from services.agent_call_targets.service import RuntimeTargetResolver
 from services.agent_calls.contracts import (
     AdmissionRequest,
+    CallNotFoundError,
     CallStatus,
     DispatchPermit,
     ParentScope,
@@ -478,3 +479,81 @@ def test_gateway_closes_only_the_admitted_app_task_and_workflow_owner(
         assert session.get_one(AgentCallParentRun, first.scope.parent_run_id).closed_at is not None
         assert session.get_one(AgentCallParentRun, second.scope.parent_run_id).closed_at is None
         assert session.get_one(AgentCallParentRun, workflow.scope.parent_run_id).closed_at is not None
+
+
+def test_gateway_guards_expired_hitl_deadline_invalid_capabilities_and_settlement_errors(
+    launch: _LaunchFixture, caplog: pytest.LogCaptureFixture
+) -> None:
+    empty_soul = AgentSoulConfig.model_validate({})
+    app_context = AgentAppRuntimeBuildContext(
+        dify_context=launch.context.dify_context,
+        agent_id=launch.context.agent.id,
+        agent_config_snapshot_id=launch.context.snapshot.id,
+        agent_soul=empty_soul,
+        conversation_id=_id(),
+        user_query="no delegation",
+        idempotency_key=_id(),
+        binding_id=_id(),
+        backend_binding_ref="app-binding",
+        app_task_id=_id(),
+    )
+    # No configured call_agents / allow_temporary -> returns None
+    assert launch.gateway.agent_app(app_context, granted_upload_ids=frozenset()) is None
+    assert launch.gateway.workflow(launch.context, soul=empty_soul, granted_upload_ids=frozenset()) is None
+
+    # Empty secret -> agent_app / workflow return None and open rejects
+    no_secret_gw = AgentCallLaunchGateway(
+        calls=launch.gateway._calls,
+        parents=launch.gateway._parents,
+        configurations=launch.gateway._configurations,
+        registrations=launch.gateway._registrations,
+        targets=launch.gateway._targets,
+        secret="",
+        app_timeout=60.0,
+        workflow_timeout=60.0,
+    )
+    assert no_secret_gw.workflow(launch.context, soul=launch.soul, granted_upload_ids=frozenset()) is None
+    with pytest.raises(CallNotFoundError, match="parent_unavailable"):
+        no_secret_gw.open(f"{_id()}.00", _id())
+
+    # Invalid capability UUID, forged signature, and malformed run_id all raise parent_unavailable
+    with pytest.raises(CallNotFoundError, match="parent_unavailable"):
+        launch.gateway.open("not-a-uuid.sig", _id())
+    with pytest.raises(CallNotFoundError, match="parent_unavailable"):
+        launch.gateway.open(f"{_id()}.forged", _id())
+    with pytest.raises(CallNotFoundError, match="parent_unavailable"):
+        launch.gateway.open(launch.gateway._sign(_id()), "not-a-run-uuid")
+
+    # HITL-resumed workflow with created_at older than workflow_timeout falls back to fresh window
+    assert launch.context.workflow_run_id is not None
+    with launch.sessions.begin() as session:
+        wf_run = session.get_one(WorkflowRun, launch.context.workflow_run_id)
+        wf_run.created_at = naive_utc_now() - timedelta(hours=2)
+    resumed = launch.gateway.workflow(
+        replace(launch.context, attempt=7), soul=launch.soul, granted_upload_ids=frozenset()
+    )
+    assert resumed is not None
+    assert resumed.thinking() is None
+    resumed.bind_tracing(None)
+
+    # Acknowledge + close succeed cleanly and swallow/log internal failures when parent is deleted
+    native_run = _id()
+    resumed.acknowledge(native_run, SessionSnapshot(layers={}))
+    resumed.close()
+    with launch.sessions.begin() as session:
+        row = session.get_one(AgentCallParentRun, resumed.scope.parent_run_id)
+        assert row.closed_at is not None
+        session.delete(row)
+
+    # _build_launch raises parent_unavailable if parent config cannot be loaded
+    with pytest.raises(CallNotFoundError, match="parent_unavailable"):
+        launch.gateway._build_launch(resumed.scope)
+
+    # _acknowledge / _close log warnings instead of raising when backing rows disappear
+    bad_snapshot = SessionSnapshot(
+        layers={"agent_call": {"run_id": native_run, "receipts": [{"call_id": _id(), "delivery_token": _id()}]}}
+    )
+    resumed.acknowledge(native_run, bad_snapshot)
+    resumed.close()
+    assert "Could not acknowledge Agent Call delivery" in caplog.text
+    assert "Could not close Agent Call parent" in caplog.text
