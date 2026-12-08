@@ -13,7 +13,7 @@ from datetime import datetime as _dify_owned_contracts_datetime
 from datetime import datetime as _entities_datetime
 from decimal import Decimal
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, override
 from unittest.mock import MagicMock
 
 import pytest
@@ -1479,7 +1479,8 @@ class _EventQueue(AppQueueManager):
         assert pub_from in {PublishFrom.APPLICATION_MANAGER, PublishFrom.TASK_PIPELINE}
         self.events.append(event)
 
-    def listen(self) -> Generator[WorkflowQueueMessage]:
+    @override
+    def listen(self) -> Generator[WorkflowQueueMessage, object]:
         for event in self.events:
             yield WorkflowQueueMessage(task_id="task-1", app_mode=AppMode.ADVANCED_CHAT, event=event)
 

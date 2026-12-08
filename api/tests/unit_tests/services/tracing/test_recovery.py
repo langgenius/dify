@@ -395,8 +395,11 @@ class _QueueManager(AppQueueManager):
         self.messages = messages
 
     @override
-    def listen(self) -> Generator[MessageQueueMessage]:
-        yield from self.messages
+    def listen(self) -> Generator[MessageQueueMessage, object]:
+        # Explicit loop instead of ``yield from``: pyrefly rejects the list's
+        # ``None`` send type against the parent's ``object`` send type.
+        for message in self.messages:  # noqa: UP028
+            yield message
 
     @override
     def _publish(self, event: AppQueueEvent, pub_from: PublishFrom) -> None:

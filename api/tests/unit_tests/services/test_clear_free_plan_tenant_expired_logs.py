@@ -5,7 +5,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from decimal import Decimal
 from types import SimpleNamespace
-from typing import Self, override
+from typing import override
 from unittest.mock import MagicMock
 
 import pytest
@@ -584,7 +584,7 @@ def test_process_without_tenant_ids_batches_and_scales_interval(
     class FixedDateTime(REAL_DATETIME):
         @classmethod
         @override
-        def now(cls, tz: datetime.tzinfo | None = None) -> Self:
+        def now(cls, tz: datetime.tzinfo | None = None) -> "FixedDateTime":
             # Return an instance of the subclass, as ``datetime.now`` does; the
             # value is the frozen instant the test pinned.
             return cls.fromtimestamp(fixed_now.timestamp(), tz=fixed_now.tzinfo)
@@ -659,7 +659,7 @@ def test_process_without_tenant_ids_all_intervals_too_many_uses_min_interval(
     class FixedDateTime(REAL_DATETIME):
         @classmethod
         @override
-        def now(cls, tz: datetime.tzinfo | None = None) -> Self:
+        def now(cls, tz: datetime.tzinfo | None = None) -> "FixedDateTime":
             # Return an instance of the subclass, as ``datetime.now`` does; the
             # value is the frozen instant the test pinned.
             return cls.fromtimestamp(fixed_now.timestamp(), tz=fixed_now.tzinfo)
