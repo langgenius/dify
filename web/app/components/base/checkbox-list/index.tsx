@@ -1,10 +1,17 @@
 'use client'
+import type { FieldProps } from '@langgenius/dify-ui/field'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Field, FieldDescription, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldItem,
+  FieldLabel,
+} from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -34,6 +41,9 @@ type CheckboxListProps = {
   showCount?: boolean
   showSearch?: boolean
   maxHeight?: string | number
+  validate?: FieldProps['validate']
+  validationMode?: FieldProps['validationMode']
+  invalid?: FieldProps['invalid']
 }
 
 export const CheckboxList = ({
@@ -53,6 +63,9 @@ export const CheckboxList = ({
   showCount = true,
   showSearch = true,
   maxHeight,
+  validate,
+  validationMode,
+  invalid,
 }: CheckboxListProps) => {
   const { t } = useTranslation(['common'])
   const [searchQuery, setSearchQuery] = useState('')
@@ -75,7 +88,14 @@ export const CheckboxList = ({
   )
 
   return (
-    <Field name={name} className={cn('flex w-full flex-col gap-1', containerClassName)}>
+    <Field
+      name={name}
+      disabled={disabled}
+      invalid={invalid}
+      validate={validate}
+      validationMode={validationMode}
+      className={cn('flex w-full flex-col gap-1', containerClassName)}
+    >
       <Fieldset
         render={
           <CheckboxGroup
@@ -200,6 +220,7 @@ export const CheckboxList = ({
           </div>
         </div>
       </Fieldset>
+      <FieldError />
     </Field>
   )
 }
