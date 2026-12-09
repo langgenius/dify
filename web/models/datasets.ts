@@ -91,17 +91,6 @@ export type FileItem = {
   progress: number
 }
 
-export type FetchDatasetsParams = {
-  params: {
-    page: number
-    ids?: string[]
-    tag_ids?: string[]
-    limit?: number
-    include_all?: boolean
-    keyword?: string
-  }
-}
-
 export type QA = {
   question: string
   answer: string

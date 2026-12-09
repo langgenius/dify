@@ -64,14 +64,14 @@ export const CreateSubscriptionButton = ({
   const detail = usePluginStore((state) => state.detail)
   const [isMenuOpen, setIsMenuOpen] = useState(false)
 
-  const { data: providerInfo } = useQuery(triggerProviderInfoQueryOptions(detail?.provider || ''))
+  const { data: providerInfo } = useQuery(triggerProviderInfoQueryOptions(detail?.provider))
   const supportedMethods = useMemo(
     () => providerInfo?.supported_creation_methods || [],
     [providerInfo?.supported_creation_methods],
   )
   const { data: oauthConfig, refetch: refetchOAuthConfig } = useQuery(
     triggerOAuthConfigQueryOptions(
-      detail?.provider || '',
+      detail?.provider,
       supportedMethods.includes(SupportedCreationMethods.OAUTH),
     ),
   )

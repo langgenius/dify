@@ -1,6 +1,7 @@
 import type { ExternalAgentWorkflowPreviewNodeData } from '../types'
 import type { Shape as WorkflowStoreShape } from '@/app/components/workflow/store/workflow'
 import type { WorkflowDataUpdater } from '@/app/components/workflow/types'
+import type { Locale } from '@/i18n/locale'
 import type { consoleClient } from '@/service/console'
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
@@ -12,6 +13,7 @@ import { FeaturesProvider } from '@/app/components/base/features/context'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
 import DatasetsDetailProvider from '@/app/components/workflow/datasets-detail-store/provider'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
+import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { BlockEnum, InputVarType, VarType } from '@/app/components/workflow/types'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
@@ -46,6 +48,7 @@ export function createExternalAgentWorkflowGraph({
     desc: '',
     selected: true,
     ...createExternalAgentWorkflowPreviewData(agent),
+    ...(withErrorBranches ? { error_strategy: ErrorHandleTypeEnum.failBranch } : {}),
     agent_binding: {
       binding_type: 'roster_agent',
       agent_id: agent.id,
@@ -128,16 +131,19 @@ export function createExternalAgentWorkflowGraph({
 export async function renderExternalAgentWorkflow({
   graph,
   name = 'Contract Review Agent',
+  locale = 'en-US',
   initialStoreState = {},
 }: {
   graph?: WorkflowDataUpdater
   name?: string
+  locale?: Locale
   initialStoreState?: Partial<WorkflowStoreShape>
 } = {}) {
   await page.viewport(1280, 1000)
   const i18n = createInstance()
   await i18n.init({
-    lng: 'en-US',
+    lng: locale,
+    fallbackLng: 'en-US',
     resources: {
       'en-US': { agentRoster, app, common, navigation, workflowAgent, workflowDebug, workflow },
     },
