@@ -241,13 +241,23 @@ class WebsiteCrawlJobRepository:
     @contextmanager
     def hold_jina_worker_lock(self, ref: WebsiteJobRef, *, timeout: float) -> Generator[bool]:
         """Hold the scoped worker lock if available so duplicate deliveries cannot both read pages."""
-        lock = self._cache.lock(f"{_retained_results_key(ref)}:worker", timeout=timeout)
+        lock_key = f"{_retained_results_key(ref)}:worker"
+        lock = self._cache.lock(lock_key, timeout=timeout)
         acquired = lock.acquire(blocking=False)
         try:
             yield acquired
         finally:
             if acquired:
-                lock.release()
+                try:
+                    lock.release()
+                except RedisError:
+                    logger.warning(
+                        "Failed to release Jina worker lock tenant=%s job=%s key=%s",
+                        ref.workspace_id,
+                        ref.job_id,
+                        lock_key,
+                        exc_info=True,
+                    )
 
     def claim_cleanup_turn(
         self, *, workspace_id: str, provider: WebsiteCrawlProvider, provider_instance_id: str

@@ -41,6 +41,7 @@ def test_page_reads_use_the_normalized_optional_api_key(api_key: str | None, aut
     def handler(request: httpx.Request) -> httpx.Response:
         assert str(request.url) == "https://r.jina.ai/"
         assert request.headers.get("Authorization") == authorization
+        assert request.headers["X-With-Links-Summary"] == "all"
         return httpx.Response(200, json={"code": 200, "data": {"content": "# Start"}})
 
     http = MockTransportHttp(handler)
@@ -127,3 +128,44 @@ def test_stops_starting_reads_at_the_deadline() -> None:
 
     assert attempted == 1
     assert [page.source_url for page in pages] == [SEED]
+
+
+def test_discovers_duplicate_anchor_links_from_pair_list_and_ignores_malformed_entries() -> None:
+    page_a = "https://docs.example.com/a"
+    page_b = "https://docs.example.com/b"
+    page_c = "https://docs.example.com/c"
+    requests: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["X-With-Links-Summary"] == "all"
+        url = json.loads(request.content)["url"]
+        requests.append(url)
+        data = {
+            SEED: {
+                "content": "Start",
+                "links": [
+                    ["Read more", page_a],
+                    ["Read more", page_b],
+                    ["Duplicate fragment", f"{page_a}#section"],
+                    ["External", "https://other.example.org/out"],
+                    ["Only label"],
+                    ["Non-string href", 123],
+                    ["Too", "many", "https://docs.example.com/ignored"],
+                    "not-a-pair",
+                    None,
+                    ["Relative", "relative/path"],
+                ],
+            },
+            page_a: {"content": "Page A", "links": {"Valid": page_c, "Broken": 42}},
+            page_b: {"content": "Page B", "links": "unexpected-scalar"},
+            page_c: {"content": "Page C", "links": None},
+        }[url]
+        return httpx.Response(200, json={"code": 200, "data": data})
+
+    attempted, pages = crawl_jina_site(
+        MockTransportHttp(handler), SEED, "key", 10, NOW + datetime.timedelta(minutes=1), clock=Clock()
+    )
+
+    assert requests == [SEED, page_a, page_b, page_c]
+    assert attempted == 4
+    assert [page.source_url for page in pages] == [SEED, page_a, page_b, page_c]

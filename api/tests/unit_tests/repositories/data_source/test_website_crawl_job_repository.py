@@ -10,6 +10,7 @@ import logging
 from hashlib import sha256
 
 import pytest
+from redis.exceptions import LockNotOwnedError
 
 from domain.website_crawl.job_ref import WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider
@@ -152,6 +153,51 @@ def test_jina_snapshot_distinguishes_missing_objects_from_storage_failures(
     storage.fail_on["save"] = OSError("disk full")
     with pytest.raises(WebsiteCrawlStorageError, match="disk full"):
         repository.save_jina_progress(ref, progress)
+
+
+def test_jina_worker_lock_logs_warning_when_release_raises_lock_not_owned_error(
+    repository: WebsiteCrawlJobRepository,
+    cache: InMemoryKeyValueCache,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ref = _ref("jina-" + "1" * 32, provider=WebsiteCrawlProvider.JINA_READER)
+
+    class _ExpiredLock:
+        def __init__(self) -> None:
+            self.blocking: bool | None = None
+            self.released = False
+
+        def acquire(self, blocking: bool = False) -> bool:
+            self.blocking = blocking
+            return True
+
+        def release(self) -> None:
+            self.released = True
+            raise LockNotOwnedError("Cannot release a lock that's no longer owned")
+
+    expired_lock = _ExpiredLock()
+    lock_timeouts: list[float] = []
+
+    def _lock(_name: str, *, timeout: float) -> _ExpiredLock:
+        lock_timeouts.append(timeout)
+        return expired_lock
+
+    monkeypatch.setattr(cache, "lock", _lock)
+
+    with caplog.at_level(logging.WARNING):
+        with repository.hold_jina_worker_lock(ref, timeout=600) as acquired:
+            assert acquired is True
+
+    assert lock_timeouts == [600]
+    assert expired_lock.blocking is False
+    assert expired_lock.released is True
+    assert any(
+        record.levelno == logging.WARNING
+        and f"tenant={ref.workspace_id}" in record.message
+        and ref.job_id in record.message
+        for record in caplog.records
+    )
 
 
 def test_cleanup_turn_key_and_lifetime(repository: WebsiteCrawlJobRepository, cache: InMemoryKeyValueCache) -> None:

@@ -1,10 +1,12 @@
 """Local Jina jobs through the real use cases, provider gateway and scoped job repository."""
 
+import datetime
 import json
 
 import httpx
 import pytest
 
+from domain.website_crawl.job_ref import WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from machinery.context import RequestContext
 from services.data_source.website_crawl.contracts import (
@@ -61,7 +63,7 @@ def test_a_bounded_subpage_crawl_is_polled_and_imported_without_rereading(
     def handler(request: httpx.Request) -> httpx.Response:
         assert (request.method, str(request.url)) == ("POST", "https://r.jina.ai/")
         assert request.headers["Authorization"] == "Bearer refreshed-key"
-        assert request.headers["X-With-Links-Summary"] == "true"
+        assert request.headers["X-With-Links-Summary"] == "all"
         url = json.loads(request.content)["url"]
         if url == BROKEN:
             return httpx.Response(404)
@@ -146,6 +148,41 @@ def test_an_expired_job_never_reads_pages(world: CrawlWorld, context: RequestCon
     assert world.crawling.get_crawl_status(context, provider=JINA, job_id=started.job_id) == CrawlProgress(
         status="failed", job_id=started.job_id, total=0, current=0, data=()
     )
+
+
+@pytest.mark.parametrize("remaining_seconds", [30, 10])
+def test_a_delayed_worker_in_finish_buffer_exits_without_saving_a_zero_attempt_failure(
+    world: CrawlWorld, context: RequestContext, remaining_seconds: int
+) -> None:
+    started = _start(world, context)
+    ref = world.ref(JINA, started.job_id)
+    world.clock.now = NOW + JINA_CRAWL_TIMEOUT - datetime.timedelta(seconds=remaining_seconds)
+
+    _deliver(world)
+
+    assert world.jina_requests == []
+    assert world.job_store.load_jina_progress(ref) is None
+    assert world.crawling.get_crawl_status(context, provider=JINA, job_id=started.job_id).status == "active"
+
+
+def test_a_worker_crossing_into_finish_buffer_after_lock_exits_without_saving_a_failure(
+    world: CrawlWorld, context: RequestContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started = _start(world, context)
+    ref = world.ref(JINA, started.job_id)
+    world.clock.now = NOW + JINA_CRAWL_TIMEOUT - datetime.timedelta(seconds=31)
+    original_load = world.job_store.load_jina_progress
+
+    def slow_load(job_ref: WebsiteJobRef) -> CrawlProgress | None:
+        world.clock.advance(seconds=2)
+        return original_load(job_ref)
+
+    monkeypatch.setattr(world.job_store, "load_jina_progress", slow_load)
+
+    _deliver(world)
+
+    assert world.jina_requests == []
+    assert world.job_store.load_jina_progress(ref) is None
 
 
 def test_a_job_that_finishes_after_its_deadline_does_not_publish_results(

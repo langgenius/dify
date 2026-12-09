@@ -13,6 +13,7 @@ from services.data_source.website_crawl.errors import WebsiteCrawlInputError, We
 
 logger = logging.getLogger(__name__)
 JINA_CRAWL_TIMEOUT = datetime.timedelta(minutes=10)
+_FINISH_BUFFER = datetime.timedelta(seconds=30)
 
 
 def jina_page_limit(value: object) -> int:
@@ -71,18 +72,17 @@ class JinaCrawlWorker:
         if created_at is None:
             raise WebsiteCrawlJobError("Jina Reader crawl job not found")
         deadline = created_at + JINA_CRAWL_TIMEOUT
-        if self._clock() >= deadline:
+        crawl_deadline = deadline - _FINISH_BUFFER
+        if self._clock() >= crawl_deadline:
             return
 
         with self._jobs.hold_jina_worker_lock(ref, timeout=JINA_CRAWL_TIMEOUT.total_seconds()) as acquired:
-            if not acquired or self._jobs.load_jina_progress(ref) is not None:
+            if not acquired or self._jobs.load_jina_progress(ref) is not None or self._clock() >= crawl_deadline:
                 return
             try:
                 credential = self._access.usable_credential(ref)
                 # Leave time for the final Reader request and the terminal storage write.
-                attempted, pages = self._reader.crawl_site(
-                    credential, url, jina_page_limit(limit), deadline - datetime.timedelta(seconds=30)
-                )
+                attempted, pages = self._reader.crawl_site(credential, url, jina_page_limit(limit), crawl_deadline)
             except Exception:
                 # This is the terminal background-job boundary, not a console error exposing exception text.
                 logger.exception("Jina Reader crawl failed tenant=%s job=%s", workspace_id, job_id)

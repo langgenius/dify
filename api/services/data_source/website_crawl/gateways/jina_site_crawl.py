@@ -2,7 +2,7 @@
 
 import datetime
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Literal
 
 import httpx
@@ -26,7 +26,19 @@ class _ReaderPage(BaseModel):
     content: str
     final_url: str | None = Field(default=None, alias="finalUrl")
     http_status: int | None = Field(default=None, alias="httpStatus")
-    links: dict[str, str] | None = None
+    links: object = None
+
+
+def _iter_page_links(links: object) -> Iterator[str]:
+    """Yield candidate URLs from Jina Reader's links summary (pair list or label mapping)."""
+    if isinstance(links, dict):
+        for href in links.values():
+            if isinstance(href, str):
+                yield href
+    elif isinstance(links, list):
+        for item in links:
+            if isinstance(item, list | tuple) and len(item) == 2 and isinstance(item[1], str):
+                yield item[1]
 
 
 class _ReaderResponse(BaseModel):
@@ -48,7 +60,7 @@ def jina_crawl_url(value: str) -> httpx.URL:
 
 def _read_page(http: SsrfSafeHttp, url: httpx.URL, api_key: str | None) -> _ReaderPage:
     """Read one page and its links from the fixed Reader endpoint or raise on failure."""
-    headers = {"Accept": "application/json", "X-With-Links-Summary": "true"}
+    headers = {"Accept": "application/json", "X-With-Links-Summary": "all"}
     api_key = (api_key or "").strip()
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -112,7 +124,7 @@ def crawl_jina_site(
                     title=page.title, description=page.description, source_url=str(current), markdown=page.content
                 )
             )
-            links = iter((page.links or {}).values())
+            links = _iter_page_links(page.links)
             link = next(links, None)
             while link is not None and attempted + len(pending) < limit:
                 try:
