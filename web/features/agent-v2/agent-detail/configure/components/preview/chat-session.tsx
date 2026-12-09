@@ -20,6 +20,7 @@ import { agentComposerDraftAtom } from '@/features/agent-v2/agent-composer/store
 import { agentComposerModelAtom } from '@/features/agent-v2/agent-composer/store-modules/model'
 import { agentComposerPromptAtom } from '@/features/agent-v2/agent-composer/store-modules/prompt'
 import { deploymentEditionAtom } from '@/features/system-features/state'
+import { useFileUploadConfig } from '@/service/use-common'
 import { buildChatConfig, getAgentSoulInputs, getAgentSoulInputsForm } from './chat-config'
 import { AgentPreviewChatConversation } from './chat-conversation'
 
@@ -80,14 +81,18 @@ export function AgentPreviewChatSession({
   const prompt = useAtomValue(agentComposerPromptAtom)
   const currentModel = useAtomValue(agentComposerModelAtom)
   const composerDraft = useAtomValue(agentComposerDraftAtom)
+  const { data: fileUploadConfig, isPending: isFileUploadConfigPending } = useFileUploadConfig(
+    !!agentSoulConfig?.app_features?.file_upload?.enabled,
+  )
   const config = useMemo(
     () =>
       buildChatConfig({
         agentSoulConfig,
         currentModel,
+        fileUploadConfig,
         prompt,
       }),
-    [agentSoulConfig, currentModel, prompt],
+    [agentSoulConfig, currentModel, fileUploadConfig, prompt],
   )
   const inputsForm = useMemo(() => getAgentSoulInputsForm(agentSoulConfig), [agentSoulConfig])
   const inputs = useMemo(() => getAgentSoulInputs(inputsForm), [inputsForm])
@@ -160,7 +165,7 @@ export function AgentPreviewChatSession({
       autoFocus={isEmptyChat ? inputAutoFocus : undefined}
       sendButtonLoading={sendButtonLoading}
       showFileUpload={false}
-      visionConfig={config.file_upload}
+      visionConfig={isFileUploadConfigPending ? { enabled: false } : config.file_upload}
       speechToTextConfig={config.speech_to_text}
       speechToTextTarget={speechToTextTarget}
       onBeforeSpeechToText={onBeforeSpeechToText}

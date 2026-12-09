@@ -18,6 +18,7 @@ import { consoleQuery } from '@/service/console'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { render } from '@/test/console/render'
 import { seedRegisteredConsoleStateFixture } from '@/test/console/state-fixture'
+import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import { TransferMethod } from '@/types/app'
 import { sendBuildChatMessage } from '../build-chat-request'
 import { AgentChatRuntime } from '../chat-runtime'
@@ -1547,6 +1548,7 @@ describe('AgentPreviewChat', () => {
   })
 
   it('should enable build chat file upload when chat features file upload is enabled', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json(createFileUploadConfigFixture()))
     renderPreviewChat({
       agentSoulConfig: {
         app_features: {
