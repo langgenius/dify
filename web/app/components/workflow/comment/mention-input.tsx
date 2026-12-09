@@ -1,7 +1,7 @@
 'use client'
 
 import type { Ref } from 'react'
-import type { UserProfile } from '@/app/components/workflow/comment/types'
+import type { UserProfile } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {

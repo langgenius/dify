@@ -4,8 +4,8 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { cva } from 'class-variance-authority'
 import { memo, useCallback } from 'react'
-import FileTypeIcon from '../file-uploader/file-type-icon'
-import { getFileAppearanceType } from '../file-uploader/utils'
+import FileTypeIcon from '@/app/components/base/file-uploader/file-type-icon'
+import { getFileAppearanceType } from '@/app/components/base/file-uploader/utils'
 import ImageRender from './image-render'
 
 const fileThumbVariants = cva('flex items-center justify-center', {

@@ -26,16 +26,12 @@ from core.db.session_factory import session_factory
 from core.helper import ssrf_proxy
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
+from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES
+from services.authorization_server.contracts import AuthorizationUrls
+from services.authorization_server.oauth import is_loopback_url
 from services.knowledge_agent.access_service import KnowledgeAgentAccessService
-from services.knowledge_agent.clients import CLIENT_METADATA_MAX_BYTES
-from services.knowledge_agent.contracts import (
-    KnowledgeAgentAccessError,
-    KnowledgeAgentAuthFailure,
-    KnowledgeAgentPrincipal,
-)
-from services.knowledge_agent.oauth import KnowledgeAgentOAuthError, is_loopback_url
+from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
 from services.knowledge_agent.spaces import SQLKnowledgeAgentSpacePort
-from services.knowledge_fs.agent_access.contracts import AgentUrls
 
 
 def fetch_client_metadata(url: str) -> tuple[int, bytes]:
@@ -98,7 +94,7 @@ def _origin_of(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}"
 
 
-def knowledge_agent_urls(request_root: str) -> AgentUrls:
+def knowledge_agent_urls(request_root: str) -> AuthorizationUrls:
     """Public URLs: the MCP resource and token endpoints on the API host, consent in the web app.
 
     ``request_root`` (the request's own host) stands in for a URL that is not configured; see the
@@ -106,7 +102,7 @@ def knowledge_agent_urls(request_root: str) -> AgentUrls:
     """
     api_base = (dify_config.SERVICE_API_URL or request_root).rstrip("/")
     web_base = (dify_config.CONSOLE_WEB_URL or request_root).rstrip("/")
-    return AgentUrls(
+    return AuthorizationUrls(
         issuer=api_base,
         resource=f"{api_base}/mcp/knowledge",
         authorize=f"{web_base}/account/knowledge-agent/authorize",
@@ -117,10 +113,8 @@ def knowledge_agent_urls(request_root: str) -> AgentUrls:
 
 
 __all__ = [
-    "KnowledgeAgentAccessError",
     "KnowledgeAgentAccessService",
     "KnowledgeAgentAuthFailure",
-    "KnowledgeAgentOAuthError",
     "KnowledgeAgentPrincipal",
     "fetch_client_metadata",
     "knowledge_agent_access_service",
