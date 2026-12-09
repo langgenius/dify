@@ -108,7 +108,7 @@ package = false
 override-dependencies = [
     "jsonschema>=4.26.0",
     "python-dotenv==1.2.4",
-    "pyarrow>=18.0.0",
+    "pyarrow>=26.0.1,<27.0.0",
     "cryptography>=50.0.0,<51.0.0",
     # `tos` hard-pins `wrapt==1.16.0` without importing it, which blocks
     # `unstructured>=0.24.0` (requires `wrapt>=2.1.1`).
