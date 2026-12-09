@@ -33,6 +33,8 @@ import { AppCategories } from './constants'
 
 const TryApp = dynamic(() => import('@/app/components/explore/try-app'), { ssr: false })
 
+type TemplateSurface = { app: RecommendedAppResponse; open: boolean }
+
 type AppsProps = {
   onCreateFromBlank?: () => void
   /** Called after a successful import, before the redirect. Without it the picker stays open. */
@@ -127,9 +129,9 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
     )
   }, [searchKeywords, filteredList])
 
-  const [currApp, setCurrApp] = useState<RecommendedAppResponse | null>(null)
-  const [previewApp, setPreviewApp] = useState<RecommendedAppResponse | null>(null)
-  const [isShowCreateModal, setIsShowCreateModal] = useState(false)
+  const [createTarget, setCreateTarget] = useState<TemplateSurface | null>(null)
+  const [preview, setPreview] = useState<TemplateSurface | null>(null)
+  const closeCreate = () => setCreateTarget((current) => current && { ...current, open: false })
   const createNameRef = useRef<HTMLInputElement>(null)
   const [showDSLConfirmModal, setShowDSLConfirmModal] = useState(false)
   const onCreate = async ({
@@ -139,12 +141,13 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
     icon_background,
     description,
   }: UpdateAppPayload) => {
-    if (!currApp || !canCreateTemplate(currApp.app?.mode)) return
+    const app = createTarget?.app
+    if (!app || !canCreateTemplate(app.app?.mode)) return
     try {
       const detail = await queryClient.query({
         ...consoleQuery.explore.apps.byAppId.get.queryOptions({
           meta: { errorToast: false },
-          input: { params: { app_id: currApp.app_id } },
+          input: { params: { app_id: app.app_id } },
         }),
       })
       if (
@@ -167,14 +170,14 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
               trackCreateApp({
                 source: 'studio_template_list',
                 appMode: response.app_mode,
-                templateId: currApp.app_id,
+                templateId: app.app_id,
               })
             }
-            setIsShowCreateModal(false)
+            closeCreate()
             onCreated?.()
           },
           onPending: () => {
-            setIsShowCreateModal(false)
+            closeCreate()
             setShowDSLConfirmModal(true)
           },
         },
@@ -193,11 +196,11 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
           trackCreateApp({
             source: 'studio_template_list',
             appMode: response.app_mode,
-            templateId: currApp?.app_id,
+            templateId: createTarget?.app.app_id,
           })
         }
         setShowDSLConfirmModal(false)
-        setIsShowCreateModal(false)
+        closeCreate()
         onCreated?.()
       },
     })
@@ -301,12 +304,8 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
                     key={app.app_id}
                     app={app}
                     canCreate={canCreateTemplate(app.app?.mode)}
-                    onPreview={() => setPreviewApp(app)}
-                    onCreate={() => {
-                      setCurrApp(app)
-
-                      setIsShowCreateModal(true)
-                    }}
+                    onPreview={() => setPreview({ app, open: true })}
+                    onCreate={() => setCreateTarget({ app, open: true })}
                   />
                 ))}
               </div>
@@ -316,27 +315,28 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
         </div>
       </div>
       <Dialog
-        open={isShowCreateModal}
+        open={createTarget?.open ?? false}
         disablePointerDismissal
         onOpenChange={(open, details) => {
-          if (!open && isCreatePending) details.cancel()
-          else setIsShowCreateModal(open)
+          if (open) return
+          if (isCreatePending) details.cancel()
+          else closeCreate()
         }}
         onOpenChangeComplete={(open) => {
           if (!open && !submission.isPending) submission.reset()
         }}
       >
         <DialogContent initialFocus={createNameRef}>
-          {currApp && (
+          {createTarget && (
             <AppMetadataForm
               operation="create"
               appDetail={{
-                name: currApp.app?.name ?? '',
+                name: createTarget.app.app?.name ?? '',
                 description: '',
-                icon_type: zIconType.safeParse(currApp.app?.icon_type).data ?? 'emoji',
-                icon: currApp.app?.icon ?? null,
-                icon_background: currApp.app?.icon_background,
-                icon_url: currApp.app?.icon_url ?? null,
+                icon_type: zIconType.safeParse(createTarget.app.app?.icon_type).data ?? 'emoji',
+                icon: createTarget.app.app?.icon ?? null,
+                icon_background: createTarget.app.app?.icon_background,
+                icon_url: createTarget.app.app?.icon_url ?? null,
               }}
               nameInputRef={createNameRef}
               isPending={isCreatePending}
@@ -355,19 +355,19 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
         onConfirm={onConfirmDSL}
         confirmLoading={isFetching}
       />
-      {previewApp && (
+      {preview && (
         <TryApp
-          appId={previewApp.app_id}
-          canTrial={previewApp.can_trial}
-          categories={previewApp.categories}
-          templateName={previewApp.app?.name}
-          templateMode={previewApp.app?.mode}
-          canCreate={canCreateTemplate(previewApp.app?.mode)}
-          onClose={() => setPreviewApp(null)}
+          open={preview.open}
+          appId={preview.app.app_id}
+          canTrial={preview.app.can_trial}
+          categories={preview.app.categories}
+          templateName={preview.app.app?.name}
+          templateMode={preview.app.app?.mode}
+          canCreate={canCreateTemplate(preview.app.app?.mode)}
+          onClose={() => setPreview({ ...preview, open: false })}
           onCreate={() => {
-            setCurrApp(previewApp)
-            setPreviewApp(null)
-            setIsShowCreateModal(true)
+            setCreateTarget({ app: preview.app, open: true })
+            setPreview({ ...preview, open: false })
           }}
         />
       )}

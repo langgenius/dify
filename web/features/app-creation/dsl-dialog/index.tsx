@@ -2,10 +2,12 @@
 
 import type { AppImportPayload, AppMode, Import } from '@dify/contracts/api/console/apps/types.gen'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
+import type { RefObject } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -18,7 +20,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { matchesKeyboardEvent, useFormatForDisplay } from '@tanstack/react-hotkeys'
-import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -40,12 +42,10 @@ import { resolveImportedAppRedirectionTarget } from '@/utils/imported-app-redire
 import DSLConfirmModal from '../dsl-version-confirm-dialog'
 import { CreateFromDSLModalTab } from './types'
 
-type CreateFromDSLModalProps = {
-  show: boolean
-  onSuccess?: () => void
+type CreateFromDSLDialogProps = {
+  open: boolean
   onClose: () => void
-  activeTab?: CreateFromDSLModalTab
-  dslUrl?: string
+  /** Preselects a file dropped outside the dialog; read when the dialog opens. */
   droppedFile?: File
 }
 
@@ -83,28 +83,65 @@ function getImportedAppMode(mode?: string | null): AppMode | undefined {
   }
 }
 
-function CreateFromDSLModal({
-  show,
-  onSuccess,
+export default function CreateFromDSLDialog({
+  open,
   onClose,
-  activeTab = CreateFromDSLModalTab.FROM_FILE,
-  dslUrl = '',
   droppedFile,
-}: CreateFromDSLModalProps) {
+}: CreateFromDSLDialogProps) {
+  const queryClient = useQueryClient()
+  const browseButtonRef = useRef<HTMLButtonElement>(null)
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen, details) => {
+        if (nextOpen) return
+        if (queryClient.isMutating({ mutationKey: consoleQuery.apps.imports.post.mutationKey() }))
+          details.cancel()
+        else onClose()
+      }}
+    >
+      <DialogContent initialFocus={browseButtonRef}>
+        <ImportSession
+          browseButtonRef={browseButtonRef}
+          droppedFile={droppedFile}
+          onClose={onClose}
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ImportSession({
+  browseButtonRef,
+  droppedFile,
+  onClose,
+}: {
+  browseButtonRef: RefObject<HTMLButtonElement | null>
+  droppedFile?: File
+  onClose: () => void
+}) {
   const { push } = useRouter()
   const { t } = useTranslation(['app', 'common'])
   const formatForDisplay = useFormatForDisplay()
-  const browseButtonRef = useRef<HTMLButtonElement>(null)
   const [currentFile, setCurrentFile] = useState<File | undefined>(droppedFile)
-  const [currentTab, setCurrentTab] = useState(activeTab)
-  const [pendingImportId, setPendingImportId] = useState<string | null>(null)
-  const [versions, setVersions] = useState<ImportVersions>()
+  const [currentTab, setCurrentTab] = useState<CreateFromDSLModalTab>(
+    CreateFromDSLModalTab.FROM_FILE,
+  )
+  const [pendingImport, setPendingImport] = useState<{
+    id: string
+    versions: ImportVersions
+    open: boolean
+  } | null>(null)
+  const closePendingImport = () =>
+    setPendingImport((current) => current && { ...current, open: false })
   const { mutateAsync: requestImport } = useMutation(
     consoleQuery.apps.imports.post.mutationOptions({
       meta: { errorToast: false },
     }),
   )
   const importMutation = useMutation({
+    mutationKey: consoleQuery.apps.imports.post.mutationKey(),
     meta: { errorToast: false },
     mutationFn: async (source: ImportSource) => {
       if (
@@ -158,7 +195,6 @@ function CreateFromDSLModal({
     const appMode = getImportedAppMode(response.app_mode)
 
     if (appMode) trackCreateApp({ source: 'studio_upload', appMode })
-    onSuccess?.()
     onClose()
 
     toast(
@@ -200,10 +236,13 @@ function CreateFromDSLModal({
     }
 
     if (response.status === 'pending') {
-      setPendingImportId(response.id)
-      setVersions({
-        importedVersion: response.imported_dsl_version ?? '',
-        systemVersion: response.current_dsl_version ?? '',
+      setPendingImport({
+        id: response.id,
+        versions: {
+          importedVersion: response.imported_dsl_version ?? '',
+          systemVersion: response.current_dsl_version ?? '',
+        },
+        open: true,
       })
       return
     }
@@ -245,12 +284,12 @@ function CreateFromDSLModal({
   }
 
   const handleConfirm = async () => {
-    if (!pendingImportId || isConfirming) return
+    if (!pendingImport?.open || isConfirming) return
 
     let response: Import
     try {
       response = await confirmImportMutation.mutateAsync({
-        params: { import_id: pendingImportId },
+        params: { import_id: pendingImport.id },
       })
     } catch (error) {
       toast.error(
@@ -263,7 +302,7 @@ function CreateFromDSLModal({
     }
 
     if (response.status === 'completed' || response.status === 'completed-with-warnings') {
-      setPendingImportId(null)
+      closePendingImport()
       await handleCompletedImport(response)
       return
     }
@@ -286,125 +325,104 @@ function CreateFromDSLModal({
     (currentTab === CreateFromDSLModalTab.FROM_FILE && !currentFile)
 
   return (
-    <>
-      <Dialog
-        open={show}
-        onOpenChange={(open) => {
-          if (!open && !isImporting && !pendingImportId) onClose()
-        }}
-      >
-        <DialogContent
-          initialFocus={browseButtonRef}
-          render={
-            <Form<ImportFormValues>
-              onFormSubmit={handleSubmit}
-              onKeyDown={(event) => {
-                if (
-                  !show ||
-                  createDisabled ||
-                  isImporting ||
-                  !!pendingImportId ||
-                  event.defaultPrevented ||
-                  event.nativeEvent.isComposing ||
-                  !(event.target instanceof Node) ||
-                  !event.currentTarget.contains(event.target) ||
-                  !matchesKeyboardEvent(event.nativeEvent, CREATE_FROM_DSL_HOTKEY)
-                )
-                  return
-                event.preventDefault()
-                event.stopPropagation()
-                if (event.repeat) return
-                event.currentTarget.requestSubmit()
-              }}
-            />
-          }
-        >
-          <DialogHeader>
-            <DialogTitle>{t(($) => $.importApp, { ns: 'app' })}</DialogTitle>
-            <DialogHeaderCloseButton
-              aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+    <Form<ImportFormValues>
+      className="contents"
+      onFormSubmit={handleSubmit}
+      onKeyDown={(event) => {
+        if (
+          createDisabled ||
+          isImporting ||
+          pendingImport?.open ||
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing ||
+          !(event.target instanceof Node) ||
+          !event.currentTarget.contains(event.target) ||
+          !matchesKeyboardEvent(event.nativeEvent, CREATE_FROM_DSL_HOTKEY)
+        )
+          return
+        event.preventDefault()
+        event.stopPropagation()
+        if (event.repeat) return
+        event.currentTarget.requestSubmit()
+      }}
+    >
+      <DialogHeader>
+        <DialogTitle>{t(($) => $.importApp, { ns: 'app' })}</DialogTitle>
+        <DialogHeaderCloseButton
+          aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+          disabled={isImporting}
+        />
+      </DialogHeader>
+      <Tabs className="contents" value={currentTab} onValueChange={handleTabChange}>
+        <TabsList className="h-9 shrink-0 gap-6 border-b border-divider-subtle px-6">
+          <TabsTab
+            value={CreateFromDSLModalTab.FROM_FILE}
+            className="h-full pt-0 pb-0"
+            disabled={isImporting}
+          >
+            {t(($) => $.importFromFile, { ns: 'app' })}
+          </TabsTab>
+          <TabsTab
+            value={CreateFromDSLModalTab.FROM_URL}
+            className="h-full pt-0 pb-0"
+            disabled={isImporting}
+          >
+            {t(($) => $.importFromDSLUrl, { ns: 'app' })}
+          </TabsTab>
+          <TabsIndicator />
+        </TabsList>
+        <TabsPanel value={CreateFromDSLModalTab.FROM_FILE} tabIndex={-1} render={<DialogBody />}>
+          <Uploader
+            importType="app"
+            browseButtonRef={browseButtonRef}
+            className="mt-0"
+            file={currentFile}
+            updateFile={setCurrentFile}
+            disabled={isImporting}
+          />
+        </TabsPanel>
+        <TabsPanel value={CreateFromDSLModalTab.FROM_URL} tabIndex={-1} render={<DialogBody />}>
+          <Field name="dslUrl">
+            <FieldLabel>{t(($) => $.importFromDSLUrl, { ns: 'app' })}</FieldLabel>
+            <Input
+              type="url"
+              inputMode="url"
+              autoComplete="off"
+              required
               disabled={isImporting}
+              placeholder={t(($) => $.importAppUrlPlaceholder, { ns: 'app' })}
             />
-          </DialogHeader>
-          <Tabs className="contents" value={currentTab} onValueChange={handleTabChange}>
-            <TabsList className="h-9 shrink-0 gap-6 border-b border-divider-subtle px-6">
-              <TabsTab
-                value={CreateFromDSLModalTab.FROM_FILE}
-                className="h-full pt-0 pb-0"
-                disabled={isImporting}
-              >
-                {t(($) => $.importFromFile, { ns: 'app' })}
-              </TabsTab>
-              <TabsTab
-                value={CreateFromDSLModalTab.FROM_URL}
-                className="h-full pt-0 pb-0"
-                disabled={isImporting}
-              >
-                {t(($) => $.importFromDSLUrl, { ns: 'app' })}
-              </TabsTab>
-              <TabsIndicator />
-            </TabsList>
-            <TabsPanel
-              value={CreateFromDSLModalTab.FROM_FILE}
-              tabIndex={-1}
-              render={<DialogBody />}
-            >
-              <Uploader
-                importType="app"
-                browseButtonRef={browseButtonRef}
-                className="mt-0"
-                file={currentFile}
-                updateFile={setCurrentFile}
-                disabled={isImporting}
-              />
-            </TabsPanel>
-            <TabsPanel value={CreateFromDSLModalTab.FROM_URL} tabIndex={-1} render={<DialogBody />}>
-              <Field name="dslUrl">
-                <FieldLabel>{t(($) => $.importFromDSLUrl, { ns: 'app' })}</FieldLabel>
-                <Input
-                  type="url"
-                  inputMode="url"
-                  autoComplete="off"
-                  required
-                  disabled={isImporting}
-                  placeholder={t(($) => $.importAppUrlPlaceholder, { ns: 'app' })}
-                  defaultValue={dslUrl}
-                />
-                <FieldError />
-              </Field>
-            </TabsPanel>
-          </Tabs>
-          {isAppsFull && (
-            <div className="px-6">
-              <AppsFull className="mt-0" loc="app-create-dsl" />
-            </div>
-          )}
-          <DialogFooter>
-            <Button disabled={isImporting} onClick={onClose}>
-              {t(($) => $['newApp.Cancel'], { ns: 'app' })}
-            </Button>
-            <Button type="submit" disabled={createDisabled} loading={isImporting} variant="primary">
-              <span>{t(($) => $['operation.create'], { ns: 'common' })}</span>
-              <KbdGroup>
-                {formatForDisplay(CREATE_FROM_DSL_HOTKEY, { parts: true }).map((key) => (
-                  <Kbd key={key} color="white">
-                    {key}
-                  </Kbd>
-                ))}
-              </KbdGroup>
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            <FieldError />
+          </Field>
+        </TabsPanel>
+      </Tabs>
+      {isAppsFull && (
+        <div className="px-6">
+          <AppsFull className="mt-0" loc="app-create-dsl" />
+        </div>
+      )}
+      <DialogFooter>
+        <DialogClose render={<Button disabled={isImporting} />}>
+          {t(($) => $['newApp.Cancel'], { ns: 'app' })}
+        </DialogClose>
+        <Button type="submit" disabled={createDisabled} loading={isImporting} variant="primary">
+          <span>{t(($) => $['operation.create'], { ns: 'common' })}</span>
+          <KbdGroup>
+            {formatForDisplay(CREATE_FROM_DSL_HOTKEY, { parts: true }).map((key) => (
+              <Kbd key={key} color="white">
+                {key}
+              </Kbd>
+            ))}
+          </KbdGroup>
+        </Button>
+      </DialogFooter>
       <DSLConfirmModal
-        open={pendingImportId !== null}
-        versions={versions}
-        onCancel={() => setPendingImportId(null)}
+        open={pendingImport?.open ?? false}
+        versions={pendingImport?.versions}
+        onCancel={closePendingImport}
         onConfirm={handleConfirm}
         confirmLoading={isConfirming}
       />
-    </>
+    </Form>
   )
 }
-
-export default CreateFromDSLModal

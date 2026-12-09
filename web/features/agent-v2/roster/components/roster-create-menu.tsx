@@ -2,10 +2,10 @@
 
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
-import CreateAppTemplateDialog from '@/app/components/app/create-app-dialog'
 import { CreateAppMenu } from '@/app/components/app/create-app-menu'
 import { useCanCreateAgents, useCanImportAgents } from '@/features/agent-v2/permissions'
-import CreateFromDSLModal from '@/features/app-creation/dsl-dialog'
+import CreateFromDSLDialog from '@/features/app-creation/dsl-dialog'
+import CreateAppTemplateDialog from '@/features/app-creation/template-dialog'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { CreateAgentDialog } from './create-agent-dialog'
 
@@ -27,9 +27,9 @@ export function RosterCreateMenu() {
         onImportDSL={canImport ? () => setImportDialogOpen(true) : undefined}
         onCreateTemplate={canCreateFromTemplate ? () => setTemplateDialogOpen(true) : undefined}
       />
-      {canCreateFromTemplate && templateDialogOpen && (
+      {canCreateFromTemplate && (
         <CreateAppTemplateDialog
-          show
+          open={templateDialogOpen}
           templateMode="agent"
           onClose={() => setTemplateDialogOpen(false)}
           // An Agent without a bound agent redirects to this roster, which stays mounted.
@@ -39,8 +39,8 @@ export function RosterCreateMenu() {
       {canCreate && (
         <CreateAgentDialog open={createDialogOpen} onOpenChange={setCreateDialogOpen} />
       )}
-      {canImport && importDialogOpen && (
-        <CreateFromDSLModal show onClose={() => setImportDialogOpen(false)} />
+      {canImport && (
+        <CreateFromDSLDialog open={importDialogOpen} onClose={() => setImportDialogOpen(false)} />
       )}
     </>
   )

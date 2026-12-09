@@ -26,7 +26,7 @@ const DEFAULT_APP_KEYBINDINGS = {
 export type PromptAppMode = Extract<CreateAppPayload['mode'], 'workflow' | 'advanced-chat'>
 
 type CreateAppPromptDialogProps = {
-  show: boolean
+  open: boolean
   mode: PromptAppMode
   onClose: () => void
   onCreate: (prompt?: string) => void
@@ -44,7 +44,7 @@ function StarterContent({
   disabled,
   isAppsFull,
   error,
-}: Omit<CreateAppPromptDialogProps, 'show' | 'onClose' | 'onCreateTemplate'>) {
+}: Omit<CreateAppPromptDialogProps, 'open' | 'onClose' | 'onCreateTemplate'>) {
   const { t } = useTranslation(['app', 'workflow', 'difyBuilder'])
   const formatForDisplay = useFormatForDisplay()
   const [prompt, setPrompt] = useState('')
@@ -256,7 +256,7 @@ function StarterContent({
 }
 
 export default function CreateAppPromptDialog({
-  show,
+  open,
   onClose,
   onCreateTemplate,
   ...props
@@ -264,7 +264,7 @@ export default function CreateAppPromptDialog({
   const { t } = useTranslation(['app', 'difyBuilder'])
   return (
     <CreateAppDialogShell
-      show={show}
+      open={open}
       onClose={onClose}
       title={
         props.mode === 'workflow'

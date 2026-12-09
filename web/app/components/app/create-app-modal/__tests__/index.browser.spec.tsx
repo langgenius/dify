@@ -80,7 +80,7 @@ async function renderModal({ quota = { size: 0, limit: 1 }, show = true } = {}) 
         <button onClick={() => setOpen(true)}>Open create app</button>
         {templates && <h1>App templates</h1>}
         <CreateAppModal
-          show={forcedShow ?? open}
+          open={forcedShow ?? open}
           onClose={() => setOpen(false)}
           onCreateFromTemplate={() => {
             setOpen(false)
@@ -257,7 +257,7 @@ it('creates a beginner chat app with the selected icon color through the scoped 
 it('restores keyboard creation after closing and reopening the outer dialog with the icon picker open', async () => {
   const view = await renderModal()
   await page.getByRole('button', { name: 'app.iconPicker.title' }).click()
-  // The public show prop can hide the outer dialog while a nested overlay is open.
+  // The public open prop can hide the outer dialog while a nested overlay is open.
   await view.setShow(false)
   await expect.element(page.getByPlaceholder('app.iconPicker.search')).not.toBeInTheDocument()
   await view.setShow(true)

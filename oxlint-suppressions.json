@@ -655,14 +655,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/create-app-dialog/app-list/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 2
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/app/create-app-modal/__tests__/index.browser.spec.tsx": {
     "react/button-has-type": {
       "count": 1
@@ -5858,7 +5850,7 @@
   },
   "web/features/agent-v2/roster/components/__tests__/roster-toolbar.spec.tsx": {
     "react/button-has-type": {
-      "count": 2
+      "count": 1
     }
   },
   "web/features/agent-v2/roster/components/agent-roster-list.tsx": {

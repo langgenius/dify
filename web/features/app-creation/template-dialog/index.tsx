@@ -4,8 +4,7 @@ import { CreateAppDialogShell } from '../dialog-shell'
 import AppList from './template-list'
 
 type CreateAppDialogProps = {
-  legacyLayout?: boolean
-  show: boolean
+  open: boolean
   onClose: () => void
   onCreateFromBlank?: () => void
   onCreated?: () => void
@@ -13,8 +12,7 @@ type CreateAppDialogProps = {
 }
 
 const CreateAppTemplateDialog = ({
-  legacyLayout,
-  show,
+  open,
   onClose,
   onCreateFromBlank,
   onCreated,
@@ -24,8 +22,7 @@ const CreateAppTemplateDialog = ({
 
   return (
     <CreateAppDialogShell
-      legacyLayout={legacyLayout}
-      show={show}
+      open={open}
       title={t(($) => $['newApp.startFromTemplate'], { ns: 'app' })}
       onClose={onClose}
     >
