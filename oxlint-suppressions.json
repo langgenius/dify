@@ -801,11 +801,6 @@
       "count": 1
     }
   },
-  "web/app/components/apps/list-navigation.tsx": {
-    "react/jsx-no-constructed-context-values": {
-      "count": 1
-    }
-  },
   "web/app/components/auth-shell/header.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -1522,11 +1517,6 @@
   },
   "web/app/components/base/icon-picker/__tests__/image-input.browser.spec.tsx": {
     "react/button-has-type": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/icon-picker/index.tsx": {
-    "react/jsx-no-constructed-context-values": {
       "count": 1
     }
   },
@@ -3996,11 +3986,6 @@
       "count": 1
     }
   },
-  "web/app/components/step-by-step-tour/checklist.tsx": {
-    "react/jsx-no-constructed-context-values": {
-      "count": 1
-    }
-  },
   "web/app/components/step-by-step-tour/mount.tsx": {
     "typescript/no-floating-promises": {
       "count": 6
@@ -4398,11 +4383,6 @@
   },
   "web/app/components/workflow/features.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/header/__tests__/run-mode.browser.spec.tsx": {
-    "react/jsx-no-constructed-context-values": {
       "count": 1
     }
   },
