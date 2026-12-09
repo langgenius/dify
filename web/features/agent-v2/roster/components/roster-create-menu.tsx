@@ -1,7 +1,8 @@
 'use client'
 
+import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import { useAtomValue } from 'jotai'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { CreateAppMenu } from '@/app/components/app/create-app-menu'
 import { useCanCreateAgents } from '@/features/agent-v2/permissions'
 import CreateAppTemplateDialog from '@/features/app-creation/template-dialog'
@@ -19,6 +20,7 @@ type RosterCreateMenuProps = {
 export function RosterCreateMenu({ onImportDSL }: RosterCreateMenuProps) {
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false)
+  const templateDialogActionsRef = useRef<DialogActions>(null)
   const canCreate = useCanCreateAgents()
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const canCreateFromTemplate = deploymentEdition === 'CLOUD' && onImportDSL !== undefined
@@ -36,9 +38,10 @@ export function RosterCreateMenu({ onImportDSL }: RosterCreateMenuProps) {
         <CreateAppTemplateDialog
           open={templateDialogOpen}
           templateMode="agent"
-          onClose={() => setTemplateDialogOpen(false)}
+          actionsRef={templateDialogActionsRef}
+          onOpenChange={setTemplateDialogOpen}
           // An Agent without a bound agent redirects to this roster, which stays mounted.
-          onCreated={() => setTemplateDialogOpen(false)}
+          onCreated={() => templateDialogActionsRef.current?.close()}
         />
       )}
       {canCreate && (

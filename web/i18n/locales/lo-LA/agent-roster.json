@@ -272,7 +272,6 @@
   "external.workflow.waitLimit.unit": "ນາທີ",
   "external.workflow.waiting": "ກຳລັງລໍຖ້າຕົວແທນພາຍນອກເຮັດວຽກສຳເລັດ. ວຽກນີ້ຈະດຳເນີນຕໍ່ອັດຕະໂນມັດ.",
   "roster.clearFilters": "ລ້າງຕົວກັ່ນຕອງ",
-  "roster.createAgent": "ສ້າງຕົວແທນ",
   "roster.createDialog.description": "ສ້າງຕົວແທນທີ່ສາມາດນຳມາໃຊ້ໃໝ່ໄດ້ໃນພື້ນທີ່ເຮັດວຽກນີ້.",
   "roster.createDialog.title": "ສ້າງຕົວແທນ",
   "roster.createForm.changeIcon": "ປ່ຽນໄອຄອນຕົວແທນ",

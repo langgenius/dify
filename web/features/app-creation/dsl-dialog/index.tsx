@@ -1,5 +1,6 @@
 'use client'
 
+import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { RefObject } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
@@ -32,9 +33,7 @@ import DSLConfirmModal from '../dsl-version-confirm-dialog'
 import { useAppImport } from '../use-app-import'
 import { CreateFromDSLModalTab } from './types'
 
-type CreateFromDSLDialogProps = {
-  open: boolean
-  onClose: () => void
+type CreateFromDSLDialogProps = Pick<DialogProps, 'open' | 'onOpenChange'> & {
   /** Preselects a file dropped outside the dialog; read when the dialog content mounts. */
   droppedFile?: File
 }
@@ -47,20 +46,24 @@ const CREATE_FROM_DSL_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
 
 export default function CreateFromDSLDialog({
   open,
-  onClose,
+  onOpenChange,
   droppedFile,
 }: CreateFromDSLDialogProps) {
   const appImport = useAppImport()
+  const actionsRef = useRef<DialogActions>(null)
   const browseButtonRef = useRef<HTMLButtonElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
 
   return (
     <Dialog
       open={open}
+      actionsRef={actionsRef}
       onOpenChange={(nextOpen, details) => {
-        if (nextOpen) return
-        if (appImport.isImporting) details.cancel()
-        else onClose()
+        if (!nextOpen && details.reason !== 'imperative-action' && appImport.isImporting) {
+          details.cancel()
+          return
+        }
+        onOpenChange?.(nextOpen, details)
       }}
       onOpenChangeComplete={(nextOpen) => {
         if (!nextOpen) appImport.discardPendingImport()
@@ -89,7 +92,7 @@ export default function CreateFromDSLDialog({
             browseButtonRef={browseButtonRef}
             formRef={formRef}
             droppedFile={droppedFile}
-            onClose={onClose}
+            onCompleted={() => actionsRef.current?.close()}
           />
         </Suspense>
       </DialogContent>
@@ -102,13 +105,13 @@ function ImportSession({
   browseButtonRef,
   formRef,
   droppedFile,
-  onClose,
+  onCompleted,
 }: {
   appImport: ReturnType<typeof useAppImport>
   browseButtonRef: RefObject<HTMLButtonElement | null>
   formRef: RefObject<HTMLFormElement | null>
   droppedFile?: File
-  onClose: () => void
+  onCompleted: () => void
 }) {
   const { t } = useTranslation(['app', 'common'])
   const formatForDisplay = useFormatForDisplay()
@@ -147,7 +150,7 @@ function ImportSession({
       onCompleted: (response) => {
         if (response.app_mode)
           trackCreateApp({ source: 'studio_upload', appMode: response.app_mode })
-        onClose()
+        onCompleted()
       },
     })
   }

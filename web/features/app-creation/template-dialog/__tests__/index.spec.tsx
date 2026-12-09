@@ -55,7 +55,7 @@ beforeEach(() => {
   })
 })
 const setup = (props: Partial<ComponentProps<typeof CreateAppTemplateDialog>> = {}) =>
-  render(<CreateAppTemplateDialog open onClose={vi.fn()} {...props} />, {
+  render(<CreateAppTemplateDialog open onOpenChange={vi.fn()} {...props} />, {
     workspacePermissionKeys: ['app.create_and_management'],
   })
 
@@ -70,7 +70,7 @@ it('omits create from blank when no callback is available', async () => {
 it('opens the template catalog when shown', async () => {
   const { rerender } = setup({ open: false })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  rerender(<CreateAppTemplateDialog open onClose={vi.fn()} />)
+  rerender(<CreateAppTemplateDialog open onOpenChange={vi.fn()} />)
   expect(await screen.findByTitle('Template')).toBeInTheDocument()
   expect(screen.getByRole('dialog')).toBeInTheDocument()
 })
@@ -79,7 +79,7 @@ it('closes from the dialog shell close button', async () => {
   const user = userEvent.setup()
   function Scenario() {
     const [open, setOpen] = useState(true)
-    return <CreateAppTemplateDialog open={open} onClose={() => setOpen(false)} />
+    return <CreateAppTemplateDialog open={open} onOpenChange={setOpen} />
   }
   render(<Scenario />)
   await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
@@ -90,7 +90,7 @@ it('imports the selected template with the edited name and keeps the picker for 
   const user = userEvent.setup()
   function Scenario() {
     const [open, setOpen] = useState(true)
-    return <CreateAppTemplateDialog open={open} onClose={() => setOpen(false)} />
+    return <CreateAppTemplateDialog open={open} onOpenChange={setOpen} />
   }
   render(<Scenario />, { workspacePermissionKeys: ['app.create_and_management'] })
   await user.click(await screen.findByRole('button', { name: /^app.newApp.useTemplate/ }))
@@ -113,7 +113,11 @@ it('offers the caller create-from-blank action through the real sidebar', async 
     return blank ? (
       <p>Blank app form</p>
     ) : (
-      <CreateAppTemplateDialog open onClose={vi.fn()} onCreateFromBlank={() => setBlank(true)} />
+      <CreateAppTemplateDialog
+        open
+        onOpenChange={vi.fn()}
+        onCreateFromBlank={() => setBlank(true)}
+      />
     )
   }
   render(<Scenario />)

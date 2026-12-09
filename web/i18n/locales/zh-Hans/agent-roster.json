@@ -272,7 +272,6 @@
   "external.workflow.waitLimit.unit": "分钟",
   "external.workflow.waiting": "正在等待外部 Agent 完成。此任务将自动恢复。",
   "roster.clearFilters": "清除筛选",
-  "roster.createAgent": "创建 Agent",
   "roster.createDialog.description": "在当前工作区创建一个可复用 Agent。",
   "roster.createDialog.title": "创建 Agent",
   "roster.createForm.changeIcon": "更换 Agent 图标",

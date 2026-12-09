@@ -1,4 +1,4 @@
-import type { AlertDialogContentProps } from '@langgenius/dify-ui/alert-dialog'
+import type { AlertDialogContentProps, AlertDialogProps } from '@langgenius/dify-ui/alert-dialog'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -13,13 +13,11 @@ import { Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 
-type DSLConfirmModalProps = {
-  open: boolean
+type DSLConfirmModalProps = Pick<AlertDialogProps, 'open' | 'onOpenChange' | 'actionsRef'> & {
   versions?: {
     importedVersion: string
     systemVersion: string
   }
-  onCancel: () => void
   onConfirm: () => void
   confirmLoading?: boolean
   backdropProps?: AlertDialogContentProps['backdropProps']
@@ -27,8 +25,9 @@ type DSLConfirmModalProps = {
 
 function DSLConfirmModal({
   open,
+  onOpenChange,
+  actionsRef,
   versions,
-  onCancel,
   onConfirm,
   confirmLoading = false,
   backdropProps,
@@ -36,10 +35,13 @@ function DSLConfirmModal({
   return (
     <AlertDialog
       open={open}
+      actionsRef={actionsRef}
       onOpenChange={(nextOpen, details) => {
-        if (nextOpen) return
-        if (confirmLoading) details.cancel()
-        else onCancel()
+        if (!nextOpen && details.reason !== 'imperative-action' && confirmLoading) {
+          details.cancel()
+          return
+        }
+        onOpenChange?.(nextOpen, details)
       }}
     >
       <AlertDialogContent backdropProps={backdropProps}>

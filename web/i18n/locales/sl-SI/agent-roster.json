@@ -278,7 +278,6 @@
   "external.workflow.waitLimit.unit": "min",
   "external.workflow.waiting": "Čakanje, da zunanji agent konča. To opravilo se nadaljuje samodejno.",
   "roster.clearFilters": "Počisti filtre",
-  "roster.createAgent": "Ustvari agenta",
   "roster.createDialog.description": "Ustvarite ponovno uporabnega Agent v tem workspace.",
   "roster.createDialog.title": "Ustvari agenta",
   "roster.createForm.changeIcon": "Spremeni ikono agenta",

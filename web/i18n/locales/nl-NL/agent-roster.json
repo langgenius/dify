@@ -272,7 +272,6 @@
   "external.workflow.waitLimit.unit": "min",
   "external.workflow.waiting": "Wachten tot de externe agent klaar is. Deze taak wordt automatisch hervat.",
   "roster.clearFilters": "Filters wissen",
-  "roster.createAgent": "Agent aanmaken",
   "roster.createDialog.description": "Maak een herbruikbare Agent in deze workspace.",
   "roster.createDialog.title": "Agent aanmaken",
   "roster.createForm.changeIcon": "Agentpictogram wijzigen",

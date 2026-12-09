@@ -160,7 +160,7 @@ describe('Billing Page + Plan Integration', () => {
       expect(quotaValue).not.toHaveTextContent('< 50')
     })
 
-    it('should show "unlimited" for infinite quotas (professional App Runs)', () => {
+    it('should show the App Runs unlimited label for infinite quotas (professional App Runs)', () => {
       setupBilling({
         billing: { subscription: { plan: 'professional' } },
         app_runs: { usage: 0, limit: -1, reset_date: -1 },
@@ -171,8 +171,8 @@ describe('Billing Page + Plan Integration', () => {
       expect(
         within(screen.getByRole('group', { name: /usagePage\.appRuns/i })).getByTestId(
           'billing-quota-value',
-        ),
-      ).toHaveTextContent('billing.plansCommon.unlimited')
+        ).textContent,
+      ).toBe('billing.pricing.runs.unlimited')
     })
   })
 
