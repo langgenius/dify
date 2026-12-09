@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import zipfile
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Protocol, cast
 
 import pytest
@@ -61,6 +62,8 @@ from controllers.openapi.skills import (
     _rejection,
     _skill_upload_parts,
 )
+from extensions.ext_storage import storage
+from extensions.storage.opendal_storage import OpenDALStorage
 from machinery.context import RequestContext
 from services.skill_management_service import (
     PublishedSkillArchive,
@@ -73,6 +76,7 @@ from services.skill_management_service import (
 from services.skill_management_service import SkillImportPayload as ServiceSkillImportPayload
 from services.skill_management_service import SkillPublishPayload as ServiceSkillPublishPayload
 from tests.helpers.unit.controllers.openapi.auth._world import TENANT_ID, account_subject, make_ctx, never_reached
+from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
 
 WORKSPACE_ID = "ws-id"
 SKILL_ID = "11111111-1111-4111-8111-111111111111"
@@ -357,17 +361,63 @@ def _import_zip(app: Flask, content: bytes, **fields: str) -> tuple[SkillImportR
         return handler()
 
 
-def test_zip_import_creates_and_overwrites_a_draft_without_publishing(app: Flask) -> None:
+def test_zip_import_and_publish_over_http(
+    admitted_bearer: AdmittedWorld,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """An admitted bearer can replace a ZIP draft, then publish and export it explicitly."""
+    config_overrides(ENABLE_SKILL=True)
+    monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
+    client = admitted_bearer.client
+    headers = {"Authorization": admitted_bearer.headers["Authorization"]}
+    skills_url = f"/openapi/v1/workspaces/{admitted_bearer.workspace_id}/skills"
+
     archive = _zip_package({"expense-sop/SKILL.md": _VALID_SKILL_MD, "expense-sop/scripts/main.py": b"print(1)\n"})
-    created, status = _import_zip(app, archive)
-    assert (status, created.name, created.file_count) == (201, "expense-sop", 2)
+    created = client.post(
+        f"{skills_url}/imports", headers=headers, data={"archive": (io.BytesIO(archive), "expense-sop.zip")}
+    )
+    assert created.status_code == 201
+    created_body = SkillImportResponse.model_validate(created.json)
+    assert (created_body.name, created_body.file_count) == ("expense-sop", 2)
+    skill_url = f"{skills_url}/{created_body.id}"
+
+    draft = client.get(skill_url, headers=headers)
+    assert draft.status_code == 200
+    draft_body = SkillDescribeResponse.model_validate(draft.json)
+    assert draft_body.draft_hash == created_body.draft_hash
 
     replacement = _zip_package({"SKILL.md": _VALID_SKILL_MD})
-    updated, status = _import_zip(app, replacement, skill_id=created.id, draft_hash=created.draft_hash)
-    assert (status, updated.id, updated.file_count) == (200, created.id, 1)
-    skill = SkillManagementService().get_skill(tenant_id=WORKSPACE_ID, skill_id=created.id)
-    assert skill["latest_published_version_id"] is None
-    assert [file["path"] for file in skill["files"]] == ["SKILL.md"]
+    updated = client.post(
+        f"{skills_url}/imports",
+        headers=headers,
+        data={
+            "archive": (io.BytesIO(replacement), "expense-sop.zip"),
+            "skill_id": f'"{created_body.id}"',
+            "draft_hash": f'"{draft_body.draft_hash}"',
+        },
+    )
+    assert updated.status_code == 200
+    updated_body = SkillImportResponse.model_validate(updated.json)
+    assert (updated_body.id, updated_body.file_count) == (created_body.id, 1)
+
+    draft = client.get(skill_url, headers=headers)
+    assert draft.status_code == 200
+    draft_body = SkillDescribeResponse.model_validate(draft.json)
+    assert draft_body.latest_version is None
+    assert draft_body.latest_published_version_id is None
+
+    published = client.post(f"{skill_url}:publish", headers=headers, json={"version_name": "v1.2.0"})
+    assert published.status_code == 200
+    version = published.get_json()
+    assert (version["version_name"], version["version_number"]) == ("v1.2.0", 1)
+
+    exported = client.get(f"{skill_url}/archive", headers=headers, query_string={"version_id": version["id"]})
+    assert exported.status_code == 200
+    assert exported.mimetype == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(exported.data)) as published_archive:
+        assert published_archive.namelist() == ["SKILL.md"]
 
 
 def test_zip_import_does_not_overwrite_a_draft_with_a_stale_hash(app: Flask) -> None:
