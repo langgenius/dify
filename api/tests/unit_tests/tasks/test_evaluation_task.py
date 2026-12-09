@@ -1815,6 +1815,7 @@ def test_failed_workflow_target_details_survive_checkpoint_and_xlsx_export(
     """Resume and export public diagnostics with or without scores or an attributable node."""
     lease = _lease("30000000-0000-0000-0000-000000000103")
     workflow_run_id = "30000000-0000-0000-0000-000000000104"
+    workflow_version_id = "30000000-0000-0000-0000-000000000004"
     run_end = naive_utc_now()
     raw_error = (
         "Upstream request timed out. Authorization=private-test-token"
@@ -1827,7 +1828,7 @@ def test_failed_workflow_target_details_survive_checkpoint_and_xlsx_export(
         tenant_id="30000000-0000-0000-0000-000000000002",
         target_type="apps",
         target_id="30000000-0000-0000-0000-000000000003",
-        target_workflow_version_id="30000000-0000-0000-0000-000000000004",
+        target_workflow_version_id=workflow_version_id,
         evaluation_model_provider="provider",
         evaluation_model="model",
         default_metrics=[
@@ -1842,7 +1843,7 @@ def test_failed_workflow_target_details_survive_checkpoint_and_xlsx_export(
         id=workflow_run_id,
         tenant_id=run_data.tenant_id,
         app_id=run_data.target_id,
-        workflow_id=run_data.target_workflow_version_id,
+        workflow_id=workflow_version_id,
         type=WorkflowType.WORKFLOW,
         triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
         version="test",
