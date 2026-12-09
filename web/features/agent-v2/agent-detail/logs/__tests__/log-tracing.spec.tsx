@@ -84,9 +84,15 @@ it.each(['webapp', 'workflow'] as const)(
       { wrapper },
     )
     await waitFor(() =>
-      expect(screen.getAllByRole('link', { name: 'app.tracing.run.viewTrace' })).toHaveLength(2),
+      expect(
+        screen.getAllByRole('link', {
+          name: 'app.tracing.run.viewTrace common.operation.opensInNewTab',
+        }),
+      ).toHaveLength(2),
     )
-    const links = screen.getAllByRole('link', { name: 'app.tracing.run.viewTrace' })
+    const links = screen.getAllByRole('link', {
+      name: 'app.tracing.run.viewTrace common.operation.opensInNewTab',
+    })
     expect(links.map((link) => link.getAttribute('href'))).toEqual([
       'https://traces.example.com/message-1',
       'https://traces.example.com/message-2',

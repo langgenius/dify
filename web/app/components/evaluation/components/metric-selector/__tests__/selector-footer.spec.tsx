@@ -7,15 +7,16 @@ vi.mock('@/context/i18n', () => ({
 }))
 
 const props = {
-  title: 'Custom metrics',
-  description: 'Connect a published evaluation workflow',
+  title: 'Custom Evaluator',
+  addLabel: 'Add Custom Evaluator',
+  description: 'Connect your published custom evaluators',
   infoLabel: 'Custom Evaluator',
-  infoDescription: 'A custom evaluator uses a published evaluation workflow.',
+  infoDescription: 'A custom evaluator is a workflow published as a custom evaluator.',
   createLabel: 'Create workflow',
   createHref: '/apps?create=blank&mode=workflow',
 }
 
-it('explains custom evaluators and opens workflow creation separately from adding a metric', async () => {
+it('explains custom evaluators and opens workflow creation separately from adding one', async () => {
   const user = userEvent.setup()
   const onClick = vi.fn()
   render(<SelectorFooter {...props} onClick={onClick} />)
@@ -29,16 +30,16 @@ it('explains custom evaluators and opens workflow creation separately from addin
   expect(createLink).toHaveAttribute('target', '_blank')
   expect(createLink).toHaveAttribute('rel', 'noopener noreferrer')
 
-  await user.click(screen.getByRole('button', { name: 'Custom metrics' }))
+  await user.click(screen.getByRole('button', { name: 'Add Custom Evaluator' }))
   expect(onClick).toHaveBeenCalledOnce()
 })
 
-it('keeps help and creation available when the custom metric limit disables adding', async () => {
+it('keeps help and creation available when the custom evaluator limit disables adding', async () => {
   const user = userEvent.setup()
   const onClick = vi.fn()
   render(<SelectorFooter {...props} disabled onClick={onClick} />)
 
-  expect(screen.getByRole('button', { name: 'Custom metrics' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Add Custom Evaluator' })).toBeDisabled()
   await user.click(screen.getByRole('button', { name: 'Custom Evaluator' }))
   expect(await screen.findByText(props.infoDescription)).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Create workflow' })).toBeInTheDocument()

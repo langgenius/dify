@@ -280,6 +280,30 @@ def test_external_list_http_preserves_repeated_uuid_tags_and_current_labels(endp
     assert client.get(f"/external-agents?tag_ids={first.id}&tag_ids={first.id}").get_json()["total"] == 1
 
 
+@pytest.mark.parametrize(
+    ("role", "expected_message"),
+    [
+        (TenantAccountRole.DATASET_OPERATOR, "Your workspace role does not allow viewing External Agents."),
+        (None, "Workspace membership is required."),
+    ],
+)
+def test_external_list_distinguishes_role_denial_from_missing_membership(
+    endpoint_domain: EndpointDomain, role: TenantAccountRole | None, expected_message: str
+) -> None:
+    """The admitted list handler preserves the 403 and reports its actual reason."""
+    _, context, _, _, sessions = endpoint_domain
+    with sessions.begin() as session:
+        membership = session.query(TenantAccountJoin).filter_by(account_id=context.account_id).one()
+        if role is None:
+            session.delete(membership)
+        else:
+            membership.role = role
+
+    with pytest.raises(Forbidden) as denied:
+        invoke(endpoint_domain, ExternalAgentsApi, "get", query="?page=1&limit=20")
+    assert denied.value.description == expected_message
+
+
 def test_connection_conflict_reload_exposes_the_current_saver_and_save_time(endpoint_domain: EndpointDomain) -> None:
     """Actual Save/CAS/detail serialization distinguish editor, verifier and unrelated asset changes."""
     _, original, identifier, _, sessions = endpoint_domain

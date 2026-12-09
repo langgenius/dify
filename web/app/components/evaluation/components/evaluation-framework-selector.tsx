@@ -7,12 +7,12 @@ import {
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useTranslation } from 'react-i18next'
 import { useEvaluationResource, useEvaluationStore } from '../store'
+import EvaluationFrameworkLabel from './evaluation-framework-label'
 
 const FRAMEWORK_OPTIONS: Array<{ value: EvaluationFramework; label: string }> = [
   { value: 'ragas', label: 'Ragas' },
@@ -26,15 +26,13 @@ const EvaluationFrameworkSelector = ({ resourceType, resourceId }: EvaluationRes
 
   return (
     <Select<EvaluationFramework>
+      required
       value={resource.evaluationFramework}
       onValueChange={(framework) => {
         if (framework) setEvaluationFramework(resourceType, resourceId, framework)
       }}
     >
-      {/* Match the judge model header height beside it. */}
-      <SelectLabel className="flex min-h-6 items-center system-md-semibold text-text-primary">
-        {t(($) => $['judgeFramework.title'])}
-      </SelectLabel>
+      <EvaluationFrameworkLabel />
       <SelectTrigger aria-label={t(($) => $['judgeFramework.title'])} className="mt-1.5 w-full">
         <SelectValue<EvaluationFramework>>
           {(value) => FRAMEWORK_OPTIONS.find((option) => option.value === value)?.label}

@@ -17,12 +17,12 @@ export function EditConnectionApps({ agentId }: { agentId: string }) {
   if (references.isError || !apps?.length) return null
   return (
     <div className="flex items-start gap-2">
-      <span aria-hidden className="mt-0.5 i-ri-apps-line size-4 shrink-0 text-text-tertiary" />
+      <span aria-hidden className="mt-px i-ri-apps-2-line size-4 shrink-0 text-text-tertiary" />
       <div className="min-w-0">
         <h3 className="system-sm-medium text-text-primary">
           {t(($) => $['external.connection.affectedApps'], { count: apps.length })}
         </h3>
-        <p className="mt-0.5 system-xs-regular wrap-break-word text-text-tertiary">
+        <p className="mt-0.5 system-xs-regular wrap-break-word text-text-secondary">
           {apps.map((app, index) => (
             <span key={app.app_id}>
               {index > 0 ? ', ' : null}

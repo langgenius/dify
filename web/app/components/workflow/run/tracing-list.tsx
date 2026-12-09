@@ -1,15 +1,14 @@
 'use client'
-import type { FC } from 'react'
+import type { MouseEvent } from 'react'
 import type { ExternalTraceRun } from './external-trace-row'
 import type { AgentLogItemWithChildren, NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import formatNodeList from '@/app/components/workflow/run/utils/format-log'
 import { getHoveredParallelId } from './get-hovered-parallel-id'
 import { useCollapsedNodes } from './hooks'
 import NodePanel from './node'
+import formatNodeList from './utils/format-log'
 
 type TracingListProps = {
   list: NodeTracing[]
@@ -25,7 +24,7 @@ type TracingListProps = {
   onShowAgentOrToolLog?: (detail?: AgentLogItemWithChildren) => void
 }
 
-const TracingList: FC<TracingListProps> = ({
+const TracingList = ({
   list,
   treeNodes,
   externalTraceRun,
@@ -37,7 +36,7 @@ const TracingList: FC<TracingListProps> = ({
   onShowLoopDetail,
   onShowRetryDetail,
   onShowAgentOrToolLog,
-}) => {
+}: TracingListProps) => {
   const { t } = useTranslation(['workflow'])
   const resolvedTreeNodes = treeNodes ?? formatNodeList(list, t)
   const { collapsedNodes: activeCollapsedNodes, toggleCollapse } = useCollapsedNodes(
@@ -50,7 +49,7 @@ const TracingList: FC<TracingListProps> = ({
     setHoveredParallel(id)
   }, [])
 
-  const handleParallelMouseLeave = useCallback((e: React.MouseEvent) => {
+  const handleParallelMouseLeave = useCallback((e: MouseEvent) => {
     setHoveredParallel(getHoveredParallelId(e.relatedTarget))
   }, [])
 
@@ -123,7 +122,7 @@ const TracingList: FC<TracingListProps> = ({
           {node?.parallelDetail?.branchTitle}
         </div>
         <NodePanel
-          nodeInfo={node!}
+          nodeInfo={node}
           allExecutions={list}
           externalTraceRun={externalTraceRun}
           onShowIterationDetail={

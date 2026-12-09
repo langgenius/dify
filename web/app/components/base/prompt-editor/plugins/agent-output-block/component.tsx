@@ -1,6 +1,8 @@
 import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
 import type { LexicalEditor } from 'lexical'
 import type { AgentOutputTypeOptionValue } from './utils'
+import { cn } from '@langgenius/dify-ui/cn'
+import { PopoverTrigger } from '@langgenius/dify-ui/popover'
 import {
   Select,
   SelectContent,
@@ -11,8 +13,9 @@ import {
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, use, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AgentOutputEditPopoverContext } from './edit-popover-context'
 import {
   AGENT_OUTPUT_NAME_PATTERN,
   AGENT_OUTPUT_TYPE_OPTIONS,
@@ -26,7 +29,6 @@ export type CommitAgentOutputNodePayload = {
   keepEditing: boolean
   nextOutputs: DeclaredOutputConfig[]
   onChange?: (outputs: DeclaredOutputConfig[], prompt?: string) => void
-  onEdit?: (name: string, outputType: AgentOutputTypeOptionValue) => void
   openTypeSelectOnEdit: boolean
   selectAfterCommit: boolean
 }
@@ -40,7 +42,6 @@ type AgentOutputBlockComponentProps = {
   openTypeSelectOnEdit?: boolean
   outputs: DeclaredOutputConfig[]
   onChange?: (outputs: DeclaredOutputConfig[], prompt?: string) => void
-  onEdit?: (name: string, outputType: AgentOutputTypeOptionValue) => void
   commitNode: (
     editor: LexicalEditor,
     nodeKey: string,
@@ -81,12 +82,26 @@ const AgentOutputBlockComponent = ({
   openTypeSelectOnEdit = false,
   outputs,
   onChange,
-  onEdit,
   commitNode,
   clearTypeSelectOpen,
 }: AgentOutputBlockComponentProps) => {
   const { t } = useTranslation(['workflowAgent'])
   const [editor] = useLexicalComposerContext()
+  const editPopover = use(AgentOutputEditPopoverContext)
+  const editHandle = editPopover?.handle
+  const editTriggerRef = useCallback(
+    (trigger: HTMLElement | null) => {
+      if (!trigger || !editHandle) return
+
+      return () => {
+        queueMicrotask(() => {
+          if (!trigger.isConnected && trigger.getAttribute('aria-expanded') === 'true')
+            editHandle.close()
+        })
+      }
+    },
+    [editHandle],
+  )
   const selected = getAgentOutputTypeOption(outputType)
   const [draftName, setDraftName] = useState(name)
   const [lastNodeName, setLastNodeName] = useState(name)
@@ -143,7 +158,6 @@ const AgentOutputBlockComponent = ({
       keepEditing,
       nextOutputs,
       onChange,
-      onEdit,
       openTypeSelectOnEdit,
       selectAfterCommit,
     })
@@ -165,40 +179,55 @@ const AgentOutputBlockComponent = ({
     }
   }
 
-  const handleEditRequest = () => {
-    onEdit?.(name, outputType)
-  }
-
   if (!isEditing) {
-    return (
-      <span
-        role="button"
-        tabIndex={0}
-        aria-label={t(($) => $['nodes.agent.outputVars.edit'], { ns: 'workflowAgent', name })}
-        contentEditable={false}
-        className="group/agent-output inline-flex min-w-4.5 items-center gap-1 rounded-[5px] border border-util-colors-violet-violet-100 bg-util-colors-violet-violet-50 px-1 py-0.5 align-middle shadow-xs"
-        onClick={handleEditRequest}
-        onKeyDown={(event) => {
-          if (event.key !== 'Enter' && event.key !== ' ') return
-
-          event.preventDefault()
-          handleEditRequest()
-        }}
-      >
+    const editable = editPopover && !editPopover.reservedNames?.has(name)
+    const className =
+      'group/agent-output inline-flex min-w-4.5 items-center gap-1 rounded-[5px] border border-util-colors-violet-violet-100 bg-util-colors-violet-violet-50 px-1 py-0.5 align-middle shadow-xs'
+    const content = (
+      <>
         <span
           aria-hidden="true"
-          className="i-custom-vender-workflow-variable-x size-3.5 shrink-0 text-util-colors-violet-violet-700 group-hover/agent-output:hidden"
+          className={cn(
+            'i-custom-vender-workflow-variable-x size-3.5 shrink-0 text-util-colors-violet-violet-700',
+            editable && 'group-hover/agent-output:hidden',
+          )}
         />
-        <span
-          aria-hidden="true"
-          className="i-ri-edit-2-line hidden size-3.5 shrink-0 text-util-colors-violet-violet-700 group-hover/agent-output:inline-block"
-        />
+        {editable && (
+          <span
+            aria-hidden="true"
+            className="i-ri-edit-2-line hidden size-3.5 shrink-0 text-util-colors-violet-violet-700 group-hover/agent-output:inline-block"
+          />
+        )}
         <span className="system-xs-medium whitespace-nowrap text-util-colors-violet-violet-700">
           {name}
         </span>
         <span className="rounded-[3px] px-0.5 system-2xs-medium-uppercase whitespace-nowrap text-text-tertiary">
           {selected.label}
         </span>
+      </>
+    )
+
+    if (editable)
+      return (
+        <PopoverTrigger
+          ref={editTriggerRef}
+          handle={editPopover.handle}
+          payload={{ name, outputType }}
+          type="button"
+          aria-label={t(($) => $['nodes.agent.outputVars.edit'], { ns: 'workflowAgent', name })}
+          contentEditable={false}
+          className={className}
+          onKeyDownCapture={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
+          }}
+        >
+          {content}
+        </PopoverTrigger>
+      )
+
+    return (
+      <span contentEditable={false} className={className}>
+        {content}
       </span>
     )
   }

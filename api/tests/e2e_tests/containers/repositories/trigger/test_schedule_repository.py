@@ -10,8 +10,10 @@ from libs.datetime_utils import ensure_naive_utc
 from models.enums import AppTriggerStatus, AppTriggerType
 from models.trigger import AppTrigger, WorkflowSchedulePlan
 from repositories.trigger.schedule_repository import TriggerScheduleRepository
+from tests.helpers.db_containers import skip_on_mysql
 
 
+@skip_on_mysql("MySQL InnoDB filesort on a 2-row table locks all scanned rows before LIMIT 1")
 def test_concurrent_claims_skip_locked_plans_and_rollback_releases_them(db_session_with_containers: Session) -> None:
     now = datetime.now(UTC)
     plans = [

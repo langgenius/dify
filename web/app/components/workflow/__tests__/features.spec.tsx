@@ -4,8 +4,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { useNodes } from 'reactflow'
-import { FeaturesContext } from '@/app/components/base/features/context'
-import { createFeaturesStore } from '@/app/components/base/features/store'
+import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
 import Features from '../features'
 import { InputVarType } from '../types'
@@ -136,7 +135,7 @@ it('adds an unknown opening variable to the start node after confirmation', asyn
   await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
   await user.click(await screen.findByRole('button', { name: 'common.operation.add' }))
   expect(
-    JSON.parse(screen.getByLabelText('Start variables', { selector: 'output' }).textContent!),
+    JSON.parse(screen.getByLabelText('Start variables', { selector: 'output' }).textContent),
   ).toEqual([
     ...initialVariables,
     {

@@ -5,6 +5,7 @@ import type {
 } from '@dify/contracts/api/console/external-agents/types.gen'
 import type { CommonNodeType } from '@/app/components/workflow/types'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { asRecord } from '../model'
 
 export type ExternalAgentWorkflowPreviewAgent = ExternalAgentAssetResponse
 
@@ -61,7 +62,7 @@ export type ExternalAgentWorkflowPreviewNodeData = CommonNodeType &
   }
 
 export function isExternalAgentWorkflowPreviewData(
-  data: CommonNodeType,
+  data: CommonNodeType | Record<string, unknown>,
 ): data is ExternalAgentWorkflowPreviewNodeData {
   const preview = data as Partial<ExternalAgentWorkflowPreviewNodeData>
   return (
@@ -69,4 +70,17 @@ export function isExternalAgentWorkflowPreviewData(
     preview.agent_node_kind === 'external_a2a' &&
     preview.version === '2'
   )
+}
+
+export function hasBoundExternalAgentNode(nodes: unknown): boolean {
+  if (!Array.isArray(nodes)) return false
+
+  return nodes.some((node: unknown) => {
+    const data = asRecord(asRecord(node).data)
+    return (
+      isExternalAgentWorkflowPreviewData(data) &&
+      isExternalAgentWorkflowBinding(data.agent_binding) &&
+      Boolean(data.agent_binding.agent_id && data.agent_binding.binding_epoch)
+    )
+  })
 }

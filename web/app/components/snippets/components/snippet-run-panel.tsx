@@ -21,9 +21,9 @@ import { getPreviewPanelMaxWidth } from '@/app/components/workflow/panel/panel-w
 import ResultPanel from '@/app/components/workflow/run/result-panel'
 import ResultText from '@/app/components/workflow/run/result-text'
 import TracingPanel from '@/app/components/workflow/run/tracing-panel'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
-import { formatWorkflowRunIdentifier } from '@/app/components/workflow/utils'
+import { formatWorkflowRunIdentifier } from '@/app/components/workflow/utils/common'
 import { toast } from '@/app/notifications'
 import { PipelineInputVarType } from '@/models/pipeline'
 

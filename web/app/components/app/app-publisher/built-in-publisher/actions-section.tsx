@@ -118,7 +118,7 @@ export function PublisherActionsSection({
               icon={
                 <span
                   className={
-                    isEvaluationWorkflow ? 'i-ri-node-tree size-4' : 'i-ri-flask-line size-4'
+                    isEvaluationWorkflow ? 'i-ri-node-tree size-4' : 'i-ri-equalizer-2-line size-4'
                   }
                 />
               }
