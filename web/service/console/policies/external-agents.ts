@@ -1,9 +1,17 @@
+import type { QueryClient } from '@tanstack/react-query'
 import type { ConsolePolicies, ConsoleQuery } from './types'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { refreshAgentTagCatalogs } from './shared'
 
 // BYOA editors refresh their affected reads and test sessions reconcile their own state.
 const managedRefresh = { retry: false, meta: { invalidate: false } } as const
+
+function refreshCallAgentCatalogs(consoleQuery: ConsoleQuery, client: QueryClient) {
+  return invalidateQueryKeys(client, [
+    consoleQuery.agent.byAgentId.composer.callAgents.key(),
+    consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.callAgents.key(),
+  ])
+}
 
 export function externalAgentPolicies(
   consoleQuery: ConsoleQuery,
@@ -14,10 +22,7 @@ export function externalAgentPolicies(
         mutationOptions: {
           ...managedRefresh,
           onSuccess: (_data, _variables, _onMutateResult, { client }) => {
-            void invalidateQueryKeys(client, [
-              consoleQuery.agent.byAgentId.composer.callAgents.get.key(),
-              consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.callAgents.get.key(),
-            ])
+            void refreshCallAgentCatalogs(consoleQuery, client)
           },
           onSettled: (_data, _error, _variables, _onMutateResult, { client }) =>
             invalidateQueryKeys(client, [consoleQuery.externalAgents.get.key()]),
@@ -44,8 +49,10 @@ export function externalAgentPolicies(
           put: {
             mutationOptions: {
               ...managedRefresh,
-              onSettled: (_data, _error, variables, _onMutateResult, { client }) =>
-                invalidateQueryKeys(client, [
+              onSettled: (_data, _error, variables, _onMutateResult, { client }) => {
+                // A lost response can follow a committed connection change.
+                void refreshCallAgentCatalogs(consoleQuery, client)
+                return invalidateQueryKeys(client, [
                   consoleQuery.externalAgents.get.key(),
                   consoleQuery.externalAgents.byAgentId.get.queryKey({
                     input: { params: variables.params },
@@ -56,7 +63,8 @@ export function externalAgentPolicies(
                   consoleQuery.externalAgents.capabilities.get.queryKey({
                     input: { query: { agent_id: variables.params.agent_id } },
                   }),
-                ]),
+                ])
+              },
             },
           },
         },
@@ -64,13 +72,15 @@ export function externalAgentPolicies(
           put: {
             mutationOptions: {
               ...managedRefresh,
-              onSettled: (_data, _error, variables, _onMutateResult, { client }) =>
-                invalidateQueryKeys(client, [
+              onSettled: (_data, _error, variables, _onMutateResult, { client }) => {
+                void refreshCallAgentCatalogs(consoleQuery, client)
+                return invalidateQueryKeys(client, [
                   consoleQuery.externalAgents.get.key(),
                   consoleQuery.externalAgents.byAgentId.get.queryKey({
                     input: { params: variables.params },
                   }),
-                ]),
+                ])
+              },
             },
           },
         },
@@ -97,6 +107,7 @@ export function externalAgentPolicies(
                 consoleQuery.externalAgents.byAgentId.get.queryKey({ input }),
                 consoleQuery.externalAgents.byAgentId.references.get.queryKey({ input }),
               ]
+              void refreshCallAgentCatalogs(consoleQuery, client)
               void refreshAgentTagCatalogs(consoleQuery, client)
               if (error) {
                 await invalidateQueryKeys(client, [list, ...details])

@@ -40,6 +40,16 @@ const disabledAgent: CallTargetIdentity = {
   kind: 'external',
 }
 const disabledAgentName = 'Inactive support agent'
+const disconnectedAgent: CallTargetIdentity = {
+  id: '55555555-5555-4555-8555-555555555555',
+  kind: 'external',
+}
+const disconnectedAgentName = 'Legacy shipping service'
+const deletedAgent: CallTargetIdentity = {
+  id: '66666666-6666-4666-8666-666666666666',
+  kind: 'dify',
+}
+const deletedAgentName = 'Delivery analyst'
 const candidates: AgentCallCandidateRef[] = [
   { agent_id: publishedAgent.target.id, kind: publishedAgent.target.kind },
   { agent_id: disabledAgent.id, kind: disabledAgent.kind },
@@ -82,6 +92,12 @@ const fake = setupFakeApi({
                 items: [
                   { ...publishedAgent, state: 'available' },
                   { target: disabledAgent, name: disabledAgentName, state: 'disabled' },
+                  {
+                    target: disconnectedAgent,
+                    name: disconnectedAgentName,
+                    state: 'not_connected',
+                  },
+                  { target: deletedAgent, name: deletedAgentName, state: 'deleted' },
                 ],
               }),
             },
@@ -119,6 +135,9 @@ async function setup(savedCandidates: AgentCallCandidateRef[] = []) {
   })
   onTestFinished(() => queryClient.clear())
   const onAdd = vi.fn<(target: CallTargetIdentity) => Promise<boolean>>().mockResolvedValue(true)
+  const onRemove = vi
+    .fn<(target: AgentCallCandidateRef) => Promise<boolean>>()
+    .mockResolvedValue(true)
   await render(
     <QueryProvider>
       <I18nextProvider i18n={i18n}>
@@ -128,6 +147,7 @@ async function setup(savedCandidates: AgentCallCandidateRef[] = []) {
             candidates={savedCandidates}
             canReadReferences
             onAdd={onAdd}
+            onRemove={onRemove}
           />
         </div>
       </I18nextProvider>
@@ -137,6 +157,7 @@ async function setup(savedCandidates: AgentCallCandidateRef[] = []) {
     add: page.getByRole('button', { name: 'Add agent', exact: true }),
     picker: page.getByRole('dialog', { name: 'Select an agent', exact: true }),
     onAdd,
+    onRemove,
   }
 }
 
@@ -177,6 +198,48 @@ it('hides the role of the hovered row and keeps disabled status visible', async 
   await disabledRow.hover()
   await expect.element(role).toBeVisible()
   await expect.element(disabledRow.getByText('Disabled', { exact: true })).toBeVisible()
+})
+
+it('shows saved reference issues and offers replacement only for disconnected or deleted agents', async () => {
+  const { picker, onAdd, onRemove } = await setup([
+    ...candidates,
+    { agent_id: disconnectedAgent.id, kind: disconnectedAgent.kind },
+    { agent_id: deletedAgent.id, kind: deletedAgent.kind },
+  ])
+  const disabled = page.getByRole('listitem').filter({ hasText: disabledAgentName })
+  const disconnected = page.getByRole('listitem').filter({ hasText: disconnectedAgentName })
+  const deleted = page.getByRole('listitem').filter({ hasText: deletedAgentName })
+  const disconnectedStatus = disconnected.getByText('Not connected', { exact: true })
+  const deletedStatus = deleted.getByText('Deleted', { exact: true })
+
+  await expect.element(disabled.getByText('Disabled', { exact: true })).toBeVisible()
+  await expect.element(disconnectedStatus).toBeVisible()
+  await expect.element(deletedStatus).toBeVisible()
+
+  await disabled.hover()
+  await expect.element(disabled.getByText('Disabled', { exact: true })).toBeVisible()
+  await expect
+    .element(disabled.getByRole('button', { name: `Remove ${disabledAgentName}` }))
+    .toBeVisible()
+  await expect
+    .element(disabled.getByRole('button', { name: 'Select agent' }))
+    .not.toBeInTheDocument()
+
+  await disconnected.hover()
+  await expect.element(disconnectedStatus).not.toBeVisible()
+  await expect.element(disconnected.getByRole('button', { name: 'Select agent' })).toBeVisible()
+
+  await deleted.hover()
+  await expect.element(disconnectedStatus).toBeVisible()
+  await expect.element(deletedStatus).not.toBeVisible()
+  await deleted.getByRole('button', { name: 'Select agent' }).click()
+  await picker.getByRole('button', { name: new RegExp(externalAgent.name) }).click()
+  await expect.element(picker).not.toBeInTheDocument()
+  expect(onAdd).toHaveBeenCalledExactlyOnceWith(externalAgent.target)
+  expect(onRemove).toHaveBeenCalledExactlyOnceWith({
+    agent_id: deletedAgent.id,
+    kind: deletedAgent.kind,
+  })
 })
 
 it('opens the connection dialog from the picker and restores its anchor when the dialog closes', async () => {

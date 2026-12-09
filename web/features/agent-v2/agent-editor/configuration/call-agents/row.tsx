@@ -80,12 +80,19 @@ export function CallAgentRow({
         )
       )}
       {onRemove && (
-        <div className="pointer-events-none flex w-0 shrink-0 items-center justify-end overflow-visible opacity-0 group-focus-within:pointer-events-auto group-focus-within:w-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:w-auto group-hover:opacity-100">
+        <div className="pointer-events-none -ms-1 flex w-0 shrink-0 items-center justify-end gap-2 overflow-visible opacity-0 group-focus-within:pointer-events-auto group-focus-within:ms-1 group-focus-within:w-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:ms-1 group-hover:w-auto group-hover:opacity-100">
           {canReplace && (
             <PopoverTrigger
               handle={picker}
               payload={target}
-              render={<Button variant="ghost" size="small" disabled={disabled} />}
+              render={
+                <Button
+                  variant="ghost"
+                  size="small"
+                  className="text-text-tertiary"
+                  disabled={disabled}
+                />
+              }
             >
               {t(($) => $['agentDetail.configure.callAgents.selectAgent'])}
             </PopoverTrigger>
@@ -94,7 +101,7 @@ export function CallAgentRow({
             <TooltipTrigger
               render={
                 <IconButton
-                  size="sm"
+                  size="md"
                   tone="destructive"
                   aria-label={t(($) => $['agentDetail.configure.callAgents.remove'], { name })}
                   disabled={disabled}

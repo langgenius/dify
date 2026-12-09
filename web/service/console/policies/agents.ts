@@ -360,6 +360,11 @@ export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agen
         },
       },
       composer: {
+        callAgents: {
+          references: {
+            get: { queryOptions: { staleTime: 0 } },
+          },
+        },
         put: {
           mutationOptions: {
             onSuccess: async (composerState, variables, _onMutateResult, context) => {
