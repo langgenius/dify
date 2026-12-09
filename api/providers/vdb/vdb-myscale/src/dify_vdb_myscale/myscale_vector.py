@@ -175,8 +175,10 @@ class MyScaleVector(BaseVector):
         try:
             docs = []
             for r in self._client.query(sql, parameters=query_parameters).named_results():
-                metadata = dict(r["metadata"])
-                metadata["score"] = 1 - r["dist"] if order == SortOrder.ASC else r["dist"]
+                metadata = dict(r.get("metadata") or {})
+                dist = r.get("dist")
+                if dist is not None:
+                    metadata["score"] = 1 - dist if order == SortOrder.ASC else dist
                 docs.append(
                     Document(
                         page_content=r["text"],
