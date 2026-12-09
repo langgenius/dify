@@ -80,6 +80,82 @@ after
 
         assert [header for header, _ in tups if header is not None] == ["Intro", "Next"]
 
+    @pytest.mark.parametrize(
+        "autolink",
+        ["<https://example.com/help>", "<mailto:help@example.com>", "<help@example.com>"],
+    )
+    def test_markdown_to_tups_keeps_autolinks(self, autolink: str) -> None:
+        markdown = f"Support: {autolink}"
+
+        tups = MarkdownExtractor(file_path="dummy_path").markdown_to_tups(markdown)
+
+        assert tups == [(None, markdown + "\n")]
+
+    @pytest.mark.parametrize(
+        "span",
+        ["`deploy <region>`", "``deploy `literal` <region>``", "`deploy\n<region>`"],
+    )
+    def test_markdown_to_tups_keeps_angle_brackets_in_inline_code(self, span: str) -> None:
+        tups = MarkdownExtractor(file_path="dummy_path").markdown_to_tups(f"Run {span}<br>next")
+
+        assert tups == [(None, f"Run {span}next\n")]
+
+    @pytest.mark.parametrize(
+        ("opening", "body", "closing"),
+        [
+            ("```html", "<button>Retry</button>", "```"),
+            ("~~~html", "`\n<button>Retry</button>", "~~~"),
+            ("  ````html", "```\n<button>Retry</button>", "  ````` \t"),
+        ],
+    )
+    def test_markdown_to_tups_keeps_angle_brackets_in_fenced_code(self, opening: str, body: str, closing: str) -> None:
+        block = f"{opening}\n{body}\n{closing}\n"
+        markdown = f"<div>Before</div>\n{block}a<br>b"
+
+        tups = MarkdownExtractor(file_path="dummy_path").markdown_to_tups(markdown)
+
+        assert tups == [(None, f"Before\n{block}ab\n")]
+
+    @pytest.mark.parametrize(
+        ("markdown", "expected"),
+        [
+            ('<div align="center">Logo</div>', "Logo"),
+            ("a<br>b", "ab"),
+            ("a < b and c > d", "a  d"),
+            (r"Support: \<https://example.com/help>", "Support: \\"),
+            ("Run ``deploy <region>`.", "Run ``deploy `."),
+        ],
+    )
+    def test_markdown_to_tups_keeps_prose_angle_bracket_cleanup(self, markdown: str, expected: str) -> None:
+        tups = MarkdownExtractor(file_path="dummy_path").markdown_to_tups(markdown)
+
+        assert tups == [(None, expected + "\n")]
+
+    @pytest.mark.parametrize(
+        ("line", "cleaned_line"),
+        [
+            ("    <?php echo $a->b;\n", "    b;\n"),
+            ("<!-- todo <b>x</b>\n", "x\n"),
+        ],
+        ids=["processing-instruction", "comment"],
+    )
+    @pytest.mark.timeout(2)
+    def test_markdown_to_tups_bounds_unclosed_html_scan(self, line: str, cleaned_line: str) -> None:
+        line_count = 20_000
+
+        tups = MarkdownExtractor(file_path="dummy_path").markdown_to_tups(line * line_count)
+
+        assert tups == [(None, cleaned_line * line_count + "\n")]
+
+    def test_extract_keeps_markdown_code_and_autolinks_from_file(self, tmp_path: Path) -> None:
+        markdown = "Support: <https://example.com/help>\nRun `kubectl logs <pod-name>`."
+        markdown_file = tmp_path / "runbook.md"
+        markdown_file.write_text(markdown, encoding="utf-8")
+
+        documents = MarkdownExtractor(file_path=str(markdown_file), encoding="utf-8").extract()
+
+        assert [document.page_content for document in documents] == [markdown]
+
     def test_remove_images_and_hyperlinks(self) -> None:
         extractor = MarkdownExtractor(file_path="dummy_path")
 
