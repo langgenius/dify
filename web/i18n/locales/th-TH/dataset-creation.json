@@ -62,8 +62,6 @@
   "stepOne.website.selectAll": "เลือกทั้งหมด",
   "stepOne.website.totalPageScraped": "จํานวนหน้าที่ขูด:",
   "stepOne.website.unknownError": "ข้อผิดพลาดที่ไม่รู้จัก",
-  "stepOne.website.useSitemap": "ใช้แผนผังเว็บไซต์",
-  "stepOne.website.useSitemapTooltip": "ทําตามแผนผังเว็บไซต์เพื่อรวบรวมข้อมูลเว็บไซต์ หากไม่เป็นเช่นนั้น Jina Reader จะรวบรวมข้อมูลซ้ําๆ ตามความเกี่ยวข้องของหน้า โดยให้หน้าเว็บน้อยลงแต่มีคุณภาพสูงกว่า",
   "stepOne.website.waterCrawlNotConfigured": "Watercrawl ยังไม่ได้ตั้งค่า",
   "stepOne.website.waterCrawlNotConfiguredDescription": "กำหนดค่า Watercrawl ด้วย API key เพื่อใช้งาน.",
   "stepOne.website.watercrawlDoc": "เอกสาร Watercrawl",

@@ -62,8 +62,6 @@
   "stepOne.website.selectAll": "Selecionar tudo",
   "stepOne.website.totalPageScraped": "Total de páginas raspadas:",
   "stepOne.website.unknownError": "Erro desconhecido",
-  "stepOne.website.useSitemap": "Usar o mapa do site",
-  "stepOne.website.useSitemapTooltip": "Siga o mapa do site para rastrear o site. Caso contrário, o Jina Reader rastreará iterativamente com base na relevância da página, produzindo menos páginas, mas de maior qualidade.",
   "stepOne.website.waterCrawlNotConfigured": "Watercrawl não está configurado",
   "stepOne.website.waterCrawlNotConfiguredDescription": "Configure o Watercrawl com a chave da API para usá-lo.",
   "stepOne.website.watercrawlDoc": "Documentos do Watercrawl",

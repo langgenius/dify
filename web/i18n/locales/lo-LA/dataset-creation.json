@@ -62,8 +62,6 @@
   "stepOne.website.selectAll": "ເລືອກທັງໝົດ",
   "stepOne.website.totalPageScraped": "ຈຳນວນໜ້າທີ່ດຶງຂໍ້ມູນໄດ້ທັງໝົດ:",
   "stepOne.website.unknownError": "ຂໍ້ຜິດພາດທີ່ບໍ່ຮູ້ຈັກ",
-  "stepOne.website.useSitemap": "ໃຊ້ Sitemap",
-  "stepOne.website.useSitemapTooltip": "ດຶງຂໍ້ມູນຕາມ Sitemap ຂອງເວັບໄຊ. ຖ້າບໍ່ດັ່ງນັ້ນ, Jina Reader ຈະດຶງຂໍ້ມູນແບບຊ້ຳໆຕາມຄວາມກ່ຽວຂ້ອງຂອງໜ້າເວັບ, ເຊິ່ງຈະໄດ້ໜ້າເວັບໜ້ອຍກວ່າແຕ່ມີຄຸນນະພາບສູງກວ່າ.",
   "stepOne.website.waterCrawlNotConfigured": "Watercrawl ຍັງບໍ່ໄດ້ຕັ້ງຄ່າ",
   "stepOne.website.waterCrawlNotConfiguredDescription": "ຕັ້ງຄ່າ Watercrawl ດ້ວຍ API key ເພື່ອໃຊ້ງານ.",
   "stepOne.website.watercrawlDoc": "ເອກະສານ Watercrawl",

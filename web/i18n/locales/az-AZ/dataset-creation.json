@@ -62,8 +62,6 @@
   "stepOne.website.selectAll": "Hamısını seç",
   "stepOne.website.totalPageScraped": "Məlumat çıxarılan səhifələrin ümumi sayı:",
   "stepOne.website.unknownError": "Naməlum xəta",
-  "stepOne.website.useSitemap": "Sayt xəritəsindən istifadə et",
-  "stepOne.website.useSitemapTooltip": "Saytı skan etmək üçün sayt xəritəsini izlə. Əks halda Jina Reader səhifələrin uyğunluğuna əsasən təkrar skanlar apararaq daha az, lakin daha keyfiyyətli səhifə əldə edəcək.",
   "stepOne.website.waterCrawlNotConfigured": "Watercrawl konfiqurasiya edilməyib",
   "stepOne.website.waterCrawlNotConfiguredDescription": "Watercrawl-dan istifadə etmək üçün onu API açarı ilə konfiqurasiya edin.",
   "stepOne.website.watercrawlDoc": "Watercrawl sənədləri",
