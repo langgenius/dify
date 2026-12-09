@@ -4,6 +4,8 @@ import type {
   RecommendedAppDetailResponse,
   RecommendedAppResponse,
 } from '@dify/contracts/api/console/explore/types.gen'
+import type { ComponentProps, ReactNode } from 'react'
+import { Dialog, DialogPopup, DialogPortal } from '@langgenius/dify-ui/dialog'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
@@ -34,24 +36,31 @@ vi.mock('@/context/permission-state', async (importOriginal) => {
     canImportAgentsAtom: atom(() => agentPermissions.canImport),
   }
 })
-vi.mock('@/app/components/explore/try-app', () => ({
-  default: ({
-    open,
-    templateName,
-    onCreate,
-  }: {
-    open: boolean
-    templateName?: string
-    onCreate: () => void
-  }) =>
-    open ? (
-      <section aria-label={`Preview ${templateName}`}>
-        <button type="button" onClick={onCreate}>
-          Create from preview
-        </button>
-      </section>
-    ) : null,
-}))
+vi.mock('@/app/components/explore/try-app', async () => {
+  const { Dialog, DialogPopup, DialogPortal } = await import('@langgenius/dify-ui/dialog')
+  return {
+    default: ({
+      handle,
+      onCreate,
+    }: ComponentProps<typeof import('@/app/components/explore/try-app').default>) => (
+      <Dialog<RecommendedAppResponse> handle={handle} disablePointerDismissal>
+        {({ payload }) =>
+          payload && (
+            <DialogPortal>
+              <DialogPopup>
+                <section aria-label={`Preview ${payload.app?.name}`}>
+                  <button type="button" onClick={() => onCreate(payload)}>
+                    Create from preview
+                  </button>
+                </section>
+              </DialogPopup>
+            </DialogPortal>
+          )
+        }
+      </Dialog>
+    ),
+  }
+})
 vi.mock('#i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#i18n')>()),
   useLocale: () => locale.value,
@@ -123,6 +132,15 @@ beforeEach(() => {
     throw new Error(`Unexpected request: ${url}`)
   })
 })
+function InDialog({ children }: { children: ReactNode }) {
+  return (
+    <Dialog open>
+      <DialogPortal>
+        <DialogPopup>{children}</DialogPopup>
+      </DialogPortal>
+    </Dialog>
+  )
+}
 const renderApps = (
   response = catalog,
   permissions = ['app.create_and_management'],
@@ -131,10 +149,15 @@ const renderApps = (
 ) => {
   const queryClient = createConsoleQueryClient()
   queryClient.setQueryData(catalogKey('en-US'), response)
-  return render(<Apps templateMode={templateMode} onCreated={onCreated} />, {
-    queryClient,
-    workspacePermissionKeys: permissions,
-  })
+  return render(
+    <InDialog>
+      <Apps templateMode={templateMode} onCreated={onCreated} />
+    </InDialog>,
+    {
+      queryClient,
+      workspacePermissionKeys: permissions,
+    },
+  )
 }
 const openFirst = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(screen.getAllByRole('button', { name: /^app\.newApp\.useTemplate/ })[0]!)
@@ -145,11 +168,16 @@ it('opens the creation form for the previewed template and closes the preview', 
   const user = userEvent.setup()
   const queryClient = createConsoleQueryClient()
   queryClient.setQueryData(catalogKey('en-US'), catalog)
-  render(<Apps />, {
-    queryClient,
-    workspacePermissionKeys: ['app.create_and_management'],
-    systemFeatures: { deployment_edition: 'CLOUD' },
-  })
+  render(
+    <InDialog>
+      <Apps />
+    </InDialog>,
+    {
+      queryClient,
+      workspacePermissionKeys: ['app.create_and_management'],
+      systemFeatures: { deployment_edition: 'CLOUD' },
+    },
+  )
   await user.click(screen.getAllByRole('button', { name: /^explore\.appCard\.try/ })[0]!)
   expect(await screen.findByRole('region', { name: 'Preview Alpha' })).toBeInTheDocument()
 
@@ -167,8 +195,8 @@ it('reuses the prewarmed canonical locale cache and sorts only the consumer view
   expect(screen.getAllByTitle(/Alpha|Bravo|Charlie/).map((element) => element.textContent)).toEqual(
     ['Alpha', 'Charlie', 'Bravo'],
   )
-  expect(screen.queryByRole('button', { name: 'Empty' })).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Writing' })).toBeInTheDocument()
+  expect(screen.queryByRole('radio', { name: 'Empty' })).not.toBeInTheDocument()
+  expect(screen.getByRole('radio', { name: 'Writing' })).toBeInTheDocument()
   expect(request).not.toHaveBeenCalled()
   expect(queryClient.getQueryData(catalogKey('en-US'))).toEqual(catalog)
   expect(catalog.recommended_apps.map((app) => app.app_id)).toEqual([
@@ -186,10 +214,14 @@ it('requests a separate locale and falls back from a category absent in the new 
   }
   request.mockImplementation(async () => Response.json(chinese))
   const { rerender, queryClient } = renderApps()
-  await user.click(screen.getByRole('button', { name: 'Writing' }))
+  await user.click(screen.getByRole('radio', { name: 'Writing' }))
   expect(screen.queryByTitle('Alpha')).not.toBeInTheDocument()
   locale.value = 'zh-Hans'
-  rerender(<Apps />)
+  rerender(
+    <InDialog>
+      <Apps />
+    </InDialog>,
+  )
   await screen.findByTitle('中文')
   expect(request).toHaveBeenCalledTimes(1)
   expect(new URL(request.mock.calls[0]![0]).searchParams.get('language')).toBe('zh-Hans')
@@ -200,21 +232,21 @@ it('requests a separate locale and falls back from a category absent in the new 
 it('combines real type selection with debounced case-insensitive search and restores focus on clear', async () => {
   const user = userEvent.setup()
   renderApps()
-  await user.click(screen.getByRole('button', { name: 'app.typeSelector.all' }))
-  await user.click(screen.getByRole('button', { name: 'app.typeSelector.chatbot' }))
+  await user.click(screen.getByRole('combobox', { name: 'app.studio.filters.types' }))
+  await user.click(await screen.findByRole('option', { name: 'app.typeSelector.chatbot' }))
   await user.keyboard('{Escape}')
   expect(screen.getByTitle('Alpha')).toBeInTheDocument()
   expect(screen.queryByTitle('Bravo')).not.toBeInTheDocument()
   const search = screen.getByRole('searchbox')
   await user.type(search, 'ALP')
   await waitFor(() =>
-    expect(screen.queryByRole('button', { name: 'Assistant' })).not.toBeInTheDocument(),
+    expect(screen.queryByRole('radio', { name: 'Assistant' })).not.toBeInTheDocument(),
   )
   expect(screen.getByTitle('Alpha')).toBeInTheDocument()
   await user.click(screen.getAllByRole('button', { name: 'common.operation.clear' })[1]!)
   expect(search).toHaveFocus()
   expect(search).toHaveValue('')
-  expect(screen.getByRole('button', { name: 'Assistant' })).toBeInTheDocument()
+  expect(screen.getByRole('radio', { name: 'Assistant' })).toBeInTheDocument()
 })
 
 it('keeps new Agent templates out of the App selector and its legacy Agent filter', async () => {
@@ -227,8 +259,8 @@ it('keeps new Agent templates out of the App selector and its legacy Agent filte
     categories: ['Assistant'],
   })
 
-  await user.click(screen.getByRole('button', { name: 'app.typeSelector.all' }))
-  await user.click(screen.getByRole('button', { name: 'app.typeSelector.agent' }))
+  await user.click(screen.getByRole('combobox', { name: 'app.studio.filters.types' }))
+  await user.click(await screen.findByRole('option', { name: 'app.typeSelector.agent' }))
 
   expect(screen.queryByTitle('New Agent')).not.toBeInTheDocument()
   expect(screen.getByTitle('Legacy Agent')).toBeInTheDocument()
@@ -252,16 +284,18 @@ it('filters new Agent templates by catalog category in the Agent roster template
   expect(screen.getByTitle('Assistant Agent')).toBeInTheDocument()
   expect(screen.getByTitle('Writing Agent')).toBeInTheDocument()
   expect(screen.queryByTitle('Legacy Agent')).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'app.typeSelector.all' })).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Assistant' })).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Writing' })).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Legacy' })).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('combobox', { name: 'app.studio.filters.types' }),
+  ).not.toBeInTheDocument()
+  expect(screen.getByRole('radio', { name: 'Assistant' })).toBeInTheDocument()
+  expect(screen.getByRole('radio', { name: 'Writing' })).toBeInTheDocument()
+  expect(screen.queryByRole('radio', { name: 'Legacy' })).not.toBeInTheDocument()
   expect(screen.queryByText('app.newApp.startFromBlank')).not.toBeInTheDocument()
 
-  await user.click(screen.getByRole('button', { name: 'Writing' }))
+  await user.click(screen.getByRole('radio', { name: 'Writing' }))
   expect(screen.queryByTitle('Assistant Agent')).not.toBeInTheDocument()
   expect(screen.getByTitle('Writing Agent')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Writing' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('radio', { name: 'Writing' })).toBeChecked()
 })
 
 it('fetches fresh detail by canonical app_id and submits the actual form with an empty initial description', async () => {
@@ -372,9 +406,7 @@ it('does not import an Agent detail through the Studio App template picker', asy
   await openFirst(user)
   await user.click(screen.getByRole('button', { name: /common\.operation\.create/ }))
 
-  await waitFor(() =>
-    expect(toast.error).toHaveBeenCalledWith('Template mode does not match this picker'),
-  )
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('app.newApp.appCreateFailed'))
   expect(request).toHaveBeenCalledOnce()
   expect(trackCreateApp).not.toHaveBeenCalled()
 })
