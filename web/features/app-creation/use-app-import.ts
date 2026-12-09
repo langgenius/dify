@@ -1,0 +1,189 @@
+import type { Import, PostAppsImportsData } from '@dify/contracts/api/console/apps/types.gen'
+import type { AlertDialogActions, AlertDialogProps } from '@langgenius/dify-ui/alert-dialog'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
+import { createElement, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { usePluginDependencies } from '@/app/components/workflow/plugin-dependency/hooks'
+import { toast } from '@/app/notifications'
+import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { userProfileQueryOptions } from '@/features/account-profile/client'
+import DSLImportWarningDescription from '@/features/dsl-import/warning-description'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { DSLImportStatus } from '@/models/app'
+import { useRouter } from '@/next/navigation'
+import { consoleQuery } from '@/service/console'
+import { getRedirection } from '@/utils/app-redirection'
+import { getErrorMessage } from '@/utils/error-message'
+import { resolveImportedAppRedirectionTarget } from '@/utils/imported-app-redirection'
+
+/** A request body, or a local file: an `.ifpkg` package is uploaded, any other file is read as DSL. */
+export type AppImportSource = PostAppsImportsData['body'] | File
+
+/** Callbacks are captured when the import starts and reused if it completes after the version confirmation. */
+export type AppImportCallbacks = {
+  /** Runs once the app exists, before the success toast and the redirect. */
+  onCompleted?: (response: Import) => void
+  /** Runs when the import waits for the DSL version confirmation. */
+  onPending?: () => void
+  /** Runs when the import fails or the version confirmation is cancelled. */
+  onAbandoned?: () => void
+  redirect?: boolean
+}
+
+type PendingImport = {
+  id: string
+  versions: { importedVersion: string; systemVersion: string }
+  callbacks: AppImportCallbacks
+  open: boolean
+}
+
+const toImportBody = async (source: AppImportSource): Promise<PostAppsImportsData['body']> => {
+  if (!(source instanceof File)) return source
+  if (source.name.toLowerCase().endsWith('.ifpkg')) return { file: source }
+  return { mode: 'yaml-content', yaml_content: await source.text() }
+}
+
+export function useAppImport() {
+  const { t } = useTranslation(['app'], { useSuspense: false })
+  const { push } = useRouter()
+  const queryClient = useQueryClient()
+  const { handleCheckPluginDependencies } = usePluginDependencies()
+  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const importRequest = useMutation(
+    consoleQuery.apps.imports.post.mutationOptions({ meta: { errorToast: false } }),
+  )
+  const importMutation = useMutation({
+    meta: { errorToast: false },
+    mutationFn: async (source: AppImportSource) =>
+      importRequest.mutateAsync({ body: await toImportBody(source) }),
+  })
+  const confirmMutation = useMutation(
+    consoleQuery.apps.imports.byImportId.confirm.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
+  const [pendingImport, setPendingImport] = useState<PendingImport | null>(null)
+  const versionConfirmActionsRef = useRef<AlertDialogActions>(null)
+
+  const notifyFailure = (description?: string | null) =>
+    toast.error(
+      t(($) => $['newApp.appCreateFailed'], { ns: 'app' }),
+      {
+        description: description || undefined,
+      },
+    )
+
+  const completeImport = async (response: Import, callbacks: AppImportCallbacks) => {
+    const { status, app_id, app_mode, permission_keys } = response
+    if (!app_id || !app_mode) {
+      notifyFailure()
+      callbacks.onAbandoned?.()
+      return
+    }
+
+    callbacks.onCompleted?.(response)
+    const message = t(
+      ($) => $[status === DSLImportStatus.COMPLETED ? 'newApp.appCreated' : 'newApp.caution'],
+      { ns: 'app' },
+    )
+    if (status === DSLImportStatus.COMPLETED) {
+      toast.success(message)
+    } else {
+      toast.warning(message, {
+        description: createElement(DSLImportWarningDescription, {
+          warnings: response.warnings,
+          fallback: t(($) => $['newApp.appCreateDSLWarning'], { ns: 'app' }),
+        }),
+      })
+    }
+
+    await handleCheckPluginDependencies(app_id)
+    if (callbacks.redirect === false) return
+    const redirection = await Promise.all([
+      resolveImportedAppRedirectionTarget({ id: app_id, mode: app_mode, permission_keys }),
+      queryClient.query(systemFeaturesQueryOptions()),
+      queryClient.query(userProfileQueryOptions()),
+    ]).catch(() => null)
+    if (!redirection) return
+    const [redirectionTarget, systemFeatures, { profile }] = redirection
+    getRedirection(redirectionTarget, push, {
+      currentUserId: profile.id,
+      resourceMaintainer: profile.id,
+      workspacePermissionKeys,
+      isRbacEnabled: systemFeatures.rbac_enabled,
+    })
+  }
+
+  const startImport = async (source: AppImportSource, callbacks: AppImportCallbacks = {}) => {
+    if (importMutation.isPending) return
+
+    let response: Import
+    try {
+      response = await importMutation.mutateAsync(source)
+    } catch (error) {
+      notifyFailure(getErrorMessage(error))
+      callbacks.onAbandoned?.()
+      return
+    }
+
+    if (response.status === DSLImportStatus.PENDING) {
+      setPendingImport({
+        id: response.id,
+        versions: {
+          importedVersion: response.imported_dsl_version ?? '',
+          systemVersion: response.current_dsl_version ?? '',
+        },
+        callbacks,
+        open: true,
+      })
+      callbacks.onPending?.()
+      return
+    }
+    if (response.status === DSLImportStatus.FAILED) {
+      notifyFailure(response.error)
+      callbacks.onAbandoned?.()
+      return
+    }
+    await completeImport(response, callbacks)
+  }
+
+  const confirmPendingImport = async () => {
+    if (!pendingImport?.open || confirmMutation.isPending) return
+
+    let response: Import
+    try {
+      response = await confirmMutation.mutateAsync({ params: { import_id: pendingImport.id } })
+    } catch (error) {
+      notifyFailure(getErrorMessage(error))
+      return
+    }
+
+    if (response.status === DSLImportStatus.FAILED) {
+      notifyFailure(response.error)
+      return
+    }
+    versionConfirmActionsRef.current?.close()
+    await completeImport(response, pendingImport.callbacks)
+  }
+
+  return {
+    startImport,
+    isImporting: importMutation.isPending,
+    /** Drops a pending version confirmation without reporting it as abandoned. */
+    discardPendingImport: () => setPendingImport(null),
+    /** Props for `DSLConfirmModal`. */
+    versionConfirm: {
+      open: pendingImport?.open ?? false,
+      versions: pendingImport?.versions,
+      confirmLoading: confirmMutation.isPending,
+      actionsRef: versionConfirmActionsRef,
+      onConfirm: confirmPendingImport,
+      onOpenChange: ((nextOpen, details) => {
+        if (nextOpen) return
+        setPendingImport((current) => current && { ...current, open: false })
+        if (details.reason !== 'imperative-action') pendingImport?.callbacks.onAbandoned?.()
+      }) satisfies AlertDialogProps['onOpenChange'],
+    },
+  }
+}

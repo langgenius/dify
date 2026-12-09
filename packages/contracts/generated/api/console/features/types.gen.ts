@@ -28,6 +28,7 @@ export type ConsoleFeatureResponse = {
   members: LimitationModel
   model_load_balancing_enabled: boolean
   trigger_event: Quota
+  webapp_account_login_enabled: boolean
   webapp_copyright_enabled: boolean
   workflow_collaboration_enabled: boolean
   workflow_collaboration_upgrade_available: boolean

@@ -177,8 +177,6 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
               href: `/app/${resolvedAppId}/evaluation`,
               icon: 'i-ri-flask-line',
               selectedIcon: 'i-ri-flask-fill',
-              disabled: !appDetail.workflow,
-              disabledReason: t(($) => $.unavailableUntilPublished, { ns: 'evaluation' }),
             },
           ]
         : []),
@@ -274,7 +272,6 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
       case 'evaluation': {
         if (
           appDetail.mode !== 'workflow' ||
-          !appDetail.workflow ||
           !appACLCapabilities.canViewLayout ||
           !workspaceFeatures?.evaluationEnabled
         )

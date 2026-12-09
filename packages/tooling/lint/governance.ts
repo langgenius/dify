@@ -7,11 +7,12 @@ export const allowedInlineDisableRules = [
   'better-tailwindcss/enforce-logical-properties',
   'dify/no-always-open-overlay',
   'dify/no-focus-ring',
+  // Multi-step orchestrations (several writes behind one mutation) have no single generated procedure.
+  'dify/no-mutation-policy-bypass',
   'dify/no-query-data-type-parameters',
   'dify/no-raw-reactflow-graph-write',
   'dify/require-i18n-namespace',
   'dify/require-title-for-truncated-text',
-  'react/set-state-in-effect',
   'eslint/no-alert',
   'jsx-a11y/click-events-have-key-events',
   'jsx-a11y/no-autofocus',
@@ -24,8 +25,11 @@ export const allowedInlineDisableRules = [
   'no-restricted-properties',
   'no-template-curly-in-string',
   'node/no-top-level-await',
+  'react/incompatible-library',
   'react/no-array-index-key',
   'react/no-clone-element',
+  'react/no-danger',
+  'react/set-state-in-effect',
   'shadcn/no-restyle',
   'typescript/consistent-type-definitions',
   'typescript/no-deprecated',
@@ -43,10 +47,41 @@ export const testAllowedInlineDisableRules = [
 export const restrictedDisableHints: Record<string, string> = {
   'dify/prefer-tailwind-icons':
     'Replace icon library components with Tailwind CSS icon classes (i-ri-* or i-custom-* from @dify/iconify-collections).',
+  'react/button-has-type':
+    'Add an explicit type attribute (`type="button"`, `type="submit"`, or `type="reset"`) to every `<button>`.',
+  'react/capitalized-calls':
+    'Render React components with JSX (`<Component />`) instead of calling them as functions.',
   'react/exhaustive-deps':
     'Fix the dependency array, derive values during render, or extract a non-reactive callback with useEffectEvent.',
+  'react/exhaustive-effect-dependencies':
+    'Align Effect dependencies with reactive values, remove redundant entries, or extract non-reactive callbacks with useEffectEvent.',
+  'react/globals':
+    'Do not reassign module-scope variables during render; use React state, context, or test-scoped setup.',
+  'react/hooks': 'Call React hooks unconditionally at the top level using static hook identifiers.',
+  'react/immutability':
+    'Do not mutate props, state, hook return values, or render-captured values; copy before mutating (for example with `toSorted` or object spread) or move updates into state.',
+  'react/jsx-no-constructed-context-values':
+    'Memoize the Context value object or split changing values into separate contexts/atoms.',
+  'react/memo-dependencies':
+    'Align `useMemo`/`useCallback` dependencies with all captured reactive values or remove unnecessary manual memoization.',
+  'react/no-object-type-as-default-prop':
+    'Hoist default object/array/function prop values to module scope or compute them inside the component body.',
+  'react/preserve-manual-memoization':
+    'Align manual `useMemo`/`useCallback` dependencies with React Compiler inference or remove redundant manual memoization.',
+  'react/refs':
+    'Do not read or write `ref.current` during render; move ref access to event handlers, Effects, or callback refs, or derive rendered values from state.',
   'react/rules-of-hooks':
     'Call React hooks unconditionally at the top level of components or custom hooks.',
+  'dify/no-cross-domain-parent-imports':
+    'Import modules outside the current feature, service, or component domain through the `@/` alias; run `vp lint --fix` to rewrite them.',
+  'dify/feature-boundary':
+    'Import another feature only through a root-level `@/features/<name>/<file>` entrypoint, keep shared platform features and `app/components/base` free of product features, and inject product behavior from the caller.',
+  'dify/no-test-imports-in-prod':
+    'Move logic shared by production and tests into a production module instead of importing test utilities, mocks, or specs.',
+  'dify/prefer-relative-child-imports':
+    'Import files in the current directory or its children with `./` paths; run `vp lint --fix` to rewrite them.',
+  'dify/prefer-react-component':
+    'Extract JSX-returning helper functions directly invoked inside components or hooks into standalone React components.',
   'eslint-react/no-context-provider':
     'Use <Context value={...}> for React 19 contexts or <ContextSelectorProvider> from @/context/selector-provider for use-context-selector contexts.',
   'eslint-react/use-state':
