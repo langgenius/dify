@@ -5,7 +5,7 @@ from typing import Any, overload
 from pydantic import BaseModel
 
 from dify_graph.file.models import File
-from dify_graph.variables import Segment
+from dify_graph.variables import SecretVariable, Segment, SegmentGroup
 
 
 class WorkflowRuntimeTypeConverter:
@@ -47,3 +47,16 @@ class WorkflowRuntimeTypeConverter:
                 res_list.append(self.value_to_json_encodable_recursive(item))
             return res_list
         return value
+
+
+class WorkflowResponseTypeConverter(WorkflowRuntimeTypeConverter):
+    """Encode workflow events for streams and traces without changing values used for execution or storage."""
+
+    def value_to_json_encodable_recursive(self, value: Any) -> Any:
+        if isinstance(value, (SecretVariable, SegmentGroup)):
+            return value.log
+        if isinstance(value, Mapping) and not isinstance(value, dict):
+            value = dict(value)
+        if isinstance(value, tuple):
+            value = list(value)
+        return super().value_to_json_encodable_recursive(value)

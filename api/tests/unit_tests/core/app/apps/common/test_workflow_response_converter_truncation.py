@@ -16,7 +16,9 @@ from core.app.apps.common.workflow_response_converter import WorkflowResponseCon
 from core.app.entities.app_invoke_entities import InvokeFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
     QueueEvent,
+    QueueIterationCompletedEvent,
     QueueIterationStartEvent,
+    QueueLoopCompletedEvent,
     QueueLoopStartEvent,
     QueueNodeExceptionEvent,
     QueueNodeFailedEvent,
@@ -27,6 +29,7 @@ from core.app.entities.queue_entities import (
 from dify_graph.entities.workflow_start_reason import WorkflowStartReason
 from dify_graph.enums import BuiltinNodeTypes
 from dify_graph.system_variable import SystemVariable
+from dify_graph.variables import SecretVariable, SegmentGroup, StringSegment
 from libs.datetime_utils import naive_utc_now
 from models import Account
 from models.model import AppMode
@@ -118,6 +121,143 @@ class TestWorkflowResponseConverter:
             in_iteration_id=None,
             in_loop_id=None,
         )
+
+    def test_stream_responses_mask_sensitive_segments(self) -> None:
+        raw_secret = "synthetic-test-value"
+        secret_var = SecretVariable(name="api_key", value=raw_secret)
+        secret_group = SegmentGroup(value=[StringSegment(value="Bearer "), secret_var])
+        now = naive_utc_now()
+
+        converter = self.create_workflow_response_converter()
+        converter.workflow_start_to_stream_response(
+            task_id="task-1",
+            workflow_run_id="run-1",
+            workflow_id="workflow-1",
+            reason=WorkflowStartReason.INITIAL,
+        )
+        converter.workflow_node_start_to_stream_response(
+            event=QueueNodeStartedEvent(
+                node_execution_id="exec-1",
+                node_id="node-1",
+                node_title="Node 1",
+                node_type=BuiltinNodeTypes.HTTP_REQUEST,
+                node_run_index=1,
+                start_at=now,
+                provider_type="",
+                provider_id="",
+            ),
+            task_id="task-1",
+        )
+
+        retry_response = converter.workflow_node_retry_to_stream_response(
+            event=QueueNodeRetryEvent(
+                node_execution_id="exec-1",
+                node_id="node-1",
+                node_title="Node 1",
+                node_type=BuiltinNodeTypes.HTTP_REQUEST,
+                start_at=now,
+                provider_type="",
+                provider_id="",
+                inputs={"token": secret_var},
+                process_data={"header": secret_group},
+                outputs={"secret": secret_var},
+                error="transient",
+                retry_index=1,
+            ),
+            task_id="task-1",
+        )
+        assert retry_response is not None
+        assert retry_response.data.inputs == {"token": secret_var.log}
+        assert retry_response.data.process_data == {"header": f"Bearer {secret_var.log}"}
+        assert retry_response.data.outputs == {"secret": secret_var.log}
+        assert raw_secret not in retry_response.model_dump_json()
+
+        finish_response = converter.workflow_node_finish_to_stream_response(
+            event=QueueNodeSucceededEvent(
+                node_execution_id="exec-1",
+                node_id="node-1",
+                node_type=BuiltinNodeTypes.HTTP_REQUEST,
+                start_at=now,
+                finished_at=now,
+                inputs={"token": secret_var},
+                process_data={"header": secret_group},
+                outputs={"secret": secret_var},
+            ),
+            task_id="task-1",
+        )
+        assert finish_response is not None
+        assert finish_response.data.inputs == {"token": secret_var.log}
+        assert finish_response.data.process_data == {"header": f"Bearer {secret_var.log}"}
+        assert finish_response.data.outputs == {"secret": secret_var.log}
+        assert raw_secret not in finish_response.model_dump_json()
+
+        iter_start = converter.workflow_iteration_start_to_stream_response(
+            task_id="task-1",
+            workflow_execution_id="run-1",
+            event=QueueIterationStartEvent(
+                node_execution_id="iter-exec-1",
+                node_id="iter-1",
+                node_type=BuiltinNodeTypes.ITERATION,
+                node_title="Iter",
+                node_run_index=1,
+                start_at=now,
+                inputs={"items": [secret_var]},
+            ),
+        )
+        assert iter_start.data.inputs == {"items": [secret_var.log]}
+        assert raw_secret not in iter_start.model_dump_json()
+
+        iter_done = converter.workflow_iteration_completed_to_stream_response(
+            task_id="task-1",
+            workflow_execution_id="run-1",
+            event=QueueIterationCompletedEvent(
+                node_execution_id="iter-exec-1",
+                node_id="iter-1",
+                node_type=BuiltinNodeTypes.ITERATION,
+                node_title="Iter",
+                node_run_index=1,
+                start_at=now,
+                inputs={"items": [secret_var]},
+                outputs={"result": secret_var},
+            ),
+        )
+        assert iter_done.data.inputs == {"items": [secret_var.log]}
+        assert iter_done.data.outputs == {"result": secret_var.log}
+        assert raw_secret not in iter_done.model_dump_json()
+
+        loop_start = converter.workflow_loop_start_to_stream_response(
+            task_id="task-1",
+            workflow_execution_id="run-1",
+            event=QueueLoopStartEvent(
+                node_execution_id="loop-exec-1",
+                node_id="loop-1",
+                node_type=BuiltinNodeTypes.LOOP,
+                node_title="Loop",
+                node_run_index=1,
+                start_at=now,
+                inputs={"auth": secret_group},
+            ),
+        )
+        assert loop_start.data.inputs == {"auth": f"Bearer {secret_var.log}"}
+        assert raw_secret not in loop_start.model_dump_json()
+
+        loop_done = converter.workflow_loop_completed_to_stream_response(
+            task_id="task-1",
+            workflow_execution_id="run-1",
+            event=QueueLoopCompletedEvent(
+                node_execution_id="loop-exec-1",
+                node_id="loop-1",
+                node_type=BuiltinNodeTypes.LOOP,
+                node_title="Loop",
+                node_run_index=1,
+                start_at=now,
+                inputs={"auth": secret_group},
+                outputs={"result": secret_var},
+            ),
+        )
+        assert loop_done.data.inputs == {"auth": f"Bearer {secret_var.log}"}
+        assert loop_done.data.outputs == {"result": secret_var.log}
+        assert raw_secret not in loop_done.model_dump_json()
 
     def test_workflow_node_finish_response_uses_truncated_process_data(self):
         """Test that node finish response uses get_response_process_data()."""

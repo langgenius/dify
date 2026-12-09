@@ -11,6 +11,7 @@ from opentelemetry.trace import Span
 from dify_graph.graph_events import GraphNodeEventBase
 from dify_graph.nodes.base.node import Node
 from dify_graph.variables import Segment
+from dify_graph.workflow_type_encoder import WorkflowResponseTypeConverter
 from extensions.otel.parser.base import DefaultNodeOTelParser, safe_json_dumps, should_include_content
 from extensions.otel.semconv.gen_ai import RetrieverAttributes
 
@@ -86,8 +87,8 @@ class RetrievalNodeOTelParser:
         inputs = node_run_result.inputs or {}
         outputs = node_run_result.outputs or {}
 
-        # Extract query from inputs
-        query = str(inputs.get("query", "")) if inputs else ""
+        encoded_query = WorkflowResponseTypeConverter().value_to_json_encodable_recursive(inputs.get("query"))
+        query = "" if encoded_query is None else str(encoded_query)
         if query:
             span.set_attribute(RetrieverAttributes.QUERY, query)
 
