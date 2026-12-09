@@ -17,6 +17,7 @@ import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
+import { createDeferred } from '@/test/deferred'
 import { apiError, installFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createTestNavigation } from '@/test/next-navigation'
@@ -329,6 +330,41 @@ it('uses the Builder prompt to name the app in its creation request', async () =
   expect(api.create).toHaveBeenCalledExactlyOnceWith({
     body: expect.objectContaining({ mode: 'workflow', name: '工单摘要' }),
   })
+  await expect.element(starter).not.toBeInTheDocument()
+})
+
+it('keeps the Builder starter open on Escape while its app is being created', async () => {
+  const { screen, router } = await setup('/apps', { features: { dify_builder_enabled: true } })
+  const created = createDeferred<Awaited<ReturnType<typeof consoleClient.apps.post>>>()
+  api.create.mockReturnValue(created.promise)
+  await screen.getByRole('button', { name: 'Create', exact: true }).click()
+  await screen.getByRole('menuitem', { name: 'Workflow' }).click()
+  const starter = screen.getByRole('dialog', { name: 'Build your next workflow' })
+  await starter.getByRole('textbox').fill('Summarize tickets')
+  await starter.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect.poll(() => api.create.mock.calls.length).toBe(1)
+
+  await userEvent.keyboard('{Escape}')
+  await expect.element(starter).toBeVisible()
+
+  created.resolve(
+    createAppDetailFixture({ id: 'created-app', mode: 'workflow', maintainer: 'user-1' }),
+  )
+  await expect.poll(() => router.push.mock.lastCall).toEqual(['/app/created-app/workflow'])
+  await expect.element(starter).not.toBeInTheDocument()
+})
+
+it('closes the Builder starter and opens templates from its template entry', async () => {
+  const { screen } = await setup('/apps', { features: { dify_builder_enabled: true } })
+  await screen.getByRole('button', { name: 'Create', exact: true }).click()
+  await screen.getByRole('menuitem', { name: 'Workflow' }).click()
+  const starter = screen.getByRole('dialog', { name: 'Build your next workflow' })
+  await expect.element(starter).toBeVisible()
+
+  await starter.getByRole('button', { name: /^Start from a template/ }).click()
+  await expect.element(starter).not.toBeInTheDocument()
+  await expect.poll(currentUrl).toBe('/apps?create=template')
+  await expect.element(screen.getByRole('dialog', { name: 'Create from Template' })).toBeVisible()
 })
 
 it('honors the Cloud app quota inside the original form', async () => {

@@ -195,7 +195,9 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
         <CreateFromDSLDialog
           open={dslImport !== null}
           droppedFile={dslImport?.droppedFile}
-          onClose={() => setDSLImport(null)}
+          onOpenChange={(open) => {
+            if (!open) setDSLImport(null)
+          }}
         />
       )}
     </>

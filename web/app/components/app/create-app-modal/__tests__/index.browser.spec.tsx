@@ -81,7 +81,7 @@ async function renderModal({ quota = { size: 0, limit: 1 }, open: initialOpen = 
         {templates && <h1>App templates</h1>}
         <CreateAppModal
           open={forcedOpen ?? open}
-          onClose={() => setOpen(false)}
+          onOpenChange={setOpen}
           onCreateFromTemplate={() => {
             setOpen(false)
             setTemplates(true)

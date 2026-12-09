@@ -1,24 +1,22 @@
 'use client'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import { CreateAppDialogShell } from '../dialog-shell'
 import AppList from './template-list'
 
-type CreateAppDialogProps = {
-  open: boolean
-  onClose: () => void
+type CreateAppDialogProps = Pick<DialogProps, 'open' | 'onOpenChange' | 'actionsRef'> & {
   onCreateFromBlank?: () => void
   onCreated?: () => void
   templateMode?: 'agent'
 }
 
 const CreateAppTemplateDialog = ({
-  open,
-  onClose,
   onCreateFromBlank,
   onCreated,
   templateMode,
+  ...rootProps
 }: CreateAppDialogProps) => {
   return (
-    <CreateAppDialogShell open={open} onClose={onClose}>
+    <CreateAppDialogShell {...rootProps}>
       <AppList
         onCreateFromBlank={onCreateFromBlank}
         onCreated={onCreated}

@@ -450,7 +450,6 @@ export default interface Resources {
     'external.workflow.waitLimit.unit': 'min'
     'external.workflow.waiting': 'Waiting for the external agent to finish. This task resumes automatically.'
     'roster.clearFilters': 'Clear filters'
-    'roster.createAgent': 'Create agent'
     'roster.createDialog.description': 'Create a reusable Agent in this workspace.'
     'roster.createDialog.title': 'Create agent'
     'roster.createForm.changeIcon': 'Change agent icon'
