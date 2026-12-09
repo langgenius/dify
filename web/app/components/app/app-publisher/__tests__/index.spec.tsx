@@ -53,12 +53,12 @@ vi.mock('@/service/console', async (importOriginal) => {
   const { createConsoleQuery } = await import('@/service/console/query-policies')
   const consoleClient = withConsoleClientResponses(actual.consoleClient, {
     'apps.byAppId.publishToCreatorsPlatform.post': api.marketplace,
-    'workspaces.current.toolProvider.workflow.create.post': api.createTool,
   })
   return {
     ...actual,
     consoleQuery: withConsoleResponses(createConsoleQuery(consoleClient), {
       'apps.byAppId.workflows.byWorkflowId.patch': api.patch,
+      'workspaces.current.toolProvider.workflow.create.post': api.createTool,
       'apps.byAppId.workflows.publish.get': api.published,
       'enterprise.appDeploy.deploymentService.listAppEnvironments': api.environments,
       'enterprise.appDeploy.deploymentService.listEnvironmentDeployments': api.deployments,

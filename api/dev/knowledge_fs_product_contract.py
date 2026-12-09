@@ -121,16 +121,18 @@ def product_operation_runtime_contracts() -> tuple[ProductOperationRuntimeContra
     """Read the complete typed Dify product registry without normalizing away gaps."""
     from services.knowledge_fs.product_operations import (
         KNOWLEDGE_FS_PRODUCT_OPERATIONS,
+        capability_action,
         is_product_operation_ready,
     )
 
     contracts: list[ProductOperationRuntimeContract] = []
     for product_operation_id, operation in KNOWLEDGE_FS_PRODUCT_OPERATIONS.items():
-        if operation.capability_operation_id is None or operation.kfs_path is None or operation.action is None:
+        action = capability_action(operation)
+        if operation.capability_operation_id is None or operation.kfs_path is None or action is None:
             raise ValueError(f"Dify product operation {product_operation_id} has no Capability contract")
         contracts.append(
             ProductOperationRuntimeContract(
-                action=operation.action,
+                action=action,
                 kfs_operation_id=operation.capability_operation_id,
                 max_request_bytes=operation.max_request_bytes,
                 max_response_bytes=operation.max_response_bytes,

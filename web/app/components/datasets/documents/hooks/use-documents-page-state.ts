@@ -1,4 +1,4 @@
-import type { SortType } from '@/service/datasets'
+import type { SortType } from '@/app/components/datasets/documents/status-filter'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useCallback, useState } from 'react'
 import { normalizeStatusForQuery, sanitizeStatusValue } from '../status-filter'

@@ -282,9 +282,9 @@ export default function OAuthAuthorize() {
               y2="9.17666"
               gradientUnits="userSpaceOnUse"
             >
-              <stop stop-color="white" stop-opacity="0.01" />
-              <stop offset="0.505" stop-color="#101828" stop-opacity="0.08" />
-              <stop offset="1" stop-color="white" stop-opacity="0.01" />
+              <stop stopColor="white" stopOpacity="0.01" />
+              <stop offset="0.505" stopColor="#101828" stopOpacity="0.08" />
+              <stop offset="1" stopColor="white" stopOpacity="0.01" />
             </linearGradient>
           </defs>
         </svg>
