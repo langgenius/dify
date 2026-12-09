@@ -32,13 +32,13 @@ from services.knowledge_agent.contracts import (
     KnowledgeAgentAccessError,
     KnowledgeAgentAuthFailure,
     KnowledgeAgentPrincipal,
-    KnowledgeAgentUrls,
 )
 from services.knowledge_agent.oauth import KnowledgeAgentOAuthError, is_loopback_url
 from services.knowledge_agent.spaces import SQLKnowledgeAgentSpacePort
+from services.knowledge_fs.agent_access.contracts import AgentUrls
 
 
-def _fetch_client_metadata(url: str) -> tuple[int, bytes]:
+def fetch_client_metadata(url: str) -> tuple[int, bytes]:
     """Client metadata documents come from arbitrary HTTPS URLs: go through the SSRF proxy.
 
     The body is streamed and reading stops at the size cap, so an oversized (or endless) document
@@ -67,7 +67,7 @@ def knowledge_agent_access_service() -> KnowledgeAgentAccessService:
         bearer_session=lambda: db.session(),
         redis_client=redis_client,
         spaces=SQLKnowledgeAgentSpacePort(session_maker),
-        fetch_client_metadata=_fetch_client_metadata,
+        fetch_client_metadata=fetch_client_metadata,
         enabled=lambda: bool(dify_config.KNOWLEDGE_AGENT_ACCESS_ENABLED),
     )
 
@@ -98,7 +98,7 @@ def _origin_of(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}"
 
 
-def knowledge_agent_urls(request_root: str) -> KnowledgeAgentUrls:
+def knowledge_agent_urls(request_root: str) -> AgentUrls:
     """Public URLs: the MCP resource and token endpoints on the API host, consent in the web app.
 
     ``request_root`` (the request's own host) stands in for a URL that is not configured; see the
@@ -106,7 +106,7 @@ def knowledge_agent_urls(request_root: str) -> KnowledgeAgentUrls:
     """
     api_base = (dify_config.SERVICE_API_URL or request_root).rstrip("/")
     web_base = (dify_config.CONSOLE_WEB_URL or request_root).rstrip("/")
-    return KnowledgeAgentUrls(
+    return AgentUrls(
         issuer=api_base,
         resource=f"{api_base}/mcp/knowledge",
         authorize=f"{web_base}/account/knowledge-agent/authorize",
@@ -122,7 +122,7 @@ __all__ = [
     "KnowledgeAgentAuthFailure",
     "KnowledgeAgentOAuthError",
     "KnowledgeAgentPrincipal",
-    "KnowledgeAgentUrls",
+    "fetch_client_metadata",
     "knowledge_agent_access_service",
     "knowledge_agent_origin_allowed",
     "knowledge_agent_urls",

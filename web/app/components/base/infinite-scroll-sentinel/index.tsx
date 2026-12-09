@@ -6,13 +6,13 @@ import { useEffect, useEffectEvent, useRef } from 'react'
 
 type PreloadDistance = number | ((scrollContainer: Element) => number)
 
-type InfiniteScrollSentinelProps = Readonly<{
+type InfiniteScrollSentinelProps = {
   canLoadMore: boolean
   className?: string
   onLoadMore: () => void
   preloadDistance: PreloadDistance
   scrollContainerRef: RefObject<Element | null>
-}>
+}
 
 export function InfiniteScrollSentinel({
   canLoadMore,

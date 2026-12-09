@@ -87,8 +87,8 @@ def _live_grants(world: World) -> list[str]:
 
 def _personal_token(world: World, name: str = "CI") -> tuple[str, str]:
     """A personal token of the member for the handbook: its grant id and the token."""
-    created = world.service.create_personal_token(
-        account=world.member_account, tenant_id=world.tenant, body={"name": name, "knowledge_base_ids": ["kb-handbook"]}
+    created = world.grants.create_personal_token(
+        account_id=world.member, tenant_id=world.tenant, body={"name": name, "knowledge_base_ids": ["kb-handbook"]}
     )
     return created["grant"]["id"], created["token"]
 
@@ -301,8 +301,8 @@ def test_only_the_owner_changes_a_connection_and_only_owner_or_admin_disconnects
 
     # Another member, even a workspace owner, cannot change which bases it reads.
     with pytest.raises(KnowledgeAgentAccessError) as update:
-        service.update_grant(
-            account=world.admin_account,
+        world.grants.update_grant(
+            account_id=world.admin,
             tenant_id=world.tenant,
             grant_id=grant_id,
             body={"knowledge_base_ids": ["kb-finance"]},
@@ -311,18 +311,18 @@ def test_only_the_owner_changes_a_connection_and_only_owner_or_admin_disconnects
     # Another member without an admin role cannot disconnect it.
     for role in ("normal", "editor", None):
         with pytest.raises(KnowledgeAgentAccessError) as revoke:
-            service.revoke_grant(account=world.admin_account, tenant_id=world.tenant, role=role, grant_id=grant_id)
+            world.grants.revoke_grant(account_id=world.admin, tenant_id=world.tenant, role=role, grant_id=grant_id)
         assert (revoke.value.status, revoke.value.code) == (403, "permission_denied")
     principal = service.authenticate(token)
     assert isinstance(principal, KnowledgeAgentPrincipal)
     assert principal.control_space_ids == ("kb-handbook",)
 
     # A workspace admin can.
-    service.revoke_grant(account=world.admin_account, tenant_id=world.tenant, role="admin", grant_id=grant_id)
+    world.grants.revoke_grant(account_id=world.admin, tenant_id=world.tenant, role="admin", grant_id=grant_id)
     assert service.authenticate(token) == INVALID
     # Gone means not found, for the owner as well.
     with pytest.raises(KnowledgeAgentAccessError) as gone:
-        service.revoke_grant(account=world.member_account, tenant_id=world.tenant, role="normal", grant_id=grant_id)
+        world.grants.revoke_grant(account_id=world.member, tenant_id=world.tenant, role="normal", grant_id=grant_id)
     assert (gone.value.status, gone.value.code) == (404, "agent_grant_not_found")
 
 
@@ -334,15 +334,15 @@ def test_connections_of_another_workspace_are_not_found(world: World) -> None:
         session.flush()
         other_tenant = other.id
     with pytest.raises(KnowledgeAgentAccessError) as update:
-        world.service.update_grant(
-            account=world.member_account,
+        world.grants.update_grant(
+            account_id=world.member,
             tenant_id=other_tenant,
             grant_id=grant_id,
             body={"knowledge_base_ids": ["kb-handbook"]},
         )
     assert (update.value.status, update.value.code) == (404, "agent_grant_not_found")
     with pytest.raises(KnowledgeAgentAccessError) as revoke:
-        world.service.revoke_grant(account=world.admin_account, tenant_id=other_tenant, role="owner", grant_id=grant_id)
+        world.grants.revoke_grant(account_id=world.admin, tenant_id=other_tenant, role="owner", grant_id=grant_id)
     assert (revoke.value.status, revoke.value.code) == (404, "agent_grant_not_found")
     assert isinstance(world.service.authenticate(token), KnowledgeAgentPrincipal)
 
@@ -358,8 +358,8 @@ def test_updating_an_expired_connection_is_a_clean_not_found(world: World) -> No
         assert grant is not None
         grant.expires_at = datetime.now(UTC) - timedelta(minutes=1)
     with pytest.raises(KnowledgeAgentAccessError) as error:
-        world.service.update_grant(
-            account=world.member_account,
+        world.grants.update_grant(
+            account_id=world.member,
             tenant_id=world.tenant,
             grant_id=grant_id,
             body={"knowledge_base_ids": ["kb-handbook", "kb-finance"]},
@@ -371,7 +371,7 @@ def test_updating_an_expired_connection_is_a_clean_not_found(world: World) -> No
         assert session.scalars(
             select(KnowledgeAgentGrantSpace.control_space_id).where(KnowledgeAgentGrantSpace.grant_id == grant_id)
         ).all() == ["kb-handbook"]
-    world.service.revoke_grant(account=world.member_account, tenant_id=world.tenant, role="normal", grant_id=grant_id)
+    world.grants.revoke_grant(account_id=world.member, tenant_id=world.tenant, role="normal", grant_id=grant_id)
     assert _live_grants(world) == []
 
 
@@ -381,11 +381,11 @@ def test_updating_an_expired_connection_is_a_clean_not_found(world: World) -> No
 def test_blocked_knowledge_bases_are_only_those_the_member_can_read(world: World) -> None:
     """Regression: the consent page and the connection view listed every blocked base of the workspace."""
     world.spaces.blocked_ids.add("kb-secret")  # blocked, and not shared with the member
-    mine = world.service.list_mine(account=world.member_account, tenant_id=world.tenant, urls=URLS)
+    mine = world.grants.list_mine(account_id=world.member, tenant_id=world.tenant, urls=URLS)
     assert mine["blocked_knowledge_base_ids"] == ["kb-board"]
     _, challenge = pkce()
-    described = world.service.describe_authorization(
-        account=world.member_account,
+    described = world.authorization.describe(
+        account_id=world.member,
         tenant_id=world.tenant,
         params={
             "response_type": "code",
@@ -409,13 +409,13 @@ def test_a_connection_revoked_while_its_bases_are_being_checked_is_not_written_t
 
     def revoke_then_check(*, tenant_id: str, account_id: str, control_space_ids: Iterable[str]) -> set[str]:
         # Lands between the first look at the connection and the transaction that writes.
-        world.service.revoke_grant(account=world.admin_account, tenant_id=world.tenant, role="owner", grant_id=grant_id)
+        world.grants.revoke_grant(account_id=world.admin, tenant_id=world.tenant, role="owner", grant_id=grant_id)
         return check(tenant_id=tenant_id, account_id=account_id, control_space_ids=control_space_ids)
 
     monkeypatch.setattr(world.spaces, "readable", revoke_then_check)
     with pytest.raises(KnowledgeAgentAccessError) as error:
-        world.service.update_grant(
-            account=world.member_account,
+        world.grants.update_grant(
+            account_id=world.member,
             tenant_id=world.tenant,
             grant_id=grant_id,
             body={"knowledge_base_ids": ["kb-finance"]},
@@ -538,14 +538,14 @@ def test_an_oversized_client_metadata_document_is_refused_without_being_read_to_
 
     monkeypatch.setattr(knowledge_agent.ssrf_proxy, "make_request", make_request)
     with pytest.raises(ResponseTooLargeError):
-        knowledge_agent._fetch_client_metadata("https://agent.example/client.json")
+        knowledge_agent.fetch_client_metadata("https://agent.example/client.json")
     assert body.served <= CLIENT_METADATA_MAX_BYTES // body.size + 1
     assert requests[0]["stream_response"] is True
     assert requests[0]["follow_redirects"] is False
 
     small = httpx.Response(200, content=b'{"client_id": "x"}')
     monkeypatch.setattr(knowledge_agent.ssrf_proxy, "make_request", lambda *_args, **_kwargs: small)
-    assert knowledge_agent._fetch_client_metadata("https://agent.example/client.json") == (200, b'{"client_id": "x"}')
+    assert knowledge_agent.fetch_client_metadata("https://agent.example/client.json") == (200, b'{"client_id": "x"}')
 
 
 def test_a_metadata_document_that_cannot_be_bounded_is_an_invalid_client(

@@ -279,11 +279,18 @@ function useSkillMarkdownComponents(onOpenReference?: (path: string) => void) {
       a: ({ children, href }: SkillMarkdownLinkProps) => {
         const referencePath = getMarkdownReferencePath(href)
         if (!referencePath) {
+          if (href?.startsWith('#')) {
+            return (
+              <a href={href} className="underline decoration-primary-700! decoration-dashed">
+                {children}
+              </a>
+            )
+          }
           return (
             <a
               href={href}
-              target={href?.startsWith('#') ? undefined : '_blank'}
-              rel={href?.startsWith('#') ? undefined : 'noopener noreferrer'}
+              target="_blank"
+              rel="noopener noreferrer"
               className="underline decoration-primary-700! decoration-dashed"
             >
               {children}

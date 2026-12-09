@@ -13,7 +13,7 @@ import {
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import dynamic from 'next/dynamic'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -80,7 +80,7 @@ const SnippetList = () => {
     useSnippetsQuery()
   const { tagIDs, keywords, creatorIDs, publishStatus } = query
   const appsHref = useStudioListHref('/apps')
-  const debouncedKeywords = useDebounce(keywords, { wait: SNIPPET_LIST_SEARCH_DEBOUNCE_MS })
+  const debouncedKeywords = useDebouncedValue(keywords, SNIPPET_LIST_SEARCH_DEBOUNCE_MS)
   const containerRef = useRef<HTMLDivElement>(null)
   const anchorRef = useRef<HTMLDivElement>(null)
   const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)

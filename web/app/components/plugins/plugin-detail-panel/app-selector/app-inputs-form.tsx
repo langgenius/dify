@@ -21,12 +21,12 @@ const toAppInputFile = (file: FileEntity): FileEntity => {
   return persistedFile
 }
 
-type Props = Readonly<{
+type Props = {
   inputsForms: any[]
   inputs: Record<string, any>
   inputsRef: any
   onFormChange: (value: Record<string, any>) => void
-}>
+}
 const AppInputsForm = ({ inputsForms, inputs, inputsRef, onFormChange }: Props) => {
   const { t } = useTranslation(['workflow'])
   const baseId = useId()

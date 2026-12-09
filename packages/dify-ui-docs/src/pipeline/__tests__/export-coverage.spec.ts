@@ -1,6 +1,7 @@
 import { globSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
+import { checkExportDocs } from '../navigation-check'
 
 const docsDir = path.resolve(import.meta.dirname, '../../..')
 
@@ -37,10 +38,7 @@ describe('public export documentation', () => {
     })
     const exports = Object.keys(manifest.exports)
     expect(coverageProblems(exports, modules)).toEqual([])
-    const apiPages = files
-      .filter((file) => /^(?:components|utilities)\//.test(file))
-      .map((file) => file.split('/')[1]!)
-    expect(coverageProblems(exports, apiPages)).toEqual([])
+    expect(checkExportDocs(path.join(docsDir, 'content'))).toEqual([])
     expect(
       readFileSync(path.join(docsDir, 'content/get-started/installation/index.mdx'), 'utf8'),
     ).toContain('@langgenius/dify-ui/styles.css')

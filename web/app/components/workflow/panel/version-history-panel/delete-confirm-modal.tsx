@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { WorkflowVersionListItem } from '@/service/workflow-queries'
 import {
   AlertDialog,
@@ -10,7 +9,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
 
@@ -21,12 +19,12 @@ type DeleteConfirmModalProps = {
   onDelete: (id: string) => void
 }
 
-const DeleteConfirmModal: FC<DeleteConfirmModalProps> = ({
+const DeleteConfirmModal = ({
   isOpen,
   versionInfo,
   onClose,
   onDelete,
-}) => {
+}: DeleteConfirmModalProps) => {
   const { t } = useTranslation(['common', 'workflowHistory'])
 
   return (

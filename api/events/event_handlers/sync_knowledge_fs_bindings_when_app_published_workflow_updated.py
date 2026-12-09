@@ -12,7 +12,7 @@ from extensions.ext_database import db
 from models.knowledge_fs import AppKnowledgeFSSpaceJoin, KnowledgeFSAppSpaceJoinType
 from models.model import App
 from models.workflow import Workflow
-from services.agent.knowledge_spaces import collect_workflow_agent_knowledge_space_ids
+from repositories.knowledge_fs_app_bindings import collect_workflow_agent_knowledge_space_ids
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.knowledge_retrieval_v2.validation import collect_control_space_ids
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime

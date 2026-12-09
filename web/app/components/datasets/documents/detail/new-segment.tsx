@@ -1,9 +1,7 @@
-import type { FC } from 'react'
 import type { FileEntity } from '@/app/components/datasets/common/image-uploader/types'
 import type { SegmentUpdater } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiCloseLine, RiExpandDiagonalLine } from '@remixicon/react'
 import { useMutation } from '@tanstack/react-query'
 import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -29,12 +27,12 @@ type NewSegmentModalProps = {
   viewNewlyAddedChunk: () => void
 }
 
-const NewSegmentModal: FC<NewSegmentModalProps> = ({
+const NewSegmentModal = ({
   onCancel,
   docForm,
   onSave,
   viewNewlyAddedChunk,
-}) => {
+}: NewSegmentModalProps) => {
   const editorRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const [question, setQuestion] = useState('')
@@ -178,7 +176,10 @@ const NewSegmentModal: FC<NewSegmentModalProps> = ({
             className="me-1 flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={toggleFullScreen}
           >
-            <RiExpandDiagonalLine className="size-4 text-text-tertiary" aria-hidden="true" />
+            <span
+              aria-hidden="true"
+              className="i-ri-expand-diagonal-line size-4 text-text-tertiary"
+            />
           </button>
           <button
             type="button"
@@ -186,7 +187,7 @@ const NewSegmentModal: FC<NewSegmentModalProps> = ({
             className="flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={handleCancel.bind(null, 'esc')}
           >
-            <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
           </button>
         </div>
       </div>
