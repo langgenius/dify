@@ -3,7 +3,13 @@ import type {
   WebAppAuthSearchForWhilteListCandidatesData,
 } from '@dify/contracts/enterprise/types.gen'
 import type { Subject } from '@/models/access-control'
-import { skipToken, useInfiniteQuery, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import {
+  queryOptions,
+  skipToken,
+  useInfiniteQuery,
+  useQuery,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { SubjectType } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
@@ -12,30 +18,30 @@ import { getUserCanAccess } from '../share'
 const NAME_SPACE = 'access-control'
 
 export const useAppWhiteListSubjects = (appId: string | undefined, enabled: boolean) => {
-  return useQuery({
-    ...consoleQuery.enterprise.webAppAuth.getWebAppWhitelistSubjects.queryOptions({
+  return useQuery(
+    consoleQuery.enterprise.webAppAuth.getWebAppWhitelistSubjects.queryOptions({
       input: { query: { appId } },
-    }),
-    enabled: !!appId && enabled,
-    select: ({ groups, members }) => ({
-      groups: (groups ?? []).flatMap((group) => {
-        if (!group.id || !group.name || group.groupSize === undefined) return []
-        return [{ id: group.id, name: group.name, groupSize: group.groupSize }]
+      enabled: !!appId && enabled,
+      select: ({ groups, members }) => ({
+        groups: (groups ?? []).flatMap((group) => {
+          if (!group.id || !group.name || group.groupSize === undefined) return []
+          return [{ id: group.id, name: group.name, groupSize: group.groupSize }]
+        }),
+        members: (members ?? []).flatMap((member) => {
+          if (!member.id || !member.name || !member.email) return []
+          return [
+            {
+              id: member.id,
+              name: member.name,
+              email: member.email,
+              avatar: member.avatar ?? '',
+              avatarUrl: member.avatar ?? '',
+            },
+          ]
+        }),
       }),
-      members: (members ?? []).flatMap((member) => {
-        if (!member.id || !member.name || !member.email) return []
-        return [
-          {
-            id: member.id,
-            name: member.name,
-            email: member.email,
-            avatar: member.avatar ?? '',
-            avatarUrl: member.avatar ?? '',
-          },
-        ]
-      }),
     }),
-  })
+  )
 }
 
 type SearchForWhiteListCandidatesQuery = Omit<
@@ -116,15 +122,17 @@ export const useGetUserCanAccessApp = ({
 }) => {
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const webappAuthEnabled = systemFeatures.webapp_auth.enabled
-  return useQuery({
-    queryKey: [NAME_SPACE, 'user-can-access-app', appId, webappAuthEnabled, isInstalledApp],
-    queryFn: !webappAuthEnabled
-      ? () => ({ result: true })
-      : appId
-        ? () => getUserCanAccess(appId, isInstalledApp)
-        : skipToken,
-    enabled: enabled !== undefined ? enabled : !!appId,
-    staleTime: 0,
-    gcTime: 0,
-  })
+  return useQuery(
+    queryOptions({
+      queryKey: [NAME_SPACE, 'user-can-access-app', appId, webappAuthEnabled, isInstalledApp],
+      queryFn: !webappAuthEnabled
+        ? () => ({ result: true })
+        : appId
+          ? () => getUserCanAccess(appId, isInstalledApp)
+          : skipToken,
+      enabled: enabled !== undefined ? enabled : !!appId,
+      staleTime: 0,
+      gcTime: 0,
+    }),
+  )
 }

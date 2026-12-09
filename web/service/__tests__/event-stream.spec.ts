@@ -5,8 +5,8 @@ import { toast } from '@/app/notifications'
 import { consoleClient } from '../console'
 import { sendCompletionMessage } from '../debug'
 import { streamEvents, streamGeneratorEvents } from '../event-stream'
+import { webAppClient } from '../webapp'
 import { setWebAppAccessToken, setWebAppPassport } from '../webapp-auth'
-import { webAppClient } from '../webapp-client'
 import { generateWorkflowStream } from '../workflow-generator'
 
 const refreshAccessTokenOrReLoginMock = vi.hoisted(() => vi.fn())
@@ -115,7 +115,9 @@ describe('streamEvents', () => {
         onTTSChunk: (...args) => calls.push(`tts:${args.join(',')}`),
         onTTSEnd: () => calls.push('tts_end'),
         onMessageEnd: () => calls.push('message_end'),
-        onCompleted: () => calls.push('completed'),
+        onCompleted: () => {
+          calls.push('completed')
+        },
       },
     )
 
@@ -658,7 +660,11 @@ describe('generated client streams', () => {
               const timer = setTimeout(() => resolve(eventStreamResponse(chunks)), delay)
               signal.addEventListener('abort', () => {
                 clearTimeout(timer)
-                reject(signal.reason)
+                reject(
+                  signal.reason instanceof Error
+                    ? signal.reason
+                    : new DOMException('Aborted', 'AbortError'),
+                )
               })
             }),
         ),

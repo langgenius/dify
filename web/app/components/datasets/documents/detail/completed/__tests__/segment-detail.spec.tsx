@@ -1,10 +1,9 @@
 import type { ComponentProps } from 'react'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { IndexingType } from '@/app/components/datasets/create/step-two'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ChunkingMode } from '@/models/datasets'
+import { ChunkingMode, IndexingType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import {
   createConsoleQueryClient,
@@ -57,7 +56,7 @@ vi.mock('../../context', () => ({
 
 // Mock segment list context
 let mockFullScreen = false
-vi.mock('../index', () => ({
+vi.mock('../segment-list-context', () => ({
   useSegmentListContext: (
     selector: (state: { fullScreen: boolean; toggleFullScreen: () => void }) => unknown,
   ) => {

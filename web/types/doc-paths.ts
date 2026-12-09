@@ -2,6 +2,7 @@
 // DON NOT EDIT IT MANUALLY
 //
 // Generated from: https://raw.githubusercontent.com/langgenius/dify-docs/refs/heads/docs/evaluation/docs.json
+// External Agent guide navigation from: https://github.com/langgenius/dify-docs/pull/1298
 
 // Language prefixes
 export type DocLanguage = 'en' | 'zh' | 'ja'
@@ -14,6 +15,7 @@ type UseDifyPath =
   | '/use-dify/build/chatbot'
   | '/use-dify/build/goto-anything'
   | '/use-dify/build/new-agent/build'
+  | '/use-dify/build/new-agent/external-agents'
   | '/use-dify/build/new-agent/overview'
   | '/use-dify/build/orchestrate-node'
   | '/use-dify/build/predefined-error-handling-logic'
@@ -433,6 +435,7 @@ export const docPathProductAvailability = {
   '/use-dify/build/chatbot': ['cloud', 'self-host'],
   '/use-dify/build/goto-anything': ['cloud', 'self-host'],
   '/use-dify/build/new-agent/build': ['cloud', 'self-host'],
+  '/use-dify/build/new-agent/external-agents': ['self-host'],
   '/use-dify/build/new-agent/overview': ['cloud', 'self-host'],
   '/use-dify/build/orchestrate-node': ['cloud', 'self-host'],
   '/use-dify/build/predefined-error-handling-logic': ['cloud', 'self-host'],

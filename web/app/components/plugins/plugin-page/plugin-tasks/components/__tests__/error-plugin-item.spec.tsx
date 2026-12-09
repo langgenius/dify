@@ -9,16 +9,16 @@ import {
   TaskStatus,
 } from '@/app/components/plugins/types'
 import { toast } from '@/app/notifications'
+import { fetchMarketplacePluginDetail } from '@/features/marketplace/lookups'
 import { createHttpError } from '@/service/http-error'
-import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createPluginDeclarationFixture } from '@/test/fixtures/plugin'
 import ErrorPluginItem from '../error-plugin-item'
 
 const { install, refresh } = vi.hoisted(() => ({ install: vi.fn(), refresh: vi.fn() }))
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  fetchPluginInfoFromMarketPlace: vi.fn(),
+vi.mock('@/features/marketplace/lookups', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/marketplace/lookups')>()),
+  fetchMarketplacePluginDetail: vi.fn(),
 }))
 vi.mock('@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list', () => ({
   default: () => ({ refreshPluginList: refresh }),
@@ -56,7 +56,7 @@ vi.mock(
   }),
 )
 
-const mockFetch = vi.mocked(fetchPluginInfoFromMarketPlace)
+const mockFetch = vi.mocked(fetchMarketplacePluginDetail)
 const mockGetIconUrl = vi.fn((icon: string) => `https://icons/${icon}`)
 
 function createMarketplaceResponse(identifier: string, version: string) {
@@ -79,7 +79,7 @@ const createPlugin = (overrides: Partial<PluginStatus> = {}): PluginStatus => ({
   status: TaskStatus.failed,
   message: '',
   icon: 'icon.png',
-  labels: { en_US: 'Test Plugin' } as PluginStatus['labels'],
+  labels: { en_US: 'Test Plugin' },
   taskId: 'task-1',
   ...overrides,
 })
@@ -115,19 +115,28 @@ describe('ErrorPluginItem', () => {
       'github',
       'plugin.task.installFromGithub',
     ],
-    [PluginSource.local, 'my-github-plugin', 'unknown', null],
-    [PluginSource.debugging, 'remote-plugin', 'unknown', null],
   ] as const)(
     'derives the error and retry action from %s, not the id %s',
     (source, plugin_id, message, action) => {
       renderError({ source, plugin_id })
       expect(screen.getByText('Test Plugin')).toBeInTheDocument()
       expect(screen.getByText(`plugin.task.errorMsg.${message}`)).toBeInTheDocument()
-      if (action) expect(screen.getByRole('button', { name: action })).toBeInTheDocument()
-      else
-        expect(
-          screen.queryByRole('button', { name: /plugin.task.installFrom/ }),
-        ).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: action })).toBeInTheDocument()
+    },
+  )
+
+  it.each([
+    [PluginSource.local, 'my-github-plugin'],
+    [PluginSource.debugging, 'remote-plugin'],
+  ] as const)(
+    'shows the unknown error without a retry action for %s, not the id %s',
+    (source, plugin_id) => {
+      renderError({ source, plugin_id })
+      expect(screen.getByText('Test Plugin')).toBeInTheDocument()
+      expect(screen.getByText('plugin.task.errorMsg.unknown')).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: /plugin.task.installFrom/ }),
+      ).not.toBeInTheDocument()
     },
   )
 

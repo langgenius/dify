@@ -2039,6 +2039,12 @@ def test_summary_commit_retries_use_fresh_sessions_and_persist_outcome(
     monkeypatch: pytest.MonkeyPatch,
     failed_commits: int,
 ) -> None:
+    """Require fresh retry sessions while leaving unrelated background sleeps intact.
+
+    Pre: failed commits are controlled by this test's session listener. Post:
+    only the summary adapter uses the captured retry clock; global time.sleep
+    stays unchanged and all transaction/backoff/outcome assertions still apply.
+    """
     from models.dataset import DocumentSegmentSummary
     from services.knowledge.summaries import adapters as summary_module
 

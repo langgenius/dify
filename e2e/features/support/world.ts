@@ -73,6 +73,7 @@ export const createAgentBuilderWorldState = () => ({
   },
   configure: {
     concurrentPage: undefined as Page | undefined,
+    publishedSnapshotIdBeforeRestore: undefined as string | undefined,
   },
   speechToText: {
     request: undefined as AgentBuilderSpeechToTextRequest | undefined,

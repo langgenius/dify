@@ -1,7 +1,6 @@
 import type { WorkflowHistoryState } from '../store/workflow/history-slice'
 import { renderHook } from '@testing-library/react'
-import { WorkflowContext } from '../context'
-import { createWorkflowStore } from '../store/workflow'
+import { createWorkflowStore, WorkflowContext } from '../store/workflow'
 import { BlockEnum } from '../types'
 import { useWorkflowHistoryStore } from '../workflow-history-store'
 import { createEdge, createNode } from './fixtures'
@@ -24,7 +23,7 @@ const createWrapper = () => {
   workflowStore.temporal.getState().resume()
 
   return ({ children }: { children: React.ReactNode }) => (
-    <WorkflowContext.Provider value={workflowStore}>{children}</WorkflowContext.Provider>
+    <WorkflowContext value={workflowStore}>{children}</WorkflowContext>
   )
 }
 

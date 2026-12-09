@@ -1,7 +1,6 @@
 'use client'
 
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import type {
   HandleAddCondition,
   HandleRemoveCondition,
@@ -14,10 +13,8 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { intersectionBy } from 'es-toolkit/compat'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import { v4 as uuid4 } from 'uuid'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useModelListAndDefaultModelAndCurrentProviderAndModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
@@ -31,7 +28,7 @@ import {
   getMultipleRetrievalConfig,
   getSelectedDatasetsMode,
 } from '@/app/components/workflow/nodes/knowledge-retrieval/utils'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { getDatasetACLCapabilities } from '@/utils/permission'
@@ -42,11 +39,11 @@ import CardItem from './card-item'
 import ContextVar from './context-var'
 import ParamsConfig from './params-config'
 
-type Props = Readonly<{
+type Props = {
   readonly?: boolean
   hideMetadataFilter?: boolean
-}>
-const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
+}
+const DatasetConfig = ({ readonly, hideMetadataFilter }: Props) => {
   const { t } = useTranslation(['appDebug'])
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),
@@ -65,7 +62,7 @@ const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
     datasetConfigsRef,
     setDatasetConfigs,
     setRerankSettingModalOpen,
-  } = useContext(ConfigContext)
+  } = useDebugConfigurationContext()
   const formattingChangedDispatcher = useFormattingChangedDispatcher()
 
   const hasData = dataSet.length > 0
@@ -181,7 +178,7 @@ const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
           return !!dataset.doc_metadata
         })
         .map((dataset) => {
-          return dataset.doc_metadata!
+          return dataset.doc_metadata
         }),
       'name',
     )
@@ -190,7 +187,7 @@ const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
   const handleMetadataFilterModeChange = useCallback(
     (newMode: MetadataFilteringModeEnum) => {
       setDatasetConfigs(
-        produce(datasetConfigsRef.current!, (draft) => {
+        produce(datasetConfigsRef.current, (draft) => {
           draft.metadata_filtering_mode = newMode
         }),
       )
@@ -211,7 +208,7 @@ const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
         comparison_operator: operator,
       }
 
-      const newInputs = produce(datasetConfigsRef.current!, (draft) => {
+      const newInputs = produce(datasetConfigsRef.current, (draft) => {
         if (draft.metadata_filtering_conditions) {
           draft.metadata_filtering_conditions.conditions.push(newCondition)
         } else {
@@ -228,9 +225,9 @@ const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
 
   const handleRemoveCondition = useCallback<HandleRemoveCondition>(
     (id) => {
-      const conditions = datasetConfigsRef.current!.metadata_filtering_conditions?.conditions || []
+      const conditions = datasetConfigsRef.current.metadata_filtering_conditions?.conditions || []
       const index = conditions.findIndex((c) => c.id === id)
-      const newInputs = produce(datasetConfigsRef.current!, (draft) => {
+      const newInputs = produce(datasetConfigsRef.current, (draft) => {
         if (index > -1) draft.metadata_filtering_conditions?.conditions.splice(index, 1)
       })
       setDatasetConfigs(newInputs)
@@ -240,9 +237,9 @@ const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
 
   const handleUpdateCondition = useCallback<HandleUpdateCondition>(
     (id, newCondition) => {
-      const conditions = datasetConfigsRef.current!.metadata_filtering_conditions?.conditions || []
+      const conditions = datasetConfigsRef.current.metadata_filtering_conditions?.conditions || []
       const index = conditions.findIndex((c) => c.id === id)
-      const newInputs = produce(datasetConfigsRef.current!, (draft) => {
+      const newInputs = produce(datasetConfigsRef.current, (draft) => {
         if (index > -1) draft.metadata_filtering_conditions!.conditions[index] = newCondition
       })
       setDatasetConfigs(newInputs)
@@ -253,10 +250,10 @@ const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
   const handleToggleConditionLogicalOperator =
     useCallback<HandleToggleConditionLogicalOperator>(() => {
       const oldLogicalOperator =
-        datasetConfigsRef.current!.metadata_filtering_conditions?.logical_operator
+        datasetConfigsRef.current.metadata_filtering_conditions?.logical_operator
       const newLogicalOperator =
         oldLogicalOperator === LogicalOperator.and ? LogicalOperator.or : LogicalOperator.and
-      const newInputs = produce(datasetConfigsRef.current!, (draft) => {
+      const newInputs = produce(datasetConfigsRef.current, (draft) => {
         draft.metadata_filtering_conditions!.logical_operator = newLogicalOperator
       })
       setDatasetConfigs(newInputs)
@@ -264,7 +261,7 @@ const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
 
   const handleMetadataModelChange = useCallback(
     (model: { provider: string; modelId: string; mode?: string }) => {
-      const newInputs = produce(datasetConfigsRef.current!, (draft) => {
+      const newInputs = produce(datasetConfigsRef.current, (draft) => {
         draft.metadata_model_config = {
           provider: model.provider,
           name: model.modelId,
@@ -279,7 +276,7 @@ const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
 
   const handleMetadataCompletionParamsChange = useCallback(
     (newParams: Record<string, unknown>) => {
-      const newInputs = produce(datasetConfigsRef.current!, (draft) => {
+      const newInputs = produce(datasetConfigsRef.current, (draft) => {
         draft.metadata_model_config = {
           ...draft.metadata_model_config!,
           completion_params: newParams,
@@ -364,4 +361,4 @@ const DatasetConfig: FC<Props> = ({ readonly, hideMetadataFilter }) => {
     </FeaturePanel>
   )
 }
-export default React.memo(DatasetConfig)
+export default memo(DatasetConfig)

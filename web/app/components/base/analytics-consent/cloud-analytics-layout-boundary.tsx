@@ -6,7 +6,7 @@ import { GoogleAnalyticsTagScripts, GoogleConsentDefaults } from '../ga'
 import { ConsoleAnalyticsRuntime } from './console-analytics-runtime'
 import { WebAppAnalyticsRuntime } from './web-app-analytics-runtime'
 
-const SHARE_LAYOUT_SEGMENT = '(shareLayout)'
+const WEBAPP_ROUTE_GROUP_SEGMENT = '(webapp)'
 
 type CloudAnalyticsLayoutBoundaryProps = {
   cookieYesSiteKey: string
@@ -28,7 +28,7 @@ export function CloudAnalyticsLayoutBoundary({
     />
   )
 
-  if (layoutSegments.includes(SHARE_LAYOUT_SEGMENT)) {
+  if (layoutSegments.includes(WEBAPP_ROUTE_GROUP_SEGMENT)) {
     return (
       <>
         {cookieYesScript}

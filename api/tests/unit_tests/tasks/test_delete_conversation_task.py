@@ -1,6 +1,9 @@
 import json
 import subprocess
 import sys
+from collections.abc import Generator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -9,14 +12,17 @@ from unittest.mock import MagicMock, patch
 import pytest
 from celery.app.task import Context
 from celery.exceptions import Reject
+from dify_agent.protocol import DestroyExecutionBindingRequest
+from flask import Flask
 from kombu.exceptions import OperationalError
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.workflow.human_input_adapter import DeliveryMethodType
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from enums.creator import CreatorUserRole
+from extensions.application_services import external_agent_lifecycle
 from graphon.file import FileTransferMethod, FileType
 from models import (
     AgentDebugConversation,
@@ -53,7 +59,10 @@ from models.enums import (
 from models.human_input import HumanInputDelivery, HumanInputFormRecipient, RecipientType
 from models.model import UploadFile
 from models.tools import ToolConversationVariables, ToolFile
-from services.agent.workspace_service import AgentWorkspaceService
+from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
+from services.agent.resource_collection_service import AgentResourceCollectionService
+from services.agent.resource_collection_store import DestroyAgentBinding
+from services.external_agents.retention import ExternalDeletionKind
 from tasks.collect_agent_resources_task import collect_agent_resources
 from tasks.delete_conversation_task import (
     _cleanup_conversation_related_data,
@@ -354,7 +363,7 @@ def test_cleanup_reclaims_files_after_removing_hitl_links(sqlite_session: Sessio
 
 @pytest.mark.parametrize("shared", [False, True])
 def test_cleanup_checks_submitted_upload_after_removing_all_conversation_owners(
-    sqlite_session: Session, shared: bool
+    sqlite_session: Session, shared: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     upload_file_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
     upload_key = f"uploads/{upload_file_id}"
@@ -374,9 +383,18 @@ def test_cleanup_checks_submitted_upload_after_removing_all_conversation_owners(
         sqlite_session.add(other)
     sqlite_session.commit()
 
+    fence_calls: list[tuple[str, ExternalDeletionKind, str]] = []
+
+    def fence(tenant_id: str, kind: ExternalDeletionKind, owner_id: str) -> None:
+        sqlite_session.expire_all()
+        assert sqlite_session.get(Conversation, CONVERSATION_ID) is not None
+        fence_calls.append((tenant_id, kind, owner_id))
+
+    monkeypatch.setattr(external_agent_lifecycle, "fence_external_parent", fence)
     with patch("tasks.delete_conversation_task.storage") as storage_mock:
         assert _cleanup_conversation_related_data(CONVERSATION_ID) is True
 
+    assert fence_calls == [(TENANT_ID, ExternalDeletionKind.CONVERSATION, CONVERSATION_ID)]
     sqlite_session.expire_all()
     assert sqlite_session.get(HumanInputForm, form_id) is None
     assert sqlite_session.get(HumanInputFormUploadFile, link_id) is None
@@ -408,7 +426,9 @@ def test_cleanup_hitl_storage_failure_does_not_restore_committed_owner_links(sql
     assert sqlite_session.get(UploadFile, upload_file_id) is None
 
 
-def test_sweeper_recovers_retired_workspace_after_broker_outage(sqlite_session: Session) -> None:
+def test_sweeper_recovers_retired_workspace_after_broker_outage(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     workspace = AgentWorkspace(
         tenant_id=TENANT_ID,
         app_id=APP_ID,
@@ -459,21 +479,55 @@ def test_sweeper_recovers_retired_workspace_after_broker_outage(sqlite_session: 
     assert retained_workspace is not None
     assert retained_workspace.status == AgentWorkingResourceStatus.RETIRED
 
+    destroyed: list[DestroyExecutionBindingRequest] = []
+
+    class CleanupBackend:
+        @contextmanager
+        def binding_destroyer(self) -> Generator[DestroyAgentBinding]:
+            """Record destruction of the exact backend Binding and Workspace."""
+
+            def destroy(*, binding_ref: str, workspace_ref: str | None, destroy_workspace: bool) -> None:
+                """Retain the validated request for assertions after collection."""
+                destroyed.append(
+                    DestroyExecutionBindingRequest(
+                        binding_ref=binding_ref, workspace_ref=workspace_ref, destroy_workspace=destroy_workspace
+                    )
+                )
+
+            yield destroy
+
+        def delete_home_snapshot(self, snapshot_ref: str) -> None:
+            """Reject unexpected Home Snapshot cleanup for the conversation."""
+            raise AssertionError(f"Unexpected Home Snapshot deletion: {snapshot_ref}")
+
+    @dataclass(frozen=True)
+    class CollectionServices:
+        agent_resource_collection: AgentResourceCollectionService
+
+    app = Flask(__name__)
+    app.extensions["application_services"] = CollectionServices(
+        agent_resource_collection=AgentResourceCollectionService(
+            store=AgentResourceCollectionRepository(session_factory=sqlite_session_factory),
+            backend=CleanupBackend(),
+        )
+    )
     with (
+        app.app_context(),
         patch.object(
             collect_agent_resources,
             "apply_async",
             side_effect=lambda args, kwargs: collect_agent_resources.apply(args=args, kwargs=kwargs, throw=True),
         ),
-        patch.object(AgentWorkspaceService, "_client") as client_context,
     ):
         assert sweep_deleted_conversations.run() == 1
 
-    destroy = client_context.return_value.__enter__.return_value.destroy_execution_binding_sync
-    destroy.assert_called_once()
-    request = destroy.call_args.args[0]
-    assert request.binding_ref == request.workspace_ref == "sbx-0123456789abcdef"
-    assert request.destroy_workspace is True
+    assert destroyed == [
+        DestroyExecutionBindingRequest(
+            binding_ref="sbx-0123456789abcdef",
+            workspace_ref="sbx-0123456789abcdef",
+            destroy_workspace=True,
+        )
+    ]
     sqlite_session.expire_all()
     assert sqlite_session.get(AgentWorkspaceBinding, binding_id) is None
     assert sqlite_session.get(AgentWorkspace, workspace_id) is None

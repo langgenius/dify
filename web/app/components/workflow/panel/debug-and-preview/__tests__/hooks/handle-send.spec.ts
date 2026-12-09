@@ -133,7 +133,7 @@ describe('useChat – handleSend', () => {
     const controller = new AbortController()
     handleRun.mockImplementation((_params, callbacks) => {
       callbacks!.getAbortController!(controller)
-      callbacks!.onCompleted!(false)
+      void callbacks!.onCompleted!(false)
     })
 
     const { result } = renderChat()

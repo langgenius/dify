@@ -1,10 +1,9 @@
-import type { FC } from 'react'
 import type { ChatItem } from '../../types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { FileResponse } from '@/types/workflow'
 import { memo } from 'react'
 import Thought from '@/app/components/base/chat/chat/thought'
-import { FileList } from '@/app/components/base/file-uploader'
+import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
 import { Markdown } from '@/app/components/base/markdown'
 
@@ -13,7 +12,7 @@ type AgentContentProps = {
   responding?: boolean
   content?: string
 }
-const AgentContent: FC<AgentContentProps> = ({ item, responding, content }) => {
+const AgentContent = ({ item, responding, content }: AgentContentProps) => {
   const { annotation, agent_thoughts } = item
 
   if (annotation?.logAnnotation) {

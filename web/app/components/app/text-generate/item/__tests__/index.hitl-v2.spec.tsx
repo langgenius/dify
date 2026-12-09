@@ -91,53 +91,55 @@ describe('GenerationItem HITL routing', () => {
     },
   )
 
-  it.each([true, false])(
-    'waits for preparation before submitting when ready is %s',
-    async (ready) => {
-      const user = userEvent.setup()
-      const toastError = vi.spyOn(toast, 'error')
-      let resolvePreparation: ((ready: boolean) => void) | undefined
-      const prepareHumanInputSubmission = vi.fn(
-        () =>
-          new Promise<boolean>((resolve) => {
-            resolvePreparation = resolve
-          }),
-      )
-      renderItem(
-        <GenerationItem
-          appSourceType={AppSourceType.webApp}
-          content=""
-          isError={false}
-          isWorkflow
-          onRetry={vi.fn()}
-          prepareHumanInputSubmission={prepareHumanInputSubmission}
-          siteInfo={null}
-          workflowProcessData={createWorkflowProcessFixture({
-            status: WorkflowRunningStatus.Paused,
-            humanInputFormDataList: [reachableForm()],
-          })}
-        />,
-      )
+  async function startDeferredPreparation() {
+    const user = userEvent.setup()
+    const toastError = vi.spyOn(toast, 'error')
+    let resolvePreparation: ((ready: boolean) => void) | undefined
+    const prepareHumanInputSubmission = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolvePreparation = resolve
+        }),
+    )
+    renderItem(
+      <GenerationItem
+        appSourceType={AppSourceType.webApp}
+        content=""
+        isError={false}
+        isWorkflow
+        onRetry={vi.fn()}
+        prepareHumanInputSubmission={prepareHumanInputSubmission}
+        siteInfo={null}
+        workflowProcessData={createWorkflowProcessFixture({
+          status: WorkflowRunningStatus.Paused,
+          humanInputFormDataList: [reachableForm()],
+        })}
+      />,
+    )
 
-      await user.type(screen.getByRole('textbox', { name: 'name' }), 'Dify')
-      await user.click(screen.getByRole('button', { name: 'Submit' }))
-      expect(prepareHumanInputSubmission).toHaveBeenCalledOnce()
-      expect(mocks.submitShare).not.toHaveBeenCalled()
+    await user.type(screen.getByRole('textbox', { name: 'name' }), 'Dify')
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+    expect(prepareHumanInputSubmission).toHaveBeenCalledOnce()
+    expect(mocks.submitShare).not.toHaveBeenCalled()
+    return { resolvePreparation, toastError }
+  }
 
-      await act(async () => resolvePreparation?.(ready))
+  it('submits after deferred preparation succeeds', async () => {
+    const { resolvePreparation } = await startDeferredPreparation()
+    await act(async () => resolvePreparation?.(true))
+    expect(mocks.submitShare).toHaveBeenCalledExactlyOnceWith(
+      'token-1',
+      { inputs: { name: 'Dify' }, action: 'submit' },
+      undefined,
+    )
+  })
 
-      if (ready) {
-        expect(mocks.submitShare).toHaveBeenCalledExactlyOnceWith(
-          'token-1',
-          { inputs: { name: 'Dify' }, action: 'submit' },
-          undefined,
-        )
-      } else {
-        expect(mocks.submitShare).not.toHaveBeenCalled()
-        // The form shows the preparation failure inline, so nothing reports it again.
-        expect(await screen.findByText('common.api.actionFailed')).toBeInTheDocument()
-        expect(toastError).not.toHaveBeenCalled()
-      }
-    },
-  )
+  it('shows inline preparation failure without submitting or toasting when preparation fails', async () => {
+    const { resolvePreparation, toastError } = await startDeferredPreparation()
+    await act(async () => resolvePreparation?.(false))
+    expect(mocks.submitShare).not.toHaveBeenCalled()
+    // The form shows the preparation failure inline, so nothing reports it again.
+    expect(await screen.findByText('common.api.actionFailed')).toBeInTheDocument()
+    expect(toastError).not.toHaveBeenCalled()
+  })
 })

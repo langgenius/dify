@@ -81,9 +81,19 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-it.each([undefined, BlockEnum.Iteration, BlockEnum.Loop])(
-  'creates Human Input v2 with persisted type in container %s',
-  (containerType) => {
+it.each([
+  { containerType: undefined, expectedContainerData: {} },
+  {
+    containerType: BlockEnum.Iteration,
+    expectedContainerData: { isInIteration: true, isInLoop: false, iteration_id: 'container-node' },
+  },
+  {
+    containerType: BlockEnum.Loop,
+    expectedContainerData: { isInIteration: false, isInLoop: true, loop_id: 'container-node' },
+  },
+])(
+  'creates Human Input v2 with persisted type in container $containerType',
+  ({ containerType, expectedContainerData }) => {
     const parentId = containerType ? 'container-node' : undefined
     const nodes = [
       createNode({
@@ -118,16 +128,11 @@ it.each([undefined, BlockEnum.Iteration, BlockEnum.Loop])(
       message_template: serverMessageTemplate,
       timeout: 36,
       timeout_unit: 'hour',
+      ...expectedContainerData,
     })
     expect(node?.data).not.toHaveProperty('delivery_methods')
     expect(node?.data._connectedSourceHandleIds).toEqual([])
     expect(node?.parentId).toBe(parentId)
-    if (containerType)
-      expect(node?.data).toMatchObject({
-        isInIteration: containerType === BlockEnum.Iteration,
-        isInLoop: containerType === BlockEnum.Loop,
-        [containerType === BlockEnum.Iteration ? 'iteration_id' : 'loop_id']: parentId,
-      })
   },
 )
 

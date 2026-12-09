@@ -1,9 +1,13 @@
 import json
 from collections.abc import Callable, Generator, Iterable
 from inspect import signature
+from threading import Barrier, Thread, current_thread
+from unittest.mock import MagicMock
 
+import gevent
 import httpx
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
 
@@ -431,7 +435,10 @@ def test_platform_switch_applies_to_manager_cache_and_preserves_explicit_policy(
 
 
 def test_platform_moderation_applies_the_configured_segment_and_batch_limits(
-    monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    hosted_moderation_quota: MagicMock,
 ) -> None:
     config_overrides(
         HOSTED_OPENAI_API_KEY="server-key",
@@ -439,29 +446,44 @@ def test_platform_moderation_applies_the_configured_segment_and_batch_limits(
         MODERATION_NON_STREAM_SEGMENT_SIZE=4,
         HOSTED_MODERATION_BATCH_MAX_ITEMS=2,
         HOSTED_MODERATION_BATCH_MAX_TEXT_BYTES=6,
+        HOSTED_MODERATION_BATCH_CONCURRENCY=2,
+        HOSTED_MODERATION_RPM_LIMIT=4000,
+        REDIS_KEY_PREFIX="test-deployment",
     )
     batches: list[list[str]] = []
+    pair = Barrier(2, timeout=5)
+    workers: set[Thread] = set()
+    caplog.set_level("INFO", logger="services.hosted_moderation_service")
 
     def moderate(request: httpx.Request) -> httpx.Response:
         texts: list[str] = json.loads(request.content)["input"]
         batches.append(texts)
+        workers.add(current_thread())
+        pair.wait()
         return httpx.Response(200, json={"results": [{"flagged": False} for _ in texts]})
 
-    guard = build_llm_moderation_guard(
-        AppRequestContext(tenant_id="test-tenant-id", app_id=""),
-        service=build_platform_moderation_service(),
-        rule=ModerationRule(
-            type="openai_moderation",
-            config={"inputs_config": {"enabled": True}, "outputs_config": {"enabled": False}},
-        ),
-        platform=True,
-    )
     messages = [UserPromptMessage(content=text) for text in ["a", "b", "abcdXY", "\u754c\u754c", "d"]]
+    expected = [["a", "b"], ["abcd", "XY"], ["\u754c\u754c"], ["d"]]
     with httpx.Client(transport=httpx.MockTransport(moderate)) as transport:
         monkeypatch.setattr(ssrf_module, "_get_ssrf_client", lambda _verify: transport)
-        guard.check_inputs(messages)
-
-    assert batches == [["a", "b"], ["abcd", "XY"], ["\u754c\u754c"], ["d"]]
+        for tenant in ("tenant-1", "tenant-2"):
+            batches.clear()
+            guard = build_llm_moderation_guard(
+                AppRequestContext(tenant_id=tenant, app_id=""),
+                service=build_platform_moderation_service(),
+                rule=ModerationRule(
+                    type="openai_moderation",
+                    config={"inputs_config": {"enabled": True}, "outputs_config": {"enabled": False}},
+                ),
+                platform=True,
+            )
+            guard.check_inputs(messages)
+            assert sorted(batches) == sorted(expected)
+    assert sum("batch_count=4 elapsed_s=" in message for message in caplog.messages) == 2
+    assert len(workers) == 2
+    admissions = hosted_moderation_quota.call_args_list
+    assert len(admissions) == 2 * len(expected)
+    assert {call.args[3:7] for call in admissions} == {("test-deployment:hosted_moderation:rpm:v1:global", 60, 4000, 0)}
 
 
 @pytest.mark.parametrize(
@@ -473,6 +495,9 @@ def test_platform_moderation_applies_the_configured_segment_and_batch_limits(
         "incomplete",
         "api_error",
         "rate_limit",
+        "rpm_exhausted",
+        "rpm_redis_unavailable",
+        "rpm_pool_unavailable",
         "timeout",
         "missing_key",
     ],
@@ -481,7 +506,9 @@ def test_platform_guard_uses_openai_and_preserves_quota_and_failure_contracts(
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
     caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
     scenario: str,
+    hosted_moderation_quota: MagicMock,
 ) -> None:
     config_overrides(
         DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
@@ -494,6 +521,17 @@ def test_platform_guard_uses_openai_and_preserves_quota_and_failure_contracts(
         HOSTED_OPENAI_PAID_ENABLED=False,
         MODERATION_NON_STREAM_SEGMENT_SIZE=5,
     )
+    if scenario == "rpm_exhausted":
+        hosted_moderation_quota.return_value = 60_000
+    elif scenario == "rpm_redis_unavailable":
+        hosted_moderation_quota.side_effect = RedisConnectionError("private-redis-error")
+    elif scenario == "rpm_pool_unavailable":
+
+        def fail_dispatch(*_args: object, **_kwargs: object) -> None:
+            raise RuntimeError("no thread")
+
+        monkeypatch.setattr("services.hosted_moderation_adapters.is_module_patched", lambda _name: False)
+        monkeypatch.setattr(type(gevent.get_hub().threadpool), "apply", fail_dispatch)
     unbound, provider = make_moderated_model(quota=False, parts=["safe"])
     bundle = unbound.provider_model_bundle
     bundle.configuration.using_provider_type = ProviderType.SYSTEM
@@ -509,7 +547,13 @@ def test_platform_guard_uses_openai_and_preserves_quota_and_failure_contracts(
     ]
     batches: list[list[str]] = []
 
+    now = 0.0
+    monkeypatch.setattr("services.hosted_moderation_service.monotonic", lambda: now)
+    caplog.set_level("INFO", logger="services.hosted_moderation_service")
+
     def moderate(request: httpx.Request) -> httpx.Response:
+        nonlocal now
+        now += 0.125
         assert request.headers["Authorization"] == "Bearer server-key"
         assert request.headers["OpenAI-Organization"] == "server-org"
         assert str(request.url) == "https://moderation.example/internal/v1/moderations"
@@ -541,17 +585,27 @@ def test_platform_guard_uses_openai_and_preserves_quota_and_failure_contracts(
 
     generated = scenario != "input_rejected"
     expected_input = ["setup", "prior", "reply", "abcde", "f"]
-    expected_batches = [] if scenario == "missing_key" else [expected_input]
-    if generated and scenario != "missing_key":
+    no_post = scenario in {"missing_key", "rpm_exhausted", "rpm_redis_unavailable", "rpm_pool_unavailable"}
+    expected_batches = [] if no_post else [expected_input]
+    if generated and not no_post:
         expected_batches.append(["safe"])
     if generated:
         (reservation,) = instance.reservations
         assert reservation.state == ModelQuotaReservationState.COMMITTED
         assert len(reservation.commits) == 1
     assert batches == expected_batches
+    summaries = [message for message in caplog.messages if "source=openai_batch" in message]
+    assert len(summaries) == 1 + int(generated)
+    expected_stats = "batch_count=0 elapsed_s=0.000" if no_post else "batch_count=1 elapsed_s=0.125"
+    assert all(message.endswith(expected_stats) for message in summaries)
+    if scenario == "rpm_pool_unavailable":
+        hosted_moderation_quota.assert_not_called()
+        assert "Hosted moderation admission unavailable." in caplog.text
     assert provider.invocations == int(generated)
     assert len(instance.reservations) == int(generated)
-    skipped = scenario in {"incomplete", "api_error", "rate_limit", "timeout", "missing_key"}
+    skipped = no_post or scenario in {"incomplete", "api_error", "rate_limit", "timeout"}
     assert ("Platform moderation unavailable; skipping unchecked segments" in caplog.text) is skipped
     assert "private-provider-error" not in caplog.text
+    assert "private-redis-error" not in caplog.text
+    assert "private-redis-error" not in capsys.readouterr().err
     assert "server-key" not in caplog.text

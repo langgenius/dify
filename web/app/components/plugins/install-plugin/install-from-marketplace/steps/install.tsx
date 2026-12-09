@@ -1,12 +1,9 @@
 'use client'
 import type { PluginInstallTaskStartResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
 import type { Plugin, PluginManifestInMarket } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiLoader2Line } from '@remixicon/react'
 import { skipToken, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useEffect, useMemo } from 'react'
+import { memo, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -15,7 +12,6 @@ import { getRequestErrorMessage } from '@/service/http-error'
 import { usePluginTaskList } from '@/service/use-plugins'
 import { isEqualOrLaterThanVersion } from '@/utils/semver'
 import Card from '../../../card'
-// import { RiInformation2Line } from '@remixicon/react'
 import { TaskStatus } from '../../../types'
 import checkTaskStatus from '../../base/check-task-status'
 import Version from '../../base/version'
@@ -24,7 +20,7 @@ import { pluginManifestInMarketToPluginProps } from '../../utils'
 
 const i18nPrefix = 'installModal'
 
-type Props = Readonly<{
+type Props = {
   uniqueIdentifier: string
   payload: PluginManifestInMarket | Plugin
   onCancel: () => void
@@ -32,9 +28,9 @@ type Props = Readonly<{
   onTaskStarted: () => void
   onInstalled: (notRefresh?: boolean) => void
   onFailed: (message?: string) => void
-}>
+}
 
-const Installed: FC<Props> = ({
+const Installed = ({
   uniqueIdentifier,
   payload,
   onCancel,
@@ -42,7 +38,7 @@ const Installed: FC<Props> = ({
   onTaskStarted,
   onInstalled,
   onFailed,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'plugin'])
   const toInstallVersion = payload.version || payload.latest_version
   const pluginId = (payload as Plugin).plugin_id
@@ -52,6 +48,7 @@ const Installed: FC<Props> = ({
   })
   const installedInfoPayload = installedInfo?.[pluginId]
   const installedVersion = installedInfoPayload?.installedVersion
+  const installedUniqueIdentifier = installedInfoPayload?.uniqueIdentifier
   const hasInstalled = !!installedVersion
 
   const { mutateAsync: installPackageFromMarketPlace } = useMutation(
@@ -60,13 +57,24 @@ const Installed: FC<Props> = ({
   const { mutateAsync: updatePackageFromMarketPlace } = useMutation(
     consoleQuery.workspaces.current.plugin.upgrade.marketplace.post.mutationOptions(),
   )
-  const [isInstalling, setIsInstalling] = React.useState(false)
+  const [isInstalling, setIsInstalling] = useState(false)
   const { check, stop } = checkTaskStatus()
   const { handleInstallTaskStart } = usePluginTaskList(payload.category)
+  const { data: pluginDeclaration } = useQuery(
+    consoleQuery.workspaces.current.plugin.marketplace.pkg.get.queryOptions({
+      input: uniqueIdentifier
+        ? { query: { plugin_unique_identifier: uniqueIdentifier } }
+        : skipToken,
+    }),
+  )
+
+  const notifyInstalled = useEffectEvent(() => {
+    onInstalled()
+  })
 
   useEffect(() => {
-    if (hasInstalled && uniqueIdentifier === installedInfoPayload.uniqueIdentifier) onInstalled()
-  }, [hasInstalled])
+    if (hasInstalled && uniqueIdentifier === installedUniqueIdentifier) notifyInstalled()
+  }, [hasInstalled, uniqueIdentifier, installedUniqueIdentifier])
 
   const handleCancel = () => {
     stop()
@@ -77,6 +85,10 @@ const Installed: FC<Props> = ({
     if (isInstalling) return
     onStartToInstall?.()
     setIsInstalling(true)
+    const presentation = {
+      identifier: uniqueIdentifier,
+      declaration: pluginDeclaration?.manifest ?? { category: payload.category, icon: '' },
+    }
     try {
       let taskId
       let isInstalled
@@ -90,7 +102,7 @@ const Installed: FC<Props> = ({
         })
         installResponse = response
         const { all_installed, task_id } = response
-        handleInstallTaskStart(response)
+        handleInstallTaskStart(response, presentation)
         taskId = task_id
         isInstalled = all_installed
       } else {
@@ -99,7 +111,7 @@ const Installed: FC<Props> = ({
         })
         installResponse = response
         const { all_installed, task_id } = response
-        handleInstallTaskStart(response)
+        handleInstallTaskStart(response, presentation)
         taskId = task_id
         isInstalled = all_installed
       }
@@ -136,13 +148,6 @@ const Installed: FC<Props> = ({
     ...userProfileQueryOptions(),
     select: (data) => data.meta.currentVersion ?? '',
   })
-  const { data: pluginDeclaration } = useQuery(
-    consoleQuery.workspaces.current.plugin.marketplace.pkg.get.queryOptions({
-      input: uniqueIdentifier
-        ? { query: { plugin_unique_identifier: uniqueIdentifier } }
-        : skipToken,
-    }),
-  )
   const isDifyVersionCompatible = useMemo(() => {
     if (!pluginDeclaration || !currentVersion) return true
     return isEqualOrLaterThanVersion(
@@ -200,7 +205,9 @@ const Installed: FC<Props> = ({
           disabled={isInstalling || isLoading || !canInstall}
           onClick={handleInstall}
         >
-          {isInstalling && <RiLoader2Line className="size-4 animate-spin-slow" />}
+          {isInstalling && (
+            <span aria-hidden className="i-ri-loader-2-line size-4 animate-spin-slow" />
+          )}
           <span>
             {t(($) => $[`${i18nPrefix}.${isInstalling ? 'installing' : 'install'}`], {
               ns: 'plugin',
@@ -211,4 +218,4 @@ const Installed: FC<Props> = ({
     </>
   )
 }
-export default React.memo(Installed)
+export default memo(Installed)
