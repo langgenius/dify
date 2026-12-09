@@ -20,7 +20,8 @@ import AppTypeSelector from '@/app/components/app/type-selector'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getTemplateImportSource } from '@/app/components/explore/template-import'
 import { toast } from '@/app/notifications'
-import { canImportAgentsAtom, workspacePermissionKeysAtom } from '@/context/permission-state'
+import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { useCanImportAgents } from '@/features/agent-v2/permissions'
 import DSLConfirmModal from '@/features/app-creation/dsl-version-confirm-dialog'
 import { useImportDSL } from '@/features/app-creation/use-import-dsl'
 import { consoleQuery } from '@/service/console'
@@ -45,7 +46,7 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
   const locale = useLocale()
   const queryClient = useQueryClient()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const canImportAgents = useAtomValue(canImportAgentsAtom)
+  const canImportAgents = useCanImportAgents()
   const canCreateAppFromTemplate = hasPermission(
     workspacePermissionKeys,
     'app.create_and_management',
