@@ -1,0 +1,52 @@
+# Tasks
+
+Each section corresponds to one independently reviewable incremental delivery step.
+
+## 0. OpenSpec Review & Alignment
+
+- [x] 0.1 Sync latest `myori/main`, create isolated worktree, and author `proposal.md`, `specs/app-log-deletion/spec.md`, `design.md`, and `tasks.md`.
+- [x] 0.2 Review and lock down two minor open choices before Step 1/Step 6: (a) Console role gate (`Owner/Admin` via centralized policy) and (b) Service API route style (mode-specific `/v1/{conversation|workflow|agent}-log-deletions`).
+
+## 1. Data Model, Migration & Per-App Toggle (Step 1)
+
+- [x] 1.1 Add `enable_api_log_deletion` (boolean, default `false`) to `App` and create the `app_log_deletion_tasks` persistence model plus a dialect-portable PostgreSQL/MySQL Alembic migration.
+  - Verification: `uv run --project api --group dev pytest --no-cov api/tests/unit_tests/models/test_log_deletion_models.py` (passed) and Alembic single-head verification (`9f4e2c1a7b38`).
+- [x] 1.2 Implement the centralized log-deletion privilege & Cloud paid-plan entitlement policy and expose the Console toggle endpoint (`GET`/`POST /console/api/apps/<uuid:app_id>/api-log-deletion-enable`).
+  - Verification: Targeted unit & controller tests (`test_policy.py`, `test_settings_service.py`, `test_log_deletion_settings.py`, `test_app_definition_query_repository.py`), `ruff`, `pyrefly`, and `lint-imports` (all passed).
+
+## 2. Durable Task Engine, State Machine & Concurrency Control (Step 2)
+
+- [ ] 2.1 Implement `api/domain/log_deletion/` (task aggregate, status transitions, cutoff invariants, explicit filter validation rules) and `api/services/log_deletion/` (contracts, ports, application service) with `.importlinter` boundary contracts.
+  - Verification: Unit tests for domain invariants and `uv run --project api lint-imports`.
+- [ ] 2.2 Implement `api/repositories/log_deletion/task_repository.py`, Redis workspace FIFO queue/lease adapter, and Celery recovery sweep task for `pending`/`processing` tasks with stale leases.
+  - Verification: Targeted unit tests covering per-app active exclusivity (conflict on concurrent create), workspace FIFO queueing, `pending` cancel, `processing` cancel between chunks, terminal cancel rejection, and stale-lease recovery.
+
+## 3. Hard-Deletion Executor A — Workflow Logs (Step 3)
+
+- [ ] 3.1 Implement `WorkflowLogDeleter` with chunked hard deletion, `cutoff_at` enforcement, active (`running`/`paused`) skipping, shared `workflow_run` exclusion, storage-before-DB cleanup (`WorkflowPause.state_object_key`), and `UploadFileReclaimer(scan_full_chat_history=True)`.
+  - Verification: Targeted unit & repository tests verifying complete cascade removal, active run skipping (`skipped_count`), shared file preservation, and retry idempotency.
+
+## 4. Hard-Deletion Executor B — Conversation, Chatflow & Completion Logs (Step 4)
+
+- [ ] 4.1 Implement `ConversationLogDeleter` covering `completion`, `chat`, `agent-chat`, and `advanced-chat`: FK-safe `message_annotations` detachment (`conversation_id = NULL, message_id = NULL`), hard deletion of `app_annotation_hit_histories` and all conversation/message dependent tables, Chatflow exclusive `workflow_run` cascade deletion, active execution skipping, and shared `ToolFile`/`UploadFile` reclamation.
+  - Verification: Targeted tests covering annotation preservation/detachment, hit history deletion, Chatflow linked run deletion vs shared run retention, active conversation skipping, and shared file preservation.
+
+## 5. Hard-Deletion Executor C — New Agent Logs (Step 5)
+
+- [ ] 5.1 Implement `AgentLogDeleter` for `AppMode.AGENT` reusing `ConversationLogDeleter` for Agent-owned `webapp` logs while guaranteeing external host workflow runs are never deleted.
+  - Verification: Targeted tests confirming Agent-owned conversations are hard-deleted and host workflow runs remain untouched.
+
+## 6. Service API Surface (Step 6)
+
+- [ ] 6.1 Implement `api/controllers/service_api/app/log_deletion.py` (`preview`, `create`, `list`, `get`, `cancel`) with `service_api_app_admission`, `enable_api` + `enable_api_log_deletion` + Cloud paid-plan runtime checks (including post-downgrade rejection), strict no-default filter schemas (`extra="forbid"`, mandatory UTC bounds, `end_user_session_ids`, workflow non-terminal status rejection), and OpenAPI schema registration.
+  - Verification: Targeted Service API contract tests covering `ApiToken`, `ResourceAccessToken` (`X-Dify-App-ID`), toggle disabled (`403`), Cloud free/downgraded (`403` `paid_plan_required`), missing/undeclared/non-terminal filter (`400`), active task conflict (`409`), and end-to-end preview/create/status/list/cancel flows.
+
+## 7. Console API Surface (Step 7)
+
+- [ ] 7.1 Implement Console log-deletion endpoints for Conversation, Workflow, and Agent logs (`preview`, `create`, `latest`, `status`, `cancel`) aligned with `log-export` conventions and backed by the shared application service.
+  - Verification: Targeted Console controller contract tests covering privilege role gate, EE RBAC checks, Cloud paid-plan gate, timezone normalization, and OpenAPI/oRPC contract generation checks.
+
+## 8. Console Web UI (Step 8)
+
+- [ ] 8.1 Add the per-app "Allow Service API log deletion" toggle to App API access settings (with Cloud paid-plan gating/upgrade prompt) and implement log-deletion preview confirmation modal, active task progress banner, and result notifications across Conversation, Workflow, and Agent log pages.
+  - Verification: Targeted Vitest component/interaction tests (`--maxWorkers=2`) and i18n/type checks for changed web files.
