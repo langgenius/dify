@@ -125,6 +125,7 @@ describe('OAuthRegistrationAnalytics', () => {
     })
     expect(mockSendGAEvent).toHaveBeenCalledWith('user_registration_success_with_utm', {
       method: 'oauth',
+      entry_mode: 'console',
       utm_source: 'linkedin',
       slug: 'agent-launch',
     })
@@ -145,6 +146,7 @@ describe('OAuthRegistrationAnalytics', () => {
     })
     expect(mockSendGAEvent).toHaveBeenCalledWith('user_registration_success_with_utm', {
       method: 'oauth',
+      entry_mode: 'console',
       utm_source: 'dify_marketplace',
     })
     expect(window.location.search).toBe('?utm_source=dify_marketplace&client_id=marketplace')
@@ -178,6 +180,7 @@ describe('OAuthRegistrationAnalytics', () => {
     })
     expect(mockSendGAEvent).toHaveBeenCalledWith('user_registration_success', {
       method: 'oauth',
+      entry_mode: 'console',
     })
     expect(console.error).toHaveBeenCalled()
     expect(Cookies.get('utm_info')).toBeUndefined()
