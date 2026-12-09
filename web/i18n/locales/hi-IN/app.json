@@ -435,6 +435,6 @@
   "types.all": "सभी",
   "types.chatbot": "चैटबॉट",
   "types.completion": "समाप्ति",
-  "types.evaluationWorkflow": "मूल्यांकन वर्कफ़्लो",
+  "types.evaluationWorkflow": "कस्टम मूल्यांकनकर्ता",
   "types.workflow": "वर्कफ़्लो"
 }

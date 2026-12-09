@@ -1,7 +1,7 @@
 'use client'
 
 import type { AgentMonitoringPeriod } from '../../agent-detail/monitoring/time-range-picker'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -20,6 +20,7 @@ import useDocumentTitle from '@/hooks/use-document-title'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { AgentMonitoringTimeRangePicker } from '../../agent-detail/monitoring/time-range-picker'
 import { ExternalAgentRequestState } from '../request-state'
 import { MonitoringAppsFilter } from './apps-filter'
@@ -31,7 +32,7 @@ function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: s
   const canManageTracing = useAtomValue(isCurrentWorkspaceManagerAtom)
   const router = useRouter()
   const locale = useLocale()
-  const docLink = useDocLink()
+  const docLink = useDocLink({ product: 'self-host' })
   const [period, setPeriod] = useState<AgentMonitoringPeriod>(() => getDefaultMonitoringPeriod())
   const [appId, setAppId] = useState('all')
   const monitoring = useQuery(
@@ -43,7 +44,12 @@ function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: s
           ...(appId !== 'all' ? { app_id: appId } : {}),
         },
       },
-      placeholderData: keepPreviousData,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.externalAgents.byAgentId.monitoring.get.key({
+          input: { params: { agent_id: agentId } },
+          type: 'query',
+        }),
+      ),
       retry: false,
     }),
   )
@@ -82,7 +88,7 @@ function MonitoringSession({ agentId, timezone }: { agentId: string; timezone: s
         </h1>
         <p className="mt-1 system-sm-regular text-text-tertiary">
           {t(($) => $['external.monitoring.description'])}{' '}
-          <TextLink href={docLink('/use-dify/monitor/analysis')} target="_blank">
+          <TextLink href={docLink('/use-dify/monitor/analysis#external-agents')} target="_blank">
             {t(($) => $['operation.learnMore'], { ns: 'common' })}
           </TextLink>
         </p>

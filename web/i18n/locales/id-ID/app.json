@@ -435,6 +435,6 @@
   "types.all": "Semua",
   "types.chatbot": "Chatbot",
   "types.completion": "Penyelesaian",
-  "types.evaluationWorkflow": "Alur kerja evaluasi",
+  "types.evaluationWorkflow": "Evaluator Kustom",
   "types.workflow": "Alur Kerja"
 }

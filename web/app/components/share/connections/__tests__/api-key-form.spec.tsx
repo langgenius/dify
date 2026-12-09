@@ -10,9 +10,6 @@ import { ApiKeyForm } from '../api-key-form'
 vi.mock('@/hooks/use-i18n', () => ({
   useRenderI18nObject: () => (content: Record<string, string>) => content.en_US ?? '',
 }))
-vi.mock('@/service/use-triggers', () => ({
-  useTriggerPluginDynamicOptions: () => ({ data: undefined, isLoading: false, error: null }),
-}))
 vi.mock('@/app/notifications', () => ({ toast: { error: vi.fn() } }))
 
 const secret: ProviderConfigResponse = {

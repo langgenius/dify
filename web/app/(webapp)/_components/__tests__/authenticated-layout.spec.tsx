@@ -112,6 +112,8 @@ vi.mock('@/next/navigation', () => ({
 const webAppQueryStates: Record<string, QueryState<unknown>> = {
   appInfo: appInfoQueryState,
   appMeta: appMetaQueryState,
+  appParams: appParamsQueryState,
+  accountStatus: accountStatusQueryState,
 }
 
 vi.mock('@tanstack/react-query', async (importOriginal) => ({
@@ -121,8 +123,8 @@ vi.mock('@tanstack/react-query', async (importOriginal) => ({
 
 vi.mock('@/service/share-queries', () => ({
   webAppInfoQueryOptions: () => ({ queryKey: ['appInfo'] }),
-  useGetWebAppParams: () => appParamsQueryState,
-  useGetWebAppAccountStatus: () => accountStatusQueryState,
+  webAppParamsQueryOptions: () => ({ queryKey: ['appParams'] }),
+  webAppAccountStatusQueryOptions: () => ({ queryKey: ['accountStatus'] }),
   webAppMetaQueryOptions: () => ({ queryKey: ['appMeta'] }),
 }))
 
@@ -135,6 +137,8 @@ vi.mock('@/service/webapp-auth', () => ({
   getWebAppAccessToken: () => '',
   getWebAppLoginMode: vi.fn(() => 'console'),
   expireWebAppAccountSession: vi.fn(),
+  getWebAppAuthSessionSnapshot: () => 0,
+  subscribeWebAppAuthSession: () => () => undefined,
 }))
 
 vi.mock('@/service/webapp-address', async (importOriginal) => ({

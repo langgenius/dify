@@ -13,7 +13,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError
 from enums.creator import CreatorUserRole
+from extensions.application_services.agent import build_agent_knowledge_authorization
 from extensions.storage.storage_type import StorageType
+from machinery.context import RequestContext
 from models.account import Account
 from models.agent import (
     Agent,
@@ -48,11 +50,17 @@ from models.model import App, AppMode, Conversation, IconType, UploadFile
 from models.skill import AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
 from models.tools import ToolFile
 from models.workflow import Workflow
-from repositories.agent.agent_app_composer_queries import composer_identity
+from repositories.agent.agent_app_composer_queries import composer_identity, read_composer_state
+from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_drafts import agent_soul_matches_active_config
-from repositories.agent.agent_roster_queries import load_reference_counts_by_agent_id
-from repositories.agent.agent_roster_repository import list_invite_options_in_session
-from repositories.agent.agent_runtime_app import create_workflow_only_agent
+from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
+from repositories.agent.agent_roster_queries import load_reference_counts_by_agent_id, project_agent_draft_summary
+from repositories.agent.agent_roster_repository import (
+    list_invite_options_in_session,
+    load_active_config_is_published_by_agent_id,
+    load_published_references_by_agent_id,
+)
+from repositories.agent.agent_runtime_app import create_workflow_only_agent, find_runtime_resolvable_agent
 from repositories.agent.agent_version_queries import visible_version_operations
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
 from repositories.app.console_repository import ConsoleAppRepository
@@ -64,12 +72,13 @@ from repositories.workflow_agent_composer_queries import (
     read_workflow_composer_state,
     stage_workflow_node_job,
 )
-from services.agent import composer_service, roster_service
+from services.agent import roster_service
+from services.agent.app_composer import AgentAppComposer
+from services.agent.app_composer_store import AgentComposerSnapshotMissingError
 from services.agent.composer_service import AgentComposerService
 from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.errors import (
-    AgentVersionNotFoundError,
     InvalidComposerConfigError,
 )
 from services.agent.roster_service import AgentRosterService
@@ -90,6 +99,7 @@ from services.entities.agent_entities import (
     ComposerVariant,
 )
 from services.entities.app_entities import AppListParams
+from services.evaluation_service import EvaluationService
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_dataset, make_workflow
 
@@ -193,51 +203,52 @@ def _account(*, account_id: str = "account-1") -> Account:
     return make_account(account_id=account_id, name="Agent Tester", email=f"{account_id}@example.com")
 
 
+@pytest.fixture
+def agent_app_repo(sqlite_session_factory: sessionmaker[Session]) -> AgentAppRepository:
+    return AgentAppRepository(
+        session_factory=sqlite_session_factory,
+        stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+    )
+
+
 def test_agent_soul_has_model():
     assert agent_soul_has_model(_agent_soul_with_model()) is True
     assert agent_soul_has_model(AgentSoulConfig()) is False
 
 
-def test_peek_authz_app_id_uses_the_parent_app_not_the_hidden_backing_app(sqlite_session: Session):
-    """A workflow-only Agent is authorized against its parent workflow App."""
-    session = sqlite_session
-    agent = _agent(
-        scope=AgentScope.WORKFLOW_ONLY,
-        source=AgentSource.WORKFLOW,
-        app_id="parent-app-1",
-    )
+def test_runtime_resolvable_agent_preserves_parent_app(sqlite_session: Session) -> None:
+    """Resolve the inline Agent without materializing or replacing its runtime App."""
+    agent = _agent(scope=AgentScope.WORKFLOW_ONLY, source=AgentSource.WORKFLOW, app_id="parent-app-1")
     agent.backing_app_id = "backing-app-1"
     agent.workflow_id = "workflow-1"
     agent.workflow_node_id = "node-1"
-    session.add(agent)
-    session.commit()
+    sqlite_session.add(agent)
+    sqlite_session.commit()
 
-    result = AgentRosterService(session).peek_authz_app_id(tenant_id="tenant-1", agent_id="agent-1")
+    result = find_runtime_resolvable_agent(sqlite_session, tenant_id="tenant-1", agent_id=agent.id)
 
-    assert result == "parent-app-1"
+    assert result is agent
+    assert result.app_id == "parent-app-1"
+    assert result.backing_app_id == "backing-app-1"
+    assert not sqlite_session.new
+    assert not sqlite_session.dirty
 
 
-def test_peek_authz_app_id_uses_the_roster_agent_app(sqlite_session: Session):
-    session = sqlite_session
+def test_runtime_resolvable_agent_preserves_roster_app(sqlite_session: Session) -> None:
     agent = _agent(source=AgentSource.AGENT_APP, app_id="roster-app-1")
-    session.add(agent)
-    session.commit()
+    sqlite_session.add(agent)
+    sqlite_session.commit()
 
-    result = AgentRosterService(session).peek_authz_app_id(tenant_id="tenant-1", agent_id="agent-1")
+    result = find_runtime_resolvable_agent(sqlite_session, tenant_id="tenant-1", agent_id=agent.id)
 
-    assert result == "roster-app-1"
+    assert result is agent
+    assert result.app_id == "roster-app-1"
 
 
-def test_peek_authz_app_id_returns_none_without_creating_a_backing_app(sqlite_session: Session):
-    """Authorization checks must not materialize the hidden backing App."""
-    session = sqlite_session
-    service = AgentRosterService(session)
-
-    result = service.peek_authz_app_id(tenant_id="tenant-1", agent_id="agent-1")
-
-    assert result is None
-    assert not session.new
-    assert not session.dirty
+def test_runtime_resolvable_agent_returns_none_for_missing_agent(sqlite_session: Session) -> None:
+    assert find_runtime_resolvable_agent(sqlite_session, tenant_id="tenant-1", agent_id="agent-1") is None
+    assert not sqlite_session.new
+    assert not sqlite_session.dirty
 
 
 def test_workflow_composer_reads_active_and_historical_roster_snapshots(sqlite_session: Session) -> None:
@@ -295,84 +306,9 @@ def test_workflow_composer_reads_active_and_historical_roster_snapshots(sqlite_s
     assert binding.current_snapshot_id == bound_snapshot.id
 
 
-def test_save_agent_app_composer_creates_agent_when_missing(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session):
-    session = sqlite_session
-    saved_draft = AgentConfigDraft(
-        tenant_id="tenant-1",
-        agent_id="agent-1",
-        draft_type=AgentConfigDraftType.DRAFT,
-        id="draft-1",
-        home_snapshot_id="home-initial",
-        config_snapshot=AgentSoulConfig.model_validate({"prompt": {"system_prompt": "x"}}),
-    )
-
-    monkeypatch.setattr(composer_service.ComposerConfigValidator, "validate_draft_save_payload", lambda payload: None)
-    monkeypatch.setattr(AgentComposerService, "_save_agent_draft", lambda **kwargs: saved_draft)
-    monkeypatch.setattr(AgentComposerService, "load_agent_composer", lambda **kwargs: {"loaded": True})
-    payload = ComposerSavePayload.model_validate(
-        {
-            "variant": ComposerVariant.AGENT_APP.value,
-            "save_strategy": ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION.value,
-            "new_agent_name": "Analyst",
-            "agent_soul": {"prompt": {"system_prompt": "x"}},
-        }
-    )
-
-    result = AgentComposerService.save_agent_app_composer(
-        session=session,
-        tenant_id="tenant-1",
-        app_id="app-1",
-        account_id="account-1",
-        payload=payload,
-    )
-
-    assert result.pop("validation") == {"warnings": [], "knowledge_retrieval_placeholder": []}
-    assert result == {"loaded": True}
-    agent = session.scalar(select(Agent).where(Agent.app_id == "app-1"))
-    assert agent is not None
-    snapshot = session.scalar(select(AgentConfigSnapshot).where(AgentConfigSnapshot.agent_id == agent.id))
-    assert snapshot is not None
-    assert agent.name == "Analyst"
-    assert agent.active_config_snapshot_id == snapshot.id
-    assert snapshot.home_snapshot_id is None
-    assert agent.active_config_is_published is False
-
-
-def test_load_agent_app_composer_exposes_draft_save_only(sqlite_session: Session) -> None:
-    """Read the newest active backing Agent and expose its draft save option."""
-    session = sqlite_session
-    older_agent = _agent(agent_id="older-agent", name="Older Agent", source=AgentSource.AGENT_APP, app_id="app-1")
-    older_agent.created_at = datetime(2025, 1, 1)
-    older_snapshot = _snapshot(snapshot_id="older-version", agent_id=older_agent.id)
-    older_agent.active_config_snapshot_id = older_snapshot.id
-    session.add_all([older_agent, older_snapshot])
-    session.flush()
-
-    agent = _agent(source=AgentSource.AGENT_APP, app_id="app-1")
-    agent.created_at = datetime(2025, 1, 2)
-    agent.active_config_snapshot_id = "version-1"
-    agent.active_config_is_published = True
-    agent.backing_app_id = "app-1"
-    draft = AgentConfigDraft(
-        tenant_id="tenant-1",
-        agent_id="agent-1",
-        draft_type=AgentConfigDraftType.DRAFT,
-        config_snapshot=AgentSoulConfig.model_validate({"prompt": {"system_prompt": "x"}}),
-    )
-
-    session.add_all([agent, draft])
-    session.commit()
-
-    result = AgentComposerService.load_agent_app_composer(session=session, tenant_id="tenant-1", app_id="app-1")
-
-    assert result["agent"]["id"] == agent.id
-    assert result["save_options"] == [ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION.value]
-    assert result["active_config_is_published"] is True
-
-
 @pytest.mark.parametrize("scope", [AgentScope.ROSTER, AgentScope.WORKFLOW_ONLY])
 @pytest.mark.parametrize("draft_state", ["missing", "current", "stale"])
-def test_load_agent_composer_never_persists_draft_changes(
+def test_read_composer_state_never_persists_draft_changes(
     sqlite_session: Session, scope: AgentScope, draft_state: str
 ) -> None:
     session = sqlite_session
@@ -400,23 +336,24 @@ def test_load_agent_composer_never_persists_draft_changes(
         )
         session.add(draft)
     session.commit()
-    original_draft = AgentComposerService._serialize_draft(draft)
-    original_agent = asdict(composer_identity(agent))
+    original_draft = project_agent_draft_summary(draft) if draft is not None else None
+    original_agent = composer_identity(agent)
     original_config = draft.config_snapshot_dict if draft is not None else None
     flushes: list[str] = []
     event.listen(session, "before_flush", lambda *_args: flushes.append("flush"))
 
     for _ in range(3):
-        result = AgentComposerService.load_agent_composer(session=session, tenant_id=agent.tenant_id, agent_id=agent.id)
+        result = read_composer_state(session, agent=agent)
         expected_prompt = (
             "snapshot"
             if draft_state == "missing" or (scope == AgentScope.WORKFLOW_ONLY and draft_state == "stale")
             else "draft edit"
         )
-        assert result["agent_soul"]["prompt"]["system_prompt"] == expected_prompt
-        assert result["draft"] == original_draft
-        assert result["agent"] == original_agent
-        assert result["active_config_is_published"] is True
+        assert AgentSoulConfig.model_validate(result.agent_soul).prompt.system_prompt == expected_prompt
+        assert result.draft == original_draft
+        assert result.agent == original_agent
+        assert result.active_config_is_published is True
+        assert result.save_options == (ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION,)
         assert not session.new
         assert not session.dirty
     session.commit()
@@ -425,12 +362,12 @@ def test_load_agent_composer_never_persists_draft_changes(
     assert len(persisted) == (0 if draft is None else 1)
     if draft is not None:
         session.refresh(draft)
-        assert AgentComposerService._serialize_draft(draft) == original_draft
+        assert project_agent_draft_summary(draft) == original_draft
         assert draft.config_snapshot_dict == original_config
 
 
 @pytest.mark.parametrize("snapshot_state", ["no_pointer", "missing", "wrong_tenant", "wrong_agent"])
-def test_load_agent_composer_requires_owned_snapshot_without_draft(
+def test_read_composer_state_requires_owned_snapshot_without_draft(
     sqlite_session: Session, snapshot_state: str
 ) -> None:
     agent = _agent()
@@ -444,13 +381,13 @@ def test_load_agent_composer_requires_owned_snapshot_without_draft(
             )
         )
     sqlite_session.commit()
-    with pytest.raises(AgentVersionNotFoundError):
-        AgentComposerService.load_agent_composer(session=sqlite_session, tenant_id=agent.tenant_id, agent_id=agent.id)
+    with pytest.raises(AgentComposerSnapshotMissingError):
+        read_composer_state(sqlite_session, agent=agent)
     assert not sqlite_session.new
     assert not sqlite_session.dirty
 
 
-def test_load_agent_composer_does_not_select_personal_build_draft(sqlite_session: Session) -> None:
+def test_read_composer_state_does_not_select_personal_build_draft(sqlite_session: Session) -> None:
     agent = _agent()
     snapshot = _snapshot()
     agent.active_config_snapshot_id = snapshot.id
@@ -464,17 +401,25 @@ def test_load_agent_composer_does_not_select_personal_build_draft(sqlite_session
     )
     sqlite_session.add_all([agent, snapshot, build_draft])
     sqlite_session.commit()
-    result = AgentComposerService.load_agent_composer(
-        session=sqlite_session, tenant_id=agent.tenant_id, agent_id=agent.id
-    )
-    assert result["draft"] is None
-    assert result["agent_soul"] == snapshot.config_snapshot_dict
+    result = read_composer_state(sqlite_session, agent=agent)
+    assert result.draft is None
+    assert result.agent_soul == snapshot.config_snapshot_dict
     assert not sqlite_session.new
     assert not sqlite_session.dirty
 
 
-def test_save_agent_app_composer_rejects_version_save_strategy(sqlite_session: Session):
-    session = sqlite_session
+def test_save_agent_app_composer_rejects_version_save_strategy(
+    sqlite_session_factory: sessionmaker[Session], agent_app_repo: AgentAppRepository
+) -> None:
+    knowledge = build_agent_knowledge_authorization(
+        database_client=sqlite_session_factory, store=AgentKnowledgeRepository(session_factory=sqlite_session_factory)
+    )
+    composer = AgentAppComposer(
+        store=agent_app_repo,
+        authorize_knowledge=knowledge.authorize,
+        authorize_publication_bindings=knowledge.authorize_publication,
+        workspace_tools=list_workspace_dify_tools,
+    )
     payload = ComposerSavePayload.model_validate(
         {
             "variant": ComposerVariant.AGENT_APP.value,
@@ -484,72 +429,42 @@ def test_save_agent_app_composer_rejects_version_save_strategy(sqlite_session: S
     )
 
     with pytest.raises(InvalidComposerConfigError, match="Use the publish endpoint"):
-        AgentComposerService.save_agent_app_composer(
-            session=session,
-            tenant_id="tenant-1",
-            app_id="app-1",
-            account_id="account-1",
-            payload=payload,
+        composer.save(
+            RequestContext(request_id="request", trace_id=None, account_id="account-1", active_workspace_id="tenant-1"),
+            "agent-1",
+            payload,
         )
 
 
-def test_save_agent_app_composer_updates_normal_draft(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session):
+def test_save_agent_app_composer_updates_normal_draft(
+    sqlite_session: Session, agent_app_repo: AgentAppRepository
+) -> None:
     session = sqlite_session
     agent = _agent(source=AgentSource.AGENT_APP, app_id="app-1")
     agent.active_config_snapshot_id = "version-1"
     agent.active_config_is_published = True
     agent.updated_by = None
-    session.add(agent)
+    snapshot = _snapshot(snapshot_id="version-1", agent_soul=AgentSoulConfig())
+    session.add_all([agent, snapshot])
     session.commit()
-    saved = {}
 
-    monkeypatch.setattr(composer_service.ComposerConfigValidator, "validate_draft_save_payload", lambda payload: None)
-    monkeypatch.setattr(
-        AgentComposerService,
-        "_save_agent_draft",
-        lambda **kwargs: (
-            saved.update(kwargs)
-            or AgentConfigDraft(
-                tenant_id="tenant-1",
-                agent_id="agent-1",
-                draft_type=AgentConfigDraftType.DRAFT,
-                config_snapshot=AgentSoulConfig(),
-                id="draft-1",
-                home_snapshot_id="home-initial",
-            )
-        ),
-    )
-    monkeypatch.setattr(
-        AgentComposerService,
-        "load_agent_composer",
-        lambda **kwargs: {"loaded": True, "active_config_is_published": agent.active_config_is_published},
-    )
-    payload = ComposerSavePayload.model_validate(
-        {
-            "variant": ComposerVariant.AGENT_APP.value,
-            "save_strategy": ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION.value,
-            "agent_soul": _agent_soul_with_model().model_dump(mode="json"),
-        }
+    result = agent_app_repo.save_composer(
+        tenant_id="tenant-1", agent_id=agent.id, account_id="account-1", soul=_agent_soul_with_model()
     )
 
-    result = AgentComposerService.save_agent_app_composer(
-        session=session,
-        tenant_id="tenant-1",
-        app_id="app-1",
-        account_id="account-1",
-        payload=payload,
-    )
-
-    assert result.pop("validation") == {"warnings": [], "knowledge_retrieval_placeholder": []}
-    assert result == {"loaded": True, "active_config_is_published": False}
-    assert saved["draft_type"] == AgentConfigDraftType.DRAFT
-    assert saved["agent_soul"].model_dump(mode="json") == _agent_soul_with_model().model_dump(mode="json")
+    assert result.draft is not None
+    assert result.draft.draft_type == AgentConfigDraftType.DRAFT
+    assert result.draft.account_id is None
+    assert AgentSoulConfig.model_validate(result.agent_soul) == _agent_soul_with_model()
+    assert result.active_config_is_published is False
+    session.refresh(agent)
     assert agent.active_config_is_published is False
+    assert snapshot.config_snapshot_dict == AgentSoulConfig().model_dump(mode="json")
 
 
 def test_save_agent_app_composer_keeps_published_when_draft_matches_active_snapshot(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-):
+    sqlite_session: Session, agent_app_repo: AgentAppRepository
+) -> None:
     agent_soul = _agent_soul_with_model()
     session = sqlite_session
     agent = _agent(source=AgentSource.AGENT_APP, app_id="app-1")
@@ -575,42 +490,13 @@ def test_save_agent_app_composer_keeps_published_when_draft_matches_active_snaps
     session.add_all([agent, revision, active_version])
     session.commit()
 
-    monkeypatch.setattr(composer_service.ComposerConfigValidator, "validate_draft_save_payload", lambda payload: None)
-    monkeypatch.setattr(
-        AgentComposerService,
-        "_save_agent_draft",
-        lambda **_kwargs: AgentConfigDraft(
-            tenant_id="tenant-1",
-            agent_id="agent-1",
-            draft_type=AgentConfigDraftType.DRAFT,
-            config_snapshot=agent_soul,
-            id="draft-1",
-            home_snapshot_id="home-initial",
-        ),
-    )
-    monkeypatch.setattr(
-        AgentComposerService,
-        "load_agent_composer",
-        lambda **_kwargs: {"loaded": True, "active_config_is_published": agent.active_config_is_published},
-    )
-    payload = ComposerSavePayload.model_validate(
-        {
-            "variant": ComposerVariant.AGENT_APP.value,
-            "save_strategy": ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION.value,
-            "agent_soul": agent_soul.model_dump(mode="json"),
-        }
+    result = agent_app_repo.save_composer(
+        tenant_id="tenant-1", agent_id=agent.id, account_id="account-1", soul=agent_soul
     )
 
-    result = AgentComposerService.save_agent_app_composer(
-        session=session,
-        tenant_id="tenant-1",
-        app_id="app-1",
-        account_id="account-1",
-        payload=payload,
-    )
-
+    session.refresh(agent)
     assert agent.active_config_is_published is True
-    assert result["active_config_is_published"] is True
+    assert result.active_config_is_published is True
 
 
 def test_workflow_composer_impact_includes_roster_agent_references(sqlite_session: Session) -> None:
@@ -1386,7 +1272,7 @@ def test_agent_app_draft_match_marks_publish_visible_revision_as_published(sqlit
     )
 
 
-def test_roster_list_and_invite_options(sqlite_session: Session) -> None:
+def test_invite_options_include_only_configured_agents(sqlite_session: Session) -> None:
     session = sqlite_session
     created_at = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
     updated_at = datetime(2026, 1, 3, 3, 4, 5, tzinfo=UTC)
@@ -1460,24 +1346,21 @@ def test_roster_list_and_invite_options(sqlite_session: Session) -> None:
         [agent, unconfigured_agent, version, unconfigured_version, workflow_row, binding, publish_revision, app]
     )
     session.commit()
-    service = AgentRosterService(session)
-
-    listed = service.list_roster_agents(tenant_id="tenant-1", page=1, limit=20)
     invited = list_invite_options_in_session(
         session, tenant_id="tenant-1", page=1, limit=20, app_id="app-1", keyword=None, accessible_agent_ids=None
     )
 
-    assert [item["id"] for item in listed["data"]] == ["agent-1", "agent-2"]
     assert [item.id for item in invited.data] == ["agent-1"]
     assert invited.total == 1
-    assert listed["data"][0]["active_config_snapshot"]["id"] == "version-1"
-    assert listed["data"][0]["role"] == "researcher"
-    assert listed["data"][0]["created_at"] == int(created_at.timestamp())
-    assert listed["data"][0]["updated_at"] == int(updated_at.timestamp())
-    assert listed["data"][0]["active_config_snapshot"]["created_at"] == int(version_created_at.timestamp())
-    assert listed["data"][0]["active_config_is_published"] is True
-    assert listed["data"][0]["reference_count"] == 1
-    assert listed["data"][1]["active_config_is_published"] is False
+    option = invited.data[0]
+    assert option.active_config_snapshot is not None
+    assert option.active_config_snapshot.id == "version-1"
+    assert option.role == "researcher"
+    assert option.created_at == int(created_at.timestamp())
+    assert option.updated_at == int(updated_at.timestamp())
+    assert option.active_config_snapshot.created_at == int(version_created_at.timestamp())
+    assert option.active_config_is_published is True
+    assert option.reference_count == 1
     assert invited.data[0].is_in_current_workflow is True
     assert invited.data[0].existing_node_ids == ("node-1",)
 
@@ -1523,7 +1406,7 @@ def test_invite_options_uses_db_filtered_pagination(sqlite_session: Session):
     assert [item.id for item in result.data] == ["agent-2"]
 
 
-def test_active_config_is_published_flags_use_stored_agent_state(sqlite_session: Session):
+def test_active_config_is_published_flags_use_stored_agent_state(sqlite_session: Session) -> None:
     agent = Agent(
         id="agent-1",
         tenant_id="tenant-1",
@@ -1560,21 +1443,12 @@ def test_active_config_is_published_flags_use_stored_agent_state(sqlite_session:
         active_config_snapshot_id="version-3",
         active_config_is_published=False,
     )
-    service = AgentRosterService(sqlite_session)
-
-    flags = service.load_active_config_is_published_by_agent_id(
-        tenant_id="tenant-1", agents=[agent, draft_agent, dirty_agent]
-    )
+    flags = load_active_config_is_published_by_agent_id(tenant_id="tenant-1", agents=[agent, draft_agent, dirty_agent])
 
     assert flags == {"agent-1": True, "agent-2": False, "agent-3": False}
-    assert service.active_config_is_published(tenant_id="tenant-1", agent=agent) is True
-    assert AgentRosterService(sqlite_session).load_active_config_is_published_by_agent_id(
-        tenant_id="tenant-1",
-        agents=[draft_agent],
-    ) == {"agent-2": False}
 
 
-def test_active_config_is_published_skips_empty_agent_ids(sqlite_session: Session):
+def test_active_config_is_published_skips_empty_agent_ids(sqlite_session: Session) -> None:
     empty_id_agent = Agent(
         id="",
         tenant_id="tenant-1",
@@ -1586,18 +1460,10 @@ def test_active_config_is_published_skips_empty_agent_ids(sqlite_session: Sessio
         status=AgentStatus.ACTIVE,
         active_config_snapshot_id=None,
     )
-    session = sqlite_session
-
-    assert (
-        AgentRosterService(session).load_active_config_is_published_by_agent_id(
-            tenant_id="tenant-1",
-            agents=[empty_id_agent],
-        )
-        == {}
-    )
+    assert load_active_config_is_published_by_agent_id(tenant_id="tenant-1", agents=[empty_id_agent]) == {}
 
 
-def test_published_references_include_app_display_fields_and_sort_by_updated_at(sqlite_session: Session):
+def test_published_references_include_app_display_fields_and_sort_by_updated_at(sqlite_session: Session) -> None:
     session = sqlite_session
     recent_updated_at = datetime(2026, 1, 7, 3, 4, 5, tzinfo=UTC)
     stale_updated_at = datetime(2026, 1, 6, 3, 4, 5, tzinfo=UTC)
@@ -1638,17 +1504,15 @@ def test_published_references_include_app_display_fields_and_sort_by_updated_at(
     recent_app.updated_at = recent_updated_at
     session.add_all([*bindings, stale_app, recent_app])
     session.commit()
-    service = AgentRosterService(session)
-
-    result = service._load_published_references_by_agent_id(tenant_id="tenant-1", agent_ids=["agent-1"])
+    result = load_published_references_by_agent_id(session, tenant_id="tenant-1", agent_ids=["agent-1"])
 
     references = result["agent-1"]
-    assert [item["app_id"] for item in references] == ["app-recent", "app-stale"]
-    assert references[0]["app_icon_type"] == "image"
-    assert references[0]["app_icon"] == "upload-file-id"
-    assert references[0]["app_icon_background"] == "#E0F2FE"
-    assert references[0]["app_updated_at"] == int(recent_updated_at.timestamp())
-    assert references[0]["workflow_version"] == "published-recent"
+    assert [item.app_id for item in references] == ["app-recent", "app-stale"]
+    assert references[0].app_icon_type == "image"
+    assert references[0].app_icon == "upload-file-id"
+    assert references[0].app_icon_background == "#E0F2FE"
+    assert references[0].app_updated_at == int(recent_updated_at.timestamp())
+    assert references[0].workflow_version == "published-recent"
 
 
 def test_reference_counts_include_draft_and_published_bindings_once_per_app(sqlite_session: Session):
@@ -1704,7 +1568,7 @@ def test_reference_counts_include_draft_and_published_bindings_once_per_app(sqli
     assert result == {"agent-1": 1}
 
 
-def test_roster_update_versions_and_detail(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session):
+def test_roster_versions_and_detail(sqlite_session: Session) -> None:
     session = sqlite_session
     listed_version = AgentConfigSnapshot(
         id="version-4",
@@ -1758,24 +1622,10 @@ def test_roster_update_versions_and_detail(monkeypatch: pytest.MonkeyPatch, sqli
     )
     session.add_all([agent, listed_version, older_listed_version, revision, listed_revision])
     session.commit()
-    service = AgentRosterService(session)
-    monkeypatch.setattr(
-        service,
-        "get_roster_agent_detail",
-        lambda **kwargs: {"id": kwargs["agent_id"], "description": agent.description},
-    )
-
-    updated = service.update_roster_agent(
-        tenant_id="tenant-1",
-        agent_id="agent-1",
-        account_id="account-1",
-        payload=roster_service.RosterAgentUpdatePayload(description="new"),
-    )
     versions_repo = SQLAlchemyAgentVersionRepository(session_factory=sessionmaker(bind=session.get_bind()))
     versions = [asdict(item) for item in versions_repo.list_versions(tenant_id="tenant-1", agent_id="agent-1")]
     detail = asdict(versions_repo.get_version(tenant_id="tenant-1", agent_id="agent-1", version_id="version-2"))
 
-    assert updated["description"] == "new"
     assert versions[0]["id"] == "version-4"
     assert versions[0]["version"] == 2
     assert versions[0]["display_version"] == 2
@@ -1790,92 +1640,6 @@ def test_roster_update_versions_and_detail(monkeypatch: pytest.MonkeyPatch, sqli
     assert AgentSoulConfig.model_validate(detail["config_snapshot"]) == AgentSoulConfig()
     assert detail["created_at"] == int(older_listed_version.created_at.replace(tzinfo=None).timestamp())
     assert detail["revisions"][0]["created_at"] == int(revision_created_at.replace(tzinfo=None).timestamp())
-
-
-def test_roster_create_detail_and_lookup_helpers(sqlite_session: Session) -> None:
-    """Create and resolve roster and backing Agents and their committed snapshots."""
-    session = sqlite_session
-    service = AgentRosterService(session)
-    payload = roster_service.RosterAgentCreatePayload(
-        name="Analyst",
-        description="desc",
-        role="Research assistant",
-        icon_type="emoji",
-        icon="A",
-        icon_background="#fff",
-        agent_soul=AgentSoulConfig.model_validate({"prompt": {"system_prompt": "x"}}),
-        version_note="initial",
-    )
-
-    created = service.create_roster_agent(tenant_id="tenant-1", account_id="account-1", payload=payload)
-    backing_agent = service.create_backing_agent_for_app(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        app_id="app-1",
-        name="Backing Agent",
-        role="Support agent",
-    )
-    found_agent = service._get_agent(tenant_id="tenant-1", agent_id=created.id)
-    with pytest.raises(roster_service.AgentNotFoundError):
-        service._get_agent(tenant_id="tenant-1", agent_id="missing")
-    found_version = service._get_version(
-        tenant_id="tenant-1",
-        agent_id=created.id,
-        version_id=created.active_config_snapshot_id,
-    )
-    with pytest.raises(roster_service.AgentVersionNotFoundError):
-        service._get_version(tenant_id="tenant-1", agent_id=created.id, version_id=None)
-    loaded_versions = service._load_versions_by_id([created.active_config_snapshot_id])
-    assert service._load_versions_by_id([]) == {}
-
-    assert created.name == "Analyst"
-    assert created.role == "Research assistant"
-    assert created.source == AgentSource.ROSTER
-    assert created.active_config_snapshot_id is not None
-    snapshots = list(
-        session.scalars(
-            select(AgentConfigSnapshot)
-            .where(AgentConfigSnapshot.agent_id.in_([created.id, backing_agent.id]))
-            .order_by(AgentConfigSnapshot.agent_id)
-        )
-    )
-    assert [snapshot.home_snapshot_id for snapshot in snapshots] == [None, None]
-    assert created.active_config_has_model is False
-    assert backing_agent.role == "Support agent"
-    assert backing_agent.active_config_snapshot_id is not None
-    assert backing_agent.active_config_has_model is False
-    assert found_agent.id == created.id
-    assert found_version.id == created.active_config_snapshot_id
-    assert loaded_versions[created.active_config_snapshot_id].agent_id == created.id
-
-
-def test_get_agent_runtime_app_model_creates_hidden_backing_app_for_existing_inline_agent(sqlite_session: Session):
-    session = sqlite_session
-    agent = Agent(
-        id="agent-1",
-        tenant_id="tenant-1",
-        app_id="workflow-app-1",
-        workflow_id="workflow-1",
-        workflow_node_id="node-1",
-        name="Inline Agent",
-        description="desc",
-        agent_kind=AgentKind.DIFY_AGENT,
-        scope=AgentScope.WORKFLOW_ONLY,
-        source=AgentSource.WORKFLOW,
-        status=AgentStatus.ACTIVE,
-        created_by="account-1",
-        updated_by="account-1",
-    )
-    session.add(agent)
-    session.commit()
-    service = AgentRosterService(session)
-
-    resolved_app = service.get_agent_runtime_app_model(tenant_id="tenant-1", agent_id="agent-1")
-
-    assert resolved_app.id == agent.backing_app_id
-    assert resolved_app.enable_site is False
-    assert resolved_app.enable_api is False
-    assert session.get(App, resolved_app.id) is resolved_app
 
 
 def test_agent_app_build_conversation_create_reuse_and_recreate(sqlite_session: Session):
@@ -2454,33 +2218,6 @@ class TestAgentAppBackingAgent:
 
         assert service.get_app_backing_agent(tenant_id="tenant-1", app_id="app-x") is None
 
-    def test_get_agent_app_model_resolves_app_backing_agent(self, sqlite_session: Session):
-        session = sqlite_session
-        agent = Agent(
-            id="agent-1",
-            tenant_id="tenant-1",
-            name="Iris",
-            description="",
-            agent_kind=AgentKind.DIFY_AGENT,
-            scope=AgentScope.ROSTER,
-            source=AgentSource.AGENT_APP,
-            status=AgentStatus.ACTIVE,
-            app_id="app-1",
-        )
-        app = _app(mode=AppMode.AGENT)
-        session.add_all([agent, app])
-        session.commit()
-        service = AgentRosterService(session)
-
-        assert service.get_agent_app_model(tenant_id="tenant-1", agent_id="agent-1") is app
-
-    def test_get_agent_app_model_rejects_unbound_agent(self, sqlite_session: Session):
-        session = sqlite_session
-        service = AgentRosterService(session)
-
-        with pytest.raises(roster_service.AgentNotFoundError):
-            service.get_agent_app_model(tenant_id="tenant-1", agent_id="agent-x")
-
     @staticmethod
     def _seed_preview_binding(session: Session, *, app_id: str) -> tuple[AgentDebugConversation, str]:
         """Persist one editor's Preview and its active Conversation-owned Binding."""
@@ -2574,8 +2311,8 @@ class TestAgentAppBackingAgent:
         assert collection_calls == []
 
 
-class TestListWorkflowsReferencingAppAgent:
-    def test_groups_bindings_by_workflow_app_and_sorts_by_name(self, sqlite_session: Session):
+class TestPublishedWorkflowReferences:
+    def test_groups_bindings_by_workflow_app_and_sorts_by_name_on_tie(self, sqlite_session: Session) -> None:
         session = sqlite_session
         agent = _agent(source=AgentSource.AGENT_APP, app_id="app-1")
         bindings = [
@@ -2617,33 +2354,27 @@ class TestListWorkflowsReferencingAppAgent:
         beta_app.workflow_id = "wf-1"
         alpha_app = _app(app_id="wf-app-2", name="Alpha Flow", mode=AppMode.ADVANCED_CHAT)
         alpha_app.workflow_id = "wf-2"
+        beta_app.updated_at = alpha_app.updated_at = datetime(2026, 1, 6, 3, 4, 5, tzinfo=UTC)
         session.add_all([agent, *bindings, beta_app, alpha_app])
         session.commit()
-        service = AgentRosterService(session)
+        result = load_published_references_by_agent_id(session, tenant_id="tenant-1", agent_ids=[agent.id])[agent.id]
 
-        result = service.list_workflows_referencing_app_agent(tenant_id="tenant-1", app_id="app-1")
+        assert [r.app_name for r in result] == ["Alpha Flow", "Beta Flow"]
+        beta = next(r for r in result if r.app_id == "wf-app-1")
+        assert beta.node_ids == ("node-a", "node-b")  # deduped + sorted
+        assert beta.workflow_id == "wf-1"
+        assert beta.workflow_version == "v1"
 
-        assert [r["app_name"] for r in result] == ["Alpha Flow", "Beta Flow"]
-        beta = next(r for r in result if r["app_id"] == "wf-app-1")
-        assert beta["node_ids"] == ["node-a", "node-b"]  # deduped + sorted
-        assert beta["workflow_id"] == "wf-1"
-        assert beta["workflow_version"] == "v1"
+    def test_returns_empty_when_no_agent_ids(self, sqlite_session: Session) -> None:
+        assert load_published_references_by_agent_id(sqlite_session, tenant_id="tenant-1", agent_ids=[]) == {}
 
-    def test_returns_empty_when_no_backing_agent(self, sqlite_session: Session):
-        session = sqlite_session  # scalar() -> None
-        service = AgentRosterService(session)
-
-        assert service.list_workflows_referencing_app_agent(tenant_id="tenant-1", app_id="app-x") == []
-
-    def test_returns_empty_when_no_bindings(self, sqlite_session: Session):
+    def test_returns_empty_when_no_bindings(self, sqlite_session: Session) -> None:
         session = sqlite_session
         session.add(_agent(source=AgentSource.AGENT_APP, app_id="app-1"))
         session.commit()
-        service = AgentRosterService(session)
+        assert load_published_references_by_agent_id(session, tenant_id="tenant-1", agent_ids=["agent-1"]) == {}
 
-        assert service.list_workflows_referencing_app_agent(tenant_id="tenant-1", app_id="app-1") == []
-
-    def test_skips_orphaned_binding_whose_app_is_gone(self, sqlite_session: Session):
+    def test_skips_orphaned_binding_whose_app_is_gone(self, sqlite_session: Session) -> None:
         session = sqlite_session
         agent = _agent(source=AgentSource.AGENT_APP, app_id="app-1")
         binding = WorkflowAgentNodeBinding(
@@ -2659,11 +2390,9 @@ class TestListWorkflowsReferencingAppAgent:
         )
         session.add_all([agent, binding])
         session.commit()
-        service = AgentRosterService(session)
+        assert load_published_references_by_agent_id(session, tenant_id="tenant-1", agent_ids=["agent-1"]) == {}
 
-        assert service.list_workflows_referencing_app_agent(tenant_id="tenant-1", app_id="app-1") == []
-
-    def test_skips_historical_published_workflow_versions(self, sqlite_session: Session):
+    def test_skips_historical_published_workflow_versions(self, sqlite_session: Session) -> None:
         session = sqlite_session
         agent = _agent(source=AgentSource.AGENT_APP, app_id="app-1")
         bindings = [
@@ -2694,13 +2423,11 @@ class TestListWorkflowsReferencingAppAgent:
         app.workflow_id = "current-wf"
         session.add_all([agent, *bindings, app])
         session.commit()
-        service = AgentRosterService(session)
-
-        result = service.list_workflows_referencing_app_agent(tenant_id="tenant-1", app_id="app-1")
+        result = load_published_references_by_agent_id(session, tenant_id="tenant-1", agent_ids=[agent.id])[agent.id]
 
         assert len(result) == 1
-        assert result[0]["workflow_id"] == "current-wf"
-        assert result[0]["node_ids"] == ["new"]
+        assert result[0].workflow_id == "current-wf"
+        assert result[0].node_ids == ("new",)
 
 
 class TestWorkflowAgentDraftBindingSync:

@@ -1,4 +1,10 @@
 import type { CredentialValue } from '@dify/contracts/api/console/workspaces/types.gen'
+import type {
+  MutationFunction,
+  MutationKey,
+  MutationMeta,
+  UseMutationOptions,
+} from '@tanstack/react-query'
 import type { FormOption } from '@/app/components/base/form/types'
 import type {
   ParametersSchema,
@@ -12,11 +18,12 @@ import type {
   TriggerSubscriptionBuilder,
   TriggerWithProvider,
 } from '@/app/components/workflow/block-selector/types'
-import { mutationOptions } from '@tanstack/react-query'
+import { skipToken } from '@tanstack/react-query'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'
 import { CollectionType } from '@/app/components/tools/types'
 import { TriggerCredentialType } from '@/app/components/workflow/block-selector/types'
-import { consoleClient, consoleQuery } from '@/service/console'
+import { consoleQuery } from '@/service/console'
+import { composeMutationOptions } from '@/service/mutation-policies'
 import {
   getNumber,
   getObjectString,
@@ -330,6 +337,48 @@ const normalizeTriggerLogsResponse = (response: {
   }
 }
 
+type TriggerMutationOptions<TData, TPayload> = Omit<
+  UseMutationOptions<TData, Error, TPayload>,
+  'mutationFn' | 'mutationKey'
+>
+
+type ProcedureMutationOptions<TInput, TOutput> = {
+  mutationKey?: MutationKey
+  mutationFn?: MutationFunction<TOutput, TInput>
+}
+
+/**
+ * Adapts `consoleQuery.*.mutationOptions()` to the flat payloads the trigger forms send and the
+ * normalized entities they read. Policy callbacks and `meta` compose with the caller's, as
+ * `consoleQuery.*.mutationOptions(options)` does; they see the flat payload and normalized data.
+ */
+function createTriggerMutationOptions<TInput, TOutput, TPayload, TData>(
+  getProcedureOptions: () => ProcedureMutationOptions<TInput, TOutput>,
+  toInput: (payload: TPayload) => TInput,
+  toData: (output: TOutput) => TData,
+  defaultMeta?: MutationMeta,
+) {
+  return (
+    options: TriggerMutationOptions<TData, TPayload> = {},
+  ): UseMutationOptions<TData, Error, TPayload> => {
+    const { mutationFn: request, ...policy } = getProcedureOptions()
+    if (!request) throw new Error('The procedure mutation options have no mutationFn.')
+    const callerOptions = defaultMeta
+      ? { ...options, meta: { ...defaultMeta, ...options.meta } }
+      : options
+
+    return {
+      ...policy,
+      ...composeMutationOptions(policy, callerOptions),
+      mutationKey: policy.mutationKey,
+      mutationFn: async (payload: TPayload, context) =>
+        toData(await request(toInput(payload), context)),
+    }
+  }
+}
+
+const keepResponse = <TOutput>(output: TOutput) => output
+
 export function allTriggerPluginsQueryOptions(enabled = true) {
   return consoleQuery.workspaces.current.triggers.get.queryOptions({
     input: {},
@@ -340,106 +389,95 @@ export function allTriggerPluginsQueryOptions(enabled = true) {
 
 // ===== Trigger Subscriptions Management =====
 
-export function triggerProviderInfoQueryOptions(provider: string, enabled = true) {
+export function triggerProviderInfoQueryOptions(provider: string | undefined, enabled = true) {
   return consoleQuery.workspaces.current.triggerProvider.byProvider.info.get.queryOptions({
-    input: { params: { provider } },
+    input: provider ? { params: { provider } } : skipToken,
     select: normalizeTriggerProvider,
-    enabled: enabled && !!provider,
+    enabled,
   })
 }
 
-export function triggerSubscriptionsQueryOptions(provider: string, enabled = true) {
+export function triggerSubscriptionsQueryOptions(provider: string | undefined, enabled = true) {
   return consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.list.get.queryOptions(
     {
-      input: { params: { provider } },
+      input: provider ? { params: { provider } } : skipToken,
       select: normalizeTriggerSubscriptions,
-      enabled: enabled && !!provider,
+      enabled,
     },
   )
 }
 
-export function createTriggerSubscriptionBuilderMutationOptions() {
-  return mutationOptions({
-    mutationKey:
-      consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.builder.create.post.mutationKey(),
-    mutationFn: (payload: { provider: string; credential_type?: string }) => {
-      const { provider, ...body } = payload
-      return consoleClient.workspaces.current.triggerProvider.byProvider.subscriptions.builder.create
-        .post({
-          params: { provider },
-          body,
-        })
-        .then((response) => ({
-          subscription_builder: normalizeTriggerSubscriptionBuilder(response.subscription_builder),
-        }))
-    },
-  })
-}
+export const createTriggerSubscriptionBuilderMutationOptions = createTriggerMutationOptions(
+  () =>
+    consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.builder.create.post.mutationOptions(),
+  ({ provider, ...body }: { provider: string; credential_type?: string }) => ({
+    params: { provider },
+    body,
+  }),
+  (response) => ({
+    subscription_builder: normalizeTriggerSubscriptionBuilder(response.subscription_builder),
+  }),
+)
 
-export function updateTriggerSubscriptionBuilderMutationOptions() {
-  return mutationOptions({
-    mutationKey:
-      consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.builder.update.bySubscriptionBuilderId.post.mutationKey(),
-    mutationFn: (payload: {
-      provider: string
-      subscriptionBuilderId: string
-      name?: string
-      properties?: Record<string, unknown>
-      parameters?: Record<string, unknown>
-      credentials?: Record<string, CredentialValue>
-    }) => {
-      const { provider, subscriptionBuilderId, ...body } = payload
-      return consoleClient.workspaces.current.triggerProvider.byProvider.subscriptions.builder.update.bySubscriptionBuilderId
-        .post({
-          params: { provider, subscription_builder_id: subscriptionBuilderId },
-          body,
-        })
-        .then(normalizeTriggerSubscriptionBuilder)
-    },
-  })
-}
+export const updateTriggerSubscriptionBuilderMutationOptions = createTriggerMutationOptions(
+  () =>
+    consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.builder.update.bySubscriptionBuilderId.post.mutationOptions(),
+  ({
+    provider,
+    subscriptionBuilderId,
+    ...body
+  }: {
+    provider: string
+    subscriptionBuilderId: string
+    name?: string
+    properties?: Record<string, unknown>
+    parameters?: Record<string, unknown>
+    credentials?: Record<string, CredentialValue>
+  }) => ({
+    params: { provider, subscription_builder_id: subscriptionBuilderId },
+    body,
+  }),
+  normalizeTriggerSubscriptionBuilder,
+)
 
-export function verifyAndUpdateTriggerSubscriptionBuilderMutationOptions() {
-  return mutationOptions({
-    meta: { errorToast: false },
-    mutationKey:
-      consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.builder.verifyAndUpdate.bySubscriptionBuilderId.post.mutationKey(),
-    mutationFn: (payload: {
+export const verifyAndUpdateTriggerSubscriptionBuilderMutationOptions =
+  createTriggerMutationOptions(
+    () =>
+      consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.builder.verifyAndUpdate.bySubscriptionBuilderId.post.mutationOptions(),
+    ({
+      provider,
+      subscriptionBuilderId,
+      credentials,
+    }: {
       provider: string
       subscriptionBuilderId: string
       credentials?: Record<string, CredentialValue>
-    }) => {
-      const { provider, subscriptionBuilderId, credentials } = payload
-      return consoleClient.workspaces.current.triggerProvider.byProvider.subscriptions.builder.verifyAndUpdate.bySubscriptionBuilderId.post(
-        {
-          params: { provider, subscription_builder_id: subscriptionBuilderId },
-          body: credentials === undefined ? {} : { credentials },
-        },
-      )
-    },
-  })
-}
+    }) => ({
+      params: { provider, subscription_builder_id: subscriptionBuilderId },
+      body: credentials === undefined ? {} : { credentials },
+    }),
+    keepResponse,
+    { errorToast: false },
+  )
 
-export function verifyTriggerSubscriptionMutationOptions() {
-  return mutationOptions({
-    meta: { errorToast: false },
-    mutationKey:
-      consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.verify.bySubscriptionId.post.mutationKey(),
-    mutationFn: (payload: {
-      provider: string
-      subscriptionId: string
-      credentials?: Record<string, CredentialValue>
-    }) => {
-      const { provider, subscriptionId, credentials } = payload
-      return consoleClient.workspaces.current.triggerProvider.byProvider.subscriptions.verify.bySubscriptionId.post(
-        {
-          params: { provider, subscription_id: subscriptionId },
-          body: { credentials: credentials ?? {} },
-        },
-      )
-    },
-  })
-}
+export const verifyTriggerSubscriptionMutationOptions = createTriggerMutationOptions(
+  () =>
+    consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.verify.bySubscriptionId.post.mutationOptions(),
+  ({
+    provider,
+    subscriptionId,
+    credentials,
+  }: {
+    provider: string
+    subscriptionId: string
+    credentials?: Record<string, CredentialValue>
+  }) => ({
+    params: { provider, subscription_id: subscriptionId },
+    body: { credentials: credentials ?? {} },
+  }),
+  keepResponse,
+  { errorToast: false },
+)
 
 export type BuildTriggerSubscriptionPayload = {
   provider: string
@@ -448,35 +486,22 @@ export type BuildTriggerSubscriptionPayload = {
   parameters?: Record<string, unknown>
 }
 
-export function buildTriggerSubscriptionMutationOptions() {
-  return mutationOptions({
-    mutationKey:
-      consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.builder.build.bySubscriptionBuilderId.post.mutationKey(),
-    mutationFn: (payload: BuildTriggerSubscriptionPayload) => {
-      const { provider, subscriptionBuilderId, ...body } = payload
-      return consoleClient.workspaces.current.triggerProvider.byProvider.subscriptions.builder.build.bySubscriptionBuilderId.post(
-        {
-          params: { provider, subscription_builder_id: subscriptionBuilderId },
-          body,
-        },
-      )
-    },
-  })
-}
+export const buildTriggerSubscriptionMutationOptions = createTriggerMutationOptions(
+  () =>
+    consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.builder.build.bySubscriptionBuilderId.post.mutationOptions(),
+  ({ provider, subscriptionBuilderId, ...body }: BuildTriggerSubscriptionPayload) => ({
+    params: { provider, subscription_builder_id: subscriptionBuilderId },
+    body,
+  }),
+  keepResponse,
+)
 
-export function deleteTriggerSubscriptionMutationOptions() {
-  return mutationOptions({
-    mutationKey:
-      consoleQuery.workspaces.current.triggerProvider.bySubscriptionId.subscriptions.delete.post.mutationKey(),
-    mutationFn: (subscriptionId: string) => {
-      return consoleClient.workspaces.current.triggerProvider.bySubscriptionId.subscriptions.delete.post(
-        {
-          params: { subscription_id: subscriptionId },
-        },
-      )
-    },
-  })
-}
+export const deleteTriggerSubscriptionMutationOptions = createTriggerMutationOptions(
+  () =>
+    consoleQuery.workspaces.current.triggerProvider.bySubscriptionId.subscriptions.delete.post.mutationOptions(),
+  (subscriptionId: string) => ({ params: { subscription_id: subscriptionId } }),
+  keepResponse,
+)
 
 type UpdateTriggerSubscriptionPayload = {
   subscriptionId: string
@@ -486,42 +511,39 @@ type UpdateTriggerSubscriptionPayload = {
   credentials?: Record<string, CredentialValue>
 }
 
-export function updateTriggerSubscriptionMutationOptions() {
-  return mutationOptions({
-    mutationKey:
-      consoleQuery.workspaces.current.triggerProvider.bySubscriptionId.subscriptions.update.post.mutationKey(),
-    mutationFn: (payload: UpdateTriggerSubscriptionPayload) => {
-      const { subscriptionId, ...body } = payload
-      return consoleClient.workspaces.current.triggerProvider.bySubscriptionId.subscriptions.update.post(
-        {
-          params: { subscription_id: subscriptionId },
-          body,
-        },
-      )
-    },
-  })
-}
+export const updateTriggerSubscriptionMutationOptions = createTriggerMutationOptions(
+  () =>
+    consoleQuery.workspaces.current.triggerProvider.bySubscriptionId.subscriptions.update.post.mutationOptions(),
+  ({ subscriptionId, ...body }: UpdateTriggerSubscriptionPayload) => ({
+    params: { subscription_id: subscriptionId },
+    body,
+  }),
+  keepResponse,
+)
 
 export function triggerSubscriptionBuilderLogsQueryOptions(
-  provider: string,
-  subscriptionBuilderId: string,
+  provider: string | undefined,
+  subscriptionBuilderId: string | undefined,
   enabled = true,
 ) {
   return consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.builder.logs.bySubscriptionBuilderId.get.queryOptions(
     {
-      input: { params: { provider, subscription_builder_id: subscriptionBuilderId } },
+      input:
+        provider && subscriptionBuilderId
+          ? { params: { provider, subscription_builder_id: subscriptionBuilderId } }
+          : skipToken,
       select: normalizeTriggerLogsResponse,
-      enabled: enabled && !!provider && !!subscriptionBuilderId,
+      enabled,
     },
   )
 }
 
 // ===== OAuth Management =====
-export function triggerOAuthConfigQueryOptions(provider: string, enabled = true) {
+export function triggerOAuthConfigQueryOptions(provider: string | undefined, enabled = true) {
   return consoleQuery.workspaces.current.triggerProvider.byProvider.oauth.client.get.queryOptions({
-    input: { params: { provider } },
+    input: provider ? { params: { provider } } : skipToken,
     select: normalizeTriggerOAuthConfig,
-    enabled: enabled && !!provider,
+    enabled,
   })
 }
 
@@ -531,51 +553,30 @@ export type ConfigureTriggerOAuthPayload = {
   enabled: boolean
 }
 
-export function configureTriggerOAuthMutationOptions() {
-  return mutationOptions({
-    mutationKey:
-      consoleQuery.workspaces.current.triggerProvider.byProvider.oauth.client.post.mutationKey(),
-    mutationFn: (payload: ConfigureTriggerOAuthPayload) => {
-      const { provider, ...body } = payload
-      return consoleClient.workspaces.current.triggerProvider.byProvider.oauth.client.post({
-        params: { provider },
-        body,
-      })
-    },
-  })
-}
+export const configureTriggerOAuthMutationOptions = createTriggerMutationOptions(
+  () =>
+    consoleQuery.workspaces.current.triggerProvider.byProvider.oauth.client.post.mutationOptions(),
+  ({ provider, ...body }: ConfigureTriggerOAuthPayload) => ({ params: { provider }, body }),
+  keepResponse,
+)
 
-export function deleteTriggerOAuthMutationOptions() {
-  return mutationOptions({
-    mutationKey:
-      consoleQuery.workspaces.current.triggerProvider.byProvider.oauth.client.delete.mutationKey(),
-    mutationFn: (provider: string) => {
-      return consoleClient.workspaces.current.triggerProvider.byProvider.oauth.client.delete({
-        params: { provider },
-      })
-    },
-  })
-}
+export const deleteTriggerOAuthMutationOptions = createTriggerMutationOptions(
+  () =>
+    consoleQuery.workspaces.current.triggerProvider.byProvider.oauth.client.delete.mutationOptions(),
+  (provider: string) => ({ params: { provider } }),
+  keepResponse,
+)
 
-export function initiateTriggerOAuthMutationOptions() {
-  return mutationOptions({
-    meta: { errorToast: false },
-    mutationKey:
-      consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.oauth.authorize.get.mutationKey(),
-    mutationFn: async (provider: string) => {
-      const response =
-        await consoleClient.workspaces.current.triggerProvider.byProvider.subscriptions.oauth.authorize.get(
-          {
-            params: { provider },
-          },
-        )
-      return {
-        authorization_url: response.authorization_url,
-        subscription_builder: normalizeTriggerSubscriptionBuilder(response.subscription_builder),
-      }
-    },
-  })
-}
+export const initiateTriggerOAuthMutationOptions = createTriggerMutationOptions(
+  () =>
+    consoleQuery.workspaces.current.triggerProvider.byProvider.subscriptions.oauth.authorize.get.mutationOptions(),
+  (provider: string) => ({ params: { provider } }),
+  (response) => ({
+    authorization_url: response.authorization_url,
+    subscription_builder: normalizeTriggerSubscriptionBuilder(response.subscription_builder),
+  }),
+  { errorToast: false },
+)
 
 // ===== Dynamic Options Support =====
 type TriggerPluginDynamicOptionsPayload = {
@@ -592,49 +593,39 @@ export function triggerPluginDynamicOptionsQueryOptions(
   payload: TriggerPluginDynamicOptionsPayload,
   enabled = true,
 ) {
-  const isEnabled =
-    enabled &&
-    !!payload.plugin_id &&
-    !!payload.provider &&
-    !!payload.action &&
-    !!payload.parameter &&
-    !!payload.credential_id
+  const { action, credential_id, credentials, parameter, plugin_id, provider } = payload
+  const hasRequiredInput = !!plugin_id && !!provider && !!action && !!parameter && !!credential_id
 
-  if (payload.credentials) {
+  if (credentials) {
     return consoleQuery.workspaces.current.plugin.parameters.dynamicOptionsWithCredentials.post.queryOptions(
       {
-        input: {
-          body: {
-            action: payload.action,
-            credential_id: payload.credential_id,
-            credentials: payload.credentials,
-            parameter: payload.parameter,
-            plugin_id: payload.plugin_id,
-            provider: payload.provider,
-          },
-        },
+        input: hasRequiredInput
+          ? { body: { action, credential_id, credentials, parameter, plugin_id, provider } }
+          : skipToken,
         meta: { errorToast: false },
         select: normalizeDynamicOptionsResponse,
-        enabled: isEnabled,
+        enabled,
         retry: 0,
       },
     )
   }
 
   return consoleQuery.workspaces.current.plugin.parameters.dynamicOptions.get.queryOptions({
-    input: {
-      query: {
-        action: payload.action,
-        credential_id: payload.credential_id,
-        parameter: payload.parameter,
-        plugin_id: payload.plugin_id,
-        provider: payload.provider,
-        provider_type: 'trigger',
-      },
-    },
+    input: hasRequiredInput
+      ? {
+          query: {
+            action,
+            credential_id,
+            parameter,
+            plugin_id,
+            provider,
+            provider_type: 'trigger',
+          },
+        }
+      : skipToken,
     meta: { errorToast: false },
     select: normalizeDynamicOptionsResponse,
-    enabled: isEnabled,
+    enabled,
     retry: 0,
   })
 }
