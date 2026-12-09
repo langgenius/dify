@@ -45,6 +45,7 @@ from dify_agent.protocol import (
     RunLayerSpec,
 )
 from dify_agent.protocol.snapshot import SessionSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 from pydantic_ai.settings import ModelSettings
 
@@ -215,7 +216,7 @@ class AgentBackendOutputConfig(BaseModel):
 
 
 class AgentBackendWorkflowNodeRunInput(BaseModel):
-    """Inputs needed to build the first workflow-node-oriented Agent backend run request."""
+    """Inputs for one Agent backend attempt within a workflow node execution."""
 
     model: AgentBackendModelConfig
     execution_context: DifyExecutionContextLayerConfig
@@ -235,6 +236,7 @@ class AgentBackendWorkflowNodeRunInput(BaseModel):
     include_shell: bool = False
     shell_config: DifyShellLayerConfig | None = None
     session_snapshot: SessionSnapshot | None = None
+    initial_tool_call_limits: dict[str, ToolCallLimitSnapshot] = Field(default_factory=dict)
     include_history: bool = True
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
 
@@ -586,6 +588,7 @@ class AgentBackendRunRequestBuilder:
             idempotency_key=run_input.idempotency_key,
             metadata=run_input.metadata,
             session_snapshot=run_input.session_snapshot,
+            initial_tool_call_limits=run_input.initial_tool_call_limits,
         )
 
 

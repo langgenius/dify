@@ -17,6 +17,7 @@ from dify_agent.protocol import (
     RunLayerSpec,
 )
 from dify_agent.protocol.snapshot import SessionSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot, tool_call_digest
 from flask import Flask
 from sqlalchemy.orm import Session
 
@@ -35,6 +36,7 @@ from core.tools.entities.common_entities import I18nObject, I18nObjectDict
 from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.agent.agent_node import AgentNode as LegacyAgentNode
 from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentDifyToolsBuilder, WorkflowAgentToolLayers
+from core.workflow.nodes.agent_v2.output_failure_orchestrator import FailedOutput, OutputFailureKind
 from core.workflow.nodes.agent_v2.runtime_request_builder import (
     WorkflowAgentRuntimeBuildContext,
     WorkflowAgentRuntimeRequestBuilder,
@@ -562,6 +564,29 @@ def _workflow_user_prompt(result) -> str:
 
     layer = _request_layers(result)[WORKFLOW_USER_PROMPT_LAYER_ID]
     return cast(str, layer["config"]["user"])
+
+
+def test_retry_builds_safe_feedback_and_passes_explicit_reservations() -> None:
+    context = _context()
+    failure = FailedOutput(
+        declared=DeclaredOutputConfig(name="score", type=DeclaredOutputType.NUMBER),
+        failure_kind=OutputFailureKind.TYPE_CHECK,
+        reason="expected number, got str",
+    )
+    digest = tool_call_digest("search")
+    reservations = {
+        digest: ToolCallLimitSnapshot(tool_identity="search", limit=3, used=2, call_ids={"first": 1, "second": 2})
+    }
+    original = WorkflowAgentRuntimeRequestBuilder().build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(
+        replace(context, attempt=1, initial_tool_call_limits=reservations, retry_failures=(failure,))
+    )
+    assert _workflow_user_prompt(result).startswith(_workflow_user_prompt(original))
+    assert '"expected_type": "number"' in _workflow_user_prompt(result)
+    assert "expected number, got str" in _workflow_user_prompt(result)
+    assert result.request.initial_tool_call_limits == reservations
+    assert result.redacted_request["initial_tool_call_limits"] == {digest: reservations[digest].model_dump(mode="json")}
+    assert "initial_tool_call_limits" not in original.redacted_request
 
 
 def _previous_node_prompt_payload(result, selector: str) -> object:
@@ -1941,6 +1966,20 @@ def test_workflow_mixed_uploads_keep_references_and_only_send_images_to_vision_m
         assert isinstance(files[0], dict)
         assert files[0]["delivery"] == "multimodal"
         assert result.redacted_request["composition"]["layers"][2]["config"]["files"][0]["base64_data"] == "[REDACTED]"
+        # Images remain in the restored native history, rather than being
+        # converted and added again; an empty snapshot keeps legacy behavior.
+        converted.clear()
+        snapshot = SessionSnapshot(layers={"history": {"messages": [{"kind": "request"}]}})
+        retry = WorkflowAgentRuntimeRequestBuilder().build(replace(context, attempt=1, session_snapshot=snapshot))
+        assert "user_prompt" not in _request_layers(retry)
+        assert converted == []
+        assert retry.request.session_snapshot == snapshot
+        assert build_file_reference(record_id="image-1") in _workflow_user_prompt(retry)
+        empty = WorkflowAgentRuntimeRequestBuilder().build(
+            replace(context, attempt=1, session_snapshot=SessionSnapshot(layers={}))
+        )
+        assert "user_prompt" in _request_layers(empty)
+        assert converted == ["image.png"]
 
 
 def test_workflow_image_conversion_rejects_non_image_content(monkeypatch: pytest.MonkeyPatch) -> None:
