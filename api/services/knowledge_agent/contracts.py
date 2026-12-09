@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, NamedTuple, Protocol, overload
+from typing import Any, Protocol, overload
 
 from enums.account import TenantAccountRole
 
@@ -26,17 +26,6 @@ class KnowledgeAgentAccessError(Exception):
         self.code = code
         self.message = message
         self.details = details or {}
-
-
-class KnowledgeAgentUrls(NamedTuple):
-    """Public URLs; the MCP resource and the token endpoints live on the API host."""
-
-    issuer: str
-    resource: str
-    authorize: str
-    token: str
-    register: str
-    revocation: str
 
 
 @dataclass(frozen=True, slots=True)

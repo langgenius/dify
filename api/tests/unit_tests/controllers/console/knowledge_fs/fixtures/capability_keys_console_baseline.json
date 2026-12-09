@@ -1,0 +1,9 @@
+{
+"disabled": {"body":{"code":"not_found","message":"The requested URL was not found on the server. If you entered the URL manually please check your spelling and try again.","status":404},"cache_control":null,"engine":[],"forwarded":[],"issued":[],"status":404,"tasks":[]},
+"misconfigured": {"body":{"code":"service_unavailable","message":"Agent Knowledge Base capability issuance is not configured","status":503},"cache_control":null,"engine":[["keys.create",{}]],"forwarded":[],"issued":[],"status":503,"tasks":[]},
+"no_keys": {"body":{"keys":[]},"cache_control":"public, max-age=300, must-revalidate","engine":[["keys.create",{}],["keys.public_jwks",{}]],"forwarded":[],"issued":[],"status":200,"tasks":[]},
+"not_configured": {"body":{"code":"not_found","message":"The requested URL was not found on the server. If you entered the URL manually please check your spelling and try again.","status":404},"cache_control":null,"engine":[["keys.create",{}]],"forwarded":[],"issued":[],"status":404,"tasks":[]},
+"published": {"body":{"keys":[{"alg":"RS256","e":"AQAB","kid":"kid-1","kty":"RSA","n":"abc","use":"sig"}]},"cache_control":"public, max-age=300, must-revalidate","engine":[["keys.create",{}],["keys.public_jwks",{}]],"forwarded":[],"issued":[],"status":200,"tasks":[]},
+"rate_limited": {"body":{"keys":[{"alg":"RS256","e":"AQAB","kid":"kid-1","kty":"RSA","n":"abc","use":"sig"}]},"cache_control":"public, max-age=300, must-revalidate","engine":[["keys.create",{}],["keys.public_jwks",{}]],"forwarded":[],"issued":[],"status":200,"tasks":[]},
+"two_keys": {"body":{"keys":[{"alg":"RS256","e":"AQAB","kid":"kid-1","kty":"RSA","n":"abc","use":"sig"},{"alg":"RS256","e":"AQAB","kid":"kid-2","kty":"RSA","n":"abc","use":"sig"}]},"cache_control":"public, max-age=300, must-revalidate","engine":[["keys.create",{}],["keys.public_jwks",{}]],"forwarded":[],"issued":[],"status":200,"tasks":[]}
+}

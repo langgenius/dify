@@ -28,8 +28,7 @@ const service = vi.hoisted(() => ({
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   const queries = Object.fromEntries(
     ['apps.byAppId', 'datasets.byDatasetId'].flatMap((resource) => {
       const path = `workspaces.current.rbac.${resource}`
@@ -55,9 +54,9 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       ...queries,
+      ...mutations,
       'workspaces.current.members.get': service.candidates,
     }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, mutations),
   }
 })
 
