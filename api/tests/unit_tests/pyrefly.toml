@@ -107,7 +107,6 @@ project-excludes = [
   "../e2e_tests/contracts/libs/_human_input/test_models.py",
   "libs/broadcast_channel/redis/test_streams_channel.py",
   "services/agent/test_config_service.py",
-  "services/agent/test_roster_service.py",
   "services/data_migration/test_export_service.py",
   "services/rag_pipeline/test_rag_pipeline.py",
   "services/rag_pipeline/test_rag_pipeline_task_proxy.py",
