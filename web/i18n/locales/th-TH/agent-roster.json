@@ -272,7 +272,6 @@
   "external.workflow.waitLimit.unit": "นาที",
   "external.workflow.waiting": "กำลังรอให้เอเจนต์ภายนอกทำงานเสร็จ งานนี้จะดำเนินต่อโดยอัตโนมัติ",
   "roster.clearFilters": "ล้างตัวกรอง",
-  "roster.createAgent": "สร้างตัวแทน",
   "roster.createDialog.description": "สร้าง Agent ที่นำกลับมาใช้ใหม่ได้ในเวิร์กสเปซนี้",
   "roster.createDialog.title": "สร้างตัวแทน",
   "roster.createForm.changeIcon": "เปลี่ยนไอคอนตัวแทน",

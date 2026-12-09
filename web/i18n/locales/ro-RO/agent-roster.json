@@ -275,7 +275,6 @@
   "external.workflow.waitLimit.unit": "min",
   "external.workflow.waiting": "Se așteaptă finalizarea agentului extern. Această sarcină se reia automat.",
   "roster.clearFilters": "Șterge filtrele",
-  "roster.createAgent": "Creează agent",
   "roster.createDialog.description": "Creați un Agent reutilizabil în acest workspace.",
   "roster.createDialog.title": "Creează agent",
   "roster.createForm.changeIcon": "Schimbă pictograma agentului",

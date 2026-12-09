@@ -1,7 +1,8 @@
 import type { Import, PostAppsImportsData } from '@dify/contracts/api/console/apps/types.gen'
+import type { AlertDialogActions, AlertDialogProps } from '@langgenius/dify-ui/alert-dialog'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { createElement, useState } from 'react'
+import { createElement, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { usePluginDependencies } from '@/app/components/workflow/plugin-dependency/hooks'
 import { toast } from '@/app/notifications'
@@ -63,6 +64,7 @@ export function useAppImport() {
     }),
   )
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null)
+  const versionConfirmActionsRef = useRef<AlertDialogActions>(null)
 
   const notifyFailure = (description?: string | null) =>
     toast.error(
@@ -146,9 +148,6 @@ export function useAppImport() {
     await completeImport(response, callbacks)
   }
 
-  const closeVersionConfirm = () =>
-    setPendingImport((current) => current && { ...current, open: false })
-
   const confirmPendingImport = async () => {
     if (!pendingImport?.open || confirmMutation.isPending) return
 
@@ -164,7 +163,7 @@ export function useAppImport() {
       notifyFailure(response.error)
       return
     }
-    closeVersionConfirm()
+    versionConfirmActionsRef.current?.close()
     await completeImport(response, pendingImport.callbacks)
   }
 
@@ -178,11 +177,13 @@ export function useAppImport() {
       open: pendingImport?.open ?? false,
       versions: pendingImport?.versions,
       confirmLoading: confirmMutation.isPending,
+      actionsRef: versionConfirmActionsRef,
       onConfirm: confirmPendingImport,
-      onCancel: () => {
-        closeVersionConfirm()
-        pendingImport?.callbacks.onAbandoned?.()
-      },
+      onOpenChange: ((nextOpen, details) => {
+        if (nextOpen) return
+        setPendingImport((current) => current && { ...current, open: false })
+        if (details.reason !== 'imperative-action') pendingImport?.callbacks.onAbandoned?.()
+      }) satisfies AlertDialogProps['onOpenChange'],
     },
   }
 }

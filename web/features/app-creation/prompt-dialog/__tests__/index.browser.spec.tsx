@@ -63,7 +63,7 @@ describe('Builder prompt input', () => {
         <CreateAppPromptDialog
           open
           mode="workflow"
-          onClose={vi.fn()}
+          onOpenChange={vi.fn()}
           onCreate={onCreate}
           isCreating={false}
           disabled={false}

@@ -1,15 +1,18 @@
 import type { Import } from '@dify/contracts/api/console/apps/types.gen'
+import type { AppImportCallbacks } from '../use-app-import'
 import type { consoleClient } from '@/service/console'
 import {
   zGetAppsByAppIdResponse,
   zPostAppsImportsResponse,
 } from '@dify/contracts/api/console/apps/zod.gen'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
 import { httpErrorFromResponse } from '@/service/http-error'
-import { renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import DSLConfirmModal from '../dsl-version-confirm-dialog'
 import { useAppImport } from '../use-app-import'
 
 const mockPush = vi.hoisted(() => vi.fn())
@@ -27,11 +30,33 @@ const createImport = (overrides: Partial<Import> = {}) =>
     status: DSLImportStatus.PENDING,
     ...overrides,
   })
-const renderImport = () =>
-  renderHookWithConsoleQuery(useAppImport, {
-    workspacePermissionKeys: ['app.create_and_management'],
-    systemFeatures: { rbac_enabled: true },
-  })
+const consoleOptions = {
+  workspacePermissionKeys: ['app.create_and_management'],
+  systemFeatures: { rbac_enabled: true },
+}
+const renderImport = () => renderHookWithConsoleQuery(useAppImport, consoleOptions)
+const renderImportWithConfirm = (callbacks: AppImportCallbacks) => {
+  function ImportWithConfirm() {
+    const appImport = useAppImport()
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() =>
+            void appImport.startImport(
+              { mode: DSLImportMode.YAML_CONTENT, yaml_content: 'app: demo' },
+              callbacks,
+            )
+          }
+        >
+          Import
+        </button>
+        <DSLConfirmModal {...appImport.versionConfirm} />
+      </>
+    )
+  }
+  return renderWithConsoleQuery(<ImportWithConfirm />, consoleOptions)
+}
 const toastMocks = vi.hoisted(() => ({
   error: vi.fn(),
   success: vi.fn(),
@@ -191,28 +216,22 @@ describe('useAppImport', () => {
     mockImportDSL.mockResolvedValue(createImport({ app_mode: 'agent' }))
     mockImportDSLConfirm.mockResolvedValue(completedResponse)
     checkDependencies.mockReturnValue(pluginCheck.promise)
-    const { result } = renderImport()
+    const user = userEvent.setup()
+    renderImportWithConfirm({ onCompleted, onAbandoned })
 
-    await act(async () => {
-      await result.current.startImport(
-        { mode: DSLImportMode.YAML_CONTENT, yaml_content: 'app: demo' },
-        { onCompleted, onAbandoned },
-      )
-    })
-    let confirmPromise: Promise<void> | undefined
-    act(() => {
-      confirmPromise = result.current.versionConfirm.onConfirm()
-    })
+    await user.click(screen.getByRole('button', { name: 'Import' }))
+    const confirmation = await screen.findByRole('alertdialog')
+    await user.click(within(confirmation).getByRole('button', { name: 'app.newApp.Confirm' }))
     await waitFor(() => {
       expect(checkDependencies).toHaveBeenCalledWith({ params: { app_id: 'app-1' } })
     })
-    expect(result.current.versionConfirm.open).toBe(false)
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(mockPush).not.toHaveBeenCalled()
 
     await act(async () => {
       pluginCheck.resolve({ leaked_dependencies: [] })
-      await confirmPromise
     })
+    await waitFor(() => expect(mockPush).toHaveBeenCalledOnce())
 
     expect(mockImportDSLConfirm).toHaveBeenCalledExactlyOnceWith({
       params: { import_id: 'import-1' },
@@ -229,18 +248,14 @@ describe('useAppImport', () => {
   it('abandons the import when the version confirmation is cancelled', async () => {
     mockImportDSL.mockResolvedValue(createImport())
     const onAbandoned = vi.fn()
-    const { result } = renderImport()
+    const user = userEvent.setup()
+    renderImportWithConfirm({ onAbandoned })
 
-    await act(async () => {
-      await result.current.startImport(
-        { mode: DSLImportMode.YAML_CONTENT, yaml_content: 'app: demo' },
-        { onAbandoned },
-      )
-    })
-    expect(result.current.versionConfirm.open).toBe(true)
-    act(() => result.current.versionConfirm.onCancel())
+    await user.click(screen.getByRole('button', { name: 'Import' }))
+    const confirmation = await screen.findByRole('alertdialog')
+    await user.click(within(confirmation).getByRole('button', { name: 'app.newApp.Cancel' }))
 
-    expect(result.current.versionConfirm.open).toBe(false)
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(onAbandoned).toHaveBeenCalledOnce()
     expect(mockImportDSLConfirm).not.toHaveBeenCalled()
   })
