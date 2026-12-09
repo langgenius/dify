@@ -64,6 +64,7 @@ from repositories.agent.agent_roster_repository import (
     load_published_references_by_agent_id,
 )
 from repositories.agent.agent_runtime_app import (
+    create_backing_agent_for_app,
     create_workflow_only_agent,
     find_runtime_resolvable_agent,
     get_or_create_agent_build_conversation,
@@ -88,7 +89,6 @@ from services.agent.console_runtime import AgentConsoleRuntime
 from services.agent.errors import (
     InvalidComposerConfigError,
 )
-from services.agent.roster_service import AgentRosterService
 from services.agent.version_store import AgentVersionUnavailableError
 from services.agent.workflow_composer_store import (
     WorkflowComposerBindingChangedError,
@@ -2187,13 +2187,11 @@ class TestAgentAppBackingAgent:
     ``Agent.app_id``. ``AppService.create_app`` builds the backing agent inside
     its own transaction, so the helper must add+flush without committing."""
 
-    def test_create_backing_agent_for_app_links_app_and_seeds_default_soul(
-        self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-    ):
+    def test_create_backing_agent_for_app_links_app_and_seeds_default_soul(self, sqlite_session: Session):
         session = sqlite_session
         transaction = session.begin()
-        service = AgentRosterService(session)
-        agent = service.create_backing_agent_for_app(
+        agent = create_backing_agent_for_app(
+            session,
             tenant_id="tenant-1",
             account_id="account-1",
             app_id="app-1",

@@ -1351,7 +1351,6 @@ forbidden_modules =
     services.conversation_service
     services.workflow_service
     services.agent.runtime_config_service
-    services.agent.roster_service
 allow_indirect_imports = True
 
 [importlinter:contract:message-more-like-this-boundary]
@@ -1714,14 +1713,13 @@ forbidden_modules =
     werkzeug
 
 [importlinter:contract:console-agent-runtime-controller-boundary]
-name = Console Agent chat and audio handlers do not import repositories or the legacy roster service directly
+name = Console Agent chat and audio handlers do not import repositories directly
 type = forbidden
 source_modules =
     controllers.console.app.audio
     controllers.console.app.completion
 forbidden_modules =
     repositories
-    services.agent.roster_service
 # The files still host legacy App handlers. Agent routes reach the runtime
 # through the composition root, which imports concrete repositories.
 allow_indirect_imports = True
@@ -2147,7 +2145,6 @@ source_modules =
     repositories.agent.agent_package_resources
     repositories.agent.agent_skill_bindings
 forbidden_modules =
-    services.agent.roster_service
     services.agent.invite_options
     services.agent.dsl_service
     services.agent.roster_package
@@ -2209,15 +2206,6 @@ forbidden_modules =
     repositories
     sqlalchemy
     werkzeug
-allow_indirect_imports = True
-
-[importlinter:contract:agent-legacy-roster-service-boundary]
-name = Legacy Agent roster service does not depend on the new roster repository
-type = forbidden
-source_modules =
-    services.agent.roster_service
-forbidden_modules =
-    repositories.agent.agent_roster_repository
 allow_indirect_imports = True
 
 [importlinter:contract:agent-app-repository-boundary]
@@ -2293,12 +2281,11 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:agent-sandbox-repository-boundary]
-name = Agent Sandbox persistence does not call legacy roster or workspace services
+name = Agent Sandbox persistence does not call the legacy workspace service
 type = forbidden
 source_modules =
     repositories.agent.agent_sandbox_repository
 forbidden_modules =
-    services.agent.roster_service
     services.agent.workspace_service
 allow_indirect_imports = True
 
@@ -2334,7 +2321,6 @@ forbidden_modules =
     models.model
     repositories
     services.agent.composer_service
-    services.agent.roster_service
     sqlalchemy
     tasks
 allow_indirect_imports = True
@@ -2353,16 +2339,6 @@ forbidden_modules =
     repositories
     sqlalchemy
     werkzeug
-allow_indirect_imports = True
-
-[importlinter:contract:agent-observability-repository-boundary]
-name = Agent observability queries do not depend on legacy Agent service implementations
-type = forbidden
-source_modules =
-    repositories.agent.agent_observability_repository
-    repositories.agent.agent_runtime_app
-forbidden_modules =
-    services.agent.roster_service
 allow_indirect_imports = True
 
 [importlinter:contract:agent-workspace-allocation-service-boundary]
@@ -2558,7 +2534,6 @@ forbidden_modules =
     controllers
     services.agent.composer_service
     services.agent.knowledge_spaces
-    services.agent.roster_service
     services.agent.workflow_composer
     services.app_service
     services.skill_management_service
