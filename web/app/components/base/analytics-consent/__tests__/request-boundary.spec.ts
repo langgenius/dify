@@ -1,6 +1,7 @@
 import { getCloudAnalyticsScope } from '../request-boundary'
 
 const baseRequest = {
+  cookieYesSiteKey: 'console-site-key',
   deploymentEdition: 'CLOUD',
   isProd: true,
   requestHost: 'cloud.dify.ai',
@@ -18,6 +19,7 @@ describe('cloud analytics request boundary', () => {
   })
 
   it.each([
+    { cookieYesSiteKey: '', reason: 'missing CookieYes site key' },
     { deploymentEdition: 'COMMUNITY' as const, reason: 'non-Cloud edition' },
     { isProd: false, reason: 'non-production environment' },
     { requestHost: 'another-app.example.com', reason: 'unconfigured published app host' },

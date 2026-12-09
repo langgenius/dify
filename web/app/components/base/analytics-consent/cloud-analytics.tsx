@@ -13,6 +13,7 @@ export async function CloudAnalytics() {
   const requestHeaders = await headers()
   const requestHost = requestHeaders.get('x-forwarded-host') || requestHeaders.get('host')
   const scope = getCloudAnalyticsScope({
+    cookieYesSiteKey: COOKIEYES_SITE_KEY,
     deploymentEdition: systemFeatures.deployment_edition,
     isProd: IS_PROD,
     requestHost,

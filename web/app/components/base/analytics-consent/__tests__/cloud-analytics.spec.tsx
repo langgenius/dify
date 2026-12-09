@@ -101,15 +101,22 @@ describe('CloudAnalytics', () => {
     queryClient.clear()
   })
 
-  it('uses the Console site key on the Console host when both keys are set', async () => {
-    await renderCloudAnalytics()
-    expect(mockBoundary).toHaveBeenCalledWith({
-      cookieYesSiteKey: 'console-site-key',
-      nonce: 'test-nonce',
-      webAppOnly: false,
-      isEmbedded: false,
-    })
-  })
+  it.each([
+    { key: 'webapp-site-key', status: 'configured' },
+    { key: '', status: 'unset' },
+  ])(
+    'uses the Console site key on the Console host with the Web App key $status',
+    async ({ key }) => {
+      configState.webAppCookieYesSiteKey = key
+      await renderCloudAnalytics()
+      expect(mockBoundary).toHaveBeenCalledWith({
+        cookieYesSiteKey: 'console-site-key',
+        nonce: 'test-nonce',
+        webAppOnly: false,
+        isEmbedded: false,
+      })
+    },
+  )
 
   it('uses the Web App site key and consumer analytics on the forwarded Web App host', async () => {
     mockHeadersGet.mockImplementation((name: string) => {
@@ -135,28 +142,19 @@ describe('CloudAnalytics', () => {
     expect(getAnalyticsConsent()).toBe('disabled')
   })
 
-  it('enables Web App analytics when only the Web App site key is configured', async () => {
-    configState.cookieYesSiteKey = ''
-    mockHeadersGet.mockImplementation((name: string) => (name === 'host' ? 'udify.app' : null))
+  it.each(['cloud.dify.ai', 'udify.app'])(
+    'disables analytics on %s without the Console site key',
+    async (host) => {
+      configState.cookieYesSiteKey = ''
+      mockHeadersGet.mockImplementation((name: string) => (name === 'host' ? host : null))
 
-    await renderCloudAnalytics()
+      await renderCloudAnalytics()
 
-    expect(mockBoundary).toHaveBeenCalledWith({
-      cookieYesSiteKey: 'webapp-site-key',
-      webAppOnly: true,
-      isEmbedded: false,
-    })
-  })
-
-  it('disables Console analytics when only the Web App site key is configured', async () => {
-    configState.cookieYesSiteKey = ''
-
-    await renderCloudAnalytics()
-
-    expect(mockBoundary).not.toHaveBeenCalled()
-    const { getAnalyticsConsent } = await import('../consent-store')
-    expect(getAnalyticsConsent()).toBe('disabled')
-  })
+      expect(mockBoundary).not.toHaveBeenCalled()
+      const { getAnalyticsConsent } = await import('../consent-store')
+      expect(getAnalyticsConsent()).toBe('disabled')
+    },
+  )
 
   it.each(['iframe', 'frame'])(
     'passes the %s document context to the layout boundary',
