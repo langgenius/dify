@@ -28,6 +28,9 @@ class ConsoleFeatureResponse(FeatureModel, ResponseModel):
         description="Whether Console exposes EndUser authentication configuration for workflow tool nodes. "
         "Does not control WebApp login, Guest personal Connections, or runtime authorization."
     )
+    webapp_account_login_enabled: bool = Field(
+        description="Whether Account login is enabled for Web Apps and the personal Web App portal."
+    )
     workflow_agent_text_variable_character_limit: int = Field(
         description="Maximum characters retained from each text variable referenced in a Workflow Agent task.",
     )
@@ -78,16 +81,18 @@ class FeatureApi(Resource):
     def get(self, request_context: RequestContext):
         """Get workspace features and Console-only limits and settings.
 
-        Preconditions: an admitted Console account has an active workspace; the
-        Console feature flag comes only from trusted deployment configuration.
-        Postconditions: report workspace features, EndUser auth configuration availability,
-        and the limit enforced by Workflow Agent. Feature-query failures propagate unchanged.
+        Preconditions: an admitted Console account has an active workspace, and
+        trusted deployment configuration supplies the EndUser feature flags.
+        Postconditions: report workspace features, the independent workflow tool
+        configuration and Web App Account login gates, and the Workflow Agent text
+        variable limit. Feature-query failures propagate unchanged.
         """
         return dump_response(
             ConsoleFeatureResponse,
             {
                 **application_services().feature_queries.get_features(request_context).model_dump(mode="json"),
                 "end_user_auth_enabled": dify_config.CONSOLE_END_USER_AUTH_ENABLED,
+                "webapp_account_login_enabled": dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED,
                 "workflow_agent_text_variable_character_limit": WORKFLOW_AGENT_TEXT_VARIABLE_CHARACTER_LIMIT,
             },
         )

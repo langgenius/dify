@@ -72,6 +72,7 @@ class TestFeatureApi:
         assert result == {
             **features.model_dump(mode="json"),
             "end_user_auth_enabled": feature.dify_config.CONSOLE_END_USER_AUTH_ENABLED,
+            "webapp_account_login_enabled": feature.dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED,
             "workflow_agent_text_variable_character_limit": 4000,
         }
         assert result["apps"] == {"size": 3, "limit": 10}
@@ -91,9 +92,9 @@ class TestFeatureApi:
         assert set(schema["properties"]) == set(result) | {"app_runs"}
         get_features.assert_called_once_with(request_context)
 
-    def test_end_user_auth_flag_is_a_required_console_only_boolean(self) -> None:
+    @pytest.mark.parametrize("field", ["end_user_auth_enabled", "webapp_account_login_enabled"])
+    def test_end_user_feature_flags_are_required_console_only_booleans(self, field: str) -> None:
         schema = feature.ConsoleFeatureResponse.model_json_schema(mode="serialization")
-        field = "end_user_auth_enabled"
 
         assert field in schema["required"]
         assert schema["properties"][field]["type"] == "boolean"
@@ -103,13 +104,16 @@ class TestFeatureApi:
         assert "account_login_enabled" not in schema["properties"]
         assert "allow_anonymous_end_user_auth" not in schema["properties"]
 
-    def test_missing_end_user_auth_flag_cannot_default_to_disabled(self) -> None:
+    def test_missing_end_user_feature_flags_cannot_default_to_disabled(self) -> None:
         with pytest.raises(ValidationError) as error:
             feature.ConsoleFeatureResponse.model_validate(
                 {**FeatureModel().model_dump(mode="json"), "workflow_agent_text_variable_character_limit": 4000}
             )
 
-        assert error.value.errors(include_input=False)[0]["loc"] == ("end_user_auth_enabled",)
+        assert {issue["loc"] for issue in error.value.errors(include_input=False)} == {
+            ("end_user_auth_enabled",),
+            ("webapp_account_login_enabled",),
+        }
 
 
 class TestFeatureVectorSpaceApi:
@@ -365,7 +369,7 @@ def test_public_system_features_exposes_gate_without_account_app_or_provider(
 @pytest.mark.parametrize("end_user_auth_enabled", [False, True])
 @pytest.mark.parametrize("account_login_enabled", [False, True])
 @pytest.mark.parametrize("allow_anonymous", [False, True])
-def test_authenticated_workspace_features_exposes_console_gate_independent_of_webapp_policies(
+def test_authenticated_workspace_features_exposes_independent_end_user_gates(
     monkeypatch: pytest.MonkeyPatch,
     account_application_services: ApplicationServices,
     enabled: bool,
@@ -397,6 +401,7 @@ def test_authenticated_workspace_features_exposes_console_gate_independent_of_we
     assert response.status_code == 200
     payload = response.get_json()
     assert payload["end_user_auth_enabled"] is end_user_auth_enabled
+    assert payload["webapp_account_login_enabled"] is account_login_enabled
     assert payload["workflow_agent_text_variable_character_limit"] == 4000
     assert "account_login_enabled" not in payload
     assert "allow_anonymous_end_user_auth" not in payload
@@ -434,7 +439,8 @@ def test_workspace_features_still_require_authentication(monkeypatch: pytest.Mon
     assert response.status_code == 401
     assert b"agent_tracing_api_collection_enabled" not in response.data
     assert b"end_user_auth_enabled" not in response.data
-    assert b"account_login_enabled" not in response.data
+    assert b"webapp_account_login_enabled" not in response.data
+    assert b'"account_login_enabled"' not in response.data
     assert b"allow_anonymous_end_user_auth" not in response.data
 
 
