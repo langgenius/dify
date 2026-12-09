@@ -28,7 +28,6 @@ from models.agent import (
     AgentConfigDraftType,
     AgentConfigSnapshot,
     AgentKind,
-    AgentQuotaStatus,
     AgentScope,
     AgentSource,
     AgentStatus,
@@ -103,7 +102,6 @@ def _add_roster_agent(
     account_id: str,
     name: str,
     status: AgentStatus = AgentStatus.ACTIVE,
-    quota_status: AgentQuotaStatus = AgentQuotaStatus.NORMAL,
     scope: AgentScope = AgentScope.ROSTER,
     source: AgentSource = AgentSource.ROSTER,
 ) -> Agent:
@@ -116,7 +114,6 @@ def _add_roster_agent(
         scope=scope,
         source=source,
         status=status,
-        quota_status=quota_status,
         created_by=account_id,
         updated_by=account_id,
     )
@@ -162,7 +159,7 @@ class _EmptyRecommendedSources:
         del app_id, version_id
 
 
-def test_preflight_uses_projection_for_stale_billing_unlimited_non_cloud_and_outage(
+def test_preflight_uses_database_counts_for_stale_billing_unlimited_non_cloud_and_outage(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
@@ -195,7 +192,7 @@ def test_preflight_uses_projection_for_stale_billing_unlimited_non_cloud_and_out
         )
 
     config_overrides(DEPLOYMENT_EDITION="CLOUD")
-    # Stale-high Billing size=99 must not block when actual DB projection usage is 0 and limit is 1.
+    # Stale-high Billing size=99 must not block when database usage is 0 and limit is 1.
     _patch_features(monkeypatch, size=99, limit=1)
     assert AppQuotaService.check_preflight_quota(
         tenant_id=tenant_id,
@@ -210,10 +207,10 @@ def test_preflight_uses_projection_for_stale_billing_unlimited_non_cloud_and_out
             tenant_id=tenant_id,
             account_id=account.id,
             name="Disabled Roster",
-            quota_status=AgentQuotaStatus.DISABLED,
+            status=AgentStatus.DISABLED,
         )
 
-    # Stale-low Billing size=0 must still reject because actual DB projection usage is 1 out of limit=1.
+    # Stale-low Billing size=0 must still reject because database usage is 1 out of limit=1.
     _patch_features(monkeypatch, size=0, limit=1)
     with pytest.raises(NoPermissionError, match="limit"):
         AppQuotaService.check_preflight_quota(
@@ -354,7 +351,7 @@ def test_app_lifecycle_gateway_and_workflow_tool_plan_enforce_projected_quota(
     with sqlite_session_factory() as session:
         assert count_app_quota_resources(session, tenant_id=tenant_id) == 1
 
-    # Workflow tool planning counts missing tools + creates_root_app against the shared projection.
+    # Workflow tool planning counts missing tools plus the new root App.
     transfers = AppTransferGateway(
         session_factory=sqlite_session_factory,
         dsl_factory=AppDslService,
@@ -450,7 +447,7 @@ def test_dsl_import_overwrite_and_pending_confirm_enforce_quota(
         assert overwrite.app_id == existing_app_id
         assert overwrite.app_created is False
 
-    # Pending confirmation rechecks the live projection after usage fills up.
+    # Pending confirmation recounts after the last slot is taken.
     pending_id = str(uuid4())
     pending = PendingData(
         import_mode=ImportMode.YAML_CONTENT,
@@ -868,7 +865,7 @@ def test_roster_service_and_composer_enforce_quota_and_exempt_non_growth_saves(
         )
 
 
-def test_openapi_check_app_quota_uses_shared_projection(
+def test_openapi_check_app_quota_counts_apps_and_roster_agents(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],

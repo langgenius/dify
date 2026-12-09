@@ -4051,7 +4051,7 @@ export const zAgentSource = z.enum(['agent_app', 'imported', 'roster', 'system',
  *
  * Soft lifecycle state for Agent records.
  */
-export const zAgentStatus = z.enum(['active', 'archived'])
+export const zAgentStatus = z.enum(['active', 'archived', 'disabled'])
 
 /**
  * AgentComposerAgentResponse

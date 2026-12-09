@@ -128,10 +128,13 @@ def _create_evaluation(harness: Harness, *, agent_id: str, tenant_id: str) -> tu
         return config.id, run.id, item.id
 
 
+@pytest.mark.parametrize("status", [AgentStatus.ACTIVE, AgentStatus.DISABLED])
 def test_delete_archives_agent_and_removes_access_grants_before_cleanup(
-    harness: Harness, cleanup: RecordedCleanup
+    harness: Harness, cleanup: RecordedCleanup, status: AgentStatus
 ) -> None:
     agent_id, app_id = harness.create_agent(published=True)
+    with harness.sessions.begin() as session:
+        session.get_one(Agent, agent_id).status = status
     token_id = _create_access_token(harness, app_id)
 
     response = harness.client.delete(f"/console/api/agent/{agent_id}", headers=harness.headers)

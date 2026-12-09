@@ -172,7 +172,7 @@ def test_agent_table_uses_db_unique_constraint_for_active_roster_names() -> None
     assert roster_unique_name.computed is not None
     computed_sql = str(roster_unique_name.computed.sqltext)
     assert "scope = 'roster'" in computed_sql
-    assert "status = 'active'" in computed_sql
+    assert "status IN ('active', 'disabled')" in computed_sql
 
     indexes = {str(index.name): tuple(column.name for column in index.columns) for index in agent_table.indexes}
     assert indexes["agent_tenant_updated_at_idx"] == ("tenant_id", "updated_at")

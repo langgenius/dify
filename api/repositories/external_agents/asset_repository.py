@@ -86,7 +86,7 @@ class ExternalAssetRepository:
     ) -> tuple[Agent, ExternalAgentHead]:
         stmt = cls._statement(tenant_id).where(Agent.id == agent_id)
         if not allow_deleted:
-            stmt = stmt.where(Agent.status == AgentStatus.ACTIVE, ExternalAgentHead.deleted_at.is_(None))
+            stmt = stmt.where(Agent.status != AgentStatus.ARCHIVED, ExternalAgentHead.deleted_at.is_(None))
         if lock:
             stmt = stmt.with_for_update()
         row = session.execute(stmt).one_or_none()
@@ -174,7 +174,7 @@ class ExternalAssetRepository:
         None withholds this detail, while an empty readable set yields zero.
         """
         stmt = self._statement(tenant_id).where(
-            Agent.status == AgentStatus.ACTIVE, ExternalAgentHead.deleted_at.is_(None)
+            Agent.status != AgentStatus.ARCHIVED, ExternalAgentHead.deleted_at.is_(None)
         )
         if keyword:
             stmt = stmt.where(Agent.name.ilike("%" + escape_like_pattern(keyword) + "%", escape="\\"))

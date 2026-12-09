@@ -100,11 +100,11 @@ def project_referencing_workflow(reference: PublishedWorkflowReference) -> Agent
 
 
 def build_roster_agents_stmt(*, tenant_id: str, keyword: str | None = None) -> Select[tuple[Agent]]:
-    """Build the active roster query for one tenant, optionally filtered by name."""
+    """Build the non-archived roster query for one tenant, optionally filtered by name."""
     stmt = select(Agent).where(
         Agent.tenant_id == tenant_id,
         Agent.scope == AgentScope.ROSTER,
-        Agent.status == AgentStatus.ACTIVE,
+        Agent.status != AgentStatus.ARCHIVED,
     )
     if keyword:
         escaped_keyword = escape_like_pattern(keyword)

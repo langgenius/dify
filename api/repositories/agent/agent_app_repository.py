@@ -314,7 +314,7 @@ class AgentAppRepository:
                 select(Agent.name).where(
                     Agent.tenant_id == tenant_id,
                     Agent.scope == AgentScope.ROSTER,
-                    Agent.status == AgentStatus.ACTIVE,
+                    Agent.status != AgentStatus.ARCHIVED,
                     Agent.name.in_(candidates),
                 )
             )
@@ -447,7 +447,7 @@ class AgentAppRepository:
                 Agent.app_id.in_(app_ids),
                 Agent.scope == AgentScope.ROSTER,
                 Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-                Agent.status == AgentStatus.ACTIVE,
+                Agent.status != AgentStatus.ARCHIVED,
             )
         ).all()
         return {agent.app_id: agent for agent in agents if agent.app_id and agent.id}
@@ -464,7 +464,7 @@ class AgentAppRepository:
                 Agent.app_id.is_not(None),
                 Agent.scope == AgentScope.ROSTER,
                 Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-                Agent.status == AgentStatus.ACTIVE,
+                Agent.status != AgentStatus.ARCHIVED,
             )
         ).all()
         return sorted({str(app_id) for app_id in app_ids if app_id})
@@ -502,7 +502,7 @@ class AgentAppRepository:
                 select(Agent).where(
                     Agent.tenant_id == context.active_workspace_id,
                     Agent.id == agent_id,
-                    Agent.status == AgentStatus.ACTIVE,
+                    Agent.status != AgentStatus.ARCHIVED,
                 )
             )
             if agent is None:
@@ -536,7 +536,7 @@ class AgentAppRepository:
                 select(Agent).where(
                     Agent.tenant_id == context.active_workspace_id,
                     Agent.id == agent_id,
-                    Agent.status == AgentStatus.ACTIVE,
+                    Agent.status != AgentStatus.ARCHIVED,
                 )
             )
             if agent is None or (agent.backing_app_id or agent.app_id) != app_id:
@@ -559,7 +559,7 @@ class AgentAppRepository:
         with self._session_factory.begin() as session:
             agent = session.scalar(
                 select(Agent)
-                .where(Agent.tenant_id == tenant_id, Agent.id == agent_id, Agent.status == AgentStatus.ACTIVE)
+                .where(Agent.tenant_id == tenant_id, Agent.id == agent_id, Agent.status != AgentStatus.ARCHIVED)
                 .with_for_update()
             )
             if agent is None:

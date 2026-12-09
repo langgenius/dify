@@ -10,7 +10,13 @@ A Cloud workspace SHALL count each ordinary App and each non-archived Roster Age
 - **WHEN** an authorized editor requests another Roster Agent
 - **THEN** the operation is rejected without creating the Agent, while referencing an existing Agent consumes no additional slot
 
-#### Scenario: Quota is independent of lifecycle
+#### Scenario: A disabled Roster Agent retains its name and quota slot
 
 - **WHEN** an unbacked Roster Agent is disabled by quota and then archived
-- **THEN** disablement does not release its slot, and archival releases exactly one slot
+- **THEN** disablement preserves its name reservation, publication and slot; archival releases the name and exactly one slot
+
+#### Scenario: A stale restore cannot revive an archived Roster Agent
+
+- **GIVEN** a quota-disabled Roster Agent
+- **WHEN** quota restoration and archival are both requested
+- **THEN** the final state is archived, and retrying the restore does not recreate the Agent or consume a slot

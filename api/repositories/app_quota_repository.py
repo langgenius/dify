@@ -13,7 +13,6 @@ from models.agent import (
     Agent,
     AgentIconType,
     AgentKind,
-    AgentQuotaStatus,
     AgentScope,
     AgentSource,
     AgentStatus,
@@ -214,18 +213,11 @@ def create_roster_agent_record(
     backing_app_id: str | None = None,
     workflow_id: str | None = None,
     workflow_node_id: str | None = None,
-    status: AgentStatus = AgentStatus.ACTIVE,
     created_by: str | None = None,
     updated_by: str | None = None,
 ) -> Agent:
     """Persist a Roster Agent after enforcing Cloud Apps quota inside the caller's transaction."""
-    if status != AgentStatus.ARCHIVED:
-        admit_app_quota_growth(
-            session,
-            tenant_id=tenant_id,
-            quota=quota,
-            added_slots=1,
-        )
+    admit_app_quota_growth(session, tenant_id=tenant_id, quota=quota)
 
     agent = Agent(
         id=agent_id or str(uuidv7()),
@@ -243,7 +235,6 @@ def create_roster_agent_record(
         backing_app_id=backing_app_id,
         workflow_id=workflow_id,
         workflow_node_id=workflow_node_id,
-        status=status,
         created_by=created_by,
         updated_by=updated_by,
     )
@@ -268,7 +259,6 @@ def create_workflow_only_agent_record(
     backing_app_id: str | None = None,
     workflow_id: str | None = None,
     workflow_node_id: str | None = None,
-    status: AgentStatus = AgentStatus.ACTIVE,
     created_by: str | None = None,
     updated_by: str | None = None,
 ) -> Agent:
@@ -289,7 +279,6 @@ def create_workflow_only_agent_record(
         backing_app_id=backing_app_id,
         workflow_id=workflow_id,
         workflow_node_id=workflow_node_id,
-        status=status,
         created_by=created_by,
         updated_by=updated_by,
     )
@@ -324,17 +313,20 @@ def set_agent_quota_status(
     *,
     tenant_id: str,
     agent_id: str,
-    quota_status: AgentQuotaStatus,
+    status: AgentStatus,
 ) -> bool:
-    """Update only ``agents.quota_status`` while preserving ``updated_at``, lifecycle, and publication."""
+    """Toggle quota state only on a non-archived Roster Agent. Return True only on transition."""
+    if status not in (AgentStatus.ACTIVE, AgentStatus.DISABLED):
+        raise ValueError("Quota transitions cannot archive an Agent")
+    source = AgentStatus.ACTIVE if status == AgentStatus.DISABLED else AgentStatus.DISABLED
     result = session.execute(
         update(Agent)
         .where(
             Agent.tenant_id == tenant_id,
             Agent.id == agent_id,
             Agent.scope == AgentScope.ROSTER,
-            Agent.status != AgentStatus.ARCHIVED,
+            Agent.status == source,
         )
-        .values(quota_status=quota_status, updated_at=Agent.updated_at)
+        .values(status=status, updated_at=Agent.updated_at)
     )
     return isinstance(result, CursorResult) and bool(result.rowcount)

@@ -43,7 +43,7 @@ def _target(session: Session, tenant_id: str, agent_id: str) -> Agent | None:
             Agent.id == agent_id,
             Agent.agent_kind == AgentKind.EXTERNAL_A2A,
             Agent.scope == AgentScope.ROSTER,
-            Agent.status == AgentStatus.ACTIVE,
+            Agent.status != AgentStatus.ARCHIVED,
             ExternalAgentHead.tenant_id == tenant_id,
             ExternalAgentHead.deleted_at.is_(None),
             ExternalAgentHead.active_connection_revision_id.is_not(None),

@@ -80,8 +80,8 @@ def workflow_tool_workspace_owned_by_app(tenant_id: str, app_id: str) -> ColumnE
 
 
 def has_owned_home_snapshot(session: Session, *, agent: Agent, home_snapshot_id: str) -> bool:
-    """Check whether the active Agent owns the active Home snapshot referenced by its configuration."""
-    if agent.status != AgentStatus.ACTIVE:
+    """Check whether the non-archived Agent owns the active Home snapshot referenced by its configuration."""
+    if agent.status == AgentStatus.ARCHIVED:
         return False
     return (
         session.scalar(

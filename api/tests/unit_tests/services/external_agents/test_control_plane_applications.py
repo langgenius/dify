@@ -965,7 +965,8 @@ def test_external_agent_create_quota_replay_conflict_outage_and_archive(
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
 ) -> None:
-    from repositories.app_quota_repository import count_app_quota_resources
+    from models.agent import AgentStatus
+    from repositories.app_quota_repository import count_app_quota_resources, set_agent_quota_status
     from services.app_quota_service import AppQuotaService
     from services.entities.feature_entities import FeatureModel, LimitationModel
     from services.errors.app import AppQuotaCheckError
@@ -1083,7 +1084,14 @@ def test_external_agent_create_quota_replay_conflict_outage_and_archive(
     with sessions() as session:
         assert stored(session, ExternalAgentVerification, proof_two.id).consumed_at is None
 
-    # Archiving the External Agent invalidates Billing cache and frees the slot for proof_two.
+    with sessions.begin() as session:
+        assert set_agent_quota_status(
+            session, tenant_id=tenant_id, agent_id=created.resource_id, status=AgentStatus.DISABLED
+        )
+        assert stored(session, ExternalAgentHead, created.resource_id).enabled
+        assert count_app_quota_resources(session, tenant_id=tenant_id) == baseline + 1
+
+    # Archiving the disabled External Agent invalidates Billing cache and frees the slot for proof_two.
     invalidated.clear()
     assets.delete(control.context, created.resource_id)
     assert invalidated == [tenant_id]
