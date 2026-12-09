@@ -15,14 +15,10 @@ from werkzeug.test import EnvironBuilder
 
 import controllers.mcp.knowledge_agent as module
 from controllers import well_known
-from services.knowledge_agent.access_service import (
-    KnowledgeAgentAccessError,
-    KnowledgeAgentAuthFailure,
-    KnowledgeAgentPrincipal,
-)
-from services.knowledge_agent.clients import DCR_GLOBAL_PER_HOUR, DCR_RATE_WINDOW_SECONDS
-from services.knowledge_agent.oauth import KnowledgeAgentOAuthError
-from services.knowledge_fs.agent_access.contracts import AgentUrls
+from services.authorization_server.clients import DCR_GLOBAL_PER_HOUR, DCR_RATE_WINDOW_SECONDS
+from services.authorization_server.contracts import AccessError, AuthorizationUrls
+from services.authorization_server.oauth import OAuthError
+from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
 from tests.helpers.unit.knowledge_agent import (
     FakeKnowledgeFacade,
     FakeKnowledgeRuntime,
@@ -54,7 +50,7 @@ class StubService:
     def __init__(self) -> None:
         self.auth: KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure = PRINCIPAL
         self.tokens: list[str] = []
-        self.exchanges: list[tuple[dict[str, object], AgentUrls]] = []
+        self.exchanges: list[tuple[dict[str, object], AuthorizationUrls]] = []
         self.revoked: list[dict[str, object]] = []
 
     def authenticate(self, token: str) -> KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure:
@@ -70,9 +66,9 @@ class StubService:
     def require_enabled(self) -> None:
         return None
 
-    def exchange_token(self, form: dict[str, object], urls: AgentUrls) -> dict[str, object]:
+    def exchange_token(self, form: dict[str, object], urls: AuthorizationUrls) -> dict[str, object]:
         self.exchanges.append((form, urls))
-        raise KnowledgeAgentOAuthError("invalid_grant", "The authorization code is invalid")
+        raise OAuthError("invalid_grant", "The authorization code is invalid")
 
     def revoke_token(self, form: dict[str, object]) -> None:
         self.revoked.append(form)
@@ -373,7 +369,7 @@ def test_registration_reports_the_deployment_wide_ceiling_with_retry_after(
     app: Flask, world: tuple[World, FakeKnowledgeFacade]
 ) -> None:
     built, _ = world
-    built.redis.set("knowledge_agent:dcr-global", str(DCR_GLOBAL_PER_HOUR), ex=1500, nx=True)
+    built.redis.set("authorization_server:dcr-global", str(DCR_GLOBAL_PER_HOUR), ex=1500, nx=True)
     with app.test_request_context(
         "/mcp/knowledge/oauth/register",
         method="POST",
@@ -414,13 +410,13 @@ def test_registration_is_limited_by_the_address_the_shared_helper_reports(
 
     # Default deployment: the header is not trusted, the key is the proxy's socket address.
     register_app(environ(), _ignore_start)
-    assert built.redis.values["knowledge_agent:dcr:172.18.0.5"] == 1
-    assert "knowledge_agent:dcr:203.0.113.9" not in built.redis.values
+    assert built.redis.values["authorization_server:dcr:172.18.0.5"] == 1
+    assert "authorization_server:dcr:203.0.113.9" not in built.redis.values
 
     # RESPECT_XFORWARD_HEADERS_ENABLED installs exactly this middleware (extensions/ext_proxy_fix.py).
     ProxyFix(register_app, x_for=1, x_port=1)(environ(), _ignore_start)
-    assert built.redis.values["knowledge_agent:dcr:203.0.113.9"] == 1
-    assert built.redis.values["knowledge_agent:dcr:172.18.0.5"] == 1
+    assert built.redis.values["authorization_server:dcr:203.0.113.9"] == 1
+    assert built.redis.values["authorization_server:dcr:172.18.0.5"] == 1
 
 
 # -- Public URLs and the Host header -----------------------------------------------------------------
@@ -620,7 +616,7 @@ def test_a_tool_call_costs_two_statements_and_two_permission_lookups(
     assert len(facade.calls) == 2
     assert len(typical) == 2, typical
     assert all(statement.lstrip().upper().startswith("SELECT") for statement in typical)
-    assert "JOIN knowledge_agent_grants" in typical[0]
+    assert "JOIN oauth_grants" in typical[0]
     assert typical_lookups == [("readable", ("kb-handbook",)), ("blocked", ("kb-handbook",))]
     assert cheap_lookups == []
     assert len(statements) == 3 * 2, statements
@@ -850,7 +846,7 @@ def test_any_other_access_error_at_registration_is_a_400_with_its_code(
     app: Flask, service: StubService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def refuse() -> None:
-        raise KnowledgeAgentAccessError(403, "agent_access_disabled", "Agent access is turned off for this workspace")
+        raise AccessError(403, "agent_access_disabled", "Agent access is turned off for this workspace")
 
     monkeypatch.setattr(service, "require_enabled", refuse)
     response = _oauth_post(

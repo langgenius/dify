@@ -1,6 +1,6 @@
 'use client'
 import type { ReactNode } from 'react'
-import type { ToolCategory } from '@/app/components/integrations/routes'
+import type { ToolCategory } from './routes'
 import type { ToolsContentInset } from '@/app/components/tools/content-inset'
 import type { Collection } from '@/app/components/tools/types'
 import { cn } from '@langgenius/dify-ui/cn'

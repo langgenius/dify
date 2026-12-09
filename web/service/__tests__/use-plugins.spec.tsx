@@ -23,14 +23,14 @@ import {
 } from '@/app/components/plugins/types'
 import { consoleQuery } from '@/service/console'
 import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
-import { renderHook } from '@/test/console/render'
-import { createDeferred } from '@/test/deferred'
 import {
   normalizeInstalledPluginDetail,
   useInstalledPluginList,
   usePluginTaskList,
   useRemoveFilteredInstalledPluginPageOnUnmount,
-} from '../use-plugins'
+} from '@/service/use-plugins'
+import { renderHook } from '@/test/console/render'
+import { createDeferred } from '@/test/deferred'
 
 const { mockGet, mockPost, mockRequest } = vi.hoisted(() => ({
   mockGet: vi.fn(),

@@ -42,9 +42,6 @@
   "packages/dify-ui/src/coachmark/index.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    },
-    "react/memo-dependencies": {
-      "count": 1
     }
   },
   "packages/dify-ui/src/date-time/date-picker/index.tsx": {
@@ -356,11 +353,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/access-point/built-in-access-points/web-app-card.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/app/annotation/add-annotation-modal/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -443,6 +435,11 @@
     },
     "typescript/no-misused-promises": {
       "count": 3
+    }
+  },
+  "web/app/components/app/app-publisher/publisher-content/use-publish-controller.ts": {
+    "dify/feature-boundary": {
+      "count": 1
     }
   },
   "web/app/components/app/configuration/config-prompt/advanced-prompt-input.tsx": {
@@ -663,14 +660,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/create-app-dialog/app-list/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 2
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/app/create-app-modal/__tests__/index.browser.spec.tsx": {
     "react/button-has-type": {
       "count": 1
@@ -814,7 +803,7 @@
       "count": 1
     },
     "typescript/no-misused-promises": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/apps/list-navigation.tsx": {
@@ -832,7 +821,15 @@
       "count": 1
     }
   },
+  "web/app/components/base/agent-log-modal/result.tsx": {
+    "dify/feature-boundary": {
+      "count": 3
+    }
+  },
   "web/app/components/base/agent-log-modal/tool-call.tsx": {
+    "dify/feature-boundary": {
+      "count": 4
+    },
     "typescript/no-explicit-any": {
       "count": 2
     }
@@ -842,18 +839,23 @@
       "count": 1
     }
   },
-  "web/app/components/base/amplitude/WebAppAmplitudeProvider.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/base/analytics-consent/__tests__/cookieyes-consent-bridge.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
     }
   },
+  "web/app/components/base/analytics-consent/console-analytics-runtime.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
   "web/app/components/base/audio-btn/audio.ts": {
     "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "web/app/components/base/audio-btn/index.tsx": {
+    "dify/feature-boundary": {
       "count": 1
     }
   },
@@ -895,6 +897,9 @@
     }
   },
   "web/app/components/base/chat/chat-with-history/chat-wrapper.tsx": {
+    "dify/feature-boundary": {
+      "count": 8
+    },
     "react/refs": {
       "count": 1
     },
@@ -911,16 +916,25 @@
     }
   },
   "web/app/components/base/chat/chat-with-history/header-in-mobile.tsx": {
+    "dify/feature-boundary": {
+      "count": 2
+    },
     "typescript/no-explicit-any": {
       "count": 2
     }
   },
   "web/app/components/base/chat/chat-with-history/header/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 4
+    },
     "typescript/no-explicit-any": {
       "count": 2
     }
   },
   "web/app/components/base/chat/chat-with-history/hooks.tsx": {
+    "dify/feature-boundary": {
+      "count": 2
+    },
     "react/refs": {
       "count": 2
     },
@@ -932,13 +946,24 @@
     }
   },
   "web/app/components/base/chat/chat-with-history/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 2
+    },
     "typescript/no-misused-promises": {
       "count": 5
     }
   },
   "web/app/components/base/chat/chat-with-history/inputs-form/content.tsx": {
+    "dify/feature-boundary": {
+      "count": 4
+    },
     "typescript/no-explicit-any": {
       "count": 3
+    }
+  },
+  "web/app/components/base/chat/chat-with-history/sidebar/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 7
     }
   },
   "web/app/components/base/chat/chat/__tests__/hooks.spec.tsx": {
@@ -976,7 +1001,20 @@
       "count": 1
     }
   },
+  "web/app/components/base/chat/chat/answer/human-input-content/content-wrapper.tsx": {
+    "dify/feature-boundary": {
+      "count": 2
+    }
+  },
+  "web/app/components/base/chat/chat/answer/human-input-content/field-renderer.tsx": {
+    "dify/feature-boundary": {
+      "count": 2
+    }
+  },
   "web/app/components/base/chat/chat/answer/human-input-content/human-input-form.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "react/no-array-index-key": {
       "count": 1
     },
@@ -984,17 +1022,51 @@
       "count": 1
     }
   },
+  "web/app/components/base/chat/chat/answer/human-input-content/submitted-content-item.tsx": {
+    "dify/feature-boundary": {
+      "count": 2
+    }
+  },
+  "web/app/components/base/chat/chat/answer/human-input-content/submitted-field-values.tsx": {
+    "dify/feature-boundary": {
+      "count": 2
+    }
+  },
   "web/app/components/base/chat/chat/answer/human-input-content/submitted-form-content.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "react/no-array-index-key": {
       "count": 1
     }
   },
+  "web/app/components/base/chat/chat/answer/human-input-content/type.ts": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
+  "web/app/components/base/chat/chat/answer/human-input-content/utils.ts": {
+    "dify/feature-boundary": {
+      "count": 2
+    }
+  },
+  "web/app/components/base/chat/chat/answer/human-input-form-list.tsx": {
+    "dify/feature-boundary": {
+      "count": 3
+    }
+  },
   "web/app/components/base/chat/chat/answer/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "react/exhaustive-effect-dependencies": {
       "count": 4
     }
   },
   "web/app/components/base/chat/chat/answer/operation.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "react/jsx-no-useless-fragment": {
       "count": 1
     },
@@ -1005,6 +1077,11 @@
   "web/app/components/base/chat/chat/answer/suggested-questions.tsx": {
     "react/no-array-index-key": {
       "count": 1
+    }
+  },
+  "web/app/components/base/chat/chat/answer/workflow-process.tsx": {
+    "dify/feature-boundary": {
+      "count": 7
     }
   },
   "web/app/components/base/chat/chat/chat-input-area/__tests__/index.spec.tsx": {
@@ -1018,6 +1095,9 @@
     }
   },
   "web/app/components/base/chat/chat/check-input-forms-hooks.ts": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "typescript/no-explicit-any": {
       "count": 1
     }
@@ -1033,11 +1113,17 @@
     }
   },
   "web/app/components/base/chat/chat/citation/popup.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "typescript/no-misused-promises": {
       "count": 2
     }
   },
   "web/app/components/base/chat/chat/hooks.ts": {
+    "dify/feature-boundary": {
+      "count": 3
+    },
     "typescript/no-explicit-any": {
       "count": 9
     },
@@ -1046,6 +1132,9 @@
     }
   },
   "web/app/components/base/chat/chat/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 2
+    },
     "react/exhaustive-effect-dependencies": {
       "count": 1
     }
@@ -1074,6 +1163,9 @@
     }
   },
   "web/app/components/base/chat/chat/type.ts": {
+    "dify/feature-boundary": {
+      "count": 2
+    },
     "typescript/no-explicit-any": {
       "count": 3
     }
@@ -1084,11 +1176,17 @@
     }
   },
   "web/app/components/base/chat/chat/utils.ts": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "typescript/no-explicit-any": {
       "count": 3
     }
   },
   "web/app/components/base/chat/embedded-chatbot/chat-wrapper.tsx": {
+    "dify/feature-boundary": {
+      "count": 4
+    },
     "react/exhaustive-effect-dependencies": {
       "count": 1
     },
@@ -1116,11 +1214,17 @@
     }
   },
   "web/app/components/base/chat/embedded-chatbot/header/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "react/capitalized-calls": {
       "count": 3
     }
   },
   "web/app/components/base/chat/embedded-chatbot/hooks.tsx": {
+    "dify/feature-boundary": {
+      "count": 3
+    },
     "react/refs": {
       "count": 2
     },
@@ -1131,9 +1235,27 @@
       "count": 3
     }
   },
+  "web/app/components/base/chat/embedded-chatbot/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
   "web/app/components/base/chat/embedded-chatbot/inputs-form/content.tsx": {
+    "dify/feature-boundary": {
+      "count": 4
+    },
     "typescript/no-explicit-any": {
       "count": 3
+    }
+  },
+  "web/app/components/base/chat/submission.ts": {
+    "dify/feature-boundary": {
+      "count": 2
+    }
+  },
+  "web/app/components/base/chat/types.ts": {
+    "dify/feature-boundary": {
+      "count": 1
     }
   },
   "web/app/components/base/chat/utils.ts": {
@@ -1156,7 +1278,15 @@
       "count": 1
     }
   },
+  "web/app/components/base/features/new-feature-panel/annotation-reply/annotation-ctrl-button.tsx": {
+    "dify/feature-boundary": {
+      "count": 2
+    }
+  },
   "web/app/components/base/features/new-feature-panel/annotation-reply/config-param-modal.tsx": {
+    "dify/feature-boundary": {
+      "count": 3
+    },
     "eslint-react/use-state": {
       "count": 1
     },
@@ -1165,6 +1295,9 @@
     }
   },
   "web/app/components/base/features/new-feature-panel/annotation-reply/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "react/preserve-manual-memoization": {
       "count": 1
     },
@@ -1176,16 +1309,42 @@
     }
   },
   "web/app/components/base/features/new-feature-panel/annotation-reply/use-annotation-config.ts": {
+    "dify/feature-boundary": {
+      "count": 3
+    },
     "eslint-react/use-state": {
       "count": 1
     }
   },
+  "web/app/components/base/features/new-feature-panel/conversation-opener/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
   "web/app/components/base/features/new-feature-panel/conversation-opener/modal.tsx": {
+    "dify/feature-boundary": {
+      "count": 2
+    },
     "dify/prefer-react-component": {
       "count": 1
     },
     "react/no-object-type-as-default-prop": {
       "count": 2
+    }
+  },
+  "web/app/components/base/features/new-feature-panel/file-upload/setting-content.tsx": {
+    "dify/feature-boundary": {
+      "count": 3
+    }
+  },
+  "web/app/components/base/features/new-feature-panel/follow-up-setting-modal.tsx": {
+    "dify/feature-boundary": {
+      "count": 4
+    }
+  },
+  "web/app/components/base/features/new-feature-panel/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 4
     }
   },
   "web/app/components/base/features/new-feature-panel/moderation/index.tsx": {
@@ -1194,6 +1353,9 @@
     }
   },
   "web/app/components/base/features/new-feature-panel/moderation/moderation-setting-modal.tsx": {
+    "dify/feature-boundary": {
+      "count": 4
+    },
     "eslint-react/use-state": {
       "count": 1
     },
@@ -1229,9 +1391,24 @@
       "count": 1
     }
   },
+  "web/app/components/base/file-uploader/file-input.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
+  "web/app/components/base/file-uploader/file-list-in-log.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
   "web/app/components/base/file-uploader/file-uploader-in-attachment/__tests__/file-item.browser.spec.tsx": {
     "react/button-has-type": {
       "count": 2
+    }
+  },
+  "web/app/components/base/file-uploader/file-uploader-in-attachment/file-item.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
     }
   },
   "web/app/components/base/file-uploader/file-uploader-in-attachment/index.tsx": {
@@ -1244,17 +1421,28 @@
       "count": 2
     }
   },
+  "web/app/components/base/file-uploader/file-uploader-in-chat-input/file-list.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
   "web/app/components/base/file-uploader/file-uploader-in-chat-input/index.tsx": {
     "dify/prefer-react-component": {
       "count": 1
     }
   },
   "web/app/components/base/file-uploader/hooks.ts": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "react/preserve-manual-memoization": {
       "count": 4
     }
   },
   "web/app/components/base/file-uploader/utils.ts": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "typescript/no-explicit-any": {
       "count": 1
     }
@@ -1272,6 +1460,26 @@
   "web/app/components/base/form/components/base/base-form.tsx": {
     "typescript/no-explicit-any": {
       "count": 6
+    }
+  },
+  "web/app/components/base/form/components/field/file-types.tsx": {
+    "dify/feature-boundary": {
+      "count": 2
+    }
+  },
+  "web/app/components/base/form/components/field/number-slider.tsx": {
+    "dify/feature-boundary": {
+      "count": 2
+    }
+  },
+  "web/app/components/base/form/components/field/options.tsx": {
+    "dify/feature-boundary": {
+      "count": 2
+    }
+  },
+  "web/app/components/base/form/components/field/variable-selector.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
     }
   },
   "web/app/components/base/form/components/form/__tests__/actions.browser.spec.tsx": {
@@ -1443,12 +1651,30 @@
       "count": 1
     }
   },
+  "web/app/components/base/message-log-modal/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
+  "web/app/components/base/new-audio-button/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
   "web/app/components/base/notion-page-selector/base.tsx": {
+    "dify/feature-boundary": {
+      "count": 2
+    },
     "eslint-react/use-state": {
       "count": 1
     },
     "typescript/no-floating-promises": {
       "count": 3
+    }
+  },
+  "web/app/components/base/notion-page-selector/credential-selector/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
     }
   },
   "web/app/components/base/param-item/index.tsx": {
@@ -1471,6 +1697,11 @@
   },
   "web/app/components/base/prompt-editor/__tests__/prompt-editor-content.spec.tsx": {
     "react/immutability": {
+      "count": 2
+    }
+  },
+  "web/app/components/base/prompt-editor/constants.tsx": {
+    "dify/feature-boundary": {
       "count": 2
     }
   },
@@ -1500,11 +1731,17 @@
     }
   },
   "web/app/components/base/prompt-editor/plugins/component-picker-block/hooks.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "react/preserve-manual-memoization": {
       "count": 3
     }
   },
   "web/app/components/base/prompt-editor/plugins/component-picker-block/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 4
+    },
     "react/preserve-manual-memoization": {
       "count": 1
     }
@@ -1527,6 +1764,16 @@
       "count": 1
     }
   },
+  "web/app/components/base/prompt-editor/plugins/current-block/component.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
+  "web/app/components/base/prompt-editor/plugins/current-block/node.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
   "web/app/components/base/prompt-editor/plugins/draggable-plugin/index.tsx": {
     "eslint-react/use-state": {
       "count": 1
@@ -1546,6 +1793,9 @@
     }
   },
   "web/app/components/base/prompt-editor/plugins/hitl-input-block/component-ui.tsx": {
+    "dify/feature-boundary": {
+      "count": 4
+    },
     "react/exhaustive-effect-dependencies": {
       "count": 2
     },
@@ -1554,11 +1804,17 @@
     }
   },
   "web/app/components/base/prompt-editor/plugins/hitl-input-block/component.tsx": {
+    "dify/feature-boundary": {
+      "count": 3
+    },
     "react/no-object-type-as-default-prop": {
       "count": 2
     }
   },
   "web/app/components/base/prompt-editor/plugins/hitl-input-block/hitl-input-block-replacement-block.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "react/no-object-type-as-default-prop": {
       "count": 1
     }
@@ -1569,11 +1825,27 @@
     }
   },
   "web/app/components/base/prompt-editor/plugins/hitl-input-block/input-field.tsx": {
+    "dify/feature-boundary": {
+      "count": 9
+    },
     "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },
+  "web/app/components/base/prompt-editor/plugins/hitl-input-block/node.tsx": {
+    "dify/feature-boundary": {
+      "count": 2
+    }
+  },
+  "web/app/components/base/prompt-editor/plugins/hitl-input-block/pre-populate.tsx": {
+    "dify/feature-boundary": {
+      "count": 3
+    }
+  },
   "web/app/components/base/prompt-editor/plugins/hitl-input-block/variable-block.tsx": {
+    "dify/feature-boundary": {
+      "count": 6
+    },
     "react/no-object-type-as-default-prop": {
       "count": 1
     }
@@ -1587,6 +1859,9 @@
     }
   },
   "web/app/components/base/prompt-editor/plugins/workflow-variable-block/component.tsx": {
+    "dify/feature-boundary": {
+      "count": 6
+    },
     "react/no-object-type-as-default-prop": {
       "count": 1
     }
@@ -1596,9 +1871,24 @@
       "count": 1
     }
   },
+  "web/app/components/base/prompt-editor/plugins/workflow-variable-block/node.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
+  "web/app/components/base/prompt-editor/plugins/workflow-variable-block/use-llm-model-plugin-installed.ts": {
+    "dify/feature-boundary": {
+      "count": 2
+    }
+  },
   "web/app/components/base/prompt-editor/plugins/workflow-variable-block/workflow-variable-block-replacement-block.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
+    }
+  },
+  "web/app/components/base/prompt-editor/types.ts": {
+    "dify/feature-boundary": {
+      "count": 4
     }
   },
   "web/app/components/base/prompt-log-modal/__tests__/index.spec.tsx": {
@@ -2288,6 +2578,11 @@
       "count": 1
     }
   },
+  "web/app/components/datasets/list/dataset-card/components/operations-menu.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
   "web/app/components/datasets/list/dataset-card/index.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -2302,6 +2597,11 @@
     },
     "typescript/no-floating-promises": {
       "count": 1
+    }
+  },
+  "web/app/components/datasets/list/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 4
     }
   },
   "web/app/components/datasets/metadata/edit-metadata-batch/input-combined.tsx": {
@@ -2437,11 +2737,6 @@
       "count": 3
     }
   },
-  "web/app/components/explore/try-app/__tests__/index.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/app/components/explore/try-app/app/text-generation.tsx": {
     "dify/prefer-react-component": {
       "count": 1
@@ -2455,6 +2750,11 @@
   },
   "web/app/components/explore/try-app/index.tsx": {
     "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/app/components/explore/try-app/preview/agent-app-preview.tsx": {
+    "dify/feature-boundary": {
       "count": 1
     }
   },
@@ -2555,11 +2855,24 @@
       "count": 1
     }
   },
+  "web/app/components/header/account-setting/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 2
+    }
+  },
   "web/app/components/header/account-setting/ip-policies-page/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 2
+    },
     "dify/prefer-react-component": {
       "count": 1
     },
     "eslint-react/no-unused-state": {
+      "count": 1
+    }
+  },
+  "web/app/components/header/account-setting/members-page/index.tsx": {
+    "dify/feature-boundary": {
       "count": 1
     }
   },
@@ -2845,6 +3158,16 @@
     },
     "typescript/no-misused-promises": {
       "count": 1
+    }
+  },
+  "web/app/components/main-nav/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
+  "web/app/components/main-nav/route-prefetch.ts": {
+    "dify/feature-boundary": {
+      "count": 2
     }
   },
   "web/app/components/plugins/base/key-value-item.tsx": {
@@ -3805,6 +4128,16 @@
       "count": 2
     }
   },
+  "web/app/components/workflow-app/components/workflow-header/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 3
+    }
+  },
+  "web/app/components/workflow-app/components/workflow-main.tsx": {
+    "dify/feature-boundary": {
+      "count": 3
+    }
+  },
   "web/app/components/workflow-app/hooks/__tests__/use-DSL.spec.ts": {
     "react/hooks": {
       "count": 1
@@ -3816,6 +4149,9 @@
     }
   },
   "web/app/components/workflow-app/hooks/use-nodes-sync-draft.ts": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -3900,12 +4236,20 @@
       "count": 1
     }
   },
+  "web/app/components/workflow/block-selector/agent-selector.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
   "web/app/components/workflow/block-selector/block-selector-row.tsx": {
     "react/button-has-type": {
       "count": 1
     }
   },
   "web/app/components/workflow/block-selector/blocks.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "react/no-object-type-as-default-prop": {
       "count": 1
     }
@@ -3974,17 +4318,28 @@
       "count": 1
     }
   },
+  "web/app/components/workflow/block-selector/types.ts": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
   "web/app/components/workflow/block-selector/use-sticky-scroll.ts": {
     "react/refs": {
       "count": 1
     }
   },
   "web/app/components/workflow/block-selector/workflow-agent-selector.tsx": {
+    "dify/feature-boundary": {
+      "count": 2
+    },
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
   "web/app/components/workflow/candidate-node-main.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "typescript/no-floating-promises": {
       "count": 5
     },
@@ -3993,6 +4348,9 @@
     }
   },
   "web/app/components/workflow/collaboration/core/collaboration-manager.ts": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -4173,6 +4531,11 @@
       "count": 1
     }
   },
+  "web/app/components/workflow/hooks/use-checklist.ts": {
+    "dify/feature-boundary": {
+      "count": 6
+    }
+  },
   "web/app/components/workflow/hooks/use-dynamic-test-run-options.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -4209,6 +4572,9 @@
     }
   },
   "web/app/components/workflow/hooks/use-nodes-interactions.ts": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "react/immutability": {
       "count": 1
     },
@@ -4330,9 +4696,19 @@
       "count": 1
     }
   },
+  "web/app/components/workflow/nodes/_base/components/error-handle/error-handle-on-panel.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
   "web/app/components/workflow/nodes/_base/components/error-handle/types.ts": {
     "typescript/no-explicit-any": {
       "count": 1
+    }
+  },
+  "web/app/components/workflow/nodes/_base/components/error-handle/utils.ts": {
+    "dify/feature-boundary": {
+      "count": 3
     }
   },
   "web/app/components/workflow/nodes/_base/components/file-type-item.tsx": {
@@ -4431,6 +4807,9 @@
     }
   },
   "web/app/components/workflow/nodes/_base/components/variable/utils.ts": {
+    "dify/feature-boundary": {
+      "count": 3
+    },
     "typescript/no-explicit-any": {
       "count": 27
     }
@@ -4472,6 +4851,9 @@
     }
   },
   "web/app/components/workflow/nodes/_base/components/workflow-panel/index.tsx": {
+    "dify/feature-boundary": {
+      "count": 2
+    },
     "eslint-react/use-state": {
       "count": 1
     },
@@ -4494,6 +4876,9 @@
     }
   },
   "web/app/components/workflow/nodes/_base/components/workflow-panel/last-run/use-last-run.ts": {
+    "dify/feature-boundary": {
+      "count": 2
+    },
     "react/hooks": {
       "count": 2
     },
@@ -4511,6 +4896,9 @@
     }
   },
   "web/app/components/workflow/nodes/_base/hooks/use-one-step-run.ts": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "eslint-react/use-state": {
       "count": 1
     },
@@ -4563,11 +4951,22 @@
     }
   },
   "web/app/components/workflow/nodes/agent-v2/components/agent-roster-field.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "dify/prefer-react-component": {
       "count": 1
     }
   },
+  "web/app/components/workflow/nodes/agent-v2/components/edit-in-console-link.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
   "web/app/components/workflow/nodes/agent-v2/components/save-inline-agent-to-roster-dialog.tsx": {
+    "dify/feature-boundary": {
+      "count": 3
+    },
     "react/jsx-no-useless-fragment": {
       "count": 1
     }
@@ -4583,6 +4982,9 @@
     }
   },
   "web/app/components/workflow/nodes/agent-v2/panel.tsx": {
+    "dify/feature-boundary": {
+      "count": 4
+    },
     "typescript/no-floating-promises": {
       "count": 2
     }
@@ -4630,6 +5032,11 @@
   "web/app/components/workflow/nodes/code/use-config.ts": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
+    }
+  },
+  "web/app/components/workflow/nodes/components.ts": {
+    "dify/feature-boundary": {
+      "count": 2
     }
   },
   "web/app/components/workflow/nodes/data-source-empty/hooks.ts": {
@@ -4708,6 +5115,16 @@
   },
   "web/app/components/workflow/nodes/human-input-v2/__tests__/recipients.spec.tsx": {
     "react/no-object-type-as-default-prop": {
+      "count": 2
+    }
+  },
+  "web/app/components/workflow/nodes/human-input-v2/components/debug-mode.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
+  "web/app/components/workflow/nodes/human-input-v2/components/recipient-contact-preview.tsx": {
+    "dify/feature-boundary": {
       "count": 2
     }
   },
@@ -4999,6 +5416,11 @@
   },
   "web/app/components/workflow/nodes/loop/use-config.ts": {
     "typescript/no-explicit-any": {
+      "count": 2
+    }
+  },
+  "web/app/components/workflow/nodes/panel.tsx": {
+    "dify/feature-boundary": {
       "count": 2
     }
   },
@@ -5419,6 +5841,11 @@
       "count": 2
     }
   },
+  "web/app/components/workflow/panel/human-input-form-list.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    }
+  },
   "web/app/components/workflow/panel/inputs-panel.tsx": {
     "typescript/no-explicit-any": {
       "count": 4
@@ -5488,6 +5915,9 @@
     }
   },
   "web/app/components/workflow/run/node.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "eslint-react/use-state": {
       "count": 1
     }
@@ -5498,6 +5928,9 @@
     }
   },
   "web/app/components/workflow/run/result-panel.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "typescript/no-explicit-any": {
       "count": 4
     }
@@ -5505,6 +5938,11 @@
   "web/app/components/workflow/run/result-text.tsx": {
     "typescript/no-explicit-any": {
       "count": 2
+    }
+  },
+  "web/app/components/workflow/run/status.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
     }
   },
   "web/app/components/workflow/run/utils/format-log/agent/index.ts": {
@@ -5562,6 +6000,11 @@
   },
   "web/app/components/workflow/update-dsl-modal.tsx": {
     "react/refs": {
+      "count": 1
+    }
+  },
+  "web/app/components/workflow/utils/node.ts": {
+    "dify/feature-boundary": {
       "count": 1
     }
   },
@@ -5700,11 +6143,6 @@
   },
   "web/features/agent-v2/agent-detail/__tests__/navigation.spec.tsx": {
     "react/button-has-type": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/agent-detail/access/components/web-app-access-card.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -5871,7 +6309,7 @@
   },
   "web/features/agent-v2/roster/components/__tests__/roster-toolbar.spec.tsx": {
     "react/button-has-type": {
-      "count": 2
+      "count": 1
     }
   },
   "web/features/agent-v2/roster/components/agent-roster-list.tsx": {
@@ -5880,9 +6318,6 @@
     }
   },
   "web/features/agent-v2/roster/components/create-agent-dialog.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -5902,29 +6337,24 @@
       "count": 1
     },
     "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
-  "web/features/app-creation/dsl-version-confirm-dialog.tsx": {
-    "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },
   "web/features/app-creation/entry.tsx": {
+    "dify/feature-boundary": {
+      "count": 1
+    },
     "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/features/app-creation/prompt-dialog/index.tsx": {
+    "dify/feature-boundary": {
       "count": 1
     }
   },
   "web/features/app-creation/prompt-dialog/model-guide.tsx": {
     "eslint-react/no-unused-state": {
-      "count": 1
-    }
-  },
-  "web/features/app-creation/template-dialog/template-list.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 2
-    },
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -6063,17 +6493,14 @@
     }
   },
   "web/features/home/home-content/home-content.tsx": {
-    "react/preserve-manual-memoization": {
-      "count": 1
-    },
     "react/refs": {
       "count": 1
     },
     "typescript/no-floating-promises": {
-      "count": 3
+      "count": 2
     },
     "typescript/no-misused-promises": {
-      "count": 2
+      "count": 1
     }
   },
   "web/features/human-input/console/form.tsx": {
@@ -6508,6 +6935,11 @@
   },
   "web/models/share.ts": {
     "typescript/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "web/service/share-queries.ts": {
+    "dify/feature-boundary": {
       "count": 1
     }
   },
