@@ -39,7 +39,7 @@ from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.agent.roster_package_entities import PackageIcon
 from services.app_dsl_service import AppDslService, PendingData
 from services.app_package_service import PreparedAppPackage
-from services.entities.dsl_entities import ImportStatus
+from services.entities.dsl_entities import AppImportDestination, ImportStatus
 from services.entities.feature_entities import FeatureModel, LimitationModel
 from services.entities.site_dsl import SiteDsl
 from services.errors.app import AppImportDestinationMismatchError, DraftChangedError, WorkflowNotFoundError
@@ -1890,11 +1890,20 @@ def _dsl(mode: str, *, version: str = CURRENT_APP_DSL_VERSION) -> str:
 
 @pytest.mark.parametrize(
     ("destination", "mode"),
-    [("studio", "agent"), ("roster", "workflow"), ("roster", "advanced-chat"), ("roster", "agent-chat")],
+    [
+        (AppImportDestination.STUDIO, "agent"),
+        (AppImportDestination.ROSTER, "workflow"),
+        (AppImportDestination.ROSTER, "advanced-chat"),
+        (AppImportDestination.ROSTER, "agent-chat"),
+    ],
 )
 @pytest.mark.parametrize("version", [CURRENT_APP_DSL_VERSION, "99.0.0"])
 def test_import_rejects_an_app_type_that_does_not_belong_in_the_destination(
-    monkeypatch: pytest.MonkeyPatch, unbound_session: Session, destination: str, mode: str, version: str
+    monkeypatch: pytest.MonkeyPatch,
+    unbound_session: Session,
+    destination: AppImportDestination,
+    mode: str,
+    version: str,
 ) -> None:
     def unexpected_side_effect(*_args: object, **_kwargs: object) -> None:
         pytest.fail("A mismatched destination must be rejected before import side effects")
@@ -1909,7 +1918,7 @@ def test_import_rejects_an_app_type_that_does_not_belong_in_the_destination(
             account=_account(),
             import_mode="yaml-content",
             yaml_content=_dsl(mode, version=version),
-            destination=destination,  # type: ignore[arg-type]
+            destination=destination,
         )
 
     assert (caught.value.destination, caught.value.app_mode) == (destination, mode)
@@ -1917,10 +1926,16 @@ def test_import_rejects_an_app_type_that_does_not_belong_in_the_destination(
 
 @pytest.mark.parametrize(
     ("destination", "mode"),
-    [(None, "agent"), (None, "workflow"), ("studio", "workflow"), ("studio", "agent-chat"), ("roster", "agent")],
+    [
+        (None, "agent"),
+        (None, "workflow"),
+        (AppImportDestination.STUDIO, "workflow"),
+        (AppImportDestination.STUDIO, "agent-chat"),
+        (AppImportDestination.ROSTER, "agent"),
+    ],
 )
 def test_import_creates_an_app_type_that_belongs_in_the_destination(
-    monkeypatch: pytest.MonkeyPatch, unbound_session: Session, destination: str | None, mode: str
+    monkeypatch: pytest.MonkeyPatch, unbound_session: Session, destination: AppImportDestination | None, mode: str
 ) -> None:
     service = AppDslService(unbound_session)
     monkeypatch.setattr(service, "_check_app_quota", lambda _account: None)
@@ -1948,7 +1963,7 @@ def test_confirm_import_rechecks_the_pending_destination(
         account_id="account-1",
         import_mode="yaml-content",
         yaml_content=_dsl("agent", version="99.0.0"),
-        destination="studio",
+        destination=AppImportDestination.STUDIO,
     )
     monkeypatch.setattr("services.app_dsl_service.redis_client.get", lambda _key: pending.model_dump_json())
     deleted: list[str] = []
@@ -1981,7 +1996,7 @@ def test_pending_import_keeps_the_destination_for_the_confirm(
         account=_account(),
         import_mode="yaml-content",
         yaml_content=_dsl("agent", version="99.0.0"),
-        destination="roster",
+        destination=AppImportDestination.ROSTER,
     )
 
     assert pending.status == ImportStatus.PENDING

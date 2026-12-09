@@ -1,4 +1,5 @@
 import io
+import json
 import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -9,7 +10,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from flask import Flask
+from flask import Flask, Response, request
 from flask_restx import Resource
 from pydantic import ValidationError
 from sqlalchemy import Engine, event, select
@@ -17,6 +18,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
+from controllers.console import api as console_api
+from controllers.console import bp as console_bp
 from controllers.console.app import app as app_module
 from controllers.console.app import app_import as console
 from controllers.console.app import app_import as controller
@@ -50,6 +53,7 @@ from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.recommended_app_package_service import RecommendedAgentPackageSource, RecommendedAppPackageService
 from services.system_feature_service import SystemFeatureService
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.controllers.error_contract import violation
 from tests.unit_tests.controllers.conftest import ControllerTestServices
 
 """Console imports finalize persistence before publishing permissions and access settings."""
@@ -274,7 +278,7 @@ class TestAppImportApiCases:
 
     @staticmethod
     @pytest.mark.parametrize("confirm", [False, True])
-    def test_destination_mismatch_is_a_coded_bad_request(
+    def test_destination_mismatch_is_a_documented_bad_request(
         app_query_services: ControllerTestServices, app: Flask, monkeypatch: pytest.MonkeyPatch, confirm: bool
     ) -> None:
         def mismatched(*_args: object, **_kwargs: object) -> Never:
@@ -282,7 +286,12 @@ class TestAppImportApiCases:
 
         monkeypatch.setattr(app_query_services.apps.console, "confirm_import" if confirm else "import_app", mismatched)
         context = RequestContext("request", None, "actor", "workspace")
-        with app.test_request_context(method="POST", json={"mode": "yaml-content", "destination": "studio"}):
+        path = "/console/api/apps/imports" + ("/import-1/confirm" if confirm else "")
+        body = {"mode": "yaml-content", "destination": "studio"}
+        console_app = Flask(__name__)
+        console_app.extensions["application_services"] = app.extensions["application_services"]
+        console_app.register_blueprint(console_bp)
+        with console_app.test_request_context(path, method="POST", json=body):
             if confirm:
                 confirm_api = controller.AppImportConfirmApi()
                 with pytest.raises(AppImportDestinationMismatchHttpError) as exc_info:
@@ -291,6 +300,9 @@ class TestAppImportApiCases:
                 import_api = controller.AppImportApi()
                 with pytest.raises(AppImportDestinationMismatchHttpError) as exc_info:
                     unwrap(import_api.post)(import_api, context)
+            served = Response(json.dumps(exc_info.value.data), status=400, mimetype="application/json")
+            assert request.url_rule is not None
+            assert violation(console_api, served) is None
 
         assert (exc_info.value.code, exc_info.value.error_code) == (400, "app_import_destination_mismatch")
 

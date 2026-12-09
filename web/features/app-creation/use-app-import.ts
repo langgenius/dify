@@ -21,8 +21,10 @@ import { getRedirection } from '@/utils/app-redirection'
 import { getErrorMessage } from '@/utils/error-message'
 import { resolveImportedAppRedirectionTarget } from '@/utils/imported-app-redirection'
 
+type WithoutDestination<Body> = Body extends unknown ? Omit<Body, 'destination'> : never
+
 /** A request body, or a local file: an `.ifpkg` package is uploaded, any other file is read as DSL. */
-export type AppImportSource = PostAppsImportsData['body'] | File
+export type AppImportSource = WithoutDestination<PostAppsImportsData['body']> | File
 
 export type AppImportCallbacks = {
   /** Runs once the app exists, before the success toast and the redirect. */

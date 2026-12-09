@@ -142,6 +142,8 @@ describe('useAppImport', () => {
     expect(mockImportDSL).toHaveBeenNthCalledWith(2, {
       body: { mode: DSLImportMode.YAML_CONTENT, yaml_content: 'app: demo' },
     })
+    for (const [input] of mockImportDSL.mock.calls)
+      expect(input.body).not.toHaveProperty('destination')
   })
 
   it.each(['studio', 'roster'] as const)(
