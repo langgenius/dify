@@ -13,6 +13,12 @@ export function externalAgentPolicies(
       post: {
         mutationOptions: {
           ...managedRefresh,
+          onSuccess: (_data, _variables, _onMutateResult, { client }) => {
+            void invalidateQueryKeys(client, [
+              consoleQuery.agent.byAgentId.composer.callAgents.get.key(),
+              consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.callAgents.get.key(),
+            ])
+          },
           onSettled: (_data, _error, _variables, _onMutateResult, { client }) =>
             invalidateQueryKeys(client, [consoleQuery.externalAgents.get.key()]),
         },

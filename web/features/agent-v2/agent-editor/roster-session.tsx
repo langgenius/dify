@@ -236,7 +236,6 @@ function AgentRosterEditorContent({
     agentQuery,
     composerQuery,
     versionQuery,
-    selectedVersionId,
     activeVersionId,
     activeConfigSnapshot,
     agentSoulConfig,
@@ -283,18 +282,16 @@ function AgentRosterEditorContent({
     [rebaseComposerDraft],
   )
   const [currentModel, setConfigureModel] = useAtom(agentComposerModelAtom)
-  const { isPublishing, publishDraft, saveDraft } = useAgentConfigureSync({
-    agentId,
-    agentName: agentQuery.data?.name,
-    baseConfig: agentSoulConfig,
-    enabled:
-      capabilities.canEdit && composerQuery.isSuccess && !selectedVersionId && !buildDraft.isActive,
-    publishEnabled:
-      capabilities.canReleaseAndVersion &&
-      composerQuery.isSuccess &&
-      !selectedVersionId &&
-      !buildDraft.isActive,
-  })
+  const isNormalDraft = composerQuery.isSuccess && !isViewingVersion && !buildDraft.isActive
+  const canEditDraft = capabilities.canEdit && isNormalDraft
+  const { addCallAgent, isPublishing, publishDraft, removeCallAgent, saveDraft } =
+    useAgentConfigureSync({
+      agentId,
+      agentName: agentQuery.data?.name,
+      baseConfig: agentSoulConfig,
+      enabled: canEditDraft,
+      publishEnabled: capabilities.canReleaseAndVersion && isNormalDraft,
+    })
   const {
     buildCallbackGeneration,
     buildDraftActionsDisabled,
@@ -387,6 +384,7 @@ function AgentRosterEditorContent({
         (agentQuery.data?.debug_conversation_has_messages ?? false)))
   const showWorkingDirectoryAction =
     rightPanelChatMode === 'build' && !!buildDraft.id && buildConversationHasAgentResponse
+  const canEditCallAgents = canEditDraft && !buildDraftActionsDisabled && !isPublishing
   const restartCurrentChat = () => {
     if (isRestartCurrentChatDisabled) return
 
@@ -463,13 +461,13 @@ function AgentRosterEditorContent({
           agentName={agentQuery.data?.name}
           currentModel={currentModel}
           isPublishing={isPublishing}
-          readOnly={
-            !capabilities.canEdit ||
-            !composerQuery.isSuccess ||
-            isViewingVersion ||
-            buildDraft.isActive ||
-            buildDraftActionsDisabled
-          }
+          readOnly={!canEditDraft || buildDraftActionsDisabled}
+          callAgents={{
+            candidates: buildDraft.agentSoulConfig?.call_agents ?? [],
+            canReadReferences: canEditDraft,
+            onAdd: canEditCallAgents ? addCallAgent : undefined,
+            onRemove: canEditCallAgents ? removeCallAgent : undefined,
+          }}
           selectedVersionSnapshot={isViewingVersion ? activeConfigSnapshot : undefined}
           isBuildDraftActive={buildDraft.isActive}
           buildDraftChangedKeys={buildDraft.changedKeys}

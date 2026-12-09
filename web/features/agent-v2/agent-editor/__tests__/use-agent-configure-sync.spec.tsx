@@ -1,7 +1,9 @@
+import type { AgentAppComposerResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { PropsWithChildren } from 'react'
 import type { AgentConfigurePublishResult } from '../use-agent-configure-sync'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
+import { zAgentAppComposerResponse } from '@dify/contracts/api/console/agent/zod.gen'
 import { zToolProviderListResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
@@ -10,6 +12,7 @@ import { Suspense } from 'react'
 import { CollectionType } from '@/app/components/tools/types'
 import { MetadataFilteringModeEnum } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import { AgentPermission } from '@/features/agent-v2/acl'
+import { agentSoulConfigToFormState } from '@/features/agent-v2/agent-composer/conversions'
 import { defaultAgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import {
   agentComposerDraftAtom,
@@ -30,6 +33,7 @@ const toastMock = vi.hoisted(() => ({
 }))
 
 const trackEventMock = vi.hoisted(() => vi.fn())
+const composerGetQueryFn = vi.hoisted(() => vi.fn())
 
 const toolProviderState = vi.hoisted(() => ({
   builtInTools: [] as ToolWithProvider[] | undefined,
@@ -48,7 +52,7 @@ const composerPutMutationFn = vi.hoisted(() =>
       body: {
         agent_soul: Record<string, unknown>
       }
-    }) => ({
+    }): Promise<{ agent_soul: Record<string, unknown>; config_revision?: string }> => ({
       agent_soul: variables.body.agent_soul,
     }),
   ),
@@ -170,6 +174,7 @@ vi.mock('@/service/marketplace', async (importOriginal) => {
 
 vi.mock('@/service/console', async () => {
   const { consoleOperationStub } = await import('@/test/console/operation-hooks')
+  const composerGet = consoleOperationStub('agent.byAgentId.composer.get')
   return {
     consoleQuery: {
       workspaces: {
@@ -190,7 +195,13 @@ vi.mock('@/service/console', async () => {
             get: consoleOperationStub('agent.byAgentId.apiAccess.get'),
           },
           composer: {
-            get: consoleOperationStub('agent.byAgentId.composer.get'),
+            get: {
+              ...composerGet,
+              queryOptions: (options: Parameters<typeof composerGet.queryOptions>[0]) => ({
+                ...composerGet.queryOptions(options),
+                queryFn: composerGetQueryFn,
+              }),
+            },
             put: {
               mutationOptions: composerPutMutationOptions,
             },
@@ -211,6 +222,7 @@ vi.mock('@/service/console', async () => {
 
 function renderUseAgentConfigureSync({
   agentName = 'Agent',
+  composerState,
   baseConfig,
   currentModel,
   enabled = true,
@@ -218,6 +230,7 @@ function renderUseAgentConfigureSync({
   suspend = false,
 }: {
   agentName?: Parameters<typeof useAgentConfigureSync>[0]['agentName']
+  composerState?: ReturnType<typeof createComposerState>
   baseConfig?: Parameters<typeof useAgentConfigureSync>[0]['baseConfig']
   currentModel?: AgentSoulConfigFormState['model']
   enabled?: boolean
@@ -234,6 +247,13 @@ function renderUseAgentConfigureSync({
     consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-1' } } }),
     createAgentFixture(),
   )
+  if (composerState)
+    queryClient.setQueryData(
+      consoleQuery.agent.byAgentId.composer.get.queryKey({
+        input: { params: { agent_id: 'agent-1' } },
+      }),
+      composerState,
+    )
   const tools = consoleQuery.workspaces.current.tools
   for (const [operation, data] of [
     [tools.builtin.get, toolProviderState.builtInTools],
@@ -245,9 +265,11 @@ function renderUseAgentConfigureSync({
     if (data) queryClient.setQueryData(operation.queryKey(), zToolProviderListResponse.parse(data))
   }
   const store = createStore()
-  const initialDraft = currentModel
-    ? { ...defaultAgentSoulConfigFormState, model: currentModel }
-    : defaultAgentSoulConfigFormState
+  const initialDraft = composerState
+    ? agentSoulConfigToFormState(composerState.agent_soul)
+    : currentModel
+      ? { ...defaultAgentSoulConfigFormState, model: currentModel }
+      : defaultAgentSoulConfigFormState
   store.set(agentComposerDraftAtom, initialDraft)
   store.set(agentComposerSavedDraftAtom, initialDraft)
   const pendingRender = new Promise<void>(() => {})
@@ -277,7 +299,7 @@ function renderUseAgentConfigureSync({
       {
         initialProps: {
           agentName,
-          baseConfig,
+          baseConfig: baseConfig ?? composerState?.agent_soul,
           currentModel,
           enabled,
           suspend,
@@ -288,6 +310,23 @@ function renderUseAgentConfigureSync({
     queryClient,
     store,
   }
+}
+
+function createComposerState(agentSoul: AgentAppComposerResponse['agent_soul'], revision: string) {
+  return zAgentAppComposerResponse.parse({
+    active_config_is_published: false,
+    agent: {
+      id: 'agent-1',
+      name: 'Agent',
+      description: '',
+      scope: 'roster',
+      status: 'active',
+    },
+    agent_soul: agentSoul,
+    config_revision: revision,
+    save_options: ['save_to_current_version'],
+    variant: 'agent_app',
+  })
 }
 
 const credentialRequiredProvider = {
@@ -344,6 +383,145 @@ describe('useAgentConfigureSync', () => {
   afterEach(() => {
     setDocumentVisibilityState('visible')
     vi.useRealTimers()
+  })
+
+  it('replays an ambiguous Add with the original idempotency key and revision', async () => {
+    const composerState = createComposerState({}, 'revision-1')
+    const { result } = renderUseAgentConfigureSync({ composerState })
+    const target = { id: 'agent-2', kind: 'dify' } as const
+    const responseLost = new TypeError('Connection closed before the response')
+    composerPutMutationFn.mockRejectedValueOnce(responseLost).mockResolvedValueOnce({
+      agent_soul: { call_agents: [{ agent_id: target.id, kind: target.kind }] },
+      config_revision: 'revision-2',
+    })
+
+    await act(async () => {
+      await expect(result.current.addCallAgent(target)).rejects.toBe(responseLost)
+    })
+    const original = composerPutMutationFn.mock.calls[0]?.[0]
+    expect(original).toEqual({
+      params: { agent_id: 'agent-1' },
+      body: {
+        variant: 'agent_app',
+        save_strategy: 'add_call_agent',
+        candidate_agent_id: 'agent-2',
+        candidate_kind: 'dify',
+        expected_config_revision: 'revision-1',
+        idempotency_key: expect.any(String),
+      },
+    })
+
+    await act(async () => {
+      await expect(result.current.addCallAgent(target)).resolves.toBe(true)
+    })
+    expect(composerPutMutationFn).toHaveBeenNthCalledWith(2, original)
+  })
+
+  it('removes only the selected reference from the shared Composer draft', async () => {
+    const target = { agent_id: 'agent-2', kind: 'external' } as const
+    const kept = { agent_id: 'agent-3', kind: 'dify' } as const
+    const composerState = createComposerState(
+      { call_agents: [target, kept], allow_temporary_agents: true },
+      'revision-1',
+    )
+    const { queryClient, result, store } = renderUseAgentConfigureSync({ composerState })
+    queryClient.setQueryData(
+      consoleQuery.agent.byAgentId.composer.get.queryKey({
+        input: { params: { agent_id: 'agent-1' } },
+      }),
+      createComposerState(
+        {
+          ...composerState.agent_soul,
+          prompt: { system_prompt: 'Newer shared prompt' },
+        },
+        'revision-2',
+      ),
+    )
+    act(() => {
+      store.set(agentComposerPromptAtom, 'Local unsaved prompt')
+    })
+
+    await act(async () => {
+      await expect(result.current.removeCallAgent(target)).resolves.toBe(true)
+    })
+    expect(composerPutMutationFn).toHaveBeenCalledExactlyOnceWith({
+      params: { agent_id: 'agent-1' },
+      body: {
+        variant: 'agent_app',
+        save_strategy: 'save_to_current_version',
+        expected_config_revision: 'revision-2',
+        agent_soul: {
+          call_agents: [kept],
+          config_note: '',
+          prompt: { system_prompt: 'Newer shared prompt' },
+          schema_version: 1,
+        },
+      },
+    })
+    expect(store.get(agentComposerPromptAtom)).toBe('Local unsaved prompt')
+  })
+
+  it('retries a draft save when the intervening revision only changed preserved fields', async () => {
+    const composerState = createComposerState(
+      { call_agents: [{ agent_id: 'agent-2', kind: 'dify' }], allow_temporary_agents: true },
+      'revision-1',
+    )
+    const { result, store } = renderUseAgentConfigureSync({ composerState })
+    composerPutMutationFn.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 409 })),
+    )
+    composerGetQueryFn.mockResolvedValueOnce(
+      createComposerState(
+        {
+          ...composerState.agent_soul,
+          call_agents: [],
+          config_files: [{ name: 'notes.md', file_kind: 'upload_file' }],
+        },
+        'revision-2',
+      ),
+    )
+    act(() => {
+      store.set(agentComposerPromptAtom, 'New local prompt')
+    })
+
+    await act(async () => {
+      await result.current.saveDraft()
+    })
+    expect(composerPutMutationFn).toHaveBeenCalledTimes(2)
+    expect(composerPutMutationFn.mock.calls[0]?.[0].body).toMatchObject({
+      expected_config_revision: 'revision-1',
+    })
+    const request = composerPutMutationFn.mock.calls[1]?.[0]
+    expect(request?.body).toMatchObject({
+      expected_config_revision: 'revision-2',
+      agent_soul: { prompt: { system_prompt: 'New local prompt' } },
+    })
+    expect(request?.body.agent_soul).not.toHaveProperty('call_agents')
+    expect(request?.body.agent_soul).not.toHaveProperty('allow_temporary_agents')
+    expect(request?.body.agent_soul).not.toHaveProperty('config_files')
+  })
+
+  it('leaves conflicting local edits available when another editor changed an owned field', async () => {
+    const composerState = createComposerState(
+      { prompt: { system_prompt: 'Original prompt' } },
+      'revision-1',
+    )
+    const { result, store } = renderUseAgentConfigureSync({ composerState })
+    const conflict = createHttpError(new Response(null, { status: 409 }))
+    composerPutMutationFn.mockRejectedValueOnce(conflict)
+    composerGetQueryFn.mockResolvedValueOnce(
+      createComposerState({ prompt: { system_prompt: 'Someone else edited' } }, 'revision-2'),
+    )
+    act(() => {
+      store.set(agentComposerPromptAtom, 'Local edits')
+    })
+
+    await act(async () => {
+      await expect(result.current.saveDraft()).rejects.toBe(conflict)
+    })
+
+    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
+    expect(store.get(agentComposerPromptAtom)).toBe('Local edits')
   })
 
   it('should automatically save configure changes without overwriting server-owned files', async () => {

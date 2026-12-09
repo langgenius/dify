@@ -1,17 +1,16 @@
 import type { AgentInviteOptionResponse } from '@dify/contracts/api/console/agent/types.gen'
+import type { AgentSelectorSource } from './agent-selector-content'
 import type { AgentRosterNodeData } from './types'
 import type { ExternalAgentWorkflowPreviewAgent } from '@/features/agent-v2/external-agent/workflow-preview/types'
-import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
-import { useId, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { SearchInputClear } from '@/app/components/base/search-input'
@@ -19,12 +18,10 @@ import { useSearchInput } from '@/app/components/base/search-input/use-search-in
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
 import { ExternalAgentOptions } from '@/features/agent-v2/external-agent/workflow-preview/agent-options'
 import { CompactTagFilter } from '@/features/tag-management/tag-filter'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { AgentSelectorContent } from './agent-selector-content'
 import { AGENT_SELECTOR_PAGE_SIZE, toAgentRosterNodeData } from './agent-selector-data'
 import { WorkflowAgentSelectorSkeleton } from './workflow-agent-selector-skeleton'
-
-type AgentSource = 'all' | 'dify' | 'external'
 
 type WorkflowAgentSelectorContentProps = {
   onSelect: (agent: AgentRosterNodeData) => void
@@ -45,9 +42,8 @@ export function WorkflowAgentSelectorContent({
   onRequestClose,
 }: WorkflowAgentSelectorContentProps) {
   const { t } = useTranslation(['agentRoster', 'workflow', 'common', 'navigation'])
-  const externalBetaId = useId()
   const appId = useAtomValue(editorAppIdAtom)
-  const [selectedSource, setSelectedSource] = useState<AgentSource>('all')
+  const [selectedSource, setSelectedSource] = useState<AgentSelectorSource>('all')
   const [includeMatching, setIncludeMatching] = useState(true)
   const [search, setSearch] = useState('')
   const [hasSearched, setHasSearched] = useState(false)
@@ -113,7 +109,6 @@ export function WorkflowAgentSelectorContent({
     agentsQuery.isSuccess && !agentsQuery.isPlaceholderData && difyAgents.length === 0
   const showDifyEmpty =
     isKeywordCurrent && isDifyEmpty && !showExternal && !isExternalAvailabilityPending
-  const sources: AgentSource[] = ['all', 'dify', 'external']
 
   const selectDifyAgent = (agent: AgentInviteOptionResponse) => {
     if (!agent.active_config_snapshot_id) return
@@ -203,127 +198,88 @@ export function WorkflowAgentSelectorContent({
 
   return (
     <>
-      <div className="p-2">
-        <InputGroup>
-          <InputGroupInput
-            {...inputProps}
-            name="query"
-            autoComplete="off"
-            enterKeyHint="search"
-            aria-label={t(($) => $['roster.searchLabel'])}
-            placeholder={t(($) => $['roster.nodeSelector.searchPlaceholder'])}
-          />
-          <InputGroupAddon className="ps-1.75 pe-1.25">
-            <span
-              aria-hidden
-              className="i-ri-search-line size-4 text-components-input-text-placeholder"
+      <AgentSelectorContent
+        source={source}
+        onSourceChange={setSelectedSource}
+        showSourceTabs={canShowExternal}
+        activeTabClassName=""
+        externalTabBadge={t(($) => $['menus.status'], { ns: 'navigation' })}
+        search={
+          <InputGroup>
+            <InputGroupInput
+              {...inputProps}
+              name="query"
+              autoComplete="off"
+              enterKeyHint="search"
+              aria-label={t(($) => $['roster.searchLabel'])}
+              placeholder={t(($) => $['roster.nodeSelector.searchPlaceholder'])}
             />
-          </InputGroupAddon>
-          <InputGroupAddon align="inline-end" className="gap-1 ps-0.75 pe-0.5">
-            {canClear && (
-              <SearchInputClear
-                {...clearProps}
-                aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
+            <InputGroupAddon className="ps-1.75 pe-1.25">
+              <span
+                aria-hidden
+                className="i-ri-search-line size-4 text-components-input-text-placeholder"
               />
-            )}
-            <Separator decorative orientation="vertical" className="h-3.5" />
-            <CompactTagFilter
-              type="agent"
-              value={tagIds}
-              onChange={setSelectedTagIds}
-              container={tagPortalRef}
-            />
-          </InputGroupAddon>
-        </InputGroup>
-      </div>
-      {canShowExternal ? (
-        <Tabs
-          value={source}
-          onValueChange={(value) => {
-            if (value === 'all' || value === 'dify' || value === 'external')
-              setSelectedSource(value)
-          }}
-        >
-          <TabsList
-            aria-label={t(($) => $['roster.nodeSelector.dialogLabel'])}
-            className="h-8 gap-0.5 border-b border-divider-subtle px-3"
-          >
-            {sources.map((tab) => (
-              <TabsTab
-                key={tab}
-                value={tab}
-                aria-describedby={tab === 'external' ? externalBetaId : undefined}
-                className="h-6 gap-1 rounded-md border-0 px-2 py-1 system-xs-medium text-text-tertiary data-active:bg-state-base-hover-alt data-active:text-text-primary"
+            </InputGroupAddon>
+            <InputGroupAddon align="inline-end" className="gap-1 ps-0.75 pe-0.5">
+              {canClear && (
+                <SearchInputClear
+                  {...clearProps}
+                  aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
+                />
+              )}
+              <Separator decorative orientation="vertical" className="h-3.5" />
+              <CompactTagFilter
+                type="agent"
+                value={tagIds}
+                onChange={setSelectedTagIds}
+                container={tagPortalRef}
+              />
+            </InputGroupAddon>
+          </InputGroup>
+        }
+        afterList={
+          showExternal &&
+          matchingExternalNodes && (
+            <Field className="gap-0.5 py-2 ps-3 pe-2">
+              <FieldLabel className="flex w-full cursor-pointer items-start gap-2 py-0 system-sm-medium text-text-primary">
+                <Checkbox checked={includeMatching} onCheckedChange={setIncludeMatching} />
+                <span className="min-w-0 wrap-break-word">
+                  {t(($) => $['roster.nodeSelector.alsoConnectOtherNodes'], {
+                    count: matchingExternalNodes.count,
+                  })}
+                </span>
+              </FieldLabel>
+              {matchingExternalNodes.previousAgentName && (
+                <FieldDescription className="py-0 ps-6 system-xs-medium wrap-break-word">
+                  {t(($) => $['roster.nodeSelector.previouslyUsedAgent'], {
+                    name: matchingExternalNodes.previousAgentName,
+                  })}
+                </FieldDescription>
+              )}
+            </Field>
+          )
+        }
+        action={
+          onStartFromScratch &&
+          source !== 'external' && (
+            <div className="border-t border-divider-subtle p-1">
+              <Button
+                variant="ghost"
+                className="h-8 w-full justify-start gap-2 rounded-lg ps-3 pe-2 system-xs-medium text-text-secondary"
+                onClick={() => {
+                  onRequestClose()
+                  onStartFromScratch()
+                }}
               >
-                {t(($) => $[`roster.nodeSelector.tabs.${tab}`])}
-                {tab === 'external' && (
-                  <Badge id={externalBetaId} aria-hidden size="xs">
-                    {t(($) => $['menus.status'], { ns: 'navigation' })}
-                  </Badge>
-                )}
-              </TabsTab>
-            ))}
-          </TabsList>
-          {sources.map((tab) => (
-            <TabsPanel
-              key={tab}
-              value={tab}
-              className="flex max-h-64 min-h-26 flex-col overflow-y-auto overscroll-contain p-1"
-            >
-              {agentList}
-            </TabsPanel>
-          ))}
-        </Tabs>
-      ) : (
-        <div className="flex max-h-64 min-h-26 flex-col overflow-y-auto overscroll-contain p-1">
-          {agentList}
-        </div>
-      )}
-      {showExternal && matchingExternalNodes && (
-        <Field className="gap-0.5 py-2 ps-3 pe-2">
-          <FieldLabel className="flex w-full cursor-pointer items-start gap-2 py-0 system-sm-medium text-text-primary">
-            <Checkbox checked={includeMatching} onCheckedChange={setIncludeMatching} />
-            <span className="min-w-0 wrap-break-word">
-              {t(($) => $['roster.nodeSelector.alsoConnectOtherNodes'], {
-                count: matchingExternalNodes.count,
-              })}
-            </span>
-          </FieldLabel>
-          {matchingExternalNodes.previousAgentName && (
-            <FieldDescription className="py-0 ps-6 system-xs-medium wrap-break-word">
-              {t(($) => $['roster.nodeSelector.previouslyUsedAgent'], {
-                name: matchingExternalNodes.previousAgentName,
-              })}
-            </FieldDescription>
-          )}
-        </Field>
-      )}
-      {onStartFromScratch && source !== 'external' && (
-        <div className="border-t border-divider-subtle p-1">
-          <Button
-            variant="ghost"
-            className="h-8 w-full justify-start gap-2 rounded-lg ps-3 pe-2 system-xs-medium text-text-secondary"
-            onClick={() => {
-              onRequestClose()
-              onStartFromScratch()
-            }}
-          >
-            <span aria-hidden className="i-ri-add-line size-4 shrink-0 text-text-tertiary" />
-            {t(($) => $['roster.nodeSelector.startFromScratch'])}
-          </Button>
-        </div>
-      )}
-      <div className="flex h-8 items-center border-t border-divider-subtle px-4">
-        <Link
-          href={source === 'external' ? '/agents?agent_type=external' : '/agents'}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-0.5 rounded-sm system-xs-medium text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"
-        >
-          {t(($) => $['roster.nodeSelector.manageInAgentConsole'])}
-          <span aria-hidden className="i-ri-arrow-right-up-line size-3" />
-        </Link>
-      </div>
+                <span aria-hidden className="i-ri-add-line size-4 shrink-0 text-text-tertiary" />
+                {t(($) => $['roster.nodeSelector.startFromScratch'])}
+              </Button>
+            </div>
+          )
+        }
+      >
+        {agentList}
+      </AgentSelectorContent>
       <div ref={tagPortalRef} />
     </>
   )

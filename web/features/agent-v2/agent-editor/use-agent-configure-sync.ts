@@ -1,8 +1,12 @@
 'use client'
 
 import type {
+  AgentAppComposerResponse,
+  AgentCallCandidateRef,
   AgentPublishResponse,
   AgentSoulConfig,
+  CallTargetIdentity,
+  ComposerSavePayloadWritable,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
@@ -13,10 +17,14 @@ import isEqual from 'fast-deep-equal'
 import { useAtomValue, useSetAtom, useStore } from 'jotai'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { v4 as uuid } from 'uuid'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { toast } from '@/app/notifications'
 import { getAgentACLCapabilities } from '@/features/agent-v2/acl'
-import { formStateToAgentSoulConfig } from '@/features/agent-v2/agent-composer/conversions'
+import {
+  agentSoulConfigToFormState,
+  formStateToAgentSoulConfig,
+} from '@/features/agent-v2/agent-composer/conversions'
 import {
   useKnowledgeValidationMessage,
   validateKnowledgeRetrievals,
@@ -29,6 +37,7 @@ import {
 import { agentComposerToolPresentationIdentitiesAtom } from '@/features/agent-v2/agent-composer/store-modules/tools'
 import { useSerialAsyncCallback } from '@/hooks/use-serial-async-callback'
 import { consoleQuery } from '@/service/console'
+import { getHttpErrorStatus } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import {
   getAgentToolPublishIssue,
@@ -37,6 +46,42 @@ import {
 } from './tool-provider-catalog'
 
 const DRAFT_AUTOSAVE_WAIT = 5000
+const SERVER_OWNED_DRAFT_FIELDS = ['config_files', 'call_agents', 'allow_temporary_agents'] as const
+const COMPOSER_BASELINE_FIELDS_TO_IGNORE = [...SERVER_OWNED_DRAFT_FIELDS, 'config_skills'] as const
+
+type AgentCallCommand =
+  | { type: 'add'; target: CallTargetIdentity }
+  | { type: 'remove'; target: AgentCallCandidateRef }
+
+type ComposerDraftBaseline = Pick<AgentAppComposerResponse, 'agent_soul' | 'config_revision'>
+
+type DraftSave = {
+  type?: 'save'
+  configSnapshot: AgentSoulConfig
+  draftBaseline: AgentSoulConfigFormState
+  publish?: boolean
+  silent?: boolean
+}
+
+function canAdvanceComposerBaseline(
+  previous: AgentSoulConfig,
+  latest: AgentSoulConfig,
+  intended: AgentSoulConfig,
+) {
+  if (
+    !isEqual(
+      omit(previous, COMPOSER_BASELINE_FIELDS_TO_IGNORE),
+      omit(latest, COMPOSER_BASELINE_FIELDS_TO_IGNORE),
+    )
+  )
+    return false
+
+  // Skill upload and removal can write the server draft before the form commits those edits.
+  return (
+    isEqual(previous.config_skills, latest.config_skills) ||
+    isEqual(agentSoulConfigToFormState(latest).skills, agentSoulConfigToFormState(intended).skills)
+  )
+}
 
 export type AgentConfigurePublishResult = {
   kind: AgentPublishResponse['publication_kind']
@@ -67,6 +112,20 @@ export function useAgentConfigureSync({
   const queryClient = useQueryClient()
   const store = useStore()
   const setSavedDraft = useSetAtom(agentComposerSavedDraftAtom)
+  const composerOptions = useMemo(
+    () =>
+      consoleQuery.agent.byAgentId.composer.get.queryOptions({
+        input: { params: { agent_id: agentId } },
+        meta: { errorToast: false },
+      }),
+    [agentId],
+  )
+  const observedComposerRef = useRefWithInit<ComposerDraftBaseline | undefined>(() =>
+    queryClient.getQueryData(composerOptions.queryKey),
+  )
+  const pendingCallAdditionsRef = useRefWithInit(
+    () => new Map<string, ComposerSavePayloadWritable>(),
+  )
   const baseConfigRef = useRef(baseConfig)
   const enabledRef = useRef(enabled)
   const publishEnabledRef = useRef(publishEnabled)
@@ -105,6 +164,23 @@ export function useAgentConfigureSync({
     })
   }, [store])
 
+  const readLatestComposer = useCallback(
+    () => queryClient.query({ ...composerOptions, staleTime: 0 }),
+    [composerOptions, queryClient],
+  )
+  const advanceComposerBaseline = useCallback(
+    (latest: ComposerDraftBaseline | undefined, intended: AgentSoulConfig) => {
+      if (!latest?.config_revision) return
+
+      const observed = observedComposerRef.current
+      if (latest.config_revision === observed?.config_revision) return
+
+      if (!observed || canAdvanceComposerBaseline(observed.agent_soul, latest.agent_soul, intended))
+        observedComposerRef.current = latest
+    },
+    [observedComposerRef],
+  )
+
   const { mutateAsync: saveComposerDraft } = useMutation(
     consoleQuery.agent.byAgentId.composer.put.mutationOptions({
       meta: { errorToast: false },
@@ -130,81 +206,150 @@ export function useAgentConfigureSync({
       draftBaseline,
       draftKey,
       saveSequence,
+      composerState,
     }: {
       draftBaseline: AgentSoulConfigFormState
       draftKey: string
       saveSequence: number
+      composerState: ComposerDraftBaseline
     }) => {
       if (saveSequence < latestAppliedSaveSequenceRef.current) return
 
       latestAppliedSaveSequenceRef.current = saveSequence
+      observedComposerRef.current = composerState
       setSavedDraft(draftBaseline)
       lastAutosavedDraftKeyRef.current = draftKey
     },
-    [setSavedDraft],
+    [observedComposerRef, setSavedDraft],
   )
 
-  const saveComposer = useSerialAsyncCallback(
-    async ({
-      configSnapshot,
-      draftBaseline,
-      publish = false,
-      silent = true,
-    }: {
-      configSnapshot: AgentSoulConfig
-      draftBaseline: AgentSoulConfigFormState
-      publish?: boolean
-      silent?: boolean
-    }) => {
-      const permissions = getCurrentPermissions()
-      if (
-        publish
-          ? !publishEnabledRef.current || !permissions.canReleaseAndVersion
-          : !enabledRef.current || !permissions.canEdit
-      )
-        return false
-      const savedDraftKey = JSON.stringify(configSnapshot)
-      const saveSequence = ++nextSaveSequenceRef.current
-      if (enabledRef.current && permissions.canEdit) {
-        try {
-          await saveComposerDraft({
-            params: {
-              agent_id: agentId,
-            },
-            body: {
-              variant: 'agent_app',
-              save_strategy: 'save_to_current_version',
-              agent_soul: omit(configSnapshot, ['config_files']),
-            },
-          })
-        } catch (error) {
-          // Autosave is silent and keeps the local draft intact; explicit commands must stop at this boundary.
-          if (!silent) throw error
+  const saveAgentCall = async (command: AgentCallCommand) => {
+    if (!enabledRef.current || !getCurrentPermissions().canEdit) return false
 
-          return false
-        }
+    const composer =
+      queryClient.getQueryData(composerOptions.queryKey) ?? (await readLatestComposer())
+    const { target } = command
+    const candidateId = command.type === 'add' ? command.target.id : command.target.agent_id
+    const candidateKey = `${target.kind}:${candidateId}`
+    const candidates = composer.agent_soul.call_agents ?? []
+    const isSelected = candidates.some(
+      (candidate) => candidate.kind === target.kind && candidate.agent_id === candidateId,
+    )
+    const pendingAddition = pendingCallAdditionsRef.current.get(candidateKey)
+    const revision = composer.config_revision ?? '0'
+    let body: ComposerSavePayloadWritable
+    if (command.type === 'add') {
+      if (isSelected && !pendingAddition) return false
 
-        applySavedDraft({
-          draftBaseline,
-          draftKey: savedDraftKey,
-          saveSequence,
-        })
+      body = pendingAddition ?? {
+        variant: 'agent_app',
+        save_strategy: 'add_call_agent',
+        candidate_agent_id: candidateId,
+        candidate_kind: target.kind,
+        expected_config_revision: revision,
+        idempotency_key: uuid(),
       }
+      pendingCallAdditionsRef.current.set(candidateKey, body)
+    } else {
+      if (!isSelected) return false
 
-      if (publish) {
-        if (!publishEnabledRef.current || !getCurrentPermissions().canReleaseAndVersion)
-          return false
-        return publishAgent({
-          params: {
-            agent_id: agentId,
-          },
-          body: {},
-        })
+      body = {
+        variant: 'agent_app',
+        save_strategy: 'save_to_current_version',
+        expected_config_revision: revision,
+        agent_soul: {
+          ...omit(composer.agent_soul, ['config_files', 'allow_temporary_agents']),
+          call_agents: candidates.filter(
+            (candidate) => candidate.kind !== target.kind || candidate.agent_id !== candidateId,
+          ),
+        },
       }
+    }
 
+    try {
+      const updated = await saveComposerDraft({
+        params: { agent_id: agentId },
+        body,
+      })
+      pendingCallAdditionsRef.current.delete(candidateKey)
+      advanceComposerBaseline(updated, getAgentSoulDraft())
       return true
-    },
-  )
+    } catch (error) {
+      const status = getHttpErrorStatus(error)
+      // A missing response or a server failure can follow a committed addition.
+      if (command.type === 'add' && status !== undefined && status < 500 && status !== 408)
+        pendingCallAdditionsRef.current.delete(candidateKey)
+      if (status === 409) await readLatestComposer().catch(() => undefined)
+      throw error
+    }
+  }
+
+  const saveComposer = useSerialAsyncCallback(async (command: DraftSave | AgentCallCommand) => {
+    if (command.type === 'add' || command.type === 'remove') return saveAgentCall(command)
+
+    const { configSnapshot, draftBaseline, publish = false, silent = true } = command
+    const permissions = getCurrentPermissions()
+    if (
+      publish
+        ? !publishEnabledRef.current || !permissions.canReleaseAndVersion
+        : !enabledRef.current || !permissions.canEdit
+    )
+      return false
+    const savedDraftKey = JSON.stringify(configSnapshot)
+    const saveSequence = ++nextSaveSequenceRef.current
+    if (enabledRef.current && permissions.canEdit) {
+      advanceComposerBaseline(queryClient.getQueryData(composerOptions.queryKey), configSnapshot)
+      const submittedRevision = observedComposerRef.current?.config_revision
+      const writeDraft = (revision: string | undefined) =>
+        saveComposerDraft({
+          params: { agent_id: agentId },
+          body: {
+            variant: 'agent_app',
+            save_strategy: 'save_to_current_version',
+            expected_config_revision: revision,
+            agent_soul: omit(configSnapshot, SERVER_OWNED_DRAFT_FIELDS),
+          },
+        })
+      let composerState: ComposerDraftBaseline
+      try {
+        composerState = await writeDraft(submittedRevision).catch(async (error: unknown) => {
+          if (getHttpErrorStatus(error) !== 409 || submittedRevision === undefined) throw error
+
+          const latest = await readLatestComposer().catch(() => undefined)
+          advanceComposerBaseline(latest, configSnapshot)
+          const retryRevision = observedComposerRef.current?.config_revision
+          if (!retryRevision || retryRevision === submittedRevision) throw error
+          if (!enabledRef.current || !getCurrentPermissions().canEdit) throw error
+
+          return writeDraft(retryRevision)
+        })
+      } catch (error) {
+        // Autosave is silent and keeps the local draft intact; explicit commands must stop at this boundary.
+        if (!silent) throw error
+
+        return false
+      }
+
+      applySavedDraft({
+        draftBaseline,
+        draftKey: savedDraftKey,
+        saveSequence,
+        composerState,
+      })
+    }
+
+    if (publish) {
+      if (!publishEnabledRef.current || !getCurrentPermissions().canReleaseAndVersion) return false
+      return publishAgent({
+        params: {
+          agent_id: agentId,
+        },
+        body: {},
+      })
+    }
+
+    return true
+  })
 
   const saveComposerOnPageClose = useCallback(
     async ({
@@ -218,15 +363,18 @@ export function useAgentConfigureSync({
     }) => {
       if (!enabledRef.current || !getCurrentPermissions().canEdit) return false
       const saveSequence = ++nextSaveSequenceRef.current
+      advanceComposerBaseline(queryClient.getQueryData(composerOptions.queryKey), configSnapshot)
+      let composerState: ComposerDraftBaseline
       try {
-        await saveComposerDraftOnPageClose({
+        composerState = await saveComposerDraftOnPageClose({
           params: {
             agent_id: agentId,
           },
           body: {
             variant: 'agent_app',
             save_strategy: 'save_to_current_version',
-            agent_soul: omit(configSnapshot, ['config_files']),
+            expected_config_revision: observedComposerRef.current?.config_revision,
+            agent_soul: omit(configSnapshot, SERVER_OWNED_DRAFT_FIELDS),
           },
         })
       } catch {
@@ -237,10 +385,20 @@ export function useAgentConfigureSync({
         draftBaseline,
         draftKey,
         saveSequence,
+        composerState,
       })
       return true
     },
-    [agentId, applySavedDraft, getCurrentPermissions, saveComposerDraftOnPageClose],
+    [
+      advanceComposerBaseline,
+      agentId,
+      applySavedDraft,
+      composerOptions.queryKey,
+      getCurrentPermissions,
+      observedComposerRef,
+      queryClient,
+      saveComposerDraftOnPageClose,
+    ],
   )
 
   const { isPending: isPublishing, mutateAsync: runPublishTransaction } = useMutation(
@@ -487,6 +645,8 @@ export function useAgentConfigureSync({
   ])
 
   return {
+    addCallAgent: (target: CallTargetIdentity) => saveComposer({ type: 'add', target }),
+    removeCallAgent: (target: AgentCallCandidateRef) => saveComposer({ type: 'remove', target }),
     isPublishing,
     publishDraft,
     saveDraft,
