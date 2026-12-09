@@ -346,7 +346,8 @@ def test_dataset_retrieval_treats_null_reranking_mode_as_reranking_model(
         embedding_model="text-embedding-3-small",
     )
     internal_retrieval = create_autospec(InternalDatasetCandidateRetriever, instance=True, spec_set=True)
-    internal_retrieval.retrieve.return_value = []
+    no_documents: list[Document] = []
+    internal_retrieval.retrieve.return_value = no_documents
     search = CandidateSearch(
         internal_retrieval=internal_retrieval,
         external_retrieval=create_autospec(ExternalDatasetRetriever, instance=True, spec_set=True),
