@@ -1,11 +1,11 @@
 """Inner API endpoint for Agent core tool invocation."""
 
+from http import HTTPStatus
+
 from flask_restx import Resource
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
 
 from controllers.common.schema import register_response_schema_models, register_schema_models
-from controllers.console.app.wraps import with_session
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import agent_inner_api_only
 from extensions.ext_application_services import application_services
@@ -17,7 +17,7 @@ from services.errors.agent_tool_inner import AgentToolInnerServiceError
 class AgentToolInvokeHttpError(BaseHTTPException):
     error_code = "agent_tool_invoke_failed"
     description = "Agent tool invocation failed."
-    code = 500
+    code = HTTPStatus.INTERNAL_SERVER_ERROR
 
     def __init__(
         self,
@@ -46,20 +46,21 @@ class AgentToolInvokeApi(Resource):
     @agent_inner_api_only
     @inner_api_ns.doc("inner_agent_tool_invoke")
     @inner_api_ns.expect(inner_api_ns.models[AgentToolInvokeRequest.__name__])
-    @inner_api_ns.response(200, "Tool invoked successfully", inner_api_ns.models[AgentToolInvokeResponse.__name__])
-    @with_session
-    def post(self, session: Session) -> dict[str, object]:
+    @inner_api_ns.response(
+        HTTPStatus.OK, "Tool invoked successfully", inner_api_ns.models[AgentToolInvokeResponse.__name__]
+    )
+    def post(self) -> dict[str, object]:
         try:
             payload = AgentToolInvokeRequest.model_validate(inner_api_ns.payload or {})
         except ValidationError as exc:
             raise AgentToolInvokeHttpError(
                 error_code="invalid_request",
                 description=str(exc),
-                status_code=400,
+                status_code=HTTPStatus.BAD_REQUEST,
             ) from exc
 
         try:
-            response = application_services().agent_tools.invoke(session=session, request=payload)
+            response = application_services().agent_tools.invoke(request=payload)
         except AgentToolInnerServiceError as exc:
             raise AgentToolInvokeHttpError(
                 error_code=exc.error_code,

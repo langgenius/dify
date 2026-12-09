@@ -36,6 +36,7 @@ from extensions.application_services.agent import (
     build_agent_llm_inner_service,
     build_agent_observability,
     build_agent_resource_collection_service,
+    build_agent_tool_inner_service,
     build_agent_version_service,
     build_workflow_composer,
 )
@@ -158,10 +159,10 @@ from services.agent.observability_contracts import AgentLogExportFilters, AgentO
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.roster_package import RosterAgentPackageExporter
+from services.agent.tool_inner_service import AgentToolInnerService
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_store import WorkflowComposerStore
-from services.agent_tool_inner_service import AgentToolInnerService
 from services.annotation_command_service import AnnotationCommandService
 from services.annotation_import_service import AnnotationImportLimits, AnnotationImportQuota, AnnotationImportService
 from services.annotation_query import AnnotationQuery
@@ -976,7 +977,11 @@ def build_application_services(
             database_client=database_client, workspaces=workspace_repository
         ),
         agent_llm=build_agent_llm_inner_service(apps=app_definition_repository),
-        agent_tools=AgentToolInnerService(knowledge_retrieval=knowledge.retrieval),
+        agent_tools=build_agent_tool_inner_service(
+            apps=app_definition_repository,
+            database_client=database_client,
+            knowledge_retrieval=knowledge.retrieval,
+        ),
         plugin_apps=PluginAppInvocationService(
             session_factory=database_client,
             execution_driver=WorkflowRunAgg.run,

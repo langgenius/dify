@@ -10,6 +10,7 @@ from clients.agent_backend.factory import create_home_snapshot_client, create_wo
 from clients.agent_backend.resource_cleanup import AgentResourceCleanupGateway
 from configs import dify_config
 from core.tools.signature import get_signed_file_uri_for_plugin
+from core.tools.tool_engine import ToolEngine
 from enums import CloudPlan, DeploymentEdition
 from graphon.model_runtime.entities.model_entities import ModelType
 from machinery.context import RequestContext
@@ -21,6 +22,7 @@ from repositories.agent.agent_observability_repository import SQLAlchemyAgentObs
 from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
+from repositories.file.tool_file_repository import ToolFileRepository
 from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
 from repositories.knowledge_fs_app_bindings import stage_published_agent_knowledge_bindings
 from repositories.plugin_end_user_repository import PluginEndUserRepository
@@ -57,6 +59,8 @@ from services.agent.resource_collection_store import AgentResourceCollectionStor
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.sandbox_file_gateway import AgentSandboxFileGateway, create_sandbox_client
 from services.agent.sandbox_service import AgentAppSandboxService
+from services.agent.tool_inner_service import AgentToolInnerService
+from services.agent.tool_runtime_gateway import AgentToolRuntimeGateway
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_store import WorkflowComposerCreatedApp, WorkflowComposerStore
@@ -73,6 +77,7 @@ from services.entities.app_entities import AppEvent
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
 from services.file_request_service import FileRequestService
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.knowledge_fs.app_binding_management import KnowledgeFSAppBindingManagementService
 from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
@@ -300,6 +305,22 @@ def build_agent_llm_inner_service(*, apps: AppDefinitionQueryRepository) -> Agen
         get_app_identity=apps.get_runtime_identity,
         resolve_model=resolve_agent_llm_model,
         resolve_prompt_messages=resolve_agent_media_prompt_messages,
+    )
+
+
+def build_agent_tool_inner_service(
+    *,
+    apps: AppDefinitionQueryRepository,
+    database_client: sessionmaker[Session],
+    knowledge_retrieval: KnowledgeRetriever,
+) -> AgentToolInnerService:
+    """Wire detached App admission, tool execution and fresh ToolFile metadata reads."""
+    runtime = AgentToolRuntimeGateway(session_factory=database_client, knowledge_retrieval=knowledge_retrieval)
+    return AgentToolInnerService(
+        get_app_identity=apps.get_runtime_identity,
+        execute_tool=runtime.execute,
+        read_tool_files=ToolFileRepository(session_factory=database_client).read_metadata,
+        render_messages=ToolEngine.tool_response_to_str,
     )
 
 
