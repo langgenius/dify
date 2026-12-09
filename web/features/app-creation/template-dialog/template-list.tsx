@@ -22,7 +22,7 @@ import { getTemplateImportSource } from '@/app/components/explore/template-impor
 import { toast } from '@/app/notifications'
 import { canImportAgentsAtom, workspacePermissionKeysAtom } from '@/context/permission-state'
 import DSLConfirmModal from '@/features/app-creation/dsl-version-confirm-dialog'
-import { useImportDSL } from '@/features/app-creation/use-import-dsl'
+import { useAppImport } from '@/features/app-creation/use-app-import'
 import { consoleQuery } from '@/service/console'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { getErrorMessage } from '@/utils/error-message'
@@ -54,7 +54,7 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
   )
   const canCreateTemplate = (mode?: string | null) =>
     mode === 'agent' ? canImportAgents : canCreateAppFromTemplate
-  const { handleImportDSL, handleImportDSLConfirm, versions, isFetching } = useImportDSL()
+  const appImport = useAppImport()
   const allCategoriesEn = AppCategories.RECOMMENDED
 
   const [keywords, setKeywords] = useState('')
@@ -133,7 +133,6 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
   const [preview, setPreview] = useState<TemplateSurface | null>(null)
   const closeCreate = () => setCreateTarget((current) => current && { ...current, open: false })
   const createNameRef = useRef<HTMLInputElement>(null)
-  const [showDSLConfirmModal, setShowDSLConfirmModal] = useState(false)
   const onCreate = async ({
     name,
     icon_type,
@@ -155,7 +154,7 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
         (templateMode ? detail.mode !== templateMode : detail.mode === 'agent')
       )
         throw new Error('Template mode does not match this picker')
-      await handleImportDSL(
+      await appImport.startImport(
         {
           ...getTemplateImportSource(detail),
           name,
@@ -165,7 +164,7 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
           description,
         },
         {
-          onSuccess: (response) => {
+          onCompleted: (response) => {
             if (response.app_mode) {
               trackCreateApp({
                 source: 'studio_template_list',
@@ -176,10 +175,7 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
             closeCreate()
             onCreated?.()
           },
-          onPending: () => {
-            closeCreate()
-            setShowDSLConfirmModal(true)
-          },
+          onPending: closeCreate,
         },
       )
     } catch (error) {
@@ -187,24 +183,7 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
     }
   }
   const submission = useMutation({ mutationFn: onCreate })
-  const isCreatePending = submission.isPending || isFetching
-
-  const onConfirmDSL = async () => {
-    await handleImportDSLConfirm({
-      onSuccess: (response) => {
-        if (response.app_mode) {
-          trackCreateApp({
-            source: 'studio_template_list',
-            appMode: response.app_mode,
-            templateId: createTarget?.app.app_id,
-          })
-        }
-        setShowDSLConfirmModal(false)
-        closeCreate()
-        onCreated?.()
-      },
-    })
-  }
+  const isCreatePending = submission.isPending || appImport.isImporting
 
   if (isLoading) {
     return (
@@ -326,7 +305,7 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
           if (!open && !submission.isPending) submission.reset()
         }}
       >
-        <DialogContent initialFocus={createNameRef}>
+        <DialogContent initialFocus={createNameRef} backdropProps={{ forceRender: true }}>
           {createTarget && (
             <AppMetadataForm
               operation="create"
@@ -348,13 +327,7 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
           )}
         </DialogContent>
       </Dialog>
-      <DSLConfirmModal
-        open={showDSLConfirmModal}
-        versions={versions}
-        onCancel={() => setShowDSLConfirmModal(false)}
-        onConfirm={onConfirmDSL}
-        confirmLoading={isFetching}
-      />
+      <DSLConfirmModal {...appImport.versionConfirm} />
       {preview && (
         <TryApp
           open={preview.open}

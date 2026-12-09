@@ -2,6 +2,7 @@
 
 import type { AppType } from './app-type'
 import dynamic from 'next/dynamic'
+import { useDifyBuilderAvailability } from '@/features/dify-builder/use-enabled'
 
 const BlankAppDialog = dynamic(() => import('@/features/app-creation/blank-dialog'), {
   ssr: false,
@@ -26,7 +27,6 @@ export function AppListCreationModals({
   canCreateApp,
   defaultMode,
   dialog,
-  isBuilderEnabled,
   onClose,
   onOpenBlank,
   onOpenTemplate,
@@ -34,11 +34,12 @@ export function AppListCreationModals({
   canCreateApp: boolean
   defaultMode: AppType
   dialog: AppListCreationDialog
-  isBuilderEnabled: boolean
   onClose: () => void
   onOpenBlank: () => void
   onOpenTemplate: () => void
 }) {
+  const { enabled: isBuilderEnabled, isPending: isBuilderFeaturePending } =
+    useDifyBuilderAvailability()
   if (!canCreateApp) return null
 
   return (
@@ -51,12 +52,14 @@ export function AppListCreationModals({
           onCreateTemplate={onOpenTemplate}
         />
       ) : (
-        <CreateAppModal
-          open={dialog?.type === 'blank'}
-          defaultAppMode={defaultMode}
-          onClose={onClose}
-          onCreateFromTemplate={onOpenTemplate}
-        />
+        !isBuilderFeaturePending && (
+          <CreateAppModal
+            open={dialog?.type === 'blank'}
+            defaultAppMode={defaultMode}
+            onClose={onClose}
+            onCreateFromTemplate={onOpenTemplate}
+          />
+        )
       )}
       <CreateFromDSLDialog
         open={dialog?.type === 'dsl'}

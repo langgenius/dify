@@ -39,7 +39,7 @@ function DSLConfirmModal({
         else onCancel()
       }}
     >
-      <AlertDialogContent>
+      <AlertDialogContent backdropProps={{ forceRender: true }}>
         <AlertDialogHeader>
           <AlertDialogTitle>
             {t(($) => $['newApp.appCreateDSLErrorTitle'], { ns: 'app' })}
