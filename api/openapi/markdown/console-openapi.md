@@ -18069,6 +18069,44 @@ performs no writes or provider I/O. Storage failures propagate normally.
 | 200 | Success | **application/json**: [HumanInputTestChannelsResponse](#humaninputtestchannelsresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [GET] /workspaces/current/knowledge-model-usages
+List every model the workspace's knowledge bases select
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| model | query | Case-insensitive substring of the model name | No | string |
+| model_type | query | Restrict results to one model runtime, for example text-embedding | No | string, <br>**Available values:** "llm", "rerank", "text-embedding" |
+| provider | query | Canonical provider identifier, for example langgenius/openai/openai | No | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Knowledge-base model usages retrieved successfully | **application/json**: [KnowledgeModelUsageListResponse](#knowledgemodelusagelistresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /workspaces/current/knowledge-model-usages/references
+List the knowledge bases that select one model
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| limit | query | Items per page (1-100) | No | integer, <br>**Default:** 20 |
+| model | query | Case-insensitive substring of the model name | No | string |
+| model_type | query | Restrict results to one model runtime, for example text-embedding | No | string, <br>**Available values:** "llm", "rerank", "text-embedding" |
+| page | query | Page number, starting at 1 | No | integer, <br>**Default:** 1 |
+| provider | query | Canonical provider identifier, for example langgenius/openai/openai | No | string |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Knowledge-base model usage references retrieved successfully | **application/json**: [KnowledgeModelUsageReferenceListResponse](#knowledgemodelusagereferencelistresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [GET] /workspaces/current/members
 **Return the legacy roster or, when pagination/search is requested, a bounded page with its total**
 
@@ -18637,6 +18675,48 @@ performs no writes or provider I/O. Storage failures propagate normally.
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /workspaces/current/model-usages
+List every model the workspace's workflow nodes select
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_mode | query | Restrict results to one app type, for example workflow or chat | No | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "channel", "chat", "completion", "rag-pipeline", "workflow" |
+| model | query | Case-insensitive substring of the model name | No | string |
+| model_type | query | Restrict results to one model runtime, for example llm | No | string, <br>**Available values:** "llm", "rerank" |
+| provider | query | Canonical provider identifier, for example langgenius/openai/openai | No | string |
+| scope | query | Publication state to inspect: all, published, or unpublished | No | string, <br>**Available values:** "all", "published", "unpublished", <br>**Default:** all |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Model usages retrieved successfully | **application/json**: [ModelUsageListResponse](#modelusagelistresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /workspaces/current/model-usages/references
+List the workflow nodes that select one model
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| app_mode | query | Restrict results to one app type, for example workflow or chat | No | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "channel", "chat", "completion", "rag-pipeline", "workflow" |
+| limit | query | Items per page (1-100) | No | integer, <br>**Default:** 20 |
+| model | query | Case-insensitive substring of the model name | No | string |
+| model_type | query | Restrict results to one model runtime, for example llm | No | string, <br>**Available values:** "llm", "rerank" |
+| page | query | Page number, starting at 1 | No | integer, <br>**Default:** 1 |
+| provider | query | Canonical provider identifier, for example langgenius/openai/openai | No | string |
+| scope | query | Publication state to inspect: all, published, or unpublished | No | string, <br>**Available values:** "all", "published", "unpublished", <br>**Default:** all |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Model usage references retrieved successfully | **application/json**: [ModelUsageReferenceListResponse](#modelusagereferencelistresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /workspaces/current/models/model-types/{model_type}
@@ -28479,6 +28559,17 @@ The dataset changed while it was being updated. Please retry the request.
 | name | string |  | Yes |
 | type | string, <br>**Available values:** "number", "string", "time" | *Enum:* `"number"`, `"string"`, `"time"` | Yes |
 
+#### DatasetModelType
+
+The model runtime a knowledge-base reference belongs to.
+
+``LLM`` is the summary-index model today; no other knowledge-base setting
+selects an LLM, so the runtime identifies why the model is used.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DatasetModelType | string | The model runtime a knowledge-base reference belongs to.  ``LLM`` is the summary-index model today; no other knowledge-base setting selects an LLM, so the runtime identifies why the model is used. |  |
+
 #### DatasetNameDuplicateError
 
 The dataset name already exists. Please modify your dataset name.
@@ -37052,6 +37143,67 @@ Agent Knowledge Base is unavailable.
 | ---- | ---- | ----------- | -------- |
 | KnowledgeFsUpstreamUnavailableError |  | Agent Knowledge Base is unavailable. |  |
 
+#### KnowledgeModelUsageListQuery
+
+Filters shared by the summary and the reference list.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| model | string | Case-insensitive substring of the model name | No |
+| model_type | [DatasetModelType](#datasetmodeltype) | Restrict results to one model runtime, for example text-embedding | No |
+| provider | string | Canonical provider identifier, for example langgenius/openai/openai | No |
+
+#### KnowledgeModelUsageListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [KnowledgeModelUsageSummaryResponse](#knowledgemodelusagesummaryresponse) ] |  | Yes |
+
+#### KnowledgeModelUsageReferenceListQuery
+
+Filters plus pagination for the reference list.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| limit | integer, <br>**Default:** 20 | Items per page (1-100) | No |
+| model | string | Case-insensitive substring of the model name | No |
+| model_type | [DatasetModelType](#datasetmodeltype) | Restrict results to one model runtime, for example text-embedding | No |
+| page | integer, <br>**Default:** 1 | Page number, starting at 1 | No |
+| provider | string | Canonical provider identifier, for example langgenius/openai/openai | No |
+
+#### KnowledgeModelUsageReferenceListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [KnowledgeModelUsageReferenceResponse](#knowledgemodelusagereferenceresponse) ] |  | Yes |
+| has_more | boolean |  | Yes |
+| limit | integer |  | Yes |
+| page | integer |  | Yes |
+| total | integer |  | Yes |
+
+#### KnowledgeModelUsageReferenceResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| dataset_id | string |  | Yes |
+| dataset_name | string |  | Yes |
+| icon | string |  | No |
+| icon_background | string |  | No |
+| icon_type | string |  | No |
+| icon_url | string |  | No |
+| model | string |  | Yes |
+| model_type | [DatasetModelType](#datasetmodeltype) |  | Yes |
+| provider | string |  | Yes |
+
+#### KnowledgeModelUsageSummaryResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| dataset_count | integer |  | Yes |
+| model | string |  | Yes |
+| model_type | [DatasetModelType](#datasetmodeltype) |  | Yes |
+| provider | string |  | Yes |
+
 #### KnowledgePipeline
 
 | Name | Type | Description | Required |
@@ -38038,6 +38190,26 @@ Fields required to render the collapsed model-provider list.
 | ---- | ---- | ----------- | -------- |
 | enabled | boolean |  | Yes |
 
+#### ModelReferenceKind
+
+Why the workflow needs the referenced model.
+
+The kind tells an operator which editor field to open when replacing a
+discontinued model. Node types alone are not enough: one knowledge-retrieval
+node can hold a query model, a metadata model, and a reranking model.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ModelReferenceKind | string | Why the workflow needs the referenced model.  The kind tells an operator which editor field to open when replacing a discontinued model. Node types alone are not enough: one knowledge-retrieval node can hold a query model, a metadata model, and a reranking model. |  |
+
+#### ModelReferenceType
+
+The model runtime a reference belongs to.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ModelReferenceType | string | The model runtime a reference belongs to. |  |
+
 #### ModelRuntimeI18nObject
 
 Model class for i18n object.
@@ -38068,6 +38240,85 @@ Enum class for model type.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | ModelType | string | Enum class for model type. |  |
+
+#### ModelUsageListQuery
+
+Filters shared by the summary and the reference list.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_mode | [AppMode](#appmode) | Restrict results to one app type, for example workflow or chat | No |
+| model | string | Case-insensitive substring of the model name | No |
+| model_type | [ModelReferenceType](#modelreferencetype) | Restrict results to one model runtime, for example llm | No |
+| provider | string | Canonical provider identifier, for example langgenius/openai/openai | No |
+| scope | [ModelUsageScope](#modelusagescope) | Publication state to inspect: all, published, or unpublished | No |
+
+#### ModelUsageListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [ModelUsageSummaryResponse](#modelusagesummaryresponse) ] |  | Yes |
+
+#### ModelUsageReferenceListQuery
+
+Filters plus pagination for the reference list.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_mode | [AppMode](#appmode) | Restrict results to one app type, for example workflow or chat | No |
+| limit | integer, <br>**Default:** 20 | Items per page (1-100) | No |
+| model | string | Case-insensitive substring of the model name | No |
+| model_type | [ModelReferenceType](#modelreferencetype) | Restrict results to one model runtime, for example llm | No |
+| page | integer, <br>**Default:** 1 | Page number, starting at 1 | No |
+| provider | string | Canonical provider identifier, for example langgenius/openai/openai | No |
+| scope | [ModelUsageScope](#modelusagescope) | Publication state to inspect: all, published, or unpublished | No |
+
+#### ModelUsageReferenceListResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| data | [ [ModelUsageReferenceResponse](#modelusagereferenceresponse) ] |  | Yes |
+| has_more | boolean |  | Yes |
+| limit | integer |  | Yes |
+| page | integer |  | Yes |
+| total | integer |  | Yes |
+
+#### ModelUsageReferenceResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_id | string |  | Yes |
+| app_mode | string |  | Yes |
+| app_name | string |  | Yes |
+| dynamic | boolean |  | Yes |
+| icon | string |  | No |
+| icon_background | string |  | No |
+| icon_type | string |  | No |
+| kind | [ModelReferenceKind](#modelreferencekind) |  | Yes |
+| node_id | string |  | Yes |
+| node_title | string |  | Yes |
+| node_type | string |  | Yes |
+| published | boolean |  | Yes |
+
+#### ModelUsageScope
+
+Publication-state filter accepted by the inventory queries.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| ModelUsageScope | string | Publication-state filter accepted by the inventory queries. |  |
+
+#### ModelUsageSummaryResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_count | integer |  | Yes |
+| mode | string |  | No |
+| model | string |  | Yes |
+| model_type | [ModelReferenceType](#modelreferencetype) |  | Yes |
+| provider | string |  | Yes |
+| published_app_count | integer |  | Yes |
+| unpublished_app_count | integer |  | Yes |
 
 #### ModelWithProviderEntityResponse
 
