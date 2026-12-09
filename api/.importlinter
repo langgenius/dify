@@ -2581,9 +2581,7 @@ allow_indirect_imports = True
 name = KnowledgeFS use cases, rules and contracts are framework, persistence and wire-format neutral
 type = forbidden
 source_modules =
-    services.knowledge_fs.agent_access.application
     services.knowledge_fs.agent_access.contracts
-    services.knowledge_fs.app_bindings.application
     services.knowledge_fs.app_bindings.contracts
     services.knowledge_fs.app_bindings.errors
     services.knowledge_fs.capability_keys.contracts
@@ -2611,7 +2609,6 @@ source_modules =
     services.knowledge_fs.sources.contracts
     services.knowledge_fs.sources.errors
     services.knowledge_fs.space_access.contracts
-    services.knowledge_fs.space_members.application
     services.knowledge_fs.space_members.contracts
     services.knowledge_fs.space_members.errors
     services.knowledge_fs.space_overview.application
@@ -2713,10 +2710,8 @@ forbidden_modules =
     services.knowledge_agent.authorization
     services.knowledge_agent.grants
     services.knowledge_fs.agent_access.adapters
-    services.knowledge_fs.agent_access.application
     services.knowledge_fs.app_binding_management
     services.knowledge_fs.app_bindings.adapters
-    services.knowledge_fs.app_bindings.application
     services.knowledge_fs.capability_keys.adapters
     services.knowledge_fs.control_plane_service
     services.knowledge_fs.control_space_commands
@@ -2744,7 +2739,6 @@ forbidden_modules =
     services.knowledge_fs.sources.application
     services.knowledge_fs.space_access
     services.knowledge_fs.space_members.adapters
-    services.knowledge_fs.space_members.application
     services.knowledge_fs.space_overview.adapters
     services.knowledge_fs.space_overview.application
     services.knowledge_fs.space_settings.adapters

@@ -16,7 +16,6 @@ from flask_restx import Resource
 
 from controllers.console.knowledge_fs import request_checks, space_members
 from services.knowledge_fs.space_members.adapters import ControlPlaneSpaceMembers
-from services.knowledge_fs.space_members.application import SpaceMembersService
 from tests.helpers.unit.knowledge_fs_console_engines import (
     EngineLog,
     RecordingControlPlane,
@@ -42,7 +41,7 @@ _HANDLERS: dict[str, type[Resource]] = {
 class _KnowledgeFS:
     """The one use-case group these routes reach in the composition root."""
 
-    space_members: SpaceMembersService
+    space_members: ControlPlaneSpaceMembers
 
 
 @dataclass(frozen=True)
@@ -61,11 +60,7 @@ def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., Non
     world = RouteWorld(issuer=RecordingNamespaceIssuer(), remote=StreamingRemote(), log=EngineLog())
     control_plane = RecordingControlPlane(world.log)
     services = _Services(
-        knowledge_fs=_KnowledgeFS(
-            space_members=SpaceMembersService(
-                records=ControlPlaneSpaceMembers(load_control_plane=lambda: control_plane)
-            )
-        )
+        knowledge_fs=_KnowledgeFS(space_members=ControlPlaneSpaceMembers(load_control_plane=lambda: control_plane))
     )
     monkeypatch.setattr(space_members, "application_services", lambda: services)
     client = build_route_client(

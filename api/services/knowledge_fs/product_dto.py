@@ -24,6 +24,7 @@ from domain.knowledge_fs.source_edit import normalize_source_url as normalize_we
 from enums.knowledge_fs import KnowledgeFSScoreThresholdStage
 from fields.base import ResponseModel
 from fields.knowledge_fs.common import KnowledgeFSCursorQuery
+from fields.knowledge_fs.documents import KnowledgeFSDocumentChunkListQuery, KnowledgeFSDocumentReindexPayload
 from fields.knowledge_fs.quality import KnowledgeFSTraceEntriesQuery, KnowledgeFSTraceScoresResponse
 from fields.knowledge_fs.query_image import KnowledgeFSQueryImageResponse
 from fields.knowledge_fs.sources import (
@@ -1262,26 +1263,9 @@ class KnowledgeFSDocumentChunkResponse(ResponseModel):
     user_metadata: dict[str, object] = Field(validation_alias=AliasChoices("user_metadata", "userMetadata"))
 
 
-class KnowledgeFSDocumentChunkListQuery(KnowledgeFSCursorQuery):
-    query: str | None = Field(default=None, min_length=1, max_length=512)
-
-
 class KnowledgeFSDocumentChunkListResponse(ResponseModel):
     data: list[KnowledgeFSDocumentChunkResponse] = Field(validation_alias=AliasChoices("data", "items"))
     next_cursor: str | None = Field(default=None, validation_alias=AliasChoices("next_cursor", "nextCursor"))
-
-
-class KnowledgeFSDocumentReindexPayload(BaseModel):
-    all: bool | None = None
-    document_ids: list[str] | None = Field(default=None, min_length=1, max_length=100, alias="documentIds")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-    @model_validator(mode="after")
-    def validate_target(self) -> KnowledgeFSDocumentReindexPayload:
-        if bool(self.all) == bool(self.document_ids):
-            raise ValueError("Exactly one of all=true or document_ids is required")
-        return self
 
 
 class KnowledgeFSDurableDeletionErrorResponse(ResponseModel):

@@ -11,8 +11,8 @@ from extensions.application_services.knowledge_fs import (
     build_knowledge_fs_services,
 )
 from machinery.context import RequestContext
-from services.knowledge_fs.agent_access.application import AgentAccessService
-from services.knowledge_fs.app_bindings.application import AppBindingsService
+from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections, KnowledgeAgentConsent
+from services.knowledge_fs.app_bindings.adapters import ManagedAppBindings
 from services.knowledge_fs.capability_keys.adapters import ConfiguredPublicKeySource
 from services.knowledge_fs.document_detail.application import DocumentDetailService
 from services.knowledge_fs.documents.application import DocumentsService
@@ -22,7 +22,7 @@ from services.knowledge_fs.retrieval.application import RetrievalService
 from services.knowledge_fs.source_imports.application import SourceImportsService
 from services.knowledge_fs.source_previews.application import SourcePreviewsService
 from services.knowledge_fs.sources.application import SourcesService
-from services.knowledge_fs.space_members.application import SpaceMembersService
+from services.knowledge_fs.space_members.adapters import ControlPlaneSpaceMembers
 from services.knowledge_fs.space_overview.application import SpaceOverviewService
 from services.knowledge_fs.space_settings.application import SpaceSettingsService
 from services.knowledge_fs.spaces.application import SpacesService
@@ -33,8 +33,9 @@ from tests.helpers.unit.knowledge_fs_console import RecordingStorage
 from tests.unit_tests.controllers.console.knowledge_fs.uploads_cases import RecordingFileCreator
 
 _SERVICE_TYPES: dict[str, type] = {
-    "agent_access": AgentAccessService,
-    "app_bindings": AppBindingsService,
+    "agent_connections": KnowledgeAgentConnections,
+    "agent_consent": KnowledgeAgentConsent,
+    "app_bindings": ManagedAppBindings,
     "capability_keys": ConfiguredPublicKeySource,
     "document_detail": DocumentDetailService,
     "documents": DocumentsService,
@@ -43,7 +44,7 @@ _SERVICE_TYPES: dict[str, type] = {
     "source_imports": SourceImportsService,
     "source_previews": SourcePreviewsService,
     "sources": SourcesService,
-    "space_members": SpaceMembersService,
+    "space_members": ControlPlaneSpaceMembers,
     "space_overview": SpaceOverviewService,
     "space_settings": SpaceSettingsService,
     "spaces": SpacesService,
@@ -66,7 +67,8 @@ def test_services_are_built_without_a_configured_deployment_and_fail_only_when_u
 
     assert isinstance(services, KnowledgeFSServices)
     wired: dict[str, object] = {
-        "agent_access": services.agent_access,
+        "agent_connections": services.agent_connections,
+        "agent_consent": services.agent_consent,
         "app_bindings": services.app_bindings,
         "capability_keys": services.capability_keys,
         "document_detail": services.document_detail,
@@ -109,8 +111,12 @@ def test_services_are_built_without_a_configured_deployment_and_fail_only_when_u
         lambda: services.source_imports.get_workflow(context=context, control_space_id="space-1", run_id="run-1"),
         lambda: services.sources.list_source_providers(context=context, control_space_id="space-1"),
         lambda: services.space_overview.get_inventory(context=context, control_space_id="space-1"),
-        lambda: services.space_members.list_permissions(context=context, control_space_id="space-1"),
-        lambda: services.app_bindings.list_bindings(context=context, control_space_id="space-1"),
+        lambda: services.space_members.list_permissions(
+            workspace_id="ws-1", account_id="account-1", control_space_id="space-1"
+        ),
+        lambda: services.app_bindings.list_bindings(
+            workspace_id="ws-1", account_id="account-1", control_space_id="space-1"
+        ),
         lambda: services.source_previews.get_website_preview(context=context, job_id="job-1"),
     ):
         with pytest.raises(KnowledgeFSOperationUnavailableError, match="not configured"):

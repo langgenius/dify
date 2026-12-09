@@ -30,7 +30,6 @@ from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.tokens import KnowledgeAgentTokenStore
 from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections, KnowledgeAgentConsent
-from services.knowledge_fs.agent_access.application import AgentAccessService
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     World,
@@ -58,7 +57,8 @@ def test_access_errors_keep_their_code_status_and_details() -> None:
 
 @dataclass(frozen=True)
 class _KnowledgeFS:
-    agent_access: AgentAccessService
+    agent_connections: KnowledgeAgentConnections
+    agent_consent: KnowledgeAgentConsent
 
 
 @dataclass(frozen=True)
@@ -66,7 +66,7 @@ class _Services:
     knowledge_fs: _KnowledgeFS
 
 
-def _agent_access(world: World) -> AgentAccessService:
+def _knowledge_fs(world: World) -> _KnowledgeFS:
     """The console use cases over the same records, Redis and spaces as the world's MCP service."""
     policy = KnowledgeAgentAccessPolicy(
         session_maker=world.sessions, spaces=world.spaces, enabled=lambda: world.deployment.on
@@ -75,11 +75,11 @@ def _agent_access(world: World) -> AgentAccessService:
     clients = KnowledgeAgentClientRegistry(
         session_maker=world.sessions, redis_client=world.redis, fetch_client_metadata=None, clock=utcnow
     )
-    return AgentAccessService(
-        connections=KnowledgeAgentConnections(
+    return _KnowledgeFS(
+        agent_connections=KnowledgeAgentConnections(
             grants=KnowledgeAgentGrantConsole(session_maker=world.sessions, tokens=tokens, policy=policy, clock=utcnow)
         ),
-        consent=KnowledgeAgentConsent(
+        agent_consent=KnowledgeAgentConsent(
             server=KnowledgeAgentAuthorizationServer(
                 session_maker=world.sessions,
                 redis_client=world.redis,
@@ -116,7 +116,7 @@ def signed_in(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest
     monkeypatch.setattr(request_checks, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True))
     with knowledge_agent_world(sqlite_session_factory) as world:
         session = SignedIn(world)
-        services = _Services(knowledge_fs=_KnowledgeFS(agent_access=_agent_access(world)))
+        services = _Services(knowledge_fs=_knowledge_fs(world))
         monkeypatch.setattr(module, "application_services", lambda: services)
         monkeypatch.setattr(module, "current_account_with_tenant", session.current)
         yield session

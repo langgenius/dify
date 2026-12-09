@@ -58,7 +58,9 @@ class KnowledgeFSSpaceAppBindingsApi(Resource):
     def get(self, request_context: RequestContext, control_space_id: str):
         with _binding_errors():
             bindings = application_services().knowledge_fs.app_bindings.list_bindings(
-                context=request_context, control_space_id=control_space_id
+                workspace_id=request_context.active_workspace_id,
+                account_id=request_context.account_id,
+                control_space_id=control_space_id,
             )
         return dump_response(KnowledgeFSAppBindingListResponse, {"data": bindings})
 
@@ -80,7 +82,8 @@ class KnowledgeFSSpaceAppBindingsApi(Resource):
     def put(self, payload: KnowledgeFSAppBindingPayload, request_context: RequestContext, control_space_id: str):
         with _binding_errors():
             binding = application_services().knowledge_fs.app_bindings.enable(
-                context=request_context,
+                workspace_id=request_context.active_workspace_id,
+                account_id=request_context.account_id,
                 control_space_id=control_space_id,
                 app_id=payload.app_id,
                 caller_kind=payload.caller_kind,
@@ -106,6 +109,10 @@ class KnowledgeFSSpaceAppBindingApi(Resource):
             raise KnowledgeFSInvalidRequestHTTPError() from error
         with _binding_errors():
             application_services().knowledge_fs.app_bindings.revoke(
-                context=request_context, control_space_id=control_space_id, app_id=app_id, caller_kind=kind
+                workspace_id=request_context.active_workspace_id,
+                account_id=request_context.account_id,
+                control_space_id=control_space_id,
+                app_id=app_id,
+                caller_kind=kind,
             )
         return "", HTTPStatus.NO_CONTENT

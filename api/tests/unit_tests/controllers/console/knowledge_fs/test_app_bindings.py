@@ -16,7 +16,6 @@ from flask_restx import Resource
 
 from controllers.console.knowledge_fs import app_bindings, request_checks
 from services.knowledge_fs.app_bindings.adapters import ManagedAppBindings
-from services.knowledge_fs.app_bindings.application import AppBindingsService
 from tests.helpers.unit.knowledge_fs_console_engines import (
     EngineLog,
     RecordingAppBindings,
@@ -41,7 +40,7 @@ _HANDLERS: dict[str, type[Resource]] = {
 class _KnowledgeFS:
     """The one use-case group these routes reach in the composition root."""
 
-    app_bindings: AppBindingsService
+    app_bindings: ManagedAppBindings
 
 
 @dataclass(frozen=True)
@@ -59,11 +58,7 @@ class AppBindingsConsole:
 def console(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]) -> AppBindingsConsole:
     world = RouteWorld(issuer=RecordingNamespaceIssuer(), remote=StreamingRemote(), log=EngineLog())
     bindings = RecordingAppBindings(world.log)
-    services = _Services(
-        knowledge_fs=_KnowledgeFS(
-            app_bindings=AppBindingsService(records=ManagedAppBindings(load_management=lambda: bindings))
-        )
-    )
+    services = _Services(knowledge_fs=_KnowledgeFS(app_bindings=ManagedAppBindings(load_management=lambda: bindings)))
     monkeypatch.setattr(app_bindings, "application_services", lambda: services)
     client = build_route_client(
         monkeypatch,

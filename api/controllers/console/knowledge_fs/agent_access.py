@@ -198,8 +198,8 @@ class KnowledgeAgentMineApi(Resource):
     def get(self, request_context: RequestContext):
         """Your agent connections in the current workspace, the MCP URL and both switches."""
         with _agent_errors():
-            connections = application_services().knowledge_fs.agent_access.list_mine(
-                context=request_context, urls=_urls()
+            connections = application_services().knowledge_fs.agent_connections.list_mine(
+                workspace_id=request_context.active_workspace_id, account_id=request_context.account_id, urls=_urls()
             )
         return dump_response(KnowledgeAgentMineResponse, connections)
 
@@ -218,8 +218,9 @@ class KnowledgeAgentTokensApi(Resource):
         # A bad body is a 400 invalid_param here, as the agent connection pages expect.
         payload = KnowledgeAgentTokenPayload.model_validate(console_ns.payload or {})
         with _agent_errors():
-            created = application_services().knowledge_fs.agent_access.create_personal_token(
-                context=request_context,
+            created = application_services().knowledge_fs.agent_connections.create_personal_token(
+                workspace_id=request_context.active_workspace_id,
+                account_id=request_context.account_id,
                 request=PersonalTokenRequest(
                     name=payload.name,
                     knowledge_base_ids=tuple(payload.knowledge_base_ids),
@@ -240,8 +241,11 @@ class KnowledgeAgentGrantApi(Resource):
         """Change which knowledge bases your connection may read."""
         payload = KnowledgeAgentGrantUpdatePayload.model_validate(console_ns.payload or {})
         with _agent_errors():
-            grant = application_services().knowledge_fs.agent_access.update_grant(
-                context=request_context, grant_id=grant_id, knowledge_base_ids=tuple(payload.knowledge_base_ids)
+            grant = application_services().knowledge_fs.agent_connections.update_grant(
+                workspace_id=request_context.active_workspace_id,
+                account_id=request_context.account_id,
+                grant_id=grant_id,
+                knowledge_base_ids=tuple(payload.knowledge_base_ids),
             )
         return dump_response(KnowledgeAgentGrantResponse, grant)
 
@@ -252,8 +256,11 @@ class KnowledgeAgentGrantApi(Resource):
     def delete(self, request_context: RequestContext, grant_id: str):
         """Disconnect: yours, or any member's for workspace admins. Takes effect at once."""
         with _agent_errors():
-            application_services().knowledge_fs.agent_access.revoke_grant(
-                context=request_context, role=_role(), grant_id=grant_id
+            application_services().knowledge_fs.agent_connections.revoke_grant(
+                workspace_id=request_context.active_workspace_id,
+                account_id=request_context.account_id,
+                role=_role(),
+                grant_id=grant_id,
             )
         return "", HTTPStatus.NO_CONTENT
 
@@ -269,8 +276,8 @@ class KnowledgeAgentWorkspaceApi(Resource):
     def get(self, request_context: RequestContext):
         """The workspace switch and every member's connections (workspace admins)."""
         with _agent_errors():
-            settings = application_services().knowledge_fs.agent_access.workspace_settings(
-                context=request_context, role=_role()
+            settings = application_services().knowledge_fs.agent_connections.workspace_settings(
+                workspace_id=request_context.active_workspace_id, role=_role()
             )
         return dump_response(KnowledgeAgentWorkspaceResponse, settings)
 
@@ -285,8 +292,11 @@ class KnowledgeAgentWorkspaceApi(Resource):
         """Turn personal agents on or off for the whole workspace (workspace admins)."""
         payload = KnowledgeAgentWorkspacePayload.model_validate(console_ns.payload or {})
         with _agent_errors():
-            settings = application_services().knowledge_fs.agent_access.update_workspace_settings(
-                context=request_context, role=_role(), enabled=payload.enabled
+            settings = application_services().knowledge_fs.agent_connections.update_workspace_settings(
+                workspace_id=request_context.active_workspace_id,
+                account_id=request_context.account_id,
+                role=_role(),
+                enabled=payload.enabled,
             )
         return dump_response(KnowledgeAgentWorkspaceResponse, settings)
 
@@ -304,8 +314,11 @@ class KnowledgeAgentAuthorizeApi(Resource):
         """Validate an agent's authorization request for the consent page."""
         query = KnowledgeAgentAuthorizationQuery.model_validate(request.args.to_dict())
         with _agent_errors():
-            consent = application_services().knowledge_fs.agent_access.describe_authorization(
-                context=request_context, request=_authorization_request(query), urls=_urls()
+            consent = application_services().knowledge_fs.agent_consent.describe(
+                workspace_id=request_context.active_workspace_id,
+                account_id=request_context.account_id,
+                request=_authorization_request(query),
+                urls=_urls(),
             )
         return dump_response(KnowledgeAgentAuthorizationResponse, consent)
 
@@ -322,8 +335,9 @@ class KnowledgeAgentAuthorizeApi(Resource):
         """Approve (with chosen knowledge bases) or deny; returns the agent's redirect URI."""
         payload = KnowledgeAgentAuthorizationPayload.model_validate(console_ns.payload or {})
         with _agent_errors():
-            decision = application_services().knowledge_fs.agent_access.decide_authorization(
-                context=request_context,
+            decision = application_services().knowledge_fs.agent_consent.decide(
+                workspace_id=request_context.active_workspace_id,
+                account_id=request_context.account_id,
                 answer=AuthorizationAnswer(
                     request=_authorization_request(payload),
                     approve=payload.approve,

@@ -33,6 +33,7 @@ from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.knowledge_fs.common import KnowledgeFSCursorQuery
 from fields.knowledge_fs.document_revision import KnowledgeFSDocumentRevisionResponse
+from fields.knowledge_fs.documents import KnowledgeFSDocumentChunkListQuery
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
@@ -57,10 +58,6 @@ _INLINE_CONTENT_TYPES = frozenset({"image/gif", "image/jpeg", "image/png", "imag
 
 class KnowledgeFSDocumentMultimodalAssetQuery(BaseModel):
     variant: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._=-]+$")
-
-
-class KnowledgeFSDocumentChunkListQuery(KnowledgeFSCursorQuery):
-    query: str | None = Field(default=None, min_length=1, max_length=512)
 
 
 class KnowledgeFSDocumentOutlineNodeResponse(ResponseModel):

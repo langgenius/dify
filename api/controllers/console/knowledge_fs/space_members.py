@@ -62,7 +62,9 @@ class KnowledgeFSSpacePermissionsApi(Resource):
     def get(self, request_context: RequestContext, control_space_id: str):
         with _member_errors():
             permissions = application_services().knowledge_fs.space_members.list_permissions(
-                context=request_context, control_space_id=control_space_id
+                workspace_id=request_context.active_workspace_id,
+                account_id=request_context.account_id,
+                control_space_id=control_space_id,
             )
         return dump_response(KnowledgeFSPermissionListResponse, {"data": permissions})
 
@@ -87,7 +89,8 @@ class KnowledgeFSSpaceMembersApi(Resource):
     def put(self, payload: KnowledgeFSMembersReplacePayload, request_context: RequestContext, control_space_id: str):
         with _member_errors():
             permissions = application_services().knowledge_fs.space_members.replace_members(
-                context=request_context,
+                workspace_id=request_context.active_workspace_id,
+                account_id=request_context.account_id,
                 control_space_id=control_space_id,
                 members=tuple(
                     MemberGrant(account_id=member.account_id, role=member.role) for member in payload.members
@@ -113,7 +116,9 @@ class KnowledgeFSSpaceExternalAccessApi(Resource):
     def get(self, request_context: RequestContext, control_space_id: str):
         with _member_errors():
             access = application_services().knowledge_fs.space_members.get_external_access(
-                context=request_context, control_space_id=control_space_id
+                workspace_id=request_context.active_workspace_id,
+                account_id=request_context.account_id,
+                control_space_id=control_space_id,
             )
         return dump_response(KnowledgeFSExternalAccessResponse, access)
 
@@ -135,7 +140,8 @@ class KnowledgeFSSpaceExternalAccessApi(Resource):
     def put(self, payload: KnowledgeFSExternalAccessPayload, request_context: RequestContext, control_space_id: str):
         with _member_errors():
             access = application_services().knowledge_fs.space_members.update_external_access(
-                context=request_context,
+                workspace_id=request_context.active_workspace_id,
+                account_id=request_context.account_id,
                 control_space_id=control_space_id,
                 change=ExternalAccessChange(
                     service_api_enabled=payload.service_api_enabled,

@@ -4,12 +4,12 @@ from collections.abc import Generator
 from contextlib import ExitStack, contextmanager
 from datetime import datetime
 from http import HTTPStatus
-from typing import Literal, Self
+from typing import Literal
 from urllib.parse import quote
 
 from flask import Response, send_file
 from flask_restx import Resource
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from controllers.common.fields import BinaryFileResponse
 from controllers.common.rbac import RBACCheck, Workspace
@@ -49,6 +49,7 @@ from fields.knowledge_fs.documents import (
     KnowledgeFSDocumentDeletePayload,
     KnowledgeFSDocumentMetadataPayload,
     KnowledgeFSDocumentReferenceQuery,
+    KnowledgeFSDocumentReindexPayload,
     KnowledgeFSLogicalDocumentDeletePayload,
     KnowledgeFSMetadataFieldListQuery,
 )
@@ -174,20 +175,6 @@ class KnowledgeFSMetadataFieldUpdatePayload(BaseModel):
     name: str = Field(min_length=1, max_length=255)
 
     model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-
-class KnowledgeFSDocumentReindexPayload(BaseModel):
-    all: bool | None = None
-    document_ids: list[str] | None = Field(default=None, min_length=1, max_length=100, alias="documentIds")
-
-    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
-
-    @model_validator(mode="after")
-    def validate_target(self) -> Self:
-        """Exactly one target: ``all`` set to true, or a non-empty list of ids."""
-        if bool(self.all) == bool(self.document_ids):
-            raise ValueError("Exactly one of all=true or document_ids is required")
-        return self
 
 
 class KnowledgeFSBackgroundTaskFailureResponse(ResponseModel):

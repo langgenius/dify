@@ -1,8 +1,10 @@
 """Request schemas of Agent Knowledge Base documents, shared by the console and Service API routes."""
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Self
 
-from fields.knowledge_fs.common import KnowledgeFSExpectedRevisionPayload
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from fields.knowledge_fs.common import KnowledgeFSCursorQuery, KnowledgeFSExpectedRevisionPayload
 
 
 class KnowledgeFSDocumentReferenceQuery(BaseModel):
@@ -57,3 +59,21 @@ class KnowledgeFSDocumentMetadataPayload(BaseModel):
     patch: dict[str, object]
 
     model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
+
+
+class KnowledgeFSDocumentChunkListQuery(KnowledgeFSCursorQuery):
+    query: str | None = Field(default=None, min_length=1, max_length=512)
+
+
+class KnowledgeFSDocumentReindexPayload(BaseModel):
+    all: bool | None = None
+    document_ids: list[str] | None = Field(default=None, min_length=1, max_length=100, alias="documentIds")
+
+    model_config = ConfigDict(extra="forbid", validate_by_alias=True, validate_by_name=True)
+
+    @model_validator(mode="after")
+    def validate_target(self) -> Self:
+        """Exactly one target: ``all`` set to true, or a non-empty list of ids."""
+        if bool(self.all) == bool(self.document_ids):
+            raise ValueError("Exactly one of all=true or document_ids is required")
+        return self

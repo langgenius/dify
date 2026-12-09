@@ -16,14 +16,14 @@ from services.feature_service import FeatureService
 from services.file_scan import FileScanService
 from services.file_service import UploadFileCreator
 from services.knowledge_agent import fetch_client_metadata
-from services.knowledge_agent.components import build_knowledge_agent_components
+from services.knowledge_agent.components import KnowledgeAgentComponents, build_knowledge_agent_components
 from services.knowledge_agent.contracts import utcnow
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
 from services.knowledge_agent.spaces import SQLKnowledgeAgentSpacePort
 from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections, KnowledgeAgentConsent
-from services.knowledge_fs.agent_access.application import AgentAccessService
+from services.knowledge_fs.agent_access.contracts import AgentConnections, AgentConsent
 from services.knowledge_fs.app_bindings.adapters import ManagedAppBindings
-from services.knowledge_fs.app_bindings.application import AppBindingsService
+from services.knowledge_fs.app_bindings.contracts import AppBindingRecords
 from services.knowledge_fs.buffered_upload_admission import DEFAULT_KNOWLEDGE_FS_BUFFERED_UPLOAD_ADMISSION
 from services.knowledge_fs.capability_keys.adapters import ConfiguredPublicKeySource
 from services.knowledge_fs.capability_keys.contracts import PublicKeySource
@@ -59,7 +59,7 @@ from services.knowledge_fs.sources.adapters import (
 from services.knowledge_fs.sources.application import SourcesService
 from services.knowledge_fs.space_access.adapters import CapabilitySpaceAccess, CapabilityWorkspaceAccess
 from services.knowledge_fs.space_members.adapters import ControlPlaneSpaceMembers
-from services.knowledge_fs.space_members.application import SpaceMembersService
+from services.knowledge_fs.space_members.contracts import SpaceMemberRecords
 from services.knowledge_fs.space_overview.adapters import AppBindingLinkedApps, RemoteSpaceOverviewGateway
 from services.knowledge_fs.space_overview.application import SpaceOverviewService
 from services.knowledge_fs.space_settings.adapters import RemoteSpaceSettingsGateway
@@ -88,8 +88,9 @@ from services.knowledge_fs_capability import create_configured_knowledge_fs_capa
 
 @dataclass(frozen=True, slots=True)
 class KnowledgeFSServices:
-    agent_access: AgentAccessService
-    app_bindings: AppBindingsService
+    agent_connections: AgentConnections
+    agent_consent: AgentConsent
+    app_bindings: AppBindingRecords
     capability_keys: PublicKeySource
     document_detail: DocumentDetailService
     documents: DocumentsService
@@ -98,7 +99,7 @@ class KnowledgeFSServices:
     source_imports: SourceImportsService
     source_previews: SourcePreviewsService
     sources: SourcesService
-    space_members: SpaceMembersService
+    space_members: SpaceMemberRecords
     space_overview: SpaceOverviewService
     space_settings: SpaceSettingsService
     spaces: SpacesService
@@ -130,16 +131,23 @@ def build_knowledge_fs_services(
         policy_revisions=policy_revisions,
         finisher=CeleryImportFinisher(),
     )
+    agent_components = _knowledge_agent_components(database_client=database_client)
     return KnowledgeFSServices(
-        agent_access=_agent_access(database_client=database_client),
+        agent_connections=KnowledgeAgentConnections(
+            grants=KnowledgeAgentGrantConsole(
+                session_maker=database_client,
+                tokens=agent_components.tokens,
+                policy=agent_components.policy,
+                clock=utcnow,
+            )
+        ),
+        agent_consent=KnowledgeAgentConsent(server=agent_components.authorization),
         capability_keys=ConfiguredPublicKeySource(
             load_issuer=lambda: create_configured_knowledge_fs_capability_issuer(
                 audit=SQLAlchemyKnowledgeFSCapabilityIssuanceAuditor(database_client)
             )
         ),
-        app_bindings=AppBindingsService(
-            records=ManagedAppBindings(load_management=lambda: load_runtime().app_bindings)
-        ),
+        app_bindings=ManagedAppBindings(load_management=lambda: load_runtime().app_bindings),
         document_detail=DocumentDetailService(
             space_access=space_access,
             gateway=RemoteDocumentDetailGateway(remote=remote),
@@ -176,9 +184,7 @@ def build_knowledge_fs_services(
             policy_revisions=policy_revisions,
             reimports=SourceImportReimports(source_imports=source_imports),
         ),
-        space_members=SpaceMembersService(
-            records=ControlPlaneSpaceMembers(load_control_plane=lambda: load_runtime().control_plane)
-        ),
+        space_members=ControlPlaneSpaceMembers(load_control_plane=lambda: load_runtime().control_plane),
         space_overview=SpaceOverviewService(
             space_access=space_access,
             gateway=RemoteSpaceOverviewGateway(remote=remote),
@@ -219,21 +225,13 @@ def build_knowledge_fs_services(
     )
 
 
-def _agent_access(*, database_client: sessionmaker[Session]) -> AgentAccessService:
-    """The console's connection and consent use cases over the knowledge-agent records and Redis."""
-    components = build_knowledge_agent_components(
+def _knowledge_agent_components(*, database_client: sessionmaker[Session]) -> KnowledgeAgentComponents:
+    """The knowledge-agent records and Redis state behind the console's connection and consent ports."""
+    return build_knowledge_agent_components(
         session_maker=database_client,
         redis_client=redis_client,
         spaces=SQLKnowledgeAgentSpacePort(database_client),
         fetch_client_metadata=fetch_client_metadata,
         enabled=lambda: bool(dify_config.KNOWLEDGE_AGENT_ACCESS_ENABLED),
         clock=utcnow,
-    )
-    return AgentAccessService(
-        connections=KnowledgeAgentConnections(
-            grants=KnowledgeAgentGrantConsole(
-                session_maker=database_client, tokens=components.tokens, policy=components.policy, clock=utcnow
-            )
-        ),
-        consent=KnowledgeAgentConsent(server=components.authorization),
     )
