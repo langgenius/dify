@@ -25,13 +25,13 @@ const treeOptions = [
 ] as FormOption[]
 
 const StatefulTreeSelect = ({
-  initialValue = [],
+  initialValue,
   multiple = false,
 }: {
   initialValue?: string[]
   multiple?: boolean
 }) => {
-  const [value, setValue] = useState<string[]>(initialValue)
+  const [value, setValue] = useState<string[]>(() => initialValue ?? [])
   return (
     <FormInputDynamicTreeSelect
       language="en_US"
