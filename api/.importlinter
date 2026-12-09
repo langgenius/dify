@@ -1678,10 +1678,12 @@ type = forbidden
 source_modules =
     controllers.inner_api.agent.files
 forbidden_modules =
+    controllers.common.session
     controllers.inner_api.plugin.wraps
     extensions.ext_database
     models
     repositories
+    services.file_request_service
     sqlalchemy
 allow_indirect_imports = True
 

@@ -10,7 +10,7 @@ import pytest
 from flask import Flask
 from flask.testing import FlaskClient
 from redis import Redis
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.console.wraps import _is_setup_completed
@@ -29,6 +29,7 @@ from models import DifySetup, TenantAccountJoin
 from models.enums import DEFAULT_END_USER_SESSION_ID, EndUserType
 from models.model import EndUser
 from models.tools import ToolFile
+from repositories.plugin_end_user_repository import PluginEndUserRepository
 from services.plugin_file_upload_service import PluginUploadUserFrom
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_account, make_end_user, make_tenant, make_upload_file
@@ -298,6 +299,53 @@ def test_upload_request_creates_and_reuses_tenant_end_user(
         ).all() == [canonical_user_id]
 
 
+def test_upload_request_returns_user_not_found_when_end_user_insert_fails(
+    targets: _FileTargets, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """Fail a flushed EndUser insert; both entry points roll it back and preserve the public error."""
+    user_id = "failed-execution-user"
+    failure = RuntimeError("EndUser write failed")
+    failed_writes: list[str] = []
+
+    def reject_insert(session: Session, _flush_context: object) -> None:
+        """Raise after SQL for the requested EndUser was emitted, before the transaction commits."""
+        if any(isinstance(row, EndUser) and row.session_id == user_id for row in session.new):
+            failed_writes.append(user_id)
+            raise failure
+
+    event.listen(sqlite_session_factory, "after_flush", reject_insert)
+    try:
+        payload = targets.upload_payload(user_id=user_id, user_from="end-user")
+        response = targets.client.post(_UPLOAD_ROUTE, headers=_HEADERS, json=payload)
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert response.get_json() == {
+            "code": "user_not_found",
+            "message": "user not found",
+            "status": HTTPStatus.NOT_FOUND,
+        }
+        with sqlite_session_factory() as session:
+            assert (
+                session.scalar(
+                    select(EndUser.id).where(EndUser.tenant_id == targets.tenant_id, EndUser.session_id == user_id)
+                )
+                is None
+            )
+        with pytest.raises(ValueError, match="^user not found$") as exc:
+            PluginEndUserRepository(session_factory=sqlite_session_factory).resolve_id(targets.tenant_id, user_id)
+        assert exc.value.__cause__ is failure
+    finally:
+        event.remove(sqlite_session_factory, "after_flush", reject_insert)
+
+    assert failed_writes == [user_id, user_id]
+    with sqlite_session_factory() as session:
+        assert (
+            session.scalar(
+                select(EndUser.id).where(EndUser.tenant_id == targets.tenant_id, EndUser.session_id == user_id)
+            )
+            is None
+        )
+
+
 def test_upload_request_payload_requires_non_negative_max_size() -> None:
     """Given an upload payload, require max_size and accept zero as the lower boundary."""
     payload = {
@@ -337,6 +385,17 @@ def test_file_request_rejects_missing_tenant(targets: _FileTargets, route: str) 
 def test_file_request_requires_inner_auth(targets: _FileTargets, route: str) -> None:
     response = targets.client.post(route, json={})
     assert response.status_code == HTTPStatus.NOT_FOUND
+
+
+def test_download_request_reports_malformed_file_reference(targets: _FileTargets) -> None:
+    """Reject a missing file locator before attempting a signed download."""
+    payload = targets.download_payload(record_id=targets.tool_file_id, transfer_method="tool_file")
+    payload["file"] = {"transfer_method": "tool_file"}
+    response = targets.client.post(_DOWNLOAD_ROUTE, headers=_HEADERS, json=payload)
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.get_json()["code"] == "invalid_request"
+    assert "reference is required for non-remote file mappings" in response.get_json()["message"]
+    assert "download_uri" not in response.get_json()
 
 
 @pytest.mark.parametrize("for_frontend", [False, True, None])

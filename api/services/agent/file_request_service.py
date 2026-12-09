@@ -97,7 +97,7 @@ class AgentFileRequestService:
         try:
             if user_from == "account":
                 if not self._account_is_member(resolved_tenant_id, user_id):
-                    raise ValueError("account not found")
+                    raise AgentFileUploadOwnerNotFoundError("account not found")
                 owner_id = user_id
             else:
                 owner_id = self._resolve_end_user_id(resolved_tenant_id, user_id)
