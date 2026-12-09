@@ -17,18 +17,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from libs.uuid_utils import uuidv7
 from models.account import Tenant
 from models.oauth import OAuthAccessToken, OAuthClient, OAuthGrant, OAuthRefreshToken
-from services.knowledge_agent.clients import KnowledgeAgentClientRegistry
-from services.knowledge_agent.contracts import (
-    Clock,
-    KnowledgeAgentAccessError,
-    KnowledgeAgentRedis,
-    aware,
-)
-from services.knowledge_agent.oauth import (
+from services.authorization_server.clients import ClientRegistry
+from services.authorization_server.contracts import AccessError, AuthorizationRedis, AuthorizationUrls, Clock, aware
+from services.authorization_server.oauth import (
     AUTHORIZATION_CODE_TTL_SECONDS,
-    KNOWLEDGE_AGENT_SCOPES,
-    REFRESH_TOKEN_PREFIX,
-    KnowledgeAgentOAuthError,
+    OAuthError,
     is_pkce_challenge,
     parse_requested_scopes,
     redirect_uri_matches,
@@ -36,9 +29,9 @@ from services.knowledge_agent.oauth import (
     sha256_hex,
     verify_pkce,
 )
+from services.knowledge_agent.oauth import DEFAULT_KNOWLEDGE_AGENT_SCOPE, KNOWLEDGE_AGENT_SCOPES, REFRESH_TOKEN_PREFIX
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.tokens import KnowledgeAgentTokenStore, member_active
-from services.knowledge_fs.agent_access.contracts import AgentUrls
 
 CODE_REPLAY_MEMORY_SECONDS = 600
 _CODE_KEY = "knowledge_agent:code:{hash}"
@@ -46,7 +39,7 @@ _CODE_USED_KEY = "knowledge_agent:code_used:{hash}"
 _CODE_REPLAYED_KEY = "knowledge_agent:code_replayed:{hash}"
 
 
-def protected_resource_metadata(urls: AgentUrls) -> dict[str, Any]:
+def protected_resource_metadata(urls: AuthorizationUrls) -> dict[str, Any]:
     """RFC 9728 metadata for the knowledge MCP endpoint."""
     return {
         "resource": urls.resource,
@@ -57,7 +50,7 @@ def protected_resource_metadata(urls: AgentUrls) -> dict[str, Any]:
     }
 
 
-def authorization_server_metadata(urls: AgentUrls) -> dict[str, Any]:
+def authorization_server_metadata(urls: AuthorizationUrls) -> dict[str, Any]:
     """RFC 8414 metadata: PKCE S256 only, public clients, metadata documents and registration."""
     return {
         "issuer": urls.issuer,
@@ -83,8 +76,8 @@ class KnowledgeAgentAuthorizationServer:
         self,
         *,
         session_maker: sessionmaker[Session],
-        redis_client: KnowledgeAgentRedis,
-        clients: KnowledgeAgentClientRegistry,
+        redis_client: AuthorizationRedis,
+        clients: ClientRegistry,
         tokens: KnowledgeAgentTokenStore,
         policy: KnowledgeAgentAccessPolicy,
         clock: Clock,
@@ -98,7 +91,9 @@ class KnowledgeAgentAuthorizationServer:
 
     # -- Consent page ---------------------------------------------------------------------------
 
-    def describe(self, *, account_id: str, tenant_id: str, params: dict[str, Any], urls: AgentUrls) -> dict[str, Any]:
+    def describe(
+        self, *, account_id: str, tenant_id: str, params: dict[str, Any], urls: AuthorizationUrls
+    ) -> dict[str, Any]:
         """What the consent page shows for a valid authorization request: client, scopes, workspace.
 
         The blocked knowledge bases are the member's own view: only bases the member can read.
@@ -121,7 +116,9 @@ class KnowledgeAgentAuthorizationServer:
             "workspace": {"id": tenant_id, "name": tenant_name},
         }
 
-    def decide(self, *, account_id: str, tenant_id: str, body: dict[str, Any], urls: AgentUrls) -> dict[str, str]:
+    def decide(
+        self, *, account_id: str, tenant_id: str, body: dict[str, Any], urls: AuthorizationUrls
+    ) -> dict[str, str]:
         """The member's answer: where the browser goes next, with a code on approval or `access_denied`."""
         self._policy.require_enabled()
         request = self._parse_request(body, urls)
@@ -150,57 +147,55 @@ class KnowledgeAgentAuthorizationServer:
         self._redis.setex(_CODE_KEY.format(hash=sha256_hex(code)), AUTHORIZATION_CODE_TTL_SECONDS, json.dumps(payload))
         return {"redirect_to": _with_query(redirect, {"code": code})}
 
-    def _parse_request(self, params: dict[str, Any], urls: AgentUrls) -> dict[str, Any]:
+    def _parse_request(self, params: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any]:
         if params.get("response_type") != "code":
-            raise KnowledgeAgentAccessError(422, "unsupported_response_type", "response_type must be code")
+            raise AccessError(422, "unsupported_response_type", "response_type must be code")
         client = self._clients.resolve(params.get("client_id"))
         redirect_uri = params.get("redirect_uri")
         if not isinstance(redirect_uri, str) or not redirect_uri_matches(list(client.redirect_uris), redirect_uri):
-            raise KnowledgeAgentAccessError(
-                422, "invalid_redirect_uri", "redirect_uri is not registered for this client"
-            )
+            raise AccessError(422, "invalid_redirect_uri", "redirect_uri is not registered for this client")
         if params.get("code_challenge_method") != "S256" or not is_pkce_challenge(params.get("code_challenge")):
-            raise KnowledgeAgentAccessError(422, "invalid_request", "PKCE with code_challenge_method=S256 is required")
+            raise AccessError(422, "invalid_request", "PKCE with code_challenge_method=S256 is required")
         resource = params.get("resource")
         if resource not in (None, "") and (not isinstance(resource, str) or not same_resource(resource, urls.resource)):
-            raise KnowledgeAgentAccessError(422, "invalid_target", "resource must be this server's MCP endpoint")
+            raise AccessError(422, "invalid_target", "resource must be this server's MCP endpoint")
         state = params.get("state") if isinstance(params.get("state"), str) and params.get("state") else None
         if state and len(state) > 1024:
-            raise KnowledgeAgentAccessError(422, "invalid_request", "state is too long")
+            raise AccessError(422, "invalid_request", "state is too long")
         scope = params.get("scope")
         return {
             "client": client,
             "redirect_uri": redirect_uri,
             "code_challenge": params["code_challenge"],
             "state": state,
-            "scopes": parse_requested_scopes(scope if isinstance(scope, str) else None),
+            "scopes": parse_requested_scopes(
+                scope if isinstance(scope, str) else None, KNOWLEDGE_AGENT_SCOPES, DEFAULT_KNOWLEDGE_AGENT_SCOPE
+            ),
         }
 
     # -- Token endpoint -------------------------------------------------------------------------
 
-    def exchange_token(self, form: dict[str, Any], urls: AgentUrls) -> dict[str, Any]:
+    def exchange_token(self, form: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any]:
         """RFC 6749 token endpoint: redeem an authorization code or rotate a refresh token."""
         if not self._policy.deployment_enabled():
-            raise KnowledgeAgentOAuthError("invalid_request", "Agent connections are not enabled", 400)
+            raise OAuthError("invalid_request", "Agent connections are not enabled", 400)
         grant_type = form.get("grant_type")
         if grant_type == "authorization_code":
             outcome = self._exchange_code(form, urls)
         elif grant_type == "refresh_token":
             outcome = self._refresh(form)
         else:
-            raise KnowledgeAgentOAuthError(
-                "unsupported_grant_type", "grant_type must be authorization_code or refresh_token"
-            )
+            raise OAuthError("unsupported_grant_type", "grant_type must be authorization_code or refresh_token")
         # Refusals are returned, not raised, inside the transactions above so revocations commit.
-        if isinstance(outcome, KnowledgeAgentOAuthError):
+        if isinstance(outcome, OAuthError):
             raise outcome
         return outcome
 
-    def _exchange_code(self, form: dict[str, Any], urls: AgentUrls) -> dict[str, Any] | KnowledgeAgentOAuthError:
+    def _exchange_code(self, form: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any] | OAuthError:
         code = form.get("code") if isinstance(form.get("code"), str) else ""
         client_id = form.get("client_id")
         if not code or not isinstance(client_id, str):
-            raise KnowledgeAgentOAuthError("invalid_request", "code and client_id are required")
+            raise OAuthError("invalid_request", "code and client_id are required")
         code_hash = sha256_hex(code)
         used_key = _CODE_USED_KEY.format(hash=code_hash)
         raw = self._redis.get(_CODE_KEY.format(hash=code_hash))
@@ -249,30 +244,30 @@ class KnowledgeAgentAuthorizationServer:
             return self._revoke_replayed(grant_id)
         return tokens
 
-    def _refuse_spent_code(self, code_hash: str) -> KnowledgeAgentOAuthError:
+    def _refuse_spent_code(self, code_hash: str) -> OAuthError:
         """Answer for a code that is gone; if it was redeemed, also end what that redemption issued."""
         used = self._redis.get(_CODE_USED_KEY.format(hash=code_hash))
         if used is None:
-            return KnowledgeAgentOAuthError("invalid_grant", "The authorization code is invalid or expired")
+            return OAuthError("invalid_grant", "The authorization code is invalid or expired")
         # Tell a redemption that has not committed yet (its grant cannot be revoked here) to undo itself.
         self._redis.setex(_CODE_REPLAYED_KEY.format(hash=code_hash), CODE_REPLAY_MEMORY_SECONDS, "1")
         return self._revoke_replayed(used.decode() if isinstance(used, bytes) else str(used))
 
-    def _revoke_replayed(self, grant_id: str) -> KnowledgeAgentOAuthError:
+    def _revoke_replayed(self, grant_id: str) -> OAuthError:
         # A replayed code may be stolen: end what the first exchange issued (RFC 6749 §4.1.2).
         with self._sessions.begin() as session:
             self._tokens.revoke_grant(session, grant_id, reason="authorization_code_replayed")
-        return KnowledgeAgentOAuthError("invalid_grant", "The authorization code was already used")
+        return OAuthError("invalid_grant", "The authorization code was already used")
 
-    def _refresh(self, form: dict[str, Any]) -> dict[str, Any] | KnowledgeAgentOAuthError:
+    def _refresh(self, form: dict[str, Any]) -> dict[str, Any] | OAuthError:
         refresh_token = form.get("refresh_token") if isinstance(form.get("refresh_token"), str) else ""
         # Clients are public (no client authentication), so RFC 6749 §6 binds the refresh token to
         # the client it was issued to: the client must name itself, as it does when redeeming a code.
         client_id = form.get("client_id")
         if not isinstance(client_id, str) or not client_id:
-            raise KnowledgeAgentOAuthError("invalid_request", "refresh_token and client_id are required")
+            raise OAuthError("invalid_request", "refresh_token and client_id are required")
         if not refresh_token.startswith(REFRESH_TOKEN_PREFIX):
-            return KnowledgeAgentOAuthError("invalid_grant", "The refresh token is invalid")
+            return OAuthError("invalid_grant", "The refresh token is invalid")
         with self._sessions.begin() as session:
             row = session.scalar(
                 sa.select(OAuthRefreshToken)
@@ -281,16 +276,16 @@ class KnowledgeAgentAuthorizationServer:
             )
             grant = session.get(OAuthGrant, row.grant_id) if row else None
             if row is None or grant is None or grant.revoked_at is not None:
-                return KnowledgeAgentOAuthError("invalid_grant", "The refresh token is invalid")
+                return OAuthError("invalid_grant", "The refresh token is invalid")
             client = session.get(OAuthClient, grant.client_ref) if grant.client_ref else None
             if client is None or client_id != client.client_id:
-                return KnowledgeAgentOAuthError("invalid_grant", "The refresh token belongs to another client")
+                return OAuthError("invalid_grant", "The refresh token belongs to another client")
             if row.rotated_at is not None:
                 # Refresh tokens rotate: a second use means a copy leaked. End the whole connection.
                 self._tokens.revoke_grant(session, grant.id, reason="refresh_token_reused")
-                return KnowledgeAgentOAuthError("invalid_grant", "The refresh token was already used")
+                return OAuthError("invalid_grant", "The refresh token was already used")
             if aware(row.expires_at) <= self._now() or not member_active(session, grant):
-                return KnowledgeAgentOAuthError("invalid_grant", "The refresh token is no longer valid")
+                return OAuthError("invalid_grant", "The refresh token is no longer valid")
             row.rotated_at = self._now()
             return self._tokens.issue_tokens(session, grant)
 
@@ -298,7 +293,7 @@ class KnowledgeAgentAuthorizationServer:
         """RFC 7009: revoking any token of a connection ends the connection; unknown tokens are fine."""
         token = form.get("token") if isinstance(form.get("token"), str) else ""
         if not token:
-            raise KnowledgeAgentOAuthError("invalid_request", "token is required")
+            raise OAuthError("invalid_request", "token is required")
         token_hash = sha256_hex(token)
         with self._sessions.begin() as session:
             grant_id = session.scalar(
@@ -308,17 +303,17 @@ class KnowledgeAgentAuthorizationServer:
                 self._tokens.revoke_grant(session, grant_id, reason="client_revocation")
 
 
-def _check_redemption(form: dict[str, Any], payload: dict[str, Any], client_id: str) -> KnowledgeAgentOAuthError | None:
+def _check_redemption(form: dict[str, Any], payload: dict[str, Any], client_id: str) -> OAuthError | None:
     """Why this token request may not redeem the code it presented, if it may not."""
     if payload["client_id"] != client_id:
-        return KnowledgeAgentOAuthError("invalid_grant", "The authorization code is invalid")
+        return OAuthError("invalid_grant", "The authorization code is invalid")
     if form.get("redirect_uri") not in (None, payload["redirect_uri"]):
-        return KnowledgeAgentOAuthError("invalid_grant", "redirect_uri does not match the authorization")
+        return OAuthError("invalid_grant", "redirect_uri does not match the authorization")
     resource = form.get("resource")
     if isinstance(resource, str) and resource and not same_resource(resource, payload["resource"]):
-        return KnowledgeAgentOAuthError("invalid_target", "resource does not match the authorization")
+        return OAuthError("invalid_target", "resource does not match the authorization")
     if not verify_pkce(form.get("code_verifier"), payload["code_challenge"]):
-        return KnowledgeAgentOAuthError("invalid_grant", "PKCE verification failed")
+        return OAuthError("invalid_grant", "PKCE verification failed")
     return None
 
 

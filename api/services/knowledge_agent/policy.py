@@ -8,11 +8,8 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.knowledge_agent import KnowledgeAgentWorkspaceSetting
-from services.knowledge_agent.contracts import (
-    KnowledgeAgentAccessError,
-    KnowledgeAgentPrincipal,
-    KnowledgeAgentSpacePort,
-)
+from services.authorization_server.contracts import AccessError
+from services.knowledge_agent.contracts import KnowledgeAgentPrincipal, KnowledgeAgentSpacePort
 from services.knowledge_agent.oauth import MAX_GRANT_KNOWLEDGE_BASES
 
 # The space port checks at most this many ids per call; longer lists are checked in batches.
@@ -40,7 +37,7 @@ class KnowledgeAgentAccessPolicy:
     def require_enabled(self) -> None:
         """Answer 404 on Console and registration calls when the deployment switch is off."""
         if not self._enabled():
-            raise KnowledgeAgentAccessError(404, "agent_access_unavailable", "Agent connections are not enabled")
+            raise AccessError(404, "agent_access_unavailable", "Agent connections are not enabled")
 
     @staticmethod
     def workspace_enabled_in(session: Session, tenant_id: str) -> bool:
@@ -60,9 +57,7 @@ class KnowledgeAgentAccessPolicy:
     def require_workspace_enabled(self, tenant_id: str) -> None:
         """Refuse to create a connection in a workspace whose admins turned agents off."""
         if not self.workspace_enabled(tenant_id):
-            raise KnowledgeAgentAccessError(
-                403, "agent_access_disabled", "Agent access is turned off for this workspace"
-            )
+            raise AccessError(403, "agent_access_disabled", "Agent access is turned off for this workspace")
 
     def blocked_knowledge_bases(self, *, tenant_id: str, account_id: str) -> list[str]:
         """Knowledge bases the member can read whose managers turned personal agents off, sorted.
@@ -83,18 +78,18 @@ class KnowledgeAgentAccessPolicy:
     def check_knowledge_bases(self, *, account_id: str, tenant_id: str, raw: object) -> list[str]:
         """Validate the bases chosen for a connection: 1-100 ids the member can read, none blocked."""
         if not isinstance(raw, list) or not raw or len(raw) > MAX_GRANT_KNOWLEDGE_BASES:
-            raise KnowledgeAgentAccessError(
+            raise AccessError(
                 422,
                 "invalid_knowledge_bases",
                 f"Choose between 1 and {MAX_GRANT_KNOWLEDGE_BASES} knowledge bases",
             )
         ids = list(dict.fromkeys(raw))
         if any(not isinstance(item, str) or not item for item in ids):
-            raise KnowledgeAgentAccessError(422, "invalid_knowledge_bases", "Knowledge base ids must be strings")
+            raise AccessError(422, "invalid_knowledge_bases", "Knowledge base ids must be strings")
         readable = self._spaces.readable(tenant_id=tenant_id, account_id=account_id, control_space_ids=ids)
         rejected = [item for item in ids if item not in readable]
         if rejected:
-            raise KnowledgeAgentAccessError(
+            raise AccessError(
                 422,
                 "invalid_knowledge_bases",
                 "Some knowledge bases are not available",
@@ -103,7 +98,7 @@ class KnowledgeAgentAccessPolicy:
         blocked = self._spaces.blocked(tenant_id=tenant_id, control_space_ids=ids)
         blocked_ids = [item for item in ids if item in blocked]
         if blocked_ids:
-            raise KnowledgeAgentAccessError(
+            raise AccessError(
                 422,
                 "knowledge_base_agent_access_blocked",
                 "Agent access is turned off for some knowledge bases",

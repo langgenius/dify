@@ -21,12 +21,13 @@ from enums.account import TenantAccountRole
 from libs.exception import RelayedHTTPError
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
+from services.authorization_server.clients import ClientRegistry
+from services.authorization_server.contracts import AccessError, utcnow
 from services.knowledge_agent import knowledge_agent_urls
-from services.knowledge_agent.access_service import KnowledgeAgentAccessError, KnowledgeAgentPrincipal
+from services.knowledge_agent.access_service import KnowledgeAgentPrincipal
 from services.knowledge_agent.authorization import KnowledgeAgentAuthorizationServer
-from services.knowledge_agent.clients import KnowledgeAgentClientRegistry
-from services.knowledge_agent.contracts import utcnow
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
+from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.tokens import KnowledgeAgentTokenStore
 from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections, KnowledgeAgentConsent
@@ -43,7 +44,7 @@ from tests.helpers.unit.knowledge_agent import (
 
 def test_access_errors_keep_their_code_status_and_details() -> None:
     with pytest.raises(RelayedHTTPError) as error, module._agent_errors():
-        raise KnowledgeAgentAccessError(
+        raise AccessError(
             422, "knowledge_base_agent_access_blocked", "Agent access is turned off", {"knowledge_base_ids": ["kb-2"]}
         )
     assert error.value.code == 422
@@ -72,8 +73,12 @@ def _knowledge_fs(world: World) -> _KnowledgeFS:
         session_maker=world.sessions, spaces=world.spaces, enabled=lambda: world.deployment.on
     )
     tokens = KnowledgeAgentTokenStore(redis_client=world.redis, clock=utcnow)
-    clients = KnowledgeAgentClientRegistry(
-        session_maker=world.sessions, redis_client=world.redis, fetch_client_metadata=None, clock=utcnow
+    clients = ClientRegistry(
+        session_maker=world.sessions,
+        redis_client=world.redis,
+        fetch_client_metadata=None,
+        client_id_prefix=DCR_CLIENT_ID_PREFIX,
+        clock=utcnow,
     )
     return _KnowledgeFS(
         agent_connections=KnowledgeAgentConnections(

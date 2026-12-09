@@ -9,14 +9,11 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from services.authorization_server.clients import ClientRegistry
+from services.authorization_server.contracts import AuthorizationRedis, ClientMetadataFetcher, Clock
 from services.knowledge_agent.authorization import KnowledgeAgentAuthorizationServer
-from services.knowledge_agent.clients import KnowledgeAgentClientRegistry
-from services.knowledge_agent.contracts import (
-    ClientMetadataFetcher,
-    Clock,
-    KnowledgeAgentRedis,
-    KnowledgeAgentSpacePort,
-)
+from services.knowledge_agent.contracts import KnowledgeAgentSpacePort
+from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.tokens import KnowledgeAgentTokenStore
 
@@ -25,14 +22,14 @@ from services.knowledge_agent.tokens import KnowledgeAgentTokenStore
 class KnowledgeAgentComponents:
     policy: KnowledgeAgentAccessPolicy
     tokens: KnowledgeAgentTokenStore
-    clients: KnowledgeAgentClientRegistry
+    clients: ClientRegistry
     authorization: KnowledgeAgentAuthorizationServer
 
 
 def build_knowledge_agent_components(
     *,
     session_maker: sessionmaker[Session],
-    redis_client: KnowledgeAgentRedis,
+    redis_client: AuthorizationRedis,
     spaces: KnowledgeAgentSpacePort,
     fetch_client_metadata: ClientMetadataFetcher | None,
     enabled: Callable[[], bool],
@@ -45,10 +42,11 @@ def build_knowledge_agent_components(
     """
     policy = KnowledgeAgentAccessPolicy(session_maker=session_maker, spaces=spaces, enabled=enabled)
     tokens = KnowledgeAgentTokenStore(redis_client=redis_client, clock=clock)
-    clients = KnowledgeAgentClientRegistry(
+    clients = ClientRegistry(
         session_maker=session_maker,
         redis_client=redis_client,
         fetch_client_metadata=fetch_client_metadata,
+        client_id_prefix=DCR_CLIENT_ID_PREFIX,
         clock=clock,
     )
     return KnowledgeAgentComponents(

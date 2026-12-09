@@ -24,29 +24,29 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from services.authorization_server.contracts import (
+    AuthorizationRedis,
+    AuthorizationUrls,
+    ClientMetadataFetcher,
+    Clock,
+    utcnow,
+)
 from services.knowledge_agent import authorization
 from services.knowledge_agent.authentication import KnowledgeAgentBearerAuthentication
 from services.knowledge_agent.components import build_knowledge_agent_components
 from services.knowledge_agent.contracts import (
     AUDIT_GRANT_CREATED,
     AUDIT_GRANT_REVOKED,
-    ClientMetadataFetcher,
-    Clock,
-    KnowledgeAgentAccessError,
     KnowledgeAgentAuthFailure,
     KnowledgeAgentPrincipal,
-    KnowledgeAgentRedis,
     KnowledgeAgentSpacePort,
-    utcnow,
 )
 from services.knowledge_agent.grants import TOKEN_HINT_LENGTH
-from services.knowledge_fs.agent_access.contracts import AgentUrls
 
 __all__ = [
     "AUDIT_GRANT_CREATED",
     "AUDIT_GRANT_REVOKED",
     "TOKEN_HINT_LENGTH",
-    "KnowledgeAgentAccessError",
     "KnowledgeAgentAccessService",
     "KnowledgeAgentAuthFailure",
     "KnowledgeAgentPrincipal",
@@ -62,7 +62,7 @@ class KnowledgeAgentAccessService:
         *,
         session_maker: sessionmaker[Session],
         bearer_session: Callable[[], Session],
-        redis_client: KnowledgeAgentRedis,
+        redis_client: AuthorizationRedis,
         spaces: KnowledgeAgentSpacePort,
         fetch_client_metadata: ClientMetadataFetcher | None,
         enabled: Callable[[], bool],
@@ -90,12 +90,12 @@ class KnowledgeAgentAccessService:
     # -- Discovery ----------------------------------------------------------------------------
 
     @staticmethod
-    def protected_resource_metadata(urls: AgentUrls) -> dict[str, Any]:
+    def protected_resource_metadata(urls: AuthorizationUrls) -> dict[str, Any]:
         """RFC 9728 metadata for the knowledge MCP endpoint."""
         return authorization.protected_resource_metadata(urls)
 
     @staticmethod
-    def authorization_server_metadata(urls: AgentUrls) -> dict[str, Any]:
+    def authorization_server_metadata(urls: AuthorizationUrls) -> dict[str, Any]:
         """RFC 8414 metadata: PKCE S256 only, public clients, metadata documents and registration."""
         return authorization.authorization_server_metadata(urls)
 
@@ -109,7 +109,7 @@ class KnowledgeAgentAccessService:
         """Dynamic client registration (RFC 7591), rate limited per caller address and deployment-wide."""
         return self._clients.register(body, ip_address=ip_address)
 
-    def exchange_token(self, form: dict[str, Any], urls: AgentUrls) -> dict[str, Any]:
+    def exchange_token(self, form: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any]:
         """The token endpoint: authorization-code redemption and refresh-token rotation."""
         return self._authorization.exchange_token(form, urls)
 

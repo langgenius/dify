@@ -2577,6 +2577,21 @@ forbidden_modules =
     werkzeug
 allow_indirect_imports = True
 
+[importlinter:contract:authorization-server-boundary]
+name = The OAuth authorization server depends on no protected resource and no transport
+type = forbidden
+source_modules =
+    services.authorization_server
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    services.knowledge_agent
+    services.knowledge_fs
+    werkzeug
+allow_indirect_imports = True
+
 [importlinter:contract:knowledge-fs-application-boundary]
 name = KnowledgeFS use cases, rules and contracts are framework, persistence and wire-format neutral
 type = forbidden
@@ -2705,6 +2720,7 @@ forbidden_modules =
     extensions.ext_storage
     models
     repositories
+    services.authorization_server.clients
     services.file_scan
     services.knowledge_agent.access_service
     services.knowledge_agent.authorization

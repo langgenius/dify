@@ -12,12 +12,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from models.account import Account
 from models.knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
 from models.oauth import OAuthClient, OAuthGrant
-from services.knowledge_agent.contracts import (
-    Clock,
-    KnowledgeAgentAccessError,
-    aware,
-    is_workspace_admin,
-)
+from services.authorization_server.contracts import AccessError, AuthorizationUrls, Clock, aware
+from services.knowledge_agent.contracts import is_workspace_admin
 from services.knowledge_agent.oauth import (
     DEFAULT_KNOWLEDGE_AGENT_SCOPE,
     PERSONAL_TOKEN_DEFAULT_DAYS,
@@ -25,7 +21,6 @@ from services.knowledge_agent.oauth import (
 )
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.tokens import KnowledgeAgentTokenStore
-from services.knowledge_fs.agent_access.contracts import AgentUrls
 
 TOKEN_HINT_LENGTH = 4
 # The shared bearer table requires an expiry; a personal token that never expires gets this one.
@@ -48,7 +43,7 @@ class KnowledgeAgentGrantConsole:
         self._policy = policy
         self._now = clock
 
-    def list_mine(self, *, account_id: str, tenant_id: str, urls: AgentUrls) -> dict[str, Any]:
+    def list_mine(self, *, account_id: str, tenant_id: str, urls: AuthorizationUrls) -> dict[str, Any]:
         """The member's live connections in this workspace, the MCP URL and the switches that apply."""
         with self._sessions() as session:
             grants = self._grant_views(
@@ -72,13 +67,13 @@ class KnowledgeAgentGrantConsole:
         self._policy.require_workspace_enabled(tenant_id)
         name = body.get("name").strip() if isinstance(body.get("name"), str) else ""
         if not name or len(name) > 100:
-            raise KnowledgeAgentAccessError(422, "invalid_name", "Give the token a name of at most 100 characters")
+            raise AccessError(422, "invalid_name", "Give the token a name of at most 100 characters")
         # An explicit null asks for a token that never expires; leaving the field out takes the default.
         days = body.get("expires_in_days", PERSONAL_TOKEN_DEFAULT_DAYS)
         if days is not None and (
             not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= PERSONAL_TOKEN_MAX_DAYS
         ):
-            raise KnowledgeAgentAccessError(
+            raise AccessError(
                 422, "invalid_expiry", f"expires_in_days must be null or between 1 and {PERSONAL_TOKEN_MAX_DAYS}"
             )
         space_ids = self._policy.check_knowledge_bases(
@@ -133,15 +128,13 @@ class KnowledgeAgentGrantConsole:
         with self._sessions.begin() as session:
             grant = self._find_grant(session, tenant_id=tenant_id, grant_id=grant_id)
             if grant.account_id != account_id and not is_workspace_admin(role):
-                raise KnowledgeAgentAccessError(
-                    403, "permission_denied", "Only the owner or a workspace admin can disconnect this"
-                )
+                raise AccessError(403, "permission_denied", "Only the owner or a workspace admin can disconnect this")
             self._tokens.revoke_grant(session, grant.id, reason="disconnected")
 
     def workspace_settings(self, *, tenant_id: str, role: str | None) -> dict[str, Any]:
         """The workspace switch and every member's live connections (workspace admins only)."""
         if not is_workspace_admin(role):
-            raise KnowledgeAgentAccessError(403, "permission_denied", "Only workspace admins can do this")
+            raise AccessError(403, "permission_denied", "Only workspace admins can do this")
         with self._sessions() as session:
             grants = self._grant_views(session, (OAuthGrant.tenant_id == tenant_id,), with_account=True)
         return {"agent_access_enabled": self._policy.workspace_enabled(tenant_id), "grants": grants}
@@ -151,10 +144,10 @@ class KnowledgeAgentGrantConsole:
     ) -> dict[str, Any]:
         """Turn personal agents on or off for the workspace and return the admin view."""
         if not is_workspace_admin(role):
-            raise KnowledgeAgentAccessError(403, "permission_denied", "Only workspace admins can do this")
+            raise AccessError(403, "permission_denied", "Only workspace admins can do this")
         enabled = body.get("enabled")
         if not isinstance(enabled, bool):
-            raise KnowledgeAgentAccessError(422, "invalid_agent_access", "enabled must be a boolean")
+            raise AccessError(422, "invalid_agent_access", "enabled must be a boolean")
         with self._sessions.begin() as session:
             setting = session.get(KnowledgeAgentWorkspaceSetting, tenant_id)
             if setting is None:
@@ -170,7 +163,7 @@ class KnowledgeAgentGrantConsole:
         """The member's own connection, if it is live; ``lock`` holds its row until the transaction ends."""
         grant = self._find_grant(session, tenant_id=tenant_id, grant_id=grant_id, lock=lock)
         if grant.account_id != account_id:
-            raise KnowledgeAgentAccessError(403, "permission_denied", "Only the owner of a connection can change it")
+            raise AccessError(403, "permission_denied", "Only the owner of a connection can change it")
         if grant.expires_at is not None and aware(grant.expires_at) <= self._now():
             # An expired connection is no longer listed and cannot come back: it is gone.
             raise _grant_not_found()
@@ -268,5 +261,5 @@ class KnowledgeAgentGrantConsole:
         ]
 
 
-def _grant_not_found() -> KnowledgeAgentAccessError:
-    return KnowledgeAgentAccessError(404, "agent_grant_not_found", "Connection not found")
+def _grant_not_found() -> AccessError:
+    return AccessError(404, "agent_grant_not_found", "Connection not found")

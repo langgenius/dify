@@ -23,14 +23,9 @@ from libs.oauth_bearer import BearerAuthenticator, InvalidBearerError, OAuthAcce
 from models.account import Account, AccountStatus, TenantAccountJoin
 from models.knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
 from models.oauth import OAuthAccessToken, OAuthClient, OAuthGrant
-from services.knowledge_agent.contracts import (
-    Clock,
-    KnowledgeAgentAuthFailure,
-    KnowledgeAgentPrincipal,
-    KnowledgeAgentRedis,
-    aware,
-)
-from services.knowledge_agent.oauth import sha256_hex
+from services.authorization_server.contracts import AuthorizationRedis, Clock, aware
+from services.authorization_server.oauth import sha256_hex
+from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 
 _TOUCH_INTERVAL = timedelta(minutes=5)
@@ -44,7 +39,7 @@ class KnowledgeAgentBearerAuthentication:
         *,
         session_maker: sessionmaker[Session],
         bearer_session: Callable[[], Session],
-        redis_client: KnowledgeAgentRedis,
+        redis_client: AuthorizationRedis,
         policy: KnowledgeAgentAccessPolicy,
         clock: Clock,
     ) -> None:

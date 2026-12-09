@@ -24,14 +24,14 @@ from typing_extensions import TypedDict
 from enums.account import TenantAccountRole
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
+from services.authorization_server.clients import ClientRegistry
+from services.authorization_server.contracts import AuthorizationUrls, utcnow
 from services.knowledge_agent.access_service import KnowledgeAgentAccessService
 from services.knowledge_agent.authorization import KnowledgeAgentAuthorizationServer
-from services.knowledge_agent.clients import KnowledgeAgentClientRegistry
-from services.knowledge_agent.contracts import utcnow
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
+from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.tokens import KnowledgeAgentTokenStore
-from services.knowledge_fs.agent_access.contracts import AgentUrls
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.document_detail.adapters import RemoteDocumentDetailGateway
@@ -62,7 +62,7 @@ from services.knowledge_fs.tidy.contracts import TidyFindingFilter, TidyFindingP
 from tests.helpers.unit.knowledge_fs_console import RecordingRemote
 from tests.helpers.unit.knowledge_fs_space_access import space_grant
 
-URLS = AgentUrls(
+URLS = AuthorizationUrls(
     issuer="https://dify.test",
     resource="https://dify.test/mcp/knowledge",
     authorize="https://cloud.dify.test/account/knowledge-agent/authorize",
@@ -570,8 +570,12 @@ def knowledge_agent_world(
     # The Console half, wired as the composition root does, over the same records, Redis and clock.
     policy = KnowledgeAgentAccessPolicy(session_maker=session_factory, spaces=spaces, enabled=lambda: deployment.on)
     tokens = KnowledgeAgentTokenStore(redis_client=redis, clock=clock)
-    clients = KnowledgeAgentClientRegistry(
-        session_maker=session_factory, redis_client=redis, fetch_client_metadata=fetch_client_metadata, clock=clock
+    clients = ClientRegistry(
+        session_maker=session_factory,
+        redis_client=redis,
+        fetch_client_metadata=fetch_client_metadata,
+        client_id_prefix=DCR_CLIENT_ID_PREFIX,
+        clock=clock,
     )
     grants = KnowledgeAgentGrantConsole(session_maker=session_factory, tokens=tokens, policy=policy, clock=clock)
     authorization = KnowledgeAgentAuthorizationServer(

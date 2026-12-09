@@ -27,21 +27,15 @@ from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
 from models.knowledge_agent import KnowledgeAgentGrantSpace
 from models.oauth import OAuthAccessToken, OAuthGrant, OAuthRefreshToken
 from repositories.oauth_grant_repository import revoke_oauth_grant
-from services.knowledge_agent.contracts import (
-    AUDIT_GRANT_CREATED,
-    AUDIT_GRANT_REVOKED,
-    Clock,
-    KnowledgeAgentRedis,
-)
+from services.authorization_server.contracts import AuthorizationRedis, Clock
+from services.authorization_server.oauth import ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS, sha256_hex
+from services.knowledge_agent.contracts import AUDIT_GRANT_CREATED, AUDIT_GRANT_REVOKED
 from services.knowledge_agent.oauth import (
     ACCESS_TOKEN_PREFIX,
-    ACCESS_TOKEN_TTL_SECONDS,
     DEFAULT_KNOWLEDGE_AGENT_SCOPE,
     REFRESH_TOKEN_PREFIX,
-    REFRESH_TOKEN_TTL_SECONDS,
     RESOURCE_PATH,
     TOKEN_ROW_CLIENT_ID,
-    sha256_hex,
 )
 from services.oauth_device_contracts import ACCOUNT_ISSUER_SENTINEL
 
@@ -63,7 +57,7 @@ def member_active(session: Session, grant: OAuthGrant) -> bool:
 class KnowledgeAgentTokenStore:
     """Creates and ends connections and mints their bearers, keeping the bearer cache in step."""
 
-    def __init__(self, *, redis_client: KnowledgeAgentRedis, clock: Clock) -> None:
+    def __init__(self, *, redis_client: AuthorizationRedis, clock: Clock) -> None:
         self._redis = redis_client
         self._now = clock
 
