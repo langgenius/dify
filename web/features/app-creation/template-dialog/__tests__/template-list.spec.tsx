@@ -12,7 +12,7 @@ import {
   createConsoleQueryClient,
   renderWithConsoleQuery as render,
 } from '@/test/console/query-data'
-import Apps from '../index'
+import Apps from '../template-list'
 
 const { request, locale, toast, checkDependencies, redirect, trackCreateApp, push } = vi.hoisted(
   () => ({
@@ -27,10 +27,13 @@ const { request, locale, toast, checkDependencies, redirect, trackCreateApp, pus
 )
 const agentPermissions = vi.hoisted(() => ({ canImport: false }))
 vi.mock('@/service/base', () => ({ request }))
-vi.mock('@/features/agent-v2/permissions', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/agent-v2/permissions')>()),
-  useCanImportAgents: () => agentPermissions.canImport,
-}))
+vi.mock('@/context/permission-state', async (importOriginal) => {
+  const { atom } = await import('jotai')
+  return {
+    ...(await importOriginal<typeof import('@/context/permission-state')>()),
+    canImportAgentsAtom: atom(() => agentPermissions.canImport),
+  }
+})
 vi.mock('#i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#i18n')>()),
   useLocale: () => locale.value,

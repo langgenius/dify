@@ -161,6 +161,13 @@ export const lintConfig = {
       },
     },
     {
+      // Barrel-free vertical module boundaries; App Router route files are exempted inside the rule.
+      ...handwrittenApiScope,
+      rules: {
+        'dify/feature-boundary': 'error',
+      },
+    },
+    {
       ...handwrittenApiScope,
       excludeFiles: [
         ...handwrittenApiScope.excludeFiles,

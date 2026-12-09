@@ -600,15 +600,6 @@ export const fetchAccessToken = (params: { userId?: string; appCode: string }) =
   return request
 }
 
-export const getUserCanAccess = async (appId: string, isInstalledApp: boolean) => {
-  if (isInstalledApp)
-    return consoleClient.enterprise.webAppAuth.isUserAllowedToAccessWebApp({
-      query: { appId },
-    })
-
-  return webAppClient.webapp.permission.get({ query: { appId } })
-}
-
 type HumanInputFormUploadTokenResponse = {
   upload_token: string
   expires_at: number

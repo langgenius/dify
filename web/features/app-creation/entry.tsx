@@ -144,7 +144,7 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
       })}
       {starter && (
         <CreateAppPromptDialog
-          show={isStarterOpen}
+          open={isStarterOpen}
           mode={starter.mode}
           onClose={() => {
             if (!isMutating()) {

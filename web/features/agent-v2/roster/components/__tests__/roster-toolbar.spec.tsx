@@ -15,23 +15,19 @@ vi.mock('@/features/agent-v2/permissions', () => ({
 }))
 
 vi.mock('@/features/app-creation/dsl-dialog', () => ({
-  default: ({ show, onSuccess }: { show: boolean; onSuccess?: () => void }) =>
-    show ? (
-      <div role="dialog" aria-label="agentRoster.roster.importDSL">
-        <button onClick={onSuccess}>Complete agent import</button>
-      </div>
-    ) : null,
+  default: ({ open }: { open: boolean }) =>
+    open ? <div role="dialog" aria-label="agentRoster.roster.importDSL" /> : null,
 }))
 
 // The real template picker, plus a way to finish a creation without running the import flow.
-vi.mock('@/app/components/app/create-app-dialog', async (importOriginal) => {
+vi.mock('@/features/app-creation/template-dialog', async (importOriginal) => {
   const { default: CreateAppTemplateDialog } =
-    await importOriginal<typeof import('@/app/components/app/create-app-dialog')>()
+    await importOriginal<typeof import('@/features/app-creation/template-dialog')>()
   return {
     default: (props: Parameters<typeof CreateAppTemplateDialog>[0]) => (
       <>
         <CreateAppTemplateDialog {...props} />
-        {props.show && <button onClick={props.onCreated}>Finish template creation</button>}
+        {props.open && <button onClick={props.onCreated}>Finish template creation</button>}
       </>
     ),
   }
@@ -177,9 +173,6 @@ describe('RosterToolbar', () => {
     expect(
       await screen.findByRole('dialog', { name: 'agentRoster.roster.importDSL' }),
     ).toBeInTheDocument()
-
-    // The import's own policy refreshes the roster; the dialog closes on completion.
-    await user.click(screen.getByRole('button', { name: 'Complete agent import' }))
   })
 
   it('enables roster filters and emits the selected filter', async () => {

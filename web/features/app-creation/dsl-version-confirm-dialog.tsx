@@ -18,7 +18,6 @@ type DSLConfirmModalProps = {
   }
   onCancel: () => void
   onConfirm: () => void
-  confirmDisabled?: boolean
   confirmLoading?: boolean
 }
 
@@ -27,7 +26,6 @@ function DSLConfirmModal({
   versions = { importedVersion: '', systemVersion: '' },
   onCancel,
   onConfirm,
-  confirmDisabled = false,
   confirmLoading = false,
 }: DSLConfirmModalProps) {
   const { t } = useTranslation(['app'])
@@ -64,12 +62,7 @@ function DSLConfirmModal({
           <AlertDialogCancelButton disabled={confirmLoading}>
             {t(($) => $['newApp.Cancel'], { ns: 'app' })}
           </AlertDialogCancelButton>
-          <AlertDialogConfirmButton
-            tone="default"
-            onClick={onConfirm}
-            disabled={confirmDisabled}
-            loading={confirmLoading}
-          >
+          <AlertDialogConfirmButton tone="default" onClick={onConfirm} loading={confirmLoading}>
             {t(($) => $['newApp.Confirm'], { ns: 'app' })}
           </AlertDialogConfirmButton>
         </AlertDialogFooter>

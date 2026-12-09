@@ -9,7 +9,7 @@ const BlankAppDialog = dynamic(() => import('@/features/app-creation/blank-dialo
 const CreateAppModal = dynamic(() => import('@/app/components/app/create-app-modal'), {
   ssr: false,
 })
-const CreateFromDSLModal = dynamic(() => import('@/features/app-creation/dsl-dialog'), {
+const CreateFromDSLDialog = dynamic(() => import('@/features/app-creation/dsl-dialog'), {
   ssr: false,
 })
 const CreateAppTemplateDialog = dynamic(() => import('@/features/app-creation/template-dialog'), {
@@ -51,26 +51,23 @@ export function AppListCreationModals({
           onCreateTemplate={onOpenTemplate}
         />
       ) : (
-        dialog?.type === 'blank' && (
-          <CreateAppModal
-            show
-            defaultAppMode={defaultMode}
-            onClose={onClose}
-            onCreateFromTemplate={onOpenTemplate}
-          />
-        )
-      )}
-      {dialog?.type === 'dsl' && (
-        <CreateFromDSLModal show onClose={onClose} droppedFile={dialog.droppedFile} />
-      )}
-      {dialog?.type === 'template' && (
-        <CreateAppTemplateDialog
-          legacyLayout={!isBuilderEnabled}
-          show
+        <CreateAppModal
+          open={dialog?.type === 'blank'}
+          defaultAppMode={defaultMode}
           onClose={onClose}
-          onCreateFromBlank={isBuilderEnabled ? undefined : onOpenBlank}
+          onCreateFromTemplate={onOpenTemplate}
         />
       )}
+      <CreateFromDSLDialog
+        open={dialog?.type === 'dsl'}
+        onClose={onClose}
+        droppedFile={dialog?.type === 'dsl' ? dialog.droppedFile : undefined}
+      />
+      <CreateAppTemplateDialog
+        open={dialog?.type === 'template'}
+        onClose={onClose}
+        onCreateFromBlank={isBuilderEnabled ? undefined : onOpenBlank}
+      />
     </>
   )
 }

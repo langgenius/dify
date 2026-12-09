@@ -159,6 +159,13 @@ export function createWebAppQuery(client: WebAppClient) {
             },
           },
         },
+        webapp: {
+          permission: {
+            get: {
+              queryOptions: { staleTime: 0, gcTime: 0 },
+            },
+          },
+        },
       },
     }),
   )

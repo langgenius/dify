@@ -59,7 +59,7 @@ describe('Builder prompt input', () => {
     const screen = await render(
       <Wrapper>
         <CreateAppPromptDialog
-          show
+          open
           mode="workflow"
           onClose={vi.fn()}
           onCreate={onCreate}

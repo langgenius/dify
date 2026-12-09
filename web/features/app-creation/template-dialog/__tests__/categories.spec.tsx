@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import Sidebar from '../categories'
 import { AppCategories } from '../constants'
-import Sidebar from '../sidebar'
 
 describe('Sidebar', () => {
   it('notifies callbacks when items are clicked', async () => {

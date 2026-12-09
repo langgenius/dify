@@ -29,6 +29,7 @@ import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { CreateAppDialogShell } from '@/features/app-creation/dialog-shell'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { useRouter } from '@/next/navigation'
@@ -37,7 +38,6 @@ import { getRedirection } from '@/utils/app-redirection'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
-import { CreateAppDialogShell } from '../create-app-dialog-shell'
 
 type CreateAppProps = {
   onClose: () => void
@@ -424,10 +424,10 @@ function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppP
   )
 }
 type CreateAppDialogProps = CreateAppProps & {
-  show: boolean
+  open: boolean
 }
 const CreateAppModal = ({
-  show,
+  open,
   onClose,
   onCreateFromTemplate,
   defaultAppMode,
@@ -436,9 +436,8 @@ const CreateAppModal = ({
 
   return (
     <CreateAppDialogShell
-      show={show}
+      open={open}
       title={t(($) => $['newApp.startFromBlank'], { ns: 'app' })}
-      contentClassName="overflow-visible"
       onClose={onClose}
     >
       <CreateApp
