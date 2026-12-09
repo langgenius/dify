@@ -12,10 +12,6 @@ import { PluginPageContext } from '../../context'
 import Empty from '../index'
 
 const requests = vi.hoisted(() => ({ list: vi.fn(), upload: vi.fn() }))
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  uploadFile: requests.upload,
-}))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses, withConsoleClientResponses } =
@@ -32,6 +28,10 @@ vi.mock('@/service/console', async (importOriginal) => {
         debug_permission: 'everyone',
       }),
       'workspaces.current.plugin.tasks.get': () => ({ tasks: [] }),
+      'workspaces.current.plugin.upload.pkg.post': (input: { body: { pkg: File } }) =>
+        requests.upload(input.body.pkg, false),
+      'workspaces.current.plugin.upload.bundle.post': (input: { body: { bundle: File } }) =>
+        requests.upload(input.body.bundle, true),
     }),
   }
 })

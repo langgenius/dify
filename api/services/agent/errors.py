@@ -15,10 +15,6 @@ class AgentNameConflictError(Conflict):
     description = "Agent name already exists."
 
 
-class AgentArchivedError(Conflict):
-    description = "Archived agent cannot be modified."
-
-
 class AgentVersionConflictError(Conflict):
     description = "Agent config version changed. Please reload and try again."
 

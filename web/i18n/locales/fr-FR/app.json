@@ -436,6 +436,6 @@
   "types.all": "Tout",
   "types.chatbot": "Chatbot",
   "types.completion": "Terminaison",
-  "types.evaluationWorkflow": "Workflow d’évaluation",
+  "types.evaluationWorkflow": "Évaluateur personnalisé",
   "types.workflow": "Flux de travail"
 }

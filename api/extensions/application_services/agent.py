@@ -19,6 +19,7 @@ from repositories.agent.agent_knowledge_repository import AgentKnowledgeReposito
 from repositories.agent.agent_observability_repository import SQLAlchemyAgentObservabilityRepository
 from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
+from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
 from repositories.knowledge_fs_app_bindings import stage_published_agent_knowledge_bindings
 from repositories.workflow_agent_composer_queries import WorkflowComposerRepository
 from services.agent.agent_app_feature_gateway import AgentAppFeatureValidator
@@ -239,7 +240,10 @@ def build_agent_app_services(
         ),
         config_assets=AgentConfigService(configs=configs, files=config_files),
         knowledge=AgentKnowledgeGateway(
-            configs=configs, contexts=knowledge_store, load_runtime=lambda: get_knowledge_fs_runtime(database_client)
+            configs=configs,
+            contexts=knowledge_store,
+            load_runtime=lambda: get_knowledge_fs_runtime(database_client),
+            validate_query_images=SQLAlchemyQueryImageFileRepository(session_maker=database_client).check_references,
         ),
         composer=AgentAppComposer(
             store=apps,
