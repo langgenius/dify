@@ -64,6 +64,9 @@ def init_app(app: DifyApp) -> Celery:
             },
         }
 
+    if dify_config.CELERY_BROKER_SOCKET_TIMEOUT is not None:
+        broker_transport_options["socket_timeout"] = dify_config.CELERY_BROKER_SOCKET_TIMEOUT
+
     celery_app = Celery(
         app.name,
         task_cls=FlaskTask,
