@@ -19,6 +19,7 @@ from dify_agent.protocol import (
     DIFY_AGENT_OUTPUT_LAYER_ID,
     CreateRunRequest,
 )
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot, tool_call_digest
 from dify_agent.runtime.context import Services
 from dify_agent.runtime.modules import create_modules, load_modules, snapshot_modules
 from pydantic import JsonValue, ValidationError
@@ -94,6 +95,20 @@ def test_request_builder_outputs_dify_agent_create_run_request() -> None:
     assert request.idempotency_key == "workflow-run-1:node-execution-1"
     assert request.metadata == {"workflow_id": "workflow-1", "node_id": "node-1"}
     assert "purpose" not in dumped
+    assert "initial_tool_call_limits" not in dumped
+
+
+def test_workflow_request_builder_serializes_inherited_tool_reservations() -> None:
+    run_input = _run_input()
+    digest = tool_call_digest("operation")
+    summary = ToolCallLimitSnapshot(tool_identity="operation", limit=3, used=2, call_ids={"first": 1, "second": 2})
+    run_input.initial_tool_call_limits = {digest: summary}
+    request = AgentBackendRunRequestBuilder().build_for_workflow_node(run_input)
+    assert request.initial_tool_call_limits == run_input.initial_tool_call_limits
+    assert CreateRunRequest.model_validate_json(request.model_dump_json()) == request
+    redacted = redact_for_agent_backend_log(request)
+    assert isinstance(redacted, dict)
+    assert redacted["initial_tool_call_limits"] == {digest: summary.model_dump(mode="json")}
 
 
 def test_workflow_multimodal_prompt_loads_and_round_trips_between_turns() -> None:
