@@ -37,17 +37,15 @@ vi.mock('@/utils/var', async (importOriginal) => ({
 }))
 vi.mock('@/utils/login-redirect.client', () => ({ replaceLoginRedirect: mocks.redirect }))
 // boundary: isolates the analytics transport from the login handoff.
-vi.mock('@/utils/gtag', () => ({
-  sendGAEvent: (...args: unknown[]) => tracking.sendGAEvent(...args),
-}))
+vi.mock('@/utils/gtag', () => ({ sendGAEvent: tracking.sendGAEvent }))
 // boundary: isolates durable analytics persistence from the login handoff.
-vi.mock('@/app/components/base/amplitude/registration-tracking', async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import('@/app/components/base/amplitude/registration-tracking')
-  >()),
-  rememberRegistrationSuccess: (...args: unknown[]) =>
-    tracking.rememberRegistrationSuccess(...args),
-}))
+vi.mock(
+  import('@/app/components/base/amplitude/registration-tracking'),
+  async (importOriginal) => ({
+    ...(await importOriginal()),
+    rememberRegistrationSuccess: tracking.rememberRegistrationSuccess,
+  }),
+)
 // boundary: keeps real login requests independent of analytics.
 vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
 // boundary: selects a fixed locale for the sign-in form.
@@ -119,10 +117,8 @@ beforeEach(() => {
   authenticated = false
   window.localStorage.clear()
   window.sessionStorage.removeItem('oauth_registration_ga_sent')
-  window.history.replaceState(null, '', `/signin?${mocks.searchParams}`)
   setAnalyticsConsent('granted')
-  tracking.sendGAEvent.mockReset()
-  tracking.rememberRegistrationSuccess.mockReset().mockReturnValue(true)
+  tracking.rememberRegistrationSuccess.mockReturnValue(true)
   loginStatus.mockReset().mockImplementation((query) => ({
     logged_in: authenticated,
     redirect_url: authenticated ? (query?.redirect_url ?? null) : null,
@@ -267,15 +263,19 @@ it('preserves the My Apps challenge across password login and returns the one-us
   expect(getWebAppAccessToken()).toBe('legacy-bearer')
 })
 
-it('records a new OAuth registration before the personal handoff', async () => {
+async function resumeOAuthSignIn(newAccount: boolean) {
   authenticated = true
-  mocks.searchParams.set('oauth_new_user', 'true')
+  mocks.searchParams.set('oauth_new_user', String(newAccount))
+  window.history.replaceState(null, '', `/signin?${mocks.searchParams}`)
   await showSignin()
-  await expect.poll(() => mocks.redirect.mock.calls.length).toBe(1)
-  const redirect = new URL(mocks.redirect.mock.calls[0]![0].href)
-  expect(redirect.pathname).toBe(accountDestination().split('?')[0])
-  expect(redirect.searchParams.has('oauth_new_user')).toBe(false)
+  await expect
+    .poll(() => mocks.redirect.mock.calls[0]?.[0].href)
+    .toBe(new URL(accountDestination(), location.origin).href)
   expect(window.location.search).not.toContain('oauth_new_user')
+}
+
+it('records a new OAuth registration before the personal handoff', async () => {
+  await resumeOAuthSignIn(true)
   expect(tracking.sendGAEvent).toHaveBeenCalledExactlyOnceWith('user_registration_success', {
     method: 'oauth',
   })
@@ -286,14 +286,7 @@ it('records a new OAuth registration before the personal handoff', async () => {
 })
 
 it('does not track a returning OAuth user before the personal handoff', async () => {
-  authenticated = true
-  mocks.searchParams.set('oauth_new_user', 'false')
-  await showSignin()
-  await expect.poll(() => mocks.redirect.mock.calls.length).toBe(1)
-  const redirect = new URL(mocks.redirect.mock.calls[0]![0].href)
-  expect(redirect.pathname).toBe(accountDestination().split('?')[0])
-  expect(redirect.searchParams.has('oauth_new_user')).toBe(false)
-  expect(window.location.search).not.toContain('oauth_new_user')
+  await resumeOAuthSignIn(false)
   expect(tracking.sendGAEvent).not.toHaveBeenCalled()
   expect(tracking.rememberRegistrationSuccess).not.toHaveBeenCalled()
 })
