@@ -148,12 +148,16 @@ class ExternalAssetService:
     ) -> AssetPage:
         """Read an admitted cohort with every selected Agent tag before counts/pagination.
 
-        Preconditions: transport-normalized UUID tag IDs and a workspace member.
+        Preconditions: transport-normalized UUID tag IDs and an admitted caller context.
         Postconditions: existing visibility/search/status semantics are preserved;
         labels and effective ACLs are projected in batches without asset writes.
+        Callers without membership or the required role are denied before listing.
         """
-        if self._access.role(context) not in {"owner", "admin", "editor", "normal"}:
+        role = self._access.role(context)
+        if role is None:
             raise ExternalAgentForbiddenError("Workspace membership is required.")
+        if role not in {"owner", "admin", "editor", "normal"}:
+            raise ExternalAgentForbiddenError("Your workspace role does not allow viewing External Agents.")
         if page < 1 or not 1 <= limit <= 100:
             raise ExternalAgentInvalidInputError("Invalid pagination.")
         if sort_by not in {"created_at", "updated_at"} or sort_order not in {"asc", "desc"}:

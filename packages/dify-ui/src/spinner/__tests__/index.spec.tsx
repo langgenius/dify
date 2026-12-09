@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
-import { expectA11yThemes } from '../../internal/a11y-test'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Spinner, SpinnerIcon } from '../index'
+
+function resolveTokenColor(token: string) {
+  const probe = document.createElement('div')
+  probe.style.color = `var(${token})`
+  document.body.append(probe)
+  const resolved = getComputedStyle(probe).color
+  probe.remove()
+  return resolved
+}
 
 describe('Spinner', () => {
   it('exposes an indeterminate progressbar with aria-label', async () => {
@@ -33,6 +42,64 @@ describe('Spinner', () => {
 
     await expect.element(screen.getByRole('button', { name: 'Loading audio' })).toBeDisabled()
     await expect.element(screen.getByRole('progressbar')).not.toBeInTheDocument()
+  })
+
+  it('adapts its default color to the active theme accent token and supports className color overrides', async () => {
+    const previousTheme = document.documentElement.getAttribute('data-theme')
+    const colorsByTheme: Record<'light' | 'dark', string> = { light: '', dark: '' }
+
+    try {
+      const screen = await render(
+        <div>
+          <Spinner aria-label="Loading theme preview" />
+          <Spinner aria-label="Loading custom color" className="text-text-primary" />
+          <button type="button" aria-label="Loading icon">
+            <SpinnerIcon />
+          </button>
+          <button type="button" aria-label="Loading custom icon">
+            <SpinnerIcon className="text-text-primary" />
+          </button>
+        </div>,
+      )
+
+      const spinner = screen.getByRole('progressbar', { name: 'Loading theme preview' }).element()
+      const spinnerSvg = spinner.querySelector('svg')!
+      const customSpinner = screen
+        .getByRole('progressbar', { name: 'Loading custom color' })
+        .element()
+      const customSpinnerSvg = customSpinner.querySelector('svg')!
+      const iconSvg = screen
+        .getByRole('button', { name: 'Loading icon' })
+        .element()
+        .querySelector('svg')!
+      const customIconSvg = screen
+        .getByRole('button', { name: 'Loading custom icon' })
+        .element()
+        .querySelector('svg')!
+
+      for (const theme of ['light', 'dark'] as const) {
+        document.documentElement.setAttribute('data-theme', theme)
+
+        const expectedAccent = resolveTokenColor('--color-text-accent')
+        const expectedPrimary = resolveTokenColor('--color-text-primary')
+        colorsByTheme[theme] = getComputedStyle(spinnerSvg).color
+
+        expect(getComputedStyle(spinner).color).toBe(expectedAccent)
+        expect(getComputedStyle(spinnerSvg).color).toBe(expectedAccent)
+        expect(getComputedStyle(iconSvg).color).toBe(expectedAccent)
+        expect(getComputedStyle(customSpinner).color).toBe(expectedPrimary)
+        expect(getComputedStyle(customSpinnerSvg).color).toBe(expectedPrimary)
+        expect(getComputedStyle(customIconSvg).color).toBe(expectedPrimary)
+      }
+
+      expect(colorsByTheme.light).not.toBe(colorsByTheme.dark)
+    } finally {
+      if (previousTheme === null) {
+        document.documentElement.removeAttribute('data-theme')
+      } else {
+        document.documentElement.setAttribute('data-theme', previousTheme)
+      }
+    }
   })
 
   describe('accessibility', () => {

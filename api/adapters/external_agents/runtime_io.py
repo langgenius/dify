@@ -10,7 +10,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
-from services.external_agents.contracts import ConnectionRevision
+from services.external_agents.contracts import ConnectionRevision, ExternalOrigin
 from services.external_agents.file_profile import DEFAULT_FILE_LIMITS, FileLimits, build_input_parts
 from services.external_agents.io_contracts import (
     ExternalIOError,
@@ -23,7 +23,13 @@ from services.external_agents.io_contracts import (
 )
 from services.external_agents.output_mapping import map_output
 from services.external_agents.protocol import PROFILE_VERSION, GatewayReceipt, SendRequest
-from services.external_agents.runtime_contracts import CancelState, Invocation, LocalState, SubmissionState
+from services.external_agents.runtime_contracts import (
+    OVERVIEW_TEST_FILE_RESULTS,
+    CancelState,
+    Invocation,
+    LocalState,
+    SubmissionState,
+)
 from services.external_agents.traceability import ReportedCallUsage, extract_trace_payloads
 
 logger = logging.getLogger(__name__)
@@ -251,6 +257,8 @@ class ExternalOutputNormalizer:
         Observation failures cannot alter business success or trigger dispatch.
         There is deliberately no raw response persistence here. The runtime owns
         its terminal/wake transaction and retains only safe receipt metadata.
+        Only a default Overview test with the frozen job option may collect
+        file Parts independently of their artifact names.
         """
         return map_output(
             receipt,
@@ -259,4 +267,8 @@ class ExternalOutputNormalizer:
             materializer=self._files,
             limits=self._limits,
             max_variable_bytes=self._max_variable_bytes,
+            overview_test_file_results=(
+                invocation.scope.origin == ExternalOrigin.OVERVIEW_TEST
+                and invocation.job.get(OVERVIEW_TEST_FILE_RESULTS) is True
+            ),
         ).values

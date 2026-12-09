@@ -1,6 +1,5 @@
 import type { ProcessRuleResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { indexMethodIcon, retrievalIcon } from '@/app/components/datasets/create/icons'
 import FieldInfo from '@/app/components/datasets/documents/detail/metadata/components/field-info'
@@ -96,4 +95,4 @@ const RuleDetail = ({ sourceData, indexingType, retrievalMethod }: RuleDetailPro
   )
 }
 
-export default React.memo(RuleDetail)
+export default memo(RuleDetail)

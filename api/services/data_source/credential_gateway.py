@@ -1,7 +1,7 @@
 """Application ports and policies for datasource credential resolution."""
 
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -10,7 +10,7 @@ from services.credentials.refresh import (
     CredentialRefreshUnavailableError,
     credential_needs_refresh,
 )
-from services.data_source.entities.credential import DatasourceCredentialRecord, DatasourceOAuthClientConfigRecord
+from services.data_source.entities.credential import DatasourceCredentialRecord
 
 
 class NotionCredentialUnavailableError(ValueError):
@@ -59,14 +59,6 @@ class DatasourceProviderCredentialStore(Protocol):
         self, *, workspace_id: str, provider: str, plugin_id: str, credential_id: str | None
     ) -> DatasourceCredentialRecord | None: ...
 
-    def list_provider_credentials(
-        self, *, workspace_id: str, provider: str, plugin_id: str
-    ) -> Sequence[DatasourceCredentialRecord]: ...
-
-    def get_oauth_client_config(
-        self, *, workspace_id: str, provider: str, plugin_id: str
-    ) -> DatasourceOAuthClientConfigRecord: ...
-
     def update_if_unchanged(
         self, *, record: DatasourceCredentialRecord, encrypted_credentials: Mapping[str, object], expires_at: int
     ) -> bool:
@@ -74,12 +66,18 @@ class DatasourceProviderCredentialStore(Protocol):
         ...
 
 
-class DatasourceCredentialStore(Protocol):
+class VisibleDatasourceCredentials(Protocol):
+    def get_visible_preferred(
+        self, *, workspace_id: str, actor_id: str | None, provider: str, plugin_id: str, credential_id: str | None
+    ) -> DatasourceCredentialRecord | None: ...
+
+
+class DatasourceCredentialStore(VisibleDatasourceCredentials, Protocol):
     def get_visible(
         self,
         *,
         workspace_id: str,
-        actor_id: str,
+        actor_id: str | None,
         credential_id: str,
         provider: str,
         plugin_id: str,
@@ -149,7 +147,7 @@ class ActorDatasourceCredentialResolver(Protocol):
         self,
         *,
         workspace_id: str,
-        actor_id: str,
+        actor_id: str | None,
         credential_id: str,
         provider: str,
         plugin_id: str,
@@ -190,6 +188,10 @@ class DatasourceCredentialRefreshError(DatasourceCredentialError):
         super().__init__(f"Failed to refresh datasource credential: {credential_id}")
 
 
+class DatasourceCredentialUnavailableError(ValueError):
+    """A stored datasource credential could not be resolved or refreshed. The message is user-facing."""
+
+
 class ActorAwareDatasourceCredentialGateway:
     def __init__(
         self,
@@ -198,19 +200,50 @@ class ActorAwareDatasourceCredentialGateway:
         codec: DatasourceCredentialCodec,
         refresher: DatasourceCredentialRefresher,
         refresh_lock: CredentialRefreshLock,
+        requires_credentials: Callable[[str, str, str], bool],
         now: Callable[[], float] = time.time,
     ) -> None:
         self._credentials = credentials
         self._codec = codec
         self._refresher = refresher
         self._refresh_lock = refresh_lock
+        self._requires_credentials = requires_credentials
         self._now = now
+
+    def resolve_pipeline_node(
+        self, tenant_id: str, provider: str, plugin_id: str, credential_id: str | None, *, actor_id: str | None
+    ) -> dict[str, object]:
+        selected = credential_id or self.select_id(
+            workspace_id=tenant_id, actor_id=actor_id, provider=provider, plugin_id=plugin_id, credential_id=None
+        )
+        if selected is None:
+            return {}
+        return self.resolve(
+            workspace_id=tenant_id, actor_id=actor_id, provider=provider, plugin_id=plugin_id, credential_id=selected
+        )
+
+    def select_id(
+        self, *, workspace_id: str, actor_id: str | None, provider: str, plugin_id: str, credential_id: str | None
+    ) -> str | None:
+        """Pin an authorized credential before dispatch. A machine caller may select only a shared grant."""
+        record = self._credentials.get_visible_preferred(
+            workspace_id=workspace_id,
+            actor_id=actor_id,
+            provider=provider,
+            plugin_id=plugin_id,
+            credential_id=credential_id or None,
+        )
+        if record is None:
+            if credential_id or self._requires_credentials(workspace_id, provider, plugin_id):
+                raise DatasourceCredentialNotFoundError()
+            return None
+        return record.id
 
     def resolve(
         self,
         *,
         workspace_id: str,
-        actor_id: str,
+        actor_id: str | None,
         credential_id: str,
         provider: str,
         plugin_id: str,

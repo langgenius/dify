@@ -239,7 +239,11 @@ class ExternalAgentTestApi(Resource):
                 context,
                 agent_id=str(agent_id),
                 **payload.model_dump(exclude={"outputs", "policy"}),
-                outputs=tuple(output.field() for output in payload.outputs),
+                outputs=(
+                    tuple(output.field() for output in payload.outputs)
+                    if "outputs" in payload.model_fields_set
+                    else None
+                ),
                 policy=payload.policy,
             )
         )

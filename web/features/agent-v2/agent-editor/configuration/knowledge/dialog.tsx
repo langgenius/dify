@@ -1,161 +1,160 @@
 'use client'
 
+import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { KnowledgeFsSpaceListItemResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { RefObject } from 'react'
 import type { AgentKnowledgeRetrievalItem } from '@/features/agent-v2/agent-composer/form-state'
+import { Alert, AlertDescription } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
+import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import {
-  Combobox,
-  ComboboxCollection,
-  ComboboxEmpty,
-  ComboboxGroup,
-  ComboboxGroupLabel,
-  ComboboxInput,
-  ComboboxInputGroup,
-  ComboboxItem,
-  ComboboxItemIndicator,
-  ComboboxItemText,
-  ComboboxList,
-  ComboboxStatus,
-  createComboboxItems,
-} from '@langgenius/dify-ui/combobox'
-import {
+  createDialogHandle,
   Dialog,
+  DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
-import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
-import { Input } from '@langgenius/dify-ui/input'
-import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useInfiniteQuery } from '@tanstack/react-query'
-import { useMemo, useRef, useState } from 'react'
+import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
+import { StatusDot } from '@langgenius/dify-ui/status-dot'
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
+import { startTransition, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
+import { SearchInput } from '@/app/components/base/search-input'
 import {
   useKnowledgeValidationMessage,
   validateKnowledgeRetrievals,
 } from '@/features/agent-v2/agent-composer/knowledge-validation'
-import { getVisibleKnowledgeRetrievals } from '@/features/agent-v2/agent-composer/store-modules/knowledge'
 import { consoleQuery } from '@/service/console'
-import { useClassicKnowledgeCatalog } from './classic-catalog'
-import { ClassicKnowledgeSettings } from './classic-settings'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
+import { createClassicBinding, useClassicKnowledgeCatalog } from './classic-catalog'
+import { AgentKnowledgeSettingsDialogContent } from './item-settings'
+import { canBindSpace, isSpaceUnavailable } from './space-availability'
 
-type Props = {
-  open: boolean
+type ContentProps = {
   knowledgeFsEnabled: boolean
   initialBindings: AgentKnowledgeRetrievalItem[]
   onConfirm: (bindings: AgentKnowledgeRetrievalItem[]) => void
-  onOpenChange: (open: boolean) => void
 }
 
-type FormProps = Omit<Props, 'open' | 'onOpenChange'> & {
-  filterRef: RefObject<HTMLInputElement | null>
-  onClose: () => void
+type SourceFilter = 'all' | 'spaces' | 'classic'
+
+type SelectedSpaceEntry = {
+  id: string
+  controlSpaceId: string
+  /** User overrides edited in Settings; undefined derives live from the spaces query. */
+  customName?: string
+  customDescription?: string
+  /** Captured at selection time so off-page remote search still preserves the item on submit. */
+  snapshotName: string
+  snapshotDescription: string
+}
+
+type SettingsDialogPayload = {
+  item: AgentKnowledgeRetrievalItem
+  initialShowErrors?: boolean
 }
 
 const MAX_SPACE_BINDINGS = 10
 
-const canBindSpace = (space: KnowledgeFsSpaceListItemResponse) =>
-  space.state === 'active' &&
-  space.technical_status === 'available' &&
-  space.permission_keys.includes('knowledge_space_read') &&
-  space.permission_keys.includes('knowledge_space_query')
-
-// Option values carry their source, so classic bindings, unbound classic datasets and
-// Agent Knowledge Bases can share one selection without id collisions.
-const bindingValue = (id: string) => `binding:${id}`
-const datasetValue = (id: string) => `dataset:${id}`
-const spaceValue = (id: string) => `space:${id}`
-const parseValue = (value: string) => {
-  const separator = value.indexOf(':')
-  return { kind: value.slice(0, separator), id: value.slice(separator + 1) }
-}
-
-// Metadata condition rows are keyed by id while editing; older saved conditions may lack one.
-const withConditionIds = (item: AgentKnowledgeRetrievalItem): AgentKnowledgeRetrievalItem =>
-  item.metadataFilteringConditions
-    ? {
-        ...item,
-        metadataFilteringConditions: {
-          ...item.metadataFilteringConditions,
-          conditions: item.metadataFilteringConditions.conditions.map((condition) => ({
-            ...condition,
-            id: condition.id || uuid4(),
-          })),
-        },
-      }
-    : item
-
-type KnowledgeOption = {
-  value: string
+type PickerOption = {
+  key: string
+  sourceKind: 'space' | 'binding' | 'dataset'
+  sourceId: string
+  dataset?: DatasetDetailWithPartialMembersResponse
+  pendingItem?: AgentKnowledgeRetrievalItem
   name: string
   description?: string | null
-  unavailable: boolean
+  checked: boolean
+  alreadyAdded: boolean
   disabled: boolean
+  hasError: boolean
 }
 
-type KnowledgeOptionGroup = {
-  value: 'classic' | 'spaces'
-  label?: string
-  items: KnowledgeOption[]
-}
-
-function KnowledgeOptionItem({ option }: { option: KnowledgeOption }) {
-  const { t } = useTranslation(['agentV2'])
-  const description = option.unavailable
-    ? t(($) => $['agentDetail.configure.knowledgeFs.unavailable'])
-    : option.description
+function KnowledgePickerRow({
+  option,
+  onToggle,
+  onOpenSettings,
+}: {
+  option: PickerOption
+  onToggle: (checked: boolean) => void
+  onOpenSettings?: () => void
+}) {
+  const { t: tc } = useTranslation(['common'])
+  const rowId = useId()
+  const nameId = `${rowId}-name`
+  const descId = `${rowId}-desc`
+  const settingsId = `${rowId}-settings`
 
   return (
-    <ComboboxItem<string>
-      value={option.value}
-      disabled={option.disabled}
-      className="group/space min-h-12 gap-3"
+    <div
+      className={cn(
+        '-mx-2 flex min-h-13 items-center gap-3 rounded-lg px-2 py-1.5',
+        !option.disabled && 'hover:bg-state-base-hover',
+      )}
     >
-      <span className="flex min-w-0 items-center gap-2.5">
-        <span
-          aria-hidden
-          className={cn(
-            'flex size-7 shrink-0 items-center justify-center rounded-lg border-[0.5px] border-divider-regular bg-components-panel-on-panel-item-bg shadow-xs',
-            option.unavailable ? 'text-text-warning' : 'text-text-tertiary',
-          )}
-        >
-          <span
-            className={cn(
-              'size-4',
-              option.unavailable ? 'i-ri-error-warning-line' : 'i-ri-book-open-line',
-            )}
-          />
-        </span>
+      <label
+        className={cn(
+          'flex min-w-0 flex-1 items-start gap-2.5 py-0.5 select-none',
+          option.disabled && 'cursor-not-allowed opacity-60',
+        )}
+      >
+        <Checkbox
+          className="mt-0.5"
+          aria-labelledby={nameId}
+          aria-describedby={option.description ? descId : undefined}
+          checked={option.checked}
+          disabled={option.disabled}
+          onCheckedChange={(nextChecked) => onToggle(nextChecked)}
+        />
         <span className="min-w-0 flex-1">
-          <ComboboxItemText className="block">{option.name}</ComboboxItemText>
-          {!!description && (
+          <span
+            id={nameId}
+            className="block truncate system-sm-medium text-text-primary"
+            title={option.name}
+          >
+            {option.name}
+          </span>
+          {!!option.description && (
             <span
-              className={cn(
-                'block truncate system-xs-regular',
-                option.unavailable ? 'text-text-warning' : 'text-text-tertiary',
-              )}
+              id={descId}
+              className="block truncate system-xs-regular text-text-tertiary"
+              title={option.description}
             >
-              {description}
+              {option.description}
             </span>
           )}
         </span>
-      </span>
-      <span
-        aria-hidden
-        className="inline-flex size-4 shrink-0 items-center justify-center rounded-sm border border-components-checkbox-border bg-components-checkbox-bg-unchecked text-components-checkbox-icon shadow-xs shadow-shadow-shadow-3 group-data-disabled/space:border-components-checkbox-border-disabled group-data-disabled/space:bg-components-checkbox-bg-disabled group-data-selected/space:border-transparent group-data-selected/space:bg-components-checkbox-bg"
-      >
-        <ComboboxItemIndicator className="ms-0 text-components-checkbox-icon">
-          <span className="i-ri-check-line size-3" />
-        </ComboboxItemIndicator>
-      </span>
-    </ComboboxItem>
+      </label>
+
+      {option.alreadyAdded ? (
+        <span className="shrink-0 system-xs-medium text-text-quaternary">
+          {tc(($) => $['operation.added'])}
+        </span>
+      ) : (
+        option.checked &&
+        onOpenSettings && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="small"
+            className="shrink-0"
+            aria-labelledby={`${settingsId} ${nameId}`}
+            onClick={onOpenSettings}
+          >
+            <span id={settingsId}>{tc(($) => $['operation.settings'])}</span>
+            {option.hasError && <StatusDot status="error" size="small" />}
+          </Button>
+        )
+      )}
+    </div>
   )
 }
 
@@ -170,6 +169,7 @@ function CatalogState({
     isPending: boolean
     isError: boolean
     isFetching: boolean
+    isPlaceholderData: boolean
     hasNextPage: boolean
     isFetchingNextPage: boolean
     refetch: () => Promise<unknown>
@@ -189,227 +189,354 @@ function CatalogState({
             <div
               key={index}
               aria-hidden
-              className="flex h-12 items-center gap-3 px-2 motion-safe:animate-pulse"
+              className="flex h-13 items-center gap-2.5 motion-safe:animate-pulse"
             >
-              <span className="size-7 rounded-lg bg-background-section" />
-              <span className="h-4 w-1/2 rounded bg-background-section" />
+              <span className="size-4 rounded-sm bg-background-section" />
+              <div className="flex-1 space-y-1.5">
+                <span className="block h-3.5 w-1/2 rounded bg-background-section" />
+                <span className="block h-2.5 w-3/4 rounded bg-background-section" />
+              </div>
             </div>
           ))}
         </div>
       )}
       {query.isError && (
-        <div role="alert" className="space-y-2 py-3 system-sm-regular text-text-destructive">
+        <div role="alert" className="space-y-2 py-3 system-xs-regular text-text-destructive">
           <p>{errorLabel}</p>
-          <Button onClick={() => void query.refetch()} loading={query.isFetching}>
+          <Button size="small" onClick={() => void query.refetch()} loading={query.isFetching}>
             {retryLabel}
           </Button>
         </div>
       )}
-      {query.hasNextPage && (
-        <Button onClick={() => void query.fetchNextPage()} loading={query.isFetchingNextPage}>
-          {loadMoreLabel}
-        </Button>
+      {query.hasNextPage && !query.isPlaceholderData && (
+        <div className="pt-2">
+          <Button
+            size="small"
+            className="w-full"
+            onClick={() => void query.fetchNextPage()}
+            loading={query.isFetchingNextPage}
+          >
+            {loadMoreLabel}
+          </Button>
+        </div>
       )}
     </>
   )
 }
 
-/** Draft state lives as long as the dialog content: each opening starts from the saved bindings. */
+/** Add-only picker: keeps only incremental selections in state; catalog names, descriptions, and permissions derive live from queries. */
 function AgentKnowledgeRetrievalForm({
-  initialBindings: bindings,
+  initialBindings,
   knowledgeFsEnabled,
   onConfirm,
-  onClose,
   filterRef,
-}: FormProps) {
-  const { t } = useTranslation(['agentV2', 'datasetSettings', 'appDebug', 'knowledgeSpace'])
+}: ContentProps & { filterRef: RefObject<HTMLInputElement | null> }) {
+  const { t } = useTranslation(['agentV2', 'appDebug', 'knowledgeSpace'])
   const { t: tc } = useTranslation(['common'])
-  const [initialBindings] = useState(() => bindings.map(withConditionIds))
-  const [draft, setDraft] = useState(initialBindings)
-  const [submitted, setSubmitted] = useState(false)
+  const spacesHeadingId = useId()
+  const classicHeadingId = useId()
+  const [searchQuery, setSearchQuery] = useState('')
+  const debouncedKeyword = useDebouncedValue(searchQuery.trim(), 300)
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all')
+  const [selectedSpaces, setSelectedSpaces] = useState<SelectedSpaceEntry[]>([])
+  const [reboundMissing, setReboundMissing] = useState<Record<string, AgentKnowledgeRetrievalItem>>(
+    {},
+  )
+  const [addedClassic, setAddedClassic] = useState<AgentKnowledgeRetrievalItem[]>([])
+  const [settingsDialog] = useState(() => createDialogHandle<SettingsDialogPayload>())
+  const [showSubmitError, setShowSubmitError] = useState(false)
   const validationMessage = useKnowledgeValidationMessage()
-  const classic = useClassicKnowledgeCatalog({ draft, initialBindings })
+  const queryClient = useQueryClient()
+
+  const classic = useClassicKnowledgeCatalog({
+    initialBindings,
+    addedClassic,
+    keyword: debouncedKeyword,
+  })
   const spacesQuery = useInfiniteQuery(
     consoleQuery.knowledgeFs.spaces.get.infiniteOptions({
       enabled: knowledgeFsEnabled,
-      input: (pageParam) => ({ query: { limit: 50, page: pageParam } }),
+      input: (pageParam) => ({
+        query: {
+          limit: 50,
+          page: pageParam,
+          ...(debouncedKeyword ? { query: debouncedKeyword } : {}),
+        },
+      }),
       getNextPageParam: (lastPage) => (lastPage.has_more ? lastPage.page + 1 : undefined),
       initialPageParam: 1,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.knowledgeFs.spaces.get.key({ type: 'infinite' }),
+      ),
+      meta: { errorToast: false },
     }),
   )
-  const spaces = useMemo(
-    () => (knowledgeFsEnabled ? (spacesQuery.data?.pages.flatMap((page) => page.data) ?? []) : []),
-    [knowledgeFsEnabled, spacesQuery.data],
-  )
-  const spacesById = useMemo(
-    () => new Map(spaces.map((space) => [space.control_space_id, space])),
-    [spaces],
-  )
-  // A later catalog page may contain a saved binding; absence is conclusive only
-  // after a successful, complete listing. Never discard a binding on query refresh.
-  const catalogComplete = spacesQuery.isSuccess && !spacesQuery.hasNextPage
-  const unavailableBindingIds = useMemo(
-    () =>
-      new Set(
-        draft
-          .filter((item) => {
-            if (!knowledgeFsEnabled || !item.controlSpaceId) return false
-            const space = spacesById.get(item.controlSpaceId)
-            return space ? !canBindSpace(space) : catalogComplete
-          })
-          .map((item) => item.id),
-      ),
-    [catalogComplete, draft, knowledgeFsEnabled, spacesById],
-  )
+  const spaces = knowledgeFsEnabled
+    ? (spacesQuery.data?.pages.flatMap((page) => page.data) ?? [])
+    : []
+  const spacesById = new Map(spaces.map((space) => [space.control_space_id, space]))
   const fallbackName = t(($) => $['agentDetail.configure.knowledgeFs.title'])
   const spaceName = (space?: KnowledgeFsSpaceListItemResponse) =>
     space?.technical_summary?.name || fallbackName
-  const spaceCount = draft.filter((item) => item.controlSpaceId).length
-  const selectedIds = [
-    ...draft.flatMap((item) => (item.controlSpaceId ? [] : [bindingValue(item.id)])),
-    ...new Set(
-      draft.flatMap((item) =>
-        item.controlSpaceId && (!item.isMissing || unavailableBindingIds.has(item.id))
-          ? [spaceValue(item.controlSpaceId)]
-          : [],
-      ),
-    ),
-  ]
-  const classicOptions: KnowledgeOption[] = classic.entries.map((entry) =>
-    entry.kind === 'binding'
-      ? {
-          value: bindingValue(entry.item.id),
-          name: entry.item.name || entry.item.id,
-          description: entry.item.description,
-          unavailable: false,
-          disabled: false,
-        }
-      : {
-          value: datasetValue(entry.dataset.id),
-          name: entry.dataset.name,
-          description: entry.dataset.description,
-          unavailable: false,
-          disabled: !entry.dataset.embedding_available,
-        },
+
+  const existingActiveIds = new Set(
+    initialBindings.filter((item) => !item.isMissing).map((item) => item.id),
   )
-  // Unavailable bindings stay listed as selected options, so deselecting one is how it is removed.
-  const spaceOptions = new Map<string, KnowledgeOption>()
+  const existingActiveSpaceIds = new Set(
+    initialBindings.flatMap((item) =>
+      item.controlSpaceId && !item.isMissing ? [item.controlSpaceId] : [],
+    ),
+  )
+  const importedMissingSpaceIds = new Set(
+    initialBindings.flatMap((item) =>
+      item.controlSpaceId && item.isMissing ? [item.controlSpaceId] : [],
+    ),
+  )
+
+  const resolveSpaceItem = (entry: SelectedSpaceEntry): AgentKnowledgeRetrievalItem => {
+    const liveSpace = spacesById.get(entry.controlSpaceId)
+    return {
+      id: entry.id,
+      controlSpaceId: entry.controlSpaceId,
+      name:
+        entry.customName ?? (liveSpace ? spaceName(liveSpace).slice(0, 120) : entry.snapshotName),
+      description:
+        entry.customDescription ??
+        (liveSpace
+          ? (liveSpace.technical_summary?.description?.slice(0, 2000) ?? '')
+          : entry.snapshotDescription),
+      isMissing: false,
+    }
+  }
+
+  // Derive the merged commit list and pending additions from props + minimal incremental state + live queries.
+  const nextInitialBindings = initialBindings.map((item) => reboundMissing[item.id] ?? item)
+  const pendingSpaces = selectedSpaces.map(resolveSpaceItem)
+  const pendingRebounds = Object.values(reboundMissing)
+  const pendingItems: AgentKnowledgeRetrievalItem[] = [
+    ...pendingRebounds,
+    ...pendingSpaces,
+    ...addedClassic,
+  ]
+  const allBindingsForSubmit = [...nextInitialBindings, ...pendingSpaces, ...addedClassic]
+
+  const isPendingSpaceUnavailable = (item: AgentKnowledgeRetrievalItem) =>
+    isSpaceUnavailable({
+      item,
+      spacesById,
+      queryClient,
+      query: spacesQuery,
+      isFiltered: Boolean(debouncedKeyword),
+    })
+
+  const spaceCount = allBindingsForSubmit.filter((item) => item.controlSpaceId).length
+  const pendingForValidation = pendingItems.map((item) =>
+    isPendingSpaceUnavailable(item) ? { ...item, isMissing: true } : item,
+  )
+  const validation = validateKnowledgeRetrievals(pendingForValidation, allBindingsForSubmit)
+
+  const pendingById = new Map(pendingItems.map((item) => [item.id, item]))
+  const pendingBySpaceId = new Map(
+    pendingItems.flatMap((item) =>
+      item.controlSpaceId ? [[item.controlSpaceId, item] as const] : [],
+    ),
+  )
+
+  const spaceOptions: PickerOption[] = []
+  const seenSpaceIds = new Set<string>()
   for (const space of spaces) {
     if (!canBindSpace(space)) continue
-    const value = spaceValue(space.control_space_id)
-    spaceOptions.set(value, {
-      value,
-      name: spaceName(space),
-      description: space.technical_summary?.description,
-      unavailable: false,
-      disabled: !selectedIds.includes(value) && spaceCount >= MAX_SPACE_BINDINGS,
+    seenSpaceIds.add(space.control_space_id)
+    const alreadyAdded = existingActiveSpaceIds.has(space.control_space_id)
+    const isImportedMissing = importedMissingSpaceIds.has(space.control_space_id)
+    const pendingItem = alreadyAdded ? undefined : pendingBySpaceId.get(space.control_space_id)
+    const checked = alreadyAdded || Boolean(pendingItem)
+    spaceOptions.push({
+      key: `space:${space.control_space_id}`,
+      sourceKind: 'space',
+      sourceId: space.control_space_id,
+      pendingItem,
+      name: pendingItem?.name || spaceName(space),
+      description: pendingItem?.description ?? space.technical_summary?.description,
+      checked,
+      alreadyAdded,
+      disabled:
+        alreadyAdded ||
+        spacesQuery.isPlaceholderData ||
+        (!checked && !isImportedMissing && spaceCount >= MAX_SPACE_BINDINGS),
+      hasError: Boolean(showSubmitError && pendingItem && validation.byId[pendingItem.id]),
     })
   }
-  for (const item of draft) {
-    if (!item.controlSpaceId || !unavailableBindingIds.has(item.id)) continue
-    const value = spaceValue(item.controlSpaceId)
-    if (spaceOptions.has(value)) continue
-    spaceOptions.set(value, {
-      value,
-      name: item.name || spaceName(spacesById.get(item.controlSpaceId)),
-      unavailable: true,
-      disabled: false,
-    })
-  }
-  const groups: KnowledgeOptionGroup[] = [
-    {
-      value: 'classic',
-      label: knowledgeFsEnabled ? t(($) => $['view.classic'], { ns: 'knowledgeSpace' }) : undefined,
-      items: classicOptions,
-    },
-    ...(knowledgeFsEnabled
-      ? [
-          {
-            value: 'spaces' as const,
-            label: t(($) => $['agentDetail.configure.knowledgeFs.title']),
-            items: [...spaceOptions.values()],
-          },
-        ]
-      : []),
-  ]
-  const optionItems = createComboboxItems(groups, {
-    getValue: (option) => option.value,
-    getLabel: (option) => option.name,
-  })
-  // Settings cards follow the picker's row order, not the order items were ticked in.
-  const rowOrder = new Map(
-    [...classicOptions, ...spaceOptions.values()].map((option, index) => [option.value, index]),
-  )
-  const rowIndex = (item: AgentKnowledgeRetrievalItem) =>
-    rowOrder.get(item.controlSpaceId ? spaceValue(item.controlSpaceId) : bindingValue(item.id)) ??
-    Number.POSITIVE_INFINITY
-  const visibleBindings = [...getVisibleKnowledgeRetrievals(draft, knowledgeFsEnabled)].sort(
-    (a, b) => rowIndex(a) - rowIndex(b),
-  )
-  const validation = validateKnowledgeRetrievals(visibleBindings, draft)
-  const update = (id: string, patch: Partial<AgentKnowledgeRetrievalItem>) =>
-    setDraft((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)))
-  const select = (nextIds: string[]) => {
-    const removed = selectedIds.filter((id) => !nextIds.includes(id)).map(parseValue)
-    const added = nextIds.filter((id) => !selectedIds.includes(id)).map(parseValue)
-    const removedBindings = new Set(
-      removed.flatMap(({ kind, id }) => (kind === 'binding' ? [id] : [])),
+  // Keep a pending space visible if permissions were revoked after it was ticked so the user can untick it.
+  for (const item of pendingItems) {
+    if (
+      !item.controlSpaceId ||
+      seenSpaceIds.has(item.controlSpaceId) ||
+      !isPendingSpaceUnavailable(item)
     )
-    const removedSpaces = new Set(removed.flatMap(({ kind, id }) => (kind === 'space' ? [id] : [])))
-    const addedSpaces = added.flatMap(({ kind, id }) => (kind === 'space' ? [id] : []))
-    setDraft((current) => {
-      const next = current
-        .filter((item) =>
-          item.controlSpaceId
-            ? !removedSpaces.has(item.controlSpaceId)
-            : !removedBindings.has(item.id),
-        )
-        .map((item) =>
-          item.controlSpaceId && item.isMissing && addedSpaces.includes(item.controlSpaceId)
-            ? { ...item, isMissing: false }
-            : item,
-        )
-      for (const { kind, id } of added) {
-        if (kind === 'binding') {
-          const binding = classic.bindings.find((item) => item.id === id)
-          if (binding && !next.some((item) => item.id === id)) next.push(binding)
-          continue
-        }
-        if (kind === 'dataset') {
-          const dataset = classic.datasets.find((item) => item.id === id)
-          if (dataset) next.push(classic.createBinding(dataset, next))
-          continue
-        }
-        const space = spacesById.get(id)
-        if (!space || !canBindSpace(space) || next.some((item) => item.controlSpaceId === id))
-          continue
-        if (next.filter((item) => item.controlSpaceId).length >= MAX_SPACE_BINDINGS) continue
-        const title = spaceName(space)
-        const name = next.some((item) => item.name?.toLowerCase() === title.toLowerCase())
-          ? `${title.slice(0, 109)} (${id.slice(0, 8)})`
-          : title.slice(0, 120)
-        next.push({
-          id: uuid4(),
-          controlSpaceId: id,
-          name,
-          description: space.technical_summary?.description?.slice(0, 2000) ?? '',
-          isMissing: false,
-        })
-      }
-      return next
+      continue
+    seenSpaceIds.add(item.controlSpaceId)
+    spaceOptions.push({
+      key: `space:${item.controlSpaceId}`,
+      sourceKind: 'space',
+      sourceId: item.controlSpaceId,
+      pendingItem: item,
+      name: item.name || fallbackName,
+      description: t(($) => $['agentDetail.configure.knowledgeFs.unavailable']),
+      checked: true,
+      alreadyAdded: false,
+      disabled: false,
+      hasError: Boolean(showSubmitError && validation.byId[item.id]),
     })
   }
 
+  const classicOptions: PickerOption[] = classic.entries.map((entry): PickerOption => {
+    if (entry.kind === 'binding') {
+      const name = entry.item.name || entry.item.id
+      const alreadyAdded = existingActiveIds.has(entry.item.id)
+      const pendingItem = pendingById.get(entry.item.id)
+      const checked = alreadyAdded || Boolean(pendingItem)
+      return {
+        key: entry.rowKey,
+        sourceKind: 'binding',
+        sourceId: entry.item.id,
+        pendingItem,
+        name,
+        description: entry.item.description,
+        checked,
+        alreadyAdded,
+        disabled: alreadyAdded || classic.query.isPlaceholderData,
+        hasError: Boolean(showSubmitError && pendingItem && validation.byId[pendingItem.id]),
+      }
+    }
+    return {
+      key: entry.rowKey,
+      sourceKind: 'dataset',
+      sourceId: entry.dataset.id,
+      dataset: entry.dataset,
+      name: entry.dataset.name,
+      description: entry.dataset.description,
+      checked: false,
+      alreadyAdded: false,
+      disabled: !entry.dataset.embedding_available || classic.query.isPlaceholderData,
+      hasError: false,
+    }
+  })
+
+  const effectiveFilter: SourceFilter = knowledgeFsEnabled ? sourceFilter : 'classic'
+  const showSpaces = knowledgeFsEnabled && effectiveFilter !== 'classic'
+  const showClassic = effectiveFilter !== 'spaces'
+
+  const toggleOption = (option: PickerOption, nextChecked: boolean) => {
+    if (option.alreadyAdded || option.disabled) return
+    if (!nextChecked && pendingItems.length <= 1) setShowSubmitError(false)
+
+    if (option.sourceKind === 'space') {
+      const importedMissing = initialBindings.find(
+        (item) => item.controlSpaceId === option.sourceId && item.isMissing,
+      )
+      if (importedMissing) {
+        setReboundMissing((current) => {
+          if (!nextChecked) {
+            const { [importedMissing.id]: _, ...rest } = current
+            return rest
+          }
+          return { ...current, [importedMissing.id]: { ...importedMissing, isMissing: false } }
+        })
+        return
+      }
+      if (!nextChecked) {
+        setSelectedSpaces((current) =>
+          current.filter((entry) => entry.controlSpaceId !== option.sourceId),
+        )
+        return
+      }
+      const space = spacesById.get(option.sourceId)
+      if (!space || !canBindSpace(space) || spaceCount >= MAX_SPACE_BINDINGS) return
+      const liveTitle = spaceName(space).slice(0, 120)
+      const normalizedTitle = liveTitle.trim().toLowerCase()
+      const hasCollision = allBindingsForSubmit.some(
+        (item) =>
+          item.name?.trim().toLowerCase() === normalizedTitle ||
+          item.id.toLowerCase() === normalizedTitle,
+      )
+      setSelectedSpaces((current) => {
+        if (current.some((entry) => entry.controlSpaceId === option.sourceId)) return current
+        return [
+          ...current,
+          {
+            id: uuid4(),
+            controlSpaceId: option.sourceId,
+            customName: hasCollision
+              ? `${liveTitle.slice(0, 109)} (${option.sourceId.slice(0, 8)})`
+              : undefined,
+            snapshotName: liveTitle,
+            snapshotDescription: space.technical_summary?.description?.slice(0, 2000) ?? '',
+          },
+        ]
+      })
+      return
+    }
+
+    if (option.sourceKind === 'binding') {
+      if (!nextChecked)
+        setAddedClassic((current) => current.filter((item) => item.id !== option.sourceId))
+      return
+    }
+
+    if (!nextChecked || !option.dataset) return
+    setAddedClassic((current) => [
+      ...current,
+      createClassicBinding(option.dataset!, allBindingsForSubmit),
+    ])
+  }
+
+  const updatePendingItem = (updated: AgentKnowledgeRetrievalItem) => {
+    if (reboundMissing[updated.id]) {
+      setReboundMissing((current) => ({ ...current, [updated.id]: updated }))
+      return
+    }
+    if (updated.controlSpaceId) {
+      setSelectedSpaces((current) =>
+        current.map((entry) =>
+          entry.id === updated.id
+            ? {
+                ...entry,
+                customName: updated.name,
+                customDescription: updated.description,
+              }
+            : entry,
+        ),
+      )
+      return
+    }
+    setAddedClassic((current) => current.map((item) => (item.id === updated.id ? updated : item)))
+  }
+
+  const submitErrorText =
+    showSubmitError && validation.firstIssue
+      ? validationMessage(validation.firstIssue.code)
+      : undefined
+  const showSpacesBlock =
+    showSpaces &&
+    (spaceOptions.length > 0 ||
+      spacesQuery.isPending ||
+      spacesQuery.isError ||
+      (spacesQuery.hasNextPage && !spacesQuery.isPlaceholderData))
+  const showClassicBlock =
+    showClassic &&
+    (classicOptions.length > 0 ||
+      classic.query.isPending ||
+      classic.query.isError ||
+      (classic.query.hasNextPage && !classic.query.isPlaceholderData))
+  const isEmptyList =
+    (!showSpaces ||
+      (!spacesQuery.isPending && !spacesQuery.isError && spaceOptions.length === 0)) &&
+    (!showClassic ||
+      (!classic.query.isPending && !classic.query.isError && classicOptions.length === 0))
+
   return (
-    <form
-      noValidate
-      className="flex min-h-0 flex-1 flex-col text-text-primary"
-      onSubmit={(event) => {
-        event.preventDefault()
-        setSubmitted(true)
-        if (validation.isValid && unavailableBindingIds.size === 0) onConfirm(draft)
-      }}
-    >
+    <>
       <DialogHeader>
         <DialogTitle>
           {t(($) => $['agentDetail.configure.knowledgeRetrieval.dialog.title'])}
@@ -419,224 +546,229 @@ function AgentKnowledgeRetrievalForm({
         </DialogDescription>
         <DialogHeaderCloseButton aria-label={tc(($) => $['operation.close'])} />
       </DialogHeader>
-      <Combobox<string, true, KnowledgeOption>
-        inline
-        open
-        multiple
-        items={optionItems}
-        value={selectedIds}
-        onValueChange={select}
+
+      {/* Filter controls stay outside <form> so Enter in SearchInput never submits the Add form. */}
+      <div
+        role="search"
+        className="shrink-0 space-y-2.5 border-b-[0.5px] border-divider-subtle px-6 pb-3"
       >
-        <div className="shrink-0 px-6 pb-3">
-          <ComboboxInputGroup>
-            <span
-              aria-hidden
-              className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
-            />
-            <ComboboxInput
-              ref={filterRef}
-              enterKeyHint="search"
-              aria-label={tc(($) => $['operation.search'])}
-              placeholder={tc(($) => $['operation.search'])}
-            />
-          </ComboboxInputGroup>
-        </div>
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-6 pb-4 system-sm-regular">
-          {knowledgeFsEnabled &&
-            draft.some((item) => item.isMissing && !unavailableBindingIds.has(item.id)) && (
-              <p role="alert" className="system-xs-regular text-text-warning">
-                {t(($) => $['agentDetail.configure.knowledgeFs.rebind'])}
-              </p>
-            )}
-          <ComboboxStatus className="sr-only">
-            {(classic.query.isPending || (knowledgeFsEnabled && spacesQuery.isPending)) &&
-              tc(($) => $.loading)}
-          </ComboboxStatus>
-          <ComboboxList<KnowledgeOptionGroup>
-            aria-label={t(($) => $['agentDetail.configure.knowledgeRetrieval.dialog.title'])}
-            className="max-h-none overflow-visible p-0"
+        <SearchInput ref={filterRef} value={searchQuery} onValueChange={setSearchQuery} />
+
+        {knowledgeFsEnabled && (
+          <SegmentedControl<SourceFilter>
+            aria-label={t(($) => $.viewLabel, { ns: 'knowledgeSpace' })}
+            className="w-full"
+            value={sourceFilter}
+            onValueChange={(next) => {
+              if (next) startTransition(() => setSourceFilter(next))
+            }}
           >
-            {(group) => (
-              <ComboboxGroup key={group.value} items={group.items} className="not-first:mt-4">
-                {!!group.label && (
-                  <ComboboxGroupLabel className="flex items-center justify-between gap-2 pb-1 normal-case">
-                    {group.value === 'spaces' ? (
-                      <>
-                        <span>{group.label}</span>
-                        <span aria-hidden className="tabular-nums">
-                          {spaceCount}/{MAX_SPACE_BINDINGS}
-                        </span>
-                        <span className="sr-only">
-                          {t(($) => $['agentDetail.configure.knowledgeFs.select'])}
-                        </span>
-                      </>
-                    ) : (
-                      group.label
-                    )}
-                  </ComboboxGroupLabel>
-                )}
-                <ComboboxCollection<KnowledgeOption>>
-                  {(option) => <KnowledgeOptionItem key={option.value} option={option} />}
-                </ComboboxCollection>
-              </ComboboxGroup>
-            )}
-          </ComboboxList>
-          {!classic.query.isPending && (!knowledgeFsEnabled || !spacesQuery.isPending) && (
-            <ComboboxEmpty className="px-0 py-8 text-center">
-              {knowledgeFsEnabled
-                ? t(($) => $['agentDetail.configure.knowledgeFs.empty'])
-                : t(($) => $['feature.dataSet.noDataSet'], { ns: 'appDebug' })}
-            </ComboboxEmpty>
-          )}
-          <CatalogState
-            query={classic.query}
-            loadingLabel={tc(($) => $.loading)}
-            errorLabel={tc(($) => $.error)}
-            retryLabel={tc(($) => $['operation.retry'])}
-            loadMoreLabel={t(($) => $.loadMore, { ns: 'knowledgeSpace' })}
-          />
-          {knowledgeFsEnabled && (
-            <CatalogState
-              query={spacesQuery}
-              loadingLabel={t(($) => $['agentDetail.configure.knowledgeFs.loading'])}
-              errorLabel={t(($) => $['agentDetail.configure.knowledgeFs.loadError'])}
-              retryLabel={t(($) => $['agentDetail.configure.knowledgeFs.retry'])}
-              loadMoreLabel={t(($) => $['agentDetail.configure.knowledgeFs.loadMore'])}
-            />
-          )}
-          {visibleBindings.length > 0 && (
-            <Collapsible className="border-t-[0.5px] border-divider-subtle pt-3">
-              <CollapsibleTrigger className="group -mx-2 flex h-8 w-[calc(100%+1rem)] touch-manipulation items-center gap-1 rounded-lg px-2 text-start system-sm-medium text-text-secondary select-none hover:bg-state-base-hover">
-                <span className="flex-1">
-                  {t(($) => $['agentDetail.configure.advancedSettings.label'])}
-                </span>
-                <span
-                  aria-hidden
-                  className="i-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none"
-                />
-              </CollapsibleTrigger>
-              <CollapsiblePanel>
-                <div className="space-y-2 pt-2">
-                  {visibleBindings.map((item) => {
-                    const title = item.controlSpaceId
-                      ? spaceName(spacesById.get(item.controlSpaceId))
-                      : item.name || item.id
-                    const unavailable = unavailableBindingIds.has(item.id)
-                    const errors = validation.byId[item.id]
-                    return (
-                      <Fieldset
-                        key={item.id}
-                        className="space-y-3 rounded-xl border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg p-3 shadow-xs"
-                      >
-                        <div className="flex min-w-0 items-center gap-2">
-                          <span
-                            aria-hidden
-                            className={cn(
-                              'flex size-6 shrink-0 items-center justify-center rounded-md border-[0.5px] border-divider-regular bg-components-panel-bg',
-                              unavailable ? 'text-text-warning' : 'text-text-tertiary',
-                            )}
-                          >
-                            <span
-                              className={cn(
-                                'size-3.5',
-                                unavailable ? 'i-ri-error-warning-line' : 'i-ri-book-open-line',
-                              )}
-                            />
-                          </span>
-                          <FieldsetLegend className="min-w-0 truncate system-sm-semibold text-text-primary">
-                            {title}
-                          </FieldsetLegend>
-                        </div>
-                        <Field invalid={submitted && !!errors?.name}>
-                          <FieldLabel className="system-xs-medium text-text-tertiary">
-                            {item.controlSpaceId
-                              ? t(($) => $['agentDetail.configure.knowledgeFs.alias'])
-                              : t(
-                                  ($) =>
-                                    $['agentDetail.configure.knowledgeRetrieval.dialog.nameLabel'],
-                                )}
-                          </FieldLabel>
-                          <Input
-                            required
-                            maxLength={item.controlSpaceId ? 120 : 255}
-                            value={item.name ?? ''}
-                            onChange={(event) => update(item.id, { name: event.target.value })}
-                          />
-                          {submitted && errors?.name && (
-                            <FieldError match>{validationMessage(errors.name)}</FieldError>
-                          )}
-                        </Field>
-                        <Field>
-                          <FieldLabel className="system-xs-medium text-text-tertiary">
-                            {item.controlSpaceId
-                              ? t(($) => $['agentDetail.configure.knowledgeFs.bindingDescription'])
-                              : t(($) => $['form.desc'], { ns: 'datasetSettings' })}
-                          </FieldLabel>
-                          <Textarea
-                            maxLength={item.controlSpaceId ? 2000 : undefined}
-                            value={item.description ?? ''}
-                            onValueChange={(value) => update(item.id, { description: value })}
-                          />
-                        </Field>
-                        {!item.controlSpaceId && (
-                          <ClassicKnowledgeSettings
-                            item={item}
-                            onChange={(patch) => update(item.id, patch)}
-                            errors={submitted ? errors : undefined}
-                          />
-                        )}
-                      </Fieldset>
-                    )
-                  })}
-                </div>
-              </CollapsiblePanel>
-            </Collapsible>
-          )}
-          {submitted && (validation.firstIssue || unavailableBindingIds.size > 0) && (
-            <p role="alert" className="system-xs-regular text-text-destructive">
-              {validation.firstIssue
-                ? validationMessage(validation.firstIssue.code)
-                : t(($) => $['agentDetail.configure.knowledgeFs.unavailable'])}
-            </p>
-          )}
-        </div>
-      </Combobox>
-      <div className="flex shrink-0 items-center justify-end gap-2 border-t border-divider-subtle px-6 py-4">
-        <span role="status" className="me-auto system-xs-medium text-text-tertiary tabular-nums">
-          {visibleBindings.length} {t(($) => $['feature.dataSet.selected'], { ns: 'appDebug' })}
-        </span>
-        <Button onClick={onClose}>{tc(($) => $['operation.cancel'])}</Button>
-        <Button type="submit" variant="primary">
-          {tc(($) => $['operation.confirm'])}
-        </Button>
+            <SegmentedControlItem value="all" className="flex-1">
+              {t(($) => $['agentDetail.configure.knowledgeRetrieval.dialog.filter.all'])}
+            </SegmentedControlItem>
+            <SegmentedControlItem value="spaces" className="flex-1">
+              {t(($) => $['view.agent'], { ns: 'knowledgeSpace' })}
+            </SegmentedControlItem>
+            <SegmentedControlItem value="classic" className="flex-1">
+              {t(($) => $['view.classic'], { ns: 'knowledgeSpace' })}
+            </SegmentedControlItem>
+          </SegmentedControl>
+        )}
       </div>
-    </form>
+
+      <form
+        noValidate
+        className="contents"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (pendingItems.length === 0) return
+          if (validation.isValid) {
+            onConfirm(allBindingsForSubmit)
+            return
+          }
+          setShowSubmitError(true)
+          if (validation.firstIssue && validation.firstIssue.code !== 'space_unavailable') {
+            const invalidItem = pendingById.get(validation.firstIssue.itemId)
+            if (invalidItem)
+              settingsDialog.openWithPayload({ item: invalidItem, initialShowErrors: true })
+          }
+        }}
+      >
+        <DialogBody>
+          <div className="space-y-4">
+            {knowledgeFsEnabled && allBindingsForSubmit.some((item) => item.isMissing) && (
+              <Alert type="warning">
+                <AlertDescription>
+                  {t(($) => $['agentDetail.configure.knowledgeFs.rebind'])}
+                </AlertDescription>
+              </Alert>
+            )}
+
+            {showSpacesBlock && (
+              <div
+                role="group"
+                aria-labelledby={spacesHeadingId}
+                className={cn(spacesQuery.isPlaceholderData && 'opacity-60')}
+              >
+                <div className="flex items-center justify-between gap-2 pb-1.5 system-xs-medium text-text-tertiary">
+                  <span id={spacesHeadingId}>
+                    {t(($) => $['agentDetail.configure.knowledgeFs.title'])}
+                  </span>
+                  <span aria-hidden className="tabular-nums">
+                    {spaceCount}/{MAX_SPACE_BINDINGS}
+                  </span>
+                  <span className="sr-only">
+                    {t(($) => $['agentDetail.configure.knowledgeFs.select'])}
+                  </span>
+                </div>
+                {spaceOptions.length > 0 && (
+                  <div className="space-y-0.5">
+                    {spaceOptions.map((option) => (
+                      <KnowledgePickerRow
+                        key={option.key}
+                        option={option}
+                        onToggle={(checked) => toggleOption(option, checked)}
+                        onOpenSettings={
+                          option.pendingItem
+                            ? () =>
+                                settingsDialog.openWithPayload({
+                                  item: option.pendingItem!,
+                                  initialShowErrors: option.hasError,
+                                })
+                            : undefined
+                        }
+                      />
+                    ))}
+                  </div>
+                )}
+                <CatalogState
+                  query={spacesQuery}
+                  loadingLabel={t(($) => $['agentDetail.configure.knowledgeFs.loading'])}
+                  errorLabel={t(($) => $['agentDetail.configure.knowledgeFs.loadError'])}
+                  retryLabel={t(($) => $['agentDetail.configure.knowledgeFs.retry'])}
+                  loadMoreLabel={t(($) => $['agentDetail.configure.knowledgeFs.loadMore'])}
+                />
+              </div>
+            )}
+
+            {showClassicBlock && (
+              <div
+                role="group"
+                aria-labelledby={knowledgeFsEnabled ? classicHeadingId : undefined}
+                className={cn(classic.query.isPlaceholderData && 'opacity-60')}
+              >
+                {knowledgeFsEnabled && (
+                  <div id={classicHeadingId} className="pb-1.5 system-xs-medium text-text-tertiary">
+                    {t(($) => $['view.classic'], { ns: 'knowledgeSpace' })}
+                  </div>
+                )}
+                {classicOptions.length > 0 && (
+                  <div className="space-y-0.5">
+                    {classicOptions.map((option) => (
+                      <KnowledgePickerRow
+                        key={option.key}
+                        option={option}
+                        onToggle={(checked) => toggleOption(option, checked)}
+                        onOpenSettings={
+                          option.pendingItem
+                            ? () =>
+                                settingsDialog.openWithPayload({
+                                  item: option.pendingItem!,
+                                  initialShowErrors: option.hasError,
+                                })
+                            : undefined
+                        }
+                      />
+                    ))}
+                  </div>
+                )}
+                <CatalogState
+                  query={classic.query}
+                  loadingLabel={tc(($) => $.loading)}
+                  errorLabel={tc(($) => $.error)}
+                  retryLabel={tc(($) => $['operation.retry'])}
+                  loadMoreLabel={t(($) => $.loadMore, { ns: 'knowledgeSpace' })}
+                />
+              </div>
+            )}
+
+            {isEmptyList && (
+              <div className="px-4 py-12 text-center system-sm-regular text-text-tertiary">
+                {knowledgeFsEnabled && showSpaces
+                  ? t(($) => $['agentDetail.configure.knowledgeFs.empty'])
+                  : t(($) => $['feature.dataSet.noDataSet'], { ns: 'appDebug' })}
+              </div>
+            )}
+          </div>
+        </DialogBody>
+
+        <DialogFooter>
+          {submitErrorText ? (
+            <p
+              role="alert"
+              className="me-auto flex min-w-0 items-center gap-1.5 system-xs-medium text-text-destructive"
+            >
+              <span aria-hidden className="i-ri-error-warning-fill size-3.5 shrink-0" />
+              <span className="min-w-0 truncate" title={submitErrorText}>
+                {submitErrorText}
+              </span>
+            </p>
+          ) : (
+            <span
+              role="status"
+              className="me-auto system-xs-medium text-text-tertiary tabular-nums"
+            >
+              {pendingItems.length} {t(($) => $['feature.dataSet.selected'], { ns: 'appDebug' })}
+            </span>
+          )}
+          <DialogClose render={<Button type="button" />}>
+            {tc(($) => $['operation.cancel'])}
+          </DialogClose>
+          <Button type="submit" variant="primary" disabled={pendingItems.length === 0}>
+            {tc(($) => $['operation.add'])}
+          </Button>
+        </DialogFooter>
+      </form>
+
+      {/* Nested settings dialog: keeps picker scroll, search query, and return-focus intact via Base UI stacking. */}
+      <Dialog handle={settingsDialog} disablePointerDismissal>
+        {({ payload }) =>
+          payload && (
+            <AgentKnowledgeSettingsDialogContent
+              item={payload.item}
+              allBindings={allBindingsForSubmit}
+              unavailable={isPendingSpaceUnavailable(payload.item)}
+              initialShowErrors={payload.initialShowErrors}
+              onSave={(updated) => {
+                updatePendingItem(updated)
+                settingsDialog.close()
+              }}
+            />
+          )
+        }
+      </Dialog>
+    </>
   )
 }
 
-/** The composer changes only on explicit confirmation. */
-export function AgentKnowledgeRetrievalDialog({
-  open,
+/** Add-only knowledge picker content; caller composes `<Dialog handle={...}>`. */
+export function AgentKnowledgeRetrievalDialogContent({
   initialBindings,
   knowledgeFsEnabled,
   onConfirm,
-  onOpenChange,
-}: Props) {
+}: ContentProps) {
   const filterRef = useRef<HTMLInputElement>(null)
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      {/* A fixed height keeps the centered dialog still while knowledge is ticked;
-          growing would re-center it and slide the list under the pointer. */}
-      <DialogContent initialFocus={filterRef} className="h-160 max-h-[80dvh] w-xl overflow-hidden">
-        <AgentKnowledgeRetrievalForm
-          initialBindings={initialBindings}
-          knowledgeFsEnabled={knowledgeFsEnabled}
-          filterRef={filterRef}
-          onConfirm={onConfirm}
-          onClose={() => onOpenChange(false)}
-        />
-      </DialogContent>
-    </Dialog>
+    /* A fixed height keeps the centered dialog still while knowledge is ticked;
+       growing would re-center it and slide the list under the pointer. */
+    <DialogContent initialFocus={filterRef} className="h-160 max-h-[82dvh] w-xl overflow-hidden">
+      <AgentKnowledgeRetrievalForm
+        initialBindings={initialBindings}
+        knowledgeFsEnabled={knowledgeFsEnabled}
+        filterRef={filterRef}
+        onConfirm={onConfirm}
+      />
+    </DialogContent>
   )
 }

@@ -278,7 +278,7 @@ function ComboboxClear({
       }
       {...props}
     >
-      {children ?? <span className="i-ri-close-line size-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-close-line size-4" aria-hidden="true" />}
     </BaseCombobox.Clear>
   )
 }
@@ -304,7 +304,7 @@ function ComboboxInputTrigger({
       }
       {...props}
     >
-      {children ?? <span className="i-ri-arrow-down-s-line size-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-arrow-down-s-line size-4" aria-hidden="true" />}
     </BaseCombobox.Trigger>
   )
 }
@@ -319,7 +319,7 @@ function ComboboxIcon({ className, children, ...props }: ComboboxIconProps) {
       }
       {...props}
     >
-      {children ?? <span className="i-ri-arrow-down-s-line size-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-arrow-down-s-line size-4" aria-hidden="true" />}
     </BaseCombobox.Icon>
   )
 }
@@ -409,6 +409,10 @@ function ComboboxItem<Value = unknown>({ className, ...props }: ComboboxItemProp
 
 type ComboboxItemTextProps = React.ComponentProps<'span'>
 
+/**
+ * The text label of an item, truncated to fit.
+ * Renders a `<span>` element.
+ */
 function ComboboxItemText({ className, ...props }: ComboboxItemTextProps) {
   return <span className={cn('min-w-0 grow truncate system-sm-medium', className)} {...props} />
 }
@@ -419,7 +423,7 @@ function ComboboxItemIndicator({ className, children, ...props }: ComboboxItemIn
       className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
       {...props}
     >
-      {children ?? <span className="i-ri-check-line h-4 w-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-check-line h-4 w-4" aria-hidden="true" />}
     </BaseCombobox.ItemIndicator>
   )
 }
@@ -522,6 +526,7 @@ function ComboboxChip({ className, ...props }: ComboboxChipProps) {
       className={(state) =>
         cn(
           'inline-flex max-w-full min-w-0 items-center gap-1 rounded-md bg-state-base-hover px-1.5 py-0.5 system-xs-medium text-text-secondary',
+          insetFocusRingClassName,
           resolveClassName(className, state),
         )
       }
@@ -551,7 +556,7 @@ function ComboboxChipRemove({
       }
       {...props}
     >
-      {children ?? <span className="i-ri-close-line size-3" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-close-line size-3" aria-hidden="true" />}
     </BaseCombobox.ChipRemove>
   )
 }

@@ -1,9 +1,8 @@
-import type { FC } from 'react'
 import type { KnowledgeRetrievalNodeType } from '../nodes/knowledge-retrieval/types'
 import type { CommonNodeType, Node } from '../types'
 import { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import { reportRequestError } from '@/app/query-error-toast'
-import { fetchDatasets } from '@/service/datasets'
+import { consoleClient } from '@/service/console'
 import { BlockEnum } from '../types'
 import { createDatasetsDetailStore, DatasetsDetailContext } from './store'
 
@@ -12,13 +11,13 @@ type DatasetsDetailProviderProps = {
   children: React.ReactNode
 }
 
-const DatasetsDetailProvider: FC<DatasetsDetailProviderProps> = ({ nodes, children }) => {
+const DatasetsDetailProvider = ({ nodes, children }: DatasetsDetailProviderProps) => {
   const [store] = useState(createDatasetsDetailStore)
 
   const updateDatasetsDetail = useCallback(
     async (datasetIds: string[]) => {
-      const { data: datasetsDetail } = await fetchDatasets({
-        params: { page: 1, ids: datasetIds },
+      const { data: datasetsDetail } = await consoleClient.datasets.get({
+        query: { page: 1, ids: datasetIds },
       })
       if (datasetsDetail && datasetsDetail.length > 0)
         store.getState().updateDatasetsDetail(datasetsDetail)
@@ -44,7 +43,7 @@ const DatasetsDetailProvider: FC<DatasetsDetailProviderProps> = ({ nodes, childr
     syncDatasetsDetail()
   }, [datasetIdsKey])
 
-  return <DatasetsDetailContext.Provider value={store}>{children}</DatasetsDetailContext.Provider>
+  return <DatasetsDetailContext value={store}>{children}</DatasetsDetailContext>
 }
 
 export default DatasetsDetailProvider

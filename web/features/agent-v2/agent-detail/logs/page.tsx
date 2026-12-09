@@ -11,7 +11,12 @@ import {
   DrawerPortal,
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
+import { skipToken, useQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
+  Pagination,
   PaginationContent,
   PaginationNavigation,
   PaginationNext,
@@ -19,12 +24,7 @@ import {
   PaginationPageList,
   PaginationPageSize,
   PaginationPrevious,
-  PaginationRoot,
-} from '@langgenius/dify-ui/pagination'
-import { keepPreviousData, skipToken, useQuery } from '@tanstack/react-query'
-import { useAtomValue } from 'jotai'
-import { useState } from 'react'
-import { useTranslation } from 'react-i18next'
+} from '@/app/components/base/pagination'
 import { SearchInput } from '@/app/components/base/search-input'
 import { Sort } from '@/app/components/base/sort'
 import { TextLink } from '@/app/components/base/text-link'
@@ -38,6 +38,7 @@ import { isLogTimePeriodRestricted } from '@/features/logs/filters/log-time-rang
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
 import { useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { AgentDetailSectionSurface } from '../section-surface'
 import { AgentLogDetailPanel } from './components/log-detail-panel'
 import { AgentLogsTable } from './components/logs-table'
@@ -53,7 +54,6 @@ const agentIdentityOptionsApi = consoleQuery.agent.byAgentId.logs.identityOption
 
 export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
   const { t } = useTranslation(['agentV2'])
-  const { t: tCommon } = useTranslation(['common'])
   useLogExportDownloadErrorNotice()
   const docLink = useDocLink()
   const canExportLogs = useAtomValue(isCurrentWorkspaceManagerAtom)
@@ -103,7 +103,12 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
             },
           }
         : skipToken,
-      placeholderData: keepPreviousData,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.agent.byAgentId.logs.get.key({
+          input: { params: { agent_id: agentId } },
+          type: 'query',
+        }),
+      ),
     }),
   )
   const logs = logsQuery.data?.data ?? []
@@ -271,7 +276,7 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
         </DrawerPortal>
       </Drawer>
 
-      <PaginationRoot
+      <Pagination
         page={currentPage}
         totalPages={totalPages}
         onPageChange={setPage}
@@ -279,15 +284,9 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
       >
         <PaginationContent className="max-lg:grid-cols-1 max-lg:justify-items-start">
           <PaginationNavigation>
-            <PaginationPrevious aria-label={tCommon(($) => $['pagination.previous'])} />
-            <PaginationPageJump
-              aria-label={tCommon(($) => $['pagination.editPageNumber'], {
-                page: currentPage,
-                totalPages,
-              })}
-              inputLabel={tCommon(($) => $['pagination.pageNumber'])}
-            />
-            <PaginationNext aria-label={tCommon(($) => $['pagination.next'])} />
+            <PaginationPrevious />
+            <PaginationPageJump />
+            <PaginationNext />
           </PaginationNavigation>
           <PaginationPageList className="max-lg:hidden" />
           <PaginationPageSize
@@ -297,12 +296,10 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
               setPage(1)
               setLimit(nextLimit)
             }}
-            label={tCommon(($) => $['pagination.perPage'])}
-            aria-label={tCommon(($) => $['pagination.perPage'])}
             className="max-lg:col-start-1 max-lg:justify-self-start"
           />
         </PaginationContent>
-      </PaginationRoot>
+      </Pagination>
     </AgentDetailSectionSurface>
   )
 }

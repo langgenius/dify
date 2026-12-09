@@ -17,9 +17,18 @@ from services.knowledge_agent.oauth import (
     validate_redirect_uri,
     verify_pkce,
 )
-from services.knowledge_fs.product_dto import KnowledgeFSLogicalDocumentListResponse
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload, KnowledgeFSRetrievalTestResponse
-from tests.helpers.unit.knowledge_agent import FakeKnowledgeFacade, SpaceListing, SpaceRow, SpaceSummary, json_rows
+from tests.helpers.unit.knowledge_agent import (
+    FakeKnowledgeDocumentDetail,
+    FakeKnowledgeDocuments,
+    FakeKnowledgeFacade,
+    FakeKnowledgeTidy,
+    SpaceListing,
+    SpaceRow,
+    SpaceSummary,
+    json_rows,
+)
+from tests.helpers.unit.knowledge_fs_documents import logical_document_page
 
 
 def test_pkce_s256_only() -> None:
@@ -90,7 +99,7 @@ EVIDENCE = KnowledgeFSRetrievalTestResponse.model_validate(
         "traceId": "trace-1",
     }
 )
-DOCUMENTS = KnowledgeFSLogicalDocumentListResponse.model_validate(
+DOCUMENTS = logical_document_page(
     {
         "data": [
             {
@@ -182,6 +191,9 @@ def _wired(
     names = StubNames()
     server = KnowledgeAgentMcpServer(
         facade=facade,
+        document_detail=FakeKnowledgeDocumentDetail(facade),
+        documents=FakeKnowledgeDocuments(facade),
+        tidy=FakeKnowledgeTidy(facade),
         spaces=spaces,
         names=names,
         console_url="https://cloud.dify.test/",
@@ -253,9 +265,7 @@ def test_search_acts_as_the_member_and_bounds_its_output() -> None:
     assert kwargs["tenant_id"] == "tenant"
     assert kwargs["account_id"] == "acct"
     assert kwargs["control_space_id"] == "kb-1"
-    payload = kwargs["payload"]
-    assert isinstance(payload, KnowledgeFSRetrievalTestPayload)
-    assert payload.include_text is True
+    assert kwargs["payload"] == KnowledgeFSRetrievalTestPayload(query="refunds", include_text=True)
     assert events[-1]["ok"]
     assert events[-1]["tool"] == "search"
     assert events[-1]["grant_id"] == "grant"
