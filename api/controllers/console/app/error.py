@@ -197,7 +197,7 @@ class AppImportDestinationMismatchHttpError(BaseHTTPException):
     details_model = AppImportDestinationMismatchDetails
 
     def __init__(self, *, destination: AppImportDestination, app_mode: AppMode) -> None:
-        super().__init__(f"An app of type {app_mode.value!r} cannot be imported into {destination.value}.")
+        super().__init__(f"An app of type '{app_mode}' cannot be imported into {destination}.")
         assert self.data is not None
         self.data["details"] = AppImportDestinationMismatchDetails(
             destination=destination, app_mode=app_mode
