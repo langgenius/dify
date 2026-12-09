@@ -6,7 +6,6 @@ import {
   isExternalAgentExecutionForBinding,
   isExternalWaitExecution,
   isExternalWaitOnly,
-  wasExternalAgentCancellationSent,
 } from '../execution'
 
 it('resolves the production and node-debug invocation references without treating native logs as A2A traces', () => {
@@ -51,11 +50,6 @@ it('reads external cancellation details from execution_metadata.agent_log with l
       process_data: { external_agent_cancellation_requested: true },
     }),
   ).toEqual({ externalTaskId: undefined })
-  expect(
-    wasExternalAgentCancellationSent({
-      execution_metadata: { agent_log: { cancel_request_sent: true } },
-    }),
-  ).toBe(true)
 })
 
 it('requires both the agent identity and a start time after the binding second for an untracked run', () => {

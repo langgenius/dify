@@ -2367,6 +2367,81 @@ def test_workflow_user_stop_preserves_already_sent_timeout_cancellation(workflow
     assert confirmed.cancel_state == CancelState.CONFIRMED
 
 
+def test_workflow_stop_fence_and_cancel_idempotency_edge_cases(workflow_domain: WorkflowDomain) -> None:
+    """Cover non-workflow/missing fences, expired cancel windows, duplicate cancel commands, and CAS races."""
+    from services.external_agents.runtime_contracts import LeasedCommand, WorkflowExecutionFence
+
+    domain, identity, _, _ = workflow_domain
+    repo, sessions, scope, agent, _ = domain
+    gateway = RemoteAgent()
+    runtime, clock, *_ = service(domain, gateway)
+
+    # execution_fence handles non-workflow identities and missing workflow runs cleanly.
+    assert repo.execution_fence(scope, replace(identity, workflow_run_id=None)) == WorkflowExecutionFence.ACTIVE
+    assert (
+        repo.execution_fence(scope, replace(identity, workflow_run_id="missing-run")) == WorkflowExecutionFence.INACTIVE
+    )
+
+    value = runtime.start(scope, draft(agent, identity=identity, job={}))
+    command(domain, runtime, clock, "dispatch")
+    stale_waiting = repo.get(scope, value.id)
+
+    assert scope.app_id
+    assert identity.workflow_run_id
+    with sessions.begin() as session:
+        run = stored(session, WorkflowRun, identity.workflow_run_id)
+        run.stop_requested_at = clock.value.replace(tzinfo=None)
+        run.status = WorkflowExecutionStatus.STOPPED
+        run.error = "User requested stop"
+
+    # First stop_workflow_run transitions and requests wakeup; repeating before cancel starts still wakes.
+    assert runtime.stop_workflow_run(
+        tenant_id=scope.tenant_id, app_id=scope.app_id, workflow_run_id=identity.workflow_run_id
+    )
+    assert runtime.stop_workflow_run(
+        tenant_id=scope.tenant_id, app_id=scope.app_id, workflow_run_id=identity.workflow_run_id
+    )
+    stopped = repo.get(scope, value.id)
+    assert stopped.cancellation_deadline is not None
+
+    # After cancellation_deadline expires, a queued workflow-stop CANCEL command does not send HTTP I/O.
+    expired_clock_value = stopped.cancellation_deadline + timedelta(seconds=1)
+    original_now = clock.value
+    clock.value = expired_clock_value
+    command(domain, runtime, clock, "cancel")
+    assert gateway.cancels == 0
+    clock.value = original_now
+
+    # Direct cancel using a stale pre-stop version retries CAS onto the current version and sends once.
+    leased = LeasedCommand(
+        id="manual-cancel",
+        invocation_id=value.id,
+        scope=scope,
+        kind=CommandKind.CANCEL,
+        fence=1,
+        lease_expires_at=clock.value + timedelta(seconds=60),
+    )
+    connection = runtime._connection(stopped)
+    gateway.state = "canceled"
+    runtime._cancel_task(stale_waiting, leased, connection, gateway.task_id, timeout_seconds=5.0)
+    assert gateway.cancels == 1
+    after_cancel = repo.get(scope, value.id)
+    assert after_cancel.cancel_request_started is True
+    assert after_cancel.cancel_request_sent is True
+    assert after_cancel.cancel_state == CancelState.CONFIRMED
+
+    # Repeating stop_workflow_run after cancel started returns False (no unnecessary worker wakeup).
+    assert not runtime.stop_workflow_run(
+        tenant_id=scope.tenant_id, app_id=scope.app_id, workflow_run_id=identity.workflow_run_id
+    )
+
+    # Duplicate _cancel_task is a no-op; _record_cancel_response survives a stale CAS version.
+    runtime._cancel_task(after_cancel, leased, connection, gateway.task_id, timeout_seconds=5.0)
+    assert gateway.cancels == 1
+    recorded = runtime._record_cancel_response(stale_waiting, sent=True)
+    assert recorded.cancel_request_sent is True
+
+
 def test_storage_parent_deletion_race_drops_completed_output_without_another_gateway_read(domain: Domain) -> None:
     """A commit losing to a real tombstone marker does not repeat output or remote I/O."""
     repo, sessions, scope, *_ = domain
