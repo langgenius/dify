@@ -153,7 +153,7 @@ export function createResultNotificationFixture() {
 }
 
 export const cardRegion = () => page.getByRole('region', { name: 'Export logs', exact: true })
-export const readyCard = () => page.getByRole('article', { name: 'Log export ready' })
+export const readyCard = () => page.getByRole('article', { name: 'Your log export is ready' })
 export const failedCard = () => page.getByRole('article', { name: 'Log export failed' })
 export const dialog = () => page.getByRole('dialog', { name: 'Export logs' })
 export const announcement = () => page.getByRole('status')

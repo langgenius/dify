@@ -202,7 +202,7 @@ it('announces new terminal results once without announcing initial history, pagi
   const ready = createResult({ task_id: v4(), app_name: 'New completion' })
   fixture.resultsByScope.set(scopeKey(currentScope), [ready, failed, old])
   announceOtherTab()
-  await expect.element(announcement()).toHaveTextContent('Log export ready: New completion')
+  await expect.element(announcement()).toHaveTextContent('Your log export is ready: New completion')
   expect(live.firstChild).not.toBe(text)
   fixture.resultsByScope.set(scopeKey(currentScope), [])
   announceOtherTab()

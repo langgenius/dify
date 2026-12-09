@@ -6,6 +6,7 @@ import type {
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { LogExportResultInput, LogExportResultScope } from './result-state'
 import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
@@ -147,6 +148,7 @@ function LogExportResultTracker({
     ...pageResults.map((result) => Date.parse(result.expires_at)).filter((expiry) => expiry > now),
   )
   const { fetchNextPage, hasNextPage, isFetching, isError } = query
+  const showBackplate = narrow && shown.length === 1 && (more > 0 || hasNextPage)
 
   function fallbackFocus() {
     return (
@@ -277,7 +279,7 @@ function LogExportResultTracker({
         <section
           ref={cardsRef}
           aria-label={t(($) => $['export.title'], { ns: 'appLog' })}
-          className="flex shrink-0 flex-col gap-2"
+          className="flex w-full shrink-0 flex-col items-end gap-2"
           onFocusCapture={(event) => {
             if (event.target instanceof HTMLElement) focusedControlRef.current = event.target
           }}
@@ -287,55 +289,68 @@ function LogExportResultTracker({
           }}
         >
           {shown.map((result) => (
-            <LogExportResultCard
-              key={result.task_id}
-              result={result}
-              timezone={timezone}
-              dismissing={dismissing.includes(result.task_id)}
-              retrying={retry.isPending && retry.variables.params.task_id === result.task_id}
-              retryDisabled={retry.isPending || retryDialog !== undefined}
-              retryError={
-                retry.isError && retry.variables.params.task_id === result.task_id
-                  ? retry.error
-                  : null
-              }
-              onDismiss={() => dismiss.mutate(resultInput(result, scope))}
-              onAction={() => {
-                if (result.status === 'ready') {
-                  const url = logExportDownloadHref({
-                    workspaceId: scope.workspace_id,
-                    kind: result.kind,
-                    appId: result.app_id,
-                    taskId: result.task_id,
-                  })
-                  if (!url) return
-                  consume.mutate(resultInput(result, scope))
-                  downloadUrl({ url })
-                } else {
-                  retry.mutate(resultInput(result, scope), {
-                    onSuccess: (task) => {
-                      const active = document.activeElement
-                      retryReturnFocusRef.current =
-                        active instanceof HTMLElement && active !== document.body ? active : null
-                      setRetryDialog({ result, task })
-                    },
-                  })
+            <div key={result.task_id} className={cn('relative w-full', showBackplate && 'mb-1.5')}>
+              {showBackplate && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-2 top-1.5 -bottom-1.5 rounded-xl border border-components-panel-border-subtle bg-components-panel-bg-alt shadow-sm"
+                />
+              )}
+              <LogExportResultCard
+                result={result}
+                timezone={timezone}
+                dismissing={dismissing.includes(result.task_id)}
+                retrying={retry.isPending && retry.variables.params.task_id === result.task_id}
+                retryDisabled={retry.isPending || retryDialog !== undefined}
+                retryError={
+                  retry.isError && retry.variables.params.task_id === result.task_id
+                    ? retry.error
+                    : null
                 }
-              }}
-            />
+                onDismiss={() => dismiss.mutate(resultInput(result, scope))}
+                onAction={() => {
+                  if (result.status === 'ready') {
+                    const url = logExportDownloadHref({
+                      workspaceId: scope.workspace_id,
+                      kind: result.kind,
+                      appId: result.app_id,
+                      taskId: result.task_id,
+                    })
+                    if (!url) return
+                    consume.mutate(resultInput(result, scope))
+                    downloadUrl({ url })
+                  } else {
+                    retry.mutate(resultInput(result, scope), {
+                      onSuccess: (task) => {
+                        const active = document.activeElement
+                        retryReturnFocusRef.current =
+                          active instanceof HTMLElement && active !== document.body ? active : null
+                        setRetryDialog({ result, task })
+                      },
+                    })
+                  }
+                }}
+              />
+            </div>
           ))}
           {(start > 0 || more > 0 || hasNextPage) && (
-            <div className="pointer-events-auto flex justify-end gap-1">
+            <div className="pointer-events-auto flex items-center justify-end gap-1">
               {start > 0 && (
-                <Button variant="tertiary" size="small" onClick={() => setFirst(0)}>
+                <Button
+                  variant="ghost"
+                  size="small"
+                  className="px-1.5 font-normal text-text-tertiary hover:text-text-secondary"
+                  onClick={() => setFirst(0)}
+                >
                   {t(($) => $['operation.back'], { ns: 'common' })}
                 </Button>
               )}
               {(more > 0 || hasNextPage) && (
                 <Button
-                  variant="secondary"
+                  variant="ghost"
                   size="small"
                   loading={query.isFetchingNextPage}
+                  className="px-1.5 font-normal text-text-tertiary hover:text-text-secondary"
                   onClick={() => void viewMore()}
                 >
                   {hasNextPage
@@ -415,56 +430,80 @@ function LogExportResultCard({
     <article
       aria-labelledby={titleId}
       aria-describedby={detailsId}
-      className="pointer-events-auto flex items-start gap-3 rounded-xl border border-components-panel-border bg-components-panel-bg p-3 shadow-lg shadow-shadow-shadow-5"
+      className="pointer-events-auto relative w-full overflow-hidden rounded-xl border border-components-panel-border bg-components-panel-bg-blur shadow-lg shadow-shadow-shadow-5 backdrop-blur-[5px]"
     >
-      <span
-        aria-hidden
-        className={
+      <div
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none absolute -inset-px bg-linear-to-r to-background-gradient-mask-transparent opacity-40 rtl:bg-linear-to-l',
           ready
-            ? 'i-ri-checkbox-circle-fill size-5 shrink-0 text-text-success'
-            : 'i-ri-error-warning-fill size-5 shrink-0 text-text-destructive'
-        }
-      />
-      <div className="min-w-0 flex-1 space-y-1.5">
-        <p id={titleId} className="system-sm-semibold text-text-primary">
-          {ready
-            ? t(($) => $['export.notificationReady'], { ns: 'appLog' })
-            : t(($) => $['export.notificationFailed'], { ns: 'appLog' })}
-        </p>
-        <div id={detailsId} className="system-sm-regular wrap-anywhere text-text-secondary">
-          <p>{result.app_name}</p>
-          <p className="text-text-tertiary">{range}</p>
-        </div>
-        {retryError != null && (
-          <p role="alert" className="system-xs-regular text-text-destructive">
-            {describeRequestError(retryError, {
-              t: tRequestErrors,
-              fallback: t(($) => $['export.failed'], { ns: 'appLog' }),
-            })}
-          </p>
+            ? 'from-components-badge-status-light-success-halo'
+            : 'from-components-badge-status-light-error-halo',
         )}
-        <Button
-          variant="secondary"
-          size="small"
-          loading={retrying}
-          disabled={dismissing || (!ready && retryDisabled)}
-          focusableWhenDisabled={dismissing || retrying}
-          onClick={onAction}
-        >
-          {ready
-            ? t(($) => $['operation.download'], { ns: 'common' })
-            : t(($) => $['export.tryAgain'], { ns: 'appLog' })}
-        </Button>
+      />
+      <div className="relative flex items-start gap-1 p-3">
+        <div className="flex shrink-0 items-center justify-center p-0.5">
+          <span
+            aria-hidden="true"
+            className={
+              ready
+                ? 'i-ri-checkbox-circle-fill size-5 text-text-success'
+                : 'i-ri-error-warning-fill size-5 text-text-destructive'
+            }
+          />
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-1 p-1">
+          <p
+            id={titleId}
+            className="w-full min-w-0 system-sm-semibold wrap-break-word text-text-primary"
+          >
+            {ready
+              ? t(($) => $['export.notificationReady'], { ns: 'appLog' })
+              : t(($) => $['export.notificationFailed'], { ns: 'appLog' })}
+          </p>
+          <p
+            id={detailsId}
+            className="w-full min-w-0 system-xs-regular wrap-anywhere text-text-secondary"
+          >
+            <span>{result.app_name}</span>
+            {' · '}
+            <span>{range}</span>
+          </p>
+          {retryError != null && (
+            <p role="alert" className="w-full min-w-0 system-xs-regular text-text-destructive">
+              {describeRequestError(retryError, {
+                t: tRequestErrors,
+                fallback: t(($) => $['export.failed'], { ns: 'appLog' }),
+              })}
+            </p>
+          )}
+          <Button
+            variant={ready ? 'primary' : 'secondary'}
+            size="small"
+            loading={retrying}
+            disabled={dismissing || (!ready && retryDisabled)}
+            focusableWhenDisabled={dismissing || retrying}
+            className="mt-2"
+            onClick={onAction}
+          >
+            {ready
+              ? t(($) => $['operation.download'], { ns: 'common' })
+              : t(($) => $['export.tryAgain'], { ns: 'appLog' })}
+          </Button>
+        </div>
+        <div className="flex shrink-0 items-center justify-center rounded-md p-0.5">
+          <IconButton
+            size="sm"
+            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+            disabled={retrying || dismissing}
+            focusableWhenDisabled={dismissing}
+            className="focus-visible:bg-state-base-hover"
+            onClick={onDismiss}
+          >
+            <span className="i-ri-close-line size-4" aria-hidden="true" />
+          </IconButton>
+        </div>
       </div>
-      <IconButton
-        size="sm"
-        aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-        disabled={retrying || dismissing}
-        focusableWhenDisabled={dismissing}
-        onClick={onDismiss}
-      >
-        <span className="i-ri-close-line size-4" aria-hidden />
-      </IconButton>
     </article>
   )
 }
