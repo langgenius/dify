@@ -31,25 +31,6 @@ def _processor_without_runners() -> DataPostProcessor:
     )
 
 
-def _processor_with_runners(
-    rerank_runner: BaseRerankRunner | None, reorder_runner: ReorderRunner | None
-) -> DataPostProcessor:
-    """Build a processor through __init__ whose runner lookups return the given runners.
-
-    Postcondition: processor.rerank_runner is rerank_runner and processor.reorder_runner is reorder_runner.
-    """
-    with (
-        patch.object(DataPostProcessor, "_get_rerank_runner", return_value=rerank_runner),
-        patch.object(DataPostProcessor, "_get_reorder_runner", return_value=reorder_runner),
-    ):
-        return DataPostProcessor(
-            tenant_id="tenant-1",
-            reranking_mode=RerankMode.RERANKING_MODEL,
-            session_factory=sessionmaker(),
-            dataset_document_filters={},
-        )
-
-
 class RecordingRerankRunner(BaseRerankRunner):
     def __init__(self, result: list[Document]) -> None:
         self.result = result
@@ -126,7 +107,9 @@ class TestDataPostProcessor:
 
         rerank_runner = RecordingRerankRunner(reranked_documents)
         reorder_runner = RecordingReorderRunner(reordered_documents)
-        processor = _processor_with_runners(rerank_runner, reorder_runner)
+        processor = _processor_without_runners()
+        processor.rerank_runner = rerank_runner
+        processor.reorder_runner = reorder_runner
 
         result = processor.invoke(
             query="how to test",
