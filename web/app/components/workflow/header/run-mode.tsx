@@ -42,12 +42,20 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
   const workflowStore = useWorkflowStore()
   const { hasValidationErrors, warningNodes } = useWorkflowRunValidation()
   const status = useStore((s) => s.workflowRunningData?.result.status)
+  const isWaitingForExternalAgent = useStore((s) => {
+    const run = s.workflowRunningData
+    return (
+      run?.result.status === WorkflowRunningStatus.Paused &&
+      Boolean(run.task_id && run.result.external_wait)
+    )
+  })
   const isListening = useStore((s) => s.isListening)
   const canRun = useHooksStore((s) => s.accessControl.canRun)
   const isRunUnavailable = disabled || !canRun
   const isRunDisabled = isRunUnavailable || hasValidationErrors
 
-  const isRunning = status === WorkflowRunningStatus.Running || isListening
+  const isRunning =
+    status === WorkflowRunningStatus.Running || isListening || isWaitingForExternalAgent
 
   const dynamicOptions = useDynamicTestRunOptions()
   const testRunMenuRef = useRef<TestRunMenuRef>(null)
