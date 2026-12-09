@@ -168,6 +168,8 @@ const clientSchema = {
    * Disable Upload Image as WebApp icon default is false
    */
   NEXT_PUBLIC_UPLOAD_IMAGE_AS_ICON: coercedBoolean.default(false),
+  /** CookieYes site key for the Dify Cloud Web App domain. */
+  NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY: cookieYesSiteKeySchema,
   NEXT_PUBLIC_WEB_PREFIX: z.url().optional(),
   /**
    * The timeout for the cmd+k workflow generation in millisecond
@@ -202,8 +204,6 @@ export const env = createEnv({
     WEBAPP_ACCESS_PREFLIGHT_PROXY_SECRET: z.string().optional(),
     /** Fixed internal Gateway access-mode URL. Unset preserves self-hosted routing. */
     WEBAPP_ACCESS_PREFLIGHT_URL: z.url().optional(),
-    /** CookieYes site key for the Dify Cloud Web App domain. */
-    WEBAPP_COOKIEYES_SITE_KEY: cookieYesSiteKeySchema,
     /**
      * The timeout for the cmd+k workflow generation in millisecond
      */
@@ -335,6 +335,9 @@ export const env = createEnv({
     NEXT_PUBLIC_UPLOAD_IMAGE_AS_ICON: isServer
       ? process.env.NEXT_PUBLIC_UPLOAD_IMAGE_AS_ICON
       : getRuntimeEnv('uploadImageAsIcon'),
+    NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY: isServer
+      ? process.env.NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY
+      : getRuntimeEnv('webappCookieyesSiteKey'),
     NEXT_PUBLIC_WEB_PREFIX: isServer
       ? process.env.NEXT_PUBLIC_WEB_PREFIX
       : getRuntimeEnv('webPrefix'),

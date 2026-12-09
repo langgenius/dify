@@ -6,7 +6,7 @@ describe('env runtime transport', () => {
     'NEXT_PUBLIC_MARKDOWN_FORM_FIELD_NAME_EXTRA_CHARS',
     'NEXT_PUBLIC_MARKDOWN_FORM_FIELD_NAME_MAX_LENGTH',
     'NEXT_PUBLIC_TURNSTILE_SITE_KEY',
-    'WEBAPP_COOKIEYES_SITE_KEY',
+    'NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY',
   ] as const
   const attributes = [
     'data-app-web-url',
@@ -16,6 +16,7 @@ describe('env runtime transport', () => {
     'data-markdown-form-field-name-extra-chars',
     'data-markdown-form-field-name-max-length',
     'data-turnstile-site-key',
+    'data-webapp-cookieyes-site-key',
   ]
   let previousAttributes: (string | null)[]
 
@@ -51,18 +52,24 @@ describe('env runtime transport', () => {
     expect(env.NEXT_PUBLIC_APP_WEB_URL).toBe('https://webapp.example.com')
   })
 
-  it('reads the Web App CookieYes site key from runtime configuration on the server', async () => {
-    vi.stubEnv('WEBAPP_COOKIEYES_SITE_KEY', 'webapp-site-key')
+  it('transports the Web App CookieYes site key from the server to the browser', async () => {
+    vi.stubEnv('NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY', 'webapp-site-key')
     vi.doMock('../utils/client', () => ({ isClient: false, isServer: true }))
-    vi.stubGlobal('window', undefined)
 
-    try {
-      const { env, getDatasetMap } = await import('../env')
-      expect(env.WEBAPP_COOKIEYES_SITE_KEY).toBe('webapp-site-key')
-      expect(getDatasetMap()).not.toHaveProperty('data-webapp-cookieyes-site-key')
-    } finally {
-      vi.unstubAllGlobals()
-    }
+    const { env: serverEnv, getDatasetMap } = await import('../env')
+    expect(serverEnv.NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY).toBe('webapp-site-key')
+    const dataset = getDatasetMap()
+    expect(dataset['data-webapp-cookieyes-site-key']).toBe('webapp-site-key')
+    document.documentElement.setAttribute(
+      'data-webapp-cookieyes-site-key',
+      String(dataset['data-webapp-cookieyes-site-key']),
+    )
+
+    vi.stubEnv('NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY', undefined)
+    vi.resetModules()
+    vi.doMock('../utils/client', () => ({ isClient: true, isServer: false }))
+    const { env: browserEnv } = await import('../env')
+    expect(browserEnv.NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY).toBe('webapp-site-key')
   })
 
   it.each([

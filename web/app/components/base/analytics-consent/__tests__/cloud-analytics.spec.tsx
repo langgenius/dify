@@ -42,7 +42,7 @@ vi.mock('@/config', () => ({
 
 vi.mock('@/env', () => ({
   env: {
-    get WEBAPP_COOKIEYES_SITE_KEY() {
+    get NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY() {
       return configState.webAppCookieYesSiteKey
     },
   },

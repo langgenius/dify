@@ -24,7 +24,9 @@ export async function CloudAnalytics() {
   if (!scope) return <AnalyticsDisabled />
 
   const webAppOnly = scope === 'webapp'
-  const cookieYesSiteKey = webAppOnly ? env.WEBAPP_COOKIEYES_SITE_KEY : COOKIEYES_SITE_KEY
+  const cookieYesSiteKey = webAppOnly
+    ? env.NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY
+    : COOKIEYES_SITE_KEY
   if (!cookieYesSiteKey?.trim()) return <AnalyticsDisabled />
 
   const nonce = requestHeaders.get('x-nonce') ?? undefined
