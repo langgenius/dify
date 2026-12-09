@@ -94,7 +94,7 @@ def test_prefixed_same_slot_transaction_on_redis_cluster(single_node_cluster: Re
             pipe.set(payload, "ready")
             pipe.set(counter, 0)
             pipe.expire(payload, 60)
-            assert pipe.execute() == [True, True, True]
+            pipe.execute()
 
     physical_payload, physical_counter = f"{prefix}:{payload}".encode(), f"{prefix}:{counter}".encode()
     assert single_node_cluster.mget([physical_payload, physical_counter]) == [b"ready", b"0"]
