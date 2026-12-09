@@ -206,10 +206,15 @@ def prompt_text(prompt_messages: Sequence[PromptMessage]) -> str:
 def _is_json_payload_metadata(text: str) -> bool:
     """Identify standalone URLs and recognizable base64 payloads among JSON string values.
 
-    URLs are matched with ASCII URI characters only so non-ASCII prose that
-    happens to follow a scheme is still inspected.
+    URLs are matched with ASCII URI characters only, and data URLs only with
+    ASCII media-type characters, so non-ASCII prose that happens to follow a
+    scheme is still inspected.
     """
-    if re.fullmatch(r"(?i:(?:https?|ftp)://)[\x21-\x7e]+|(?i:data:[^,\s]*;base64,)[A-Za-z0-9+/]+={0,2}", text):
+    if re.fullmatch(
+        r"(?i:(?:https?|ftp)://)[\x21-\x7e]+"
+        r"|(?i:data:[A-Za-z0-9!#$&^_.+/;=~-]*;base64,)[A-Za-z0-9+/]+={0,2}",
+        text,
+    ):
         return True
     # Short or alphanumeric-only strings are ambiguous without an explicit encoding marker.
     return (
@@ -286,6 +291,21 @@ def _json_value_text(root: object) -> str | None:
     return "\n".join(parts)
 
 
+_JSON_BRACKET_PROSE_MAX_FAILURE_DISTANCE = 64
+_JSON_BRACKET_PROSE_MAX_RETRIES = 64
+
+
+def _is_bracket_prose_failure(text: str, start: int, error: json.JSONDecodeError) -> bool:
+    """Return whether a failed ``[`` decode is short bracketed prose rather than an array.
+
+    Dates, ranges, and markdown links fail within a few characters and never
+    enter a nested container, so the scan may resume just after the bracket.
+    Any other failure would re-parse the remaining prompt for every bracket,
+    so callers must fall back to the raw text instead of retrying.
+    """
+    return error.pos - start <= _JSON_BRACKET_PROSE_MAX_FAILURE_DISTANCE and "[" not in text[start + 1 : error.pos]
+
+
 def _json_input_text(text: str) -> str | None:
     """Extract readable JSON values while preserving surrounding prompt text.
 
@@ -297,6 +317,7 @@ def _json_input_text(text: str) -> str | None:
     """
     search_from = copied_until = 0
     parts: list[str] = []
+    prose_retries = 0
     first_character = len(text) - len(text.lstrip())
     bare_json = text.startswith(("{", "["), first_character)
     while container := _JSON_CONTAINER_START.search(text, search_from):
@@ -307,13 +328,23 @@ def _json_input_text(text: str) -> str | None:
             root, end = _JSON_INPUT_DECODER.raw_decode(text, start)
         except RecursionError:
             return None
-        except ValueError:
-            if bare_json or text[start] != "[":
+        except json.JSONDecodeError as error:
+            prose_retries += 1
+            if (
+                text[start] != "["
+                or prose_retries > _JSON_BRACKET_PROSE_MAX_RETRIES
+                or not _is_bracket_prose_failure(text, start, error)
+            ):
                 return None
             # Bracketed prose such as a date, range, or markdown link is not a
             # container; resume after it instead of discarding earlier JSON.
+            # This also admits leading prose before inline JSON in a
+            # bare-looking prompt.
+            bare_json = False
             search_from = start + 1
             continue
+        except ValueError:
+            return None
         prose = _json_value_text(root)
         if prose is None:
             return None

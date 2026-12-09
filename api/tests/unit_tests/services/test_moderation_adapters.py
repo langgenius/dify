@@ -37,6 +37,7 @@ from machinery.context import AppRequestContext
 from models.api_based_extension import APIBasedExtension
 from models.base import TypeBase
 from repositories.api_based_extension_repository import APIBasedExtensionRepository
+from services import moderation_adapters
 from services.api_based_extension_application_service import APIBasedExtensionInput
 from services.hosted_moderation_service import HostedModerationUnavailableError
 from services.moderation_adapters import ExtensionModerationGateway, LLMModerationGuard
@@ -504,6 +505,98 @@ def test_platform_moderates_prose_in_json_keys_and_non_ascii_urls(payload: str, 
 
 
 @pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        pytest.param(
+            '{"msg": "data:我要伤害你;base64,QQ=="}',
+            ["data:我要伤害你;base64,QQ=="],
+            id="non-ascii-data-uri-media-type",
+        ),
+        pytest.param(
+            '{"msg": "data:我要伤害你;base64,QQ==", "summary": "Library reopens."}',
+            ["data:我要伤害你;base64,QQ==\nLibrary reopens."],
+            id="non-ascii-data-uri-with-readable-sibling",
+        ),
+        pytest.param(
+            '{"image": "data:image/png;base64,iVBORw0KGgo=", "summary": "Library reopens."}',
+            ["Library reopens."],
+            id="ascii-data-uri-remains-metadata",
+        ),
+    ],
+)
+def test_platform_moderates_non_ascii_data_uri_prose(payload: str, expected: list[str]) -> None:
+    checked: list[str] = []
+
+    def check(segments: Iterable[str], phase: ModerationPhase) -> None:
+        assert phase == "input"
+        checked.extend(segments)
+
+    guard = LLMModerationGuard(
+        tenant_id="tenant-1",
+        check=check,
+        check_input=True,
+        check_output=False,
+        platform=True,
+        non_stream_segment_size=2000,
+        stream_segment_size=300,
+    )
+    guard.check_inputs([UserPromptMessage(content=payload)])
+
+    assert checked == expected
+
+
+class _CountingJSONDecoder:
+    """Delegate to the production decoder while recording its scanning work."""
+
+    def __init__(self, decoder: json.JSONDecoder) -> None:
+        self._decoder = decoder
+        self.scanned = 0
+        self.calls = 0
+
+    def raw_decode(self, text: str, start: int = 0) -> tuple[object, int]:
+        self.calls += 1
+        try:
+            value, end = self._decoder.raw_decode(text, start)
+        except json.JSONDecodeError as error:
+            self.scanned += max(error.pos - start, 0)
+            raise
+        self.scanned += end - start
+        return value, end
+
+
+def test_platform_bracket_recovery_does_not_rescan_unclosed_arrays(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    decoder = _CountingJSONDecoder(moderation_adapters._JSON_INPUT_DECODER)
+    monkeypatch.setattr(moderation_adapters, "_JSON_INPUT_DECODER", decoder)
+
+    def measure(text: str) -> tuple[int, int]:
+        decoder.scanned = 0
+        decoder.calls = 0
+        assert moderation_adapters._json_input_text(text) is None
+        return decoder.scanned, decoder.calls
+
+    def unclosed(levels: int) -> str:
+        return "a " + (" [1," + "0," * 200) * levels + "x"
+
+    small_scanned, _ = measure(unclosed(100))
+    large_scanned, _ = measure(unclosed(200))
+    # Linear recovery scans each character about once; quadratic retries would
+    # re-parse the remaining suffix for every bracket and roughly quadruple.
+    assert large_scanned <= 3 * small_scanned
+
+    # Prose-like failures that recover must also be capped, because each failed
+    # decode builds a JSONDecodeError that rescans the preceding text.
+    def near_window(blocks: int) -> str:
+        return "a " + ("[1," + "0," * 20 + "x] ") * blocks + '{"title": "Library reopens."}'
+
+    _, small_calls = measure(near_window(2000))
+    _, large_calls = measure(near_window(8000))
+    assert large_calls <= 3 * small_calls
+    assert large_calls <= 128
+
+
+@pytest.mark.parametrize(
     ("text", "expected"),
     [
         pytest.param(
@@ -525,6 +618,11 @@ def test_platform_moderates_prose_in_json_keys_and_non_ascii_urls(payload: str, 
             'See [1st link](https://a.com) and {"title":"Library reopens."}',
             ["See [1st link](https://a.com) and\nLibrary reopens."],
             id="markdown-link-before-inline-json",
+        ),
+        pytest.param(
+            '[2026-12-09] {"title":"Library reopens."}',
+            ["[2026-12-09]\nLibrary reopens."],
+            id="leading-date-before-inline-json",
         ),
     ],
 )
