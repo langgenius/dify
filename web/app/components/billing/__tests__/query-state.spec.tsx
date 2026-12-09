@@ -68,8 +68,9 @@ it('renders annotation usage only from returned data and preserves zero as an un
   const annotation = await screen.findByRole('group', {
     name: 'billing.annotatedResponse.quotaTitle',
   })
-  expect(within(annotation).getByText('4')).toBeInTheDocument()
-  expect(within(annotation).getByText('billing.plansCommon.unlimited')).toBeInTheDocument()
+  expect(within(annotation).getByTestId('billing-quota-value').textContent).toBe(
+    'billing.plansCommon.unlimited',
+  )
 })
 
 function renderBillingQuotas(limit: number, usage: number) {
@@ -117,11 +118,12 @@ it.each([
 it('renders unlimited trigger event and App Runs quotas without a meter when limit is -1', async () => {
   renderBillingQuotas(-1, 25)
 
-  for (const name of ['billing.usagePage.triggerEvents', 'billing.usagePage.appRuns']) {
+  for (const [name, value] of [
+    ['billing.usagePage.triggerEvents', 'billing.plansCommon.unlimited'],
+    ['billing.usagePage.appRuns', 'billing.pricing.runs.unlimited'],
+  ] as const) {
     const quota = within(await screen.findByRole('group', { name }))
-    expect(quota.getByTestId('billing-quota-value')).toHaveTextContent(
-      '25/billing.plansCommon.unlimited',
-    )
+    expect(quota.getByTestId('billing-quota-value').textContent).toBe(value)
     expect(quota.queryByRole('meter')).not.toBeInTheDocument()
   }
 
