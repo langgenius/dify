@@ -124,6 +124,7 @@ RUN python -c "from unstructured.nlp.tokenize import sent_tokenize; sent_tokeniz
 
 # Copy source code
 COPY --chown=dify:dify api /app/api/
+COPY --chown=dify:dify skills/difyctl /app/skills/difyctl
 
 # Prepare entrypoint script
 COPY --chown=dify:dify --chmod=755 api/docker/entrypoint.sh /entrypoint.sh

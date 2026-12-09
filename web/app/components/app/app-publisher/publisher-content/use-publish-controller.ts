@@ -8,11 +8,13 @@ import type {
 import type { CollaborationUpdate } from '@/app/components/workflow/collaboration/types/collaboration'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { use, useEffect, useRef, useState } from 'react'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
 import { webSocketClient } from '@/app/components/workflow/collaboration/core/websocket-manager'
-import { WorkflowContext } from '@/app/components/workflow/context'
+import { WorkflowContext } from '@/app/components/workflow/store/workflow'
+import { hasBoundExternalAgentNode } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   appWorkflowQueryOptions,
   appWorkflowVersionsInfiniteQueryOptions,
@@ -41,9 +43,9 @@ function refreshAppDeploymentData(queryClient: QueryClient, appId: string) {
       },
     })
 
-  void Promise.all([
-    queryClient.invalidateQueries({ queryKey: workflowVersionsQuery.queryKey }),
-    queryClient.invalidateQueries({ queryKey: environmentDeploymentsQuery.queryKey }),
+  void invalidateQueryKeys(queryClient, [
+    workflowVersionsQuery.queryKey,
+    environmentDeploymentsQuery.queryKey,
   ]).catch((error) => {
     console.warn('[app-publisher] refresh deployment data failed', error)
   })
@@ -67,12 +69,13 @@ export function usePublishController({
   const workflowStore = use(WorkflowContext)
   const isWorkflowApp = appMode === 'workflow' || appMode === 'advanced-chat'
   const isChatApp = appMode === 'chat' || appMode === 'agent-chat' || appMode === 'completion'
+  const publishedWorkflowOptions = appWorkflowQueryOptions(isWorkflowApp ? appId : undefined)
   const {
     data: publishedWorkflow,
     isError: isPublishedWorkflowError,
     isLoading: isPublishedWorkflowLoading,
     isSuccess: isPublishedWorkflowSuccess,
-  } = useQuery(appWorkflowQueryOptions(isWorkflowApp ? (appId ?? '') : ''))
+  } = useQuery(publishedWorkflowOptions)
   const currentPublishedAt =
     isWorkflowApp && isPublishedWorkflowSuccess
       ? publishedWorkflow?.created_at
@@ -86,7 +89,14 @@ export function usePublishController({
     params?: AppPublisherPublishParams,
     options?: AppPublisherPublishOptions,
   ) {
-    await publishHandler?.(params, options)
+    const previousWorkflowId = isWorkflowApp
+      ? queryClient.getQueryData(publishedWorkflowOptions.queryKey)?.id
+      : undefined
+    const publication = await publishHandler?.(params, options)
+    // Both workflow publish mutations await the published-graph refresh.
+    const snapshot = isWorkflowApp
+      ? queryClient.getQueryData(publishedWorkflowOptions.queryKey)
+      : undefined
     setPublished(true)
 
     const socket = appId ? webSocketClient.getSocket(appId) : null
@@ -109,6 +119,18 @@ export function usePublishController({
       action_mode: 'app',
       app_id: appId,
       app_name: appName,
+      ...(isWorkflowApp && {
+        app_mode: appMode === 'advanced-chat' ? 'chatflow' : 'workflow',
+        has_external_agent: Boolean(
+          snapshot &&
+          snapshot.id !== previousWorkflowId &&
+          publication &&
+          typeof publication === 'object' &&
+          'created_at' in publication &&
+          publication.created_at === snapshot.created_at &&
+          hasBoundExternalAgentNode(snapshot.graph.nodes),
+        ),
+      }),
     })
   }
 

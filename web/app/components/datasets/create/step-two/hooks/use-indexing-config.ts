@@ -1,34 +1,32 @@
 import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { RetrievalConfig } from '@/types/app'
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { checkShowMultiModalTip } from '@/app/components/datasets/settings/utils'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import {
   useDefaultModel,
   useModelListAndDefaultModelAndCurrentProviderAndModel,
 } from '@/app/components/header/account-setting/model-provider-page/hooks'
+import { IndexingType } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
 import { RETRIEVE_METHOD } from '@/types/app'
 
-export const IndexingType = {
-  QUALIFIED: 'high_quality',
-  ECONOMICAL: 'economy',
-} as const
-
-export type IndexingType = (typeof IndexingType)[keyof typeof IndexingType]
-
-const DEFAULT_RETRIEVAL_CONFIG: RetrievalConfig = {
+const buildDefaultRetrievalConfig = (
+  rerankingEnable: boolean,
+  rerankingProviderName: string,
+  rerankingModelName: string,
+): RetrievalConfig => ({
   search_method: RETRIEVE_METHOD.semantic,
-  reranking_enable: false,
+  reranking_enable: rerankingEnable,
   reranking_model: {
-    reranking_provider_name: '',
-    reranking_model_name: '',
+    reranking_provider_name: rerankingProviderName,
+    reranking_model_name: rerankingModelName,
   },
   top_k: 3,
   score_threshold_enabled: false,
   score_threshold: 0.5,
-}
+})
 
 type UseIndexingConfigOptions = {
   initialIndexType?: IndexingType
@@ -64,10 +62,14 @@ export const useIndexingConfig = (options: UseIndexingConfigOptions) => {
   const { data: defaultEmbeddingModel } = useDefaultModel(ModelTypeEnum.textEmbedding)
 
   // Index type state
-  const [indexType, setIndexType] = useState<IndexingType>(() => {
-    if (initialIndexType) return initialIndexType
-    return isAPIKeySet ? IndexingType.QUALIFIED : IndexingType.ECONOMICAL
-  })
+  const defaultIndexType =
+    initialIndexType ?? (isAPIKeySet ? IndexingType.QUALIFIED : IndexingType.ECONOMICAL)
+  const [indexType, setIndexType] = useState<IndexingType>(defaultIndexType)
+  const [prevDefaultIndexType, setPrevDefaultIndexType] = useState(defaultIndexType)
+  if (prevDefaultIndexType !== defaultIndexType) {
+    setPrevDefaultIndexType(defaultIndexType)
+    setIndexType(defaultIndexType)
+  }
 
   // Embedding model state
   const [embeddingModel, setEmbeddingModel] = useState<DefaultModel>(
@@ -78,34 +80,27 @@ export const useIndexingConfig = (options: UseIndexingConfigOptions) => {
   )
 
   // Retrieval config state
+  const hasInitialRetrievalConfig = Boolean(initialRetrievalConfig)
+  const rerankingEnable = Boolean(isRerankDefaultModelValid)
+  const rerankingProviderName = rerankingEnable ? (rerankDefaultModel?.provider.provider ?? '') : ''
+  const rerankingModelName = rerankingEnable ? (rerankDefaultModel?.model ?? '') : ''
+  const retrievalSyncKey = hasInitialRetrievalConfig
+    ? 'initial'
+    : `${rerankingEnable}:${rerankingProviderName}:${rerankingModelName}`
   const [retrievalConfig, setRetrievalConfig] = useState<RetrievalConfig>(
-    initialRetrievalConfig ?? DEFAULT_RETRIEVAL_CONFIG,
+    () =>
+      initialRetrievalConfig ??
+      buildDefaultRetrievalConfig(rerankingEnable, rerankingProviderName, rerankingModelName),
   )
-
-  // Sync retrieval config with rerank model when available
-  useEffect(() => {
-    if (initialRetrievalConfig) return
-
-    setRetrievalConfig({
-      search_method: RETRIEVE_METHOD.semantic,
-      reranking_enable: !!isRerankDefaultModelValid,
-      reranking_model: {
-        reranking_provider_name: isRerankDefaultModelValid
-          ? (rerankDefaultModel?.provider.provider ?? '')
-          : '',
-        reranking_model_name: isRerankDefaultModelValid ? (rerankDefaultModel?.model ?? '') : '',
-      },
-      top_k: 3,
-      score_threshold_enabled: false,
-      score_threshold: 0.5,
-    })
-  }, [rerankDefaultModel, isRerankDefaultModelValid, initialRetrievalConfig])
-
-  // Sync index type with props
-  useEffect(() => {
-    if (initialIndexType) setIndexType(initialIndexType)
-    else setIndexType(isAPIKeySet ? IndexingType.QUALIFIED : IndexingType.ECONOMICAL)
-  }, [isAPIKeySet, initialIndexType])
+  const [prevRetrievalSyncKey, setPrevRetrievalSyncKey] = useState(retrievalSyncKey)
+  if (prevRetrievalSyncKey !== retrievalSyncKey) {
+    setPrevRetrievalSyncKey(retrievalSyncKey)
+    if (!hasInitialRetrievalConfig) {
+      setRetrievalConfig(
+        buildDefaultRetrievalConfig(rerankingEnable, rerankingProviderName, rerankingModelName),
+      )
+    }
+  }
 
   // Show multimodal tip
   const showMultiModalTip = useMemo(() => {

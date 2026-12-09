@@ -1,4 +1,4 @@
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { ChatConfig, ChatItem } from '../../types'
 import type { HumanInputFormSubmitData } from './human-input-content/type'
 import type { AnswerActionPosition } from './operation'
@@ -10,9 +10,10 @@ import { EditTitle } from '@/app/components/app/annotation/edit-annotation-modal
 import AnswerIcon from '@/app/components/base/answer-icon'
 import Citation from '@/app/components/base/chat/chat/citation'
 import LoadingAnim from '@/app/components/base/chat/chat/loading-anim'
-import { FileList } from '@/app/components/base/file-uploader'
+import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import ContentSwitch from '../content-switch'
-import { useChatContext } from '../context'
+import { useChatContextSelector } from '../context'
+import { areMessagePropsEqual } from '../utils'
 import AgentContent from './agent-content'
 import BasicContent from './basic-content'
 import HumanInputFilledFormList from './human-input-filled-form-list'
@@ -26,6 +27,7 @@ import WorkflowToolActivity from './workflow-tool-activity'
 
 type AnswerProps = {
   footer?: ReactNode
+  renderMessageFooter?: (item: ChatItem) => ReactNode
   answerActionPosition?: AnswerActionPosition
   item: ChatItem
   question: string
@@ -48,8 +50,9 @@ type AnswerProps = {
   humanInputFormDisabled?: boolean
   onHumanInputFormSubmit?: (formToken: string, formData: HumanInputFormSubmitData) => Promise<void>
 }
-const Answer: FC<AnswerProps> = ({
+const Answer = ({
   footer,
+  renderMessageFooter,
   answerActionPosition,
   item,
   question,
@@ -66,7 +69,7 @@ const Answer: FC<AnswerProps> = ({
   renderAgentContent,
   humanInputFormDisabled,
   onHumanInputFormSubmit,
-}) => {
+}: AnswerProps) => {
   const { t } = useTranslation(['appAnnotation', 'common'])
   const {
     content,
@@ -96,7 +99,7 @@ const Answer: FC<AnswerProps> = ({
   const contentRef = useRef<HTMLDivElement>(null)
   const humanInputFormContainerRef = useRef<HTMLDivElement>(null)
 
-  const { getHumanInputNodeData } = useChatContext()
+  const getHumanInputNodeData = useChatContextSelector((value) => value.getHumanInputNodeData)
 
   const getContainerWidth = () => {
     if (containerRef.current) setContainerWidth(containerRef.current?.clientWidth + 16)
@@ -431,13 +434,13 @@ const Answer: FC<AnswerProps> = ({
         <More more={more} />
         {item.isError && (
           <p role="alert" className="system-sm-regular text-text-destructive">
-            {t(($) => $['api.actionFailed'], { ns: 'common' })}
+            {item.errorMessage || t(($) => $['api.actionFailed'], { ns: 'common' })}
           </p>
         )}
-        {footer}
+        {footer ?? renderMessageFooter?.(item)}
       </div>
     </div>
   )
 }
 
-export default memo(Answer)
+export default memo(Answer, areMessagePropsEqual)

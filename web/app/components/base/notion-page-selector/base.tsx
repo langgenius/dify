@@ -17,6 +17,7 @@ import {
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import Header from '../../datasets/create/website/base/header'
 import NotionConnector from '../notion-connector'
 import WorkspaceSelector from './credential-selector'
@@ -73,13 +74,13 @@ const NotionPageSelector = ({
   const queryClient = useQueryClient()
   const invalidPreImportNotionPages = useCallback(
     ({ datasetId, credentialId }: { datasetId?: string; credentialId: string }) =>
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.notion.preImport.pages.get.queryKey({
+      invalidateQueryKeys(queryClient, [
+        consoleQuery.notion.preImport.pages.get.queryKey({
           input: {
             query: { credential_id: credentialId, ...(datasetId && { dataset_id: datasetId }) },
           },
         }),
-      }),
+      ]),
     [queryClient],
   )
 

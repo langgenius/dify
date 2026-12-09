@@ -45,16 +45,18 @@ def find_roster_package_source(session: Session, *, tenant_id: str, agent_id: st
 
 
 def get_app_backing_agent(session: Session, *, tenant_id: str, app_id: str) -> Agent | None:
-    """Return the tenant's active roster Agent backing an App, or None without writing."""
-    return session.scalar(
-        select(Agent).where(
-            Agent.tenant_id == tenant_id,
-            Agent.app_id == app_id,
-            Agent.scope == AgentScope.ROSTER,
-            Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-            Agent.status == AgentStatus.ACTIVE,
-        )
+    """Read the tenant's active roster Agent backing an App, or return None.
+
+    The caller owns the session; the query does not change either record.
+    """
+    stmt = select(Agent).where(
+        Agent.tenant_id == tenant_id,
+        Agent.app_id == app_id,
+        Agent.scope == AgentScope.ROSTER,
+        Agent.source.in_(APP_BACKED_AGENT_SOURCES),
+        Agent.status == AgentStatus.ACTIVE,
     )
+    return session.scalar(stmt.limit(1))
 
 
 def get_roster_agent_app(session: Session, *, tenant_id: str, agent_id: str) -> App | None:

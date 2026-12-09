@@ -105,7 +105,7 @@ describe('useUpdateDSLModal', () => {
     )
 
   beforeEach(() => {
-    vi.stubGlobal('FileReader', MockFileReader as typeof FileReader)
+    vi.stubGlobal('FileReader', MockFileReader)
     vi.clearAllMocks()
     mockImportDSL.mockResolvedValue({
       id: 'import-id',

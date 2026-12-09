@@ -1,12 +1,11 @@
-import type { FC } from 'react'
-import type { WorkflowNodesMap } from '../workflow-variable-block/node'
+import type { WorkflowNodesMap } from '../../types'
 import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
 import type { Type } from '@/app/components/workflow/nodes/llm/types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useSelectOrDelete } from '../../hooks'
-import { DELETE_HITL_INPUT_BLOCK_COMMAND } from './'
+import { DELETE_HITL_INPUT_BLOCK_COMMAND } from './commands'
 import ComponentUi from './component-ui'
 
 type HITLInputComponentProps = {
@@ -25,7 +24,7 @@ type HITLInputComponentProps = {
   readonly?: boolean
 }
 
-const HITLInputComponent: FC<HITLInputComponentProps> = ({
+const HITLInputComponent = ({
   nodeKey,
   nodeId,
   varName,
@@ -39,7 +38,7 @@ const HITLInputComponent: FC<HITLInputComponentProps> = ({
   conversationVariables,
   ragVariables,
   readonly,
-}) => {
+}: HITLInputComponentProps) => {
   const [ref] = useSelectOrDelete(nodeKey, DELETE_HITL_INPUT_BLOCK_COMMAND)
   const payload = formInputs.find((item) => item.output_variable_name === varName)
   const unavailableVariableNames = formInputs

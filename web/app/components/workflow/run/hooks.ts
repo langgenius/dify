@@ -5,41 +5,70 @@ import type {
   LoopVariableMap,
   NodeTracing,
 } from '@/types/workflow'
-import { useBoolean } from 'ahooks'
 import { useCallback, useRef, useState } from 'react'
 
+/**
+ * Manage parallel-group collapse state in either controlled or uncontrolled mode.
+ */
+export const useCollapsedNodes = (
+  controlledCollapsedNodes?: ReadonlySet<string>,
+  onToggleCollapse?: (id: string) => void,
+) => {
+  const [localCollapsedNodes, setLocalCollapsedNodes] = useState<Set<string>>(() => new Set())
+  const isControlled = controlledCollapsedNodes !== undefined
+  const collapsedNodes: ReadonlySet<string> = isControlled
+    ? controlledCollapsedNodes
+    : localCollapsedNodes
+
+  const toggleCollapse = useCallback(
+    (id: string) => {
+      if (!isControlled) {
+        setLocalCollapsedNodes((prev) => {
+          const next = new Set(prev)
+          if (next.has(id)) next.delete(id)
+          else next.add(id)
+          return next
+        })
+      }
+      onToggleCollapse?.(id)
+    },
+    [isControlled, onToggleCollapse],
+  )
+
+  return { collapsedNodes, toggleCollapse }
+}
+
 export const useLogs = () => {
-  const [showRetryDetail, { setTrue: setShowRetryDetailTrue, setFalse: setShowRetryDetailFalse }] =
-    useBoolean(false)
+  const [showRetryDetail, setShowRetryDetail] = useState(false)
+  const setShowRetryDetailTrue = useCallback(() => setShowRetryDetail(true), [])
+  const setShowRetryDetailFalse = useCallback(() => setShowRetryDetail(false), [])
   const [retryResultList, setRetryResultList] = useState<NodeTracing[]>([])
   const handleShowRetryResultList = useCallback(
     (detail: NodeTracing[]) => {
-      setShowRetryDetailTrue()
+      setShowRetryDetail(true)
       setRetryResultList(detail)
     },
-    [setShowRetryDetailTrue, setRetryResultList],
+    [setRetryResultList],
   )
 
-  const [
-    showIteratingDetail,
-    { setTrue: setShowIteratingDetailTrue, setFalse: setShowIteratingDetailFalse },
-  ] = useBoolean(false)
+  const [showIteratingDetail, setShowIteratingDetail] = useState(false)
+  const setShowIteratingDetailTrue = useCallback(() => setShowIteratingDetail(true), [])
+  const setShowIteratingDetailFalse = useCallback(() => setShowIteratingDetail(false), [])
   const [iterationResultList, setIterationResultList] = useState<NodeTracing[][]>([])
   const [iterationResultDurationMap, setIterationResultDurationMap] =
     useState<IterationDurationMap>({})
   const handleShowIterationResultList = useCallback(
     (detail: NodeTracing[][], iterDurationMap: IterationDurationMap) => {
-      setShowIteratingDetailTrue()
+      setShowIteratingDetail(true)
       setIterationResultList(detail)
       setIterationResultDurationMap(iterDurationMap)
     },
-    [setShowIteratingDetailTrue, setIterationResultList, setIterationResultDurationMap],
+    [setIterationResultList, setIterationResultDurationMap],
   )
 
-  const [
-    showLoopingDetail,
-    { setTrue: setShowLoopingDetailTrue, setFalse: setShowLoopingDetailFalse },
-  ] = useBoolean(false)
+  const [showLoopingDetail, setShowLoopingDetail] = useState(false)
+  const setShowLoopingDetailTrue = useCallback(() => setShowLoopingDetail(true), [])
+  const setShowLoopingDetailFalse = useCallback(() => setShowLoopingDetail(false), [])
   const [loopResultList, setLoopResultList] = useState<NodeTracing[][]>([])
   const [loopResultDurationMap, setLoopResultDurationMap] = useState<LoopDurationMap>({})
   const [loopResultVariableMap, setLoopResultVariableMap] = useState<Record<string, any>>({})
@@ -49,12 +78,12 @@ export const useLogs = () => {
       loopDurationMap: LoopDurationMap,
       loopVariableMap: LoopVariableMap,
     ) => {
-      setShowLoopingDetailTrue()
+      setShowLoopingDetail(true)
       setLoopResultList(detail)
       setLoopResultDurationMap(loopDurationMap)
       setLoopResultVariableMap(loopVariableMap)
     },
-    [setShowLoopingDetailTrue, setLoopResultList, setLoopResultDurationMap],
+    [setLoopResultList, setLoopResultDurationMap],
   )
 
   const [agentOrToolLogItemStack, setAgentOrToolLogItemStack] = useState<

@@ -1,10 +1,12 @@
 import { zLicenseStatus } from '@dify/contracts/api/console/system-features/zod.gen'
-import { RiContractLine, RiDoorLockLine, RiErrorWarningFill } from '@remixicon/react'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
+import { OAuthRegistrationAnalytics } from '@/app/components/oauth-registration-analytics'
+import { OAUTH_NEW_USER_PARAM } from '@/app/components/oauth-registration-attribution'
 import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -15,17 +17,17 @@ import { isUnauthorizedError } from '@/service/http-error'
 import { startWebAppAccountSession } from '@/service/webapp-auth'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { basePath } from '@/utils/var'
-import MailAndCodeAuth from './components/mail-and-code-auth'
-import MailAndPasswordAuth from './components/mail-and-password-auth'
-import SocialAuth from './components/social-auth'
-import SSOAuth from './components/sso-auth'
-import Split from './split'
+import MailAndCodeAuth from './_components/mail-and-code-auth'
+import MailAndPasswordAuth from './_components/mail-and-password-auth'
+import SocialAuth from './_components/social-auth'
+import SSOAuth from './_components/sso-auth'
 import {
   getEndUserAccountRedirectUrl,
   getEndUserLoginContext,
   isEndUserSignIn,
-} from './utils/end-user-login'
-import { resolvePostLoginRedirect } from './utils/post-login-redirect'
+} from './_utils/end-user-login'
+import { resolvePostLoginRedirect } from './_utils/post-login-redirect'
+import Split from './split'
 
 type AuthType = 'code' | 'password'
 
@@ -111,9 +113,12 @@ function NormalForm() {
     : isInviteLink
       ? isInvitationForCurrentAccount
       : isLoggedIn
+  const hasOAuthRegistrationOutcome = isEndUser && searchParams.has(OAUTH_NEW_USER_PARAM)
   const isLoading =
-    (isEndUser && Boolean(accountInput) && accountSession.isPending) ||
-    shouldRedirectLoggedInUser ||
+    (isEndUser &&
+      Boolean(accountInput) &&
+      (accountSession.isPending || (shouldRedirectLoggedInUser && !hasOAuthRegistrationOutcome))) ||
+    (!isEndUser && shouldRedirectLoggedInUser) ||
     (isInviteLink && isInviteCheckLoading)
 
   useEffect(() => {
@@ -166,8 +171,11 @@ function NormalForm() {
         <div className="relative">
           <div className="rounded-lg bg-linear-to-r from-workflow-workflow-progress-bg-1 to-workflow-workflow-progress-bg-2 p-4">
             <div className="relative mb-2 flex size-10 items-center justify-center rounded-xl bg-components-card-bg shadow">
-              <RiContractLine className="size-5" />
-              <RiErrorWarningFill className="absolute -inset-e-1 -top-1 size-4 text-text-warning-secondary" />
+              <span aria-hidden="true" className="i-ri-contract-line size-5" />
+              <span
+                aria-hidden="true"
+                className="absolute -inset-e-1 -top-1 i-ri-error-warning-fill size-4 text-text-warning-secondary"
+              />
             </div>
             <p className="system-sm-medium text-text-primary">
               {t(($) => $.licenseLost, { ns: 'login' })}
@@ -186,8 +194,11 @@ function NormalForm() {
         <div className="relative">
           <div className="rounded-lg bg-linear-to-r from-workflow-workflow-progress-bg-1 to-workflow-workflow-progress-bg-2 p-4">
             <div className="relative mb-2 flex size-10 items-center justify-center rounded-xl bg-components-card-bg shadow">
-              <RiContractLine className="size-5" />
-              <RiErrorWarningFill className="absolute -inset-e-1 -top-1 size-4 text-text-warning-secondary" />
+              <span aria-hidden="true" className="i-ri-contract-line size-5" />
+              <span
+                aria-hidden="true"
+                className="absolute -inset-e-1 -top-1 i-ri-error-warning-fill size-4 text-text-warning-secondary"
+              />
             </div>
             <p className="system-sm-medium text-text-primary">
               {t(($) => $.licenseExpired, { ns: 'login' })}
@@ -206,8 +217,11 @@ function NormalForm() {
         <div className="relative">
           <div className="rounded-lg bg-linear-to-r from-workflow-workflow-progress-bg-1 to-workflow-workflow-progress-bg-2 p-4">
             <div className="relative mb-2 flex size-10 items-center justify-center rounded-xl bg-components-card-bg shadow">
-              <RiContractLine className="size-5" />
-              <RiErrorWarningFill className="absolute -inset-e-1 -top-1 size-4 text-text-warning-secondary" />
+              <span aria-hidden="true" className="i-ri-contract-line size-5" />
+              <span
+                aria-hidden="true"
+                className="absolute -inset-e-1 -top-1 i-ri-error-warning-fill size-4 text-text-warning-secondary"
+              />
             </div>
             <p className="system-sm-medium text-text-primary">
               {t(($) => $.licenseInactive, { ns: 'login' })}
@@ -223,6 +237,7 @@ function NormalForm() {
 
   return (
     <>
+      {hasOAuthRegistrationOutcome && <OAuthRegistrationAnalytics />}
       <div className="mx-auto mt-8 w-full">
         {isInviteLink ? (
           <div className="mx-auto w-full">
@@ -303,16 +318,16 @@ function NormalForm() {
           {!isEndUser && systemFeatures.is_allow_register && authType === 'password' && (
             <div className="mb-3 text-[13px] leading-4 font-medium text-text-secondary">
               <span>{t(($) => $['signup.noAccount'], { ns: 'login' })}</span>
-              <Link className="text-text-accent" href={signupHref}>
+              <TextLink render={<Link href={signupHref} />}>
                 {t(($) => $['signup.signUp'], { ns: 'login' })}
-              </Link>
+              </TextLink>
             </div>
           )}
           {allMethodsAreDisabled && (
             <>
               <div className="rounded-lg bg-linear-to-r from-workflow-workflow-progress-bg-1 to-workflow-workflow-progress-bg-2 p-4">
                 <div className="mb-2 flex size-10 items-center justify-center rounded-xl bg-components-card-bg shadow">
-                  <RiDoorLockLine className="size-5" />
+                  <span aria-hidden="true" className="i-ri-door-lock-line size-5" />
                 </div>
                 <p className="system-sm-medium text-text-primary">
                   {t(($) => $.noLoginMethod, { ns: 'login' })}

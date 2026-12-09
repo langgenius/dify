@@ -127,7 +127,6 @@ describe('request 401 handling', () => {
     globalThis.location.href = 'https://example.com/app/init'
     const toastError = vi.spyOn(toast, 'error').mockImplementation(() => '')
 
-    // oxlint-disable-next-line typescript/no-deprecated -- Exercise the request transport's initialization auth handling directly.
     await expect(request('/init', { method: 'POST' })).rejects.toMatchObject({
       code: 'init_validate_failed',
       status: 401,
@@ -148,7 +147,6 @@ describe('request 401 handling', () => {
     globalThis.location.href = 'https://example.com/app/signin'
     const toastError = vi.spyOn(toast, 'error').mockImplementation(() => '')
 
-    // oxlint-disable-next-line typescript/no-deprecated -- Exercise the request transport's auth handling directly.
     await expect(request('/account/init', { method: 'POST' })).rejects.toMatchObject({
       status: 401,
     })
@@ -340,7 +338,6 @@ describe('request 401 handling', () => {
       ),
     })
 
-    // oxlint-disable-next-line typescript/no-deprecated -- Exercise the request transport's auth handling directly.
     const error = await request('/messages', {}, { isPublicAPI: true }).catch(
       (reason: unknown) => reason,
     )

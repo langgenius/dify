@@ -34,13 +34,12 @@ export const demoGraphBounds = {
   height: Math.max(...positions.map(({ y }) => y)) + 100 - graphTop,
 }
 
-const node = (id: DemoNodeId, type: BlockEnum, title: string, extra: object = {}): Node =>
-  ({
-    id,
-    type: CUSTOM_NODE,
-    position: demoNodePositions[id],
-    data: { type, title, desc: '', selected: false, ...extra },
-  }) as Node
+const node = (id: DemoNodeId, type: BlockEnum, title: string, extra: object = {}): Node => ({
+  id,
+  type: CUSTOM_NODE,
+  position: demoNodePositions[id],
+  data: { type, title, desc: '', selected: false, ...extra },
+})
 
 const edge = (
   source: DemoNodeId,
@@ -48,16 +47,15 @@ const edge = (
   sourceType: BlockEnum,
   targetType: BlockEnum,
   sourceHandle = 'source',
-): Edge =>
-  ({
-    id: `${source}-${sourceHandle}-${target}`,
-    type: CUSTOM_EDGE,
-    source,
-    target,
-    sourceHandle,
-    targetHandle: 'target',
-    data: { sourceType, targetType },
-  }) as Edge
+): Edge => ({
+  id: `${source}-${sourceHandle}-${target}`,
+  type: CUSTOM_EDGE,
+  source,
+  target,
+  sourceHandle,
+  targetHandle: 'target',
+  data: { sourceType, targetType },
+})
 
 export function createDemoGraph(titles: DemoNodeTitles) {
   const nodes = [

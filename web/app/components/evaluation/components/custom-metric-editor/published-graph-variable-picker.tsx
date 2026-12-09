@@ -11,11 +11,10 @@ import type {
 } from '@/app/components/workflow/types'
 import { useMemo } from 'react'
 import ReactFlow, { ReactFlowProvider } from 'reactflow'
-import { WorkflowContext } from '@/app/components/workflow/context'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
-import { createHooksStore, HooksStoreContext } from '@/app/components/workflow/hooks-store'
+import { createHooksStore, HooksStoreContext } from '@/app/components/workflow/hooks-store/store'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
-import { createWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { variableTransformer } from '@/app/components/workflow/utils/variable'
 

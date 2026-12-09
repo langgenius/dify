@@ -60,6 +60,7 @@ from services.system_feature_service import SystemFeatureService
 from services.workspace import gateways
 from services.workspace.contracts import (
     OwnerTransferToken,
+    WorkspaceMemberPage,
     WorkspaceMemberRecord,
     WorkspaceMemberRemoval,
     WorkspaceMemberRole,
@@ -362,6 +363,46 @@ class TestMemberServiceCases:
         assert invitation.email == "new@example.com"
         account_domain.delivery.create.assert_called_once()
         account_domain.delivery.acquire.assert_called_once_with(workspace_id)
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("existing_account", "preference", "hint", "expected_locale"),
+        [
+            pytest.param(True, "ja-JP", "zh-Hans", "ja-JP", id="recipient-preference"),
+            pytest.param(True, None, "ja-JP", "ja-JP", id="recipient-without-preference"),
+            pytest.param(False, None, "ja_JP", "ja_JP", id="new-recipient-hint"),
+            pytest.param(False, None, None, "en-US", id="default"),
+        ],
+    )
+    def test_invitation_enqueues_selected_locale(
+        account_domain: AccountDomain,
+        members: tuple[str, str, str],
+        sqlite_session: Session,
+        redis_transport: tuple[RedisClientWrapper, Mock],
+        monkeypatch: pytest.MonkeyPatch,
+        existing_account: bool,
+        preference: str | None,
+        hint: str | None,
+        expected_locale: str,
+    ) -> None:
+        workspace_id, owner_id, _ = members
+        email = "invitee@example.com"
+        if existing_account:
+            sqlite_session.add(Account(name="Invitee", email=email, interface_language=preference))
+            sqlite_session.commit()
+        redis, _commands = redis_transport
+        gateway = WorkspaceInvitationGateway(tokens=RedisInvitationTokenStore(redis=redis), redis=redis)
+        account_domain.delivery.send.side_effect = gateway.send
+        enqueued_languages: list[str] = []
+
+        def record_enqueue(*, language: str, **_payload: str) -> None:
+            enqueued_languages.append(language)
+
+        monkeypatch.setattr("services.workspace.gateways.send_invite_member_mail_task.delay", record_enqueue)
+
+        account_domain.invitations.invite(RequestContext("request", None, owner_id, workspace_id), email, hint)
+
+        assert enqueued_languages == [expected_locale]
 
     @staticmethod
     def test_reinvitation_retires_earlier_links_after_the_new_one_is_sent(
@@ -792,6 +833,31 @@ class TestMemberServiceCases:
             members=account_domain.members,
             challenges=challenges,
         ), challenges
+
+    @staticmethod
+    @pytest.mark.parametrize(("hint", "expected"), [(None, "zh-Hans"), ("ja-JP", "ja-JP")])
+    def test_owner_confirmation_uses_requested_locale_or_saved_preference(
+        owner_transfer: tuple[WorkspaceOwnerTransferService, Mock],
+        members: tuple[str, str, str],
+        sqlite_session: Session,
+        hint: str | None,
+        expected: str,
+    ) -> None:
+        service, challenges = owner_transfer
+        workspace_id, owner_id, _ = members
+        owner = sqlite_session.get(Account, owner_id)
+        assert owner is not None
+        owner.interface_language = "zh-Hans"
+        sqlite_session.commit()
+        challenges.send_confirmation.return_value = "challenge-token"
+
+        token = service.send_code(
+            RequestContext("request", None, owner_id, workspace_id), ip_address="127.0.0.1", language=hint
+        )
+
+        assert token == "challenge-token"
+        challenges.send_confirmation.assert_called_once()
+        assert challenges.send_confirmation.call_args.args[2] == expected
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -1413,6 +1479,9 @@ class RecordingMemberQuery:
         self.workspace_ids.append(workspace_id)
         self.requested_roles.append(role)
         return self.records
+
+    def member_page(self, workspace_id: str, *, page: int, limit: int, keyword: str) -> WorkspaceMemberPage:
+        raise AssertionError(f"Unexpected paginated member query: {workspace_id=}, {page=}, {limit=}, {keyword=}")
 
 
 class RecordingRoleResolver:

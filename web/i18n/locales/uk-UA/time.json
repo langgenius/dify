@@ -8,6 +8,7 @@
   "operation.pickDate": "Виберіть дату",
   "picker.chooseMonthAndYear": "Виберіть місяць і рік",
   "picker.endDate": "Дата завершення",
+  "picker.from": "Від",
   "picker.hour": "Година",
   "picker.minute": "Хвилина",
   "picker.month": "Місяць",
@@ -17,6 +18,7 @@
   "picker.required": "Виберіть значення.",
   "picker.requiredLabel": "Обов’язкове поле",
   "picker.startDate": "Дата початку",
+  "picker.to": "До",
   "picker.unavailable": "Ця дата або час недоступні.",
   "picker.year": "Рік",
   "title.pickTime": "Виберіть час"
