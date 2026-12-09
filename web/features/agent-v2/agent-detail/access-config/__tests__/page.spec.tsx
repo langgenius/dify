@@ -4,7 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { AgentPermission } from '@/features/agent-v2/acl'
 import { RESOURCE_ACCESS_SETTINGS_PAGE_SIZE } from '@/service/access-control/constants'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createDeferred } from '@/test/deferred'
 import { createAccessPolicyFixture } from '@/test/fixtures/access-policy'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { AgentAccessConfigPage } from '../page'
@@ -32,6 +34,8 @@ function setup({
   permissions = [AgentPermission.AccessConfig] as string[],
 } = {}) {
   const { wrapper, queryClient } = createConsoleQueryWrapper({
+    // Like the app's client: a write refreshes its domain in the background.
+    queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }),
     systemFeatures: { rbac_enabled: true },
   })
   const detailKey = consoleQuery.agent.byAgentId.get.queryKey({ input: { params } })
@@ -150,11 +154,16 @@ describe('AgentAccessConfigPage', () => {
 
   it('updates automatic inclusion and refreshes resource permissions', async () => {
     const user = userEvent.setup()
-    const { queryClient, detailKey } = setup()
+    const { queryClient } = setup()
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
     await user.click(inclusionSwitch())
     await waitFor(() => expect(inclusionSwitch()).toHaveAttribute('aria-checked', 'true'))
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: detailKey }))
+    // The agent detail refreshes through the fallback (`alsoInvalidate`).
+    await waitFor(() =>
+      expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toContainEqual([
+        ['console', 'agent', 'byAgentId', 'get'],
+      ]),
+    )
     const mutation = sent.find((req) => req.method === 'PUT')!
     expect(new URL(mutation.url).pathname).toMatch(/\/agents\/agent-1\/whitelist$/)
     expect(await mutation.json()).toEqual({ automatic_include_workspace_members: true })
@@ -273,12 +282,68 @@ describe('AgentAccessConfigPage', () => {
     })
     state.failUsers = true
     await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
-    await screen.findByRole('alert')
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
     state.failUsers = false
     await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
-    await screen.findByRole('row', {
-      name: new RegExp(`Member ${RESOURCE_ACCESS_SETTINGS_PAGE_SIZE}`),
+    expect(
+      await screen.findByRole('row', {
+        name: new RegExp(`Member ${RESOURCE_ACCESS_SETTINGS_PAGE_SIZE}`),
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('keeps the current members visible while another page of the same agent loads', async () => {
+    const user = userEvent.setup()
+    setup({
+      users: Array.from({ length: RESOURCE_ACCESS_SETTINGS_PAGE_SIZE + 1 }, (_, i) =>
+        createUser(`user-${i}`, `Member ${i}`),
+      ),
     })
+    const respond = request.getMockImplementation()!
+    const requestedNextPage = vi.fn()
+    request.mockImplementation(async (...args) => {
+      if (new URL(args[2].request.url).searchParams.get('page') === '2') {
+        requestedNextPage()
+        await new Promise(() => {})
+      }
+      return respond(...args)
+    })
+
+    await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+    await waitFor(() => expect(requestedNextPage).toHaveBeenCalled())
+    expect(screen.getByRole('row', { name: /Member 0/ })).toBeInTheDocument()
+  })
+
+  it('drops the previous agent members while another agent loads', async () => {
+    const otherAgentMembers = createDeferred()
+    const { rerender, queryClient } = setup()
+    queryClient.setQueryData(
+      consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: 'agent-2' } } }),
+      createAgentFixture({ permission_keys: [AgentPermission.AccessConfig] }),
+    )
+    const respond = request.getMockImplementation()!
+    const requestedOtherAgentMembers = vi.fn()
+    request.mockImplementation(async (...args) => {
+      const { pathname } = new URL(args[2].request.url)
+      if (pathname.endsWith('/agents/agent-2/user-access-policies')) {
+        requestedOtherAgentMembers()
+        await otherAgentMembers.promise
+        return Response.json({
+          data: [createUser('mia', 'Mia')],
+          pagination: { current_page: 1, per_page: 20, total_count: 1, total_pages: 1 },
+        })
+      }
+      return respond(...args)
+    })
+    expect(screen.getByRole('row', { name: /Evan/ })).toBeInTheDocument()
+
+    rerender(<AgentAccessConfigPage agentId="agent-2" />)
+
+    await waitFor(() => expect(requestedOtherAgentMembers).toHaveBeenCalled())
+    expect(screen.queryByRole('row', { name: /Evan/ })).not.toBeInTheDocument()
+
+    otherAgentMembers.resolve()
+    expect(await screen.findByRole('row', { name: /Mia/ })).toBeInTheDocument()
   })
 
   it('removes management UI when access_config is revoked', async () => {

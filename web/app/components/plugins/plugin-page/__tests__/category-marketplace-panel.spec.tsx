@@ -21,21 +21,18 @@ const { getInstalledIds, search, declaration } = vi.hoisted(() => ({
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.installedIds.get': getInstalledIds,
       'workspaces.current.plugin.list.installations.ids.post': async () => ({ plugins: [] }),
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
+      'workspaces.current.plugin.marketplace.pkg.get': declaration,
       'workspaces.current.plugin.permission.fetch.get': async () => ({
         install_permission: PermissionType.everyone,
         debug_permission: PermissionType.everyone,
       }),
-      'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
-      'workspaces.current.plugin.marketplace.pkg.get': declaration,
     }),
   }
 })
@@ -128,6 +125,7 @@ it.each([Category.trigger, Category.agent, Category.extension])(
           category,
           query: 'calendar',
           tags: ['search'],
+          exclude: [installed.plugin_id],
           page: 1,
           page_size: 30,
           sort_by: 'install_count',
@@ -136,7 +134,9 @@ it.each([Category.trigger, Category.agent, Category.extension])(
       },
       expect.anything(),
     )
-    const link = screen.getByRole('link', { name: 'plugin.marketplace.difyMarketplace' })
+    const link = screen.getByRole('link', {
+      name: 'plugin.marketplace.difyMarketplace common.operation.opensInNewTab',
+    })
     const url = new URL(link.getAttribute('href')!, window.location.origin)
     expect(url.pathname).toBe(`/plugins/${category}`)
     expect(url.searchParams.get('theme')).toBe('light')
@@ -150,8 +150,8 @@ it('shows provider information and opens the selected package in the real instal
   expect(card.getByText('langgenius')).toBeVisible()
   expect(card.getByText('Calendar events')).toBeVisible()
   expect(card.getByText('42')).toBeVisible()
-  expect(card.getByText('search')).toBeVisible()
-  expect(card.getByText('agent')).toBeVisible()
+  expect(card.getByText('SEARCH')).toBeVisible()
+  expect(card.getByText('AGENT')).toBeVisible()
   await user.click(
     card.getByRole('button', { name: 'plugin.detailPanel.operation.install Calendar' }),
   )
@@ -179,10 +179,10 @@ it.each(['CLOUD', 'COMMUNITY', 'ENTERPRISE'] as const)(
     expect(url.pathname).toBe(`${edition === 'CLOUD' ? '/plugins' : '/plugin'}/langgenius/calendar`)
     expect(url.searchParams.get('language')).toBe('en-US')
     expect(url.searchParams.get('theme')).toBe('light')
-    if (edition !== 'CLOUD') {
-      expect(url.origin).toBe('https://marketplace.dify.ai')
-      expect(url.searchParams.get('source')).toBe(window.location.origin)
-    }
+    expect(url.origin).toBe(
+      edition === 'CLOUD' ? window.location.origin : 'https://marketplace.dify.ai',
+    )
+    expect(url.searchParams.get('source')).toBe(edition === 'CLOUD' ? null : window.location.origin)
     expect(link).toHaveAttribute('target', '_blank')
     expect(link).toHaveAttribute('rel', 'noopener noreferrer')
   },

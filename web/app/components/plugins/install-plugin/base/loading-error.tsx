@@ -1,12 +1,10 @@
 'use client'
-import type { FC } from 'react'
 import { CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
-import { RiCloseLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/plugins/card/base/placeholder'
 
-const LoadingError: FC = () => {
+const LoadingError = () => {
   const { t } = useTranslation(['plugin'])
   return (
     <div className="flex items-center space-x-2">
@@ -20,11 +18,14 @@ const LoadingError: FC = () => {
                 className="i-custom-vender-other-group h-4 w-3.5 text-text-quaternary"
               />
             </div>
-            <div className="absolute -right-1 -bottom-1 rounded-full border-2 border-components-panel-bg bg-state-destructive-solid">
-              <RiCloseLine className="size-3 text-text-primary-on-surface" />
+            <div className="absolute -inset-e-1 -bottom-1 rounded-full border-2 border-components-panel-bg bg-state-destructive-solid">
+              <span
+                aria-hidden="true"
+                className="i-ri-close-line size-3 text-text-primary-on-surface"
+              />
             </div>
           </div>
-          <div className="ml-3 grow">
+          <div className="ms-3 grow">
             <div className="flex h-5 items-center system-md-semibold text-text-destructive">
               {t(($) => $['installModal.pluginLoadError'], { ns: 'plugin' })}
             </div>
@@ -38,4 +39,4 @@ const LoadingError: FC = () => {
     </div>
   )
 }
-export default React.memo(LoadingError)
+export default memo(LoadingError)

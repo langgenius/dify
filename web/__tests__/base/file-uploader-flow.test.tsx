@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import FileUploaderInChatInput from '@/app/components/base/file-uploader/file-uploader-in-chat-input'
-import { FileContextProvider } from '@/app/components/base/file-uploader/store'
+import { FileContextProvider } from '@/app/components/base/file-uploader/provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { TransferMethod } from '@/types/app'
 

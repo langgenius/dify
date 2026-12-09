@@ -2,7 +2,9 @@
 
 import type { Ref } from 'react'
 import type { KnowledgeFsUploadPhase } from './knowledge-fs-upload'
+import type { FileScanFailure } from '@/features/file-scan/scan-failure'
 import { Button } from '@langgenius/dify-ui/button'
+import { FileDropTrigger } from '@langgenius/dify-ui/file-drop'
 import {
   useCallback,
   useEffect,
@@ -17,12 +19,7 @@ import { toast } from '@/app/notifications'
 import { ModelCostNotice } from '../components/model-cost-notice'
 import { DocumentUploadFileList } from './file-list'
 import { DocumentUploadPlanNotice } from './plan-notice'
-import {
-  DOCUMENT_UPLOAD_ACCEPT,
-  documentUploadFingerprint,
-  documentUploadIssue,
-  uniqueDocumentUploadFiles,
-} from './policy'
+import { documentUploadFingerprint, documentUploadIssue, uniqueDocumentUploadFiles } from './policy'
 
 export type DocumentUploadFormHandle = {
   addFiles: (files: File[]) => void
@@ -36,6 +33,8 @@ type DocumentUploadFormProps = {
   onFilesAdded: (files: File[]) => Promise<void>
   onFileRemoved: (file: File) => void
   onSubmit: (files: File[]) => Promise<boolean>
+  /** Malware-scan rejections of the last upload attempt. */
+  uploadFailures?: ReadonlyMap<File, FileScanFailure>
   uploadProgress?: ReadonlyMap<File, KnowledgeFsUploadPhase>
   uploading: boolean
   ref?: Ref<DocumentUploadFormHandle>
@@ -49,6 +48,7 @@ export function DocumentUploadForm({
   onFilesAdded,
   onFileRemoved,
   onSubmit,
+  uploadFailures = new Map(),
   uploadProgress = new Map(),
   uploading,
   ref,
@@ -56,7 +56,6 @@ export function DocumentUploadForm({
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeCreate'])
   const { t: tCommon } = useTranslation(['common'])
   const { t: tDatasetCreation } = useTranslation(['datasetCreation'])
-  const inputRef = useRef<HTMLInputElement>(null)
   const modelCostNoticeId = useId()
   const initialFilesAnnouncedRef = useRef(false)
   const filesRef = useRef(initialFiles)
@@ -68,7 +67,12 @@ export function DocumentUploadForm({
     () => files.filter((file) => !documentUploadIssue(file, fileSizeLimitMb)),
     [fileSizeLimitMb, files],
   )
-  const remainingFiles = validFiles.filter((file) => uploadProgress.get(file) !== 'completed')
+  // A file the malware scan rejected for good cannot be claimed again.
+  const remainingFiles = validFiles.filter(
+    (file) =>
+      uploadProgress.get(file) !== 'completed' && uploadFailures.get(file)?.retryable !== false,
+  )
+  const hasCompletedFiles = validFiles.some((file) => uploadProgress.get(file) === 'completed')
   const canRetryRemainingFiles = !uploading && remainingFiles.length < validFiles.length
   const effectiveUploadProgress = useMemo(() => {
     const progress = new Map(uploadProgress)
@@ -142,33 +146,7 @@ export function DocumentUploadForm({
         void onSubmit(validFiles)
       }}
     >
-      <input
-        ref={inputRef}
-        multiple={supportBatchUpload}
-        hidden
-        accept={DOCUMENT_UPLOAD_ACCEPT}
-        aria-label={t(($) => $.uploadDocuments, { ns: 'knowledgeCreate' })}
-        tabIndex={-1}
-        type="file"
-        onChange={(event) => {
-          addFiles([...(event.currentTarget.files ?? [])])
-          event.currentTarget.value = ''
-        }}
-      />
-      <button
-        className="flex h-41 w-full flex-col items-center justify-center gap-2 rounded-xl border-[1.5px] border-dashed border-divider-deep bg-background-section px-6 text-center outline-hidden transition-colors hover:border-state-accent-solid hover:bg-state-accent-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:opacity-50"
-        disabled={uploading}
-        type="button"
-        onClick={() => inputRef.current?.click()}
-        onDragOver={(event) => {
-          event.preventDefault()
-          event.dataTransfer.dropEffect = uploading ? 'none' : 'copy'
-        }}
-        onDrop={(event) => {
-          event.preventDefault()
-          if (!uploading) addFiles([...event.dataTransfer.files])
-        }}
-      >
+      <FileDropTrigger className="flex h-41 w-full flex-col items-center justify-center gap-2 rounded-xl border-[1.5px] border-dashed border-divider-deep bg-background-section px-6 text-center transition-colors hover:border-state-accent-solid hover:bg-state-accent-hover disabled:opacity-50">
         <span className="flex size-11 items-center justify-center rounded-[10px] bg-components-icon-bg-midnight-soft">
           <span aria-hidden className="i-ri-file-text-fill size-5.5 text-text-accent" />
         </span>
@@ -178,7 +156,7 @@ export function DocumentUploadForm({
         <span className="text-[12px] leading-3.75 font-normal text-text-placeholder">
           {t(($) => $.documentUploadFormats, { size: fileSizeLimitMb })}
         </span>
-      </button>
+      </FileDropTrigger>
 
       <DocumentUploadPlanNotice fileSizeLimitMb={fileSizeLimitMb} />
 
@@ -202,7 +180,11 @@ export function DocumentUploadForm({
               file,
               id: documentUploadFingerprint(file),
             }))}
+            uploadFailures={uploadFailures}
             uploadProgress={effectiveUploadProgress}
+            onRetry={(item) => {
+              if (!uploading) void onSubmit([item.file])
+            }}
             onRemove={(item) => {
               filesRef.current = filesRef.current.filter((file) => file !== item.file)
               setFiles(filesRef.current)
@@ -229,7 +211,12 @@ export function DocumentUploadForm({
 
       <div className="flex justify-end gap-3 pt-5">
         <Button disabled={uploading} type="button" onClick={onCancel}>
-          {tCommon(($) => $['operation.cancel'])}
+          {/* Nothing is left to cancel once every remaining file is uploaded or rejected. */}
+          {tCommon(($) =>
+            hasCompletedFiles && !remainingFiles.length
+              ? $['operation.close']
+              : $['operation.cancel'],
+          )}
         </Button>
         <Button
           disabled={!remainingFiles.length}

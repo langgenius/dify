@@ -1,6 +1,5 @@
 import type { NodeTracing } from '@/types/workflow'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiArrowRightSLine, RiRestartFill } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
 
 type RetryLogTriggerProps = {
@@ -24,13 +23,19 @@ const RetryLogTrigger = ({ nodeInfo, onShowRetryResultList }: RetryLogTriggerPro
       onClick={handleShowRetryResultList}
     >
       <div className="flex items-center">
-        <RiRestartFill className="mr-0.5 size-4 shrink-0 text-components-button-tertiary-text" />
+        <span
+          aria-hidden="true"
+          className="me-0.5 i-ri-restart-fill size-4 shrink-0 text-components-button-tertiary-text"
+        />
         {t(($) => $['nodes.common.retry.retries'], {
           ns: 'workflow',
           num: retryDetail?.length ?? 0,
         })}
       </div>
-      <RiArrowRightSLine className="size-4 shrink-0 text-components-button-tertiary-text" />
+      <span
+        aria-hidden="true"
+        className="i-ri-arrow-right-s-line size-4 shrink-0 text-components-button-tertiary-text"
+      />
     </Button>
   )
 }

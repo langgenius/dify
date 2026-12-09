@@ -69,8 +69,8 @@ const DatasetAccessConfigPage = ({ datasetId }: DatasetAccessConfigPageProps) =>
   const {
     mutate: updateDatasetAutomaticIncludeWorkspaceMembers,
     isPending: isUpdatingDatasetAutomaticIncludeWorkspaceMembers,
-  } = useUpdateDatasetAutomaticIncludeWorkspaceMembers(datasetId)
-  const { mutate: updateDatasetUserAccessSettings } = useUpdateDatasetUserAccessSettings(datasetId)
+  } = useUpdateDatasetAutomaticIncludeWorkspaceMembers()
+  const { mutate: updateDatasetUserAccessSettings } = useUpdateDatasetUserAccessSettings()
   const {
     mutate: removeDatasetAccessPolicyMemberBindings,
     mutateAsync: removeDatasetAccessPolicyMemberBindingsAsync,
@@ -101,14 +101,21 @@ const DatasetAccessConfigPage = ({ datasetId }: DatasetAccessConfigPageProps) =>
 
       if (!nextValue) setCurrentPage(1)
       setOptimisticAutomaticIncludeWorkspaceMembers(nextValue)
-      updateDatasetAutomaticIncludeWorkspaceMembers(nextValue, {
-        onError: () => setOptimisticAutomaticIncludeWorkspaceMembers(null),
-        onSuccess: () => setOptimisticAutomaticIncludeWorkspaceMembers(null),
-      })
+      updateDatasetAutomaticIncludeWorkspaceMembers(
+        {
+          params: { dataset_id: datasetId },
+          body: { automatic_include_workspace_members: nextValue },
+        },
+        {
+          onError: () => setOptimisticAutomaticIncludeWorkspaceMembers(null),
+          onSuccess: () => setOptimisticAutomaticIncludeWorkspaceMembers(null),
+        },
+      )
     },
     [
       automaticIncludeWorkspaceMembers,
       canAccessConfig,
+      datasetId,
       updateDatasetAutomaticIncludeWorkspaceMembers,
     ],
   )
@@ -119,11 +126,14 @@ const DatasetAccessConfigPage = ({ datasetId }: DatasetAccessConfigPageProps) =>
 
       setUpdatingAccountId(accountId)
       updateDatasetUserAccessSettings(
-        { accountId, accessPolicyIds },
+        {
+          params: { dataset_id: datasetId, target_account_id: accountId },
+          body: { access_policy_ids: accessPolicyIds },
+        },
         { onSettled: () => setUpdatingAccountId(null) },
       )
     },
-    [canAccessConfig, updateDatasetUserAccessSettings],
+    [canAccessConfig, datasetId, updateDatasetUserAccessSettings],
   )
 
   const handleAddAccessSubject = useCallback(
@@ -139,7 +149,10 @@ const DatasetAccessConfigPage = ({ datasetId }: DatasetAccessConfigPageProps) =>
 
       setUpdatingAccountId(accountId)
       updateDatasetUserAccessSettings(
-        { accountId, accessPolicyIds },
+        {
+          params: { dataset_id: datasetId, target_account_id: accountId },
+          body: { access_policy_ids: accessPolicyIds },
+        },
         {
           onSuccess: () => setCurrentPage(lastPageAfterAdd),
           onSettled: () => setUpdatingAccountId(null),
@@ -148,6 +161,7 @@ const DatasetAccessConfigPage = ({ datasetId }: DatasetAccessConfigPageProps) =>
     },
     [
       canAccessConfig,
+      datasetId,
       datasetResourceWhitelist?.account_ids?.length,
       datasetUserAccessSettingsPagination?.total_count,
       automaticIncludeWorkspaceMembers,
@@ -231,7 +245,7 @@ const DatasetAccessConfigPage = ({ datasetId }: DatasetAccessConfigPageProps) =>
           {t(($) => $['accessRule.datasetDescription'], { ns: 'permission' })}
         </p>
       </header>
-      <div className="flex min-h-0 w-full max-w-240 flex-1 flex-col px-6 pt-8 pb-10 sm:pr-20 sm:pl-12.5">
+      <div className="flex min-h-0 w-full max-w-240 flex-1 flex-col px-6 pt-8 pb-10 sm:ps-12.5 sm:pe-20">
         <AccessRulesEditor
           className="min-h-0 w-full flex-1"
           rules={datasetAccessRules}

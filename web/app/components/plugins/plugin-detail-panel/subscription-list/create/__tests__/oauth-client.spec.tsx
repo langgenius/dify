@@ -20,11 +20,11 @@ const requests = vi.hoisted(() => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   const prefix = 'workspaces.current.triggerProvider.byProvider'
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       [`${prefix}.oauth.client.post`]: requests.configure,
       [`${prefix}.oauth.client.delete`]: requests.remove,
       [`${prefix}.subscriptions.oauth.authorize.get`]: requests.authorize,
@@ -157,10 +157,7 @@ it('reports removal errors and closes only when the retry succeeds', async () =>
   expect(onOpenChange).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: 'common.operation.remove' }))
   await waitFor(() => expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false))
-  expect(requests.remove).toHaveBeenLastCalledWith(
-    { params: { provider: 'provider-a' } },
-    { context: { silent: true } },
-  )
+  expect(requests.remove).toHaveBeenLastCalledWith({ params: { provider: 'provider-a' } })
 })
 
 it('continues authorization polling after errors and stops when verification succeeds', async () => {

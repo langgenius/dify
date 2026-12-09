@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next'
 import type { ReactElement } from 'react'
 import type { IterationNodeType } from '@/app/components/workflow/nodes/iteration/types'
 import type { NodeProps } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Infotip, InfotipContent, InfotipTitle, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
 
@@ -19,10 +20,10 @@ export const NodeHeaderMeta = ({ data, hasVarValue, isLoading, loopIndex, t }: H
   return (
     <>
       {data.type === BlockEnum.Iteration && (data as IterationNodeType).is_parallel && (
-        <div className="ml-1 flex items-center gap-1">
-          <span className="rounded-[5px] border border-text-warning px-1.25 py-0.75 system-2xs-medium-uppercase text-text-warning">
+        <div className="ms-1 flex items-center gap-1">
+          <Badge tone="warning">
             {t(($) => $['nodes.iteration.parallelModeUpper'], { ns: 'workflow' })}
-          </span>
+          </Badge>
           <Infotip>
             <InfotipTrigger
               aria-label={t(($) => $['nodes.iteration.parallelModeEnableTitle'], {
@@ -43,7 +44,7 @@ export const NodeHeaderMeta = ({ data, hasVarValue, isLoading, loopIndex, t }: H
         data._iterationIndex &&
         data._runningStatus === NodeRunningStatus.Running
       ) && (
-        <div className="mr-1.5 text-xs font-medium text-text-accent">
+        <div className="me-1.5 text-xs font-medium text-text-accent">
           {data._iterationIndex > data._iterationLength
             ? data._iterationLength
             : data._iterationIndex}

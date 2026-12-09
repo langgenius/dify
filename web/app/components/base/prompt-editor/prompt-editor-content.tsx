@@ -1,6 +1,6 @@
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { EditorState } from 'lexical'
-import type { FC } from 'react'
+import type { AriaAttributes, ComponentType, CSSProperties, ReactNode } from 'react'
 import type {
   ShortcutPopupDisplayMode,
   ShortcutPopupInsertHandler,
@@ -26,38 +26,43 @@ import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
 import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
-import * as React from 'react'
 import { AgentOutputBlock, AgentOutputBlockReplacementBlock } from './plugins/agent-output-block'
 import ComponentPickerBlock from './plugins/component-picker-block'
-import { ContextBlock, ContextBlockReplacementBlock } from './plugins/context-block'
-import { CurrentBlock, CurrentBlockReplacementBlock } from './plugins/current-block'
+import { ContextBlock } from './plugins/context-block'
+import ContextBlockReplacementBlock from './plugins/context-block/context-block-replacement-block'
+import { CurrentBlock } from './plugins/current-block'
+import CurrentBlockReplacementBlock from './plugins/current-block/current-block-replacement-block'
 import DraggableBlockPlugin from './plugins/draggable-plugin'
-import { ErrorMessageBlock, ErrorMessageBlockReplacementBlock } from './plugins/error-message-block'
-import { HistoryBlock, HistoryBlockReplacementBlock } from './plugins/history-block'
-import { HITLInputBlock, HITLInputBlockReplacementBlock } from './plugins/hitl-input-block'
-import { LastRunBlock, LastRunReplacementBlock } from './plugins/last-run-block'
+import { ErrorMessageBlock } from './plugins/error-message-block'
+import ErrorMessageBlockReplacementBlock from './plugins/error-message-block/error-message-block-replacement-block'
+import { HistoryBlock } from './plugins/history-block'
+import HistoryBlockReplacementBlock from './plugins/history-block/history-block-replacement-block'
+import { HITLInputBlock } from './plugins/hitl-input-block'
+import HITLInputBlockReplacementBlock from './plugins/hitl-input-block/hitl-input-block-replacement-block'
+import { LastRunBlock } from './plugins/last-run-block'
+import LastRunReplacementBlock from './plugins/last-run-block/last-run-block-replacement-block'
 import OnBlurBlock from './plugins/on-blur-or-focus-block'
 import Placeholder from './plugins/placeholder'
-import { QueryBlock, QueryBlockReplacementBlock } from './plugins/query-block'
-import { RequestURLBlock, RequestURLBlockReplacementBlock } from './plugins/request-url-block'
+import { QueryBlock } from './plugins/query-block'
+import QueryBlockReplacementBlock from './plugins/query-block/query-block-replacement-block'
+import { RequestURLBlock } from './plugins/request-url-block'
+import RequestURLBlockReplacementBlock from './plugins/request-url-block/request-url-block-replacement-block'
 import RosterReferenceBlock from './plugins/roster-reference-block'
 import ShortcutsPopupPlugin from './plugins/shortcuts-popup-plugin'
 import UpdateBlock from './plugins/update-block'
 import VariableBlock from './plugins/variable-block'
 import VariableValueBlock from './plugins/variable-value-block'
-import {
-  WorkflowVariableBlock,
-  WorkflowVariableBlockReplacementBlock,
-} from './plugins/workflow-variable-block'
+import { WorkflowVariableBlock } from './plugins/workflow-variable-block'
+import WorkflowVariableBlockReplacementBlock from './plugins/workflow-variable-block/workflow-variable-block-replacement-block'
 
 type ShortcutPopup = {
   hotkey: HotkeyChord
   displayMode?: ShortcutPopupDisplayMode
-  Popup: React.ComponentType<{ onClose: () => void; onInsert: ShortcutPopupInsertHandler }>
+  Popup: ComponentType<{ onClose: () => void; onInsert: ShortcutPopupInsertHandler }>
 }
 
 type PromptEditorContentAriaProps = Pick<
-  React.AriaAttributes,
+  AriaAttributes,
   | 'aria-controls'
   | 'aria-haspopup'
   | 'aria-label'
@@ -72,9 +77,9 @@ type PromptEditorContentProps = PromptEditorContentAriaProps & {
   id?: string
   compact?: boolean
   className?: string
-  placeholder?: string | React.ReactNode
+  placeholder?: string | ReactNode
   placeholderClassName?: string
-  style?: React.CSSProperties
+  style?: CSSProperties
   shortcutPopups: ShortcutPopup[]
   contextBlock?: ContextBlockType
   queryBlock?: QueryBlockType
@@ -102,14 +107,14 @@ type PromptEditorContentProps = PromptEditorContentAriaProps & {
 const getShortcutPopupKey = (
   hotkey: HotkeyChord,
   displayMode: ShortcutPopupDisplayMode | undefined,
-  Popup: React.ComponentType<{ onClose: () => void; onInsert: ShortcutPopupInsertHandler }>,
+  Popup: ComponentType<{ onClose: () => void; onInsert: ShortcutPopupInsertHandler }>,
 ) => {
   const popupKey = Popup.displayName ?? Popup.name ?? 'Popup'
 
   return `${popupKey}:${displayMode ?? 'default'}:${hotkey}`
 }
 
-const PromptEditorContent: FC<PromptEditorContentProps> = ({
+const PromptEditorContent = ({
   'aria-controls': ariaControls,
   'aria-haspopup': ariaHasPopup,
   'aria-label': ariaLabel,
@@ -146,7 +151,7 @@ const PromptEditorContent: FC<PromptEditorContentProps> = ({
   instanceId,
   floatingAnchorElem,
   onEditorChange,
-}) => {
+}: PromptEditorContentProps) => {
   return (
     <>
       <RichTextPlugin
@@ -171,11 +176,7 @@ const PromptEditorContent: FC<PromptEditorContentProps> = ({
           />
         }
         placeholder={
-          <Placeholder
-            value={placeholder}
-            className={cn('truncate', placeholderClassName)}
-            compact={compact}
-          />
+          <Placeholder value={placeholder} className={placeholderClassName} compact={compact} />
         }
         ErrorBoundary={LexicalErrorBoundary}
       />

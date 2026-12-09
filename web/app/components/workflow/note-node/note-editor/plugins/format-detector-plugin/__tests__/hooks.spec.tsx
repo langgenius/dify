@@ -6,8 +6,7 @@ import {
   renderLexicalEditor,
   waitForEditorReady,
 } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
-import NoteEditorContext from '../../../context'
-import { createNoteEditorStore } from '../../../store'
+import { createNoteEditorStore, NoteEditorContext } from '../../../store'
 import { useFormatDetector } from '../hooks'
 
 const Detector = () => {
@@ -21,9 +20,9 @@ const setup = async () => {
     namespace: 'note-format-detector',
     nodes: [LinkNode, ListNode, ListItemNode],
     children: (
-      <NoteEditorContext.Provider value={store}>
+      <NoteEditorContext value={store}>
         <Detector />
-      </NoteEditorContext.Provider>
+      </NoteEditorContext>
     ),
   })
   const editor = await waitForEditorReady(view.getEditor)

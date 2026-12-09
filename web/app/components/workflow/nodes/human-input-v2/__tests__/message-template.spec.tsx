@@ -3,10 +3,7 @@ import type {
   PostAppsByAppIdAdvancedChatWorkflowsDraftHumanInputNodesByNodeIdMessageTemplateTestData,
   PostAppsByAppIdWorkflowsDraftHumanInputNodesByNodeIdMessageTemplateTestData,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type {
-  ChannelSummary,
-  ListChannelsResponse,
-} from '@dify/contracts/api/console/workspaces/types.gen'
+import type { HumanInputTestChannelsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ComponentProps } from 'react'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import type { Shape } from '@/app/components/workflow/hooks-store/store'
@@ -22,12 +19,14 @@ import { EditorResourceScope } from '@/app/components/workflow/editor-resource/p
 import { HooksStoreContextProvider } from '@/app/components/workflow/hooks-store/provider'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
+import { createHttpError } from '@/service/http-error'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createDeferred } from '@/test/deferred'
 import MessageTemplate from '../components/message-template'
 import { createChannelsQueryClient } from './channel-fixtures'
 
 const mocks = vi.hoisted(() => ({
+  channels: vi.fn<() => Promise<HumanInputTestChannelsResponse>>(),
   syncDraft: vi.fn<Shape['doSyncWorkflowDraft']>(),
   workflowTest:
     vi.fn<
@@ -71,6 +70,7 @@ vi.mock('@/service/console', async (importOriginal) => {
         (input) => mocks.chatflowTest(input),
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.humanInput.v2.testChannels.get': mocks.channels,
       'apps.byAppId.workflows.draft.humanInput.nodes.byNodeId.messageTemplate.test.post':
         mocks.workflowTest,
       'apps.byAppId.advancedChat.workflows.draft.humanInput.nodes.byNodeId.messageTemplate.test.post':
@@ -118,7 +118,7 @@ const TemplateEnvironment = ({ props, hooksStoreProps, resource }: TemplateEnvir
 const renderTemplate = (
   overrides: Partial<ComponentProps<typeof MessageTemplate>> = {},
   storeOverrides: Partial<Shape> = {},
-  configuredProviders?: ChannelSummary['provider'][],
+  configuredProviders?: HumanInputTestChannelsResponse['channels'],
   resource: EditorResource = {
     kind: 'app',
     collaborationEnabled: false,
@@ -200,6 +200,7 @@ const expectNoTemplateTest = () => {
 
 describe('Human Input v2 Message Template', () => {
   beforeEach(() => {
+    mocks.channels.mockResolvedValue({ channels: ['email', 'slack'] })
     mocks.workflowTest.mockResolvedValue({})
     mocks.chatflowTest.mockResolvedValue({})
     mocks.syncDraft.mockImplementation(async (_notRefresh, callbacks) => {
@@ -410,44 +411,67 @@ describe('Human Input v2 Message Template', () => {
     },
   )
 
+  async function prepareValidationCorrection(
+    openEditor: (user: ReturnType<typeof userEvent.setup>) => Promise<void>,
+    submit: (user: ReturnType<typeof userEvent.setup>) => Promise<void>,
+    body: string,
+    error: string,
+  ) {
+    const user = userEvent.setup()
+    const { props } = renderTemplate()
+    await openEditor(user)
+    await setBody(body)
+
+    expect(screen.queryByText(`workflow.nodes.humanInputV2.error.${error}`)).not.toBeInTheDocument()
+    await submit(user)
+    expect(screen.getByText(`workflow.nodes.humanInputV2.error.${error}`)).toBeInTheDocument()
+    await waitFor(() => expect(getBodyEditor()).toHaveFocus())
+    expect(props.onChange).not.toHaveBeenCalled()
+    expect(mocks.syncDraft).not.toHaveBeenCalled()
+    expectNoTemplateTest()
+
+    await setBody('Review {{#url#}}')
+    expect(screen.queryByText(`workflow.nodes.humanInputV2.error.${error}`)).not.toBeInTheDocument()
+    return { user, props }
+  }
+
   it.each([
-    { action: 'save', body: 'Review this request', error: 'requestURLRequired' },
-    { action: 'save', body: 'Review {{#url#}} or {{#url#}}', error: 'requestURLDuplicate' },
-    { action: 'test', body: 'Review this request', error: 'requestURLRequired' },
-    { action: 'test', body: 'Review {{#url#}} or {{#url#}}', error: 'requestURLDuplicate' },
+    { body: 'Review this request', error: 'requestURLRequired' },
+    { body: 'Review {{#url#}} or {{#url#}}', error: 'requestURLDuplicate' },
   ])(
-    'waits for $action before validating $error, then clears it when corrected',
-    async ({ action, body, error }) => {
-      const user = userEvent.setup()
-      const { props } = renderTemplate()
-      if (action === 'test') await openTest(user)
-      else await openTemplate(user)
-      await setBody(body)
+    'waits for save before validating $error, then clears it when corrected',
+    async ({ body, error }) => {
+      const clickSave = async (user: ReturnType<typeof userEvent.setup>) =>
+        user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+      const { user, props } = await prepareValidationCorrection(
+        openTemplate,
+        clickSave,
+        body,
+        error,
+      )
 
-      expect(
-        screen.queryByText(`workflow.nodes.humanInputV2.error.${error}`),
-      ).not.toBeInTheDocument()
-      if (action === 'test') await sendTest(user)
-      else await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
-      expect(screen.getByText(`workflow.nodes.humanInputV2.error.${error}`)).toBeInTheDocument()
-      await waitFor(() => expect(getBodyEditor()).toHaveFocus())
-      expect(props.onChange).not.toHaveBeenCalled()
-      expect(mocks.syncDraft).not.toHaveBeenCalled()
-      expectNoTemplateTest()
+      await clickSave(user)
+      expect(props.onChange).toHaveBeenCalledOnce()
+      expect(props.onChange).toHaveBeenCalledWith({
+        subject: 'Original subject',
+        body: 'Review {{#url#}}',
+      })
+    },
+  )
 
-      await setBody('Review {{#url#}}')
+  it.each([
+    { body: 'Review this request', error: 'requestURLRequired' },
+    { body: 'Review {{#url#}} or {{#url#}}', error: 'requestURLDuplicate' },
+  ])(
+    'waits for test before validating $error, then clears it when corrected',
+    async ({ body, error }) => {
+      const { user, props } = await prepareValidationCorrection(openTest, sendTest, body, error)
+
+      await sendTest(user)
       expect(
-        screen.queryByText(`workflow.nodes.humanInputV2.error.${error}`),
-      ).not.toBeInTheDocument()
-      if (action === 'test') {
-        await sendTest(user)
-        expect(
-          await screen.findByText('workflow.nodes.humanInputV2.template.testCompleted'),
-        ).toBeInTheDocument()
-        expect(mocks.workflowTest).toHaveBeenCalledOnce()
-      } else {
-        await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
-      }
+        await screen.findByText('workflow.nodes.humanInputV2.template.testCompleted'),
+      ).toBeInTheDocument()
+      expect(mocks.workflowTest).toHaveBeenCalledOnce()
       expect(props.onChange).toHaveBeenCalledOnce()
       expect(props.onChange).toHaveBeenCalledWith({
         subject: 'Original subject',
@@ -497,24 +521,39 @@ describe('Human Input v2 Message Template', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('defaults to the configured IM channel when Email is not configured', async () => {
-    const user = userEvent.setup()
-    renderTemplate({}, {}, ['slack'])
-    await openTest(user)
+  it.each(['workflow', 'advanced-chat'] as const)(
+    'loads test channels and sends the configured IM test in %s',
+    async (mode) => {
+      const user = userEvent.setup()
+      mocks.channels.mockResolvedValue({ channels: ['slack'] })
+      const { queryClient } = renderTemplate({}, {}, undefined, {
+        kind: 'app',
+        appId: 'app-template-test',
+        mode,
+        collaborationEnabled: false,
+      })
+      queryClient.removeQueries({
+        queryKey: consoleQuery.workspaces.current.humanInput.v2.testChannels.get.key(),
+      })
+      await openTest(user)
 
-    expect(
-      screen.getByRole('combobox', { name: 'workflow.nodes.humanInputV2.template.testChannel' }),
-    ).toHaveTextContent('workflow.nodes.humanInputV2.debug.channel.slack')
-    await sendTest(user)
+      expect(mocks.channels).toHaveBeenCalledTimes(1)
 
-    expect(
-      await screen.findByText('workflow.nodes.humanInputV2.template.testCompleted'),
-    ).toBeInTheDocument()
-    expect(mocks.workflowTest).toHaveBeenCalledWith({
-      params: { app_id: 'app-template-test', node_id: 'human-input-v2' },
-      body: { channel: 'slack', inputs: {} },
-    })
-  })
+      expect(
+        screen.getByRole('combobox', { name: 'workflow.nodes.humanInputV2.template.testChannel' }),
+      ).toHaveTextContent('workflow.nodes.humanInputV2.debug.channel.slack')
+      await sendTest(user)
+
+      expect(
+        await screen.findByText('workflow.nodes.humanInputV2.template.testCompleted'),
+      ).toBeInTheDocument()
+      const send = mode === 'workflow' ? mocks.workflowTest : mocks.chatflowTest
+      expect(send).toHaveBeenCalledWith({
+        params: { app_id: 'app-template-test', node_id: 'human-input-v2' },
+        body: { channel: 'slack', inputs: {} },
+      })
+    },
+  )
 
   it('does not save or send a test when the workspace has no configured channels', async () => {
     const user = userEvent.setup()
@@ -536,13 +575,13 @@ describe('Human Input v2 Message Template', () => {
     const { queryClient } = renderTemplate()
     await openTest(user)
     const channelQueryKey =
-      consoleQuery.workspaces.current.humanInput.v2.channels.get.queryOptions().queryKey
-    const configured = queryClient.getQueryData<ListChannelsResponse>(channelQueryKey)
+      consoleQuery.workspaces.current.humanInput.v2.testChannels.get.queryKey()
+    const configured = queryClient.getQueryData(channelQueryKey)
 
     await act(async () => {
       queryClient.setQueryData(channelQueryKey, {
-        channels: configured?.channels.filter((channel) => channel.kind === 'im') ?? [],
-      } satisfies ListChannelsResponse)
+        channels: configured?.channels.filter((channel) => channel !== 'email') ?? [],
+      } satisfies HumanInputTestChannelsResponse)
     })
 
     await waitFor(() =>
@@ -577,13 +616,12 @@ describe('Human Input v2 Message Template', () => {
     await sendTest(user)
     expect(mocks.syncDraft).toHaveBeenCalledTimes(1)
 
-    const queryKey =
-      consoleQuery.workspaces.current.humanInput.v2.channels.get.queryOptions().queryKey
-    const configured = queryClient.getQueryData<ListChannelsResponse>(queryKey)
+    const queryKey = consoleQuery.workspaces.current.humanInput.v2.testChannels.get.queryKey()
+    const configured = queryClient.getQueryData(queryKey)
     await act(async () => {
       queryClient.setQueryData(queryKey, {
-        channels: configured?.channels.filter((channel) => channel.kind === 'im') ?? [],
-      } satisfies ListChannelsResponse)
+        channels: configured?.channels.filter((channel) => channel !== 'email') ?? [],
+      } satisfies HumanInputTestChannelsResponse)
     })
     await waitFor(() =>
       expect(screen.getByRole('combobox')).toHaveTextContent(
@@ -623,7 +661,7 @@ describe('Human Input v2 Message Template', () => {
           }
         }),
     )
-    const { props } = renderTemplate({}, {}, ['resend', 'lark'], {
+    const { props } = renderTemplate({}, {}, ['email', 'lark'], {
       kind: 'app',
       collaborationEnabled: false,
       appId: 'app-template-test',
@@ -661,62 +699,73 @@ describe('Human Input v2 Message Template', () => {
     expect(otherService).not.toHaveBeenCalled()
   })
 
-  it.each(['app changes', 'run permission is revoked'] as const)(
-    'does not send a stale test when %s while the draft save is pending',
-    async (change) => {
-      const user = userEvent.setup()
-      let completeSave = () => {}
-      mocks.syncDraft.mockImplementationOnce(
-        (_notRefresh, callbacks) =>
-          new Promise((resolve) => {
-            completeSave = () => {
-              callbacks?.onSuccess?.()
-              resolve({ hash: 'saved-before-context-change', updatedAt: 3 })
-            }
-          }),
-      )
-      const { rerenderEnvironment } = renderTemplate()
-      await openTest(user)
-      await sendTest(user)
-      expect(mocks.syncDraft).toHaveBeenCalledTimes(1)
-      expect(getSubjectEditor()).toHaveAttribute('contenteditable', 'false')
-      expect(getSubjectEditor()).toHaveAttribute('aria-disabled', 'true')
+  async function startPendingTestSave() {
+    const user = userEvent.setup()
+    let completeSave = () => {}
+    mocks.syncDraft.mockImplementationOnce(
+      (_notRefresh, callbacks) =>
+        new Promise((resolve) => {
+          completeSave = () => {
+            callbacks?.onSuccess?.()
+            resolve({ hash: 'saved-before-context-change', updatedAt: 3 })
+          }
+        }),
+    )
+    const { rerenderEnvironment } = renderTemplate()
+    await openTest(user)
+    await sendTest(user)
+    expect(mocks.syncDraft).toHaveBeenCalledTimes(1)
+    expect(getSubjectEditor()).toHaveAttribute('contenteditable', 'false')
+    expect(getSubjectEditor()).toHaveAttribute('aria-disabled', 'true')
+    return {
+      rerenderEnvironment,
+      finishSave: () => act(async () => completeSave()),
+    }
+  }
 
-      if (change === 'app changes') {
-        rerenderEnvironment({
-          resource: {
-            kind: 'app',
-            collaborationEnabled: false,
-            appId: 'another-app',
-            mode: 'workflow',
-          },
-        })
-      } else {
-        rerenderEnvironment({
-          hooksStoreProps: {
-            doSyncWorkflowDraft: mocks.syncDraft,
-            accessControl: {
-              canEdit: true,
-              canRun: false,
-              canImportExportDSL: true,
-              canReleaseAndVersion: true,
-            },
-          },
-        })
-      }
-      await act(async () => completeSave())
+  it('does not send a stale test when app changes while the draft save is pending', async () => {
+    const { rerenderEnvironment, finishSave } = await startPendingTestSave()
 
-      expectNoTemplateTest()
-      expect(
-        screen.queryByText('workflow.nodes.humanInputV2.template.testCompleted'),
-      ).not.toBeInTheDocument()
-      if (change === 'run permission is revoked') {
-        expect(
-          screen.queryByRole('button', { name: 'workflow.nodes.humanInputV2.template.test' }),
-        ).not.toBeInTheDocument()
-      }
-    },
-  )
+    rerenderEnvironment({
+      resource: {
+        kind: 'app',
+        collaborationEnabled: false,
+        appId: 'another-app',
+        mode: 'workflow',
+      },
+    })
+    await finishSave()
+
+    expectNoTemplateTest()
+    expect(
+      screen.queryByText('workflow.nodes.humanInputV2.template.testCompleted'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('does not send a stale test when run permission is revoked while the draft save is pending', async () => {
+    const { rerenderEnvironment, finishSave } = await startPendingTestSave()
+
+    rerenderEnvironment({
+      hooksStoreProps: {
+        doSyncWorkflowDraft: mocks.syncDraft,
+        accessControl: {
+          canEdit: true,
+          canRun: false,
+          canImportExportDSL: true,
+          canReleaseAndVersion: true,
+        },
+      },
+    })
+    await finishSave()
+
+    expectNoTemplateTest()
+    expect(
+      screen.queryByText('workflow.nodes.humanInputV2.template.testCompleted'),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'workflow.nodes.humanInputV2.template.test' }),
+    ).not.toBeInTheDocument()
+  })
 
   it.each(['failed', 'skipped'] as const)(
     'does not send against a %s draft save',
@@ -763,6 +812,23 @@ describe('Human Input v2 Message Template', () => {
     expect(
       screen.getByRole('button', { name: 'workflow.nodes.humanInputV2.template.saveAndTest' }),
     ).toBeEnabled()
+  })
+
+  it('reports the test failure over a generic server message', async () => {
+    const user = userEvent.setup()
+    mocks.workflowTest.mockRejectedValueOnce(
+      createHttpError(new Response(null, { status: 400 }), {
+        code: 'bad_request',
+        message: 'Server says why',
+      }),
+    )
+    renderTemplate()
+    await openTest(user)
+    await sendTest(user)
+
+    expect(
+      await screen.findByText('workflow.nodes.humanInputV2.template.testFailed'),
+    ).toBeInTheDocument()
   })
 
   it('deduplicates subject and body variables, preserving zero and string-array input types', async () => {

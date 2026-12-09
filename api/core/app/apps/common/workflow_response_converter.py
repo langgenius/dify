@@ -60,7 +60,7 @@ from core.workflow.human_input_policy import (
     enrich_human_input_pause_reasons,
     resolve_variable_select_input_options,
 )
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+from core.workflow.nodes.human_input.pause_reason import HumanInputRequired, serialize_workflow_pause_reason
 from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
 from core.workflow.system_variables import SystemVariableKey, system_variables_to_mapping
@@ -87,12 +87,17 @@ from models.utils.trigger_endpoint import generate_trigger_plugin_icon_url
 from models.workflow import WorkflowRun
 from services.variable_truncator import BaseTruncator, DummyVariableTruncator, VariableTruncator
 
-# Maps the entry surface a workflow was invoked from to the HITL surface that
-# its resume tokens must be filtered for. Surfaces not in this map fall back to
-# the general priority ordering (typically CONSOLE > BACKSTAGE).
-_INVOKE_FROM_TO_HITL_SURFACE: Mapping[InvokeFrom, HumanInputSurface] = {
+# Live responses target the initiating entry. None explicitly means there is no
+# interactive form response surface; later access uses the endpoint's surface.
+_INVOKE_FROM_TO_HITL_SURFACE: Mapping[InvokeFrom, HumanInputSurface | None] = {
     InvokeFrom.SERVICE_API: HumanInputSurface.SERVICE_API,
     InvokeFrom.OPENAPI: HumanInputSurface.OPENAPI,
+    InvokeFrom.WEB_APP: HumanInputSurface.WEB_APP,
+    InvokeFrom.DEBUGGER: HumanInputSurface.CONSOLE,
+    InvokeFrom.EXPLORE: HumanInputSurface.CONSOLE,
+    InvokeFrom.TRIGGER: None,
+    InvokeFrom.VALIDATION: None,
+    InvokeFrom.PUBLISHED_PIPELINE: None,
 }
 
 NodeExecutionId = NewType("NodeExecutionId", str)
@@ -124,10 +129,11 @@ class _HumanInputPauseOutput:
 class WorkflowResponseConverter:
     @staticmethod
     def human_input_v2_required_data(prepared: PreparedForm, *, node_id: str) -> HumanInputRequiredResponse.Data:
-        """Project Dify-owned form data into the existing HITL wire contract.
+        """Project an admitted runtime form into the HITL stream payload.
 
         Live execution supplies the node's snapshot; reconnect loads the form
-        from its run-owned v2 records. Neither path resolves a v1 token.
+        from its run-owned v2 records. The payload identifies the execution
+        that is waiting for the form.
         """
         reason = build_human_input_v2_pause_reason(
             prepared.form.resolved_form, form_id=prepared.form.id, node_id=node_id
@@ -135,6 +141,7 @@ class WorkflowResponseConverter:
         return HumanInputRequiredResponse.Data(
             form_version=reason.form_version,
             form_id=reason.form_id,
+            node_execution_id=prepared.form.node_execution_id,
             node_id=node_id,
             node_title=reason.node_title,
             form_content=reason.form_content,
@@ -397,7 +404,7 @@ class WorkflowResponseConverter:
         # order, including scheduling reasons interleaved with approval forms.
         for reason in event.reasons:
             if not isinstance(reason, HumanInputRequired):
-                pause_reasons.append(reason.model_dump(mode="json"))
+                pause_reasons.append(serialize_workflow_pause_reason(reason))
                 continue
             match reason.form_version:
                 case "1":
@@ -469,7 +476,7 @@ class WorkflowResponseConverter:
         *,
         task_id: str,
         workflow_run: WorkflowRun,
-        creator_user: Account | EndUser,
+        creator_user: Account | EndUser | None,
     ) -> WorkflowFinishStreamResponse:
         run_id = workflow_run.id
         elapsed_time = workflow_run.elapsed_time
@@ -481,6 +488,8 @@ class WorkflowResponseConverter:
         created_by: Mapping[str, object]
         user = creator_user
         match user:
+            case None:
+                created_by = {"id": workflow_run.created_by}
             case Account():
                 created_by = {
                     "id": user.id,
@@ -946,7 +955,12 @@ class WorkflowResponseConverter:
         task_id: str,
         variable_pool: ReadOnlyVariablePool,
     ) -> list[_HumanInputPauseOutput]:
-        """Resolve legacy inputs, access channels, and both V1 response payloads."""
+        """Build both V1 pause payloads from persisted forms for the initiating entry.
+
+        Requires a started run and existing forms. Tokens are restricted to the
+        response surface, or withheld for origins without an interactive entry.
+        Missing forms raise ValueError; resolving a response never changes them.
+        """
         if not reasons:
             return []
         run_id = self._ensure_workflow_run_id()
@@ -964,7 +978,7 @@ class WorkflowResponseConverter:
         stmt = select(HumanInputForm.id, HumanInputForm.expiration_time, HumanInputForm.form_definition).where(
             HumanInputForm.id.in_(form_ids)
         )
-        surface = _INVOKE_FROM_TO_HITL_SURFACE.get(self._application_generate_entity.invoke_from)
+        surface = _INVOKE_FROM_TO_HITL_SURFACE[self._application_generate_entity.invoke_from]
         with Session(bind=db.engine) as session:
             for form_id, expiration_time, form_definition in session.execute(stmt):
                 expiration_times[str(form_id)] = expiration_time
@@ -973,7 +987,11 @@ class WorkflowResponseConverter:
                 except (TypeError, json.JSONDecodeError):
                     definition_payload = {}
                 display_in_ui[str(form_id)] = bool(definition_payload.get("display_in_ui"))
-            dispositions = load_form_dispositions_by_form_id(form_ids, session=session, surface=surface)
+            dispositions = (
+                load_form_dispositions_by_form_id(form_ids, session=session, surface=surface)
+                if surface is not None
+                else {}
+            )
         # Preserve the legacy pause-reason fields, which differ from the
         # human_input_required data payload (notably display_in_ui).
         pause_reasons = enrich_human_input_pause_reasons(

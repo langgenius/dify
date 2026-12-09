@@ -3,7 +3,7 @@ import type { FormatDisplayOptions, HotkeyChord } from '@tanstack/react-hotkeys'
 import type { WorkflowCanvasShortcutId } from './definitions'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
-import { formatForDisplay } from '@tanstack/react-hotkeys'
+import { useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { getWorkflowCanvasShortcutDisplayKey } from './definitions'
 
 type ShortcutKbdSource =
@@ -13,7 +13,6 @@ type ShortcutKbdSource =
 
 type ShortcutKbdProps = ShortcutKbdSource & {
   className?: string
-  textColor?: 'default' | 'secondary'
   bgColor?: KbdColor
   platform?: FormatDisplayOptions['platform']
 }
@@ -23,10 +22,10 @@ export const ShortcutKbd = ({
   hotkey,
   displayKey,
   className,
-  textColor = 'default',
   bgColor = 'gray',
   platform,
 }: ShortcutKbdProps) => {
+  const formatForDisplay = useFormatForDisplay()
   const shortcutDisplayKey =
     hotkey ?? (shortcut ? getWorkflowCanvasShortcutDisplayKey(shortcut) : undefined)
 
@@ -41,11 +40,7 @@ export const ShortcutKbd = ({
   return (
     <KbdGroup className={cn(className)}>
       {displayKeys.map((key) => (
-        <Kbd
-          key={key}
-          color={bgColor}
-          className={cn(textColor === 'secondary' && 'text-text-tertiary')}
-        >
+        <Kbd key={key} color={bgColor}>
           {key}
         </Kbd>
       ))}

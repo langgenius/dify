@@ -40,6 +40,10 @@ const clientSchema = {
    */
   NEXT_PUBLIC_API_PREFIX: z.string().optional(),
   /**
+   * The public base URL of the WebApp frontend, independent of the public API URL.
+   */
+  NEXT_PUBLIC_APP_WEB_URL: z.url().optional(),
+  /**
    * The base path for the application
    */
   NEXT_PUBLIC_BASE_PATH: z
@@ -74,12 +78,6 @@ const clientSchema = {
   NEXT_PUBLIC_ENABLE_ACCESS_TOKEN: coercedBoolean.default(false),
   NEXT_PUBLIC_ENABLE_AGENT_V2: coercedBoolean.default(false),
   /**
-   * Surface the Agent v2 node inside Chatflow (advanced-chat) apps.
-   * Requires NEXT_PUBLIC_ENABLE_AGENT_V2. Disabled by default so Chatflow keeps
-   * showing only the legacy Agent node until this is explicitly turned on.
-   */
-  NEXT_PUBLIC_ENABLE_AGENT_V2_IN_CHATFLOW: coercedBoolean.default(false),
-  /**
    * Enable preview features that are still in development.
    * Currently gates the `/create` and `/refine` slash commands in the
    * "Go to Anything" command palette (Cmd/Ctrl+K).
@@ -89,7 +87,7 @@ const clientSchema = {
    * Enable HITL IM, Contacts, V2 editing, migration, and approval entry points.
    * When disabled, keep legacy V1 workflows available without exposing V2 UI.
    */
-  NEXT_PUBLIC_ENABLE_HITL_IM: coercedBoolean.default(false),
+  NEXT_PUBLIC_ENABLE_HITL_IM: coercedBoolean.default(true),
   /**
    * Enable inline LaTeX rendering with single dollar signs ($...$)
    * Default is false for security reasons to prevent conflicts with regular text
@@ -225,6 +223,9 @@ export const env = createEnv({
     NEXT_PUBLIC_API_PREFIX: isServer
       ? process.env.NEXT_PUBLIC_API_PREFIX
       : getRuntimeEnv('apiPrefix'),
+    NEXT_PUBLIC_APP_WEB_URL: isServer
+      ? process.env.NEXT_PUBLIC_APP_WEB_URL
+      : getRuntimeEnv('appWebUrl'),
     NEXT_PUBLIC_BASE_PATH: isServer ? process.env.NEXT_PUBLIC_BASE_PATH : getRuntimeEnv('basePath'),
     NEXT_PUBLIC_BATCH_CONCURRENCY: isServer
       ? process.env.NEXT_PUBLIC_BATCH_CONCURRENCY
@@ -250,9 +251,6 @@ export const env = createEnv({
     NEXT_PUBLIC_ENABLE_AGENT_V2: isServer
       ? process.env.NEXT_PUBLIC_ENABLE_AGENT_V2
       : getRuntimeEnv('enableAgentV2'),
-    NEXT_PUBLIC_ENABLE_AGENT_V2_IN_CHATFLOW: isServer
-      ? process.env.NEXT_PUBLIC_ENABLE_AGENT_V2_IN_CHATFLOW
-      : getRuntimeEnv('enableAgentV2InChatflow'),
     NEXT_PUBLIC_ENABLE_FEATURE_PREVIEW: isServer
       ? process.env.NEXT_PUBLIC_ENABLE_FEATURE_PREVIEW
       : getRuntimeEnv('enableFeaturePreview'),

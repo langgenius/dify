@@ -1,39 +1,41 @@
 import logging
-from collections.abc import Callable
-from contextlib import closing
-from io import BytesIO
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, override
 from unittest.mock import Mock, patch
 
 import pytest
 from flask import Flask
 from sqlalchemy import event
 from sqlalchemy.orm import Session
-from werkzeug.datastructures import FileStorage
 
+from core.app.apps.exc import ModerationInvocationError
 from core.entities.knowledge_entities import PreviewDetail
+from core.model_manager import ModelInstance, ModelManager
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.index_processor.processor.qa_index_processor import QAIndexProcessor
 from core.rag.models.document import AttachmentDocument, Document
+from graphon.model_runtime.entities.model_entities import ModelType
 from models.dataset import Dataset, DocumentSegment
 from models.dataset import Document as DatasetDocument
 from models.enums import DataSourceType, DocumentCreatedFrom
+from services.moderation_service import ModerationPhase
+from tests.helpers.unit.core.model_moderation_fixtures import (
+    RecordingProviderManager,
+    make_failing_moderated_model,
+)
 
 
-class _ImmediateThread:
-    def __init__(
-        self, target: Callable[..., object], args: tuple[()] = (), kwargs: dict[str, object] | None = None
-    ) -> None:
-        self._target = target
-        self._args = args
-        self._kwargs = kwargs or {}
+def _ignore_created_file(file_id: str) -> None:
+    del file_id
 
-    def start(self) -> None:
-        self._target(*self._args, **self._kwargs)
 
-    def join(self) -> None:
-        return None
+class _StaticSplitter:
+    def __init__(self, documents: list[Document]) -> None:
+        self._documents = documents
+
+    def split_documents(self, documents: list[Document]) -> list[Document]:
+        del documents
+        return self._documents
 
 
 class TestQAIndexProcessor:
@@ -77,29 +79,26 @@ class TestQAIndexProcessor:
         segmentation = SimpleNamespace(max_tokens=256, chunk_overlap=10, separator="\n")
         return SimpleNamespace(segmentation=segmentation)
 
-    def test_extract_forwards_automatic_flag(self, processor: QAIndexProcessor, sqlite_session: Session) -> None:
-        extract_setting = Mock()
-        session = sqlite_session
-        expected_docs = [Document(page_content="chunk", metadata={})]
-
-        with patch("core.rag.index_processor.processor.qa_index_processor.ExtractProcessor.extract") as mock_extract:
-            mock_extract.return_value = expected_docs
-
-            docs = processor.extract(extract_setting, process_rule_mode="automatic", session=session)
-
-        assert docs == expected_docs
-        mock_extract.assert_called_once_with(extract_setting=extract_setting, is_automatic=True, session=session)
-
-    def test_transform_rejects_none_process_rule(self, processor: QAIndexProcessor, sqlite_session: Session) -> None:
+    def test_transform_rejects_empty_process_rule(self, processor: QAIndexProcessor, sqlite_session: Session) -> None:
         session = sqlite_session
         with pytest.raises(ValueError, match="No process rule found"):
-            processor.transform([Document(page_content="text", metadata={})], process_rule=None, session=session)
+            processor.transform(
+                [Document(page_content="text", metadata={})],
+                process_rule={},
+                tenant_id="tenant-1",
+                on_upload_file_created=_ignore_created_file,
+                session=session,
+            )
 
     def test_transform_rejects_missing_rules_key(self, processor: QAIndexProcessor, sqlite_session: Session) -> None:
         session = sqlite_session
         with pytest.raises(ValueError, match="No rules found in process rule"):
             processor.transform(
-                [Document(page_content="text", metadata={})], process_rule={"mode": "custom"}, session=session
+                [Document(page_content="text", metadata={})],
+                process_rule={"mode": "custom"},
+                tenant_id="tenant-1",
+                on_upload_file_created=Mock(),
+                session=session,
             )
 
     def test_transform_preview_calls_formatter_once(
@@ -108,8 +107,7 @@ class TestQAIndexProcessor:
         session = sqlite_session
         document = Document(page_content="raw text", metadata={"dataset_id": "dataset-1", "document_id": "doc-1"})
         split_node = Document(page_content=".question", metadata={})
-        splitter = Mock()
-        splitter.split_documents.return_value = [split_node]
+        splitter = _StaticSplitter([split_node])
 
         def _append_document(
             flask_app: Flask,
@@ -136,14 +134,14 @@ class TestQAIndexProcessor:
                 side_effect=lambda text: text.lstrip("."),
             ),
             patch.object(processor, "_format_qa_document", side_effect=_append_document) as mock_format,
-            patch("core.rag.index_processor.processor.qa_index_processor.current_app") as mock_current_app,
+            fake_flask_app.app_context(),
         ):
-            mock_current_app._get_current_object = Mock(return_value=fake_flask_app)
             result = processor.transform(
                 [document],
                 process_rule=process_rule,
                 preview=True,
                 tenant_id="tenant-1",
+                on_upload_file_created=_ignore_created_file,
                 doc_language="English",
                 session=session,
             )
@@ -161,8 +159,7 @@ class TestQAIndexProcessor:
             Document(page_content="doc-2", metadata={"document_id": "doc-2", "dataset_id": "dataset-1"}),
         ]
         split_node = Document(page_content="question", metadata={})
-        splitter = Mock()
-        splitter.split_documents.return_value = [split_node]
+        splitter = _StaticSplitter([split_node])
 
         def _append_document(
             flask_app: Flask,
@@ -190,44 +187,19 @@ class TestQAIndexProcessor:
                 side_effect=lambda text: text,
             ),
             patch.object(processor, "_format_qa_document", side_effect=_append_document) as mock_format,
-            patch("core.rag.index_processor.processor.qa_index_processor.current_app") as mock_current_app,
-            patch(
-                "core.rag.index_processor.processor.qa_index_processor.threading.Thread", side_effect=_ImmediateThread
-            ),
+            fake_flask_app.app_context(),
         ):
-            mock_current_app._get_current_object = Mock(return_value=fake_flask_app)
             result = processor.transform(
                 documents,
                 process_rule=process_rule,
                 preview=False,
                 tenant_id="tenant-1",
+                on_upload_file_created=_ignore_created_file,
                 session=session,
             )
 
         assert len(result) == 2
         assert mock_format.call_count == 2
-
-    def test_format_by_template_validates_file_type(self, processor: QAIndexProcessor) -> None:
-        with closing(FileStorage(stream=BytesIO(b"not csv"), filename="qa.txt")) as file:
-            with pytest.raises(ValueError, match="Only CSV files"):
-                processor.format_by_template(file)
-
-    def test_format_by_template_parses_csv_rows(self, processor: QAIndexProcessor) -> None:
-        with closing(FileStorage(stream=BytesIO(b"question,answer\nQ1,A1\nQ2,A2\n"), filename="qa.csv")) as file:
-            docs = processor.format_by_template(file)
-
-        assert [doc.page_content for doc in docs] == ["Q1", "Q2"]
-        assert [doc.metadata["answer"] for doc in docs] == ["A1", "A2"]
-
-    def test_format_by_template_raises_on_empty_csv(self, processor: QAIndexProcessor) -> None:
-        with closing(FileStorage(stream=BytesIO(b"question,answer\n"), filename="qa.csv")) as file:
-            with pytest.raises(ValueError, match="empty"):
-                processor.format_by_template(file)
-
-    def test_format_by_template_raises_on_invalid_csv(self, processor: QAIndexProcessor) -> None:
-        with closing(FileStorage(stream=BytesIO(b'question,answer\n"unterminated'), filename="qa.csv")) as file:
-            with pytest.raises(ValueError, match="Error tokenizing data"):
-                processor.format_by_template(file)
 
     def test_load_creates_vectors_for_high_quality_dataset(
         self, processor: QAIndexProcessor, dataset: Dataset, sqlite_session: Session
@@ -476,3 +448,47 @@ class TestQAIndexProcessor:
         parsed = processor._format_split_text("Q1: First?\nA1: One.\nQ2: Second?\nA2: Two.\n")
 
         assert parsed == [{"question": "First?", "answer": "One."}, {"question": "Second?", "answer": "Two."}]
+
+
+@pytest.mark.parametrize("preview", [False, True])
+@pytest.mark.parametrize("phase", ["input", "output"])
+@pytest.mark.parametrize("unavailable", [False, True])
+@pytest.mark.parametrize("document_count", [1, 25])
+def test_qa_transform_propagates_model_moderation_failures(
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    preview: bool,
+    phase: ModerationPhase,
+    unavailable: bool,
+    document_count: int,
+) -> None:
+    model, provider = make_failing_moderated_model(phase=phase, unavailable=unavailable)
+
+    class BoundManager(ModelManager):
+        @override
+        def get_default_model_instance(self, tenant_id: str, model_type: ModelType) -> ModelInstance:
+            assert tenant_id == model.provider_model_bundle.configuration.tenant_id
+            assert model_type == ModelType.LLM
+            return model
+
+    manager = BoundManager(RecordingProviderManager(model.provider_model_bundle))
+    monkeypatch.setattr(ModelManager, "for_tenant", lambda **_kwargs: manager)
+    process_rule = {
+        "mode": "custom",
+        "rules": {"segmentation": {"max_tokens": 256, "chunk_overlap": 0, "separator": "\n"}},
+    }
+    with Flask(__name__).app_context(), pytest.raises(ModerationInvocationError) as rejected:
+        QAIndexProcessor().transform(
+            [Document(page_content="content", metadata={}) for _index in range(document_count)],
+            session=sqlite_session,
+            tenant_id="test-tenant-id",
+            process_rule=process_rule,
+            on_upload_file_created=_ignore_created_file,
+            preview=preview,
+        )
+    assert rejected.value.error_code == ("moderation_unavailable" if unavailable else "moderation_rejected")
+    expected_invocations = 0 if phase == "input" else 1 if preview else min(document_count, 10)
+    assert provider.invocations == expected_invocations
+    assert len(model.reservations) == expected_invocations
+    if model.reservations:
+        assert model.reservations[0].commits

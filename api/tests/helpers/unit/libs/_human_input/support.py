@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, NotRequired
 
-from core.workflow.nodes.human_input.entities import FormInputConfig
+from typing_extensions import TypedDict
+
+from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from core.workflow.nodes.human_input.enums import TimeoutUnit
 from libs.datetime_utils import naive_utc_now
 
@@ -34,6 +36,29 @@ class FormAlreadySubmittedError(HumanInputError):
 
 class InvalidFormDataError(HumanInputError):
     error_code = "invalid_form_data"
+
+
+class HumanInputFormCreatePayload(TypedDict, closed=True):
+    """Keyword payload ``HumanInputForm`` accepts on construction.
+
+    ``HumanInputForm`` is a plain dataclass, so its constructor contract is the set of field
+    names below. Keeping the payload beside the dataclass means a new required field breaks
+    the fixture that builds a form instead of silently passing a stale keyword set.
+    ``created_at`` is optional because the dataclass defaults it to now.
+    """
+
+    form_id: str
+    workflow_run_id: str
+    node_id: str
+    tenant_id: str
+    app_id: str | None
+    form_content: str
+    inputs: list[FormInputConfig]
+    user_actions: list[dict[str, Any]]
+    timeout: int
+    timeout_unit: TimeoutUnit
+    form_token: str | None
+    created_at: NotRequired[datetime]
 
 
 # Models
@@ -93,7 +118,7 @@ class HumanInputForm:
             }
             for form_input in self.inputs
         ]
-        response = {
+        response: dict[str, object] = {
             "form_content": self.form_content,
             "inputs": inputs_response,
             "user_actions": self.user_actions,
@@ -166,8 +191,8 @@ class FormService:
         tenant_id: str,
         app_id: str | None,
         form_content: str,
-        inputs,
-        user_actions,
+        inputs: list[FormInputConfig],
+        user_actions: list[UserActionConfig],
         timeout: int,
         timeout_unit: TimeoutUnit,
         form_token: str | None = None,
@@ -201,14 +226,14 @@ class FormService:
             raise FormNotFoundError()
         return form
 
-    def get_form_definition(self, form_id: str, *, is_token: bool) -> dict:
+    def get_form_definition(self, form_id: str, *, is_token: bool) -> dict[str, object]:
         form = self.get_form_by_token(form_id) if is_token else self.get_form_by_id(form_id)
         if form.is_expired:
             raise FormExpiredError()
         if form.is_submitted:
             raise FormAlreadySubmittedError()
 
-        definition = {
+        definition: dict[str, object] = {
             "form_content": form.form_content,
             "inputs": form.inputs,
             "user_actions": form.user_actions,

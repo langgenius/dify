@@ -1,25 +1,23 @@
 'use client'
-import type { FC } from 'react'
 import type { ModelConfig, PromptItem, ValueSelector, Var, Variable } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { v4 as uuid4 } from 'uuid'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
 import AddButton from '@/app/components/workflow/nodes/_base/components/add-button'
 import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
-import { useWorkflowStore } from '../../../store'
+import { useWorkflowStore } from '../../../store/workflow'
 import { EditionType, PromptRole } from '../../../types'
 import useAvailableVarList from '../../_base/hooks/use-available-var-list'
 import ConfigPromptItem from './config-prompt-item'
 
 const i18nPrefix = 'nodes.llm'
 
-type Props = Readonly<{
+type Props = {
   readOnly: boolean
   nodeId: string
   filterVar: (payload: Var, selector: ValueSelector) => boolean
@@ -36,9 +34,9 @@ type Props = Readonly<{
   varList?: Variable[]
   handleAddVariable: (payload: any) => void
   modelConfig: ModelConfig
-}>
+}
 
-const ConfigPrompt: FC<Props> = ({
+const ConfigPrompt = ({
   readOnly,
   nodeId,
   filterVar,
@@ -51,7 +49,7 @@ const ConfigPrompt: FC<Props> = ({
   varList = [],
   handleAddVariable,
   modelConfig,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow', 'workflowModels'])
   const workflowStore = useWorkflowStore()
   const { setControlPromptEditorRerenderKey } = workflowStore.getState()
@@ -197,7 +195,7 @@ const ConfigPrompt: FC<Props> = ({
                 )
                   return
                 if (
-                  (payload as PromptItem[])?.[0]?.role === PromptRole.system &&
+                  payload?.[0]?.role === PromptRole.system &&
                   list[0]!.p?.role !== PromptRole.system
                 )
                   return
@@ -221,7 +219,7 @@ const ConfigPrompt: FC<Props> = ({
                     {canDrag && (
                       <IconButton
                         {...keyboardSort.getHandleProps(index)}
-                        className="handle pointer-events-none absolute top-1 -left-6 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus:pointer-events-auto focus:opacity-100 aria-pressed:pointer-events-auto aria-pressed:opacity-100"
+                        className="handle pointer-events-none absolute -inset-s-6 top-1 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus:pointer-events-auto focus:opacity-100 aria-pressed:pointer-events-auto aria-pressed:opacity-100"
                       >
                         <span
                           aria-hidden="true"
@@ -242,7 +240,7 @@ const ConfigPrompt: FC<Props> = ({
                         payload.length > 1 && !(index === 0 && item.role === PromptRole.system)
                       }
                       readOnly={readOnly}
-                      id={item.id!}
+                      id={item.id}
                       nodeId={nodeId}
                       handleChatModeMessageRoleChange={handleChatModeMessageRoleChange(
                         keyboardSort.getItemKey(index),
@@ -311,4 +309,4 @@ const ConfigPrompt: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(ConfigPrompt)
+export default memo(ConfigPrompt)

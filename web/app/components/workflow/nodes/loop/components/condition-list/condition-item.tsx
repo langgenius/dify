@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type {
   Condition,
   HandleAddSubVariableCondition,
@@ -7,6 +8,7 @@ import type {
   HandleUpdateCondition,
   HandleUpdateSubVariableCondition,
 } from '../../types'
+import type { ConditionWrapProps } from '../condition-wrap'
 import type { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import type { Node, NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -21,7 +23,6 @@ import {
   SelectPositioner,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import { RiDeleteBinLine } from '@remixicon/react'
 import { produce } from 'immer'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -29,7 +30,6 @@ import BoolValue from '@/app/components/workflow/panel/chat-variable-panel/compo
 import { VarType } from '@/app/components/workflow/types'
 import { ComparisonOperator } from '../../types'
 import ConditionNumberInput from '../condition-number-input'
-import ConditionWrap from '../condition-wrap'
 import { FILE_TYPE_OPTIONS, SUB_VARIABLES, TRANSFER_METHOD } from './../../default'
 import { comparisonOperatorNotRequireValue, getOperators } from './../../utils'
 import ConditionInput from './condition-input'
@@ -56,6 +56,7 @@ type ConditionItemProps = {
   availableNodes: Node[]
   numberVariables: NodeOutPutVar[]
   availableVars: NodeOutPutVar[]
+  renderConditionWrap?: (props: ConditionWrapProps) => ReactNode
 }
 const ConditionItem = ({
   className,
@@ -75,6 +76,7 @@ const ConditionItem = ({
   availableNodes,
   numberVariables,
   availableVars,
+  renderConditionWrap,
 }: ConditionItemProps) => {
   const containmentOperators: readonly ComparisonOperator[] = [
     ComparisonOperator.contains,
@@ -260,13 +262,13 @@ const ConditionItem = ({
                           aria-hidden
                           className="i-custom-vender-solid-development-variable-02 size-3.5 shrink-0 text-text-accent"
                         />
-                        <div className="ml-0.5 truncate system-xs-medium">
+                        <div className="ms-0.5 truncate system-xs-medium">
                           {selectedSubVarOption.name}
                         </div>
                       </div>
                     </div>
                   ) : (
-                    <div className="text-left system-sm-regular text-components-input-text-placeholder">
+                    <div className="text-start system-sm-regular text-components-input-text-placeholder">
                       {t(($) => $['placeholder.select'], { ns: 'common' })}
                     </div>
                   )}
@@ -279,15 +281,15 @@ const ConditionItem = ({
                           <SelectItem
                             key={option.value}
                             value={option.value}
-                            className="h-8 py-0 pr-5 pl-1"
+                            className="h-8 py-0 ps-1 pe-5"
                           >
                             <div className="flex h-6 items-center justify-between">
                               <div className="flex h-full items-center">
                                 <span
                                   aria-hidden
-                                  className="mr-1.25 i-custom-vender-solid-development-variable-02 h-3.5 w-3.5 text-text-accent"
+                                  className="me-1.25 i-custom-vender-solid-development-variable-02 h-3.5 w-3.5 text-text-accent"
                                 />
-                                <SelectItemText className="mr-0 system-sm-medium text-text-secondary">
+                                <SelectItemText className="me-0 system-sm-medium text-text-secondary">
                                   {option.name}
                                 </SelectItemText>
                               </div>
@@ -378,33 +380,34 @@ const ConditionItem = ({
         )}
         {!comparisonOperatorNotRequireValue(condition.comparison_operator) && isSubVariable && (
           <div className="p-1">
-            <ConditionWrap
-              isSubVariable
-              conditions={condition.sub_variable_condition?.conditions || []}
-              logicalOperator={condition.sub_variable_condition?.logical_operator}
-              conditionId={conditionId}
-              readOnly={!!disabled}
-              handleAddSubVariableCondition={onAddSubVariableCondition}
-              handleRemoveSubVariableCondition={onRemoveSubVariableCondition}
-              handleUpdateSubVariableCondition={onUpdateSubVariableCondition}
-              handleToggleSubVariableConditionLogicalOperator={
-                onToggleSubVariableConditionLogicalOperator
-              }
-              nodeId={nodeId}
-              availableNodes={availableNodes}
-              availableVars={availableVars}
-            />
+            {renderConditionWrap?.({
+              isSubVariable: true,
+              conditions: condition.sub_variable_condition?.conditions || [],
+              logicalOperator: condition.sub_variable_condition?.logical_operator,
+              conditionId,
+              readOnly: !!disabled,
+              handleAddSubVariableCondition: onAddSubVariableCondition,
+              handleRemoveSubVariableCondition: onRemoveSubVariableCondition,
+              handleUpdateSubVariableCondition: onUpdateSubVariableCondition,
+              handleToggleSubVariableConditionLogicalOperator:
+                onToggleSubVariableConditionLogicalOperator,
+              nodeId,
+              availableNodes,
+              availableVars,
+            })}
           </div>
         )}
       </div>
-      <div
-        className="mt-1 ml-1 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-lg text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive"
+      <button
+        type="button"
+        aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+        className="ms-1 mt-1 flex size-6 shrink-0 items-center justify-center rounded-lg text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         onClick={doRemoveCondition}
       >
-        <RiDeleteBinLine className="size-4" />
-      </div>
+        <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
+      </button>
     </div>
   )
 }

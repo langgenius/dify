@@ -31,7 +31,7 @@ function makeNodeWithVar(nodeId: string, vars: VarInInspect[]): NodeWithVar {
       title: `Node ${nodeId}`,
       desc: '',
       type: BlockEnum.Code,
-    } as NodeWithVar['nodePayload'],
+    },
     nodeType: BlockEnum.Code,
     title: `Node ${nodeId}`,
     vars,

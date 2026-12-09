@@ -166,7 +166,7 @@ def _adapter(
 
 def _intent(*, input_type: str = "paragraph") -> ResolvedForm:
     if input_type == "select":
-        input_block = SelectInput(output_variable_name="comment", options=("One", "Two"), default_value="One")
+        input_block = SelectInput(output_variable_name="comment", options=("One", "Two"), resolved_default_value="One")
     elif input_type == "file":
         input_block = FileInput(
             output_variable_name="comment",
@@ -183,7 +183,7 @@ def _intent(*, input_type: str = "paragraph") -> ResolvedForm:
             number_limits=1,
         )
     else:
-        input_block = ParagraphInput(output_variable_name="comment", default_value="Initial")
+        input_block = ParagraphInput(output_variable_name="comment", resolved_default_value="Initial")
     return ResolvedForm(
         title="Approval",
         parts=(MarkdownFragment(text="Rendered **content**"), input_block, MarkdownFragment(text="After input")),
@@ -198,7 +198,7 @@ def _intent(*, input_type: str = "paragraph") -> ResolvedForm:
 def _intent_with_paragraph_default(default_value: str) -> ResolvedForm:
     return ResolvedForm(
         title="Approval",
-        parts=(ParagraphInput(output_variable_name="comment", default_value=default_value),),
+        parts=(ParagraphInput(output_variable_name="comment", resolved_default_value=default_value),),
         actions=(UserAction(id="approve", title="Approve", button_style=ButtonStyle.PRIMARY),),
         legacy_form_content="This value must not be rendered",
     )
@@ -208,7 +208,7 @@ def _intent_with_select_option_count(option_count: int) -> ResolvedForm:
     options = tuple(f"option-{ordinal}" for ordinal in range(option_count))
     return ResolvedForm(
         title="Approval",
-        parts=(SelectInput(output_variable_name="risk_level", options=options, default_value=options[0]),),
+        parts=(SelectInput(output_variable_name="risk_level", options=options, resolved_default_value=options[0]),),
         actions=(UserAction(id="approve", title="Approve", button_style=ButtonStyle.PRIMARY),),
         legacy_form_content="This value must not be rendered",
     )
@@ -853,6 +853,39 @@ def test_message_send_failure_is_safe_and_never_replayed(mocker: MockerFixture) 
     assert len(client.post_calls) == 1
     assert "raw message" not in result.reason
     assert "secret" not in result.reason
+
+
+@pytest.mark.parametrize("operation", ["send_text", "send_card", "read_directory"])
+def test_sdk_failure_without_response_is_logged(
+    mocker: MockerFixture, caplog: pytest.LogCaptureFixture, operation: str
+) -> None:
+    client = FakeWebClient()
+    failure = SlackClientError("Slack SDK request failed")
+    failure.__cause__ = ConnectionError("Slack connection reset")
+    client.post_responses.append(failure)
+    client.directory_responses.append(failure)
+    adapter = _adapter(mocker, client)
+    user = ProviderUserId("private-recipient")
+
+    if operation == "read_directory":
+        assert isinstance(adapter.directory.read_directory(), DirectoryReadFailure)
+        assert len(client.directory_calls) == 1
+    elif operation == "send_card":
+        assert isinstance(
+            adapter.dynamic_card_messaging.send_card(user, _intent(), CorrelationToken("private-correlation")),
+            MessageSendingError,
+        )
+        assert len(client.post_calls) == 1
+    else:
+        assert isinstance(adapter.messaging.send_text(user, "private request body"), MessageSendingError)
+        assert len(client.post_calls) == 1
+
+    assert caplog.text.count(f"operation={operation} provider_error_code=None http_status=None") == 1
+    record = next(record for record in caplog.records if f"operation={operation}" in record.getMessage())
+    assert isinstance(record.exc_info, tuple)
+    assert record.exc_info[1] is failure
+    assert "SlackClientError: Slack SDK request failed" in caplog.text
+    assert "ConnectionError: Slack connection reset" in caplog.text
 
 
 @pytest.mark.parametrize("input_type", ["file", "file-list"])

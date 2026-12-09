@@ -3,10 +3,12 @@ import type {
   AgentLogSourceResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { TFunction } from 'i18next'
+import type { SourceFilterValue } from '../log-filters'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Combobox,
+  ComboboxClear,
   ComboboxCollection,
   ComboboxEmpty,
   ComboboxGroup,
@@ -16,6 +18,7 @@ import {
   ComboboxInputGroup,
   ComboboxItem,
   ComboboxItemText,
+  ComboboxLabel,
   ComboboxList,
   ComboboxPopup,
   ComboboxPortal,
@@ -25,11 +28,9 @@ import {
   ComboboxValue,
   createComboboxItems,
 } from '@langgenius/dify-ui/combobox'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LogSourceIcon } from './source-icon'
-
-export type SourceFilterValue = AgentLogSourceResponse['id'][]
 
 const getSourceGroupLabel = (group: AgentLogSourceGroupResponse, t: TFunction<['agentV2']>) => {
   if (group.type === 'webapp') return t(($) => $['agentDetail.logs.filters.source.webapp'])
@@ -48,6 +49,8 @@ export function AgentLogSourcePicker({
   groups,
   isLoading,
   isError,
+  disabled,
+  showLabel,
   onRetry,
   onChange,
 }: {
@@ -55,12 +58,20 @@ export function AgentLogSourcePicker({
   groups: AgentLogSourceGroupResponse[]
   isLoading: boolean
   isError: boolean
+  disabled?: boolean
+  showLabel?: boolean
   onRetry: () => void
   onChange: (value: SourceFilterValue) => void
 }) {
-  const { t } = useTranslation(['agentV2', 'common'])
+  const { t } = useTranslation(['agentV2', 'common', 'appLog'])
   const { t: tCommon } = useTranslation(['common'])
+  const label = t(($) => $['agentDetail.logs.filters.source.label'])
+  const placeholder = showLabel
+    ? t(($) => $['agentDetail.monitoring.sources.all'])
+    : t(($) => $['agentDetail.logs.filters.source.all'])
   const [inputValue, setInputValue] = useState('')
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const canClear = showLabel && value.length > 0
   const sourceGroups = useMemo<AgentLogSourceComboboxGroup[]>(
     () => groups.map(({ sources, ...group }) => ({ ...group, items: sources ?? [] })),
     [groups],
@@ -82,6 +93,7 @@ export function AgentLogSourcePicker({
   return (
     <Combobox<AgentLogSourceResponse['id'], true, AgentLogSourceResponse>
       multiple
+      disabled={disabled}
       items={sourceItems}
       value={value}
       onValueChange={(nextValue) => {
@@ -91,34 +103,55 @@ export function AgentLogSourcePicker({
       inputValue={inputValue}
       onInputValueChange={setInputValue}
     >
-      <ComboboxTrigger
-        aria-label={t(($) => $['agentDetail.logs.filters.source.label'])}
-        className="group/source-trigger flex h-8 w-fit max-w-full min-w-22 items-center gap-0.5 rounded-lg bg-components-input-bg-normal px-3 py-2 text-start system-sm-regular text-components-input-text-filled transition-colors hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt data-placeholder:text-components-input-text-placeholder data-popup-open:bg-state-base-hover-alt motion-reduce:transition-none"
-      >
-        <span className="min-w-0 grow truncate">
-          <ComboboxValue<AgentLogSourceResponse['id'], true>
-            placeholder={t(($) => $['agentDetail.logs.filters.source.all'])}
+      <div className={showLabel ? 'flex flex-col gap-1' : 'max-w-full min-w-0'}>
+        {showLabel && <ComboboxLabel>{label}</ComboboxLabel>}
+        <div className={showLabel ? 'group/source-field relative' : 'contents'}>
+          <ComboboxTrigger
+            ref={triggerRef}
+            aria-label={showLabel ? undefined : label}
+            className={cn(
+              'group/source-trigger flex h-8 max-w-full min-w-22 items-center gap-0.5 rounded-lg bg-components-input-bg-normal px-3 py-2 text-start system-sm-regular text-components-input-text-filled transition-colors hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt disabled:cursor-not-allowed disabled:bg-components-input-bg-disabled disabled:text-components-input-text-disabled data-placeholder:text-components-input-text-placeholder data-popup-open:bg-state-base-hover-alt motion-reduce:transition-none',
+              showLabel
+                ? 'w-full group-hover/source-field:bg-state-base-hover-alt disabled:group-hover/source-field:bg-components-input-bg-disabled'
+                : 'w-fit',
+              canClear && 'pe-8',
+            )}
           >
-            {(selectedValue) => {
-              if (!selectedValue?.length) return t(($) => $['agentDetail.logs.filters.source.all'])
-              if (selectedValue.length === 1) {
-                return (
-                  sourceById.get(selectedValue[0]!)?.app_name ??
-                  tCommon(($) => $['dynamicSelect.selected'], { count: 1 })
-                )
-              }
-              return tCommon(($) => $['dynamicSelect.selected'], { count: selectedValue.length })
-            }}
-          </ComboboxValue>
-        </span>
-        <ComboboxIcon className="block text-text-quaternary transition-colors group-hover/source-trigger:text-text-secondary group-data-popup-open/source-trigger:text-text-secondary" />
-      </ComboboxTrigger>
+            <span className="min-w-0 grow truncate">
+              <ComboboxValue<AgentLogSourceResponse['id'], true> placeholder={placeholder}>
+                {(selectedValue) => {
+                  if (!selectedValue?.length) return placeholder
+                  if (selectedValue.length === 1) {
+                    return (
+                      sourceById.get(selectedValue[0]!)?.app_name ??
+                      tCommon(($) => $['dynamicSelect.selected'], { count: 1 })
+                    )
+                  }
+                  return tCommon(($) => $['dynamicSelect.selected'], {
+                    count: selectedValue.length,
+                  })
+                }}
+              </ComboboxValue>
+            </span>
+            {!canClear && (
+              <ComboboxIcon className="block text-text-quaternary transition-colors group-hover/source-trigger:text-text-secondary group-data-popup-open/source-trigger:text-text-secondary" />
+            )}
+          </ComboboxTrigger>
+          {canClear && (
+            <ComboboxClear
+              tabIndex={0}
+              className="absolute inset-e-1.5 top-1/2 -translate-y-1/2"
+              aria-label={t(($) => $['export.clearFilter'], { ns: 'appLog', label })}
+              onClick={() => triggerRef.current?.focus()}
+            >
+              <span className="i-ri-close-circle-fill size-3.5" aria-hidden />
+            </ComboboxClear>
+          )}
+        </div>
+      </div>
       <ComboboxPortal>
         <ComboboxPositioner>
-          <ComboboxPopup
-            aria-label={t(($) => $['agentDetail.logs.filters.source.label'])}
-            className="w-80 max-w-[calc(100vw-1rem)] p-0"
-          >
+          <ComboboxPopup aria-label={label} className="w-80 max-w-[calc(100vw-1rem)] p-0">
             <ComboboxInputGroup>
               <span
                 aria-hidden

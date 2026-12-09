@@ -1,7 +1,7 @@
 'use client'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useMutation } from '@tanstack/react-query'
-import { useDebounceFn } from 'ahooks'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { usePluginDependencies } from '@/app/components/workflow/plugin-dependency/hooks'
 import { toast } from '@/app/notifications'
@@ -35,7 +35,7 @@ export const useDSLImport = ({
 }: UseDSLImportOptions) => {
   const { push } = useRouter()
   const { t } = useTranslation(['app', 'datasetPipeline'])
-  const [currentFile, setDSLFile] = useState<File>()
+  const [currentFile, setCurrentFile] = useState<File>()
   const [fileContent, setFileContent] = useState<string>()
   const [currentTab, setCurrentTab] = useState(activeTab)
   const [dslUrlValue, setDslUrlValue] = useState(dslUrl)
@@ -46,10 +46,14 @@ export const useDSLImport = ({
   const { handleCheckPluginDependencies } = usePluginDependencies()
   const isCreatingRef = useRef(false)
   const { mutateAsync: importDSL } = useMutation(
-    consoleQuery.rag.pipelines.imports.post.mutationOptions(),
+    consoleQuery.rag.pipelines.imports.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const { mutateAsync: importDSLConfirm } = useMutation(
-    consoleQuery.rag.pipelines.imports.byImportId.confirm.post.mutationOptions(),
+    consoleQuery.rag.pipelines.imports.byImportId.confirm.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
   )
   const notifyError = useCallback(
     (message?: string) => {
@@ -67,7 +71,7 @@ export const useDSLImport = ({
   }, [])
   const handleFile = useCallback(
     (file?: File) => {
-      setDSLFile(file)
+      setCurrentFile(file)
       if (file) readFile(file)
       if (!file) setFileContent('')
     },
@@ -148,7 +152,16 @@ export const useDSLImport = ({
     handleCheckPluginDependencies,
     push,
   ])
-  const { run: handleCreateApp } = useDebounceFn(onCreate, { wait: 300 })
+  const onCreateRef = useRef(onCreate)
+  useEffect(() => {
+    onCreateRef.current = onCreate
+  }, [onCreate])
+  const createAppTimeout = useTimeout()
+  const handleCreateApp = useCallback(() => {
+    createAppTimeout.start(300, () => {
+      void onCreateRef.current()
+    })
+  }, [createAppTimeout])
   const onDSLConfirm = useCallback(async () => {
     if (!importId) return
     setIsConfirming(true)

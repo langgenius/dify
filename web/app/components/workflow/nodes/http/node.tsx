@@ -1,10 +1,9 @@
-import type { FC } from 'react'
 import type { HttpNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import * as React from 'react'
+import { memo } from 'react'
 import ReadonlyInputWithSelectVar from '../_base/components/readonly-input-with-select-var'
 
-const Node: FC<NodeProps<HttpNodeType>> = ({ id, data }) => {
+const Node = ({ id, data }: NodeProps<HttpNodeType>) => {
   const { method, url } = data
   if (!url) return null
 
@@ -14,7 +13,7 @@ const Node: FC<NodeProps<HttpNodeType>> = ({ id, data }) => {
         <div className="flex h-4 shrink-0 items-center rounded-sm bg-components-badge-white-to-dark px-1 text-xs font-semibold text-text-secondary uppercase">
           {method}
         </div>
-        <div className="w-0 grow pt-1 pl-1">
+        <div className="w-0 grow ps-1 pt-1">
           <ReadonlyInputWithSelectVar className="text-text-secondary" value={url} nodeId={id} />
         </div>
       </div>
@@ -22,4 +21,4 @@ const Node: FC<NodeProps<HttpNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Node)
+export default memo(Node)

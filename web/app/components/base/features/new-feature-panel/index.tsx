@@ -24,9 +24,8 @@ import {
 } from '@/app/components/billing/pricing/query-params'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useDefaultModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
-import { useModalContext } from '@/context/modal-context'
 
-type Props = Readonly<{
+type Props = {
   show: boolean
   isChatMode: boolean
   disabled: boolean
@@ -43,7 +42,7 @@ type Props = Readonly<{
   title?: ReactNode
   description?: ReactNode
   drawerClassName?: string
-}>
+}
 
 const NewFeaturePanel = ({
   show,
@@ -67,11 +66,10 @@ const NewFeaturePanel = ({
   const { t } = useTranslation(['common', 'workflow'])
   const { data: speech2textDefaultModel } = useDefaultModel(ModelTypeEnum.speech2text)
   const { data: text2speechDefaultModel } = useDefaultModel(ModelTypeEnum.tts)
-  const { hasBlockingModalOpen } = useModalContext()
 
   return (
     <FeaturePanelDrawer
-      show={show && !hasBlockingModalOpen && pricing !== 'open'}
+      show={show && pricing !== 'open'}
       onClose={onClose}
       inWorkflow={inWorkflow}
       className={drawerClassName}

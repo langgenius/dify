@@ -1,19 +1,15 @@
 import type { AccessControlTemplateLanguage } from '@/i18n/language'
-import type {
-  RemoveResourceAccessPolicyMemberBindingsRequest,
-  UpdateResourceUserAccessSettingsRequest,
-} from '@/models/access-control'
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { consoleClient, consoleQuery } from '@/service/console'
+import type { RemoveResourceAccessPolicyMemberBindingsRequest } from '@/models/access-control'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { normalizeAppAccessMatrix, normalizeAppUserAccessPolicies } from './normalizers'
 
-const NAME_SPACE = 'app-access-config'
 const appRbacContract = consoleQuery.workspaces.current.rbac.apps.byAppId
-const appRbacClient = consoleClient.workspaces.current.rbac.apps.byAppId
 
 export const useAppAccessRules = (appId: string, language: AccessControlTemplateLanguage) => {
-  return useQuery({
-    ...appRbacContract.accessPolicy.get.queryOptions({
+  return useQuery(
+    appRbacContract.accessPolicy.get.queryOptions({
       input: {
         params: {
           app_id: appId,
@@ -22,9 +18,9 @@ export const useAppAccessRules = (appId: string, language: AccessControlTemplate
           language,
         },
       },
+      select: normalizeAppAccessMatrix,
     }),
-    select: normalizeAppAccessMatrix,
-  })
+  )
 }
 
 export const useAppUserAccessSettings = (
@@ -33,8 +29,8 @@ export const useAppUserAccessSettings = (
   page: number,
   pageSize: number,
 ) => {
-  return useQuery({
-    ...appRbacContract.userAccessPolicies.get.queryOptions({
+  return useQuery(
+    appRbacContract.userAccessPolicies.get.queryOptions({
       input: {
         params: {
           app_id: appId,
@@ -46,10 +42,16 @@ export const useAppUserAccessSettings = (
           reverse: false,
         },
       },
+      // Another app's members must not show while this app's first page loads.
+      placeholderData: keepPreviousDataForKey(
+        appRbacContract.userAccessPolicies.get.key({
+          input: { params: { app_id: appId } },
+          type: 'query',
+        }),
+      ),
+      select: normalizeAppUserAccessPolicies,
     }),
-    placeholderData: keepPreviousData,
-    select: normalizeAppUserAccessPolicies,
-  })
+  )
 }
 
 export const useAppResourceWhitelist = (appId: string) => {
@@ -76,46 +78,24 @@ export const useAppResourceWhitelistConfig = (appId: string) => {
   )
 }
 
-export const useUpdateAppUserAccessSettings = (appId: string) => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationKey: [NAME_SPACE, 'update-app-user-access-settings', appId],
-    mutationFn: (payload: UpdateResourceUserAccessSettingsRequest) =>
-      appRbacClient.users.byTargetAccountId.accessPolicies.put({
-        params: {
-          app_id: appId,
-          target_account_id: payload.accountId,
-        },
-        body: {
-          access_policy_ids: payload.accessPolicyIds,
-        },
-      }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.userAccessPolicies.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.accessPolicy.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.whitelist.get.key({ type: 'query' }),
-        }),
-      ])
-    },
-  })
+export const useUpdateAppUserAccessSettings = () => {
+  return useMutation(appRbacContract.users.byTargetAccountId.accessPolicies.put.mutationOptions())
 }
 
+/**
+ * Removes members from several permission sets as one action. Each removal runs through the
+ * generated mutation, so its policy refreshes the app's access settings.
+ */
 export const useRemoveAppAccessPolicyMemberBindings = (appId: string) => {
-  const queryClient = useQueryClient()
+  const { mutateAsync: removeMemberBindings } = useMutation(
+    appRbacContract.accessPolicies.byPolicyId.memberBindings.delete.mutationOptions(),
+  )
 
   return useMutation({
-    mutationKey: [NAME_SPACE, 'remove-app-access-policy-member-bindings', appId],
     mutationFn: (removals: RemoveResourceAccessPolicyMemberBindingsRequest[]) =>
       Promise.all(
         removals.map((removal) =>
-          appRbacClient.accessPolicies.byPolicyId.memberBindings.delete({
+          removeMemberBindings({
             params: {
               app_id: appId,
               policy_id: removal.accessPolicyId,
@@ -126,48 +106,9 @@ export const useRemoveAppAccessPolicyMemberBindings = (appId: string) => {
           }),
         ),
       ),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.userAccessPolicies.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.accessPolicy.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.whitelist.get.key({ type: 'query' }),
-        }),
-      ])
-    },
   })
 }
 
-export const useUpdateAppAutomaticIncludeWorkspaceMembers = (appId: string) => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationKey: [NAME_SPACE, 'update-app-automatic-include-workspace-members', appId],
-    mutationFn: (automaticIncludeWorkspaceMembers: boolean) =>
-      appRbacClient.whitelist.put({
-        params: {
-          app_id: appId,
-        },
-        body: {
-          automatic_include_workspace_members: automaticIncludeWorkspaceMembers,
-        },
-      }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.userAccessPolicies.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.whitelist.get.key({ type: 'query' }),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: appRbacContract.whitelistConfig.get.key({ type: 'query' }),
-        }),
-      ])
-    },
-  })
+export const useUpdateAppAutomaticIncludeWorkspaceMembers = () => {
+  return useMutation(appRbacContract.whitelist.put.mutationOptions())
 }

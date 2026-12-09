@@ -1,6 +1,7 @@
 import type { FileResponse } from '@dify/contracts/api/console/files/types.gen'
 import type { ComponentProps } from 'react'
 import type { FileItem } from '@/models/datasets'
+import type { ConsoleClient } from '@/service/console'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
@@ -12,11 +13,17 @@ import { createDeferred } from '@/test/deferred'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import FileUploader from '../index'
 
-const upload = vi.hoisted(() => vi.fn<typeof import('@/service/base').upload>())
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  upload,
-}))
+const upload = vi.hoisted(() => vi.fn<ConsoleClient['files']['upload']['post']>())
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'files.upload.post': upload,
+    }),
+  }
+})
 
 const file = (name = 'Guide.pdf') => new File(['document'], name, { type: 'application/pdf' })
 const response = (name = 'Guide.pdf'): FileResponse => ({
@@ -31,7 +38,9 @@ const savedFile = (name: string): FileItem => ({
   file: Object.assign(file(name), { id: `server-${name}` }),
   progress: 100,
 })
-const input = () => screen.getByLabelText('datasetCreation.stepOne.uploader.browse')
+const input = () => document.querySelector<HTMLInputElement>('input[type="file"]')!
+const browse = () =>
+  screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' })
 const preview = (name = 'Guide.pdf') =>
   screen.getByRole('button', { name: `datasetCreation.stepOne.filePreview ${name}` })
 const remove = (name = 'Guide.pdf') =>
@@ -93,10 +102,9 @@ const setup = ({
 }
 
 beforeEach(() => {
-  upload.mockReset().mockImplementation(async ({ data }) => {
-    const selected = data.get('file')
-    if (!(selected instanceof File)) throw new TypeError('Expected an uploaded file')
-    return response(selected.name)
+  upload.mockReset().mockImplementation(async ({ body }) => {
+    if (!(body.file instanceof File)) throw new TypeError('Expected an uploaded file')
+    return response(body.file.name)
   })
 })
 afterEach(() => {
@@ -114,20 +122,17 @@ it('preserves existing documents through upload progress, server acceptance, pre
   expect(preview('Existing.pdf')).toBeEnabled()
   expect(screen.getByRole('status')).toHaveTextContent('Guide.pdf: common.loading')
   expect(upload).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ data: expect.any(FormData) }),
-    false,
-    undefined,
-    '?source=datasets',
+    {
+      body: {
+        file: expect.objectContaining({ name: selected.name, size: selected.size }),
+        source: 'datasets',
+      },
+    },
+    { context: { onUploadProgress: expect.any(Function) } },
   )
-  const request = upload.mock.calls[0]![0]
-  expect(request.data.get('file')).toMatchObject({ name: selected.name, size: selected.size })
+  const onUploadProgress = upload.mock.calls[0]![1]!.context!.onUploadProgress!
   for (const loaded of [53, 100]) {
-    act(() =>
-      request.onprogress?.call(
-        request.xhr,
-        new ProgressEvent('progress', { lengthComputable: true, loaded, total: 100 }),
-      ),
-    )
+    act(() => onUploadProgress({ loaded, total: 100 }))
     expect(screen.getByRole('status')).toHaveTextContent('Guide.pdf: common.loading')
     expect(preview()).toBeDisabled()
   }
@@ -172,7 +177,7 @@ it('restores single-file upload after removal and accepts the same file again', 
   expect(input()).not.toHaveAttribute('multiple')
   await user.upload(input(), selected)
   await waitFor(() => expect(preview()).toBeEnabled())
-  expect(screen.queryByLabelText('datasetCreation.stepOne.uploader.browse')).not.toBeInTheDocument()
+  expect(browse()).not.toBeInTheDocument()
   await user.tab()
   expect(preview()).toHaveFocus()
   await user.keyboard('{Enter}')
@@ -185,32 +190,36 @@ it('restores single-file upload after removal and accepts the same file again', 
   expect(upload).toHaveBeenCalledTimes(2)
 })
 
-it.each(['COMMUNITY', 'CLOUD'] as const)(
-  'shows and enforces the applicable limits for %s',
-  async (edition) => {
-    const { user } = setup({ edition, fileList: [savedFile('One.pdf'), savedFile('Two.pdf')] })
-    expect(tip()).toHaveTextContent('"size":2')
-    expect(tip()).toHaveTextContent('"batchCount":2')
-    expect(tip()).toHaveTextContent('"supportTypes":"PDF, DOCX, TXT, MARKDOWN"')
-    await user.upload(input(), [file('Three.pdf'), file('Four.pdf')])
-    if (edition === 'CLOUD') {
-      expect(tip()).toHaveTextContent('"totalCount":3')
-      expect(
-        await screen.findByText(
-          'datasetCreation.stepOne.uploader.validation.filesNumber:{"filesNumber":3}',
-        ),
-      ).toBeVisible()
-      expect(upload).not.toHaveBeenCalled()
-      expect(screen.queryByText('Three.pdf')).not.toBeInTheDocument()
-    } else {
-      expect(tip()).not.toHaveTextContent('"totalCount"')
-      await waitFor(() => expect(preview('Four.pdf')).toBeEnabled())
-      expect(upload).toHaveBeenCalledTimes(2)
-    }
-    expect(preview('One.pdf')).toBeEnabled()
-    expect(preview('Two.pdf')).toBeEnabled()
-  },
-)
+async function setupAndUploadPastBatch(edition: 'CLOUD' | 'COMMUNITY') {
+  const { user } = setup({ edition, fileList: [savedFile('One.pdf'), savedFile('Two.pdf')] })
+  expect(tip()).toHaveTextContent('"size":2')
+  expect(tip()).toHaveTextContent('"batchCount":2')
+  expect(tip()).toHaveTextContent('"supportTypes":"PDF, DOCX, TXT, MARKDOWN"')
+  await user.upload(input(), [file('Three.pdf'), file('Four.pdf')])
+}
+
+it('shows and enforces the total upload limit in CLOUD edition', async () => {
+  await setupAndUploadPastBatch('CLOUD')
+  expect(tip()).toHaveTextContent('"totalCount":3')
+  expect(
+    await screen.findByText(
+      'datasetCreation.stepOne.uploader.validation.filesNumber:{"filesNumber":3}',
+    ),
+  ).toBeVisible()
+  expect(upload).not.toHaveBeenCalled()
+  expect(screen.queryByText('Three.pdf')).not.toBeInTheDocument()
+  expect(preview('One.pdf')).toBeEnabled()
+  expect(preview('Two.pdf')).toBeEnabled()
+})
+
+it('shows no total upload cap and uploads additional files in COMMUNITY edition', async () => {
+  await setupAndUploadPastBatch('COMMUNITY')
+  expect(tip()).not.toHaveTextContent('"totalCount"')
+  await waitFor(() => expect(preview('Four.pdf')).toBeEnabled())
+  expect(upload).toHaveBeenCalledTimes(2)
+  expect(preview('One.pdf')).toBeEnabled()
+  expect(preview('Two.pdf')).toBeEnabled()
+})
 
 it.each([
   {
@@ -245,26 +254,45 @@ it('connects Browse to the file chooser and exposes supported file types', async
   const { user } = setup()
   const click = vi.spyOn(input(), 'click')
   expect(input()).toHaveAttribute('accept', '.pdf,.docx,.txt,.md')
-  await user.click(screen.getByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }))
+  await user.click(browse()!)
   expect(click).toHaveBeenCalledOnce()
 })
 
 it('does not offer Browse when no file types are supported', () => {
   setup({ formats: [] })
-  expect(
-    screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
-  ).not.toBeInTheDocument()
+  expect(browse()).not.toBeInTheDocument()
 })
 
 // Synthetic drops exercise the OS file-data contract, not native drag gesture generation.
-it.each([true, false])('uploads dropped files with batch mode %s', async (supportBatchUpload) => {
-  setup({ supportBatchUpload })
-  const dataTransfer = new DataTransfer()
-  for (const name of ['One.pdf', 'Two.pdf', 'Three.pdf']) dataTransfer.items.add(file(name))
-  fireEvent.drop(tip(), { dataTransfer })
-  await waitFor(() => expect(preview('One.pdf')).toBeEnabled())
-  expect(upload).toHaveBeenCalledTimes(supportBatchUpload ? 2 : 1)
+const dropFiles = (files: File[]) =>
+  fireEvent.drop(tip(), {
+    dataTransfer: {
+      types: ['Files'],
+      files,
+      items: files.map((item) => ({
+        kind: 'file',
+        webkitGetAsEntry: () => null,
+        getAsFile: () => item,
+      })),
+    },
+  })
+
+it('uploads dropped files up to the batch size', async () => {
+  setup()
+  dropFiles([file('One.pdf'), file('Two.pdf'), file('Three.pdf')])
+  await waitFor(() => expect(preview('Two.pdf')).toBeEnabled())
+  expect(upload).toHaveBeenCalledTimes(2)
   expect(screen.queryByText('Three.pdf')).not.toBeInTheDocument()
+})
+
+it('rejects several dropped files in single-file mode', async () => {
+  setup({ supportBatchUpload: false })
+  dropFiles([file('One.pdf'), file('Two.pdf')])
+  expect(await screen.findByText('datasetCreation.stepOne.uploader.validation.count')).toBeVisible()
+  expect(upload).not.toHaveBeenCalled()
+  dropFiles([file('One.pdf')])
+  await waitFor(() => expect(preview('One.pdf')).toBeEnabled())
+  expect(upload).toHaveBeenCalledOnce()
 })
 
 type Entry = {
@@ -296,9 +324,15 @@ it('reads all directory batches and nested files while filtering unsupported fil
     [fileEntry('invalid.exe')],
     [directoryEntry('nested', [[fileEntry('Nested.pdf')]])],
   ])
-  fireEvent.drop(tip(), { dataTransfer: { items: [{ webkitGetAsEntry: () => directory }] } })
+  fireEvent.drop(tip(), {
+    dataTransfer: {
+      types: ['Files'],
+      items: [{ kind: 'file', webkitGetAsEntry: () => directory }],
+    },
+  })
   await waitFor(() => expect(preview('Nested.pdf')).toBeEnabled())
   expect(upload).toHaveBeenCalledOnce()
+  expect(screen.getByText('datasetCreation.stepOne.uploader.validation.typeError')).toBeVisible()
   expect(screen.queryByText('invalid.exe')).not.toBeInTheDocument()
 })
 
@@ -306,7 +340,10 @@ it('ignores an empty dropped directory', async () => {
   setup()
   await act(async () =>
     fireEvent.drop(tip(), {
-      dataTransfer: { items: [{ webkitGetAsEntry: () => directoryEntry('empty', []) }] },
+      dataTransfer: {
+        types: ['Files'],
+        items: [{ kind: 'file', webkitGetAsEntry: () => directoryEntry('empty', []) }],
+      },
     }),
   )
   expect(upload).not.toHaveBeenCalled()

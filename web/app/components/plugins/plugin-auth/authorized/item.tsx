@@ -1,15 +1,15 @@
 import type { Credential } from '../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Input } from '@langgenius/dify-ui/input'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiInformationLine } from '@remixicon/react'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useMemo, useState } from 'react'
+import { memo, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { CredentialTypeEnum } from '../types'
@@ -45,6 +45,7 @@ const Item = ({
   disabled,
 }: ItemProps) => {
   const { t } = useTranslation(['common', 'plugin'])
+  const credentialNameId = useId()
   const [renaming, setRenaming] = useState(false)
   const [renameValue, setRenameValue] = useState(credential.name)
   const { canUseCredential, canManageCredential } = useCredentialPermissions()
@@ -68,19 +69,39 @@ const Item = ({
     return !(disableRename && disableEdit && disableDelete && disableSetDefault)
   }, [disableRename, disableEdit, disableDelete, disableSetDefault])
 
+  const isSelectionDisabled = disabled || credential.not_allowed_to_use || !canUseCredential
+  const itemLabelContent = (
+    <>
+      {showSelectedIcon && (
+        <span className="size-4 shrink-0">
+          {selectedCredentialId === credential.id && (
+            <span className="i-ri-check-line size-4 text-text-accent" />
+          )}
+        </span>
+      )}
+      <StatusDot
+        className="ms-2 me-1.5 shrink-0"
+        status={credential.not_allowed_to_use ? 'disabled' : 'success'}
+      />
+      <span
+        id={credentialNameId}
+        className="truncate system-md-regular text-text-secondary"
+        title={credential.name}
+      >
+        {credential.name}
+      </span>
+      {credential.is_default && <Badge>{t(($) => $['auth.default'], { ns: 'plugin' })}</Badge>}
+    </>
+  )
+
   const CredentialItem = (
     <div
       key={credential.id}
       className={cn(
-        'group flex h-8 items-center rounded-lg p-1 hover:bg-state-base-hover',
+        'group relative flex h-8 items-center rounded-lg p-1 hover:bg-state-base-hover',
         renaming && 'bg-state-base-hover',
-        (disabled || !canUseCredential || credential.not_allowed_to_use) &&
-          'cursor-not-allowed opacity-50',
+        isSelectionDisabled && 'cursor-not-allowed opacity-50',
       )}
-      onClick={() => {
-        if (disabled || credential.not_allowed_to_use || !canUseCredential) return
-        onItemClick?.(credential.id === '__workspace_default__' ? '' : credential.id)
-      }}
     >
       {renaming && (
         <div className="flex w-full items-center space-x-1">
@@ -117,46 +138,40 @@ const Item = ({
           </Button>
         </div>
       )}
-      {!renaming && (
-        <div className="flex w-0 grow items-center space-x-1.5">
-          {showSelectedIcon && (
-            <div className="size-4">
-              {selectedCredentialId === credential.id && (
-                <span className="i-ri-check-line size-4 text-text-accent" />
-              )}
-            </div>
-          )}
-          <StatusDot
-            className="mr-1.5 ml-2 shrink-0"
-            status={credential.not_allowed_to_use ? 'disabled' : 'success'}
+      {!renaming &&
+        (onItemClick && !isSelectionDisabled ? (
+          <button
+            type="button"
+            aria-pressed={showSelectedIcon ? isSelected : undefined}
+            aria-label={`${t(($) => $['auth.authorization'], { ns: 'plugin' })}: ${credential.name}`}
+            className="flex w-0 grow items-center space-x-1.5 rounded-md border-0 bg-transparent p-0 text-start after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+            onClick={() => {
+              onItemClick(credential.id === '__workspace_default__' ? '' : credential.id)
+            }}
+          >
+            {itemLabelContent}
+          </button>
+        ) : (
+          <div className="flex w-0 grow items-center space-x-1.5">{itemLabelContent}</div>
+        ))}
+      {!renaming && showSwitchAwayHint && (
+        <Infotip>
+          <InfotipTrigger
+            aria-labelledby={credentialNameId}
+            iconVariant="information"
+            size="lg"
+            className="relative z-1 ms-2 text-text-tertiary"
           />
-          <div className="truncate system-md-regular text-text-secondary" title={credential.name}>
-            {credential.name}
-          </div>
-          {credential.is_default && (
-            <Badge className="shrink-0">{t(($) => $['auth.default'], { ns: 'plugin' })}</Badge>
-          )}
-        </div>
-      )}
-      {showSwitchAwayHint && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <div className="ml-2 flex shrink-0 cursor-help items-center text-text-tertiary">
-                <RiInformationLine className="size-4" />
-              </div>
-            }
-          />
-          <TooltipContent>
+          <InfotipContent aria-labelledby={credentialNameId}>
             {t(($) => $['auth.onlyAtCreationHintTooltip'], { ns: 'plugin' })}
-          </TooltipContent>
-        </Tooltip>
+          </InfotipContent>
+        </Infotip>
       )}
       {!showSwitchAwayHint && credential.from_enterprise && (
-        <Badge className="shrink-0">{t(($) => $['auth.enterprise'], { ns: 'plugin' })}</Badge>
+        <Badge className="relative z-1">{t(($) => $['auth.enterprise'], { ns: 'plugin' })}</Badge>
       )}
       {showAction && !renaming && (
-        <div className="ml-2 flex shrink-0 items-center">
+        <div className="relative z-1 ms-2 flex shrink-0 items-center">
           {!credential.is_default &&
             !disableSetDefault &&
             !credential.not_allowed_to_use &&
