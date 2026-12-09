@@ -9,6 +9,16 @@ import AvatarWithEdit from '../AvatarWithEdit'
 const mocks = vi.hoisted(() => ({
   imageUpload: vi.fn(),
   request: vi.fn(),
+  toastError: vi.fn(),
+}))
+
+vi.mock('@/app/notifications', () => ({
+  toast: {
+    error: mocks.toastError,
+    success: vi.fn(),
+    info: vi.fn(),
+    warning: vi.fn(),
+  },
 }))
 
 vi.mock('@/config', () => ({
@@ -70,6 +80,7 @@ const expectProfilePatch = async (avatar: string) => {
 describe('AvatarWithEdit', () => {
   beforeEach(() => {
     mocks.imageUpload.mockReset()
+    mocks.toastError.mockReset()
     mocks.request.mockReset().mockImplementation(
       async () =>
         new Response(JSON.stringify(createAccountResponse('uploaded-avatar-id')), {
@@ -137,6 +148,54 @@ describe('AvatarWithEdit', () => {
 
     await expectProfilePatch('cropped-avatar-id')
     await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  })
+
+  it('keeps the picker usable when the crop cannot be produced', async () => {
+    const user = userEvent.setup()
+    const selectedFile = new File(['static-avatar'], 'avatar.png', { type: 'image/png' })
+    mockedCreateCroppedAvatarImage.mockRejectedValue(new Error('Could not create a blob'))
+    renderAvatar()
+
+    await user.click(screen.getByRole('button', { name: /avatar\.editAction/i }))
+    const dialog = screen.getByRole('dialog', { name: /avatar\.editAction/i })
+    const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return dialog.contains(this)
+        ? new DOMRect(0, 0, 320, 320)
+        : originalGetBoundingClientRect.call(this)
+    })
+    await user.upload(
+      screen.getByTestId('image-drop').querySelector<HTMLInputElement>('input[type="file"]')!,
+      selectedFile,
+    )
+    await screen.findByRole('group', { name: /iconPicker\.crop/i })
+    const cropperImage = dialog.querySelector('img')
+    if (!cropperImage) throw new Error('Expected the real cropper image')
+    Object.defineProperties(cropperImage, {
+      naturalWidth: { value: 1200, configurable: true },
+      naturalHeight: { value: 600, configurable: true },
+      width: { value: 320, configurable: true },
+      height: { value: 160, configurable: true },
+      offsetWidth: { value: 320, configurable: true },
+      offsetHeight: { value: 160, configurable: true },
+    })
+    vi.spyOn(cropperImage, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 80, 320, 160))
+    fireEvent.load(cropperImage)
+
+    const confirm = screen.getByRole('button', { name: /iconPicker\.ok/i })
+    await user.click(confirm)
+
+    await waitFor(() => expect(mockedCreateCroppedAvatarImage).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('Could not create a blob'))
+    expect(mockedImageUpload).not.toHaveBeenCalled()
+    // A failed crop must not leave the confirm button in its loading state, or the
+    // picker can never be retried without closing and reopening it.
+    await waitFor(() => expect(confirm).toBeEnabled())
+
+    await user.click(confirm)
+    await waitFor(() => expect(mockedCreateCroppedAvatarImage).toHaveBeenCalledTimes(2))
   })
 
   it('updates an animated avatar through the account profile endpoint', async () => {

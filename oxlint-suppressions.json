@@ -257,14 +257,6 @@
       "count": 2
     }
   },
-  "web/app/account/account-page/AvatarWithEdit.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
   "web/app/account/account-page/personal-access-tokens/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
