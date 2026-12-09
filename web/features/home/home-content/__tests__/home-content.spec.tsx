@@ -6,7 +6,7 @@ import type {
   RecommendedAppResponse,
 } from '@dify/contracts/api/console/explore/types.gen'
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import type { StepByStepTourSessionState } from '@/app/components/step-by-step-tour/types'
 import type { consoleClient } from '@/service/console'
 import { zPostAppsImportsResponse } from '@dify/contracts/api/console/apps/zod.gen'
@@ -133,37 +133,48 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-vi.mock('@/app/components/explore/try-app', () => ({
-  default: ({
-    open = true,
-    canCreate = true,
-    createButtonStepByStepTourTarget,
-    onCreate,
-    onClose,
-  }: {
-    open?: boolean
-    canCreate?: boolean
-    createButtonStepByStepTourTarget?: string
-    onCreate: () => void
-    onClose: () => void
-  }) =>
-    !open ? null : (
-      <section aria-label="Template preview">
-        {canCreate && (
-          <button
-            type="button"
-            data-step-by-step-tour-target={createButtonStepByStepTourTarget}
-            onClick={onCreate}
-          >
-            Create from preview
-          </button>
-        )}
-        <button type="button" onClick={onClose}>
-          Close preview
-        </button>
-      </section>
+vi.mock('@/app/components/explore/try-app', async () => {
+  const { Dialog, DialogPopup, DialogPortal } = await import('@langgenius/dify-ui/dialog')
+  return {
+    default: ({
+      handle,
+      canCreate,
+      createButtonStepByStepTourTarget,
+      onCreate,
+      onOpenChange,
+    }: ComponentProps<typeof import('@/app/components/explore/try-app').default>) => (
+      <Dialog<RecommendedAppResponse>
+        handle={handle}
+        modal={false}
+        disablePointerDismissal
+        onOpenChange={onOpenChange}
+      >
+        {({ payload }) =>
+          payload && (
+            <DialogPortal>
+              <DialogPopup>
+                <section aria-label="Template preview">
+                  {(canCreate?.(payload) ?? true) && (
+                    <button
+                      type="button"
+                      data-step-by-step-tour-target={createButtonStepByStepTourTarget}
+                      onClick={() => onCreate(payload)}
+                    >
+                      Create from preview
+                    </button>
+                  )}
+                  <button type="button" onClick={() => handle.close()}>
+                    Close preview
+                  </button>
+                </section>
+              </DialogPopup>
+            </DialogPortal>
+          )
+        }
+      </Dialog>
     ),
-}))
+  }
+})
 
 type AppFixture = RecommendedAppResponse & { app: RecommendedAppInfoResponse }
 type AppFixtureOverrides = Omit<Partial<RecommendedAppResponse>, 'app'> & {

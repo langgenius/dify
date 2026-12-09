@@ -4,6 +4,7 @@ import type {
   RecommendedAppDetailResponse,
   RecommendedAppResponse,
 } from '@dify/contracts/api/console/explore/types.gen'
+import type { ComponentProps } from 'react'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
@@ -34,24 +35,31 @@ vi.mock('@/context/permission-state', async (importOriginal) => {
     canImportAgentsAtom: atom(() => agentPermissions.canImport),
   }
 })
-vi.mock('@/app/components/explore/try-app', () => ({
-  default: ({
-    open,
-    templateName,
-    onCreate,
-  }: {
-    open: boolean
-    templateName?: string
-    onCreate: () => void
-  }) =>
-    open ? (
-      <section aria-label={`Preview ${templateName}`}>
-        <button type="button" onClick={onCreate}>
-          Create from preview
-        </button>
-      </section>
-    ) : null,
-}))
+vi.mock('@/app/components/explore/try-app', async () => {
+  const { Dialog, DialogPopup, DialogPortal } = await import('@langgenius/dify-ui/dialog')
+  return {
+    default: ({
+      handle,
+      onCreate,
+    }: ComponentProps<typeof import('@/app/components/explore/try-app').default>) => (
+      <Dialog<RecommendedAppResponse> handle={handle} disablePointerDismissal>
+        {({ payload }) =>
+          payload && (
+            <DialogPortal>
+              <DialogPopup>
+                <section aria-label={`Preview ${payload.app?.name}`}>
+                  <button type="button" onClick={() => onCreate(payload)}>
+                    Create from preview
+                  </button>
+                </section>
+              </DialogPopup>
+            </DialogPortal>
+          )
+        }
+      </Dialog>
+    ),
+  }
+})
 vi.mock('#i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#i18n')>()),
   useLocale: () => locale.value,
@@ -372,9 +380,7 @@ it('does not import an Agent detail through the Studio App template picker', asy
   await openFirst(user)
   await user.click(screen.getByRole('button', { name: /common\.operation\.create/ }))
 
-  await waitFor(() =>
-    expect(toast.error).toHaveBeenCalledWith('Template mode does not match this picker'),
-  )
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('app.newApp.appCreateFailed'))
   expect(request).toHaveBeenCalledOnce()
   expect(trackCreateApp).not.toHaveBeenCalled()
 })

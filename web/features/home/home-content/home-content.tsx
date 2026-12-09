@@ -1,27 +1,17 @@
 'use client'
 
-import type { UpdateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { StepByStepTourTaskId } from '@/app/components/step-by-step-tour/types'
-import type { TrackCreateAppParams } from '@/utils/create-app-tracking'
-import { zIconType } from '@dify/contracts/api/console/apps/zod.gen'
+import type { TemplateCreatePayload } from '@/features/app-creation/template-create-dialog'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import {
-  noop,
-  useMutation,
-  useQueryClient,
-  useSuspenseQueries,
-  useSuspenseQuery,
-} from '@tanstack/react-query'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
+import { noop, useQueryClient, useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
-import dynamic from 'next/dynamic'
 import { useQueryState } from 'nuqs'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { AppMetadataForm } from '@/app/components/app/app-metadata'
-import { getTemplateImportSource } from '@/app/components/explore/template-import'
+import TryApp from '@/app/components/explore/try-app'
 import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
 import {
   getStepByStepTourPermissionVariant,
@@ -37,14 +27,11 @@ import {
 } from '@/app/components/step-by-step-tour/state'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { STEP_BY_STEP_TOUR_TASKS } from '@/app/components/step-by-step-tour/tasks'
-import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { useCanImportAgents } from '@/features/agent-v2/permissions'
-import { useAppImport } from '@/features/app-creation/use-app-import'
+import { TemplateCreateDialog } from '@/features/app-creation/template-create-dialog'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
-import { trackCreateApp } from '@/utils/create-app-tracking'
-import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
 import { HomeBanner } from '../banner/home-banner'
 import { HomeIntro } from '../home-intro'
@@ -53,14 +40,6 @@ import { homeExploreAppsQueryOptions, homeRecentAppsQueryOptions } from '../quer
 import { TemplateCard } from '../template-card'
 import { HomeRecommendations } from './recommendations'
 import { HomeTemplatesHeader } from './templates-header'
-
-const TryApp = dynamic(() => import('@/app/components/explore/try-app'), { ssr: false })
-const DSLConfirmModal = dynamic(
-  () => import('@/features/app-creation/dsl-version-confirm-dialog'),
-  {
-    ssr: false,
-  },
-)
 
 const HOME_STEP_BY_STEP_TOUR_TASK_ID = 'home' satisfies StepByStepTourTaskId
 
@@ -154,22 +133,11 @@ export function HomeContent() {
     )
   }, [keywords, filteredList])
 
-  const [currApp, setCurrApp] = useState<RecommendedAppResponse | null>(null)
-  const [isShowCreateModal, setIsShowCreateModal] = useState(false)
-  const createNameRef = useRef<HTMLInputElement>(null)
-
-  const appImport = useAppImport()
-
-  const [currentTryApp, setCurrentTryApp] = useState<RecommendedAppResponse | undefined>(undefined)
-  const [retainedTryApp, setRetainedTryApp] = useState<RecommendedAppResponse | undefined>(
-    undefined,
-  )
-  if (currentTryApp && currentTryApp !== retainedTryApp) setRetainedTryApp(currentTryApp)
-  const currentCreateAppModeRef = useRef<string | null>(null)
-  const currentCreateAppTrackingRef = useRef<Pick<
-    TrackCreateAppParams,
-    'source' | 'templateId'
-  > | null>(null)
+  const [createHandle] = useState(() => createDialogHandle<TemplateCreatePayload>())
+  const [previewHandle] = useState(() => createDialogHandle<RecommendedAppResponse>())
+  // The step-by-step tour follows both dialogs, so they report their open state here.
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false)
+  const [isCreateOpen, setIsCreateOpen] = useState(false)
   const isCurrentTryAppFromLearnDifyRef = useRef(false)
   const shouldCompleteHomeTourOnCreateRef = useRef(false)
   const isSubmittingHomeTourCreateRef = useRef(false)
@@ -230,25 +198,19 @@ export function HomeContent() {
   const abandonHomeTourCreate = useCallback(() => {
     if (!isCurrentTryAppFromLearnDifyRef.current || isSubmittingHomeTourCreateRef.current) return
 
-    abandonHomeTour()
-    setCurrentTryApp(undefined)
-    setIsShowCreateModal(false)
-    currentCreateAppTrackingRef.current = null
-    currentCreateAppModeRef.current = null
     isCurrentTryAppFromLearnDifyRef.current = false
     shouldCompleteHomeTourOnCreateRef.current = false
-  }, [abandonHomeTour])
+    abandonHomeTour()
+    previewHandle.close()
+    createHandle.close()
+  }, [abandonHomeTour, createHandle, previewHandle])
 
-  const hideTryAppPanel = useCallback(() => {
-    abandonHomeTourCreate()
-    setCurrentTryApp(undefined)
-  }, [abandonHomeTourCreate])
   const homeTryAppCreateGuideActive =
     activeStepByStepTourTaskId === HOME_STEP_BY_STEP_TOUR_TASK_ID &&
     activeStepByStepTourGuideIndex === 1 &&
     !completedStepByStepTourTaskIds.includes(HOME_STEP_BY_STEP_TOUR_TASK_ID)
   useEffect(() => {
-    if (!isCurrentTryAppFromLearnDifyRef.current || !currentTryApp || isShowCreateModal) {
+    if (!isCurrentTryAppFromLearnDifyRef.current || !isPreviewOpen || isCreateOpen) {
       wasHomeTryAppCreateGuideActiveRef.current = false
       return
     }
@@ -260,9 +222,9 @@ export function HomeContent() {
 
     if (wasHomeTryAppCreateGuideActiveRef.current) {
       wasHomeTryAppCreateGuideActiveRef.current = false
-      hideTryAppPanel()
+      previewHandle.close()
     }
-  }, [currentTryApp, hideTryAppPanel, homeTryAppCreateGuideActive, isShowCreateModal])
+  }, [homeTryAppCreateGuideActive, isCreateOpen, isPreviewOpen, previewHandle])
   const handleTryApp = useCallback(
     (app: RecommendedAppResponse, fromLearnDify = false) => {
       // Start the workflow request while the preview dialog's code and app details load.
@@ -276,9 +238,9 @@ export function HomeContent() {
           .catch(noop)
       }
       isCurrentTryAppFromLearnDifyRef.current = fromLearnDify
-      setCurrentTryApp(app)
+      previewHandle.openWithPayload(app)
     },
-    [queryClient],
+    [previewHandle, queryClient],
   )
   const handleTryAppFromLearnDify = useCallback(
     (app: RecommendedAppResponse) => {
@@ -310,129 +272,23 @@ export function HomeContent() {
       handleTryApp,
     ],
   )
-  const handleShowFromTryApp = useCallback(() => {
-    if (!canCreateTemplate(currentTryApp?.app?.mode)) return
-    setCurrApp(currentTryApp || null)
-    currentCreateAppTrackingRef.current = {
-      source: 'explore_template_preview',
-      templateId: currentTryApp?.app_id,
-    }
+  const createFromPreview = (app: RecommendedAppResponse) => {
+    if (!canCreateTemplate(app.app?.mode)) return
     shouldCompleteHomeTourOnCreateRef.current =
       isCurrentTryAppFromLearnDifyRef.current &&
       activeStepByStepTourTaskId === HOME_STEP_BY_STEP_TOUR_TASK_ID &&
       !completedStepByStepTourTaskIds.includes(HOME_STEP_BY_STEP_TOUR_TASK_ID) &&
       activeStepByStepTourGuideIndex === 1
-
-    setIsShowCreateModal(true)
-  }, [
-    activeStepByStepTourGuideIndex,
-    activeStepByStepTourTaskId,
-    canCreateTemplate,
-    completedStepByStepTourTaskIds,
-    currentTryApp,
-  ])
-  const handleCreateFromLearnDify = useCallback((app: RecommendedAppResponse) => {
-    setCurrApp(app)
-
-    setIsShowCreateModal(true)
-  }, [])
-  const handleCreateFromTemplate = useCallback(
-    (app: RecommendedAppResponse) => {
-      if (!canCreateTemplate(app.app?.mode)) return
-      currentCreateAppTrackingRef.current = {
-        source: 'explore_template_list',
-        templateId: app.app_id,
-      }
-      setCurrApp(app)
-
-      setIsShowCreateModal(true)
-    },
-    [canCreateTemplate],
-  )
-  const trackCurrentCreateApp = useCallback((appMode?: string | null) => {
-    const currentCreateAppTracking = currentCreateAppTrackingRef.current
-    const resolvedAppMode = appMode ?? currentCreateAppModeRef.current
-    if (!resolvedAppMode || !currentCreateAppTracking) return
-
-    trackCreateApp({
-      ...currentCreateAppTracking,
-      appMode: resolvedAppMode,
+    createHandle.openWithPayload({
+      app,
+      source: 'explore_template_preview',
+      redirect: !shouldCompleteHomeTourOnCreateRef.current,
     })
-    currentCreateAppTrackingRef.current = null
-    currentCreateAppModeRef.current = null
-  }, [])
-  const handleCreateModalHide = useCallback(() => {
-    if (!isSubmittingHomeTourCreateRef.current) abandonHomeTourCreate()
-
-    setIsShowCreateModal(false)
-  }, [abandonHomeTourCreate])
-
-  const onCreate = useCallback(
-    async ({ name, icon_type, icon, icon_background, description }: UpdateAppPayload) => {
-      const appId = currApp?.app_id
-      if (!appId || !canCreateTemplate(currApp.app?.mode)) return
-      isSubmittingHomeTourCreateRef.current = shouldCompleteHomeTourOnCreateRef.current
-      hideTryAppPanel()
-
-      let appMode: string
-      let importSource: ReturnType<typeof getTemplateImportSource>
-      try {
-        const appDetail = await queryClient.query({
-          ...consoleQuery.explore.apps.byAppId.get.queryOptions({
-            meta: { errorToast: false },
-            input: { params: { app_id: appId } },
-          }),
-        })
-        if (!canCreateTemplate(appDetail.mode))
-          throw new Error('Template creation is not permitted')
-        appMode = appDetail.mode
-        importSource = getTemplateImportSource(appDetail)
-      } catch (error) {
-        toast.error(getErrorMessage(error) ?? t(($) => $['newApp.appCreateFailed'], { ns: 'app' }))
-        isSubmittingHomeTourCreateRef.current = false
-        abandonHomeTourCreate()
-        return
-      }
-
-      currentCreateAppModeRef.current = appMode
-      const payload = {
-        ...importSource,
-        name,
-        icon_type,
-        icon,
-        icon_background,
-        description,
-      }
-      await appImport.startImport(payload, {
-        onCompleted: (response) => {
-          trackCurrentCreateApp(response.app_mode)
-          completeHomeTourAfterCreate()
-          setIsShowCreateModal(false)
-        },
-        onPending: () => setIsShowCreateModal(false),
-        onAbandoned: () => {
-          isSubmittingHomeTourCreateRef.current = false
-          abandonHomeTourCreate()
-        },
-        redirect: !shouldCompleteHomeTourOnCreateRef.current,
-      })
-    },
-    [
-      abandonHomeTourCreate,
-      completeHomeTourAfterCreate,
-      canCreateTemplate,
-      currApp?.app?.mode,
-      currApp?.app_id,
-      appImport,
-      hideTryAppPanel,
-      queryClient,
-      t,
-      trackCurrentCreateApp,
-    ],
-  )
-
-  const submission = useMutation({ mutationFn: onCreate })
-  const isCreatePending = submission.isPending || appImport.isImporting
+  }
+  const createFromTemplate = (app: RecommendedAppResponse) => {
+    if (canCreateTemplate(app.app?.mode))
+      createHandle.openWithPayload({ app, source: 'explore_template_list' })
+  }
 
   return (
     <HomeShell>
@@ -443,7 +299,7 @@ export function HomeContent() {
           canCreate={canCreateApp}
           continueWorkApps={continueWorkApps}
           forceShowLearnDify={shouldForceShowLearnDifyForTour}
-          onCreate={handleCreateFromLearnDify}
+          onCreate={(app) => createHandle.openWithPayload({ app })}
           onTry={handleTryAppFromLearnDify}
         />
 
@@ -469,7 +325,7 @@ export function HomeContent() {
                     key={app.app_id}
                     app={app}
                     canCreate={canCreateTemplate(app.app?.mode)}
-                    onCreate={() => handleCreateFromTemplate(app)}
+                    onCreate={() => createFromTemplate(app)}
                     onTry={handleTryApp}
                   />
                 ))}
@@ -489,62 +345,35 @@ export function HomeContent() {
           </section>
         </div>
       </div>
-      <Dialog
-        open={isShowCreateModal}
-        disablePointerDismissal
-        onOpenChange={(open, details) => {
-          if (!open && isCreatePending) details.cancel()
-          else if (!open) handleCreateModalHide()
+      <TemplateCreateDialog
+        handle={createHandle}
+        canCreateMode={canCreateTemplate}
+        prefillDescription
+        onOpenChange={setIsCreateOpen}
+        onSubmit={() => {
+          isSubmittingHomeTourCreateRef.current = shouldCompleteHomeTourOnCreateRef.current
+          previewHandle.close()
         }}
-        onOpenChangeComplete={(open) => {
-          if (!open) {
-            if (!submission.isPending) submission.reset()
-            setCurrApp(null)
-          }
+        onCompleted={completeHomeTourAfterCreate}
+        onAbandoned={() => {
+          isSubmittingHomeTourCreateRef.current = false
+          abandonHomeTourCreate()
         }}
-      >
-        <DialogContent initialFocus={createNameRef}>
-          {currApp && (
-            <AppMetadataForm
-              operation="create"
-              appDetail={{
-                name: currApp.app?.name ?? '',
-                description: currApp.description ?? '',
-                icon_type: zIconType.safeParse(currApp.app?.icon_type).data ?? 'emoji',
-                icon: currApp.app?.icon ?? null,
-                icon_background: currApp.app?.icon_background,
-                icon_url: currApp.app?.icon_url ?? null,
-              }}
-              nameInputRef={createNameRef}
-              isPending={isCreatePending}
-              error={submission.error?.message}
-              onSubmit={(body) => {
-                if (!isCreatePending) submission.mutate(body)
-              }}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
-      <DSLConfirmModal {...appImport.versionConfirm} />
-
-      {retainedTryApp && (
-        <TryApp
-          open={Boolean(currentTryApp)}
-          appId={retainedTryApp.app_id}
-          canTrial={retainedTryApp.can_trial}
-          categories={retainedTryApp.categories}
-          templateName={retainedTryApp.app?.name}
-          templateMode={retainedTryApp.app?.mode}
-          canCreate={canCreateTemplate(retainedTryApp.app?.mode)}
-          createButtonStepByStepTourTarget={
-            canCreateApp && isCurrentTryAppFromLearnDifyRef.current && !isShowCreateModal
-              ? STEP_BY_STEP_TOUR_TARGETS.homeTryAppCreate
-              : undefined
-          }
-          onClose={hideTryAppPanel}
-          onCreate={handleShowFromTryApp}
-        />
-      )}
+      />
+      <TryApp
+        handle={previewHandle}
+        canCreate={(app) => canCreateTemplate(app.app?.mode)}
+        createButtonStepByStepTourTarget={
+          canCreateApp && isCurrentTryAppFromLearnDifyRef.current && !isCreateOpen
+            ? STEP_BY_STEP_TOUR_TARGETS.homeTryAppCreate
+            : undefined
+        }
+        onOpenChange={(open) => {
+          setIsPreviewOpen(open)
+          if (!open) abandonHomeTourCreate()
+        }}
+        onCreate={createFromPreview}
+      />
     </HomeShell>
   )
 }
