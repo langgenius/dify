@@ -1,5 +1,4 @@
 import json
-from types import SimpleNamespace
 
 from sqlalchemy import Select
 from sqlalchemy.dialects import postgresql
@@ -10,16 +9,24 @@ from repositories.model_usage_query_repository import ModelUsageQueryRepository
 from services.model_usage_query_service import WorkflowScope
 
 
+class _Row:
+    """Attribute bag standing in for one SQLAlchemy row read by the repository."""
+
+    def __init__(self, **values: object) -> None:
+        for key, value in values.items():
+            setattr(self, key, value)
+
+
 class _FakeResult:
-    def __init__(self, rows: list[SimpleNamespace]) -> None:
+    def __init__(self, rows: list[_Row]) -> None:
         self._rows = rows
 
-    def all(self) -> list[SimpleNamespace]:
+    def all(self) -> list[_Row]:
         return list(self._rows)
 
 
 class _FakeSession:
-    def __init__(self, rows: list[SimpleNamespace], app_model_rows: list[SimpleNamespace]) -> None:
+    def __init__(self, rows: list[_Row], app_model_rows: list[_Row]) -> None:
         self._rows = rows
         self._app_model_rows = app_model_rows
         self.statements: list[Select[tuple[object, ...]]] = []
@@ -37,14 +44,14 @@ class _FakeSession:
 
 
 class _FakeSessionFactory:
-    def __init__(self, rows: list[SimpleNamespace], app_model_rows: list[SimpleNamespace]) -> None:
+    def __init__(self, rows: list[_Row], app_model_rows: list[_Row]) -> None:
         self.session = _FakeSession(rows, app_model_rows)
 
     def __call__(self) -> _FakeSession:
         return self.session
 
 
-def _row(**overrides: object) -> SimpleNamespace:
+def _row(**overrides: object) -> _Row:
     values: dict[str, object] = {
         "app_id": "app-1",
         "app_name": "Support bot",
@@ -58,10 +65,10 @@ def _row(**overrides: object) -> SimpleNamespace:
         "environment_variables": "{}",
     }
     values.update(overrides)
-    return SimpleNamespace(**values)
+    return _Row(**values)
 
 
-def _app_model_row(**overrides: object) -> SimpleNamespace:
+def _app_model_row(**overrides: object) -> _Row:
     values: dict[str, object] = {
         "app_id": "app-2",
         "app_name": "Support chat",
@@ -73,11 +80,11 @@ def _app_model_row(**overrides: object) -> SimpleNamespace:
         "app_model": json.dumps({"provider": "langgenius/openai/openai", "name": "gpt-4o", "mode": "chat"}),
     }
     values.update(overrides)
-    return SimpleNamespace(**values)
+    return _Row(**values)
 
 
 def _repository(
-    rows: list[SimpleNamespace], app_model_rows: list[SimpleNamespace] | None = None
+    rows: list[_Row], app_model_rows: list[_Row] | None = None
 ) -> tuple[ModelUsageQueryRepository, _FakeSessionFactory]:
     factory = _FakeSessionFactory(rows, app_model_rows or [])
     return (
