@@ -16,7 +16,13 @@ SEED = "https://docs.example.com/start"
 
 @pytest.mark.parametrize(
     "url",
-    ["relative/path", "ftp://docs.example.com/", "https://user:password@docs.example.com", "https://"],
+    [
+        "relative/path",
+        "ftp://docs.example.com/",
+        "https://user:password@docs.example.com",
+        "https://",
+        "https://docs.example.com:invalid/",
+    ],
 )
 def test_rejects_an_unusable_seed(url: str) -> None:
     with pytest.raises(WebsiteCrawlInputError, match="Invalid website URL"):

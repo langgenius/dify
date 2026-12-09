@@ -148,6 +148,23 @@ def test_an_expired_job_never_reads_pages(world: CrawlWorld, context: RequestCon
     )
 
 
+def test_a_job_that_finishes_after_its_deadline_does_not_publish_results(
+    world: CrawlWorld, context: RequestContext
+) -> None:
+    started = _start(world, context, limit=1)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        world.clock.now = NOW + JINA_CRAWL_TIMEOUT
+        return httpx.Response(200, json={"code": 200, "data": {"content": "Late result"}})
+
+    world.jina_handler = handler
+    _deliver(world)
+
+    assert len(world.jina_requests) == 1
+    assert world.job_store.load_jina_progress(world.ref(JINA, started.job_id)) is None
+    assert world.crawling.get_crawl_status(context, provider=JINA, job_id=started.job_id).status == "failed"
+
+
 def test_a_job_whose_pages_all_fail_retains_its_failed_result(world: CrawlWorld, context: RequestContext) -> None:
     started = _start(world, context)
     world.jina_handler = lambda _: httpx.Response(500)

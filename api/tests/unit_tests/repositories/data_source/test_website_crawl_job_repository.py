@@ -135,6 +135,25 @@ def test_jina_snapshot_uses_the_existing_scoped_key_and_progress_format(
         repository.load_jina_progress(ref)
 
 
+def test_jina_snapshot_distinguishes_missing_objects_from_storage_failures(
+    repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage
+) -> None:
+    ref = _ref("jina-" + "1" * 32, provider=WebsiteCrawlProvider.JINA_READER)
+    progress = CrawlProgress(status="failed", job_id=ref.job_id, total=1, current=1, data=())
+    repository.save_jina_progress(ref, progress)
+
+    storage.fail_on["load_once"] = FileNotFoundError("snapshot disappeared")
+    assert repository.load_jina_progress(ref) is None
+
+    storage.fail_on["load_once"] = OSError("storage down")
+    with pytest.raises(WebsiteCrawlStorageError, match="storage down"):
+        repository.load_jina_progress(ref)
+
+    storage.fail_on["save"] = OSError("disk full")
+    with pytest.raises(WebsiteCrawlStorageError, match="disk full"):
+        repository.save_jina_progress(ref, progress)
+
+
 def test_cleanup_turn_key_and_lifetime(repository: WebsiteCrawlJobRepository, cache: InMemoryKeyValueCache) -> None:
     claimed = repository.claim_cleanup_turn(workspace_id="tenant-1", provider=FIRECRAWL, provider_instance_id=INSTANCE)
 
