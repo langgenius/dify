@@ -1452,11 +1452,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/form/__tests__/index.browser.spec.tsx": {
-    "react/no-children-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/base/form/components/base/base-form.tsx": {
     "typescript/no-explicit-any": {
       "count": 6
@@ -1503,9 +1498,6 @@
   "web/app/components/base/form/form-scenarios/base/field.tsx": {
     "react/jsx-no-useless-fragment": {
       "count": 2
-    },
-    "react/no-children-prop": {
-      "count": 7
     }
   },
   "web/app/components/base/form/form-scenarios/base/types.ts": {
@@ -1516,9 +1508,6 @@
   "web/app/components/base/form/form-scenarios/input-field/field.tsx": {
     "react/jsx-no-useless-fragment": {
       "count": 2
-    },
-    "react/no-children-prop": {
-      "count": 9
     }
   },
   "web/app/components/base/form/form-scenarios/input-field/types.ts": {
@@ -1588,9 +1577,6 @@
     }
   },
   "web/app/components/base/markdown-blocks/code-block.tsx": {
-    "react/no-children-prop": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 2
     }
@@ -1644,11 +1630,6 @@
   "web/app/components/base/markdown-blocks/video-block.tsx": {
     "typescript/no-explicit-any": {
       "count": 4
-    }
-  },
-  "web/app/components/base/markdown-with-directive/index.tsx": {
-    "react/no-children-prop": {
-      "count": 1
     }
   },
   "web/app/components/base/message-log-modal/index.tsx": {
@@ -2299,9 +2280,6 @@
     }
   },
   "web/app/components/datasets/documents/create-from-pipeline/process-documents/form.tsx": {
-    "react/no-children-prop": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 3
     },
