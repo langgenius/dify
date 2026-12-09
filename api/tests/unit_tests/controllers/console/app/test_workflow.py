@@ -58,9 +58,10 @@ from tests.helpers.unit.controllers.error_body import raised_error
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant
 
 
-def _account() -> _workflow_Account:
+def _account(*, account_id: str = "user-1") -> _workflow_Account:
+    """Build a real account; account_id pins the acting identity a test asserts on."""
     account = _workflow_Account(name="Alice", email="alice@example.com")
-    account.id = "user-1"
+    account.id = account_id
     return account
 
 
@@ -184,7 +185,7 @@ class TestWorkflowCases:
         sqlite_session: Session,
         advisory: str,
     ) -> None:
-        current_user = SimpleNamespace(id="account-1")
+        current_user = _account(account_id="account-1")
         app_model = _workflow_app(app_id="app-1", tenant_id="tenant-1")
         sqlite_session.add(app_model)
         sqlite_session.commit()
@@ -204,28 +205,43 @@ class TestWorkflowCases:
                 {"source": "branch", "target": "consumer", "sourceHandle": "false"},
             ],
         }
-        workflow = SimpleNamespace(
+        # The published workflow is a real row-free model so the controller reads
+        # the same columns it reads in production; created_at stays the fixed value
+        # the test asserts on rather than the column default.
+        workflow = Workflow(
             id="published-workflow",
-            created_at=datetime(2026, 8, 17, 12, 0, 0),
-            graph={"clean": "{}", "empty": None, "non-object": "[]", "invalid-json": "{"}.get(
-                advisory, json.dumps(graph)
-            ),
+            tenant_id="tenant-1",
+            app_id="app-1",
+            type=WorkflowType.WORKFLOW,
+            version="1",
+            created_by="account-1",
         )
+        # The "empty" case publishes a workflow whose stored graph is absent, which the
+        # advisory checker treats the same as an empty string.
+        graphs_by_advisory = {"clean": "{}", "empty": None, "non-object": "[]", "invalid-json": "{"}
+        workflow.graph = graphs_by_advisory.get(advisory, json.dumps(graph)) or ""
+        workflow.created_at = datetime(2026, 8, 17, 12, 0, 0)
+
+        published: list[tuple[_workflow_App, _workflow_Account]] = []
+
+        def publish_workflow(*, app_model: _workflow_App, account: _workflow_Account, **_kwargs: object) -> Workflow:
+            published.append((app_model, account))
+            return workflow
+
+        def raise_checker(*_args: object, **_kwargs: object) -> NoReturn:
+            raise RuntimeError("checker")
+
+        def raise_formatter(*_args: object, **_kwargs: object) -> NoReturn:
+            raise RuntimeError("format")
+
         if advisory == "checker-error":
-            monkeypatch.setattr(
-                variable_reference_validator, "validate_variable_references", Mock(side_effect=RuntimeError("checker"))
-            )
+            monkeypatch.setattr(variable_reference_validator, "validate_variable_references", raise_checker)
         elif advisory == "formatter-error":
-            monkeypatch.setattr(
-                variable_reference_validator,
-                "format_variable_reference_errors",
-                Mock(side_effect=RuntimeError("format")),
-            )
-        monkeypatch.setattr(
-            workflow_module,
-            "WorkflowService",
-            Mock(return_value=SimpleNamespace(publish_workflow=Mock(return_value=workflow))),
-        )
+            monkeypatch.setattr(variable_reference_validator, "format_variable_reference_errors", raise_formatter)
+
+        service = WorkflowService(session_maker=sessionmaker(bind=sqlite_session.get_bind()))
+        monkeypatch.setattr(service, "publish_workflow", publish_workflow)
+        monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
         with app.test_request_context("/apps/app-1/workflows/publish", method="POST", json={}):
             response = inspect.unwrap(workflow_module.PublishedWorkflowApi.post)(
                 workflow_module.PublishedWorkflowApi(),
@@ -240,6 +256,7 @@ class TestWorkflowCases:
         assert persisted_app is not None
         assert persisted_app.workflow_id == workflow.id
         assert persisted_app.updated_by == current_user.id
+        assert published == [(app_model, current_user)]
         assert isinstance(response["created_at"], int)
         if advisory == "warning":
             assert "Consumer" in response["warning"]
@@ -404,15 +421,20 @@ class TestWorkflowCases:
                 remote_url="http://u",
             )
         ]
-        build_mock = Mock(return_value=file_list)
+        built: list[dict[str, object]] = []
+
+        def build_from_mappings(**kwargs: object) -> Sequence[File]:
+            built.append(kwargs)
+            return file_list
+
         monkeypatch.setattr(workflow_module.FileUploadConfigManager, "convert", lambda *_args, **_kwargs: config)
-        monkeypatch.setattr(workflow_module.file_factory, "build_from_mappings", build_mock)
+        monkeypatch.setattr(workflow_module.file_factory, "build_from_mappings", build_from_mappings)
 
         workflow = _make_workflow(features_dict={})
         result = workflow_module._parse_file(workflow, files=[{"id": "f"}])
 
         assert result == file_list
-        build_mock.assert_called_once()
+        assert len(built) == 1
 
     @staticmethod
     def test_sync_draft_workflow_invalid_content_type(app: Flask, sqlite_session: Session) -> None:
