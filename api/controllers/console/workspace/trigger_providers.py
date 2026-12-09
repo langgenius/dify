@@ -401,6 +401,7 @@ class TriggerSubscriptionDeleteApi(Resource):
 class TriggerOAuthAuthorizeApi(Resource):
     @setup_required
     @login_required
+    @edit_permission_required
     @account_initialization_required
     def get(self, provider):
         """Initiate OAuth authorization flow for a trigger provider"""

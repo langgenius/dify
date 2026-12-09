@@ -321,6 +321,20 @@ class TestTriggerSubscriptionCrud:
 
 
 class TestTriggerOAuthApis:
+    def test_oauth_authorize_requires_edit_permission(self, app):
+        with (
+            app.test_request_context("/"),
+            patch("controllers.console.wraps.dify_config") as config,
+            patch("libs.login.dify_config.LOGIN_DISABLED", True),
+            patch("libs.login._get_user", return_value=mock_user()) as get_user,
+            patch("controllers.console.workspace.trigger_providers.TriggerProviderService.get_oauth_client") as client,
+        ):
+            config.EDITION = "CLOUD"
+            get_user.return_value.has_edit_permission = False
+            with pytest.raises(Forbidden):
+                TriggerOAuthAuthorizeApi().get("github")
+            client.assert_not_called()
+
     def test_oauth_authorize_success(self, app):
         api = TriggerOAuthAuthorizeApi()
         method = unwrap(api.get)
