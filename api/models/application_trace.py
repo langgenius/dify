@@ -36,6 +36,8 @@ class ApplicationTraceRun(TypeBase, kw_only=True):
     session_id: Mapped[str] = mapped_column(sa.String(255))
     capture_content: Mapped[bool] = mapped_column(sa.Boolean)
     capture_agent: Mapped[bool] = mapped_column(sa.Boolean, default=True)
+    call_capture_enabled: Mapped[bool | None] = mapped_column(sa.Boolean, default=None)
+    call_capture_content: Mapped[bool | None] = mapped_column(sa.Boolean, default=None)
     state: Mapped[str] = mapped_column(sa.String(24), default="collecting")
     outer_trace: Mapped[dict[str, Any] | None] = mapped_column(sa.JSON, default=None)
     span_count: Mapped[int] = mapped_column(sa.Integer, default=0)
@@ -69,6 +71,7 @@ class ApplicationTraceInvocation(TypeBase, kw_only=True):
     finalized: Mapped[bool] = mapped_column(sa.Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(sa.DateTime, default_factory=naive_utc_now)
     finalized_at: Mapped[datetime | None] = mapped_column(sa.DateTime, default=None)
+    agent_call_id: Mapped[str | None] = mapped_column(StringUUID, default=None)
 
 
 class ApplicationTraceBatch(TypeBase, kw_only=True):

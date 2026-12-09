@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from enums import WorkflowKind
 from fields.app_fields import AppDetailWithSite, AppPagination
 from machinery.context import RequestContext
-from models.account import Account, AccountStatus
+from models.account import Account, AccountStatus, Tenant, TenantStatus
 from models.account_webapp import AccountWebApp
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
 from models.enums import CustomizeTokenStrategy, EndUserType
@@ -64,6 +64,51 @@ def persist_app(session: Session, **changes: object) -> App:
 @pytest.fixture
 def repository(sqlite_session_factory: sessionmaker[Session]) -> ConsoleAppRepository:
     return ConsoleAppRepository(session_factory=sqlite_session_factory)
+
+
+@pytest.mark.parametrize("status", [AgentStatus.ACTIVE, AgentStatus.ARCHIVED])
+def test_console_lookup_hides_backing_only_roster_agent_apps(sqlite_session: Session, status: AgentStatus) -> None:
+    hidden = persist_app(sqlite_session, mode=AppMode.AGENT, enable_api=False, enable_site=False)
+    ordinary = persist_app(sqlite_session, mode=AppMode.AGENT)
+    sqlite_session.add_all(
+        [
+            Agent(
+                tenant_id=WORKSPACE,
+                name="Internal roster target",
+                scope=AgentScope.ROSTER,
+                source=AgentSource.ROSTER,
+                backing_app_id=hidden.id,
+                status=status,
+            ),
+            Agent(
+                tenant_id=WORKSPACE,
+                name="Public Agent App",
+                scope=AgentScope.ROSTER,
+                source=AgentSource.AGENT_APP,
+                app_id=ordinary.id,
+                backing_app_id=ordinary.id,
+            ),
+        ]
+    )
+    sqlite_session.commit()
+
+    assert ConsoleAppRepository.get_console_app_by_id(hidden.id, WORKSPACE, sqlite_session) is None
+    assert ConsoleAppRepository.get_console_app_by_id(ordinary.id, WORKSPACE, sqlite_session) is ordinary
+
+
+def test_runtime_app_requires_an_unarchived_tenant_without_requiring_the_api_surface(
+    sqlite_session: Session, repository: ConsoleAppRepository
+) -> None:
+    tenant = Tenant(name="Workspace")
+    tenant.id = WORKSPACE
+    sqlite_session.add(tenant)
+    app = persist_app(sqlite_session, enable_api=False)
+    assert repository.has_active_app(tenant_id=WORKSPACE, app_id=app.id)
+
+    tenant.status = TenantStatus.ARCHIVE
+    sqlite_session.commit()
+
+    assert not repository.has_active_app(tenant_id=WORKSPACE, app_id=app.id)
 
 
 @pytest.mark.parametrize("case", ["visible", "missing", "disabled_api", "disabled_status", "foreign_workspace"])

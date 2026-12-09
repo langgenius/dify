@@ -88,3 +88,29 @@ prompt. Draft merge and publication retain their existing lifecycle.
 See [run lifecycle](concepts/run-lifecycle/index.md),
 [resources](concepts/runtime-resources/index.md), and the
 [operations guide](guide/index.md).
+
+## API-issued delegation
+
+The optional `agent_call` capability exposes `call_agent`, `continue_agent_call`,
+`query_agent_call`, `wait_agent_call`, `supplement_agent_call`, and
+`stop_agent_call`. Its API-prepared Config contains an opaque capability,
+safe versioned candidate Cards and a temporary-creation grant. Models select
+stable target IDs; display names grant no authority. URL, inner key, Parent
+scope and idempotency keys are never tool arguments. The layer borrows the
+server's configured inner-API transport and uses the actual backend run ID.
+
+Only matching waits receive actionable questions. Ready terminals enter the
+next natural model request, sharing one delivery ledger with explicit waits.
+A wait timeout leaves the Call running. An execution deadline returns an
+`ended` observation for that Call so the Parent can keep working while stop
+confirmation is pending. A closed Parent cancels the native run
+without another model request. Normal completion leaves lifecycle closure to
+the API; native failure/cancellation makes a bounded best-effort close request.
+
+Transport delivery tokens never enter model messages. Successful actual model
+requests append private `agent_call` State receipts containing `call_id` and
+`delivery_token`, together with `run_id`. These are checkpoint-eligible records,
+not acknowledgements: the API must persist the SessionSnapshot before ACK and
+close. A failed model request produces no eligible receipt. State contains no
+capability or configuration. Child execution and file handoff belong to their
+separate adapters; this layer does not submit directly to arbitrary recipients.

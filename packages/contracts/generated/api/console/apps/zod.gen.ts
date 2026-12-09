@@ -315,7 +315,7 @@ export const zAnnotationSettingUpdatePayload = z.object({
 /**
  * BadRequestError
  *
- * annotation_ids are required if the parameter is provided.
+ * An Agent referenced by this configuration is unavailable. Fix the references before publishing.
  */
 export const zBadRequestError = zErrorResponse.and(
   z.object({
@@ -1638,6 +1638,30 @@ export const zAgentVersionConflictError = zErrorResponse.and(
 )
 
 /**
+ * InternalServerError
+ *
+ * Unable to read Call Agent targets. Try again.
+ */
+export const zInternalServerError = zErrorResponse.and(
+  z.object({
+    code: z.literal('internal_server_error'),
+    status: z.literal(503),
+  }),
+)
+
+/**
+ * NotFoundError
+ *
+ * Call Agent target not found.
+ */
+export const zNotFoundError = zErrorResponse.and(
+  z.object({
+    code: z.literal('not_found'),
+    status: z.literal(404),
+  }),
+)
+
+/**
  * WorkflowComposerCopyFromRosterPayload
  */
 export const zWorkflowComposerCopyFromRosterPayload = z.object({
@@ -2680,6 +2704,53 @@ export const zTraceRunStatusResponse = z.object({
 })
 
 /**
+ * WorkflowAppLogAgentCallNodeResponse
+ */
+export const zWorkflowAppLogAgentCallNodeResponse = z.object({
+  node_execution_id: z.string(),
+  node_id: z.string(),
+  title: z.string(),
+})
+
+/**
+ * WorkflowAppLogAgentCallNodesResponse
+ */
+export const zWorkflowAppLogAgentCallNodesResponse = z.object({
+  data: z.array(zWorkflowAppLogAgentCallNodeResponse),
+})
+
+/**
+ * ExternalTraceRawResponse
+ */
+export const zExternalTraceRawResponse = z.object({
+  data: z.record(z.string(), z.unknown()),
+})
+
+/**
+ * AgentCallUsageSummary
+ *
+ * Count distinct executions visible from the admitted branch.
+ */
+export const zAgentCallUsageSummary = z.object({
+  external_reported_tokens: z.int().nullish(),
+  native_cost_by_currency: z
+    .record(z.string(), z.string().regex(/^(?![-+.]*$)[+-]?0*\d*\.?\d*$/))
+    .optional(),
+  native_tokens: z.int().nullish(),
+  reported_executions: z.int(),
+  unconfirmed_calls: z.int(),
+  unknown_executions: z.int(),
+})
+
+/**
+ * WorkflowCallSource
+ */
+export const zWorkflowCallSource = z.object({
+  app_id: z.string(),
+  run_id: z.string(),
+})
+
+/**
  * WorkflowExecutionStatus
  */
 export const zWorkflowExecutionStatus = z.enum([
@@ -3126,6 +3197,11 @@ export const zSyncDraftWorkflowPayload = z.object({
 })
 
 /**
+ * PublicationCheckStatus
+ */
+export const zPublicationCheckStatus = z.enum(['incomplete', 'invalid', 'valid'])
+
+/**
  * ConversationVariableItemPayload
  */
 export const zConversationVariableItemPayload = z.object({
@@ -3205,6 +3281,7 @@ export const zAgentConfigSnapshotSummaryResponse = z.object({
  * ComposerSaveStrategy
  */
 export const zComposerSaveStrategy = z.enum([
+  'add_call_agent',
   'node_job_only',
   'save_as_new_agent',
   'save_as_new_version',
@@ -3231,6 +3308,24 @@ export const zComposerBindingPayload = z.object({
 })
 
 /**
+ * AgentCallCandidateKind
+ */
+export const zAgentCallCandidateKind = z.enum(['dify', 'external'])
+
+/**
+ * ComposerCandidateReceipt
+ *
+ * Original outcome of one candidate addition, separate from current draft state.
+ */
+export const zComposerCandidateReceipt = z.object({
+  applied: z.boolean(),
+  candidate_agent_id: z.string(),
+  candidate_kind: zAgentCallCandidateKind.optional(),
+  config_revision: z.string(),
+  idempotency_key: z.string(),
+})
+
+/**
  * AgentIconType
  *
  * Supported icon storage formats for Agent roster entries.
@@ -3249,6 +3344,32 @@ export const zComposerSoulLockPayload = z.object({
  * ComposerVariant
  */
 export const zComposerVariant = z.enum(['agent_app', 'workflow'])
+
+/**
+ * CallTargetIdentity
+ */
+export const zCallTargetIdentity = z.object({
+  id: z.string(),
+  kind: zAgentCallCandidateKind,
+})
+
+/**
+ * CallTargetListItem
+ */
+export const zCallTargetListItem = z.object({
+  name: z.string(),
+  target: zCallTargetIdentity,
+  version_id: z.string(),
+})
+
+/**
+ * CallTargetListResponse
+ */
+export const zCallTargetListResponse = z.object({
+  can_connect_external: z.boolean(),
+  has_more: z.boolean(),
+  items: z.array(zCallTargetListItem),
+})
 
 /**
  * ComposerCandidateCapabilities
@@ -4333,6 +4454,143 @@ export const zWorkflowRunForLogResponse = z.object({
 })
 
 /**
+ * ConsoleCallLogFile
+ *
+ * An optional Console address that still requires current file authorization.
+ */
+export const zConsoleCallLogFile = z.object({
+  download_url: z.string().nullish(),
+  mime_type: z.string(),
+  name: z.string(),
+  reference: z.string(),
+  size: z.int(),
+  source_url: z.string().nullish(),
+})
+
+/**
+ * CallLogTraceResponse
+ */
+export const zCallLogTraceResponse = z.object({
+  reason: z.string().nullish(),
+  state: z.string(),
+})
+
+/**
+ * CallReplyState
+ */
+export const zCallReplyState = z.enum(['no_reply', 'pending', 'received'])
+
+/**
+ * CallLogStatus
+ */
+export const zCallLogStatus = z.enum([
+  'authorization_required',
+  'dispatching',
+  'failed',
+  'input_required',
+  'not_executed',
+  'outcome_unknown',
+  'queued',
+  'running',
+  'stop_unconfirmed',
+  'stopped',
+  'succeeded',
+])
+
+/**
+ * TargetKind
+ */
+export const zTargetKind = z.enum(['dify', 'external', 'temporary'])
+
+/**
+ * AgentCallTraceLink
+ */
+export const zAgentCallTraceLink = z.object({
+  span_id: z.string(),
+  url: z.string(),
+})
+
+/**
+ * AgentCallUsageView
+ *
+ * Use opaque identity to deduplicate one actual execution across permitted views.
+ */
+export const zAgentCallUsageView = z.object({
+  completion_tokens: z.int().nullish(),
+  cost: z
+    .string()
+    .regex(/^(?![-+.]*$)[+-]?0*\d*\.?\d*$/)
+    .nullish(),
+  currency: z.string().nullish(),
+  prompt_tokens: z.int().nullish(),
+  source: zTargetKind,
+  total_tokens: z.int(),
+  usage_id: z.string(),
+})
+
+/**
+ * CallStatus
+ */
+export const zCallStatus = z.enum([
+  'dispatching',
+  'failed',
+  'not_executed',
+  'outcome_unknown',
+  'queued',
+  'running',
+  'stop_unconfirmed',
+  'stopped',
+  'succeeded',
+])
+
+/**
+ * NativeCallLogResponse
+ *
+ * The exact target's recorded execution, without the caller's internal state.
+ */
+export const zNativeCallLogResponse = z.object({
+  agent_id: z.string(),
+  conversation_id: z.string(),
+  execution_id: z.string(),
+  message_id: z.string(),
+  status: zCallStatus,
+  usage: zAgentCallUsageView.nullish(),
+})
+
+/**
+ * ExternalTraceStepResponse
+ */
+export const zExternalTraceStepResponse = z.object({
+  duration_seconds: z.number().nullable(),
+  ended_at: z.iso.datetime().nullable(),
+  error: z.string().nullable(),
+  key: z.string(),
+  kind: z.string().nullable(),
+  name: z.string().nullable(),
+  parent_step_id: z.string().nullable(),
+  resolved_parent_key: z.string().nullable(),
+  started_at: z.iso.datetime().nullable(),
+  status: z.string().nullable(),
+  step_id: z.string(),
+  total_tokens: z.int().nullable(),
+  trace_id: z.string(),
+  trace_path: z.array(z.string()),
+})
+
+/**
+ * ExternalTraceResponse
+ */
+export const zExternalTraceResponse = z.object({
+  diagnostics: z.array(z.string()),
+  invocation_id: z.string(),
+  next_offset: z.int().nullable(),
+  received_steps: z.int(),
+  revision: z.int(),
+  state: z.string(),
+  steps: z.array(zExternalTraceStepResponse),
+})
+
+/**
  * WorkflowLogExportFiltersResponse
  *
  * Submitted filters for the export, with log time bounds in UTC.
@@ -4396,6 +4654,28 @@ export const zAccountWithRoleResponse = z.object({
  */
 export const zWorkflowCommentMentionUsersPayload = z.object({
   users: z.array(zAccountWithRoleResponse),
+})
+
+/**
+ * CallAgentFindingReason
+ */
+export const zCallAgentFindingReason = z.enum([
+  'check_incomplete',
+  'deleted',
+  'disabled',
+  'forbidden',
+  'not_configured',
+  'not_connected',
+  'unpublished',
+])
+
+/**
+ * PublicationReferenceResponse
+ */
+export const zPublicationReferenceResponse = z.object({
+  id: z.string(),
+  kind: zAgentCallCandidateKind.nullish(),
+  name: z.string().nullish(),
 })
 
 /**
@@ -4482,6 +4762,16 @@ export const zAppVariableConfig = z.object({
   name: z.string().min(1).max(255),
   required: z.boolean().optional().default(false),
   type: z.string().min(1).max(64),
+})
+
+/**
+ * AgentCallCandidateRef
+ *
+ * A stable candidate reference inside one Agent configuration.
+ */
+export const zAgentCallCandidateRef = z.object({
+  agent_id: z.string(),
+  kind: zAgentCallCandidateKind,
 })
 
 /**
@@ -4629,6 +4919,82 @@ export const zAgentComposerNodeJobCandidatesResponse = z.object({
   declare_output_types: z.array(zDeclaredOutputType).optional(),
   human_contacts: z.array(zAgentHumanContactConfig).optional(),
   previous_node_outputs: z.array(zWorkflowPreviousNodeOutputRef).optional(),
+})
+
+/**
+ * TargetState
+ */
+export const zTargetState = z.enum([
+  'available',
+  'deleted',
+  'disabled',
+  'forbidden',
+  'not_connected',
+  'unavailable',
+  'unpublished',
+  'version_unavailable',
+])
+
+/**
+ * CallTargetReferenceStatus
+ */
+export const zCallTargetReferenceStatus = z.object({
+  name: z.string().nullish(),
+  state: zTargetState,
+  target: zCallTargetIdentity,
+  version_id: z.string().nullish(),
+})
+
+/**
+ * CallTargetReferencesResponse
+ */
+export const zCallTargetReferencesResponse = z.object({
+  items: z.array(zCallTargetReferenceStatus),
+})
+
+/**
+ * CallTargetInputResponse
+ */
+export const zCallTargetInputResponse = z.object({
+  label: z.string(),
+  name: z.string(),
+  required: z.boolean(),
+  type: z.string(),
+})
+
+/**
+ * CallTargetSkillResponse
+ */
+export const zCallTargetSkillResponse = z.object({
+  description: z.string(),
+  examples: z.array(z.string()),
+  id: z.string(),
+  input_modes: z.array(z.string()),
+  name: z.string(),
+  output_modes: z.array(z.string()),
+})
+
+/**
+ * CallTargetCard
+ */
+export const zCallTargetCard = z.object({
+  description: z.string(),
+  input_modes: z.array(z.string()),
+  inputs: z.array(zCallTargetInputResponse),
+  name: z.string(),
+  output_modes: z.array(z.string()),
+  skills: z.array(zCallTargetSkillResponse),
+  version: z.string().nullish(),
+  version_id: z.string(),
+})
+
+/**
+ * CallTargetCardResponse
+ */
+export const zCallTargetCardResponse = z.object({
+  can_edit: z.boolean(),
+  card: zCallTargetCard,
+  target: zCallTargetIdentity,
 })
 
 /**
@@ -5229,7 +5595,7 @@ export const zAppMetadataConditionPayload = z
     id: z.string().optional(),
     metadata_id: z.string().optional(),
     name: z.string(),
-    value: z.union([z.string(), z.array(z.string()), z.int(), z.number()]).nullish(),
+    value: z.union([z.string(), z.int(), z.number(), z.array(z.string())]).nullish(),
   })
   .catchall(z.json())
 
@@ -5455,6 +5821,201 @@ export const zWorkflowAppLogPaginationResponse = z.object({
   limit: z.int(),
   page: z.int(),
   total: z.int(),
+})
+
+/**
+ * CallLogMessageRole
+ */
+export const zCallLogMessageRole = z.enum(['parent', 'subagent'])
+
+/**
+ * CallLogMessageType
+ */
+export const zCallLogMessageType = z.enum([
+  'authorization_required',
+  'input_required',
+  'input_unavailable',
+  'needs_input',
+  'progress',
+  'supplement',
+])
+
+/**
+ * CallLogMessage
+ */
+export const zCallLogMessage = z.object({
+  created_at: z.iso.datetime(),
+  payload: zJsonValue.optional(),
+  role: zCallLogMessageRole,
+  sequence: z.int(),
+  type: zCallLogMessageType,
+})
+
+/**
+ * CallLogSurface
+ */
+export const zCallLogSurface = z.enum([
+  'agent_app',
+  'native_agent',
+  'workflow',
+  'workflow_last_run',
+])
+
+/**
+ * CallLogLocation
+ *
+ * An admitted Console address for one particular Call.
+ */
+export const zCallLogLocation = z.object({
+  agent_id: z.string().nullish(),
+  app_id: z.string().nullish(),
+  call_id: z.string().nullish(),
+  conversation_id: z.string().nullish(),
+  message_id: z.string().nullish(),
+  node_execution_id: z.string().nullish(),
+  node_id: z.string().nullish(),
+  source_call_id: z.string().nullish(),
+  surface: zCallLogSurface,
+  workflow_run_id: z.string().nullish(),
+})
+
+/**
+ * CallLogAuthorization
+ *
+ * Retained provider action with an optional verified help path.
+ */
+export const zCallLogAuthorization = z.object({
+  path: z.string().nullish(),
+  path_available: z.boolean(),
+  reason: z.string().nullish(),
+})
+
+/**
+ * CallLogStatusDetails
+ *
+ * Independent lifecycle facts; business replies are only in Input, Output and Messages.
+ */
+export const zCallLogStatusDetails = z.object({
+  authorization: zCallLogAuthorization.nullish(),
+  cancel_dispatched_at: z.iso.datetime().nullish(),
+  deadline_at: z.iso.datetime().nullish(),
+  last_execution_state: z.string().nullish(),
+  lifecycle_status: zCallStatus,
+  reason: z.string().nullish(),
+  stop_confirmed_at: z.iso.datetime().nullish(),
+  stop_confirmed_source: z.string().nullish(),
+  stop_requested_at: z.iso.datetime().nullish(),
+  stop_requested_reason: z.string().nullish(),
+  terminal_at: z.iso.datetime().nullish(),
+  wait_ended_at: z.iso.datetime().nullish(),
+  wait_ended_reason: z.string().nullish(),
+})
+
+/**
+ * ConsoleCallLogDetail
+ */
+export const zConsoleCallLogDetail = z.object({
+  call_id: z.string(),
+  context_id: z.string().nullish(),
+  created_at: z.iso.datetime(),
+  files: z.array(zConsoleCallLogFile).optional(),
+  has_more: z.boolean().optional().default(false),
+  input: zJsonValue.optional(),
+  internal_trace: zCallLogTraceResponse.nullish(),
+  last_sequence: z.int().optional().default(0),
+  messages: z.array(zCallLogMessage).optional(),
+  next_sequence: z.int().optional().default(0),
+  output: zJsonValue.optional(),
+  previous_call_id: z.string().nullish(),
+  previous_location: zCallLogLocation.nullish(),
+  reply_state: zCallReplyState,
+  status: zCallLogStatus,
+  status_details: zCallLogStatusDetails,
+  target_execution: zNativeCallLogResponse.nullish(),
+  target_id: z.string(),
+  target_kind: zTargetKind,
+  third_party_trace: zAgentCallTraceLink.nullish(),
+  usage: zAgentCallUsageView.nullish(),
+})
+
+/**
+ * CallLogSummary
+ */
+export const zCallLogSummary = z.object({
+  call_id: z.string(),
+  context_id: z.string().nullish(),
+  created_at: z.iso.datetime(),
+  last_sequence: z.int().optional().default(0),
+  previous_call_id: z.string().nullish(),
+  reply_state: zCallReplyState,
+  status: zCallLogStatus,
+  status_details: zCallLogStatusDetails,
+  target_id: z.string(),
+  target_kind: zTargetKind,
+})
+
+/**
+ * CallLogPage
+ */
+export const zCallLogPage = z.object({
+  items: z.array(zCallLogSummary).optional(),
+  next_call_id: z.string().nullish(),
+})
+
+/**
+ * ConsoleCallLogsResponse
+ */
+export const zConsoleCallLogsResponse = z.object({
+  detail: zConsoleCallLogDetail.nullish(),
+  page: zCallLogPage.nullish(),
+  raw: zExternalTraceRawResponse.nullish(),
+  target_execution: zNativeCallLogResponse.nullish(),
+  trace: zExternalTraceResponse.nullish(),
+  usage_summary: zAgentCallUsageSummary.nullish(),
+  workflow: zWorkflowCallSource.nullish(),
+})
+
+/**
+ * CallAgentFixKind
+ */
+export const zCallAgentFixKind = z.enum([
+  'agent_config',
+  'contact_maintainer',
+  'retry',
+  'workflow_node',
+])
+
+/**
+ * PublicationFixResponse
+ */
+export const zPublicationFixResponse = z.object({
+  agent_id: z.string().nullish(),
+  kind: zCallAgentFixKind,
+  maintainer_id: z.string().nullish(),
+  node_id: z.string().nullish(),
+})
+
+/**
+ * PublicationFindingResponse
+ */
+export const zPublicationFindingResponse = z.object({
+  can_edit: z.boolean(),
+  fix: zPublicationFixResponse,
+  node_id: z.string().nullish(),
+  node_title: z.string().nullish(),
+  reason: zCallAgentFindingReason,
+  reference: zPublicationReferenceResponse.nullish(),
+  source_agent_id: z.string().nullish(),
+  source_agent_name: z.string().nullish(),
+  source_snapshot_id: z.string().nullish(),
+})
+
+/**
+ * CallAgentChecklistResponse
+ */
+export const zCallAgentChecklistResponse = z.object({
+  findings: z.array(zPublicationFindingResponse),
+  status: zPublicationCheckStatus,
 })
 
 /**
@@ -6984,8 +7545,10 @@ export const zAgentSoulKnowledgeConfig = z.object({
  * AgentSoulConfig
  */
 export const zAgentSoulConfig = z.object({
+  allow_temporary_agents: z.boolean().optional(),
   app_features: zAgentSoulAppFeaturesConfig.optional(),
   app_variables: z.array(zAppVariableConfig).optional(),
+  call_agents: z.array(zAgentCallCandidateRef).optional(),
   config_files: z.array(zAgentConfigFileRefConfig).optional(),
   config_note: z.string().optional().default(''),
   config_skills: z.array(zAgentConfigSkillRefConfig).optional(),
@@ -7011,13 +7574,16 @@ export const zWorkflowAgentComposerResponse = z.object({
   app_id: z.string().nullish(),
   backing_app_id: z.string().nullish(),
   binding: zAgentComposerBindingResponse.nullish(),
+  candidate_operation: zComposerCandidateReceipt.nullish(),
   chat_endpoint: z.string().nullish(),
+  config_revision: z.string().optional(),
   debug_conversation_has_messages: z.boolean().optional().default(false),
   debug_conversation_id: z.string().nullish(),
   debug_conversation_message_count: z.int().optional().default(0),
   effective_declared_outputs: z.array(zDeclaredOutputConfig).optional(),
   hidden_app_backed: z.boolean().optional().default(false),
   impact_summary: zAgentComposerImpactResponse.nullish(),
+  invalid_call_agent_ids: z.array(z.string()).optional(),
   node_id: z.string().nullish(),
   node_job: zWorkflowNodeJobConfig,
   save_options: z.array(zComposerSaveStrategy),
@@ -7033,8 +7599,11 @@ export const zWorkflowAgentComposerResponse = z.object({
 export const zComposerSavePayload = z.object({
   agent_soul: zAgentSoulConfig.nullish(),
   binding: zComposerBindingPayload.nullish(),
+  candidate_agent_id: z.uuid().nullish(),
+  candidate_kind: zAgentCallCandidateKind.optional(),
   client_revision_id: z.string().nullish(),
   description: z.string().nullish(),
+  expected_config_revision: z.string().min(1).max(36).nullish(),
   icon: z.string().max(255).nullish(),
   icon_background: z.string().max(255).nullish(),
   icon_type: zAgentIconType.nullish(),
@@ -7344,13 +7913,16 @@ export const zWorkflowAgentComposerResponseWritable = z.object({
   app_id: z.string().nullish(),
   backing_app_id: z.string().nullish(),
   binding: zAgentComposerBindingResponse.nullish(),
+  candidate_operation: zComposerCandidateReceipt.nullish(),
   chat_endpoint: z.string().nullish(),
+  config_revision: z.string().optional(),
   debug_conversation_has_messages: z.boolean().optional().default(false),
   debug_conversation_id: z.string().nullish(),
   debug_conversation_message_count: z.int().optional().default(0),
   effective_declared_outputs: z.array(zDeclaredOutputConfig).optional(),
   hidden_app_backed: z.boolean().optional().default(false),
   impact_summary: zAgentComposerImpactResponse.nullish(),
+  invalid_call_agent_ids: z.array(z.string()).optional(),
   node_id: z.string().nullish(),
   node_job: zWorkflowNodeJobConfigWritable,
   save_options: z.array(zComposerSaveStrategy),
@@ -7366,8 +7938,11 @@ export const zWorkflowAgentComposerResponseWritable = z.object({
 export const zComposerSavePayloadWritable = z.object({
   agent_soul: zAgentSoulConfig.nullish(),
   binding: zComposerBindingPayload.nullish(),
+  candidate_agent_id: z.uuid().nullish(),
+  candidate_kind: zAgentCallCandidateKind.optional(),
   client_revision_id: z.string().nullish(),
   description: z.string().nullish(),
+  expected_config_revision: z.string().min(1).max(36).nullish(),
   icon: z.string().max(255).nullish(),
   icon_background: z.string().max(255).nullish(),
   icon_type: zAgentIconType.nullish(),
@@ -8942,6 +9517,60 @@ export const zGetAppsByAppIdWorkflowAppLogsIdentityOptionsQuery = z.object({
 export const zGetAppsByAppIdWorkflowAppLogsIdentityOptionsResponse =
   zWorkflowLogExportIdentitySearchResponse
 
+export const zGetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsPath = z.object({
+  app_id: z.uuid(),
+  workflow_run_id: z.uuid(),
+})
+
+/**
+ * Agent node execution addresses in this Workflow log
+ */
+export const zGetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsResponse =
+  zWorkflowAppLogAgentCallNodesResponse
+
+export const zGetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdPath =
+  z.object({
+    app_id: z.uuid(),
+    call_id: z.uuid(),
+    file_id: z.uuid(),
+    workflow_run_id: z.uuid(),
+  })
+
+/**
+ * Delivered Agent Call file
+ */
+export const zGetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdResponse =
+  zBinaryFileResponse
+
+export const zGetAppsByAppIdWorkflowAppLogsByWorkflowRunIdNodeExecutionsByNodeExecutionIdAgentCallsPath =
+  z.object({
+    app_id: z.uuid(),
+    node_execution_id: z.uuid(),
+    workflow_run_id: z.uuid(),
+  })
+
+export const zGetAppsByAppIdWorkflowAppLogsByWorkflowRunIdNodeExecutionsByNodeExecutionIdAgentCallsQuery =
+  z.object({
+    after_call_id: z.uuid().optional(),
+    after_sequence: z.int().gte(0).lte(2147483647).optional().default(0),
+    call_id: z.uuid().optional(),
+    historical: z.boolean().optional().default(true),
+    limit: z.int().gte(1).lte(100).optional(),
+    offset: z.int().gte(0).lte(100000).optional().default(0),
+    revision: z.int().gte(0).optional(),
+    step_key: z.string().min(1).max(2048).optional(),
+    view: z
+      .enum(['handoff', 'internal_trace', 'internal_trace_raw', 'usage_summary'])
+      .optional()
+      .default('handoff'),
+  })
+
+/**
+ * Direct handoffs from the admitted Workflow node execution
+ */
+export const zGetAppsByAppIdWorkflowAppLogsByWorkflowRunIdNodeExecutionsByNodeExecutionIdAgentCallsResponse =
+  zConsoleCallLogsResponse
+
 export const zPostAppsByAppIdWorkflowLogExportsBody = zWorkflowLogExportCreatePayload
 
 export const zPostAppsByAppIdWorkflowLogExportsPath = z.object({
@@ -9403,6 +10032,15 @@ export const zPostAppsByAppIdWorkflowsDraftPath = z.object({
  */
 export const zPostAppsByAppIdWorkflowsDraftResponse = zSyncDraftWorkflowResponse
 
+export const zGetAppsByAppIdWorkflowsDraftCallAgentChecklistPath = z.object({
+  app_id: z.uuid(),
+})
+
+/**
+ * Call Agent reference checklist
+ */
+export const zGetAppsByAppIdWorkflowsDraftCallAgentChecklistResponse = zCallAgentChecklistResponse
+
 export const zGetAppsByAppIdWorkflowsDraftConversationVariablesPath = z.object({
   app_id: z.uuid(),
 })
@@ -9582,6 +10220,50 @@ export const zPutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerPath = z.obj
 export const zPutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponse =
   zWorkflowAgentComposerResponse
 
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsPath = z.object({
+  app_id: z.uuid(),
+  node_id: z.string(),
+})
+
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsQuery = z.object({
+  keyword: z.string().max(100).optional().default(''),
+  kind: z.enum(['dify', 'external']).optional(),
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  page: z.int().gte(1).lte(10000).optional().default(1),
+})
+
+/**
+ * Selectable Call Agents
+ */
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsResponse =
+  zCallTargetListResponse
+
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesPath =
+  z.object({
+    app_id: z.uuid(),
+    node_id: z.string(),
+  })
+
+/**
+ * Saved Call Agent references
+ */
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesResponse =
+  zCallTargetReferencesResponse
+
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardPath =
+  z.object({
+    app_id: z.uuid(),
+    kind: z.string(),
+    node_id: z.string(),
+    target_id: z.uuid(),
+  })
+
+/**
+ * Call Agent Card
+ */
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardResponse =
+  zCallTargetCardResponse
+
 export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCandidatesPath = z.object({
   app_id: z.uuid(),
   node_id: z.string(),
@@ -9659,6 +10341,50 @@ export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunPath = z.object({
  */
 export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunResponse =
   zWorkflowRunNodeExecutionResponse
+
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsPath =
+  z.object({
+    app_id: z.uuid(),
+    node_execution_id: z.uuid(),
+    node_id: z.string(),
+  })
+
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsQuery =
+  z.object({
+    after_call_id: z.uuid().optional(),
+    after_sequence: z.int().gte(0).lte(2147483647).optional().default(0),
+    call_id: z.uuid().optional(),
+    historical: z.boolean().optional().default(true),
+    limit: z.int().gte(1).lte(100).optional(),
+    offset: z.int().gte(0).lte(100000).optional().default(0),
+    revision: z.int().gte(0).optional(),
+    step_key: z.string().min(1).max(2048).optional(),
+    view: z
+      .enum(['handoff', 'internal_trace', 'internal_trace_raw', 'usage_summary'])
+      .optional()
+      .default('handoff'),
+  })
+
+/**
+ * Direct handoffs from the admitted draft Workflow execution
+ */
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsResponse =
+  zConsoleCallLogsResponse
+
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdPath =
+  z.object({
+    app_id: z.uuid(),
+    call_id: z.uuid(),
+    file_id: z.uuid(),
+    node_execution_id: z.uuid(),
+    node_id: z.string(),
+  })
+
+/**
+ * Delivered file from the admitted draft node execution
+ */
+export const zGetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdResponse =
+  zBinaryFileResponse
 
 export const zPostAppsByAppIdWorkflowsDraftNodesByNodeIdRunBody = zDraftWorkflowNodeRunPayload
 

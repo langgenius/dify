@@ -3,17 +3,24 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import create_autospec
 
 import pytest
 from dify_agent.layers.config import DifyConfigLayerConfig, DifyConfigSkillConfig
 from dify_agent.layers.dify_core_tools import DifyCoreToolConfig, DifyCoreToolsLayerConfig
 from dify_agent.layers.dify_plugin import DifyPluginToolConfig, DifyPluginToolsLayerConfig
 from dify_agent.layers.prompt import Config as PromptConfig
-from dify_agent.protocol import DIFY_AGENT_HISTORY_LAYER_ID, DIFY_AGENT_MODEL_LAYER_ID, DIFY_AGENT_OUTPUT_LAYER_ID
+from dify_agent.protocol import (
+    DIFY_AGENT_HISTORY_LAYER_ID,
+    DIFY_AGENT_MODEL_LAYER_ID,
+    DIFY_AGENT_OUTPUT_LAYER_ID,
+    RunLayerSpec,
+)
 from dify_agent.protocol.snapshot import SessionSnapshot
 from flask import Flask
 from sqlalchemy.orm import Session
 
+from adapters.agent_call_launch import AgentCallLaunch, AgentCallLaunchGateway
 from clients.agent_backend import (
     DIFY_CONFIG_LAYER_ID,
     DIFY_CORE_TOOLS_LAYER_ID,
@@ -22,6 +29,7 @@ from clients.agent_backend import (
 )
 from clients.agent_backend.request_builder import DIFY_SHELL_LAYER_ID
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from core.app.file_access.scope import FileAccessScope, bind_file_access_scope
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.tools.entities.common_entities import I18nObject, I18nObjectDict
 from core.workflow.file_reference import build_file_reference
@@ -59,6 +67,8 @@ from models.agent_config_entities import (
     WorkflowNodeJobConfig,
 )
 from models.workflow import Workflow
+from services.agent_calls.contracts import ParentScope, ParentSurface, PrincipalKind
+from services.agent_calls.service import AgentCallService
 from services.tracing.adapters import CeleryTraceEmitter
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.knowledge_fs_core_fakes import RecordingModelFactory, llm_schema
@@ -249,6 +259,46 @@ def _context() -> WorkflowAgentRuntimeBuildContext:
         binding_id="binding-1",
         backend_binding_ref="binding-ref-1",
     )
+
+
+def test_workflow_parent_call_layer_uses_actual_node_context_and_trusted_upload_grants() -> None:
+    context = _context()
+    target_id = "11111111-1111-1111-1111-111111111111"
+    soul = AgentSoulConfig.model_validate(context.snapshot.config_snapshot_dict)
+    soul.prompt.system_prompt = f"[§agent:{target_id}:stale name§]"
+    context.snapshot.config_snapshot = soul
+    gateway = create_autospec(AgentCallLaunchGateway, instance=True)
+    launch = AgentCallLaunch(
+        ParentScope(
+            "tenant-1",
+            "app-1",
+            "run-1",
+            "node-exec-1",
+            "agent-1",
+            PrincipalKind.ACCOUNT,
+            "user-1",
+            ParentSurface.WORKFLOW,
+        ),
+        create_autospec(AgentCallService, instance=True),
+        RunLayerSpec(name="agent_call", config={"capability": "private-workflow-capability"}),
+        {target_id: "Authorized target"},
+    )
+    gateway.workflow.return_value = launch
+    file_scope = FileAccessScope(
+        "tenant-1", "user-1", UserFrom.ACCOUNT, InvokeFrom.DEBUGGER, granted_upload_file_ids=frozenset({"file-1"})
+    )
+
+    with bind_file_access_scope(file_scope):
+        result = WorkflowAgentRuntimeRequestBuilder(call_launch=gateway).build(context)
+
+    gateway.workflow.assert_called_once_with(
+        context, soul=soul, granted_upload_ids=frozenset({"file-1"}), temporary_configuration=None
+    )
+    assert result.delegation is launch
+    assert result.request.composition.layers[-1] == launch.layer
+    prompt = next(layer for layer in result.request.composition.layers if layer.name == "agent_soul_prompt")
+    assert prompt.config["prefix"] == f"Authorized target (call_agent selector={target_id})"
+    assert "private-workflow-capability" not in json.dumps(result.redacted_request)
 
 
 @pytest.mark.parametrize("preview", [False, True])

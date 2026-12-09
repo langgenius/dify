@@ -1,6 +1,6 @@
 import asyncio
 import json
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 import httpx
 import pytest
@@ -9,6 +9,7 @@ from pydantic_ai.exceptions import ModelHTTPError
 
 from dify_agent.adapters.llm.provider import DifyApiLLMClient
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
+from dify_agent.layers.execution_context.configs import AgentCallFileAuthority, TemporaryCallCapability
 
 from ._test_support import build_stream_error, build_stream_response, single_text_chunk
 
@@ -157,3 +158,62 @@ def test_api_client_maps_stream_quota_error_to_http_429() -> None:
             assert "Insufficient hosted model quota" in str(exc_info.value)
 
     asyncio.run(scenario())
+
+
+def test_api_client_excludes_internal_agent_call_credentials_from_llm_caller() -> None:
+    requests: list[httpx.Request] = []
+    call_id = UUID("11111111-1111-1111-1111-111111111111")
+    dispatch_token = UUID("22222222-2222-2222-2222-222222222222")
+    capability = "33333333-3333-3333-3333-333333333333.secret-signature"
+    context = DifyExecutionContextLayerConfig(
+        tenant_id="tenant-1",
+        user_id="user-1",
+        user_from="account",
+        app_id="app-1",
+        agent_mode="agent_app",
+        invoke_from="debugger",
+        temporary_call=TemporaryCallCapability(call_id=call_id, dispatch_token=dispatch_token),
+        agent_call_authority=AgentCallFileAuthority(
+            run_id="00000000-0000-0000-0000-000000000001",
+            capability=capability,
+        ),
+    )
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return build_stream_response(*single_text_chunk("ok"))
+
+    async def scenario() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler), trust_env=False) as http_client:
+            client = DifyApiLLMClient(
+                plugin_id="langgenius/deepseek",
+                inner_api_url="http://dify-api",
+                inner_api_key="inner-secret",
+                execution_context=context,
+                agent_run_id="00000000-0000-0000-0000-000000000001",
+                http_client=http_client,
+            )
+            chunks = [
+                chunk
+                async for chunk in client.iter_llm_result_chunks(
+                    provider="deepseek",
+                    model="deepseek-flash",
+                    prompt_messages=[UserPromptMessage(content="hi")],
+                    model_parameters={},
+                    tools=None,
+                    stop=None,
+                    stream=True,
+                )
+            ]
+            assert chunks[0].delta.message.content == "ok"
+
+    asyncio.run(scenario())
+
+    assert len(requests) == 1
+    body = requests[0].content.decode()
+    payload = json.loads(body)
+    assert "tracing" not in payload["caller"]
+    assert "temporary_call" not in payload["caller"]
+    assert "agent_call_authority" not in payload["caller"]
+    assert str(dispatch_token) not in body
+    assert capability not in body

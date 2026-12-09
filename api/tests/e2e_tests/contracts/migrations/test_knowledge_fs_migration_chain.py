@@ -18,6 +18,7 @@ from tests.helpers.builder_migration import (
 
 _VERSIONS = Path(__file__).resolve().parents[4] / "migrations/versions"
 _MAIN_HEAD = "d6b9e2f1a407"
+_AGENT_CALL_REVISION = "a3093tr1207"
 # KnowledgeFS revisions run in this order after main's head, without merge revisions.
 _KNOWLEDGE_FS_CHAIN = [
     "a4e7c2f91b30",
@@ -44,7 +45,10 @@ def _scripts() -> ScriptDirectory:
 
 def test_knowledge_fs_chain_ends_in_the_single_head() -> None:
     scripts = _scripts()
-    assert scripts.get_heads() == [FINAL_MERGE_REVISION]
+    assert scripts.get_heads() == [_AGENT_CALL_REVISION]
+    agent_call_schema = scripts.get_revision(_AGENT_CALL_REVISION)
+    assert agent_call_schema is not None
+    assert agent_call_schema.down_revision == FINAL_MERGE_REVISION
     head = scripts.get_revision(FINAL_MERGE_REVISION)
     assert head is not None
     assert head.down_revision == (END_USER_AUTH_MERGE_REVISION, FILE_TRANSFER_REVISION)
@@ -62,6 +66,12 @@ def test_knowledge_fs_chain_ends_in_the_single_head() -> None:
     assert builder.down_revision == BUILDER_MAIN_REVISION
     main_ancestors = {revision.revision for revision in scripts.iterate_revisions(BUILDER_MAIN_REVISION, "base")}
     assert set(_KNOWLEDGE_FS_CHAIN) <= main_ancestors
+
+
+def test_agent_call_schema_applies_in_one_revision_from_the_published_head() -> None:
+    scripts = _scripts()
+    plan = scripts.iterate_revisions(_AGENT_CALL_REVISION, FINAL_MERGE_REVISION)
+    assert [revision.revision for revision in plan] == [_AGENT_CALL_REVISION]
 
 
 def test_upgrade_from_main_head_applies_knowledge_fs_chain_linearly() -> None:

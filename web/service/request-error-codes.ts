@@ -403,6 +403,7 @@ export const forbiddenMessages = {
   'context_id not found': 'oauthContextMissing',
   'Your current plan does not allow workspace ownership transfer': 'ownerTransferPlan',
   'Workspace policy prohibits ownership transfer': 'ownerTransferPolicy',
+  permission_denied: 'fileAccessDenied',
   'Personal access token has expired.': 'personalAccessTokenExpired',
   'WebApp request origin is not allowed.': 'webAppOriginNotAllowed',
 } as const

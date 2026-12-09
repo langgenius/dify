@@ -280,6 +280,31 @@ class ApplicationTracingService(TraceCollector):
             capture_content=run.capture_content,
         )
 
+    def prepare_delegated_invocation(
+        self, *, tenant_id: str, run_id: str, parent_invocation_id: str, agent_id: str, call_id: str
+    ) -> ApplicationTracingContext | None:
+        """Open a Call below its verified Parent on the existing run and frozen destination."""
+        with _collection_errors(), self._runs.change(run_id, tenant_id=tenant_id) as locked:
+            if locked is None or not locked.owner_exists or not locked.run.capture_agent:
+                return None
+            run = locked.run
+            invocation = run.open_invocation(
+                agent_id=agent_id,
+                node_execution_id=None,
+                attempt=0,
+                call_key=f"agent-call:{call_id}",
+                parent_invocation_id=parent_invocation_id,
+                agent_call_id=call_id,
+            )
+            return ApplicationTracingContext(
+                run_id=run.id,
+                invocation_id=invocation.id,
+                trace_id=run.trace_id,
+                parent_span_id=invocation.span_id,
+                session_id=run.session_id,
+                capture_content=run.capture_content,
+            )
+
     def ingest(self, batch: AgentTraceBatch) -> int:
         """Store a runtime batch and return how many spans the run accepted.
 

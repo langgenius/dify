@@ -173,6 +173,7 @@
   "detail.requestId": "(ID de la requête : {{requestId}})",
   "forbidden.endUserLoginDisabled": "La connexion des utilisateurs finaux n'est pas activée.",
   "forbidden.executionDetails": "Vous n'avez pas l'autorisation de voir les détails d'exécution internes de cet outil.",
+  "forbidden.fileAccessDenied": "Vous n'avez pas l'autorisation d'accéder à ce fichier.",
   "forbidden.invalidOAuthContext": "La session d'autorisation n'est pas valide. Recommencez l'autorisation.",
   "forbidden.invalidSignedRequest": "Le lien de la requête n'est pas valide.",
   "forbidden.licenseRequired": "Une licence valide est requise. Contactez votre administrateur.",

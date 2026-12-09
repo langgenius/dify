@@ -173,6 +173,7 @@
   "detail.requestId": "(अनुरोध आईडी: {{requestId}})",
   "forbidden.endUserLoginDisabled": "अंतिम उपयोगकर्ताओं के लिए साइन इन की सुविधा चालू नहीं है।",
   "forbidden.executionDetails": "आपको इस टूल के आंतरिक निष्पादन विवरण देखने की अनुमति नहीं है।",
+  "forbidden.fileAccessDenied": "आपको इस फ़ाइल तक पहुँचने की अनुमति नहीं है।",
   "forbidden.invalidOAuthContext": "प्राधिकरण सत्र अमान्य है। प्राधिकरण फिर से शुरू करें।",
   "forbidden.invalidSignedRequest": "अनुरोध लिंक अमान्य है।",
   "forbidden.licenseRequired": "मान्य लाइसेंस आवश्यक है। अपने व्यवस्थापक से संपर्क करें।",

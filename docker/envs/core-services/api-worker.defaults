@@ -293,6 +293,12 @@ AGENT_BACKEND_BASE_URL=${AGENT_BACKEND_BASE_URL-http://agent_backend:5050}
 # Client timeout for Agent backend calls that may carry a Home Snapshot transfer.
 # Must stay above DIFY_AGENT_ENTERPRISE_SANDBOX_SNAPSHOT_TIMEOUT on the Agent backend.
 # AGENT_BACKEND_HOME_SNAPSHOT_TIMEOUT_SECONDS=45
+# Agent Call queue policy and recovery are shared by API, workers and Beat.
+AGENT_CALL_CONCURRENT_LIMIT=${AGENT_CALL_CONCURRENT_LIMIT-4}
+AGENT_CALL_EXECUTION_TIMEOUT_SECONDS=${AGENT_CALL_EXECUTION_TIMEOUT_SECONDS-900}
+AGENT_CALL_DISPATCH_LEASE_SECONDS=${AGENT_CALL_DISPATCH_LEASE_SECONDS-120}
+AGENT_CALL_RECOVERY_INTERVAL_SECONDS=${AGENT_CALL_RECOVERY_INTERVAL_SECONDS-5}
+# ENABLE_AGENT_CALL_RECOVERY_TASK=true
 # Independent E2B accounting, collected only by API Celery Beat/workers.
 # Uses OPS_TRACE_QUEUE; business binding operations never call metering.
 # Enable after migrations. START_AT is an immutable, whole-second UTC T0.

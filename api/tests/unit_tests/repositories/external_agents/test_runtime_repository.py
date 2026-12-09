@@ -3020,3 +3020,26 @@ def test_real_sql_query_leases_enforce_workspace_and_endpoint_caps(domain: Domai
     repo.complete_command(third)
     assert gateway.reads == 0
     assert len(gateway.sent) == 4
+
+
+def test_close_unavailable_executions_ignores_agent_call_origin_and_keeps_parent_workflow_running(
+    domain: Domain,
+) -> None:
+    """1s Beat sweep must not close origin=agent_call invocations or force-fail active parent WorkflowRuns."""
+    repo, sessions, scope, agent, _ = domain
+    runtime, clock, *_ = service(domain, RemoteAgent())
+    value = runtime.start(scope, draft(agent))
+    command(domain, runtime, clock, "dispatch")
+    with sessions.begin() as session:
+        row = session.get_one(ExternalAgentInvocation, value.id)
+        row.origin = ExternalOrigin.AGENT_CALL
+        row.local_state = LocalState.WAITING
+        row.logical_deadline = (clock.value - timedelta(seconds=10)).replace(tzinfo=None)
+    closed = repo.close_unavailable_executions(now=clock.value, limit=100)
+    assert closed == 0
+    with sessions() as session:
+        row = session.get_one(ExternalAgentInvocation, value.id)
+        assert row.local_state == LocalState.WAITING
+        wf_run = session.get_one(WorkflowRun, scope.workflow_run_id) if hasattr(scope, "workflow_run_id") else None
+        if wf_run is not None:
+            assert str(wf_run.status) != "failed"

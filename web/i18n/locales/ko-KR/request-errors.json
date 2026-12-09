@@ -173,6 +173,7 @@
   "detail.requestId": "(요청 ID: {{requestId}})",
   "forbidden.endUserLoginDisabled": "최종 사용자 로그인이 활성화되지 않았습니다.",
   "forbidden.executionDetails": "이 도구의 내부 실행 세부 정보를 볼 권한이 없습니다.",
+  "forbidden.fileAccessDenied": "이 파일에 접근할 권한이 없습니다.",
   "forbidden.invalidOAuthContext": "인증 세션이 유효하지 않습니다. 인증을 다시 시작하세요.",
   "forbidden.invalidSignedRequest": "요청 링크가 유효하지 않습니다.",
   "forbidden.licenseRequired": "유효한 라이선스가 필요합니다. 관리자에게 문의하세요.",

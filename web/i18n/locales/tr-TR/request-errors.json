@@ -173,6 +173,7 @@
   "detail.requestId": "(İstek kimliği: {{requestId}})",
   "forbidden.endUserLoginDisabled": "Son kullanıcıların oturum açması etkinleştirilmemiş.",
   "forbidden.executionDetails": "Bu aracın dahili yürütme ayrıntılarını görüntüleme izniniz yok.",
+  "forbidden.fileAccessDenied": "Bu dosyaya erişim izniniz yok.",
   "forbidden.invalidOAuthContext": "Yetkilendirme oturumu geçersiz. Yetkilendirmeyi yeniden başlatın.",
   "forbidden.invalidSignedRequest": "İstek bağlantısı geçersiz.",
   "forbidden.licenseRequired": "Geçerli bir lisans gerekiyor. Yöneticinize başvurun.",

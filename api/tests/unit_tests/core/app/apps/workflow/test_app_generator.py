@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import json
+from collections.abc import Callable, Generator
 from datetime import timedelta
 from functools import partial
 from types import SimpleNamespace
@@ -27,7 +28,13 @@ from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.apps.workflow_app_runner import WorkflowBasedAppRunner
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import QueueErrorEvent, QueueWorkflowSucceededEvent
-from core.app.file_access import DatabaseFileAccessController
+from core.app.file_access import (
+    DatabaseFileAccessController,
+    FileAccessScope,
+    bind_file_access_scope,
+    get_current_file_access_scope,
+)
+from core.app.file_access.scope import publish_workflow_tool_file_access, workflow_tool_file_owner
 from core.app.layers.pause_state_persist_layer import (
     PauseStateLayerConfig,
     WorkflowResumptionContext,
@@ -57,6 +64,8 @@ from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTrigger
 from repositories.entities.workflow_execution import WorkflowExecutionIdentity
 from repositories.human_input_v2.form_repository import Form, FormCreateParams
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
+from services.agent_calls.contracts import ParentScope, ParentSurface, PrincipalKind
+from services.agent_calls.files import RunFileOwner
 from services.file_adapters import build_file_service
 from services.file_request_service import FileRequestService
 from services.human_input_v2.submission_service import HumanInputSubmissionService
@@ -1208,9 +1217,10 @@ class TestAppGeneratorExtraCases:
 
     class TestWorkflowAppGeneratorValidation:
         @pytest.mark.usefixtures("sqlite_generator_session")
-        def test_generate_stream_joins_worker_after_response_exhaustion(
-            self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-        ):
+        @pytest.mark.parametrize("close_early", [False, True])
+        def test_generate_stream_restores_file_grants_for_iteration_and_close(
+            self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, close_early: bool
+        ) -> None:
             generator = WorkflowAppGenerator(
                 execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
             )
@@ -1242,10 +1252,40 @@ class TestAppGeneratorExtraCases:
                 extras={},
             )
 
-            def response_stream():
-                yield {"event": "workflow_finished"}
+            file_id = "00000000-0000-0000-0000-000000000811"
+            root_run_id = application_generate_entity.workflow_execution_id
+            assert root_run_id is not None
+            owner = RunFileOwner(
+                ParentScope(
+                    tenant_id=app.tenant_id,
+                    app_id=app.id,
+                    root_run_id=root_run_id,
+                    parent_run_id=root_run_id,
+                    parent_agent_id="agent",
+                    principal_kind=PrincipalKind.END_USER,
+                    principal_id=user.id,
+                    surface=ParentSurface.WORKFLOW,
+                    workflow_run_id=root_run_id,
+                ),
+                "00000000-0000-0000-0000-000000000812",
+            )
+            closed_with: list[RunFileOwner | None] = []
 
-            monkeypatch.setattr(generator, "_bind_file_access_scope", lambda **kwargs: contextlib.nullcontext())
+            def response_stream() -> Generator[dict[str, str]]:
+                try:
+                    assert workflow_tool_file_owner(file_id) == owner
+                    yield {"event": "workflow_finished"}
+                finally:
+                    closed_with.append(workflow_tool_file_owner(file_id))
+
+            worker_contexts: list[contextvars.Context] = []
+
+            def make_thread(*, kwargs: dict[str, object], **_kwargs: object) -> Mock:
+                worker_context = kwargs["context"]
+                assert isinstance(worker_context, contextvars.Context)
+                worker_contexts.append(worker_context)
+                return worker_thread
+
             monkeypatch.setattr(
                 "core.app.apps.workflow.app_generator.WorkflowAppQueueManager",
                 lambda **kwargs: SimpleNamespace(**kwargs),
@@ -1254,8 +1294,7 @@ class TestAppGeneratorExtraCases:
                 "core.app.apps.workflow.app_generator.current_app",
                 SimpleNamespace(_get_current_object=lambda: SimpleNamespace(name="flask")),
             )
-            monkeypatch.setattr("core.app.apps.workflow.app_generator.contextvars.copy_context", lambda: "ctx")
-            monkeypatch.setattr("core.app.apps.workflow.app_generator.threading.Thread", lambda **kwargs: worker_thread)
+            monkeypatch.setattr("core.app.apps.workflow.app_generator.threading.Thread", make_thread)
             monkeypatch.setattr(generator, "_get_draft_var_saver_factory", lambda *args, **kwargs: "draft-factory")
             monkeypatch.setattr(generator, "_handle_response", lambda **kwargs: response_stream())
             monkeypatch.setattr(
@@ -1263,20 +1302,37 @@ class TestAppGeneratorExtraCases:
                 lambda response, invoke_from: response,
             )
 
-            managed_stream = generator._generate(
-                app_model=app,
-                workflow=workflow,
-                user=user,
-                application_generate_entity=application_generate_entity,
-                invoke_from=InvokeFrom.WEB_APP,
-                workflow_execution_repository=SimpleNamespace(),
-                workflow_node_execution_repository=SimpleNamespace(),
-                streaming=True,
-            )
+            caller_scope = FileAccessScope(OTHER_TENANT_ID, "caller", UserFrom.ACCOUNT, InvokeFrom.DEBUGGER)
+            with bind_file_access_scope(caller_scope):
+                managed_stream = generator._generate(
+                    app_model=app,
+                    workflow=workflow,
+                    user=user,
+                    application_generate_entity=application_generate_entity,
+                    invoke_from=InvokeFrom.WEB_APP,
+                    workflow_execution_repository=SimpleNamespace(),
+                    workflow_node_execution_repository=SimpleNamespace(),
+                    streaming=True,
+                )
 
-            worker_thread.start.assert_called_once_with()
-            worker_thread.join.assert_not_called()
-            assert list(managed_stream) == [{"event": "workflow_finished"}]
+                assert isinstance(managed_stream, Generator)
+                assert get_current_file_access_scope() is caller_scope
+                worker_thread.start.assert_called_once_with()
+                worker_thread.join.assert_not_called()
+                worker_contexts[0].run(publish_workflow_tool_file_access, [file_id], owner)
+                assert workflow_tool_file_owner(file_id) is None
+
+                assert next(managed_stream) == {"event": "workflow_finished"}
+                assert get_current_file_access_scope() is caller_scope
+                assert not closed_with
+                if close_early:
+                    managed_stream.close()
+                else:
+                    assert list(managed_stream) == []
+                assert get_current_file_access_scope() is caller_scope
+                assert workflow_tool_file_owner(file_id) is None
+
+            assert closed_with == [owner]
             worker_thread.join.assert_called_once_with(timeout=300)
 
         def test_ensure_snippet_start_node_returns_original_for_non_snippet_workflow(
@@ -1978,3 +2034,97 @@ def test_resume_path_runs_worker_with_runtime_state(
     assert worker_lifecycle["joined"] is True
     assert worker_lifecycle["join_timeout"] == 300
     assert runner_instance.prepare_calls == 1
+
+
+def test_workflow_admitted_uploads_are_granted_in_the_fresh_execution_scope(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    app, workflow, end_user = _persist_generator_rows(sqlite_session)
+    editor = make_account()
+    generator = WorkflowAppGenerator(
+        execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
+    )
+    system_upload, start_upload, list_upload, unadmitted = [
+        make_upload_file(tenant_id=app.tenant_id, name=name, key=name)
+        for name in ("system.txt", "start.txt", "list.txt", "unadmitted.txt")
+    ]
+    graph = workflow.graph_dict
+    graph["nodes"][0]["data"]["variables"] = [
+        {
+            "type": kind,
+            "label": key,
+            "variable": key,
+            "allowed_file_types": ["document"],
+            "allowed_file_extensions": [".txt"],
+            "allowed_file_upload_methods": ["local_file"],
+        }
+        for key, kind in (
+            ("start_file", "file"),
+            ("start_list", "file-list"),
+            ("untrusted_json", "json_object"),
+            ("already_wrapped", "file"),
+        )
+    ]
+    workflow.graph = json.dumps(graph)
+    sqlite_session.add_all((system_upload, start_upload, list_upload, unadmitted))
+    sqlite_session.commit()
+
+    class ExecutionDatabase:
+        engine = sqlite_session.get_bind()
+
+    monkeypatch.setattr(_workflow_app_generator, "db", ExecutionDatabase())
+    monkeypatch.setattr(
+        _workflow_app_generator,
+        "create_trace_scope",
+        lambda **_kwargs: _trace_scope(_TraceRecorder(), app=app, end_user=end_user),
+    )
+
+    expected = frozenset({system_upload.id, start_upload.id, list_upload.id})
+
+    def enter_worker_boundary(
+        *,
+        application_generate_entity: WorkflowAppGenerateEntity,
+        restore_file_access: Callable[[], None],
+        **_kwargs: object,
+    ) -> dict[str, list[str]]:
+        assert isinstance(application_generate_entity.files[0], File)
+        assert isinstance(application_generate_entity.inputs["start_file"], File)
+        assert isinstance(application_generate_entity.inputs["start_list"][0], File)
+        with generator._bind_file_access_scope(tenant_id=app.tenant_id, user=editor, invoke_from=InvokeFrom.DEBUGGER):
+            fresh = get_current_file_access_scope()
+            assert fresh is not None
+            assert not fresh.granted_upload_file_ids
+            restore_file_access()
+            captured = contextvars.copy_context().run(get_current_file_access_scope)
+            assert captured is not None
+            assert captured.granted_upload_file_ids == expected
+            return {"grants": sorted(captured.granted_upload_file_ids)}
+
+    monkeypatch.setattr(generator, "_generate", enter_worker_boundary)
+
+    def as_upload(file_id: str) -> dict[str, str]:
+        return {"transfer_method": "local_file", "type": "document", "upload_file_id": file_id}
+
+    result = generator.generate(
+        execution_identity=WorkflowExecutionIdentity(user_id=editor.id, user_from=UserFrom.ACCOUNT),
+        app_model=app,
+        workflow=workflow,
+        user=editor,
+        args={
+            "files": [as_upload(system_upload.id)],
+            "inputs": {
+                "start_file": as_upload(start_upload.id),
+                "start_list": [as_upload(start_upload.id), as_upload(list_upload.id)],
+                "untrusted_json": {"nested": as_upload(unadmitted.id)},
+                "already_wrapped": File(
+                    type=FileType.DOCUMENT,
+                    transfer_method=FileTransferMethod.LOCAL_FILE,
+                    reference=build_file_reference(record_id=unadmitted.id),
+                ),
+            },
+        },
+        invoke_from=InvokeFrom.DEBUGGER,
+        streaming=False,
+        call_depth=0,
+    )
+    assert result == {"grants": sorted(expected)}

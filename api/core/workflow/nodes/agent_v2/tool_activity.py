@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from clients.agent_backend import AgentBackendStreamInternalEvent
 from core.tools.entities.common_entities import I18nObjectDict
+from services.agent_calls.logs import CALL_TOOL_NAMES
 
 _TOOL_FIELD_LIMIT = 16 * 1024
 
@@ -154,6 +155,7 @@ class WorkflowAgentToolActivityProjector:
         node_execution_id: str,
         node_title: str,
         tool_labels: Mapping[str, I18nObjectDict] | None = None,
+        use_call_ledger: bool = False,
     ) -> None:
         """Snapshot this run's prepared display names without changing native identity.
 
@@ -167,6 +169,7 @@ class WorkflowAgentToolActivityProjector:
         self._node_title = node_title
         self._tool_display_names = {name: label.get("en_US") or name for name, label in (tool_labels or {}).items()}
         self._calls: dict[tuple[str, str], _ToolCallState] = {}
+        self._use_call_ledger = use_call_ledger
 
     def handle(self, event: AgentBackendStreamInternalEvent) -> list[WorkflowAgentToolActivity]:
         """Return activity snapshots produced by one stream event.
@@ -177,7 +180,7 @@ class WorkflowAgentToolActivityProjector:
         if event.event_kind not in {"function_tool_call", "function_tool_result", "part_start"}:
             return []
         part = self._stream_part(event.data, result_event=event.event_kind == "function_tool_result")
-        if part is None:
+        if part is None or (self._use_call_ledger and part.tool_name in CALL_TOOL_NAMES):
             return []
         if event.event_kind == "function_tool_call" and part.part_kind == "tool-call":
             return self._run_call(event.run_id, part)
