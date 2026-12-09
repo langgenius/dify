@@ -1,6 +1,6 @@
 # Component Data And Queries
 
-Read this document when a component consumes generated contracts, nullable API values, TanStack Query, mutations, prefetching, authentication, or workspace state.
+Read this document when a component consumes generated contracts, nullable API values, TanStack Query atoms, SSR boundaries, authentication, or workspace state. For client selection, Query hook rules, type inference, mutation policy composition, invalidation, runtime defaults, and SSE streaming, follow the [`frontend-data-fetching`][frontend-data-fetching] skill.
 
 ## Generated Contracts
 
@@ -15,20 +15,17 @@ Read this document when a component consumes generated contracts, nullable API v
 
 ## Queries
 
-- Use generated options directly with `useQuery(consoleQuery.xxx.queryOptions(...))`, `marketplaceQuery`, or the equivalent generated client.
+- Follow [`frontend-data-fetching`][frontend-data-fetching] for direct `queryOptions()` / `infiniteOptions()` usage, `skipToken` branching, and call-site type inference.
 - If query input comes from atom state, keep it in `atomWithQuery`; do not unwrap the atom in a component solely to call `useQuery`.
-- For missing required input, branch the whole generated input with `skipToken`. Add `enabled` only for an independent execution condition; do not put `skipToken` inside a placeholder payload or coerce IDs to empty strings.
 - Return generated `queryOptions()`, `infiniteOptions()`, or `mutationOptions()` directly from TanStack Query atoms. Pass supported options into the generated call instead of spreading into a parallel object.
 - For the same logical request, preserve key, input, operation, and result contracts. Reuse exact options only when
   transport, context, and cache policy are shared; imperative and observer freshness may differ. Do not extract a helper
   merely to reuse input construction.
-- Avoid pass-through service hooks that only rename generated options. Keep feature hooks for actual orchestration or shared domain behavior.
+- Use entity-scoped `keepPreviousDataForKey` (never bare `keepPreviousData` across entity switches), guard pagination/action triggers against `isPlaceholderData`, and wrap filter/page updates in `startTransition`.
 
 ## Mutations And Cache
 
-- Use generated `mutationOptions()` directly for owner-local mutations.
-- Do not introduce deprecated `useInvalid` or `useReset` APIs.
-- Put shared invalidation, retries, and cache behavior in `createTanstackQueryUtils(...experimental_defaults...)`. In oRPC v1, caller options override defaults, including callbacks. Local callbacks may own toast, close, and navigation effects but must preserve shared cache behavior.
+- Shared mutation policies in `consoleQuery` and `webAppQuery` are composed via `createPolicyQueryUtils`: pass caller callbacks into `mutationOptions({ onSuccess })` instead of spreading and overriding callbacks. Follow [`frontend-data-fetching`][frontend-data-fetching] and [Console service][console-readme] for policy ownership and invalidation rules.
 - A mutation callback is not a reason to show a toast. Show one only for a result the user cannot see where they acted; a control that displays its new value, or a dialog that closes onto the updated list, is already the feedback. Do not report a failure that another layer already reports.
 - Prefer `mutate(...)`. Use `mutateAsync(...)` only when Promise composition is required, and catch awaited failures.
 - Preserve intentional empty values and current list/detail ownership when updating data. Do not add optimistic updates without a verified owner contract.
@@ -36,10 +33,8 @@ Read this document when a component consumes generated contracts, nullable API v
 ## Prefetch And Hidden Surfaces
 
 - Prefetch expensive secondary content from the trigger or menu-open event when it benefits the visible path. Do not mount hidden subscribers solely to warm the cache.
-- Use `query` or `infiniteQuery` for imperative access. `staleTime` defines cache acceptance; `select` projects the return
-  value without replacing cached query-function data. Imperative queries default to no retries when `retry` is not
-  configured, and observer-only `enabled` does not prevent an imperative call.
-- Migrate deprecated `fetchQuery`, `prefetchQuery`, `ensureQueryData`, and their infinite variants when the current `query` or `infiniteQuery` contract applies. A `staleTime` of `0` treats data as stale; a finite value accepts that freshness window; `Infinity` accepts data until invalidation; `'static'` accepts available data even after invalidation.
+- Use `usePrefetchOnIntent` for sustained hover/focus route prefetching; never prefetch GET endpoints with server-side side effects.
+- Use `query` or `infiniteQuery` for imperative access. `staleTime` defines cache acceptance (`0` treats data as stale; a finite value accepts that freshness window; `Infinity` accepts data until invalidation; `'static'` accepts available data even after invalidation). `select` projects the return value without replacing cached query-function data, imperative queries default to no retries when `retry` is not configured, and observer-only `enabled` does not prevent an imperative call.
 - `await` blocks, `return` transfers the Promise, and `void` discards its value without handling rejection. Handle
   rejection before discarding a potentially rejecting Promise; use `.catch(noop)` only for intentional silence or
   feedback owned elsewhere. Hard server gates await the query and preserve rejection.
@@ -58,3 +53,6 @@ Read this document when a component consumes generated contracts, nullable API v
 - Do not make product or authorization decisions from bootstrap defaults. Wait for authoritative data, or render an explicit loading or error state.
 - Preserve an existing client fallback until server API-unavailable behavior has an explicit owner.
 - Keep loading and Suspense behavior inside the feature that owns the request. Do not add fake global data merely to bypass that boundary.
+
+[console-readme]: ../../../../web/service/console/README.md
+[frontend-data-fetching]: ../../frontend-data-fetching/SKILL.md

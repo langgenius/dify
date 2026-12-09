@@ -6,6 +6,7 @@ from typing import Any, Literal, TypedDict
 from flask import request, send_file
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, RootModel
+from sqlalchemy.orm import Session
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import Forbidden
 
@@ -19,6 +20,7 @@ from controllers.common.schema import (
     register_response_schema_models,
     register_schema_models,
 )
+from controllers.common.session import with_session
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace import plugin_permission_required
@@ -42,7 +44,12 @@ from core.plugin.entities.plugin import (
     PluginEntity,
     PluginInstallationSource,
 )
-from core.plugin.entities.plugin_daemon import PluginDecodeResponse, PluginInstallTask, PluginInstallTaskStartResponse
+from core.plugin.entities.plugin_daemon import (
+    PluginDaemonInnerError,
+    PluginDecodeResponse,
+    PluginInstallTask,
+    PluginInstallTaskStartResponse,
+)
 from core.plugin.impl.exc import PluginDaemonClientSideError
 from core.plugin.plugin_service import PluginService
 from core.tools.builtin_tool.providers._positions import BuiltinToolProviderSort
@@ -51,7 +58,6 @@ from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.tool_manager import ToolManager
 from extensions.ext_application_services import application_services
-from extensions.ext_database import db
 from fields.base import ResponseModel
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from libs.external_api import error_responses
@@ -1126,12 +1132,13 @@ class PluginChangePermissionApi(Resource):
     @with_current_user
     @with_current_tenant_id
     @model_validate(ParserPermissionChange)
-    def post(self, req_data: ParserPermissionChange, tenant_id: str, user: Account):
+    @with_session
+    def post(self, session: Session, req_data: ParserPermissionChange, tenant_id: str, user: Account):
         if not user.is_admin_or_owner:
             raise Forbidden()
 
         set_permission_result = PluginPermissionService.change_permission(
-            tenant_id, req_data.install_permission, req_data.debug_permission, session=db.session()
+            tenant_id, req_data.install_permission, req_data.debug_permission, session=session
         )
         if not set_permission_result:
             return jsonable_encoder({"success": False, "message": "Failed to set permission"})
@@ -1146,8 +1153,9 @@ class PluginFetchPermissionApi(Resource):
     @login_required
     @account_initialization_required
     @with_current_tenant_id
-    def get(self, tenant_id: str):
-        permission = PluginPermissionService.get_permission(tenant_id, session=db.session())
+    @with_session(write=False)
+    def get(self, session: Session, tenant_id: str):
+        permission = PluginPermissionService.get_permission(tenant_id, session=session)
         if not permission:
             return jsonable_encoder(
                 {
@@ -1188,6 +1196,10 @@ class PluginFetchDynamicSelectOptionsApi(Resource):
             )
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
+        except PluginDaemonInnerError as error:
+            if error.code == -500:
+                raise
+            raise PluginOperationError(f"plugin daemon: {error.message}, code: {error.code}") from error
 
         return jsonable_encoder({"options": options})
 
@@ -1218,6 +1230,10 @@ class PluginFetchDynamicSelectOptionsWithCredentialsApi(Resource):
             )
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
+        except PluginDaemonInnerError as error:
+            if error.code == -500:
+                raise
+            raise PluginOperationError(f"plugin daemon: {error.message}, code: {error.code}") from error
 
         return jsonable_encoder({"options": options})
 
@@ -1233,7 +1249,8 @@ class PluginChangeAutoUpgradeApi(Resource):
     @with_current_user
     @with_current_tenant_id
     @model_validate(ParserAutoUpgradeChange)
-    def post(self, req_data: ParserAutoUpgradeChange, tenant_id: str, user: Account):
+    @with_session
+    def post(self, session: Session, req_data: ParserAutoUpgradeChange, tenant_id: str, user: Account):
         if not dify_config.RBAC_ENABLED and not user.is_admin_or_owner:
             raise Forbidden()
 
@@ -1246,12 +1263,20 @@ class PluginChangeAutoUpgradeApi(Resource):
             auto_upgrade.exclude_plugins,
             auto_upgrade.include_plugins,
             category=req_data.category,
-            session=db.session(),
+            session=session,
         )
         if not set_auto_upgrade_strategy_result:
             return jsonable_encoder({"success": False, "message": "Failed to set auto upgrade strategy"})
 
         return jsonable_encoder({"success": True})
+
+
+def _read_auto_upgrade_settings(
+    tenant_id: str, category: TenantPluginAutoUpgradeCategory, *, session: Session
+) -> AutoUpgradeSettingsResponse:
+    """Read the tenant's strategy for category, or return defaults without writing."""
+    strategy = PluginAutoUpgradeService.get_strategy(tenant_id, category, session=session)
+    return _auto_upgrade_settings_to_dict(strategy) if strategy else _missing_auto_upgrade_settings(tenant_id)
 
 
 @console_ns.route("/workspaces/current/plugin/auto-upgrade/fetch")
@@ -1263,11 +1288,9 @@ class PluginFetchAutoUpgradeApi(Resource):
     @account_initialization_required
     @with_current_tenant_id
     @model_validate(ParserAutoUpgradeFetch)
-    def get(self, req_data: ParserAutoUpgradeFetch, tenant_id: str):
-        auto_upgrade = PluginAutoUpgradeService.get_strategy(tenant_id, req_data.category, session=db.session())
-        auto_upgrade_dict = (
-            _auto_upgrade_settings_to_dict(auto_upgrade) if auto_upgrade else _missing_auto_upgrade_settings(tenant_id)
-        )
+    @with_session(write=False)
+    def get(self, session: Session, req_data: ParserAutoUpgradeFetch, tenant_id: str):
+        auto_upgrade_dict = _read_auto_upgrade_settings(tenant_id, req_data.category, session=session)
 
         return jsonable_encoder(
             {
@@ -1287,13 +1310,14 @@ class PluginAutoUpgradeExcludePluginApi(Resource):
     @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_PREFERENCES, Workspace()))
     @with_current_tenant_id
     @model_validate(ParserExcludePlugin)
-    def post(self, req_data: ParserExcludePlugin, tenant_id: str):
+    @with_session
+    def post(self, session: Session, req_data: ParserExcludePlugin, tenant_id: str):
         # exclude one single plugin
 
         return jsonable_encoder(
             {
                 "success": PluginAutoUpgradeService.exclude_plugin(
-                    tenant_id, req_data.plugin_id, req_data.category, session=db.session()
+                    tenant_id, req_data.plugin_id, req_data.category, session=session
                 )
             }
         )

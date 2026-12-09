@@ -2,6 +2,7 @@
 
 import type { AppPartial, UpdateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
+import type { ReactNode } from 'react'
 import type { IconPickerInputValue, IconPickerValue } from '@/app/components/base/icon-picker'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -27,7 +28,7 @@ import {
 } from '@langgenius/dify-ui/number-field'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { formatForDisplay, matchesKeyboardEvent } from '@tanstack/react-hotkeys'
+import { matchesKeyboardEvent, useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -60,6 +61,8 @@ type AppMetadataFormProps = {
   nameInputRef: React.RefObject<HTMLInputElement | null>
   isPending: boolean
   error?: string
+  title?: string
+  children?: ReactNode
   onSubmit: (body: UpdateAppPayload) => void
 }
 
@@ -70,7 +73,10 @@ export function AppMetadataForm({
   isPending,
   onSubmit,
   error,
+  title,
+  children,
 }: AppMetadataFormProps) {
+  const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['app', 'common', 'explore'])
   const formRef = useRef<HTMLFormElement>(null)
   const [source] = useState(appDetail)
@@ -146,11 +152,12 @@ export function AppMetadataForm({
     >
       <DialogHeader>
         <DialogTitle>
-          {isEdit
-            ? t(($) => $.editAppTitle, { ns: 'app' })
-            : operation === 'duplicate'
-              ? t(($) => $.duplicateTitle, { ns: 'app' })
-              : t(($) => $['appCustomize.title'], { ns: 'explore', name: source.name })}
+          {title ??
+            (isEdit
+              ? t(($) => $.editAppTitle, { ns: 'app' })
+              : operation === 'duplicate'
+                ? t(($) => $.duplicateTitle, { ns: 'app' })
+                : t(($) => $['appCustomize.title'], { ns: 'explore', name: source.name }))}
         </DialogTitle>
         <DialogHeaderCloseButton
           disabled={isPending}
@@ -158,8 +165,9 @@ export function AppMetadataForm({
         />
       </DialogHeader>
       <DialogBody className="flex flex-col gap-4">
+        {children}
         <Fieldset className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
-          <FieldsetLegend className="col-span-2 mb-0">
+          <FieldsetLegend className="col-span-2 py-1">
             {t(($) => $['newApp.captionName'], { ns: 'app' })}
           </FieldsetLegend>
           <IconPicker value={icon} onValueChange={setSelectedIcon}>

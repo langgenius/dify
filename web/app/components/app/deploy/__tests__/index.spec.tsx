@@ -910,10 +910,11 @@ describe('AppDeploy', () => {
   it('links the deploy header to the enterprise deployment documentation', () => {
     render(<AppDeploy />)
 
-    expect(screen.getByRole('link', { name: 'common.operation.learnMore' })).toHaveAttribute(
-      'href',
-      'https://enterprise-docs.example.com/en/use/deploy/overview',
-    )
+    expect(
+      screen.getByRole('link', {
+        name: 'common.operation.learnMore common.operation.opensInNewTab',
+      }),
+    ).toHaveAttribute('href', 'https://enterprise-docs.example.com/en/use/deploy/overview')
   })
 
   it('names the deployment table and identifies each environment as its row header', () => {
@@ -2005,9 +2006,7 @@ describe('AppDeploy', () => {
     expect(precheckAlert).toHaveTextContent('Notion MCP')
     expect(precheckAlert).not.toHaveTextContent('node-1')
     const notionNode = within(precheckAlert).getByText('Notion MCP').closest('li')
-    expect(notionNode?.querySelector<HTMLElement>('[style]')?.style.backgroundImage).toContain(
-      '/notion-mcp.svg',
-    )
+    expect(notionNode?.querySelector('img')).toHaveAttribute('src', '/notion-mcp.svg')
     expect(
       within(configurationDialog).getByRole('button', { name: 'common.appMenus.deploy' }),
     ).toBeDisabled()

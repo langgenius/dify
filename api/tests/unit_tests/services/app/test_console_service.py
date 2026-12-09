@@ -24,9 +24,11 @@ from core.rbac import RBACPermission
 from core.tools.entities.tool_entities import ApiProviderSchemaType, ToolProviderType
 from core.tools.tool_manager import ToolManager
 from events.app_event import app_was_updated
-from extensions.application_services.app import AppServices
+from extensions.application_services.agent import build_agent_app_repository
+from extensions.application_services.app import AppServices, build_roster_agent_package_importer
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
+from extensions.ext_storage import storage
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
@@ -38,6 +40,8 @@ from models.provider import TenantDefaultModel
 from models.provider_ids import GenericProviderID
 from models.tools import ApiToolProvider, ToolLabelBinding, WorkflowToolProvider
 from models.workflow import Workflow, WorkflowType
+from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
+from repositories.agent.agent_runtime_app import create_backing_agent_for_app
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
 from services.agent.errors import (
@@ -45,10 +49,8 @@ from services.agent.errors import (
     InvalidRosterAgentPackageError,
     RosterAgentPackageTooLargeError,
 )
+from services.agent.roster_package import RosterAgentPackageExporter
 from services.agent.roster_package_entities import RosterAgentPackageExport
-from services.agent.roster_package_exporter import RosterAgentPackageExporter
-from services.agent.roster_package_importer import RosterAgentPackageImporter
-from services.agent.roster_service import AgentRosterService
 from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway
 from services.app.console_service import (
     AppExportPaidPlanRequiredError,
@@ -93,7 +95,7 @@ from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.recommended_app_package_service import RecommendedAppPackageService
 from services.workflow_tool_references import WorkflowToolTarget
 from tasks.remove_app_and_related_data_task import remove_app_and_related_data_task
-from tests.helpers.unit.model_factories import make_account, make_tenant
+from tests.helpers.unit.model_factories import make_account, make_tenant, make_upload_file
 from tests.helpers.unit.rbac_fakes import RBACDomain
 
 CONTEXT = RequestContext("request", "trace", "actor", "workspace")
@@ -965,6 +967,14 @@ def test_app_mutations_publish_only_after_commit(sqlite_engine: Engine, operatio
             enable_api=False,
         )
         session.add(app)
+        if operation == "icon":
+            session.add(
+                make_upload_file(
+                    file_id="new",
+                    tenant_id=context.active_workspace_id,
+                    created_by=context.account_id,
+                )
+            )
     service = ConsoleAppService(
         apps=ConsoleAppRepository(session_factory=factory),
         access=Access(),
@@ -1052,7 +1062,8 @@ def test_unpublished_agent_cannot_enable_access_through_console_service(sqlite_e
         )
         session.add(app)
         session.flush()
-        AgentRosterService(session).create_backing_agent_for_app(
+        create_backing_agent_for_app(
+            session,
             tenant_id=context.active_workspace_id,
             account_id=context.account_id,
             app_id=app.id,
@@ -1616,15 +1627,21 @@ def test_planning_new_workflow_tools_checks_tool_management_under_rbac(
 ) -> None:
     config_overrides(RBAC_ENABLED=True)
     rbac_domain.transport.response = {"allowed": allowed}
+    agent_packages = RosterAgentPackageExporter(
+        storage_backend=storage, store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory)
+    )
     gateway = AppTransferGateway(
         session_factory=sqlite_session_factory,
         dsl_factory=AppDslService,
         packages=AppPackageService(),
-        agent_packages=RosterAgentPackageExporter(),
-        agent_importer=RosterAgentPackageImporter(),
+        agent_packages=agent_packages,
+        agent_importer=build_roster_agent_package_importer(
+            database_client=sqlite_session_factory,
+            repository=build_agent_app_repository(database_client=sqlite_session_factory),
+        ),
         recommended_packages=RecommendedAppPackageService(
             sources=DatabaseRecommendedAppCatalogRepository(session_factory=sqlite_session_factory, redis=redis_client),
-            exporter=RosterAgentPackageExporter(),
+            exporter=agent_packages,
         ),
     )
     tool = PackagedWorkflowTool(

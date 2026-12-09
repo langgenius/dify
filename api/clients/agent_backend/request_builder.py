@@ -45,6 +45,7 @@ from dify_agent.protocol import (
     RunLayerSpec,
 )
 from dify_agent.protocol.snapshot import SessionSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 from pydantic_ai.settings import ModelSettings
 
@@ -215,7 +216,7 @@ class AgentBackendOutputConfig(BaseModel):
 
 
 class AgentBackendWorkflowNodeRunInput(BaseModel):
-    """Inputs needed to build the first workflow-node-oriented Agent backend run request."""
+    """Inputs for one Agent backend attempt within a workflow node execution."""
 
     model: AgentBackendModelConfig
     execution_context: DifyExecutionContextLayerConfig
@@ -235,6 +236,7 @@ class AgentBackendWorkflowNodeRunInput(BaseModel):
     include_shell: bool = False
     shell_config: DifyShellLayerConfig | None = None
     session_snapshot: SessionSnapshot | None = None
+    initial_tool_call_limits: dict[str, ToolCallLimitSnapshot] = Field(default_factory=dict)
     include_history: bool = True
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
 
@@ -586,19 +588,53 @@ class AgentBackendRunRequestBuilder:
             idempotency_key=run_input.idempotency_key,
             metadata=run_input.metadata,
             session_snapshot=run_input.session_snapshot,
+            initial_tool_call_limits=run_input.initial_tool_call_limits,
         )
 
 
 _SENSITIVE_KEY_PARTS = ("secret", "credential", "token", "password", "api_key", "base64_data")
 
 
+def _redact_shell_env_entries(entries: object) -> None:
+    if not isinstance(entries, list):
+        return
+    for entry in entries:
+        if isinstance(entry, dict) and "value" in entry:
+            entry["value"] = "[REDACTED]"
+
+
+def _redact_shell_config_env(config: dict[object, object]) -> None:
+    # Inline secret_refs are forwarded as plain DifyShellEnvVarConfig(name, value)
+    # entries without a secret marker, so mask every shell env value fail-closed
+    # while keeping `name` visible for diagnostics.
+    _redact_shell_env_entries(config.get("env"))
+    cli_tools = config.get("cli_tools")
+    if isinstance(cli_tools, list):
+        for tool in cli_tools:
+            if isinstance(tool, dict):
+                _redact_shell_env_entries(tool.get("env"))
+
+
 def redact_for_agent_backend_log(value: object) -> object:
-    """Return a JSON-like copy with credential-bearing keys redacted for logs/tests."""
+    """Return a JSON-like copy with sensitive fields redacted for logs and tests.
+
+    Recursively normalizes Pydantic models to JSON-like containers without mutating
+    the input and replaces the following with ``"[REDACTED]"``:
+    - keys matching ``_SENSITIVE_KEY_PARTS`` (credentials, tokens, secrets, base64 data)
+    - ``url`` fields on multimodal image entries
+    - non-null ``tracing`` payloads
+    - ``value`` fields of shell layer ``env`` and ``cli_tools[*].env`` entries
+
+    Inline shell ``secret_refs`` are forwarded as plain ``DifyShellEnvVarConfig(name, value)``
+    entries without a secret marker, so all shell ``env`` values are masked fail-closed
+    while preserving ``name`` for diagnostic visibility.
+    """
     if isinstance(value, BaseModel):
         return redact_for_agent_backend_log(value.model_dump(mode="json", warnings=False))
     if isinstance(value, dict):
         redacted: dict[object, object] = {}
         is_multimodal_file = value.get("type") == "image" and "filename" in value and "mime_type" in value
+        is_shell_layer = value.get("name") == DIFY_SHELL_LAYER_ID
         for key, item in value.items():
             key_text = str(key).lower()
             if (
@@ -608,7 +644,10 @@ def redact_for_agent_backend_log(value: object) -> object:
             ):
                 redacted[key] = "[REDACTED]"
             else:
-                redacted[key] = redact_for_agent_backend_log(item)
+                redacted_item = redact_for_agent_backend_log(item)
+                if is_shell_layer and key_text == "config" and isinstance(redacted_item, dict):
+                    _redact_shell_config_env(redacted_item)
+                redacted[key] = redacted_item
         return redacted
     if isinstance(value, list):
         return [redact_for_agent_backend_log(item) for item in value]

@@ -8,7 +8,6 @@ import type {
   HitTestingRecord,
   HitTestingResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import type { ExternalKnowledgeBaseHitTestingRequest, HitTestingRequest } from '@/models/datasets'
 import type { RetrievalConfig } from '@/types/app'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -20,23 +19,29 @@ import {
   DrawerPortal,
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
-import { Pagination } from '@langgenius/dify-ui/pagination'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { keepPreviousData, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import FloatRightContainer from '@/app/components/base/float-right-container'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import { toRetrievalConfig } from '@/app/components/datasets/dataset-fields'
 import docStyle from '@/app/components/datasets/documents/detail/completed/style.module.css'
-import DatasetDetailContext from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import { CardSkelton } from '../documents/detail/completed/skeleton/general-list-skeleton'
@@ -49,11 +54,11 @@ import ModifyRetrievalModal from './modify-retrieval-modal'
 
 const limit = 10
 
-type Props = Readonly<{
+type Props = {
   datasetId: string
-}>
+}
 
-const HitTestingPage: FC<Props> = ({ datasetId }: Props) => {
+const HitTestingPage = ({ datasetId }: Props) => {
   const { t } = useTranslation(['common', 'datasetHitTesting'])
   const describeRequestError = useRequestErrorDescriber()
 
@@ -64,10 +69,10 @@ const HitTestingPage: FC<Props> = ({ datasetId }: Props) => {
     ExternalHitTestingResponse | undefined
   >()
   const [queries, setQueries] = useState<DatasetQueryContentResponse[]>([])
-  const [queryInputKey, setQueryInputKey] = useState(Date.now())
+  const [queryInputKey, setQueryInputKey] = useState(0)
 
   const [currPage, setCurrPage] = useState<number>(0)
-  const { dataset: currentDataset } = useContext(DatasetDetailContext)
+  const { dataset: currentDataset } = useDatasetDetailContext()
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile.id,
@@ -82,11 +87,17 @@ const HitTestingPage: FC<Props> = ({ datasetId }: Props) => {
     data: recordsRes,
     refetch: recordsRefetch,
     isLoading: isRecordsLoading,
+    isPlaceholderData: isRecordsPlaceholderData,
   } = useQuery(
     consoleQuery.datasets.byDatasetId.queries.get.queryOptions({
       input: { params: { dataset_id: datasetId }, query: { limit, page: currPage + 1 } },
       enabled: !!datasetId && canRunRetrievalRecall,
-      placeholderData: keepPreviousData,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.datasets.byDatasetId.queries.get.key({
+          input: { params: { dataset_id: datasetId } },
+          type: 'query',
+        }),
+      ),
     }),
   )
 
@@ -99,8 +110,7 @@ const HitTestingPage: FC<Props> = ({ datasetId }: Props) => {
     () => currentDataset && toRetrievalConfig(currentDataset.retrieval_model_dict),
   )
   const [isShowModifyRetrievalModal, setIsShowModifyRetrievalModal] = useState(false)
-  const [isResultDrawerOpen, { setTrue: openResultDrawer, setFalse: closeResultDrawer }] =
-    useBoolean(false)
+  const [isResultDrawerOpen, setIsResultDrawerOpen] = useState(false)
 
   // Retrieval failures are announced in the result status region instead of a toast.
   const {
@@ -189,7 +199,7 @@ const HitTestingPage: FC<Props> = ({ datasetId }: Props) => {
 
   const handleClickRecord = useCallback((record: DatasetQueryDetailResponse) => {
     setQueries(record.queries)
-    setQueryInputKey(Date.now())
+    setQueryInputKey((prev) => prev + 1)
   }, [])
 
   if (!canRunRetrievalRecall) return <LoadingPlaceholder className="h-full" />
@@ -214,7 +224,7 @@ const HitTestingPage: FC<Props> = ({ datasetId }: Props) => {
             setHitResult={setHitResult}
             setExternalHitResult={setExternalHitResult}
             onSubmit={() => {
-              if (isBelowSm) openResultDrawer()
+              if (isBelowSm) setIsResultDrawerOpen(true)
             }}
             onUpdateList={recordsRefetch}
             loading={isRetrievalLoading}
@@ -239,20 +249,26 @@ const HitTestingPage: FC<Props> = ({ datasetId }: Props) => {
         )}
         {!isRecordsLoading && recordsRes?.data && recordsRes.data.length > 0 && (
           <>
-            <Records records={recordsRes?.data} onClickRecord={handleClickRecord} />
+            <Records
+              records={recordsRes?.data}
+              isPlaceholderData={isRecordsPlaceholderData}
+              onClickRecord={handleClickRecord}
+            />
             {total && total > limit ? (
               <Pagination
                 page={currPage + 1}
                 totalPages={totalPages}
                 onPageChange={(page) => setCurrPage(page - 1)}
-                labels={{
-                  previous: t(($) => $['pagination.previous'], { ns: 'common' }),
-                  next: t(($) => $['pagination.next'], { ns: 'common' }),
-                  editPageNumber: (page, totalPages) =>
-                    t(($) => $['pagination.editPageNumber'], { ns: 'common', page, totalPages }),
-                  pageNumberInput: t(($) => $['pagination.pageNumber'], { ns: 'common' }),
-                }}
-              />
+              >
+                <PaginationContent>
+                  <PaginationNavigation>
+                    <PaginationPrevious />
+                    <PaginationPageJump />
+                    <PaginationNext />
+                  </PaginationNavigation>
+                  <PaginationPageList />
+                </PaginationContent>
+              </Pagination>
             ) : null}
           </>
         )}
@@ -263,7 +279,7 @@ const HitTestingPage: FC<Props> = ({ datasetId }: Props) => {
         showClose
         presentation={isBelowSm ? 'drawer' : 'inline'}
         isOpen={!isBelowSm || isResultDrawerOpen}
-        onClose={closeResultDrawer}
+        onClose={() => setIsResultDrawerOpen(false)}
         title={panelTitle}
       >
         <div className="flex min-w-0 flex-1 flex-col pt-3">

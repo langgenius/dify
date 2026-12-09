@@ -21,6 +21,17 @@ class BaseKeyProvider(ABC):
     def encrypt(self, tenant_id: str, text: str) -> bytes:
         raise NotImplementedError
 
+    def get_encrypt_encoding(self, tenant_id: str) -> Any:
+        """Return a reusable encoding context, so a caller can encrypt later without a key lookup.
+
+        A caller that holds a database transaction prepares the context before opening it. The
+        default context is the tenant itself, for providers whose ``encrypt`` reads no database.
+        """
+        return tenant_id
+
+    def encrypt_with_encoding(self, text: str, encoding: Any) -> bytes:
+        return self.encrypt(encoding, text)
+
     @abstractmethod
     def get_decrypt_decoding(self, tenant_id: str) -> Any:
         """Return a reusable decoding context, so batch decryption can avoid repeated key lookups."""

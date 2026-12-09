@@ -10,8 +10,7 @@ import {
   BreadcrumbSeparator,
 } from '@langgenius/dify-ui/breadcrumb'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ContentItem from '@/app/components/base/chat/chat/answer/human-input-content/content-item'
 import {
@@ -22,7 +21,7 @@ import {
   splitByOutputVar,
 } from '@/app/components/base/chat/chat/answer/human-input-content/utils'
 
-type Props = Readonly<{
+type Props = {
   nodeName: string
   data: HumanInputFormData
   showBackButton?: boolean
@@ -34,7 +33,7 @@ type Props = Readonly<{
     inputs: Record<string, HumanInputFieldValue>
     action: string
   }) => Promise<void>
-}>
+}
 
 const FormContent = ({ nodeName, data, showBackButton, handleBack, onSubmit }: Props) => {
   const { t } = useTranslation(['workflowHumanInput', 'common'])
@@ -71,7 +70,7 @@ const FormContent = ({ nodeName, data, showBackButton, handleBack, onSubmit }: P
             <BreadcrumbItem className="shrink-0">
               <button
                 type="button"
-                className="flex cursor-pointer items-center gap-1 rounded-sm text-start system-sm-semibold-uppercase text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="flex items-center gap-1 rounded-sm text-start system-sm-semibold-uppercase text-text-accent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={handleBack}
               >
                 <span className="i-ri-arrow-left-line size-4" aria-hidden />
@@ -122,4 +121,4 @@ const FormContent = ({ nodeName, data, showBackButton, handleBack, onSubmit }: P
   )
 }
 
-export default React.memo(FormContent)
+export default memo(FormContent)

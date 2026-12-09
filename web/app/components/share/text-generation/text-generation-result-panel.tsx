@@ -1,5 +1,5 @@
-import type { FC } from 'react'
 import type { InputValueTypes, Task, TextGenerationRunControl } from './types'
+import type { WorkflowRunSnapshot } from './workflow-run-configuration'
 import type { PromptConfig } from '@/models/debug'
 import type { SiteInfo } from '@/models/share'
 import type { AppSourceType } from '@/service/share'
@@ -9,11 +9,14 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import Res from '@/app/components/share/text-generation/result'
+import Res from './result'
 import ResDownload from './run-batch/res-download'
 import { TaskStatus } from './types'
 
 type TextGenerationResultPanelProps = {
+  runSnapshot?: WorkflowRunSnapshot
+  onTaskStart?: (taskId?: number) => void
+  connectionsReady?: boolean
   allFailedTaskList: Task[]
   allSuccessTaskList: Task[]
   allTaskList: Task[]
@@ -46,7 +49,10 @@ type TextGenerationResultPanelProps = {
   visionConfig: VisionSettings
 }
 
-const TextGenerationResultPanel: FC<TextGenerationResultPanelProps> = ({
+const TextGenerationResultPanel = ({
+  runSnapshot,
+  onTaskStart,
+  connectionsReady = true,
   allFailedTaskList,
   allSuccessTaskList,
   allTaskList,
@@ -77,12 +83,14 @@ const TextGenerationResultPanel: FC<TextGenerationResultPanelProps> = ({
   siteInfo,
   textToSpeechEnabled,
   visionConfig,
-}) => {
+}: TextGenerationResultPanelProps) => {
   const { t } = useTranslation(['share'])
 
   const renderResult = (task?: Task) => (
     <Res
       key={task?.id}
+      runSnapshot={runSnapshot}
+      onTaskStart={onTaskStart}
       isWorkflow={isWorkflow}
       isCallBatchAPI={isCallBatchAPI}
       isBelowMd={isBelowMd}
@@ -122,10 +130,16 @@ const TextGenerationResultPanel: FC<TextGenerationResultPanelProps> = ({
       )}
     >
       {isBelowMd && (
-        <div
+        <button
+          type="button"
+          aria-expanded={isShowResultPanel}
+          aria-label={t(($) => $[isShowResultPanel ? 'chat.collapse' : 'chat.expand'], {
+            ns: 'share',
+          })}
           className={cn(
+            'border-0 bg-transparent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             isShowResultPanel
-              ? 'flex items-center justify-center p-2 pt-6'
+              ? 'flex w-full items-center justify-center p-2 pt-6'
               : 'absolute inset-s-0 top-0 z-10 flex w-full items-center justify-center px-2 pt-0.75 pb-14.25',
           )}
           onClick={() => {
@@ -133,8 +147,8 @@ const TextGenerationResultPanel: FC<TextGenerationResultPanelProps> = ({
             else onShowResultPanel()
           }}
         >
-          <div className="h-1 w-8 cursor-grab rounded-sm bg-divider-solid" />
-        </div>
+          <span aria-hidden className="h-1 w-8 cursor-grab rounded-sm bg-divider-solid" />
+        </button>
       )}
       <div
         className={cn(
@@ -186,7 +200,11 @@ const TextGenerationResultPanel: FC<TextGenerationResultPanelProps> = ({
                 })}
               </AlertTitle>
               <AlertActions>
-                <Button size="small" onClick={handleRetryAllFailedTask}>
+                <Button
+                  size="small"
+                  disabled={!connectionsReady}
+                  onClick={handleRetryAllFailedTask}
+                >
                   {t(($) => $['generation.batchFailed.retry'], { ns: 'share' })}
                 </Button>
               </AlertActions>

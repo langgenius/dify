@@ -2,9 +2,8 @@ import { Button } from '@langgenius/dify-ui/button'
 import { DialogClose, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { RiAddLine } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -22,7 +21,7 @@ type DetailsProps = {
 }
 
 const Details = ({ id, type, name, onApplyTemplate }: DetailsProps) => {
-  const structureLabelId = React.useId()
+  const structureLabelId = useId()
 
   const { t } = useTranslation(['datasetPipeline', 'common'])
   const { data: pipelineTemplateInfo } = useQuery(
@@ -84,7 +83,7 @@ const Details = ({ id, type, name, onApplyTemplate }: DetailsProps) => {
             </p>
             <div className="p-3">
               <Button variant="primary" onClick={onApplyTemplate} className="w-full">
-                <RiAddLine className="size-4" />
+                <span aria-hidden="true" className="i-ri-add-line size-4" />
                 <span>{t(($) => $['operations.useTemplate'], { ns: 'datasetPipeline' })}</span>
               </Button>
             </div>
@@ -117,4 +116,4 @@ const Details = ({ id, type, name, onApplyTemplate }: DetailsProps) => {
   )
 }
 
-export default React.memo(Details)
+export default memo(Details)

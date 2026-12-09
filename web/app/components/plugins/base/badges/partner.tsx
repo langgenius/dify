@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import IconWithTooltip from './icon-with-tooltip'
 
 type PartnerProps = {
@@ -8,7 +7,7 @@ type PartnerProps = {
   text: string
 }
 
-const Partner: FC<PartnerProps> = ({ className, text }) => {
+const Partner = ({ className, text }: PartnerProps) => {
   return (
     <IconWithTooltip
       className={className}
