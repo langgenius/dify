@@ -27,8 +27,8 @@ from services.agent.build_session_store import AgentBuildInvalidConfigError
 from services.agent.errors import InvalidComposerConfigError
 from services.agent.knowledge_spaces import AgentKnowledgeAuthorization
 from services.entities.agent_entities import ComposerSavePayload, ComposerSaveStrategy, ComposerVariant
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 
 _TENANT = "tenant-1"
 _ACCOUNT = "account-1"

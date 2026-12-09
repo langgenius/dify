@@ -435,6 +435,6 @@
   "types.all": "Hamısı",
   "types.chatbot": "Çatbot",
   "types.completion": "Tamamlama",
-  "types.evaluationWorkflow": "Qiymətləndirmə iş axını",
+  "types.evaluationWorkflow": "Fərdi qiymətləndirici",
   "types.workflow": "İş axını"
 }
