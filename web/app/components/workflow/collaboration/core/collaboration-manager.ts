@@ -203,7 +203,6 @@ export class CollaborationManager {
   private onlineUsers: OnlineUser[] = []
   private cursors: Record<string, CursorPosition> = {}
   private nodePanelPresence: NodePanelPresenceMap = {}
-  private nodePanelPresenceSnapshot: NodePanelPresenceMap = {}
   private nodePanelPresenceListeners = new Set<() => void>()
   private activeConnections = new Set<string>()
   private isUndoRedoInProgress = false
@@ -528,43 +527,31 @@ export class CollaborationManager {
     }
   }
 
-  private areNodePanelViewersEqual(
-    a: NodePanelPresenceViewers | undefined,
-    b: NodePanelPresenceViewers | undefined,
-  ): boolean {
-    if (a === b) return true
-    if (!a || !b) return false
-    const keysA = Object.keys(a)
-    const keysB = Object.keys(b)
-    if (keysA.length !== keysB.length) return false
-    for (let i = 0; i < keysA.length; i++) {
-      const key = keysA[i]!
-      const entryA = a[key]
-      const entryB = b[key]
-      if (
-        !entryB ||
-        entryA?.userId !== entryB.userId ||
-        entryA?.username !== entryB.username ||
-        entryA?.avatar !== entryB.avatar ||
-        entryA?.timestamp !== entryB.timestamp
-      ) {
-        return false
-      }
-    }
-    return true
+  private setNodePanelPresence(next: NodePanelPresenceMap): void {
+    this.nodePanelPresence = next
+    this.eventEmitter.emit('nodePanelPresence', next)
+    this.nodePanelPresenceListeners.forEach((listener) => listener())
   }
 
-  private emitNodePanelPresenceUpdate(): void {
-    const nextSnapshot: NodePanelPresenceMap = {}
+  /** Returns the current map itself when no viewer matches, so unchanged nodes keep their references. */
+  private withoutNodePanelViewers(
+    shouldRemove: (clientId: string, nodeId: string) => boolean,
+  ): NodePanelPresenceMap {
+    let changed = false
+    const next: NodePanelPresenceMap = {}
     Object.entries(this.nodePanelPresence).forEach(([nodeId, viewers]) => {
-      const prevViewers = this.nodePanelPresenceSnapshot[nodeId]
-      nextSnapshot[nodeId] = this.areNodePanelViewersEqual(prevViewers, viewers)
-        ? prevViewers!
-        : { ...viewers }
+      const kept = Object.fromEntries(
+        Object.entries(viewers).filter(([clientId]) => !shouldRemove(clientId, nodeId)),
+      )
+      const keptCount = Object.keys(kept).length
+      if (keptCount === Object.keys(viewers).length) {
+        next[nodeId] = viewers
+        return
+      }
+      changed = true
+      if (keptCount > 0) next[nodeId] = kept
     })
-    this.nodePanelPresenceSnapshot = nextSnapshot
-    this.eventEmitter.emit('nodePanelPresence', this.nodePanelPresenceSnapshot)
-    this.nodePanelPresenceListeners.forEach((listener) => listener())
+    return changed ? next : this.nodePanelPresence
   }
 
   private applyNodePanelPresenceUpdate(update: NodePanelPresenceEventData): void {
@@ -572,48 +559,29 @@ export class CollaborationManager {
 
     if (action === 'open') {
       // ensure a client only appears on a single node at a time
-      Object.entries(this.nodePanelPresence).forEach(([id, viewers]) => {
-        if (viewers[clientId]) {
-          delete viewers[clientId]
-          if (Object.keys(viewers).length === 0) delete this.nodePanelPresence[id]
-        }
-      })
-
-      if (!this.nodePanelPresence[nodeId]) this.nodePanelPresence[nodeId] = {}
-
-      this.nodePanelPresence[nodeId][clientId] = {
-        ...user,
-        clientId,
-        timestamp: timestamp || Date.now(),
+      const next = { ...this.withoutNodePanelViewers((id) => id === clientId) }
+      next[nodeId] = {
+        ...next[nodeId],
+        [clientId]: {
+          ...user,
+          clientId,
+          timestamp: timestamp || Date.now(),
+        },
       }
-    } else {
-      const viewers = this.nodePanelPresence[nodeId]
-      if (viewers) {
-        delete viewers[clientId]
-        if (Object.keys(viewers).length === 0) delete this.nodePanelPresence[nodeId]
-      }
+      this.setNodePanelPresence(next)
+      return
     }
 
-    this.emitNodePanelPresenceUpdate()
+    this.removeNodePanelViewers((id, viewedNodeId) => id === clientId && viewedNodeId === nodeId)
   }
 
   private cleanupNodePanelPresence(activeClientIds: Set<string>): void {
-    let hasChanges = false
+    this.removeNodePanelViewers((clientId) => !activeClientIds.has(clientId))
+  }
 
-    Object.entries(this.nodePanelPresence).forEach(([nodeId, viewers]) => {
-      Object.keys(viewers).forEach((clientId) => {
-        const clientActive = activeClientIds.has(clientId)
-
-        if (!clientActive) {
-          delete viewers[clientId]
-          hasChanges = true
-        }
-      })
-
-      if (Object.keys(viewers).length === 0) delete this.nodePanelPresence[nodeId]
-    })
-
-    if (hasChanges) this.emitNodePanelPresenceUpdate()
+  private removeNodePanelViewers(shouldRemove: (clientId: string, nodeId: string) => boolean) {
+    const next = this.withoutNodePanelViewers(shouldRemove)
+    if (next !== this.nodePanelPresence) this.setNodePanelPresence(next)
   }
 
   init = (appId: string, reactFlowStore: ReactFlowStore): void => {
@@ -878,8 +846,7 @@ export class CollaborationManager {
     this.reactFlowStore = null
     this.cursors = {}
     this.onlineUsers = []
-    this.nodePanelPresence = {}
-    this.emitNodePanelPresenceUpdate()
+    this.setNodePanelPresence({})
     this.isUndoRedoInProgress = false
     this.rejoinInProgress = false
     this.clearGraphImportLog()
@@ -1241,7 +1208,7 @@ export class CollaborationManager {
 
   onNodePanelPresenceUpdate(callback: (presence: NodePanelPresenceMap) => void): () => void {
     const off = this.eventEmitter.on('nodePanelPresence', callback)
-    callback(this.nodePanelPresenceSnapshot)
+    callback(this.nodePanelPresence)
     return off
   }
 
@@ -1254,7 +1221,7 @@ export class CollaborationManager {
 
   getNodePanelPresence(nodeId: string, appId?: string): NodePanelPresenceViewers | undefined {
     if (appId && this.currentAppId !== appId) return undefined
-    return this.nodePanelPresenceSnapshot[nodeId]
+    return this.nodePanelPresence[nodeId]
   }
 
   onLeaderChange(callback: (isLeader: boolean) => void): () => void {
