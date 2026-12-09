@@ -24,8 +24,22 @@ type RecipientAvatarProps = {
   size: Extract<AvatarSize, 'xxs' | 'sm' | 'xl'>
 }
 
+export function InitiatorAvatar({ size, className }: { size: 'xxs' | 'sm'; className?: string }) {
+  return (
+    <Avatar
+      aria-hidden="true"
+      size={size}
+      className={cn('border border-divider-regular', className)}
+    >
+      <AvatarFallback className="bg-components-icon-bg-indigo-solid bg-linear-to-br from-components-avatar-bg-mask-stop-0 to-components-avatar-bg-mask-stop-100 text-text-primary-on-surface">
+        <span className={cn('i-ri-user-follow-line', size === 'xxs' ? 'size-3' : 'size-4')} />
+      </AvatarFallback>
+    </Avatar>
+  )
+}
+
 export function RecipientAvatar({ identity, avatar, name, size, className }: RecipientAvatarProps) {
-  const colorIndex = [...identity].reduce(
+  const colorIndex = Array.from(identity).reduce(
     (hash, character) => (hash * 31 + character.charCodeAt(0)) >>> 0,
     0,
   )
@@ -34,24 +48,25 @@ export function RecipientAvatar({ identity, avatar, name, size, className }: Rec
     <Avatar
       aria-hidden="true"
       size={size}
-      className={cn(
-        'inset-ring-[0.5px] inset-ring-divider-regular',
-        avatarColors[colorIndex % avatarColors.length],
-        className,
-      )}
+      className={cn('inset-ring-[0.5px] inset-ring-divider-regular', className)}
     >
       {avatar && <AvatarImage key={avatar.split('?')[0]} keepMounted src={avatar} alt="" />}
       <AvatarFallback
         className={cn(
-          'bg-linear-to-br from-components-avatar-bg-mask-stop-0 to-components-avatar-bg-mask-stop-100 leading-[1.2]',
-          size === 'xxs'
-            ? 'text-[10px]'
-            : size === 'sm'
-              ? 'text-[13px] font-semibold'
-              : 'text-lg font-semibold',
+          avatarColors[colorIndex % avatarColors.length],
+          'bg-linear-to-br from-components-avatar-bg-mask-stop-0 to-components-avatar-bg-mask-stop-100',
         )}
       >
-        <span className="bg-linear-to-b from-components-avatar-shape-fill-stop-0 to-components-avatar-shape-fill-stop-100 bg-clip-text text-transparent opacity-90 text-shadow-[0_0.25px_0.5px_rgb(0_0_0/0.2)]">
+        <span
+          className={cn(
+            'bg-linear-to-b from-components-avatar-shape-fill-stop-0 to-components-avatar-shape-fill-stop-100 bg-clip-text leading-[1.2] text-transparent opacity-90 text-shadow-[0_0.25px_0.5px_rgb(0_0_0/0.2)]',
+            size === 'xxs'
+              ? 'text-[10px]'
+              : size === 'sm'
+                ? 'text-[13px] font-semibold'
+                : 'text-lg font-semibold',
+          )}
+        >
           {name[0]?.toLocaleUpperCase()}
         </span>
       </AvatarFallback>

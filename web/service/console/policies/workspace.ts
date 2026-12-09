@@ -7,9 +7,9 @@ import type { RouterUtils } from '@orpc/tanstack-query'
 import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import type { ConsoleClient } from '../index'
 import type { ConsolePolicies, ConsoleQuery } from './types'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { humanInputPolicies } from './human-input'
 import { workspacePluginPolicies } from './plugins'
-import { invalidateQueryKeys } from './shared'
 import { skillPolicies } from './skills'
 
 // Resources whose details show the permission sets they are bound to.
@@ -30,6 +30,20 @@ const humanInputContactPaths = [
 ]
 
 export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['workspaces'] {
+  // Each returns once the resource's access settings have refreshed.
+  const refreshAppAccess = (client: QueryClient, appId: string) =>
+    invalidateQueryKeys(client, [
+      consoleQuery.workspaces.current.rbac.apps.byAppId.key({
+        input: { params: { app_id: appId } },
+      }),
+    ])
+  const refreshDatasetAccess = (client: QueryClient, datasetId: string) =>
+    invalidateQueryKeys(client, [
+      consoleQuery.workspaces.current.rbac.datasets.byDatasetId.key({
+        input: { params: { dataset_id: datasetId } },
+      }),
+    ])
+
   return {
     byWorkspaceId: {
       members: {
@@ -66,9 +80,9 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
             meta: { alsoInvalidate: ['snippets'] },
             // Waits for the snippet list and details.
             onSuccess: (_data, _variables, _onMutateResult, context) =>
-              context.client.invalidateQueries({
-                queryKey: consoleQuery.workspaces.current.customizedSnippets.key(),
-              }),
+              invalidateQueryKeys(context.client, [
+                consoleQuery.workspaces.current.customizedSnippets.key(),
+              ]),
           },
         },
         bySnippetId: {
@@ -77,9 +91,9 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
               meta: { alsoInvalidate: ['snippets'] },
               // Waits for the snippet list and details.
               onSuccess: (_data, _variables, _onMutateResult, context) =>
-                context.client.invalidateQueries({
-                  queryKey: consoleQuery.workspaces.current.customizedSnippets.key(),
-                }),
+                invalidateQueryKeys(context.client, [
+                  consoleQuery.workspaces.current.customizedSnippets.key(),
+                ]),
             },
           },
           delete: {
@@ -87,9 +101,9 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
               meta: { alsoInvalidate: ['snippets'] },
               // Waits for the snippet list and details.
               onSuccess: (_data, _variables, _onMutateResult, context) =>
-                context.client.invalidateQueries({
-                  queryKey: consoleQuery.workspaces.current.customizedSnippets.key(),
-                }),
+                invalidateQueryKeys(context.client, [
+                  consoleQuery.workspaces.current.customizedSnippets.key(),
+                ]),
             },
           },
           useCount: {
@@ -99,9 +113,9 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
                   meta: { alsoInvalidate: ['snippets'] },
                   // Waits for the snippet list and details.
                   onSuccess: (_data, _variables, _onMutateResult, context) =>
-                    context.client.invalidateQueries({
-                      queryKey: consoleQuery.workspaces.current.customizedSnippets.key(),
-                    }),
+                    invalidateQueryKeys(context.client, [
+                      consoleQuery.workspaces.current.customizedSnippets.key(),
+                    ]),
                 },
               },
             },
@@ -113,9 +127,9 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
               meta: { alsoInvalidate: ['snippets'] },
               // Waits for the snippet list and details.
               onSuccess: (_data, _variables, _onMutateResult, context) =>
-                context.client.invalidateQueries({
-                  queryKey: consoleQuery.workspaces.current.customizedSnippets.key(),
-                }),
+                invalidateQueryKeys(context.client, [
+                  consoleQuery.workspaces.current.customizedSnippets.key(),
+                ]),
             },
           },
           byImportId: {
@@ -125,9 +139,9 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
                   meta: { alsoInvalidate: ['snippets'] },
                   // Waits for the snippet list and details.
                   onSuccess: (_data, _variables, _onMutateResult, context) =>
-                    context.client.invalidateQueries({
-                      queryKey: consoleQuery.workspaces.current.customizedSnippets.key(),
-                    }),
+                    invalidateQueryKeys(context.client, [
+                      consoleQuery.workspaces.current.customizedSnippets.key(),
+                    ]),
                 },
               },
             },
@@ -171,9 +185,9 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
                       ),
                     },
                 )
-                void context.client.invalidateQueries({
-                  queryKey: consoleQuery.workspaces.current.members.get.key(),
-                })
+                void invalidateQueryKeys(context.client, [
+                  consoleQuery.workspaces.current.members.get.key(),
+                ])
               },
             },
           },
@@ -285,7 +299,7 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
                     { queryKey: roles.key({ type: 'infinite' }) },
                     (data) => data && { ...data, pages: data.pages.map(removeRole) },
                   )
-                  void client.invalidateQueries({ queryKey: roles.key() })
+                  void invalidateQueryKeys(client, [roles.key()])
                 },
               },
             },
@@ -377,6 +391,96 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
             },
           },
         },
+        apps: {
+          byAppId: {
+            whitelist: {
+              put: {
+                mutationOptions: {
+                  onSettled: (_data, error, variables, _result, context) => {
+                    if (error) return
+                    // The access page shows the pending scope toggle until the refreshed config lands.
+                    return refreshAppAccess(context.client, variables.params.app_id)
+                  },
+                },
+              },
+            },
+            users: {
+              byTargetAccountId: {
+                accessPolicies: {
+                  put: {
+                    mutationOptions: {
+                      onSettled: (_data, error, variables, _result, context) => {
+                        if (error) return
+                        // The access page keeps the member row and add menu busy until the refreshed list lands.
+                        return refreshAppAccess(context.client, variables.params.app_id)
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            accessPolicies: {
+              byPolicyId: {
+                memberBindings: {
+                  delete: {
+                    mutationOptions: {
+                      onSettled: (_data, error, variables, _result, context) => {
+                        if (error) return
+                        // The access page keeps removed rows busy until the refreshed list lands.
+                        return refreshAppAccess(context.client, variables.params.app_id)
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        datasets: {
+          byDatasetId: {
+            whitelist: {
+              put: {
+                mutationOptions: {
+                  onSettled: (_data, error, variables, _result, context) => {
+                    if (error) return
+                    // The access page shows the pending scope toggle until the refreshed config lands.
+                    return refreshDatasetAccess(context.client, variables.params.dataset_id)
+                  },
+                },
+              },
+            },
+            users: {
+              byTargetAccountId: {
+                accessPolicies: {
+                  put: {
+                    mutationOptions: {
+                      onSettled: (_data, error, variables, _result, context) => {
+                        if (error) return
+                        // The access page keeps the member row and add menu busy until the refreshed list lands.
+                        return refreshDatasetAccess(context.client, variables.params.dataset_id)
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            accessPolicies: {
+              byPolicyId: {
+                memberBindings: {
+                  delete: {
+                    mutationOptions: {
+                      onSettled: (_data, error, variables, _result, context) => {
+                        if (error) return
+                        // The access page keeps removed rows busy until the refreshed list lands.
+                        return refreshDatasetAccess(context.client, variables.params.dataset_id)
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
         agents: {
           byAgentId: {
             whitelist: {
@@ -447,9 +551,7 @@ export function workspacePolicies(consoleQuery: ConsoleQuery): ConsolePolicies['
         mutationOptions: {
           // The web app brand switch and logo read the refreshed config once the save resolves.
           onSuccess: (_data, _variables, _result, { client }) =>
-            client.invalidateQueries({
-              queryKey: consoleQuery.workspaces.customConfig.get.key(),
-            }),
+            invalidateQueryKeys(client, [consoleQuery.workspaces.customConfig.get.key()]),
         },
       },
     },

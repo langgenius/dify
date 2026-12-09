@@ -12,7 +12,6 @@ from core.app.entities.app_invoke_entities import (
     DifyRunContext,
     InvokeFrom,
     UserFrom,
-    build_dify_run_context,
 )
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
@@ -42,7 +41,7 @@ from graphon.nodes.variable_assigner.v1.node import (
 from graphon.nodes.variable_assigner.v2.node import (
     VariableAssignerNode as VariableAssignerV2,
 )
-from graphon.runtime import InitParams, RuntimeState, VariablePool
+from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment, StringSegment
 from models.base import TypeBase
 from models.model import AppMode, Conversation, ConversationFromSource
@@ -113,20 +112,13 @@ class TestNodeFactoryCases:
             )
 
         def _factory(self):
-            run_context = build_dify_run_context(
-                tenant_id="tenant",
-                app_id="app",
-                user_id="user",
-                user_from=UserFrom.END_USER,
-                invoke_from=InvokeFrom.WEB_APP,
-            )
-
             return DifyNodeFactory(
-                init_params=InitParams(
-                    workflow_id="workflow-1",
-                    run_context=run_context,
-                    graph_config={"nodes": [], "edges": []},
-                    call_depth=0,
+                init_params=build_test_graph_init_params(
+                    tenant_id="tenant",
+                    app_id="app",
+                    user_id="user",
+                    user_from=UserFrom.END_USER,
+                    invoke_from=InvokeFrom.WEB_APP,
                 ),
                 runtime_state=SimpleNamespace(),
                 knowledge_retrieval=make_knowledge_retriever(),
@@ -678,16 +670,11 @@ class TestNodeFactoryCasesWorkflow:
         @pytest.fixture
         def factory(self):
             factory = object.__new__(node_factory.DifyNodeFactory)
-            factory.init_params = sentinel.init_params
-            factory.runtime_state = SimpleNamespace(variable_pool=MagicMock())
-            factory._dify_context = SimpleNamespace(
-                tenant_id="tenant-id",
-                app_id="app-id",
-                user_id="user-id",
-                invoke_from=InvokeFrom.DEBUGGER,
-                app_type=None,
-                created_by=None,
+            factory.init_params = build_test_graph_init_params(
+                tenant_id="tenant-id", app_id="app-id", user_id="user-id"
             )
+            factory.runtime_state = SimpleNamespace(variable_pool=MagicMock())
+            factory._dify_context = factory._resolve_dify_context(factory.init_params.run_context)
             factory._use_workflow_tool_containers = True
             factory._knowledge_retrieval = make_knowledge_retriever()
             factory._knowledge_index_files = _knowledge_index_files()
@@ -801,7 +788,7 @@ class TestNodeFactoryCasesWorkflow:
             _assert_constructor_node_data(
                 kwargs["data"], node_id="node-id", node_type=BuiltinNodeTypes.START, version="9"
             )
-            assert kwargs["init_params"] is sentinel.init_params
+            assert kwargs["init_params"] is factory.init_params
             assert kwargs["runtime_state"] is factory.runtime_state
             latest_node_class.assert_not_called()
 
@@ -825,7 +812,7 @@ class TestNodeFactoryCasesWorkflow:
             _assert_constructor_node_data(
                 kwargs["data"], node_id="node-id", node_type=BuiltinNodeTypes.START, version="9"
             )
-            assert kwargs["init_params"] is sentinel.init_params
+            assert kwargs["init_params"] is factory.init_params
             assert kwargs["runtime_state"] is factory.runtime_state
 
         @pytest.mark.parametrize(
@@ -862,7 +849,7 @@ class TestNodeFactoryCasesWorkflow:
             kwargs = constructor.call_args.kwargs
             assert kwargs["node_id"] == "node-id"
             _assert_constructor_node_data(kwargs["data"], node_id="node-id", node_type=node_type)
-            assert kwargs["init_params"] is sentinel.init_params
+            assert kwargs["init_params"] is factory.init_params
             assert kwargs["runtime_state"] is factory.runtime_state
 
             if constructor_name == "CodeNode":
@@ -1352,7 +1339,7 @@ class TestNodeFactoryCasesWorkflow:
             constructor_kwargs = constructor.call_args.kwargs
             assert constructor_kwargs["node_id"] == "node-id"
             _assert_constructor_node_data(constructor_kwargs["data"], node_id="node-id", node_type=node_type)
-            assert constructor_kwargs["init_params"] is sentinel.init_params
+            assert constructor_kwargs["init_params"] is factory.init_params
             assert constructor_kwargs["runtime_state"] is factory.runtime_state
             assert constructor_kwargs["credentials_provider"] is sentinel.credentials_provider
             assert constructor_kwargs["model_factory"] is sentinel.model_factory

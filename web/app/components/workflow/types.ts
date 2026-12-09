@@ -85,7 +85,7 @@ export type Branch = {
   name: string
 }
 
-export type CommonNodeType<T = {}> = {
+export type CommonNodeType<T = unknown> = {
   _connectedSourceHandleIds?: string[]
   _connectedTargetHandleIds?: string[]
   _targetBranches?: Branch[]
@@ -151,7 +151,7 @@ export type CommonEdgeType = {
   _isTemp?: boolean
 }
 
-export type Node<T = {}> = ReactFlowNode<CommonNodeType<T>>
+export type Node<T = unknown> = ReactFlowNode<CommonNodeType<T>>
 export type NodeProps<T = unknown> = { id: string; data: CommonNodeType<T> }
 export type NodePanelProps<T> = {
   id: string
@@ -371,7 +371,7 @@ export type WorkflowPluginCatalogs = {
   dataSourceList?: RagPipelineDatasourceProviderResponse[]
 }
 
-export type NodeDefault<T = {}> = {
+export type NodeDefault<T = object> = {
   metaData: {
     classification: BlockClassification
     sort: number
@@ -477,6 +477,8 @@ export type WorkflowRunningData = {
       download_url: string
     }
     status: string
+    external_wait?: boolean
+    human_input_wait?: boolean
     error?: string
     elapsed_time?: number
     total_tokens?: number

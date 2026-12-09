@@ -3,7 +3,16 @@ import { TaskStatus } from '../../../types'
 import checkTaskStatus from '../check-task-status'
 
 const { fetchTask } = vi.hoisted(() => ({ fetchTask: vi.fn() }))
-vi.mock('@/service/plugins', () => ({ checkTaskStatus: fetchTask }))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.plugin.tasks.byTaskId.get': fetchTask,
+    }),
+  }
+})
 
 const task = (status: TaskStatus) => ({
   task: {
@@ -47,14 +56,14 @@ describe('checkTaskStatus', () => {
     const result = checkTaskStatus().check(params).then(completed)
 
     await vi.advanceTimersByTimeAsync(0)
-    expect(fetchTask).toHaveBeenCalledExactlyOnceWith('task-1')
+    expect(fetchTask).toHaveBeenCalledExactlyOnceWith({ params: { task_id: 'task-1' } })
     expect(completed).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(10_000)
     expect(fetchTask).toHaveBeenCalledTimes(2)
     expect(completed).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(10_000)
     await result
-    expect(fetchTask).toHaveBeenNthCalledWith(3, 'task-1')
+    expect(fetchTask).toHaveBeenNthCalledWith(3, { params: { task_id: 'task-1' } })
     expect(completed).toHaveBeenCalledExactlyOnceWith({ status: TaskStatus.success })
   })
 
@@ -69,7 +78,7 @@ describe('checkTaskStatus', () => {
     await expect(active.check({ ...params, taskId: 'task-2' })).resolves.toEqual({
       status: TaskStatus.success,
     })
-    expect(fetchTask).toHaveBeenCalledExactlyOnceWith('task-2')
+    expect(fetchTask).toHaveBeenCalledExactlyOnceWith({ params: { task_id: 'task-2' } })
   })
 
   it('does not fetch again when stopped during the polling interval', async () => {
@@ -81,6 +90,6 @@ describe('checkTaskStatus', () => {
     await vi.advanceTimersByTimeAsync(10_000)
 
     await expect(result).resolves.toEqual({ status: TaskStatus.success })
-    expect(fetchTask).toHaveBeenCalledExactlyOnceWith('task-1')
+    expect(fetchTask).toHaveBeenCalledExactlyOnceWith({ params: { task_id: 'task-1' } })
   })
 })

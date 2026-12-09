@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { InputVar } from '../../../../types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -15,16 +14,14 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { RiDeleteBinLine } from '@remixicon/react'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useEffect, useId, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileUploaderInAttachmentWrapper } from '@/app/components/base/file-uploader'
+import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import TextGenerationImageUploader from '@/app/components/base/image-uploader/text-generation-image-uploader'
 import { FILE_EXTS } from '@/app/components/base/prompt-editor/constants'
 import { VarBlockIcon } from '@/app/components/workflow/block-icon'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { Resolution, TransferMethod } from '@/types/app'
 import { BlockEnum, InputVarType, SupportUploadFileTypes } from '../../../../types'
 import { CodeLanguage } from '../../../code/types'
@@ -32,33 +29,37 @@ import CodeEditor from '../editor/code-editor'
 import TextEditor from '../editor/text-editor'
 import BoolInput from './bool-input'
 
-type Props = Readonly<{
+type Props = {
   payload: InputVar
   value: any
   onChange: (value: any) => void
   className?: string
-  autoFocus?: boolean
+  focusOnMount?: boolean
   inStepRun?: boolean
-}>
+}
 
-const FormItem: FC<Props> = ({
+const FormItem = ({
   payload,
   value,
   onChange,
   className,
-  autoFocus,
+  focusOnMount,
   inStepRun = false,
-}) => {
+}: Props) => {
   const collectionInputTypes: readonly InputVarType[] = [
     InputVarType.contexts,
     InputVarType.iterator,
   ]
 
   const { t } = useTranslation(['appDebug', 'common', 'workflow'])
-  const labelId = React.useId()
+  const labelId = useId()
   const { type } = payload
+  const focusTargetRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
+  useEffect(() => {
+    if (focusOnMount) focusTargetRef.current?.focus()
+  }, [focusOnMount, type])
   const fileSettings = useHooksStore((s) => s.fileSettings)
-  const jsonSchemaPlaceholder = React.useMemo(() => {
+  const jsonSchemaPlaceholder = useMemo(() => {
     const schema = (payload as any)?.json_schema
     if (!schema) return ''
     return typeof schema === 'string' ? schema : JSON.stringify(schema, null, 2)
@@ -177,12 +178,14 @@ const FormItem: FC<Props> = ({
       <div className="grow">
         {type === InputVarType.textInput && (
           <Input
+            ref={(el) => {
+              focusTargetRef.current = el
+            }}
             name={payload.variable}
             aria-labelledby={labelId}
             value={value || ''}
             onValueChange={(value) => onChange(value)}
             placeholder={typeof payload.label === 'object' ? payload.label.variable : payload.label}
-            autoFocus={autoFocus}
           />
         )}
 
@@ -195,11 +198,13 @@ const FormItem: FC<Props> = ({
           >
             <NumberFieldGroup>
               <NumberFieldInput
+                ref={(el) => {
+                  focusTargetRef.current = el
+                }}
                 aria-labelledby={labelId}
                 placeholder={
                   typeof payload.label === 'object' ? payload.label.variable : payload.label
                 }
-                autoFocus={autoFocus}
               />
             </NumberFieldGroup>
           </NumberField>
@@ -207,11 +212,13 @@ const FormItem: FC<Props> = ({
 
         {type === InputVarType.paragraph && (
           <Textarea
+            ref={(el) => {
+              focusTargetRef.current = el
+            }}
             aria-labelledby={labelId}
             value={value || ''}
             onValueChange={(value) => onChange(value)}
             placeholder={typeof payload.label === 'object' ? payload.label.variable : payload.label}
-            autoFocus={autoFocus}
           />
         )}
 
@@ -363,14 +370,14 @@ const FormItem: FC<Props> = ({
                 value={item}
                 title={<span>JSON</span>}
                 headerRight={
-                  (value as any).length > 1 ? (
+                  value.length > 1 ? (
                     <button
                       type="button"
                       aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-                      className="me-1 flex text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                      className="me-1 flex text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       onClick={handleArrayItemRemove(index)}
                     >
-                      <RiDeleteBinLine className="size-3.5" aria-hidden />
+                      <span aria-hidden="true" className="i-ri-delete-bin-line size-3.5" />
                     </button>
                   ) : undefined
                 }
@@ -395,14 +402,14 @@ const FormItem: FC<Props> = ({
                 }
                 onChange={handleArrayItemChange(index)}
                 headerRight={
-                  (value as any).length > 1 ? (
+                  value.length > 1 ? (
                     <button
                       type="button"
                       aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-                      className="me-1 flex text-text-tertiary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                      className="me-1 flex text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       onClick={handleArrayItemRemove(index)}
                     >
-                      <RiDeleteBinLine className="size-3.5" aria-hidden />
+                      <span aria-hidden="true" className="i-ri-delete-bin-line size-3.5" />
                     </button>
                   ) : undefined
                 }
@@ -414,4 +421,4 @@ const FormItem: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(FormItem)
+export default memo(FormItem)

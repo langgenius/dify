@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { HttpMethod, WebhookTriggerNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
@@ -22,7 +21,6 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useClipboard } from 'foxact/use-clipboard'
-import * as React from 'react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
@@ -99,7 +97,7 @@ const WebhookMethodSelector = ({
   )
 }
 
-const Panel: FC<NodePanelProps<WebhookTriggerNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<WebhookTriggerNodeType>) => {
   const { t } = useTranslation(['workflowIntegrations'])
   const webhookUrlId = useId()
   const { copied: debugUrlCopied, copy: copyDebugUrl } = useClipboard({ timeout: 2000 })
@@ -183,7 +181,7 @@ const Panel: FC<NodePanelProps<WebhookTriggerNodeType>> = ({ id, data }) => {
                     render={
                       <button
                         type="button"
-                        className="flex gap-1.5 rounded-lg px-1 py-1.5 text-start outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                        className="flex gap-1.5 rounded-lg px-1 py-1.5 text-start outline-hidden transition-colors focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                         style={{ width: '368px', height: '38px' }}
                         onClick={() => {
                           copyDebugUrl(inputs.webhook_debug_url || '')

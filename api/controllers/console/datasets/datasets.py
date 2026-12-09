@@ -45,6 +45,7 @@ from fields.dataset_fields import (
     NotionEstimateWorkspacePayload,
 )
 from fields.document_fields import DocumentStatusListResponse
+from fields.knowledge_fs.idempotency import KnowledgeFSIdempotencyHeader
 from libs.external_api import error_responses
 from libs.helper import build_icon_url, dump_response, to_timestamp
 from machinery.context import RequestContext
@@ -52,7 +53,6 @@ from models.account import TenantAccountRole
 from models.enums import DatasetQuerySource
 from models.enums import PermissionEnum as DatasetPermissionEnum
 from models.model import AppMode, IconType
-from services.data_source.entities.website import WebsiteJobSelection
 from services.dataset_knowledge_fs_upgrade_service import (
     KnowledgeFSUpgradeConflictError,
     KnowledgeFSUpgradeModelsUnavailableError,
@@ -72,6 +72,7 @@ from services.knowledge.entities.indexing_estimate import (
     NotionEstimateSource,
     UploadFileEstimateSource,
     WebsiteEstimateSource,
+    WebsiteJobSelection,
 )
 from services.knowledge.entities.knowledge_entities import FileInfo, WebsiteInfo
 from services.knowledge.indexing.estimate import (
@@ -82,7 +83,6 @@ from services.knowledge.indexing.estimate import (
     UnsupportedEstimateSourceError,
 )
 from services.knowledge_fs.product_dto import (
-    KnowledgeFSIdempotencyHeader,
     KnowledgeFSUpgradeDiscoveryResponse,
     KnowledgeFSUpgradeJobListResponse,
     KnowledgeFSUpgradeJobResponse,

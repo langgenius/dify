@@ -5,8 +5,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
@@ -15,6 +14,7 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { downloadBlob } from '@/utils/download'
 import { getErrorMessage } from '@/utils/error-message'
 import { getDatasetACLCapabilities } from '@/utils/permission'
@@ -47,7 +47,7 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const isRbacEnabled = systemFeatures.rbac_enabled
-  const datasetACLCapabilities = React.useMemo(
+  const datasetACLCapabilities = useMemo(
     () =>
       getDatasetACLCapabilities(dataset?.permission_keys, {
         currentUserId,
@@ -70,21 +70,14 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
     datasetACLCapabilities.canDelete
 
   const queryClient = useQueryClient()
-  const invalidDatasetList = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: consoleQuery.datasets.get.key() })
-  }, [queryClient])
-  const invalidDatasetDetail = useCallback(() => {
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.datasets.byDatasetId.get.queryKey({
+  const refreshDataset = useCallback(() => {
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.datasets.get.key(),
+      consoleQuery.datasets.byDatasetId.get.queryKey({
         input: { params: { dataset_id: dataset.id } },
       }),
-    })
-  }, [queryClient, dataset.id])
-
-  const refreshDataset = useCallback(() => {
-    invalidDatasetList()
-    invalidDatasetDetail()
-  }, [invalidDatasetDetail, invalidDatasetList])
+    ])
+  }, [dataset.id, queryClient])
 
   const { mutateAsync: exportPipelineConfig } = useMutation(
     consoleQuery.rag.pipelines.byPipelineId.exports.get.mutationOptions({
@@ -205,4 +198,4 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
   )
 }
 
-export default React.memo(DropDown)
+export default memo(DropDown)

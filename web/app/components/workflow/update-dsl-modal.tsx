@@ -15,7 +15,6 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { RiFileDownloadLine } from '@remixicon/react'
 import { useMutation } from '@tanstack/react-query'
 import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -36,7 +35,7 @@ import {
   normalizeWorkflowFeatures,
   validateDSLContent,
 } from './update-dsl-modal.helpers'
-import { initialEdges, initialNodes } from './utils'
+import { initialEdges, initialNodes } from './utils/workflow-init'
 
 type UpdateDSLModalProps = Pick<DialogProps, 'handle' | 'open' | 'onOpenChange'> & {
   children?: ReactNode
@@ -328,7 +327,7 @@ function ImportForm({
           </AlertTitle>
           <AlertActions>
             <Button type="button" size="small" disabled={isImporting} onClick={onBackup}>
-              <RiFileDownloadLine className="size-3.5" />
+              <span aria-hidden="true" className="i-ri-file-download-line size-3.5" />
               {t(($) => $['common.backupCurrentDraft'], { ns: 'workflow' })}
             </Button>
           </AlertActions>

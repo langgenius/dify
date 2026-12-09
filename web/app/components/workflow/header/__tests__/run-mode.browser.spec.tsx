@@ -1,5 +1,5 @@
 import type { WorkflowProviderOptions } from '../../__tests__/workflow-test-providers'
-import type { TestRunOptions } from '../test-run-menu'
+import type { TestRunOptions } from '../test-run-menu.types'
 import { createContext, use } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -11,7 +11,7 @@ import {
 import { fullWorkflowAccessControl } from '../../hooks-store/store'
 import { WorkflowRunningStatus } from '../../types'
 import RunMode from '../run-mode'
-import { TriggerType } from '../test-run-menu'
+import { TriggerType } from '../test-run-menu.types'
 
 const { discovery, start, schedule, runAll, stop } = vi.hoisted(() => ({
   discovery: vi.fn(),
@@ -42,7 +42,7 @@ vi.mock('../../hooks/use-dynamic-test-run-options', () => ({
   useDynamicTestRunOptions: discovery,
 }))
 // boundary: keeps run mode selection independent of analytics.
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: vi.fn() }))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
 
 const userInput = {
   id: 'start',
@@ -147,12 +147,20 @@ it('keeps trigger and run-all actions inaccessible until downstream validation p
   expect(runAll).toHaveBeenCalledExactlyOnceWith(['schedule-node'])
 })
 
-it('keeps Stop available with validation errors during an active run', async () => {
+it.each([
+  { status: WorkflowRunningStatus.Running },
+  { status: WorkflowRunningStatus.Paused, external_wait: true },
+])('keeps Stop available with validation errors during an active $status run', async (result) => {
   const screen = await setup({
     workflowRunningData: {
       task_id: 'task-1',
-      result: { status: WorkflowRunningStatus.Running },
-    } as NonNullable<WorkflowProviderOptions['initialStoreState']>['workflowRunningData'],
+      result: {
+        inputs_truncated: false,
+        process_data_truncated: false,
+        outputs_truncated: false,
+        ...result,
+      },
+    },
   })
   await screen
     .getByRole('button', {
@@ -160,4 +168,25 @@ it('keeps Stop available with validation errors during an active run', async () 
     })
     .click()
   expect(stop).toHaveBeenCalledExactlyOnceWith('task-1')
+})
+
+it('keeps the existing run control while waiting for human input', async () => {
+  const screen = await setup({
+    workflowRunningData: {
+      task_id: 'task-1',
+      result: {
+        status: WorkflowRunningStatus.Paused,
+        human_input_wait: true,
+        inputs_truncated: false,
+        process_data_truncated: false,
+        outputs_truncated: false,
+      },
+    },
+  })
+  await expect.element(screen.getByRole('button', { name: /workflow.common.run/ })).toBeVisible()
+  await expect
+    .element(
+      screen.getByRole('button', { name: 'workflowDebug.debug.variableInspect.trigger.stop' }),
+    )
+    .not.toBeInTheDocument()
 })

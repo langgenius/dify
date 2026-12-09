@@ -1,0 +1,111 @@
+---
+title: Select
+description: A closed, scannable list that chooses one or more values without text entry.
+---
+
+import { SelectGroupsDemo } from './demos/groups'
+import { SelectHeroDemo } from './demos/hero'
+import { SelectMultipleDemo } from './demos/multiple'
+import { SelectSizesDemo } from './demos/sizes'
+import { SelectTypedValueDemo } from './demos/typed-value'
+
+<Demo preview={<SelectHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Select` to choose from a closed list the user can scan. Use `Combobox` when the list needs search, `Autocomplete` for free text with suggestions, and `RadioGroup` or `SegmentedControl` when every option should stay visible.
+- Give the trigger an accessible name: a visible `SelectLabel`, a field label, or `aria-label` when the surrounding layout already labels it visually.
+- Pass `items` to the root so `SelectValue` renders the label of the selected value, including before the popup first opens.
+- Keep the caller's value type. `Select<Value>` infers it from `value`, `defaultValue` and `items`; do not widen a union of IDs to `string`.
+- `SelectContent` is at least as wide as the trigger and clamps to the viewport with Base UI's `--anchor-width` and `--available-width`. Do not replace that sizing with a fixed width.
+
+## Anatomy
+
+```tsx
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectGroupLabel,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectLabel,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
+```
+
+```tsx
+<Select>
+  <SelectLabel />
+  <SelectTrigger>
+    <SelectValue />
+  </SelectTrigger>
+  <SelectContent>
+    <SelectItem>
+      <SelectItemText />
+      <SelectItemIndicator />
+    </SelectItem>
+    <SelectSeparator />
+    <SelectGroup>
+      <SelectGroupLabel />
+      <SelectItem />
+    </SelectGroup>
+  </SelectContent>
+</Select>
+```
+
+`SelectContent` bundles the portal, positioner, popup and scrollable list. Compose `SelectPortal`, `SelectPositioner`, `SelectPopup` and `SelectList` directly only when a surface needs positioning beyond `side`, `align` and their offsets.
+
+## Examples
+
+### Multiple selection
+
+Pass `multiple` to choose more than one option from the list; the popup stays open as you toggle items. Type `SelectValue<Value, true>` to format the read-only array and provide placeholder text when nothing is selected.
+
+<Demo preview={<SelectMultipleDemo />}>
+  <include meta='title="multiple.tsx"'>./demos/multiple.tsx</include>
+</Demo>
+
+### Sizes
+
+`SelectTrigger` supports `small`, `medium` (default) and `large` sizes.
+
+<Demo preview={<SelectSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
+
+### Groups and disabled items
+
+Group related items under a `SelectGroupLabel` and divide groups with `SelectSeparator`. A disabled item stays visible and can be highlighted, but not selected.
+
+<Demo preview={<SelectGroupsDemo />}>
+  <include meta='title="groups.tsx"'>./demos/groups.tsx</include>
+</Demo>
+
+### Typed controlled value
+
+Control the value with `value` and `onValueChange` when another part of the page reads it. The value keeps its domain type.
+
+<Demo preview={<SelectTypedValueDemo />}>
+  <include meta='title="typed-value.tsx"'>./demos/typed-value.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                                      | Action                                                              |
+| ---------------------------------------- | ------------------------------------------------------------------- |
+| `Enter`, `Space`, `ArrowDown`, `ArrowUp` | Opens the popup from the trigger and highlights the selected item.  |
+| `ArrowDown`, `ArrowUp`                   | Moves the highlight between items.                                  |
+| `Home`, `End`                            | Highlights the first or last item.                                  |
+| Printable characters                     | Highlights the next matching item; on a closed trigger, selects it. |
+| `Enter`, `Space`                         | Selects the highlighted item and closes the popup.                  |
+| `Escape`                                 | Closes the popup and returns focus to the trigger.                  |
+
+## API reference
+
+<ApiReference module="select" />

@@ -1,10 +1,19 @@
 import type { ReactNode } from 'react'
+import {
+  QueryClientProvider,
+  QueryErrorResetBoundary,
+  queryOptions,
+  useQuery,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
+import axe from 'axe-core'
 import { createInstance } from 'i18next'
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import common from '@/i18n/locales/en-US/common.json'
+import { createTestQueryClient } from '@/test/query-client'
 import ErrorBoundary from '../index'
 
 vi.unmock('react-i18next')
@@ -195,4 +204,246 @@ it('recovers when the caller replaces failed children and enables prop-based res
   await expect.element(page.getByText('Something went wrong')).toBeVisible()
   await page.getByRole('button', { name: 'Replace content' }).click()
   await expect.element(page.getByText('Replacement content')).toBeVisible()
+})
+
+function parseRgbaChannels(cssColor: string) {
+  const match = cssColor.match(/rgba?\(([^)]+)\)/)
+  if (!match) throw new Error(`Unexpected CSS color format: ${cssColor}`)
+  const [r = 0, g = 0, b = 0, a = 1] = match[1]!
+    .split(/[\s,/]+/)
+    .filter(Boolean)
+    .map(Number)
+  return { r, g, b, a }
+}
+
+function relativeLuminance(rgb: { r: number; g: number; b: number }) {
+  const linearize = (channel: number) => {
+    const srgb = channel / 255
+    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * linearize(rgb.r) + 0.7152 * linearize(rgb.g) + 0.0722 * linearize(rgb.b)
+}
+
+function compositeOver(
+  fg: { r: number; g: number; b: number; a: number },
+  bg: { r: number; g: number; b: number },
+) {
+  return {
+    r: fg.r * fg.a + bg.r * (1 - fg.a),
+    g: fg.g * fg.a + bg.g * (1 - fg.a),
+    b: fg.b * fg.a + bg.b * (1 - fg.a),
+  }
+}
+
+function SuspenseQueryPanel({
+  queryKey,
+  queryFn,
+}: {
+  queryKey: readonly string[]
+  queryFn: () => Promise<string>
+}) {
+  const { data } = useSuspenseQuery(queryOptions({ queryKey, queryFn }))
+  return <div>{data}</div>
+}
+
+it('resets and retries a failed useSuspenseQuery when the user clicks Try Again without an outer QueryErrorResetBoundary', async () => {
+  const queryClient = createTestQueryClient()
+  onTestFinished(() => queryClient.clear())
+  const queryFn = vi
+    .fn<() => Promise<string>>()
+    .mockRejectedValueOnce(new Error('Initial query failure'))
+    .mockResolvedValueOnce('Loaded suspense query content')
+
+  await renderBoundary(
+    <QueryClientProvider client={queryClient}>
+      <ErrorBoundary showDetails={false}>
+        <Suspense fallback={<div>Loading query</div>}>
+          <SuspenseQueryPanel queryKey={['error-boundary-suspense-retry']} queryFn={queryFn} />
+        </Suspense>
+      </ErrorBoundary>
+    </QueryClientProvider>,
+  )
+
+  await expect.element(page.getByText('Something went wrong')).toBeVisible()
+  expect(queryFn).toHaveBeenCalledTimes(1)
+
+  await page.getByRole('button', { name: 'Try Again', exact: true }).click()
+
+  await expect.element(page.getByText('Loaded suspense query content')).toBeVisible()
+  expect(queryFn).toHaveBeenCalledTimes(2)
+  await expect
+    .element(page.getByRole('button', { name: 'Try Again', exact: true }))
+    .not.toBeInTheDocument()
+})
+
+it('resets and recovers a throwOnError useQuery across multiple failed attempts', async () => {
+  const queryClient = createTestQueryClient()
+  onTestFinished(() => queryClient.clear())
+  const queryFn = vi
+    .fn<() => Promise<string>>()
+    .mockRejectedValueOnce(new Error('First failure'))
+    .mockRejectedValueOnce(new Error('Second failure'))
+    .mockResolvedValueOnce('Recovered throwOnError content')
+
+  function ThrowOnErrorPanel() {
+    const { data, isPending } = useQuery(
+      queryOptions({
+        queryKey: ['error-boundary-throw-on-error-retry'],
+        queryFn,
+        throwOnError: true,
+      }),
+    )
+    if (isPending) return <div>Loading query</div>
+    return <div>{data}</div>
+  }
+
+  await renderBoundary(
+    <QueryClientProvider client={queryClient}>
+      <ErrorBoundary showDetails={false}>
+        <ThrowOnErrorPanel />
+      </ErrorBoundary>
+    </QueryClientProvider>,
+  )
+
+  await expect.element(page.getByText('Something went wrong')).toBeVisible()
+  expect(queryFn).toHaveBeenCalledTimes(1)
+
+  await page.getByRole('button', { name: 'Try Again', exact: true }).click()
+  await expect.element(page.getByText('Something went wrong')).toBeVisible()
+  expect(queryFn).toHaveBeenCalledTimes(2)
+
+  await page.getByRole('button', { name: 'Try Again', exact: true }).click()
+  await expect.element(page.getByText('Recovered throwOnError content')).toBeVisible()
+  expect(queryFn).toHaveBeenCalledTimes(3)
+})
+
+it('resets query errors when resetKeys change', async () => {
+  const queryClient = createTestQueryClient()
+  onTestFinished(() => queryClient.clear())
+  const queryFn = vi
+    .fn<() => Promise<string>>()
+    .mockRejectedValueOnce(new Error('Keyed query failed'))
+    .mockResolvedValueOnce('Recovered via resetKeys')
+
+  function KeyedOwner() {
+    const [attempt, setAttempt] = useState(0)
+    return (
+      <>
+        <button type="button" onClick={() => setAttempt((prev) => prev + 1)}>
+          Advance reset key
+        </button>
+        <ErrorBoundary showDetails={false} resetKeys={[attempt]}>
+          <Suspense fallback={<div>Loading keyed query</div>}>
+            <SuspenseQueryPanel queryKey={['error-boundary-reset-keys-query']} queryFn={queryFn} />
+          </Suspense>
+        </ErrorBoundary>
+      </>
+    )
+  }
+
+  await renderBoundary(
+    <QueryClientProvider client={queryClient}>
+      <KeyedOwner />
+    </QueryClientProvider>,
+  )
+
+  await expect.element(page.getByText('Something went wrong')).toBeVisible()
+  expect(queryFn).toHaveBeenCalledTimes(1)
+
+  await page.getByRole('button', { name: 'Advance reset key' }).click()
+  await expect.element(page.getByText('Recovered via resetKeys')).toBeVisible()
+  expect(queryFn).toHaveBeenCalledTimes(2)
+})
+
+it('isolates query error resets to the retried ErrorBoundary without leaking to siblings', async () => {
+  const queryClient = createTestQueryClient()
+  onTestFinished(() => queryClient.clear())
+  const queryFnA = vi
+    .fn<() => Promise<string>>()
+    .mockRejectedValueOnce(new Error('A failed'))
+    .mockResolvedValueOnce('Boundary A recovered')
+  const queryFnB = vi
+    .fn<() => Promise<string>>()
+    .mockRejectedValueOnce(new Error('B failed'))
+    .mockResolvedValueOnce('Boundary B recovered')
+
+  await renderBoundary(
+    <QueryClientProvider client={queryClient}>
+      <QueryErrorResetBoundary>
+        <section aria-label="Section A">
+          <ErrorBoundary showDetails={false} customTitle="Boundary A failed">
+            <Suspense fallback={<div>Loading A</div>}>
+              <SuspenseQueryPanel queryKey={['sibling-a']} queryFn={queryFnA} />
+            </Suspense>
+          </ErrorBoundary>
+        </section>
+        <section aria-label="Section B">
+          <ErrorBoundary showDetails={false} customTitle="Boundary B failed">
+            <Suspense fallback={<div>Loading B</div>}>
+              <SuspenseQueryPanel queryKey={['sibling-b']} queryFn={queryFnB} />
+            </Suspense>
+          </ErrorBoundary>
+        </section>
+      </QueryErrorResetBoundary>
+    </QueryClientProvider>,
+  )
+
+  const sectionA = page.getByRole('region', { name: 'Section A' })
+  const sectionB = page.getByRole('region', { name: 'Section B' })
+  await expect.element(sectionA.getByText('Boundary A failed')).toBeVisible()
+  await expect.element(sectionB.getByText('Boundary B failed')).toBeVisible()
+
+  await sectionA.getByRole('button', { name: 'Try Again', exact: true }).click()
+
+  await expect.element(sectionA.getByText('Boundary A recovered')).toBeVisible()
+  await expect.element(sectionB.getByText('Boundary B failed')).toBeVisible()
+  expect(queryFnA).toHaveBeenCalledTimes(2)
+  expect(queryFnB).toHaveBeenCalledTimes(1)
+})
+
+it('keeps diagnostic details readable and dark-surface styled in dark mode', async () => {
+  onTestFinished(() => {
+    document.documentElement.dataset.theme = 'light'
+  })
+  document.documentElement.dataset.theme = 'dark'
+
+  const screen = await renderBoundary(
+    <div className="bg-background-body p-4">
+      <ErrorBoundary showDetails>
+        <Content />
+      </ErrorBoundary>
+    </div>,
+  )
+
+  await page.getByText('Error Details (Development Only)').click()
+  const errorPre = page.getByText('Error: Render unavailable', { exact: true })
+  const stackLabel = page.getByText('Component Stack:', { exact: true })
+  await expect.element(errorPre).toBeVisible()
+  await expect.element(stackLabel).toBeVisible()
+
+  const detailsCard = errorPre.element().closest('div')?.parentElement
+  const stackPre = stackLabel.element().nextElementSibling
+  const surface = screen.container.firstElementChild as HTMLElement
+  expect(detailsCard).not.toBeNull()
+  expect(stackPre).not.toBeNull()
+
+  const surfaceBg = parseRgbaChannels(getComputedStyle(surface).backgroundColor)
+  const cardBg = compositeOver(
+    parseRgbaChannels(getComputedStyle(detailsCard!).backgroundColor),
+    surfaceBg,
+  )
+  const errorFg = compositeOver(
+    parseRgbaChannels(getComputedStyle(errorPre.element()).color),
+    cardBg,
+  )
+  const stackFg = compositeOver(parseRgbaChannels(getComputedStyle(stackPre!).color), cardBg)
+
+  expect(relativeLuminance(cardBg)).toBeLessThan(0.1)
+  expect(relativeLuminance(errorFg)).toBeGreaterThan(0.7)
+  expect(relativeLuminance(stackFg)).toBeGreaterThan(0.5)
+
+  const contrastResults = await axe.run(screen.container, {
+    runOnly: { type: 'rule', values: ['color-contrast'] },
+  })
+  expect(contrastResults.violations).toEqual([])
 })
