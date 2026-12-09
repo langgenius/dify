@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
-from typing import cast
 from uuid import uuid4
 
 import pytest
@@ -23,17 +21,6 @@ _OTHER_APP_ID = "33333333-3333-3333-3333-333333333333"
 _ACCOUNT_ID = "44444444-4444-4444-4444-444444444444"
 
 
-@pytest.fixture
-def sqlite_session_factory() -> Iterator[sessionmaker[Session]]:
-    engine = sa.create_engine("sqlite:///:memory:")
-    cast(sa.Table, App.__table__).create(engine)
-    cast(sa.Table, AppLogDeletionTask.__table__).create(engine)
-    try:
-        yield sessionmaker(bind=engine, expire_on_commit=False)
-    finally:
-        engine.dispose()
-
-
 def _make_task(*, app_id: str = _APP_ID, status: str = "pending") -> AppLogDeletionTask:
     return AppLogDeletionTask(
         id=str(uuid4()),
@@ -43,9 +30,25 @@ def _make_task(*, app_id: str = _APP_ID, status: str = "pending") -> AppLogDelet
         actor_type="service_api_token",
         requested_by=_ACCOUNT_ID,
         status=status,
-        filters_snapshot={"created_at__after": "2026-01-01T00:00:00Z", "created_at__before": "2026-06-01T00:00:00Z"},
+        filters_snapshot={
+            "created_at__after": "2026-01-01T00:00:00Z",
+            "created_at__before": "2026-06-01T00:00:00Z",
+        },
         cutoff_at=datetime(2026, 6, 1, 0, 0, 0),
     )
+
+
+def _dump_create_ddl(url: str) -> list[str]:
+    statements: list[str] = []
+
+    def _capture(sql: sa.ClauseElement, *_args: object, **_kwargs: object) -> None:
+        statements.append(str(sql.compile(dialect=mock_engine.dialect)))
+
+    mock_engine = sa.create_mock_engine(url, _capture)
+    table = AppLogDeletionTask.__table__
+    assert isinstance(table, sa.Table)
+    table.create(mock_engine, checkfirst=False)
+    return statements
 
 
 def test_app_enable_api_log_deletion_defaults_to_false(sqlite_session_factory: sessionmaker[Session]) -> None:
@@ -88,6 +91,18 @@ def test_active_app_partial_unique_index_enforces_single_active_task(
         )
     with sqlite_session_factory.begin() as session:
         session.add(_make_task(app_id=_APP_ID, status="pending"))
+
+
+def test_dialect_ddl_emits_partial_unique_index_only_on_postgresql_and_sqlite() -> None:
+    pg_ddl = _dump_create_ddl("postgresql://")
+    sqlite_ddl = _dump_create_ddl("sqlite://")
+    mysql_ddl = _dump_create_ddl("mysql+pymysql://")
+
+    assert any("CREATE UNIQUE INDEX" in stmt and "WHERE status IN ('pending', 'processing')" in stmt for stmt in pg_ddl)
+    assert any(
+        "CREATE UNIQUE INDEX" in stmt and "WHERE status IN ('pending', 'processing')" in stmt for stmt in sqlite_ddl
+    )
+    assert not any("UNIQUE" in stmt.upper() for stmt in mysql_ddl)
 
 
 def test_alembic_has_single_head_pointing_to_log_deletion_migration() -> None:

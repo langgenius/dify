@@ -1,158 +1,326 @@
-"""Console controller tests for the per-application Service API log-deletion toggle."""
+"""End-to-end HTTP admission, RBAC, entitlement, and persistence tests for the log-deletion toggle."""
 
 from __future__ import annotations
 
-from inspect import unwrap
-from types import SimpleNamespace
-from unittest.mock import MagicMock
-from uuid import UUID
+from collections.abc import Iterator
+from dataclasses import dataclass
+from http import HTTPStatus
+from uuid import uuid4
 
 import pytest
-from flask import Flask
-from pydantic import ValidationError
-from werkzeug.exceptions import ServiceUnavailable, UnprocessableEntity
+from flask import Blueprint, Flask
+from flask.testing import FlaskClient
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session, sessionmaker
+from werkzeug.test import TestResponse
 
-from controllers.common.errors import ForbiddenError, PaidPlanRequiredError
-from controllers.common.rbac import RBAC_CHECKS_ATTR, AgentBehindApp, PlainApp
-from controllers.console.app import log_deletion_settings as controller_module
-from controllers.console.app.error import AppNotFoundError, LogDeletionUnsupportedAppModeHTTPError
-from controllers.console.app.log_deletion_settings import (
-    AppApiLogDeletionStatusApi,
-    AppApiLogDeletionStatusPayload,
-)
-from controllers.console.wraps import RBACPermission
-from machinery.context import RequestContext
-from services.log_deletion import (
-    AppApiLogDeletionSettings,
-    LogDeletionAppNotFoundError,
-    LogDeletionEntitlementUnavailableError,
-    LogDeletionForbiddenError,
-    LogDeletionPaidPlanRequiredAppError,
-    LogDeletionUnsupportedAppModeAppError,
-)
-
-_TENANT_ID = "11111111-1111-1111-1111-111111111111"
-_APP_ID = UUID("22222222-2222-2222-2222-222222222222")
-_ACCOUNT_ID = "33333333-3333-3333-3333-333333333333"
+from constants import HEADER_NAME_CSRF_TOKEN
+from controllers.common.errors import register_permission_error_handler
+from controllers.console.app.log_deletion_settings import AppApiLogDeletionStatusApi
+from controllers.console.wraps import _is_setup_completed
+from enums import CloudPlan, DeploymentEdition
+from extensions.ext_application_services import build_application_services
+from extensions.ext_database import db
+from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
+from extensions.ext_redis import redis_client
+from libs.datetime_utils import naive_utc_now
+from libs.external_api import ExternalApi
+from libs.passport import PassportService
+from libs.token import _real_cookie_name, generate_csrf_token
+from models import Account, Agent, AgentScope, AgentSource, App, AppMode, DifySetup, Tenant, TenantAccountJoin
+from models.account import AccountStatus, TenantAccountRole
+from services.enterprise.base import EnterpriseRequest
+from services.errors.billing import BillingError
+from services.feature_service import FeatureService
+from tests.helpers.unit.config_override import config_overrides_context
+from tests.helpers.unit.rbac_fakes import RBACTransport
 
 
-def _context() -> RequestContext:
-    return RequestContext(
-        account_id=_ACCOUNT_ID,
-        active_workspace_id=_TENANT_ID,
-        request_id="req-1",
-        trace_id="trace-1",
-    )
+@dataclass(frozen=True)
+class _ToggleHarness:
+    client: FlaskClient
+    sessions: sessionmaker[Session]
+    account_id: str
+    tenant_id: str
+    headers: dict[str, str]
+    rbac_transport: RBACTransport
+
+    def create_app(
+        self,
+        *,
+        mode: AppMode = AppMode.WORKFLOW,
+        tenant_id: str | None = None,
+        enable_api_log_deletion: bool = False,
+    ) -> str:
+        with self.sessions.begin() as session:
+            app = App(
+                tenant_id=tenant_id or self.tenant_id,
+                name=f"App-{mode.value}",
+                mode=mode,
+                enable_site=False,
+                enable_api=True,
+                enable_api_log_deletion=enable_api_log_deletion,
+            )
+            session.add(app)
+            session.flush()
+            return app.id
+
+    def create_roster_agent_app(self, *, created_by: str | None = None) -> tuple[str, str]:
+        with self.sessions.begin() as session:
+            app = App(
+                tenant_id=self.tenant_id,
+                name="Roster Agent App",
+                mode=AppMode.AGENT,
+                enable_site=False,
+                enable_api=True,
+            )
+            session.add(app)
+            session.flush()
+            agent = Agent(
+                tenant_id=self.tenant_id,
+                app_id=app.id,
+                name="Roster Agent",
+                scope=AgentScope.ROSTER,
+                source=AgentSource.AGENT_APP,
+                created_by=created_by or self.account_id,
+            )
+            session.add(agent)
+            session.flush()
+            return agent.id, app.id
+
+    def set_role(self, role: TenantAccountRole) -> None:
+        with self.sessions.begin() as session:
+            join = session.scalar(
+                select(TenantAccountJoin).where(
+                    TenantAccountJoin.tenant_id == self.tenant_id,
+                    TenantAccountJoin.account_id == self.account_id,
+                )
+            )
+            assert join is not None
+            join.role = role
+
+    def get_toggle(self, app_id: str, *, include_auth: bool = True) -> TestResponse:
+        headers = self.headers if include_auth else {}
+        return self.client.get(f"/console/api/apps/{app_id}/api-log-deletion-enable", headers=headers)
+
+    def set_toggle(self, app_id: str, body: dict[str, object], *, include_auth: bool = True) -> TestResponse:
+        headers = self.headers if include_auth else {}
+        return self.client.post(f"/console/api/apps/{app_id}/api-log-deletion-enable", headers=headers, json=body)
 
 
 @pytest.fixture
-def settings_service(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
-    service = MagicMock()
-    monkeypatch.setattr(
-        controller_module,
-        "application_services",
-        lambda: SimpleNamespace(log_deletion_settings=service),
+def harness(
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[_ToggleHarness]:
+    rbac_transport = RBACTransport(response={"allowed": True})
+    monkeypatch.setattr(EnterpriseRequest, "send_inner_rbac_request", rbac_transport.send)
+    with config_overrides_context(
+        DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
+        RBAC_ENABLED=False,
+        LOGIN_DISABLED=False,
+        INIT_PASSWORD="",
+        SECRET_KEY="log-deletion-toggle-secret-at-least-32-bytes",
+    ):
+        app = Flask(__name__)
+        app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
+        db.init_app(app)
+        services = build_application_services(
+            database_client=sqlite_session_factory,
+            deployment_edition=DeploymentEdition.COMMUNITY,
+            initialization_password="",
+            redis=redis_client,
+        )
+        app.extensions["application_services"] = services
+        bind_account_loader(app, services.accounts.identity.load_user)
+        manager = DifyLoginManager()
+        manager.request_loader(load_user_from_request)
+        manager.unauthorized_handler(unauthorized_handler)
+        manager.init_app(app)
+
+        blueprint = Blueprint("console", __name__, url_prefix="/console/api")
+        api = ExternalApi(blueprint)
+        register_permission_error_handler(api)
+        api.add_resource(AppApiLogDeletionStatusApi, "/apps/<uuid:app_id>/api-log-deletion-enable")
+        app.register_blueprint(blueprint)
+
+        now = naive_utc_now()
+        with sqlite_session_factory.begin() as session:
+            account = Account(
+                email="toggle-owner@example.com",
+                name="Owner",
+                status=AccountStatus.ACTIVE,
+                initialized_at=now,
+            )
+            account.last_active_at = now
+            tenant = Tenant(name="Workspace")
+            session.add_all([account, tenant, DifySetup(version="test")])
+            session.flush()
+            session.add(
+                TenantAccountJoin(
+                    tenant_id=tenant.id,
+                    account_id=account.id,
+                    role=TenantAccountRole.OWNER,
+                    current=True,
+                )
+            )
+            account_id, tenant_id = account.id, tenant.id
+
+        with app.app_context():
+            _is_setup_completed.reset_success()
+            assert _is_setup_completed()
+            db.session.remove()
+
+        client = app.test_client()
+        csrf = generate_csrf_token(account_id)
+        client.set_cookie(_real_cookie_name("csrf_token"), csrf)
+        headers = {
+            "Authorization": f"Bearer {PassportService().issue({'user_id': account_id})}",
+            HEADER_NAME_CSRF_TOKEN: csrf,
+        }
+        try:
+            yield _ToggleHarness(
+                client=client,
+                sessions=sqlite_session_factory,
+                account_id=account_id,
+                tenant_id=tenant_id,
+                headers=headers,
+                rbac_transport=rbac_transport,
+            )
+        finally:
+            _is_setup_completed.reset_success()
+            with app.app_context():
+                db.session.remove()
+                db.engine.dispose()
+
+
+def test_http_get_and_post_toggle_round_trip_persists_state(harness: _ToggleHarness) -> None:
+    app_id = harness.create_app(mode=AppMode.ADVANCED_CHAT)
+
+    initial = harness.get_toggle(app_id)
+    assert initial.status_code == HTTPStatus.OK
+    assert initial.get_json() == {"enable_api_log_deletion": False}
+
+    enabled = harness.set_toggle(app_id, {"enable_api_log_deletion": True})
+    assert enabled.status_code == HTTPStatus.OK
+    assert enabled.get_json() == {"enable_api_log_deletion": True}
+
+    with harness.sessions() as session:
+        stored = session.get(App, app_id)
+        assert stored is not None
+        assert stored.enable_api_log_deletion is True
+
+    disabled = harness.set_toggle(app_id, {"enable_api_log_deletion": False})
+    assert disabled.status_code == HTTPStatus.OK
+    assert disabled.get_json() == {"enable_api_log_deletion": False}
+
+
+def test_http_rejects_unauthenticated_and_non_privileged_callers(harness: _ToggleHarness) -> None:
+    app_id = harness.create_app(mode=AppMode.CHAT)
+
+    assert harness.get_toggle(app_id, include_auth=False).status_code == HTTPStatus.UNAUTHORIZED
+    assert (
+        harness.set_toggle(app_id, {"enable_api_log_deletion": True}, include_auth=False).status_code
+        == HTTPStatus.UNAUTHORIZED
     )
-    return service
+
+    harness.set_role(TenantAccountRole.EDITOR)
+    get_res = harness.get_toggle(app_id)
+    post_res = harness.set_toggle(app_id, {"enable_api_log_deletion": True})
+    assert get_res.status_code == HTTPStatus.FORBIDDEN
+    assert post_res.status_code == HTTPStatus.FORBIDDEN
+    assert post_res.get_json()["code"] == "forbidden"
 
 
-def test_rbac_checks_are_declared_for_plain_apps_and_agents() -> None:
-    expected = [
-        (RBACPermission.APP_RELEASE_AND_VERSION, PlainApp),
-        (RBACPermission.AGENT_ACCESS_POINT_MANAGE, AgentBehindApp),
-    ]
-    get_checks = [
-        (check.scene, type(check.locator)) for check in getattr(AppApiLogDeletionStatusApi.get, RBAC_CHECKS_ATTR)
-    ]
-    post_checks = [
-        (check.scene, type(check.locator)) for check in getattr(AppApiLogDeletionStatusApi.post, RBAC_CHECKS_ATTR)
-    ]
-    assert get_checks == expected
-    assert post_checks == expected
-
-
-def test_payload_rejects_extra_and_missing_fields() -> None:
-    with pytest.raises(ValidationError):
-        AppApiLogDeletionStatusPayload.model_validate({})
-
-    with pytest.raises(ValidationError):
-        AppApiLogDeletionStatusPayload.model_validate({"enable_api_log_deletion": True, "unexpected": 1})
-
-    parsed = AppApiLogDeletionStatusPayload.model_validate({"enable_api_log_deletion": True})
-    assert parsed.enable_api_log_deletion is True
-
-
-def test_get_returns_serialized_toggle_state(settings_service: MagicMock) -> None:
-    settings_service.get_settings.return_value = AppApiLogDeletionSettings(
-        app_id=str(_APP_ID), enable_api_log_deletion=False
-    )
-
-    response = unwrap(AppApiLogDeletionStatusApi.get)(AppApiLogDeletionStatusApi(), _context(), _APP_ID)
-
-    assert response == {"enable_api_log_deletion": False}
-    settings_service.get_settings.assert_called_once_with(_context(), str(_APP_ID))
-
-
-def test_post_updates_toggle_and_returns_serialized_state(settings_service: MagicMock) -> None:
-    settings_service.set_enabled.return_value = AppApiLogDeletionSettings(
-        app_id=str(_APP_ID), enable_api_log_deletion=True
-    )
-    payload = AppApiLogDeletionStatusPayload(enable_api_log_deletion=True)
-
-    response = unwrap(AppApiLogDeletionStatusApi.post)(AppApiLogDeletionStatusApi(), payload, _context(), _APP_ID)
-
-    assert response == {"enable_api_log_deletion": True}
-    settings_service.set_enabled.assert_called_once_with(_context(), str(_APP_ID), enabled=True)
-
-
-@pytest.mark.parametrize(
-    ("service_error", "expected_http_error"),
-    [
-        (LogDeletionAppNotFoundError("App not found."), AppNotFoundError),
-        (LogDeletionForbiddenError("Forbidden."), ForbiddenError),
-        (LogDeletionPaidPlanRequiredAppError("Paid plan required."), PaidPlanRequiredError),
-        (LogDeletionUnsupportedAppModeAppError("Unsupported mode."), LogDeletionUnsupportedAppModeHTTPError),
-        (LogDeletionEntitlementUnavailableError("Billing down."), ServiceUnavailable),
-    ],
-)
-def test_post_translates_application_errors_to_http_errors(
-    settings_service: MagicMock,
-    service_error: Exception,
-    expected_http_error: type[Exception],
+def test_http_cloud_paid_plan_gating_downgrade_disable_and_billing_outage(
+    harness: _ToggleHarness,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    settings_service.set_enabled.side_effect = service_error
-    payload = AppApiLogDeletionStatusPayload(enable_api_log_deletion=True)
+    app_id = harness.create_app(mode=AppMode.WORKFLOW)
 
-    with pytest.raises(expected_http_error):
-        unwrap(AppApiLogDeletionStatusApi.post)(AppApiLogDeletionStatusApi(), payload, _context(), _APP_ID)
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
+        # Sandbox plan cannot enable.
+        monkeypatch.setattr(FeatureService, "get_workspace_plan", classmethod(lambda _cls, _t: CloudPlan.SANDBOX))
+        sandbox_res = harness.set_toggle(app_id, {"enable_api_log_deletion": True})
+        assert sandbox_res.status_code == HTTPStatus.FORBIDDEN
+        assert sandbox_res.get_json()["code"] == "paid_plan_required"
+
+        # Paid plan can enable.
+        monkeypatch.setattr(FeatureService, "get_workspace_plan", classmethod(lambda _cls, _t: CloudPlan.PROFESSIONAL))
+        paid_res = harness.set_toggle(app_id, {"enable_api_log_deletion": True})
+        assert paid_res.status_code == HTTPStatus.OK
+        assert paid_res.get_json() == {"enable_api_log_deletion": True}
+
+        # Billing outage fails closed when enabling.
+        def _billing_outage(_cls: type[FeatureService], _tenant_id: str) -> CloudPlan | None:
+            raise BillingError("billing down")
+
+        monkeypatch.setattr(FeatureService, "get_workspace_plan", classmethod(_billing_outage))
+        outage_res = harness.set_toggle(app_id, {"enable_api_log_deletion": True})
+        assert outage_res.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+
+        # Disabling still succeeds even after plan downgrade or billing outage.
+        disable_res = harness.set_toggle(app_id, {"enable_api_log_deletion": False})
+        assert disable_res.status_code == HTTPStatus.OK
+        assert disable_res.get_json() == {"enable_api_log_deletion": False}
 
 
-@pytest.mark.parametrize(
-    ("service_error", "expected_http_error"),
-    [
-        (LogDeletionAppNotFoundError("App not found."), AppNotFoundError),
-        (LogDeletionForbiddenError("Forbidden."), ForbiddenError),
-        (LogDeletionUnsupportedAppModeAppError("Unsupported mode."), LogDeletionUnsupportedAppModeHTTPError),
-    ],
-)
-def test_get_translates_application_errors_to_http_errors(
-    settings_service: MagicMock,
-    service_error: Exception,
-    expected_http_error: type[Exception],
-) -> None:
-    settings_service.get_settings.side_effect = service_error
+def test_http_rejects_unsupported_mode_missing_app_and_invalid_payload(harness: _ToggleHarness) -> None:
+    pipeline_app_id = harness.create_app(mode=AppMode.RAG_PIPELINE)
+    pipeline_res = harness.set_toggle(pipeline_app_id, {"enable_api_log_deletion": True})
+    assert pipeline_res.status_code == HTTPStatus.BAD_REQUEST
+    assert pipeline_res.get_json()["code"] == "log_deletion_unsupported_app_mode"
 
-    with pytest.raises(expected_http_error):
-        unwrap(AppApiLogDeletionStatusApi.get)(AppApiLogDeletionStatusApi(), _context(), _APP_ID)
+    missing_res = harness.get_toggle(str(uuid4()))
+    assert missing_res.status_code == HTTPStatus.NOT_FOUND
+    assert missing_res.get_json()["code"] == "app_not_found"
+
+    valid_app_id = harness.create_app(mode=AppMode.COMPLETION)
+    extra_field_res = harness.set_toggle(valid_app_id, {"enable_api_log_deletion": True, "unexpected": 1})
+    assert extra_field_res.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+
+    missing_field_res = harness.set_toggle(valid_app_id, {})
+    assert missing_field_res.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
 
 
-def test_post_model_validate_rejects_invalid_json_body(settings_service: MagicMock) -> None:
-    app = Flask(__name__)
-    view = unwrap(
-        AppApiLogDeletionStatusApi.post,
-        stop=lambda fn: "model_validate" in fn.__code__.co_qualname,
-    )
-    with app.test_request_context(method="POST", json={"enable_api_log_deletion": "not-a-bool", "extra": True}):
-        with pytest.raises(UnprocessableEntity):
-            view(AppApiLogDeletionStatusApi(), _context(), _APP_ID)
-    settings_service.set_enabled.assert_not_called()
+def test_http_ee_rbac_uses_app_log_and_annotation_for_plain_app(harness: _ToggleHarness) -> None:
+    app_id = harness.create_app(mode=AppMode.WORKFLOW)
+    harness.rbac_transport.response = {"allowed": False}
+
+    with config_overrides_context(RBAC_ENABLED=True):
+        denied = harness.set_toggle(app_id, {"enable_api_log_deletion": True})
+    assert denied.status_code == HTTPStatus.FORBIDDEN
+    check = harness.rbac_transport.only_request
+    assert check.json is not None
+    assert check.json["scene"] == "app_log_and_annotation"
+
+    harness.rbac_transport.requests.clear()
+    harness.rbac_transport.response = {"allowed": True}
+    with config_overrides_context(RBAC_ENABLED=True):
+        allowed = harness.set_toggle(app_id, {"enable_api_log_deletion": True})
+    assert allowed.status_code == HTTPStatus.OK
+    assert allowed.get_json() == {"enable_api_log_deletion": True}
+    assert harness.rbac_transport.only_request.json is not None
+    assert harness.rbac_transport.only_request.json["scene"] == "app_log_and_annotation"
+
+
+def test_http_ee_rbac_uses_agent_log_manage_for_agent_app(harness: _ToggleHarness) -> None:
+    _, agent_app_id = harness.create_roster_agent_app(created_by=str(uuid4()))
+    harness.rbac_transport.response = {"allowed": False}
+
+    with config_overrides_context(RBAC_ENABLED=True):
+        denied = harness.set_toggle(agent_app_id, {"enable_api_log_deletion": True})
+    assert denied.status_code == HTTPStatus.FORBIDDEN
+    check = harness.rbac_transport.only_request
+    assert check.json is not None
+    assert check.json["scene"] == "agent_log_manage"
+
+    harness.rbac_transport.requests.clear()
+    harness.rbac_transport.response = {"allowed": True}
+    with config_overrides_context(RBAC_ENABLED=True):
+        allowed = harness.set_toggle(agent_app_id, {"enable_api_log_deletion": True})
+    assert allowed.status_code == HTTPStatus.OK
+    assert allowed.get_json() == {"enable_api_log_deletion": True}
+    assert harness.rbac_transport.only_request.json is not None
+    assert harness.rbac_transport.only_request.json["scene"] == "agent_log_manage"

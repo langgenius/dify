@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from typing import cast
-from unittest.mock import MagicMock
+from dataclasses import dataclass, field
 
 import pytest
-import sqlalchemy as sa
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from enums import CloudPlan
 from machinery.context import RequestContext
@@ -51,26 +49,69 @@ def _context(tenant_id: str = _TENANT_ID, account_id: str = _ACCOUNT_ID) -> Requ
     )
 
 
+@dataclass
+class _FakeSettingsStore:
+    target: AppLogDeletionTarget | None
+    updates: list[tuple[str, str, bool, str]] = field(default_factory=list)
+
+    def get_target(self, *, tenant_id: str, app_id: str) -> AppLogDeletionTarget | None:
+        if self.target is None or self.target.tenant_id != tenant_id or self.target.app_id != app_id:
+            return None
+        return self.target
+
+    def set_enabled(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        enabled: bool,
+        updated_by: str,
+    ) -> AppApiLogDeletionSettings | None:
+        if self.target is None or self.target.tenant_id != tenant_id or self.target.app_id != app_id:
+            return None
+        self.updates.append((tenant_id, app_id, enabled, updated_by))
+        self.target = AppLogDeletionTarget(
+            tenant_id=self.target.tenant_id,
+            app_id=self.target.app_id,
+            mode=self.target.mode,
+            enable_api_log_deletion=enabled,
+        )
+        return AppApiLogDeletionSettings(app_id=app_id, enable_api_log_deletion=enabled)
+
+
+@dataclass
+class _FakeMemberRoles:
+    role: str | None
+
+    def get_role(self, *, tenant_id: str, account_id: str) -> str | None:
+        del tenant_id, account_id
+        return self.role
+
+
+@dataclass
+class _FakeEntitlement:
+    requires_paid: bool
+    has_paid: bool
+    checked_tenants: list[str] = field(default_factory=list)
+
+    def requires_paid_plan(self) -> bool:
+        return self.requires_paid
+
+    def has_paid_plan(self, *, tenant_id: str) -> bool:
+        self.checked_tenants.append(tenant_id)
+        return self.has_paid
+
+
 def _build_service(
     *,
     role: str | None = "owner",
     target: AppLogDeletionTarget | None = None,
     requires_paid: bool = True,
     has_paid: bool = True,
-) -> tuple[AppApiLogDeletionSettingsService, MagicMock, MagicMock]:
-    store = MagicMock()
-    store.get_target.return_value = target
-
-    def _set_enabled(*, tenant_id: str, app_id: str, enabled: bool, updated_by: str) -> AppApiLogDeletionSettings:
-        del tenant_id, updated_by
-        return AppApiLogDeletionSettings(app_id=app_id, enable_api_log_deletion=enabled)
-
-    store.set_enabled.side_effect = _set_enabled
-    member_roles = MagicMock()
-    member_roles.get_role.return_value = role
-    entitlement = MagicMock()
-    entitlement.requires_paid_plan.return_value = requires_paid
-    entitlement.has_paid_plan.return_value = has_paid
+) -> tuple[AppApiLogDeletionSettingsService, _FakeSettingsStore, _FakeEntitlement]:
+    store = _FakeSettingsStore(target=target)
+    member_roles = _FakeMemberRoles(role=role)
+    entitlement = _FakeEntitlement(requires_paid=requires_paid, has_paid=has_paid)
     service = AppApiLogDeletionSettingsService(store=store, member_roles=member_roles, entitlement=entitlement)
     return service, store, entitlement
 
@@ -95,8 +136,8 @@ def test_set_enabled_enforces_cloud_paid_plan_only_when_enabling() -> None:
     )
     with pytest.raises(LogDeletionPaidPlanRequiredAppError):
         free_service.set_enabled(_context(), _APP_ID, enabled=True)
-    free_store.set_enabled.assert_not_called()
-    free_entitlement.has_paid_plan.assert_called_once_with(tenant_id=_TENANT_ID)
+    assert free_store.updates == []
+    assert free_entitlement.checked_tenants == [_TENANT_ID]
 
     # Downgraded Cloud workspace CAN disable without hitting billing.
     disable_service, disable_store, disable_entitlement = _build_service(
@@ -104,20 +145,19 @@ def test_set_enabled_enforces_cloud_paid_plan_only_when_enabling() -> None:
     )
     disabled = disable_service.set_enabled(_context(), _APP_ID, enabled=False)
     assert disabled == AppApiLogDeletionSettings(app_id=_APP_ID, enable_api_log_deletion=False)
-    disable_entitlement.has_paid_plan.assert_not_called()
-    disable_store.set_enabled.assert_called_once_with(
-        tenant_id=_TENANT_ID, app_id=_APP_ID, enabled=False, updated_by=_ACCOUNT_ID
-    )
+    assert disable_entitlement.checked_tenants == []
+    assert disable_store.updates == [(_TENANT_ID, _APP_ID, False, _ACCOUNT_ID)]
 
 
 def test_set_enabled_allows_self_hosted_without_paid_plan() -> None:
     target = AppLogDeletionTarget(tenant_id=_TENANT_ID, app_id=_APP_ID, mode="agent", enable_api_log_deletion=False)
-    service, _, entitlement = _build_service(role="admin", target=target, requires_paid=False, has_paid=False)
+    service, store, entitlement = _build_service(role="admin", target=target, requires_paid=False, has_paid=False)
 
     updated = service.set_enabled(_context(), _APP_ID, enabled=True)
 
     assert updated == AppApiLogDeletionSettings(app_id=_APP_ID, enable_api_log_deletion=True)
-    entitlement.has_paid_plan.assert_not_called()
+    assert entitlement.checked_tenants == []
+    assert store.updates == [(_TENANT_ID, _APP_ID, True, _ACCOUNT_ID)]
 
 
 def test_service_rejects_missing_app_non_privileged_role_and_unsupported_mode() -> None:
@@ -166,66 +206,54 @@ def test_cloud_entitlement_adapter_fails_closed_on_billing_error(monkeypatch: py
         adapter.has_paid_plan(tenant_id=_TENANT_ID)
 
 
-def test_sqlalchemy_settings_repository_enforces_workspace_and_hidden_agent_scope() -> None:
-    engine = sa.create_engine("sqlite:///:memory:")
-    try:
-        cast(sa.Table, Tenant.__table__).create(engine)
-        cast(sa.Table, TenantAccountJoin.__table__).create(engine)
-        cast(sa.Table, App.__table__).create(engine)
-        cast(sa.Table, Agent.__table__).create(engine)
-        session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+def test_sqlalchemy_settings_repository_enforces_workspace_and_hidden_agent_scope(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    tenant = Tenant(name="Active Workspace")
+    tenant.id = _TENANT_ID
+    archived_tenant = Tenant(name="Archived Workspace", status=TenantStatus.ARCHIVE)
+    archived_tenant.id = _OTHER_TENANT_ID
+    join_active = TenantAccountJoin(tenant_id=_TENANT_ID, account_id=_ACCOUNT_ID, role=TenantAccountRole.OWNER)
+    join_archived = TenantAccountJoin(tenant_id=_OTHER_TENANT_ID, account_id=_ACCOUNT_ID, role=TenantAccountRole.OWNER)
 
-        tenant = Tenant(name="Active Workspace")
-        tenant.id = _TENANT_ID
-        archived_tenant = Tenant(name="Archived Workspace", status=TenantStatus.ARCHIVE)
-        archived_tenant.id = _OTHER_TENANT_ID
-        join_active = TenantAccountJoin(tenant_id=_TENANT_ID, account_id=_ACCOUNT_ID, role=TenantAccountRole.OWNER)
-        join_archived = TenantAccountJoin(
-            tenant_id=_OTHER_TENANT_ID, account_id=_ACCOUNT_ID, role=TenantAccountRole.OWNER
-        )
+    visible_app = App(
+        tenant_id=_TENANT_ID, name="Chatflow", mode=AppMode.ADVANCED_CHAT, enable_site=False, enable_api=True
+    )
+    visible_app.id = _APP_ID
+    hidden_app_id = "55555555-5555-5555-5555-555555555555"
+    hidden_app = App(
+        tenant_id=_TENANT_ID, name="Workflow Agent", mode=AppMode.AGENT, enable_site=False, enable_api=True
+    )
+    hidden_app.id = hidden_app_id
+    hidden_agent = Agent(
+        tenant_id=_TENANT_ID,
+        backing_app_id=hidden_app_id,
+        name="Workflow-only Agent",
+        scope=AgentScope.WORKFLOW_ONLY,
+        source=AgentSource.WORKFLOW,
+        created_by=_ACCOUNT_ID,
+    )
 
-        visible_app = App(
-            tenant_id=_TENANT_ID, name="Chatflow", mode=AppMode.ADVANCED_CHAT, enable_site=False, enable_api=True
-        )
-        visible_app.id = _APP_ID
-        hidden_app_id = "55555555-5555-5555-5555-555555555555"
-        hidden_app = App(
-            tenant_id=_TENANT_ID, name="Workflow Agent", mode=AppMode.AGENT, enable_site=False, enable_api=True
-        )
-        hidden_app.id = hidden_app_id
-        hidden_agent = Agent(
-            tenant_id=_TENANT_ID,
-            backing_app_id=hidden_app_id,
-            name="Workflow-only Agent",
-            scope=AgentScope.WORKFLOW_ONLY,
-            source=AgentSource.WORKFLOW,
-            created_by=_ACCOUNT_ID,
-        )
+    with sqlite_session_factory.begin() as session:
+        session.add_all([tenant, archived_tenant, join_active, join_archived, visible_app, hidden_app, hidden_agent])
 
-        with session_factory.begin() as session:
-            session.add_all(
-                [tenant, archived_tenant, join_active, join_archived, visible_app, hidden_app, hidden_agent]
-            )
+    repo = SQLAlchemyAppApiLogDeletionSettingsRepository(session_factory=sqlite_session_factory)
 
-        repo = SQLAlchemyAppApiLogDeletionSettingsRepository(session_factory=session_factory)
+    assert repo.get_role(tenant_id=_TENANT_ID, account_id=_ACCOUNT_ID) == "owner"
+    assert repo.get_role(tenant_id=_OTHER_TENANT_ID, account_id=_ACCOUNT_ID) is None
+    assert repo.get_target(tenant_id=_OTHER_TENANT_ID, app_id=_APP_ID) is None
+    assert repo.get_target(tenant_id=_TENANT_ID, app_id=hidden_app_id) is None
 
-        assert repo.get_role(tenant_id=_TENANT_ID, account_id=_ACCOUNT_ID) == "owner"
-        assert repo.get_role(tenant_id=_OTHER_TENANT_ID, account_id=_ACCOUNT_ID) is None
-        assert repo.get_target(tenant_id=_OTHER_TENANT_ID, app_id=_APP_ID) is None
-        assert repo.get_target(tenant_id=_TENANT_ID, app_id=hidden_app_id) is None
+    target = repo.get_target(tenant_id=_TENANT_ID, app_id=_APP_ID)
+    assert target == AppLogDeletionTarget(
+        tenant_id=_TENANT_ID, app_id=_APP_ID, mode="advanced-chat", enable_api_log_deletion=False
+    )
 
-        target = repo.get_target(tenant_id=_TENANT_ID, app_id=_APP_ID)
-        assert target == AppLogDeletionTarget(
-            tenant_id=_TENANT_ID, app_id=_APP_ID, mode="advanced-chat", enable_api_log_deletion=False
-        )
+    updated = repo.set_enabled(tenant_id=_TENANT_ID, app_id=_APP_ID, enabled=True, updated_by=_ACCOUNT_ID)
+    assert updated == AppApiLogDeletionSettings(app_id=_APP_ID, enable_api_log_deletion=True)
 
-        updated = repo.set_enabled(tenant_id=_TENANT_ID, app_id=_APP_ID, enabled=True, updated_by=_ACCOUNT_ID)
-        assert updated == AppApiLogDeletionSettings(app_id=_APP_ID, enable_api_log_deletion=True)
-
-        with session_factory() as session:
-            reloaded = session.get(App, _APP_ID)
-            assert reloaded is not None
-            assert reloaded.enable_api_log_deletion is True
-            assert reloaded.updated_by == _ACCOUNT_ID
-    finally:
-        engine.dispose()
+    with sqlite_session_factory() as session:
+        reloaded = session.get(App, _APP_ID)
+        assert reloaded is not None
+        assert reloaded.enable_api_log_deletion is True
+        assert reloaded.updated_by == _ACCOUNT_ID

@@ -59,8 +59,8 @@ class AppApiLogDeletionStatusApi(Resource):
     )
     @console_account_admission(
         rbac_checks=[
-            RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()),
-            RBACCheck(RBACPermission.AGENT_ACCESS_POINT_MANAGE, AgentBehindApp()),
+            RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),
+            RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentBehindApp()),
         ]
     )
     def get(self, request_context: RequestContext, app_id: UUID) -> dict[str, object]:
@@ -92,8 +92,8 @@ class AppApiLogDeletionStatusApi(Resource):
     )
     @console_account_admission(
         rbac_checks=[
-            RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()),
-            RBACCheck(RBACPermission.AGENT_ACCESS_POINT_MANAGE, AgentBehindApp()),
+            RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),
+            RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentBehindApp()),
         ]
     )
     @model_validate(AppApiLogDeletionStatusPayload)

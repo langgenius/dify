@@ -7,7 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 import sqlalchemy as sa
-from sqlalchemy import func
+from sqlalchemy import event, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import TypeBase
@@ -15,7 +15,13 @@ from .types import AdjustedJSON, LongText, StringUUID
 
 
 class AppLogDeletionTask(TypeBase):
-    """Durable record of one application-scoped asynchronous hard-deletion task."""
+    """Durable record of one application-scoped asynchronous hard-deletion task.
+
+    PostgreSQL and SQLite enforce single active-task exclusivity per app through the
+    dialect-gated partial unique index ``uq_app_log_deletion_active_app`` registered
+    below. MySQL does not support partial unique indexes, so it intentionally omits
+    that index (matching the Alembic migration) and relies on repository row locking.
+    """
 
     __tablename__ = "app_log_deletion_tasks"
     __table_args__ = (
@@ -30,14 +36,6 @@ class AppLogDeletionTask(TypeBase):
             "app_log_deletion_task_status_lease_idx",
             "status",
             "lease_expires_at",
-        ),
-        sa.Index(
-            "uq_app_log_deletion_active_app",
-            "tenant_id",
-            "app_id",
-            unique=True,
-            postgresql_where=sa.text("status IN ('pending', 'processing')"),
-            sqlite_where=sa.text("status IN ('pending', 'processing')"),
         ),
     )
 
@@ -79,3 +77,21 @@ class AppLogDeletionTask(TypeBase):
         onupdate=func.current_timestamp(),
         init=False,
     )
+
+
+_ACTIVE_APP_PARTIAL_UNIQUE_INDEX_DDL = sa.DDL(
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_app_log_deletion_active_app "
+    "ON app_log_deletion_tasks (tenant_id, app_id) "
+    "WHERE status IN ('pending', 'processing')"
+)
+
+event.listen(
+    AppLogDeletionTask.__table__,
+    "after_create",
+    _ACTIVE_APP_PARTIAL_UNIQUE_INDEX_DDL.execute_if(dialect="postgresql"),
+)
+event.listen(
+    AppLogDeletionTask.__table__,
+    "after_create",
+    _ACTIVE_APP_PARTIAL_UNIQUE_INDEX_DDL.execute_if(dialect="sqlite"),
+)
