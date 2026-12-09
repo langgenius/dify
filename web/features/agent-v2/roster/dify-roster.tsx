@@ -187,10 +187,10 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
             </AppImportFileDropHint>
           )}
         </div>
+        <Dialog handle={tagManagementDialog}>
+          <TagManagementDialogContent type="agent" />
+        </Dialog>
       </AppImportFileDrop>
-      <Dialog handle={tagManagementDialog}>
-        <TagManagementDialogContent type="agent" />
-      </Dialog>
       {canImport && (
         <CreateFromDSLDialog
           open={dslImport !== null}

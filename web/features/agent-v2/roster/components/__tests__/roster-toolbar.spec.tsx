@@ -7,11 +7,10 @@ import { seedTags } from '@/test/console/tags'
 import { renderWithNuqs } from '@/test/nuqs-testing'
 import { RosterToolbar } from '../roster-toolbar'
 
-const permissions = vi.hoisted(() => ({ canCreate: true, canImport: true }))
+const permissions = vi.hoisted(() => ({ canCreate: true }))
 
 vi.mock('@/features/agent-v2/permissions', () => ({
   useCanCreateAgents: () => permissions.canCreate,
-  useCanImportAgents: () => permissions.canImport,
 }))
 
 // The real template picker, plus a way to finish a creation without running the import flow.
@@ -35,10 +34,12 @@ vi.mock('@/next/navigation', () => ({
 }))
 
 const renderToolbar = ({
+  canImport = true,
   deploymentEdition = 'CLOUD',
   publicationCounts = { drafts: 2, published: 1 },
   searchParams = '',
 }: {
+  canImport?: boolean
   deploymentEdition?: GetSystemFeaturesResponse['deployment_edition']
   publicationCounts?: { drafts: number; published: number }
   searchParams?: string
@@ -56,8 +57,7 @@ const renderToolbar = ({
         tagIds={[]}
         onTagIdsChange={vi.fn()}
         onOpenTagManagement={vi.fn()}
-        // The roster owns the import dialog and passes this only to users who may import.
-        onImportDSL={permissions.canImport ? onImportDSL : undefined}
+        onImportDSL={canImport ? onImportDSL : undefined}
       />
     </ConsoleQueryProvider>,
     { searchParams },
@@ -69,7 +69,6 @@ const renderToolbar = ({
 describe('RosterToolbar', () => {
   beforeEach(() => {
     permissions.canCreate = true
-    permissions.canImport = true
   })
 
   it.each([
@@ -77,8 +76,8 @@ describe('RosterToolbar', () => {
     { canCreate: true, canImport: true },
   ])('keeps SaaS creation actions permission-gated: %o', async (grants) => {
     const user = userEvent.setup()
-    Object.assign(permissions, grants)
-    renderToolbar()
+    permissions.canCreate = grants.canCreate
+    renderToolbar({ canImport: grants.canImport })
 
     await user.click(screen.getByRole('button', { name: 'common.operation.create' }))
 
@@ -149,8 +148,7 @@ describe('RosterToolbar', () => {
 
   it('hides the create menu when neither action is permitted', () => {
     permissions.canCreate = false
-    permissions.canImport = false
-    renderToolbar()
+    renderToolbar({ canImport: false })
 
     expect(
       screen.queryByRole('button', { name: 'common.operation.create' }),

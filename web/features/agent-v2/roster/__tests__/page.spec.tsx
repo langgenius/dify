@@ -39,7 +39,12 @@ vi.mock('@/context/i18n', () => ({
 const permissions = vi.hoisted(() => ({ canImport: true }))
 vi.mock('@/features/agent-v2/permissions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/agent-v2/permissions')>()),
+  useCanCreateAgents: () => true,
   useCanImportAgents: () => permissions.canImport,
+}))
+
+vi.mock('@/next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
 }))
 
 vi.mock('@/features/app-creation/dsl-dialog', () => ({
@@ -170,34 +175,50 @@ describe('RosterPage', () => {
     ).toBeInTheDocument()
   })
 
-  describe('dropping a file on the Dify roster', () => {
+  describe('importing a DSL file on the Dify roster', () => {
     const dsl = () =>
       new File(['version: 0.1.0\nkind: app\napp:\n  mode: agent'], 'researcher.yml', {
         type: 'application/yaml',
       })
-    const drop = (files: File[]) =>
-      fireEvent.drop(screen.getByText('Agent roster'), {
-        dataTransfer: { files, types: ['Files'] },
-      })
+    const dataTransfer = (files: File[]) => ({ dataTransfer: { files, types: ['Files'] } })
 
-    it('opens the import dialog with the dropped file', async () => {
+    it('opens the import dialog with the file dropped on the roster', async () => {
       render(<RosterPage />)
       expect(screen.queryByRole('dialog', { name: 'app.importApp' })).not.toBeInTheDocument()
 
-      drop([dsl()])
+      fireEvent.drop(screen.getByText('Agent roster'), dataTransfer([dsl()]))
 
       expect(await screen.findByRole('dialog', { name: 'app.importApp' })).toHaveTextContent(
         'researcher.yml',
       )
     })
 
-    it('ignores the drop without import permission', () => {
-      permissions.canImport = false
+    it('opens the same import dialog from the create menu', async () => {
+      const user = userEvent.setup()
       render(<RosterPage />)
 
-      drop([dsl()])
+      await user.click(screen.getByRole('button', { name: 'common.operation.create' }))
+      await user.click(screen.getByRole('menuitem', { name: /app\.importApp/ }))
 
+      expect(await screen.findByRole('dialog', { name: 'app.importApp' })).toBeEmptyDOMElement()
+    })
+
+    it('offers neither the drop nor the menu item without import permission', async () => {
+      const user = userEvent.setup()
+      permissions.canImport = false
+      render(<RosterPage />)
+      const roster = screen.getByText('Agent roster')
+
+      fireEvent.dragEnter(roster, dataTransfer([dsl()]))
+      expect(roster.closest('[data-dragging]')).toBeNull()
+      fireEvent.drop(roster, dataTransfer([dsl()]))
       expect(screen.queryByRole('dialog', { name: 'app.importApp' })).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'common.operation.create' }))
+      expect(
+        screen.getByRole('menuitem', { name: 'app.newApp.startFromBlank' }),
+      ).toBeInTheDocument()
+      expect(screen.queryByRole('menuitem', { name: /app\.importApp/ })).not.toBeInTheDocument()
     })
   })
 })

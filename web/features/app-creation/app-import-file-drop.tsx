@@ -3,10 +3,9 @@
 import type { ReactNode } from 'react'
 import type { PageFileDropProps } from '@/app/components/base/page-file-drop'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useTranslation } from 'react-i18next'
 import { PageFileDrop } from '@/app/components/base/page-file-drop'
-import { toast } from '@/app/notifications'
 import { importFormats } from '@/features/dsl-import/import-formats'
+import { useImportRejectionToast } from '@/features/dsl-import/use-import-rejection-toast'
 
 type AppImportFileDropProps = Pick<
   Extract<PageFileDropProps, { multiple?: false }>,
@@ -16,24 +15,14 @@ type AppImportFileDropProps = Pick<
 const { accept } = importFormats.app
 
 /** Accepts one app DSL file or package dropped anywhere on a page that lists apps. */
-export function AppImportFileDrop({ onFileSelect, className, ...props }: AppImportFileDropProps) {
-  const { t } = useTranslation(['app', 'datasetCreation'], { useSuspense: false })
+export function AppImportFileDrop({ className, ...props }: AppImportFileDropProps) {
+  const reportRejections = useImportRejectionToast(accept)
 
   return (
     <PageFileDrop
       {...props}
       accept={accept}
-      onFileSelect={onFileSelect}
-      onFilesReject={(rejections) => {
-        toast.error(
-          rejections.some(({ reason }) => reason === 'count')
-            ? t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' })
-            : t(($) => $['dslUploader.invalidFileType'], {
-                ns: 'app',
-                types: accept.replaceAll(',', ', '),
-              }),
-        )
-      }}
+      onFilesReject={reportRejections}
       className={cn('group/app-import-drop', className)}
     />
   )
