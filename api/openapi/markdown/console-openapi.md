@@ -9592,14 +9592,14 @@ match. Invalid IDs fail before the service and do not start a task.
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /features
-**Get workspace features and Console EndUser auth configuration availability**
+**Get workspace features and availability of Console EndUser entry points**
 
 Get feature availability and limits for the current workspace
-Preconditions: an admitted Console account has an active workspace; the
-Console feature flag comes only from trusted deployment configuration.
-Postconditions: preserve workspace features and report the Console-only
-configuration gate without changing WebApp login, Guest personal-Connection
-policies, runtime authorization, or state. Feature-query failures propagate unchanged.
+Preconditions: an admitted Console account has an active workspace, and
+trusted deployment configuration supplies the EndUser feature flags.
+Postconditions: preserve workspace features and report the independent
+workflow tool configuration and Web App Account login gates. Issue no
+credentials and change no state. Feature-query failures propagate unchanged.
 
 #### Responses
 
@@ -27319,6 +27319,7 @@ Expose Console feature entry points only after account admission.
 | members | [LimitationModel](#limitationmodel) |  | Yes |
 | model_load_balancing_enabled | boolean |  | Yes |
 | trigger_event | [Quota](#quota) |  | Yes |
+| webapp_account_login_enabled | boolean | Whether Account login is enabled for Web Apps and the personal Web App portal. | Yes |
 | webapp_copyright_enabled | boolean |  | Yes |
 | workflow_collaboration_enabled | boolean |  | Yes |
 | workflow_collaboration_upgrade_available | boolean |  | Yes |
