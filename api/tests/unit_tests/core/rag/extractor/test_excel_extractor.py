@@ -165,12 +165,19 @@ class TestExcelExtractor:
         workbook.create_sheet("Empty")
         path = tmp_path / "sample.xlsx"
         workbook.save(path)
-        tracked = _shim_for_workbook(load_workbook(path, data_only=True))
-        monkeypatch.setattr(excel_module, "load_workbook", lambda *_args, **_kwargs: tracked)
+        closed_workbooks: list[Workbook] = []
+        close = Workbook.close
+
+        def record_close(loaded_workbook: Workbook) -> None:
+            close(loaded_workbook)
+            closed_workbooks.append(loaded_workbook)
+
+        monkeypatch.setattr(Workbook, "close", record_close)
 
         docs = ExcelExtractor(str(path)).extract()
 
-        assert tracked.closed is True
+        assert len(closed_workbooks) == 1
+        assert closed_workbooks[0].sheetnames == ["Data", "Empty"]
         assert len(docs) == 2
         assert docs[0].page_content == '"Name":"Alice";"Link":"[Doc](https://example.com/doc)"'
         assert docs[1].page_content == '"Name":"";"Link":"123"'
