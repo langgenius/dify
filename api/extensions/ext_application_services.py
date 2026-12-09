@@ -61,6 +61,7 @@ from extensions.application_services.knowledge import (
     build_dataset_api_key_service,
     build_knowledge_services,
 )
+from extensions.application_services.knowledge_fs import KnowledgeFSServices, build_knowledge_fs_services
 from extensions.application_services.moderation import build_moderation_service
 from extensions.application_services.personal_access_token import build_personal_access_token_service
 from extensions.application_services.rbac import RBACServices, build_rbac_services
@@ -461,6 +462,7 @@ class ApplicationServices:
     log_export_email_repository: LogExportEmailRepository
     data_sources: DataSourceServices
     knowledge: KnowledgeServices
+    knowledge_fs: KnowledgeFSServices
     app_scoped_end_users: AppScopedEndUserServices
     webapp_access: WebAppAccessQueryService
     web_authentication: WebAuthenticationService
@@ -1089,6 +1091,7 @@ def build_application_services(
         ),
         data_sources=data_sources,
         knowledge=knowledge,
+        knowledge_fs=build_knowledge_fs_services(database_client=database_client, files=file_service),
         app_scoped_end_users=app_scoped_end_users,
         webapp_access=webapp_access,
         web_authentication=WebAuthenticationService(

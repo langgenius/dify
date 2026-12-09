@@ -1,17 +1,24 @@
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { ChangeEvent, KeyboardEvent } from 'react'
 import type { Recipient as RecipientItem } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
-  Popover,
-  PopoverPopup,
-  PopoverPortal,
-  PopoverPositioner,
-} from '@langgenius/dify-ui/popover'
-import { useCallback, useMemo, useRef, useState } from 'react'
+  Combobox,
+  ComboboxChips,
+  ComboboxInput,
+  ComboboxInputGroup,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxPopup,
+  ComboboxPortal,
+  ComboboxPositioner,
+  createComboboxItems,
+} from '@langgenius/dify-ui/combobox'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { isImeComposing } from '@/utils/ime'
 import EmailItem from './email-item'
-import { MemberList } from './member-list'
+import { memberMatches } from './filter-members'
+import { MemberOption } from './member-list'
 
 const i18nPrefix = 'nodes.humanInput'
 
@@ -19,163 +26,167 @@ type Props = {
   email: string
   value: RecipientItem[]
   list: AccountWithRoleResponse[]
+  labelId?: string
   onDelete: (recipient: RecipientItem) => void
   onSelect: (value: string) => void
   onAdd: (email: string) => void
   disabled?: boolean
 }
 
-const EmailInput = ({ email, value, list, onDelete, onSelect, onAdd, disabled = false }: Props) => {
-  const { t } = useTranslation(['workflow', 'workflowHumanInput'])
-  const inputRef = useRef<HTMLInputElement>(null)
-  const [isFocus, setIsFocus] = useState(false)
+const getRecipientKey = (recipient: RecipientItem) =>
+  (recipient.type === 'member' ? recipient.user_id : recipient.email) ?? ''
+
+const checkEmailValid = (email: string) => /^[^\s@]+@[^\s@][^\s.@]*\.[^\s@]+$/.test(email)
+
+const EmailInput = ({
+  email,
+  value,
+  list,
+  labelId,
+  onDelete,
+  onSelect,
+  onAdd,
+  disabled = false,
+}: Props) => {
+  const { t } = useTranslation(['workflowHumanInput'])
+  const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
-  const [searchKey, setSearchKey] = useState('')
+  const [highlighted, setHighlighted] = useState<string>()
 
-  const selectedEmails = useMemo(() => {
-    return value.map((item) => {
-      const member = list.find((account) => account.id === item.user_id)
-      return member ? { ...item, email: member.email, name: member.name } : item
-    })
-  }, [list, value])
-
-  const isErrorMember = useCallback(
-    (emailItem: RecipientItem) =>
-      emailItem.type === 'member' && list.every((item) => item.id !== emailItem.user_id),
+  const items = useMemo(
+    () =>
+      createComboboxItems(list, {
+        getValue: (account) => account.id,
+        getLabel: (account) => account.name,
+      }),
     [list],
   )
+  const searchValue = query.trim()
+  const popupOpen =
+    open && searchValue !== '' && list.some((account) => memberMatches(account, searchValue))
 
-  const placeholder = useMemo(() => {
-    return selectedEmails.length === 0 || isFocus
-      ? t(($) => $[`${i18nPrefix}.deliveryMethod.emailConfigure.memberSelector.placeholder`], {
-          ns: 'workflowHumanInput',
-        })
-      : ''
-  }, [selectedEmails, t, isFocus])
-
-  const setInputFocus = () => {
-    if (disabled) return
-    setIsFocus(true)
-    inputRef.current?.focus()
-  }
-
-  const handleValueChange = (e: ChangeEvent<HTMLInputElement>) => {
-    setSearchKey(e.target.value)
-    if (e.target.value.trim() === '') {
-      setOpen(false)
-      return
-    }
-    setOpen(true)
-  }
-
-  const handleSelect = (value: string) => {
-    setSearchKey('')
-    setOpen(false)
-    onSelect(value)
-    setInputFocus()
-  }
-
-  const checkEmailValid = (email: string) => {
-    const emailRegex = /^[^\s@]+@[^\s@][^\s.@]*\.[^\s@]+$/
-    return emailRegex.test(email)
-  }
-
-  const handleEmailAdd = () => {
-    const emailAddress = searchKey.trim()
+  const handleEmailAdd = (input: string) => {
+    const emailAddress = input.trim()
     if (!checkEmailValid(emailAddress)) return
-    if (value.some((item) => item.email === emailAddress)) return
-    if (list.some((item) => item.email === emailAddress)) {
-      const item = list.find((item) => item.email === emailAddress)!
-      onSelect(item.id)
-    } else {
-      onAdd(emailAddress)
-    }
-    setSearchKey('')
-    setOpen(false)
-  }
-
-  const handleInputBlur = () => {
-    setIsFocus(false)
-    handleEmailAdd()
-  }
-
-  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    e.stopPropagation()
-
-    if (e.key === 'Tab') {
-      setOpen(false)
-    } else if (e.key === 'Enter' || e.key === ' ' || e.key === ',') {
-      e.preventDefault()
-      handleEmailAdd()
-    } else if (e.key === 'Backspace') {
-      if (searchKey === '' && value.length > 0) {
-        e.preventDefault()
-        onDelete(value[value.length - 1]!)
-        setSearchKey('')
-        setOpen(false)
-      }
-    }
+    const member = list.find((item) => item.email === emailAddress)
+    if (value.some((item) => item.email === emailAddress || (member && item.user_id === member.id)))
+      return
+    if (member) onSelect(member.id)
+    else onAdd(emailAddress)
+    setQuery('')
   }
 
   return (
     <div className="p-1 pt-0">
-      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Multi-value input surface delegates background clicks to its text input while nested controls remain independently focusable. */}
-      <div
-        className={cn(
-          'flex max-h-24 min-h-16 flex-wrap overflow-y-auto rounded-lg border border-transparent bg-components-input-bg-normal p-2',
-          isFocus &&
-            'border-components-input-border-active bg-components-input-bg-active shadow-xs',
-          !disabled &&
-            'hover:border-components-input-border-hover hover:bg-components-input-bg-hover',
-        )}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) setInputFocus()
+      <Combobox<string, true, AccountWithRoleResponse>
+        multiple
+        modal={false}
+        openOnInputClick={false}
+        readOnly={disabled}
+        items={items}
+        filter={(account, search) => memberMatches(account, search.trim())}
+        value={value.map(getRecipientKey)}
+        inputValue={query}
+        open={popupOpen}
+        onOpenChange={setOpen}
+        onInputValueChange={setQuery}
+        onItemHighlighted={setHighlighted}
+        onValueChange={(next, details) => {
+          if (details.reason === 'escape-key') {
+            details.cancel()
+            return
+          }
+          const added = next.find((key) => !value.some((item) => getRecipientKey(item) === key))
+          if (added) {
+            setQuery('')
+            setOpen(false)
+            onSelect(added)
+            return
+          }
+          const removed = value.find((item) => !next.includes(getRecipientKey(item)))
+          if (removed) onDelete(removed)
         }}
       >
-        {selectedEmails.map((item) => (
-          <EmailItem
-            key={item.user_id || item.email}
-            email={email}
-            data={item as unknown as AccountWithRoleResponse}
-            onDelete={onDelete}
-            disabled={disabled}
-            isError={isErrorMember(item)}
-          />
-        ))}
-        {!disabled && (
-          <Popover open={open} onOpenChange={setOpen}>
-            <input
-              ref={inputRef}
-              className="h-6 min-w-41.5 appearance-none bg-transparent p-1 system-sm-regular text-components-input-text-filled caret-primary-600 outline-hidden placeholder:text-components-input-text-placeholder"
-              placeholder={placeholder}
-              onFocus={() => setIsFocus(true)}
-              onBlur={handleInputBlur}
-              value={searchKey}
-              onChange={handleValueChange}
-              onKeyDown={handleKeyDown}
-            />
-            <PopoverPortal>
-              <PopoverPositioner align="start" sideOffset={4} alignOffset={-40} anchor={inputRef}>
-                <PopoverPopup
-                  className="border-none bg-transparent p-0 shadow-none backdrop-blur-none"
-                  initialFocus={false}
-                  finalFocus={false}
-                >
-                  <MemberList
-                    searchValue={searchKey}
-                    list={list}
-                    value={value}
-                    onSearchChange={setSearchKey}
-                    onSelect={handleSelect}
-                    email={email}
-                    hideSearch
-                  />
-                </PopoverPopup>
-              </PopoverPositioner>
-            </PopoverPortal>
-          </Popover>
-        )}
-      </div>
+        <ComboboxInputGroup className="max-h-24 min-h-16 items-start overflow-y-auto p-2">
+          <ComboboxChips aria-labelledby={value.length ? labelId : undefined}>
+            {value.map((item) => {
+              const member = list.find((account) => account.id === item.user_id)
+              return (
+                <EmailItem
+                  key={getRecipientKey(item)}
+                  email={email}
+                  data={member ?? item}
+                  disabled={disabled}
+                  isError={item.type === 'member' && !member}
+                />
+              )
+            })}
+            {!disabled && (
+              <ComboboxInput
+                aria-labelledby={labelId}
+                placeholder={t(
+                  ($) =>
+                    $[`${i18nPrefix}.deliveryMethod.emailConfigure.memberSelector.placeholder`],
+                  { ns: 'workflowHumanInput' },
+                )}
+                className={cn(
+                  'h-6 min-w-41.5 py-1',
+                  value.length > 0 && 'not-focus:placeholder:text-transparent',
+                )}
+                onBlur={(event) => handleEmailAdd(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  event.stopPropagation()
+                  if (isImeComposing(event)) return
+                  if (event.key === 'Enter' && popupOpen && highlighted) return
+                  if (event.key === 'Enter' || event.key === ' ' || event.key === ',') {
+                    event.preventDefault()
+                    event.preventBaseUIHandler()
+                    handleEmailAdd(query)
+                  }
+                }}
+              />
+            )}
+          </ComboboxChips>
+        </ComboboxInputGroup>
+        <ComboboxPortal>
+          <ComboboxPositioner>
+            <ComboboxPopup>
+              <ComboboxList<AccountWithRoleResponse>>
+                {(account) => {
+                  const isSelected = value.some((item) => item.user_id === account.id)
+                  return (
+                    <ComboboxItem
+                      key={account.id}
+                      value={account.id}
+                      disabled={isSelected}
+                      className="group flex py-1 ps-2 pe-3"
+                    >
+                      <MemberOption account={account} email={email} />
+                      {isSelected ? (
+                        <div className="system-xs-regular text-text-tertiary">
+                          {t(
+                            ($) =>
+                              $[`${i18nPrefix}.deliveryMethod.emailConfigure.memberSelector.added`],
+                            { ns: 'workflowHumanInput' },
+                          )}
+                        </div>
+                      ) : (
+                        <div className="hidden system-xs-medium text-text-accent group-hover:block group-data-highlighted:block">
+                          {t(
+                            ($) =>
+                              $[`${i18nPrefix}.deliveryMethod.emailConfigure.memberSelector.add`],
+                            { ns: 'workflowHumanInput' },
+                          )}
+                        </div>
+                      )}
+                    </ComboboxItem>
+                  )
+                }}
+              </ComboboxList>
+            </ComboboxPopup>
+          </ComboboxPositioner>
+        </ComboboxPortal>
+      </Combobox>
     </div>
   )
 }

@@ -12,6 +12,7 @@ import type { ChatItem, ChatItemInTree, OnSend } from '@/app/components/base/cha
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { SpeechToTextTarget } from '@/app/components/base/voice-input/types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -20,6 +21,7 @@ import { agentComposerDraftAtom } from '@/features/agent-v2/agent-composer/store
 import { agentComposerModelAtom } from '@/features/agent-v2/agent-composer/store-modules/model'
 import { agentComposerPromptAtom } from '@/features/agent-v2/agent-composer/store-modules/prompt'
 import { deploymentEditionAtom } from '@/features/system-features/state'
+import { consoleQuery } from '@/service/console'
 import { buildChatConfig, getAgentSoulInputs, getAgentSoulInputsForm } from './chat-config'
 import { AgentPreviewChatConversation } from './chat-conversation'
 import styles from './chat-layout.module.css'
@@ -81,14 +83,20 @@ export function AgentPreviewChatSession({
   const prompt = useAtomValue(agentComposerPromptAtom)
   const currentModel = useAtomValue(agentComposerModelAtom)
   const composerDraft = useAtomValue(agentComposerDraftAtom)
+  const { data: fileUploadConfig, isPending: isFileUploadConfigPending } = useQuery(
+    consoleQuery.files.upload.get.queryOptions({
+      enabled: !!agentSoulConfig?.app_features?.file_upload?.enabled,
+    }),
+  )
   const config = useMemo(
     () =>
       buildChatConfig({
         agentSoulConfig,
         currentModel,
+        fileUploadConfig,
         prompt,
       }),
-    [agentSoulConfig, currentModel, prompt],
+    [agentSoulConfig, currentModel, fileUploadConfig, prompt],
   )
   const inputsForm = useMemo(() => getAgentSoulInputsForm(agentSoulConfig), [agentSoulConfig])
   const inputs = useMemo(() => getAgentSoulInputs(inputsForm), [inputsForm])
@@ -161,7 +169,7 @@ export function AgentPreviewChatSession({
       autoFocus={isEmptyChat ? inputAutoFocus : undefined}
       sendButtonLoading={sendButtonLoading}
       showFileUpload={false}
-      visionConfig={config.file_upload}
+      visionConfig={isFileUploadConfigPending ? undefined : config.file_upload}
       speechToTextConfig={config.speech_to_text}
       speechToTextTarget={speechToTextTarget}
       onBeforeSpeechToText={onBeforeSpeechToText}

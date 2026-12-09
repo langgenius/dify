@@ -14,7 +14,7 @@ from core.dify_builder.contract import KnowledgeChoiceDisabledReason
 from models.knowledge_fs import KnowledgeFSExternalAccessPolicy
 from services.dify_builder.errors import PreflightError
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 
 if TYPE_CHECKING:
     from services.dify_builder.agent.resources import ResourceRef
@@ -55,7 +55,7 @@ def _visible_spaces(
 
     sessions = session_factory.get_session_maker()
     try:
-        application = get_knowledge_fs_runtime(sessions).application
+        application = get_knowledge_fs_runtime(sessions).product
         page = application.list_spaces(
             tenant_id=tenant_id, account_id=account_id, page=1, limit=50, control_space_ids=ids
         )
