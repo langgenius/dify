@@ -74,13 +74,14 @@ class WebsiteJobClaimService:
     def _holds_weaker_evidence(self, ref: WebsiteJobRef) -> bool:
         if self._jobs.has_start_marker(ref):
             return True
-        # Results tie a workspace to a job only for a provider whose completed results are retained.
-        return ref.provider.traits.retains_completed_results and self._jobs.has_retained_results(ref)
+        # Legacy Firecrawl cache files prove ownership; a local Jina snapshot does not replace its receipt
+        # or start marker, which must have been recorded before dispatch.
+        return ref.provider is WebsiteCrawlProvider.FIRECRAWL and self._jobs.has_retained_results(ref)
 
     def _prove_remotely(self, credential: ProviderCredential, job_id: str) -> None:
         provider = credential.provider
         if not provider.traits.proves_job_ownership_remotely:
-            # The provider's job lookup is not authenticated per account, so access proves nothing.
+            # This provider offers no authenticated remote proof of job ownership.
             raise WebsiteCrawlJobError("Crawl job provider instance is not recorded")
         if not credential.api_key:
             raise WebsiteCrawlJobError("Provider credential cannot verify crawl job ownership")

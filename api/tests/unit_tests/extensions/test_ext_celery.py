@@ -740,6 +740,8 @@ class TestCelerySslCases:
             for module in DATASET_TASK_MODULES:
                 task_name = f"{module}.{module.rsplit('.', 1)[1]}"
                 assert task_name in registered
+            assert "tasks.jina_website_crawl_task" in DATASET_TASK_MODULES
+            assert celery_app.tasks["tasks.jina_website_crawl_task.jina_website_crawl_task"].queue == "dataset"
 
 
 class TestCommunityTelemetryCeleryCases:

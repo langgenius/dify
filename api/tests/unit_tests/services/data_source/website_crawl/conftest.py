@@ -1,8 +1,10 @@
 """The website crawl use cases wired as in production, over in-memory storage and scripted providers."""
 
 import datetime
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
+import httpx
 import pytest
 
 from domain.website_crawl.job_ref import WebsiteJobRef
@@ -12,6 +14,8 @@ from repositories.data_source.website_crawl_job_repository import WebsiteCrawlJo
 from services.data_source.website_crawl.access import WebsiteProviderAccess
 from services.data_source.website_crawl.claiming import WebsiteJobClaimService
 from services.data_source.website_crawl.crawling import WebsiteCrawlService
+from services.data_source.website_crawl.gateways.jina_reader import JinaReaderGateway
+from services.data_source.website_crawl.jina_crawl import JinaCrawlWorker
 from services.data_source.website_crawl.pages import WebsitePageService
 from services.data_source.website_crawl.retention import WebsiteCrawlRetentionService
 from services.data_source.website_crawl.stored_sources import WebsiteStoredSourceService
@@ -19,6 +23,7 @@ from tests.helpers.unit.services.website_crawl_fakes import (
     InMemoryKeyValueCache,
     InMemoryObjectStorage,
     InMemorySourceReferences,
+    MockTransportHttp,
     ScriptedGateway,
     StoredCredentials,
 )
@@ -38,6 +43,10 @@ class Clock:
         self.now += datetime.timedelta(**delta)
 
 
+def _unexpected_jina_request(request: httpx.Request) -> httpx.Response:
+    raise AssertionError(f"Unexpected Jina request: {request.method} {request.url}")
+
+
 @dataclass
 class CrawlWorld:
     storage: InMemoryObjectStorage = field(default_factory=InMemoryObjectStorage)
@@ -45,18 +54,25 @@ class CrawlWorld:
     credentials: StoredCredentials = field(default_factory=StoredCredentials)
     references: InMemorySourceReferences = field(default_factory=InMemorySourceReferences)
     clock: Clock = field(default_factory=Clock)
+    jina_handler: Callable[[httpx.Request], httpx.Response] = _unexpected_jina_request
+    jina_requests: list[httpx.Request] = field(default_factory=list)
+    jina_tasks: list[tuple[WebsiteJobRef, str, int, float]] = field(default_factory=list)
     gateways: dict[WebsiteCrawlProvider, ScriptedGateway] = field(
         default_factory=lambda: {
             WebsiteCrawlProvider.FIRECRAWL: ScriptedGateway(),
             WebsiteCrawlProvider.WATERCRAWL: ScriptedGateway(),
-            WebsiteCrawlProvider.JINA_READER: ScriptedGateway(),
         }
     )
 
     def __post_init__(self) -> None:
         firecrawl = self.gateways[WebsiteCrawlProvider.FIRECRAWL]
         watercrawl = self.gateways[WebsiteCrawlProvider.WATERCRAWL]
-        jina_reader = self.gateways[WebsiteCrawlProvider.JINA_READER]
+        self.jina_http = MockTransportHttp(self._read_jina)
+        self.jina = JinaReaderGateway(
+            reader_client=httpx.Client(transport=httpx.MockTransport(self._read_jina)),
+            http=self.jina_http,
+            clock=self.clock,
+        )
         self.job_store = WebsiteCrawlJobRepository(storage=self.storage, cache=self.cache)
         self.access = WebsiteProviderAccess(credentials=self.credentials)
         # Each provider is registered only for what it offers, as in production.
@@ -70,9 +86,9 @@ class CrawlWorld:
         self.pages = WebsitePageService(
             access=self.access,
             gateways=self.gateways,
+            jina=self.jina,
             job_page_readers={
                 WebsiteCrawlProvider.WATERCRAWL: watercrawl,
-                WebsiteCrawlProvider.JINA_READER: jina_reader,
             },
             jobs=self.job_store,
         )
@@ -81,10 +97,22 @@ class CrawlWorld:
             access=self.access,
             claims=self.claims,
             gateways=self.gateways,
+            jina=self.jina,
+            enqueue_jina=self._enqueue_jina,
             job_store=self.job_store,
             retention=self.retention,
             clock=self.clock,
         )
+        self.jina_worker = JinaCrawlWorker(access=self.access, reader=self.jina, jobs=self.job_store, clock=self.clock)
+
+    def _read_jina(self, request: httpx.Request) -> httpx.Response:
+        self.jina_requests.append(request)
+        return self.jina_handler(request)
+
+    def _enqueue_jina(self, ref: WebsiteJobRef, url: str, limit: int, expires: float) -> None:
+        # The broker boundary may deliver immediately, so ownership must already be durable.
+        assert self.job_store.has_receipt(ref)
+        self.jina_tasks.append((ref, url, limit, expires))
 
     def configure(
         self,

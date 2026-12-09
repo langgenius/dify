@@ -12,6 +12,7 @@ from core.helper.http_client_pooling import get_pooled_http_client
 from core.helper.ssrf_proxy import ssrf_proxy
 from core.plugin.impl.datasource import PluginDatasourceManager
 from core.plugin.impl.oauth import OAuthHandler
+from domain.website_crawl.job_ref import WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
@@ -53,6 +54,7 @@ from services.data_source.provider_service import DatasourceProviderService
 from services.data_source.website_crawl.access import WebsiteProviderAccess
 from services.data_source.website_crawl.claiming import WebsiteJobClaimService
 from services.data_source.website_crawl.contracts import (
+    JinaReader,
     WebsiteCrawlCredentialReader,
     WebsiteCrawlGateway,
     WebsiteJobPageReader,
@@ -64,6 +66,7 @@ from services.data_source.website_crawl.gateways.credentials import DatasourceCr
 from services.data_source.website_crawl.gateways.firecrawl import FirecrawlGateway
 from services.data_source.website_crawl.gateways.jina_reader import JinaReaderGateway
 from services.data_source.website_crawl.gateways.watercrawl import WaterCrawlGateway
+from services.data_source.website_crawl.jina_crawl import JinaCrawlWorker
 from services.data_source.website_crawl.pages import WebsitePageService
 from services.data_source.website_crawl.retention import WebsiteCrawlRetentionService
 from services.data_source.website_crawl.stored_sources import WebsiteStoredSourceService
@@ -219,6 +222,7 @@ class _WebsiteGateways:
     """The provider gateways, grouped by what each provider offers."""
 
     crawl: Mapping[WebsiteCrawlProvider, WebsiteCrawlGateway]
+    jina: JinaReader
     job_pages: Mapping[WebsiteCrawlProvider, WebsiteJobPageReader]
     verifiers: Mapping[WebsiteCrawlProvider, WebsiteJobVerifier]
 
@@ -238,6 +242,8 @@ def build_website_crawl_services(
             access=access,
             claims=claims,
             gateways=gateways.crawl,
+            jina=gateways.jina,
+            enqueue_jina=_enqueue_jina_crawl,
             job_store=job_store,
             retention=WebsiteCrawlRetentionService(jobs=job_store, references=documents),
             clock=utc_now,
@@ -246,7 +252,11 @@ def build_website_crawl_services(
             claims=claims,
             stored_sources=WebsiteStoredSourceService(access=access),
             pages=WebsitePageService(
-                access=access, gateways=gateways.crawl, job_page_readers=gateways.job_pages, jobs=job_store
+                access=access,
+                gateways=gateways.crawl,
+                jina=gateways.jina,
+                job_page_readers=gateways.job_pages,
+                jobs=job_store,
             ),
         ),
     )
@@ -263,8 +273,19 @@ def build_website_pages_for_worker(*, database_client: sessionmaker[Session]) ->
     return WebsitePageService(
         access=_website_access_for_worker(database_client),
         gateways=gateways.crawl,
+        jina=gateways.jina,
         job_page_readers=gateways.job_pages,
         jobs=_website_crawl_job_repository(),
+    )
+
+
+def build_jina_crawl_for_worker(*, database_client: sessionmaker[Session]) -> JinaCrawlWorker:
+    """Wire the Jina background worker over the scoped job store and current workspace credentials."""
+    return JinaCrawlWorker(
+        access=_website_access_for_worker(database_client),
+        reader=_jina_reader_gateway(),
+        jobs=_website_crawl_job_repository(),
+        clock=utc_now,
     )
 
 
@@ -287,21 +308,31 @@ def _website_access_for_worker(database_client: sessionmaker[Session]) -> Websit
 def _website_gateways() -> _WebsiteGateways:
     firecrawl = FirecrawlGateway(http=ssrf_proxy)
     watercrawl = WaterCrawlGateway(http=ssrf_proxy)
-    # Pooled clients avoid a new connection per request. The bounded read/connect timeouts make a stalled
-    # Jina endpoint fail fast instead of pinning a worker.
-    jina_reader = JinaReaderGateway(
-        reader_client=get_pooled_http_client("website:jinareader", _build_jina_http_client),
-        adaptive_crawl_client=get_pooled_http_client("website:adaptivecrawl", _build_jina_http_client),
-    )
     return _WebsiteGateways(
         crawl={
             WebsiteCrawlProvider.FIRECRAWL: firecrawl,
             WebsiteCrawlProvider.WATERCRAWL: watercrawl,
-            WebsiteCrawlProvider.JINA_READER: jina_reader,
         },
-        job_pages={WebsiteCrawlProvider.WATERCRAWL: watercrawl, WebsiteCrawlProvider.JINA_READER: jina_reader},
+        jina=_jina_reader_gateway(),
+        job_pages={WebsiteCrawlProvider.WATERCRAWL: watercrawl},
         verifiers={WebsiteCrawlProvider.FIRECRAWL: firecrawl, WebsiteCrawlProvider.WATERCRAWL: watercrawl},
     )
+
+
+def _jina_reader_gateway() -> JinaReaderGateway:
+    """Use the pooled client for single reads and the SSRF-safe owner for multi-page reads."""
+    return JinaReaderGateway(
+        reader_client=get_pooled_http_client("website:jinareader", _build_jina_http_client),
+        http=ssrf_proxy,
+        clock=utc_now,
+    )
+
+
+def _enqueue_jina_crawl(ref: WebsiteJobRef, url: str, limit: int, expires: float) -> None:
+    """Dispatch the already-recorded job, never placing provider credentials in its task payload."""
+    from tasks.jina_website_crawl_task import jina_website_crawl_task
+
+    jina_website_crawl_task.apply_async(args=(ref.workspace_id, ref.job_id, url, limit), expires=expires)
 
 
 def _website_crawl_job_repository() -> WebsiteCrawlJobRepository:

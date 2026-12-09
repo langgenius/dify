@@ -214,10 +214,11 @@ describe('JinaReader', () => {
       expect(mockRouterPush).not.toHaveBeenCalled()
     })
 
-    it('should handle preview action on crawled result', async () => {
+    it('should clear the previous job when previewing a single-page result', async () => {
       const user = userEvent.setup()
-      const mockCreateTask = createJinaReaderTask as Mock
+      const mockCreateTask = vi.mocked(createJinaReaderTask)
       const onPreview = vi.fn()
+      const jobId = 'jina-00000000000000000000000000000001'
       const crawlResultData = {
         title: 'Preview Test',
         content: '# Content',
@@ -225,12 +226,31 @@ describe('JinaReader', () => {
         url: 'https://preview.com',
       }
 
-      mockCreateTask.mockResolvedValueOnce({ data: crawlResultData })
+      mockCreateTask
+        .mockResolvedValueOnce({ status: 'active', job_id: jobId })
+        .mockResolvedValueOnce({ status: 'active', data: crawlResultData })
+      vi.mocked(checkJinaReaderTaskStatus).mockResolvedValueOnce({
+        status: 'completed',
+        job_id: jobId,
+        current: 1,
+        total: 1,
+        data: [createCrawlResultItem({ title: 'Previous Page' })],
+        time_consuming: 1,
+      })
 
       const props = createDefaultProps({ onPreview })
 
-      render(<JinaReader {...props} />)
+      const { rerender } = render(<JinaReader {...props} />)
       const input = screen.getByRole('textbox')
+      await user.type(input, 'https://example.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
+      expect(await screen.findByText('Previous Page')).toBeInTheDocument()
+      expect(props.onJobIdChange).toHaveBeenLastCalledWith(jobId)
+
+      rerender(
+        <JinaReader {...props} crawlOptions={{ ...props.crawlOptions, crawl_sub_pages: false }} />,
+      )
+      await user.clear(input)
       await user.type(input, 'https://preview.com')
       await user.click(screen.getByRole('button', { name: /run/i }))
 
@@ -238,6 +258,7 @@ describe('JinaReader', () => {
       await waitFor(() => {
         expect(screen.getByText('Preview Test')).toBeInTheDocument()
       })
+      expect(props.onJobIdChange).toHaveBeenLastCalledWith('')
 
       const previewButton = screen.getByText('datasetCreation.stepOne.website.preview')
       await user.click(previewButton)

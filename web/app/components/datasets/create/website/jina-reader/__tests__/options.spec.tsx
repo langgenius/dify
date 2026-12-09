@@ -29,15 +29,14 @@ it('edits Jina crawl options while preserving the other crawl settings', async (
     )
   }
   render(<Harness />)
+  expect(screen.queryByRole('checkbox', { name: /useSitemap/ })).not.toBeInTheDocument()
   await user.click(screen.getByRole('checkbox', { name: /crawlSubPage/ }))
-  await user.click(screen.getByRole('checkbox', { name: /useSitemap/ }))
   const limit = screen.getByDisplayValue('10')
   await user.clear(limit)
   await user.type(limit, '50')
   expect(onChange).toHaveBeenLastCalledWith({
     ...initial,
     crawl_sub_pages: false,
-    use_sitemap: true,
     limit: 50,
   })
 })
