@@ -55,7 +55,7 @@ it('reveals the plan and all usage together when both billing queries have data'
   expect(screen.queryByRole('progressbar', { name: 'common.loading' })).not.toBeInTheDocument()
 })
 
-it('renders annotation usage only from returned data and preserves zero as an unlimited quota', async () => {
+it('renders annotation usage only from returned data and shows a zero limit as unlimited without usage', async () => {
   const queryClient = createConsoleQueryClient()
   const { wrapper } = createConsoleQueryWrapper({ queryClient, features: null })
   render(<AnnotationUsage />, { wrapper })
@@ -68,8 +68,9 @@ it('renders annotation usage only from returned data and preserves zero as an un
   const annotation = await screen.findByRole('group', {
     name: 'billing.annotatedResponse.quotaTitle',
   })
-  expect(within(annotation).getByText('4')).toBeInTheDocument()
-  expect(within(annotation).getByText('billing.plansCommon.unlimited')).toBeInTheDocument()
+  expect(within(annotation).getByTestId('billing-quota-value').textContent).toBe(
+    'billing.plansCommon.unlimited',
+  )
 })
 
 function renderBillingQuotas(limit: number, usage: number) {
@@ -117,17 +118,70 @@ it.each([
 it('renders unlimited trigger event and App Runs quotas without a meter when limit is -1', async () => {
   renderBillingQuotas(-1, 25)
 
-  for (const name of ['billing.usagePage.triggerEvents', 'billing.usagePage.appRuns']) {
+  for (const [name, value] of [
+    ['billing.usagePage.triggerEvents', 'billing.plansCommon.unlimited'],
+    ['billing.usagePage.appRuns', 'billing.pricing.runs.unlimited'],
+  ] as const) {
     const quota = within(await screen.findByRole('group', { name }))
-    expect(quota.getByTestId('billing-quota-value')).toHaveTextContent(
-      '25/billing.plansCommon.unlimited',
-    )
+    expect(quota.getByTestId('billing-quota-value').textContent).toBe(value)
     expect(quota.queryByRole('meter')).not.toBeInTheDocument()
   }
 
   const apps = within(screen.getByRole('group', { name: 'billing.usagePage.buildApps' }))
   expect(apps.getByText('billing.plansCommon.unlimited')).toBeInTheDocument()
 })
+
+it('orders the Cloud plan usage cards as in the Billing usage design', async () => {
+  renderBillingQuotas(100, 25)
+  await screen.findByRole('group', { name: 'billing.usagePage.appRuns' })
+
+  const cardNames = screen
+    .getAllByRole('group')
+    .map((card) => document.getElementById(card.getAttribute('aria-labelledby') ?? '')?.textContent)
+  expect(cardNames).toEqual([
+    'billing.usagePage.teamMembers',
+    'billing.usagePage.buildApps',
+    'billing.usagePage.appRuns',
+    'billing.usagePage.knowledgeDocuments',
+    'billing.usagePage.vectorSpace',
+    'billing.usagePage.annotationQuota',
+    'billing.usagePage.triggerEvents',
+    'billing.usagePage.appRequestRateLimit',
+    'billing.usagePage.knowledgeRequestRateLimit',
+    'billing.usagePage.documentProcessing',
+    'billing.usagePage.workflowExecutionQueue',
+  ])
+})
+
+it.each([
+  { limit: -1, value: 'billing.plansCommon.unlimited', thresholdHelp: false },
+  { limit: 900, value: '< 50/900MB', thresholdHelp: true },
+])(
+  'explains the 50 MB storage threshold only for a limited quota ($limit)',
+  async ({ limit, value, thresholdHelp }) => {
+    const user = userEvent.setup()
+    const { queryClient, wrapper } = createConsoleQueryWrapper({
+      systemFeatures: { deployment_edition: 'CLOUD' },
+      features: { billing: { subscription: { plan: 'professional' } } },
+    })
+    queryClient.setQueryData(consoleQuery.features.vectorSpace.get.queryKey(), {
+      size: 10,
+      limit,
+      usage_unknown: false,
+    })
+    render(<Billing />, { wrapper })
+
+    const storage = within(
+      await screen.findByRole('group', { name: 'billing.usagePage.vectorSpace' }),
+    )
+    expect(storage.getByTestId('billing-quota-value').textContent).toBe(value)
+    await user.click(storage.getByRole('button', { name: 'billing.usagePage.vectorSpace' }))
+    expect(await screen.findByText('billing.usagePage.vectorSpaceTooltip')).toBeInTheDocument()
+    expect(screen.queryByText('billing.usagePage.storageThresholdTooltip') !== null).toBe(
+      thresholdHelp,
+    )
+  },
+)
 
 it('omits the App Runs card when Billing does not report App Runs', async () => {
   const { queryClient, wrapper } = createConsoleQueryWrapper({
