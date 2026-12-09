@@ -289,7 +289,7 @@
   "roster.deleteDialog.inputPlaceholder": "Agentin adını daxil edin",
   "roster.deleteDialog.title": "{{name}} silinsin?",
   "roster.deleteFailed": "Agenti silmək mümkün olmadı.",
-  "roster.dropDSLToCreateAgent": "Agent yaratmaq üçün agent paketini və ya DSL faylını buraya buraxın",
+  "roster.dropDSLToCreateAgent": "Agent yaratmaq üçün .ifpkg və ya DSL faylını buraya buraxın",
   "roster.duplicateDialog.description": "{{name}} agentinin surətini yaradın və onun agent kimliyini fərdiləşdirin.",
   "roster.duplicateDialog.title": "Agentin surətinin yaradılması",
   "roster.duplicateForm.changeIcon": "{{name}} agentinin surətinin nişanını dəyiş",

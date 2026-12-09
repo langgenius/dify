@@ -289,7 +289,7 @@
   "roster.deleteDialog.inputPlaceholder": "エージェント名を入力",
   "roster.deleteDialog.title": "{{name}} を削除しますか？",
   "roster.deleteFailed": "エージェントの削除に失敗しました。",
-  "roster.dropDSLToCreateAgent": "エージェントパッケージまたは DSL ファイルをここにドロップしてエージェントを作成",
+  "roster.dropDSLToCreateAgent": ".ifpkg または DSL ファイルをここにドロップしてエージェントを作成",
   "roster.duplicateDialog.description": "{{name}} のコピーを作成し、その Agent ID 情報をカスタマイズします。",
   "roster.duplicateDialog.title": "エージェントを複製",
   "roster.duplicateForm.changeIcon": "{{name}} の複製アイコンを変更",

@@ -289,7 +289,7 @@
   "roster.deleteDialog.inputPlaceholder": "Enter agent name",
   "roster.deleteDialog.title": "Delete {{name}}?",
   "roster.deleteFailed": "Failed to delete agent.",
-  "roster.dropDSLToCreateAgent": "Drop an agent package or DSL file here to create an agent",
+  "roster.dropDSLToCreateAgent": "Drop an .ifpkg or DSL file here to create an agent",
   "roster.duplicateDialog.description": "Create a copy of {{name}} and customize its Agent identity.",
   "roster.duplicateDialog.title": "Duplicate agent",
   "roster.duplicateForm.changeIcon": "Change duplicate icon for {{name}}",

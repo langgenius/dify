@@ -289,7 +289,7 @@
   "roster.deleteDialog.inputPlaceholder": "Nhập tên tác nhân",
   "roster.deleteDialog.title": "Xóa {{name}}?",
   "roster.deleteFailed": "Xóa tác nhân thất bại.",
-  "roster.dropDSLToCreateAgent": "Thả gói tác nhân hoặc tệp DSL vào đây để tạo tác nhân",
+  "roster.dropDSLToCreateAgent": "Thả tệp .ifpkg hoặc DSL vào đây để tạo tác nhân",
   "roster.duplicateDialog.description": "Tạo một bản sao của {{name}} và tùy chỉnh danh tính Agent của nó.",
   "roster.duplicateDialog.title": "Nhân bản tác nhân",
   "roster.duplicateForm.changeIcon": "Đổi biểu tượng bản sao cho {{name}}",

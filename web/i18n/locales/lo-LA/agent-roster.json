@@ -289,7 +289,7 @@
   "roster.deleteDialog.inputPlaceholder": "ປ້ອນຊື່ຕົວແທນ",
   "roster.deleteDialog.title": "ລຶບ {{name}} ບໍ?",
   "roster.deleteFailed": "ລຶບຕົວແທນບໍ່ສຳເລັດ.",
-  "roster.dropDSLToCreateAgent": "ວາງແພັກເກດຕົວແທນ ຫຼື ໄຟລ໌ DSL ທີ່ນີ້ເພື່ອສ້າງຕົວແທນ",
+  "roster.dropDSLToCreateAgent": "ວາງໄຟລ໌ .ifpkg ຫຼື DSL ທີ່ນີ້ເພື່ອສ້າງຕົວແທນ",
   "roster.duplicateDialog.description": "ສ້າງສຳເນົາຂອງ {{name}} ແລະ ປັບແຕ່ງຕົວຕົນຂອງຕົວແທນ.",
   "roster.duplicateDialog.title": "ສ້າງສຳເນົາຕົວແທນ",
   "roster.duplicateForm.changeIcon": "ປ່ຽນໄອຄອນສຳເນົາສຳລັບ {{name}}",
