@@ -2,7 +2,9 @@ schema: behavior-driven
 
 context: |
   Write OpenSpec artifacts in English.
-  Canonical specs describe current behavior. Record proposed behavior changes as delta specs under openspec/changes/.
+  Canonical specs on the main branch describe current behavior. Propose changes by editing the affected specs in openspec/specs/ directly on the PR branch.
+  The proposal summary and design can be shared in a linked GitHub issue, as plain text or as a link to an internal knowledge base.
+  The delta workflow remains available for existing changes under openspec/changes/.
   Follow the nearest AGENTS.md for implementation and verification guidance.
 
 rules:
