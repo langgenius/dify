@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from enum import StrEnum
 from functools import partial
@@ -58,7 +58,7 @@ from controllers.openapi._models import (
     SkillVersionRow,
 )
 from controllers.openapi._multipart import folder_streams
-from controllers.openapi._upload import UploadParts, file_fields
+from controllers.openapi._upload import UploadPart, file_fields
 from controllers.openapi.auth.requirements import (
     EDITOR_ROLES,
     WORKSPACE_READ_GUARDS,
@@ -67,8 +67,10 @@ from controllers.openapi.auth.requirements import (
     Requirement,
     workspace_write_guards,
 )
+from libs.archive_reader import ArchiveUnreadableError, read_archive
 from libs.archive_writer import (
     ArchiveEmptyError,
+    ArchiveEntry,
     ArchiveError,
     ArchiveLimitKind,
     ArchiveLimits,
@@ -76,7 +78,9 @@ from libs.archive_writer import (
     ArchivePathError,
     ArchiveTooLargeError,
     StrictPathPolicy,
+    chunks_of,
     entries_from_folder,
+    is_os_junk,
     write_archive,
 )
 from machinery.context import RequestContext
@@ -129,9 +133,17 @@ _NO_HINTS: Final[Mapping[type[OpenApiError], HintsFor]] = MappingProxyType({})
 
 _IMPORT_FILENAME: Final = "skill.zip"
 
+
+def _size_limit_text(limit: int) -> str:
+    """Show an exact configured limit in bytes or whole MiB."""
+    if limit % BYTES_PER_MIB:
+        return f"{limit} bytes"
+    return f"{limit // BYTES_PER_MIB} MiB"
+
+
 _LIMIT_MESSAGES: Final[Mapping[ArchiveLimitKind, Callable[[int], str]]] = {
     ArchiveLimitKind.ENTRIES: lambda limit: f"The skill folder has more than {limit} files",
-    ArchiveLimitKind.BYTES: lambda limit: f"The skill folder is over {limit // BYTES_PER_MIB} MiB",
+    ArchiveLimitKind.BYTES: lambda limit: f"The skill folder is over {_size_limit_text(limit)}",
 }
 
 _READ_GUARDS: Final = (
@@ -172,14 +184,15 @@ def _relaying_service_errors(*, hints: Mapping[type[OpenApiError], HintsFor] = _
         raise rejection from error
 
 
-def _name_conflict_hints(error: SkillManagementServiceError, *, workspace_id: str) -> list[Hint]:
+def _name_conflict_hints(error: SkillManagementServiceError, *, workspace_id: str, source_field: str) -> list[Hint]:
+    """For a name conflict, suggest overwriting with the same input source or finding the skill."""
     skill_id = error.details.get(SkillErrorDetail.SKILL_ID)
     if skill_id is not None:
         return [
             Hint(
                 summary="Overwrite the existing skill instead",
                 op=op_of(SkillImportApi.post),
-                input={"workspace_id": workspace_id, "skill_id": skill_id, "files": None},
+                input={"workspace_id": workspace_id, "skill_id": skill_id, source_field: None},
             )
         ]
     name = error.details.get(SkillErrorDetail.NAME)
@@ -213,16 +226,42 @@ def _archive_rejection(error: ArchiveError) -> OpenApiError:
         return SkillPackageInvalid(str(error), details=[detail])
     if isinstance(error, ArchiveEmptyError):
         return SkillPackageInvalid("The skill folder has no files")
+    if isinstance(error, ArchiveUnreadableError):
+        return SkillPackageInvalid(str(error))
     raise error
 
 
-def _archive_of(folder: UploadParts) -> bytes:
+def _entries_from_zip(part: UploadPart) -> list[ArchiveEntry]:
+    """Read an uploaded ZIP within skill import limits and retain file paths for shared path validation."""
+    max_bytes = max_skill_archive_bytes()
+    content = part.stream.read(max_bytes + 1)
+    if len(content) > max_bytes:
+        raise SkillPackageTooLarge(f"The skill ZIP is over {_size_limit_text(max_bytes)}")
+    limits = ArchiveLimits(
+        max_entries=dify_config.SKILL_PACKAGE_MAX_ENTRIES,
+        max_bytes=min(max_bytes, dify_config.SKILL_PACKAGE_MAX_UNCOMPRESSED_BYTES),
+    )
+    return [
+        ArchiveEntry(member.path, chunks_of(BytesIO(member.content)))
+        for member in read_archive(content, limits)
+        if not is_os_junk(member.path)
+    ]
+
+
+def _archive_of(body: SkillImportPayload) -> bytes:
+    """Convert one validated import source to a bounded, path-checked ZIP or report an import error."""
     options = ArchiveOptions(
         StrictPathPolicy(),
         ArchiveLimits(max_entries=dify_config.SKILL_PACKAGE_MAX_ENTRIES, max_bytes=max_skill_archive_bytes()),
     )
     try:
-        result = write_archive(entries_from_folder(folder_streams(folder)), options)
+        entries: Iterable[ArchiveEntry]
+        if body.archive is not None:
+            entries = _entries_from_zip(body.archive)
+        else:
+            assert body.files is not None  # The request model requires exactly one source.
+            entries = entries_from_folder(folder_streams(body.files))
+        result = write_archive(entries, options)
     except ArchiveError as error:
         raise _archive_rejection(error) from error
     try:
@@ -393,9 +432,10 @@ class SkillImportApi(Resource):
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         effect=Effect.DESTRUCTIVE,
-        summary="Create a skill from a folder, or overwrite a skill's draft with one",
+        summary="Create a skill draft or overwrite one from a folder or ZIP package",
         examples=(
-            Example(title="Create a skill", input={"files": {"SKILL.md": "./my-skill/SKILL.md"}}),
+            Example(title="Create a skill from a folder", input={"files": {"SKILL.md": "./my-skill/SKILL.md"}}),
+            Example(title="Create a skill from a ZIP package", input={"archive": "./my-skill.zip"}),
             Example(
                 title="Overwrite a skill's draft",
                 input={
@@ -413,16 +453,17 @@ class SkillImportApi(Resource):
         ),
     )
     def post(self, ctx: RequestContext, workspace_id: str, *, body: SkillImportPayload):
-        """Import an admitted editor's validated folder, returning a count of file entries only.
+        """Import an admitted editor's folder or ZIP, returning a count of file entries only.
 
         Creates a draft (201) or overwrites it (200), relaying archive and service errors.
         Import never publishes. ``draft_hash`` is the draft's ``updated_at`` in whole seconds,
         so an edit made in the same second as the export is not detected.
         """
-        content = _archive_of(body.files)
+        content = _archive_of(body)
         workspace = ctx.active_workspace_id
+        source_field = "files" if body.archive is None else "archive"
         name_conflict_hints: Mapping[type[OpenApiError], HintsFor] = {
-            SkillNameConflict: partial(_name_conflict_hints, workspace_id=workspace)
+            SkillNameConflict: partial(_name_conflict_hints, workspace_id=workspace, source_field=source_field)
         }
         service = SkillManagementService()
         with _relaying_service_errors(hints=name_conflict_hints):

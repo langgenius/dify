@@ -336,6 +336,80 @@ def test_import_with_skill_id_overwrites(monkeypatch: pytest.MonkeyPatch) -> Non
     assert response.hints[0].op == "publish.skill"
 
 
+_VALID_SKILL_MD = b"---\nname: expense-sop\ndescription: How to file expenses\n---\n# Expenses\n"
+
+
+def _zip_package(files: Mapping[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+    return buffer.getvalue()
+
+
+def _import_zip(app: Flask, content: bytes, **fields: str) -> tuple[SkillImportResponse, int]:
+    @accepts(body=SkillImportPayload)
+    def handler(*, body: SkillImportPayload) -> tuple[SkillImportResponse, int]:
+        return cast(tuple[SkillImportResponse, int], _call(SkillImportApi(), SkillImportApi.post, body=body))
+
+    data = {"archive": (io.BytesIO(content), "expense-sop.zip"), **{key: f'"{value}"' for key, value in fields.items()}}
+    with app.test_request_context("/x", method="POST", data=data, content_type="multipart/form-data"):
+        return handler()
+
+
+def test_zip_import_creates_and_overwrites_a_draft_without_publishing(app: Flask) -> None:
+    archive = _zip_package({"expense-sop/SKILL.md": _VALID_SKILL_MD, "expense-sop/scripts/main.py": b"print(1)\n"})
+    created, status = _import_zip(app, archive)
+    assert (status, created.name, created.file_count) == (201, "expense-sop", 2)
+
+    replacement = _zip_package({"SKILL.md": _VALID_SKILL_MD})
+    updated, status = _import_zip(app, replacement, skill_id=created.id, draft_hash=created.draft_hash)
+    assert (status, updated.id, updated.file_count) == (200, created.id, 1)
+    skill = SkillManagementService().get_skill(tenant_id=WORKSPACE_ID, skill_id=created.id)
+    assert skill["latest_published_version_id"] is None
+    assert [file["path"] for file in skill["files"]] == ["SKILL.md"]
+
+
+def test_zip_import_does_not_overwrite_a_draft_with_a_stale_hash(app: Flask) -> None:
+    initial, _ = _import({"SKILL.md": _VALID_SKILL_MD, "keep.py": b"print(1)\n"})
+    archive = _zip_package({"SKILL.md": _VALID_SKILL_MD})
+    with pytest.raises(DraftChanged):
+        _import_zip(app, archive, skill_id=initial.id, draft_hash=str(int(initial.draft_hash) - 1))
+    skill = SkillManagementService().get_skill(tenant_id=WORKSPACE_ID, skill_id=initial.id)
+    assert {file["path"] for file in skill["files"]} == {"SKILL.md", "keep.py"}
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (b"not a ZIP", "not a zip archive"),
+        (_zip_package({"SKILL.md": _VALID_SKILL_MD, "a/../b": b"x"}), "a/../b"),
+        (_zip_package({"README.md": b"no skill"}), "SKILL.md"),
+    ],
+    ids=["unreadable", "invalid-path", "missing-manifest"],
+)
+def test_zip_import_rejects_invalid_packages(app: Flask, content: bytes, message: str) -> None:
+    with pytest.raises(SkillPackageInvalid, match=message):
+        _import_zip(app, content)
+
+
+@pytest.mark.parametrize(
+    ("limit", "content"),
+    [
+        ({"UPLOAD_SKILL_FILE_SIZE_LIMIT": 1}, b"x" * (BYTES_PER_MIB + 1)),
+        ({"SKILL_PACKAGE_MAX_UNCOMPRESSED_BYTES": 512}, _zip_package({"SKILL.md": b"x" * 1024})),
+        ({"SKILL_PACKAGE_MAX_ENTRIES": 1}, _zip_package({"SKILL.md": _VALID_SKILL_MD, "extra.txt": b"x"})),
+    ],
+    ids=["upload-bytes", "expanded-bytes", "entries"],
+)
+def test_zip_import_rejects_oversized_packages(
+    app: Flask, config_overrides: Callable[..., None], limit: Record, content: bytes
+) -> None:
+    config_overrides(**limit)
+    with pytest.raises(SkillPackageTooLarge):
+        _import_zip(app, content)
+
+
 @pytest.mark.parametrize("overwrite", [False, True], ids=["create", "overwrite"])
 @pytest.mark.parametrize("script_path", ["check.py", "scripts/check.py", "scripts/tools/check.py"])
 def test_import_file_count_excludes_directories(overwrite: bool, script_path: str) -> None:
@@ -438,6 +512,7 @@ def test_import_part_cap_counts_files_and_fields(
 
     @accepts(body=SkillImportPayload)
     def handler(*, body: SkillImportPayload) -> int:
+        assert body.files is not None
         return len(body.files)
 
     def post(*paths: str) -> FlaskRequestContext:
@@ -479,8 +554,14 @@ def test_import_only_junk_is_rejected() -> None:
             "SKILL.md",
         ),
         ({"files[SKILL.md]": (io.BytesIO(b"x"), "SKILL.md"), "force": "true"}, UnprocessableEntity, None),
+        (
+            {"files[SKILL.md]": (io.BytesIO(b"x"), "SKILL.md"), "archive": (io.BytesIO(b"x"), "skill.zip")},
+            UnprocessableEntity,
+            None,
+        ),
+        ({}, UnprocessableEntity, None),
     ],
-    ids=["same-path-twice", "unknown-field"],
+    ids=["same-path-twice", "unknown-field", "both-sources", "no-source"],
 )
 def test_import_body_is_rejected_before_parsing(
     app: Flask, data: Record, error_type: type[Exception], match: str | None

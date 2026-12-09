@@ -2963,7 +2963,7 @@ accepted.
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
 ### [POST] /workspaces/{workspace_id}/skills/imports
-**Import an admitted editor's validated folder, returning a count of file entries only**
+**Import an admitted editor's folder or ZIP, returning a count of file entries only**
 
 Creates a draft (201) or overwrites it (200), relaying archive and service errors.
 Import never publishes. ``draft_hash`` is the draft's ``updated_at`` in whole seconds,
@@ -5525,10 +5525,13 @@ Pagination for GET /account/sessions. Strict (extra='forbid').
 
 #### SkillImportPayload
 
+An import has exactly one file source. None means the source was omitted.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+| archive | binary | A skill ZIP package; alternative to files | No |
 | draft_hash | string | From describe.skill; rejects the overwrite if the draft changed since | No |
-| files | object | The skill folder; SKILL.md at its root | Yes |
+| files | object | The skill folder; SKILL.md at its root | No |
 | skill_id | string | Overwrite this skill's draft; omit to create a new skill | No |
 
 #### SkillImportResponse

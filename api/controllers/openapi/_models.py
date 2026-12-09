@@ -1488,9 +1488,15 @@ class SkillPublishResponse(SkillVersionRow, Hinted):
 
 
 class SkillImportPayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    """An import has exactly one file source. None means the source was omitted."""
 
-    files: UploadParts = Field(description="The skill folder; SKILL.md at its root")
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={"oneOf": [{"required": ["files"]}, {"required": ["archive"]}]},
+    )
+
+    files: UploadParts | SkipJsonSchema[None] = Field(None, description="The skill folder; SKILL.md at its root")
+    archive: UploadPart | SkipJsonSchema[None] = Field(None, description="A skill ZIP package; alternative to files")
     skill_id: UUIDStr | None = Field(None, description="Overwrite this skill's draft; omit to create a new skill")
     draft_hash: str | None = Field(
         None,
@@ -1504,6 +1510,13 @@ class SkillImportPayload(BaseModel):
         if value is not None and info.data.get("skill_id") is None:
             raise ValueError("draft_hash only applies to an overwrite; give skill_id too")
         return value
+
+    @model_validator(mode="after")
+    def _one_source(self) -> Self:
+        """Return a request with one import source, or reject it before dispatch."""
+        if (self.files is None) == (self.archive is None):
+            raise ValueError("Provide exactly one of files or archive")
+        return self
 
 
 class SkillImportResponse(Hinted):

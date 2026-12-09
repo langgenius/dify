@@ -182,6 +182,14 @@ def test_input_schemas_are_flat_shallow_and_described(ops: dict[str, CatalogOp])
     assert "input_schema" in desc
 
 
+def test_skill_import_advertises_folder_and_archive_file_fields(ops: dict[str, CatalogOp]) -> None:
+    entry = ops["import.skill"]
+    assert entry["bind"]["files"] == "file"
+    assert entry["bind"]["archive"] == "file"
+    assert entry["input"]["properties"]["archive"]["format"] == "binary"
+    assert entry["input"]["required"] == ["workspace_id"]
+
+
 def test_every_op_carries_examples_that_pass_its_input_schema(ops: dict[str, CatalogOp]) -> None:
     assert [op for op, e in ops.items() if not e["examples"]] == []
     bad = []
