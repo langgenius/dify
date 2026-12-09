@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import base64
 import json
 import logging
@@ -6,7 +8,7 @@ from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 from importlib.metadata import EntryPoint, EntryPoints
 from types import SimpleNamespace
-from typing import Protocol
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, create_autospec, patch
 from uuid import uuid4
 
@@ -21,6 +23,9 @@ from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from models.dataset import Dataset, Whitelist
 from models.model import UploadFile
+
+if TYPE_CHECKING:
+    from core.rag.datasource.vdb.vector_factory import Vector
 
 
 class _MultimodalEmbeddings:
@@ -51,23 +56,71 @@ class _RecordingMultimodalProcessor:
         self.create_calls.append(tuple(texts))
 
 
-class _VectorWithMultimodalDependencies(Protocol):
-    _embeddings: Embeddings
-    _vector_processor: BaseVector
+def _build_vector(
+    vector_factory_module: types.ModuleType,
+    *,
+    embeddings: Embeddings,
+    processor: BaseVector,
+    dataset: Dataset | None = None,
+    session: Session | None = None,
+) -> Vector:
+    """Construct a real ``Vector`` through ``__init__`` using a stub backend factory.
+
+    Preconditions: ``embeddings`` and ``processor`` satisfy the ``Embeddings`` and ``BaseVector``
+    operations exercised by the caller.
+    Postconditions: returns a ``Vector`` initialized via ``Vector.__init__`` with ``_embeddings``
+    bound to ``embeddings``, ``_vector_processor`` bound to ``processor``, ``_dataset`` bound to
+    ``dataset`` (or a default dataset), and ``_session`` bound to ``session``.
+    """
+    resolved_dataset = dataset if dataset is not None else _dataset()
+
+    class _StubVectorFactory(vector_factory_module.AbstractVectorFactory):
+        def init_vector(
+            self,
+            dataset: Dataset,
+            attributes: list[str],
+            embeddings: Embeddings,
+            *,
+            session: Session | None,
+        ) -> BaseVector:
+            return processor
+
+    with patch.object(vector_factory_module.Vector, "get_vector_factory", return_value=_StubVectorFactory):
+        return vector_factory_module.Vector(
+            resolved_dataset,
+            session=session,
+            vector_type=VectorType.QDRANT,
+            embeddings=embeddings,
+        )
 
 
-def _install_multimodal_dependencies(
-    vector: _VectorWithMultimodalDependencies,
+def _build_multimodal_vector(
+    vector_factory_module: types.ModuleType,
+    *,
     embeddings: _MultimodalEmbeddings,
     processor: _RecordingMultimodalProcessor,
-) -> None:
+    dataset: Dataset,
+    session: Session | None = None,
+) -> Vector:
+    """Construct a ``Vector`` through ``__init__`` wired to autospecced multimodal test doubles.
+
+    Preconditions: ``embeddings`` and ``processor`` implement the multimodal embedding and
+    recording backend callbacks required by ``Vector.create_multimodal``.
+    Postconditions: returns a ``Vector`` initialized via ``Vector.__init__`` whose embedding and
+    processor ports delegate to ``embeddings`` and ``processor``.
+    """
     embeddings_port = create_autospec(Embeddings, instance=True, spec_set=True)
     embeddings_port.embed_multimodal_documents.side_effect = embeddings.embed_multimodal_documents
     processor_port = create_autospec(BaseVector, instance=True, spec_set=True)
     processor_port.text_exists.side_effect = processor.text_exists
     processor_port.create.side_effect = processor.create
-    vector._embeddings = embeddings_port
-    vector._vector_processor = processor_port
+    return _build_vector(
+        vector_factory_module,
+        embeddings=embeddings_port,
+        processor=processor_port,
+        dataset=dataset,
+        session=session,
+    )
 
 
 class _Unset:
@@ -387,40 +440,40 @@ def test_resolve_vector_type_raises_when_vector_store_missing(
 
 
 def test_create_batches_texts_and_skips_empty_input(vector_factory_module: types.ModuleType) -> None:
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector._embeddings = MagicMock()
-    vector._vector_processor = MagicMock()
+    embeddings = MagicMock()
+    processor = MagicMock()
+    vector = _build_vector(vector_factory_module, embeddings=embeddings, processor=processor)
 
     docs = [Document(page_content=f"doc-{i}", metadata={"doc_id": f"id-{i}"}) for i in range(1001)]
-    vector._embeddings.embed_documents.side_effect = [
+    embeddings.embed_documents.side_effect = [
         [[0.1] for _ in range(1000)],
         [[0.2]],
     ]
 
     vector.create(texts=docs, trace_id="trace-1")
 
-    assert vector._embeddings.embed_documents.call_count == 2
-    assert vector._vector_processor.create.call_count == 2
-    assert vector._vector_processor.create.call_args_list[0].kwargs["trace_id"] == "trace-1"
+    assert embeddings.embed_documents.call_count == 2
+    assert processor.create.call_count == 2
+    assert processor.create.call_args_list[0].kwargs["trace_id"] == "trace-1"
 
-    vector._embeddings.embed_documents.reset_mock()
-    vector._vector_processor.create.reset_mock()
+    embeddings.embed_documents.reset_mock()
+    processor.create.reset_mock()
     vector.create(texts=None)
-    vector._embeddings.embed_documents.assert_not_called()
-    vector._vector_processor.create.assert_not_called()
+    embeddings.embed_documents.assert_not_called()
+    processor.create.assert_not_called()
 
 
 def test_create_logs_batch_count_as_progress_denominator(
     vector_factory_module: types.ModuleType, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Progress logs must report the batch count, not a text count with the raw remainder."""
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector._embeddings = MagicMock()
-    vector._embeddings.embed_documents.side_effect = [
+    embeddings = MagicMock()
+    embeddings.embed_documents.side_effect = [
         [[0.1] for _ in range(1000)],
         [[0.2] for _ in range(500)],
     ]
-    vector._vector_processor = MagicMock()
+    processor = MagicMock()
+    vector = _build_vector(vector_factory_module, embeddings=embeddings, processor=processor)
 
     docs = [Document(page_content=f"doc-{i}", metadata={"doc_id": f"id-{i}"}) for i in range(1500)]
 
@@ -435,10 +488,10 @@ def test_create_logs_batch_count_as_progress_denominator(
 
 
 def test_create_skips_empty_text_documents_before_embedding(vector_factory_module: types.ModuleType) -> None:
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector._embeddings = MagicMock()
-    vector._embeddings.embed_documents.return_value = [[0.1], [0.2]]
-    vector._vector_processor = MagicMock()
+    embeddings = MagicMock()
+    embeddings.embed_documents.return_value = [[0.1], [0.2]]
+    processor = MagicMock()
+    vector = _build_vector(vector_factory_module, embeddings=embeddings, processor=processor)
 
     docs = [
         Document(page_content="foo", metadata={"doc_id": "id-1"}),
@@ -449,16 +502,14 @@ def test_create_skips_empty_text_documents_before_embedding(vector_factory_modul
 
     vector.create(texts=docs, request_id="r-1")
 
-    vector._embeddings.embed_documents.assert_called_once_with(["foo", "bar"])
-    vector._vector_processor.create.assert_called_once_with(
-        texts=[docs[0], docs[3]], embeddings=[[0.1], [0.2]], request_id="r-1"
-    )
+    embeddings.embed_documents.assert_called_once_with(["foo", "bar"])
+    processor.create.assert_called_once_with(texts=[docs[0], docs[3]], embeddings=[[0.1], [0.2]], request_id="r-1")
 
-    vector._embeddings.embed_documents.reset_mock()
-    vector._vector_processor.create.reset_mock()
+    embeddings.embed_documents.reset_mock()
+    processor.create.reset_mock()
     vector.create(texts=[docs[1], docs[2]])
-    vector._embeddings.embed_documents.assert_not_called()
-    vector._vector_processor.create.assert_not_called()
+    embeddings.embed_documents.assert_not_called()
+    processor.create.assert_not_called()
 
 
 def test_create_multimodal_filters_missing_uploads(
@@ -479,13 +530,17 @@ def test_create_multimodal_filters_missing_uploads(
     )
     sqlite_session.add(upload_file)
     sqlite_session.commit()
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector._embeddings = MagicMock()
-    vector._embeddings.embed_multimodal_documents.return_value = [[0.1, 0.2]]
-    vector._vector_processor = MagicMock()
-    vector._vector_processor.text_exists.return_value = False
-    vector._session = sqlite_session
-    vector._dataset = Dataset(tenant_id=upload_file.tenant_id, name="dataset", created_by=upload_file.created_by)
+    embeddings = MagicMock()
+    embeddings.embed_multimodal_documents.return_value = [[0.1, 0.2]]
+    processor = MagicMock()
+    processor.text_exists.return_value = False
+    vector = _build_vector(
+        vector_factory_module,
+        embeddings=embeddings,
+        processor=processor,
+        dataset=Dataset(tenant_id=upload_file.tenant_id, name="dataset", created_by=upload_file.created_by),
+        session=sqlite_session,
+    )
     monkeypatch.setattr(vector_factory_module.storage, "load_once", MagicMock(return_value=b"abc"))
 
     docs = [
@@ -502,22 +557,22 @@ def test_create_multimodal_filters_missing_uploads(
     )
 
     file_base64 = base64.b64encode(b"abc").decode()
-    vector._embeddings.embed_multimodal_documents.assert_called_once_with(
+    embeddings.embed_multimodal_documents.assert_called_once_with(
         [{"content": file_base64, "content_type": "image", "file_id": upload_file.id}]
     )
-    create_call = vector._vector_processor.create.call_args
+    create_call = processor.create.call_args
     assert create_call.kwargs["embeddings"] == [[0.1, 0.2]]
     assert create_call.kwargs["request_id"] == "r-1"
     assert [document.metadata["document_id"] for document in create_call.kwargs["texts"]] == [upload_file.id]
     assert docs[0].metadata["document_id"] == "logical-document"
 
-    vector._embeddings.embed_multimodal_documents.reset_mock()
-    vector._vector_processor.create.reset_mock()
+    embeddings.embed_multimodal_documents.reset_mock()
+    processor.create.reset_mock()
     vector.create_multimodal(file_documents=None)
-    vector._embeddings.embed_multimodal_documents.assert_not_called()
-    vector._vector_processor.create.assert_not_called()
+    embeddings.embed_multimodal_documents.assert_not_called()
+    processor.create.assert_not_called()
 
-    vector._vector_processor.create.side_effect = RuntimeError("backend write failed")
+    processor.create.side_effect = RuntimeError("backend write failed")
     with pytest.raises(RuntimeError, match="backend write failed"):
         vector.create_multimodal(
             file_documents=[docs[0]],
@@ -561,12 +616,14 @@ def test_create_multimodal_keeps_completed_batches_before_later_local_failure(
             raise OSError("second batch local read failed")
         return b"abc"
 
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
     embeddings = _MultimodalEmbeddings()
     processor = _RecordingMultimodalProcessor()
-    _install_multimodal_dependencies(vector, embeddings, processor)
-    vector._session = None
-    vector._dataset = Dataset(tenant_id=tenant_id, name="dataset", created_by=creator_id)
+    vector = _build_multimodal_vector(
+        vector_factory_module,
+        embeddings=embeddings,
+        processor=processor,
+        dataset=Dataset(tenant_id=tenant_id, name="dataset", created_by=creator_id),
+    )
     monkeypatch.setattr(vector_factory_module.storage, "load_once", load_until_second_batch)
     with pytest.raises(OSError, match="second batch local read failed"):
         vector.create_multimodal(
@@ -608,12 +665,14 @@ def test_create_multimodal_stably_deduplicates_attachment_ids_before_batching(
         documents.append(Document(page_content="image", metadata={"doc_id": attachment_id, "doc_type": "image"}))
     documents.append(Document(page_content="duplicate", metadata={"doc_id": attachment_ids[0], "doc_type": "image"}))
 
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
     embeddings = _MultimodalEmbeddings()
     processor = _RecordingMultimodalProcessor()
-    _install_multimodal_dependencies(vector, embeddings, processor)
-    vector._session = None
-    vector._dataset = Dataset(tenant_id=tenant_id, name="dataset", created_by=creator_id)
+    vector = _build_multimodal_vector(
+        vector_factory_module,
+        embeddings=embeddings,
+        processor=processor,
+        dataset=Dataset(tenant_id=tenant_id, name="dataset", created_by=creator_id),
+    )
     monkeypatch.setattr(vector_factory_module.storage, "load_once", lambda _key: b"abc")
     vector.create_multimodal(
         file_documents=documents,
@@ -630,12 +689,14 @@ def test_create_multimodal_supports_image_only_first_write_and_shared_replay(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     attachment_id = str(uuid4())
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
     embeddings = _MultimodalEmbeddings()
     processor = _RecordingMultimodalProcessor()
-    _install_multimodal_dependencies(vector, embeddings, processor)
-    vector._session = None
-    vector._dataset = Dataset(tenant_id=str(uuid4()), name="dataset", created_by=str(uuid4()))
+    vector = _build_multimodal_vector(
+        vector_factory_module,
+        embeddings=embeddings,
+        processor=processor,
+        dataset=Dataset(tenant_id=str(uuid4()), name="dataset", created_by=str(uuid4())),
+    )
     loaded_keys: list[str] = []
 
     def load_blob(key: str) -> bytes:
@@ -664,40 +725,37 @@ def test_create_multimodal_supports_image_only_first_write_and_shared_replay(
 
 
 def test_add_texts_with_optional_duplicate_check(vector_factory_module: types.ModuleType) -> None:
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector._embeddings = MagicMock()
-    vector._vector_processor = MagicMock()
-    vector._filter_duplicate_texts = MagicMock()
+    embeddings = MagicMock()
+    processor = MagicMock()
+    vector = _build_vector(vector_factory_module, embeddings=embeddings, processor=processor)
 
     docs = [
         Document(page_content="a", metadata={"doc_id": "id-1"}),
         Document(page_content="b", metadata={"doc_id": "id-2"}),
     ]
-    vector._filter_duplicate_texts.return_value = [docs[0]]
-    vector._embeddings.embed_documents.return_value = [[0.1]]
+    embeddings.embed_documents.return_value = [[0.1]]
 
-    vector.add_texts(docs, duplicate_check=True, flag=True)
+    with patch.object(vector, "_filter_duplicate_texts", return_value=[docs[0]]) as filter_duplicate_texts:
+        vector.add_texts(docs, duplicate_check=True, flag=True)
 
-    vector._filter_duplicate_texts.assert_called_once_with(docs)
-    vector._vector_processor.create.assert_called_once_with(
-        texts=[docs[0]], embeddings=[[0.1]], duplicate_check=True, flag=True
-    )
+        filter_duplicate_texts.assert_called_once_with(docs)
+        processor.create.assert_called_once_with(texts=[docs[0]], embeddings=[[0.1]], duplicate_check=True, flag=True)
 
-    vector._filter_duplicate_texts.reset_mock()
-    vector._vector_processor.create.reset_mock()
-    vector._embeddings.embed_documents.return_value = [[0.2], [0.3]]
+        filter_duplicate_texts.reset_mock()
+        processor.create.reset_mock()
+        embeddings.embed_documents.return_value = [[0.2], [0.3]]
 
-    vector.add_texts(docs, duplicate_check=False)
+        vector.add_texts(docs, duplicate_check=False)
 
-    vector._filter_duplicate_texts.assert_not_called()
-    vector._vector_processor.create.assert_called_once()
+        filter_duplicate_texts.assert_not_called()
+        processor.create.assert_called_once()
 
 
 def test_add_texts_skips_empty_text_documents(vector_factory_module: types.ModuleType) -> None:
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector._embeddings = MagicMock()
-    vector._embeddings.embed_documents.return_value = [[0.1]]
-    vector._vector_processor = MagicMock()
+    embeddings = MagicMock()
+    embeddings.embed_documents.return_value = [[0.1]]
+    processor = MagicMock()
+    vector = _build_vector(vector_factory_module, embeddings=embeddings, processor=processor)
 
     docs = [
         Document(page_content="keep", metadata={"doc_id": "id-1"}),
@@ -706,43 +764,43 @@ def test_add_texts_skips_empty_text_documents(vector_factory_module: types.Modul
 
     vector.add_texts(docs, source="api")
 
-    vector._embeddings.embed_documents.assert_called_once_with(["keep"])
-    vector._vector_processor.create.assert_called_once_with(texts=[docs[0]], embeddings=[[0.1]], source="api")
+    embeddings.embed_documents.assert_called_once_with(["keep"])
+    processor.create.assert_called_once_with(texts=[docs[0]], embeddings=[[0.1]], source="api")
 
-    vector._embeddings.embed_documents.reset_mock()
-    vector._vector_processor.create.reset_mock()
+    embeddings.embed_documents.reset_mock()
+    processor.create.reset_mock()
     vector.add_texts([docs[1]])
-    vector._embeddings.embed_documents.assert_not_called()
-    vector._vector_processor.create.assert_not_called()
+    embeddings.embed_documents.assert_not_called()
+    processor.create.assert_not_called()
 
 
 def test_add_texts_filters_empty_documents_before_duplicate_check(vector_factory_module: types.ModuleType) -> None:
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector._embeddings = MagicMock()
-    vector._embeddings.embed_documents.return_value = [[0.1]]
-    vector._vector_processor = MagicMock()
-    vector._filter_duplicate_texts = MagicMock(return_value=[])
+    embeddings = MagicMock()
+    embeddings.embed_documents.return_value = [[0.1]]
+    processor = MagicMock()
+    vector = _build_vector(vector_factory_module, embeddings=embeddings, processor=processor)
 
     docs = [
         Document(page_content="keep", metadata={"doc_id": "id-1"}),
         Document(page_content="   ", metadata={"doc_id": "id-empty"}),
     ]
 
-    vector.add_texts(docs, duplicate_check=True)
+    with patch.object(vector, "_filter_duplicate_texts", return_value=[]) as filter_duplicate_texts:
+        vector.add_texts(docs, duplicate_check=True)
 
-    vector._filter_duplicate_texts.assert_called_once_with([docs[0]])
-    vector._embeddings.embed_documents.assert_not_called()
-    vector._vector_processor.create.assert_not_called()
+    filter_duplicate_texts.assert_called_once_with([docs[0]])
+    embeddings.embed_documents.assert_not_called()
+    processor.create.assert_not_called()
 
 
 def test_vector_delegation_methods(vector_factory_module: types.ModuleType) -> None:
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector._embeddings = MagicMock()
-    vector._embeddings.embed_query.return_value = [0.1, 0.2]
-    vector._vector_processor = MagicMock()
-    vector._vector_processor.text_exists.return_value = True
-    vector._vector_processor.search_by_vector.return_value = ["vector-doc"]
-    vector._vector_processor.search_by_full_text.return_value = ["text-doc"]
+    embeddings = MagicMock()
+    embeddings.embed_query.return_value = [0.1, 0.2]
+    processor = MagicMock()
+    processor.text_exists.return_value = True
+    processor.search_by_vector.return_value = ["vector-doc"]
+    processor.search_by_full_text.return_value = ["text-doc"]
+    vector = _build_vector(vector_factory_module, embeddings=embeddings, processor=processor)
 
     assert vector.text_exists("doc-1") is True
     vector.delete_by_ids(["doc-1"])
@@ -750,16 +808,16 @@ def test_vector_delegation_methods(vector_factory_module: types.ModuleType) -> N
     assert vector.search_by_vector("hello", top_k=3) == ["vector-doc"]
     assert vector.search_by_full_text("hello", top_k=3) == ["text-doc"]
 
-    vector._vector_processor.delete_by_ids.assert_called_once_with(["doc-1"])
-    vector._vector_processor.delete_by_metadata_field.assert_called_once_with("doc_id", "doc-1")
+    processor.delete_by_ids.assert_called_once_with(["doc-1"])
+    processor.delete_by_metadata_field.assert_called_once_with("doc_id", "doc-1")
 
 
 def test_search_by_file_uses_pre_authorized_file_key(vector_factory_module: types.ModuleType) -> None:
-    vector = vector_factory_module.Vector.__new__(vector_factory_module.Vector)
-    vector._embeddings = create_autospec(vector_factory_module.Embeddings, instance=True, spec_set=True)
-    vector._vector_processor = create_autospec(vector_factory_module.BaseVector, instance=True, spec_set=True)
-    vector._embeddings.embed_multimodal_query.return_value = [0.3, 0.4]
-    vector._vector_processor.search_by_vector.return_value = ["hit"]
+    embeddings = create_autospec(vector_factory_module.Embeddings, instance=True, spec_set=True)
+    processor = create_autospec(vector_factory_module.BaseVector, instance=True, spec_set=True)
+    embeddings.embed_multimodal_query.return_value = [0.3, 0.4]
+    processor.search_by_vector.return_value = ["hit"]
+    vector = _build_vector(vector_factory_module, embeddings=embeddings, processor=processor)
 
     with patch.object(
         vector_factory_module.storage, "load_once", autospec=True, return_value=b"file-bytes"
@@ -768,10 +826,10 @@ def test_search_by_file_uses_pre_authorized_file_key(vector_factory_module: type
 
     assert result == ["hit"]
     load_once.assert_called_once_with("blob-key")
-    payload = vector._embeddings.embed_multimodal_query.call_args.args[0]
+    payload = embeddings.embed_multimodal_query.call_args.args[0]
     assert payload["content_type"] == vector_factory_module.DocType.IMAGE
     assert payload["file_id"] == "file-id"
-    vector._vector_processor.search_by_vector.assert_called_once_with([0.3, 0.4], top_k=2)
+    processor.search_by_vector.assert_called_once_with([0.3, 0.4], top_k=2)
 
 
 def test_delete_clears_redis_cache_when_collection_exists(
