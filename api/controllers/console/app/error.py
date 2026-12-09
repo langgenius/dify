@@ -299,3 +299,9 @@ class TriggerNodeLimitExceededError(BaseHTTPException):
         super().__init__()
         assert self.data is not None
         self.data["details"] = TriggerNodeLimitDetails(count=count, limit=limit).model_dump(mode="json")
+
+
+class LogDeletionUnsupportedAppModeHTTPError(BaseHTTPException):
+    error_code = "log_deletion_unsupported_app_mode"
+    description = "Log deletion is not supported for this application mode."
+    code = HTTPStatus.BAD_REQUEST

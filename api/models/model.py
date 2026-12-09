@@ -430,6 +430,9 @@ class App(TypeBase):
     mode: Mapped[AppMode] = mapped_column(EnumText(AppMode, length=255), default=None)
     enable_site: Mapped[bool] = mapped_column(sa.Boolean, default=None)
     enable_api: Mapped[bool] = mapped_column(sa.Boolean, default=None)
+    enable_api_log_deletion: Mapped[bool] = mapped_column(
+        sa.Boolean, nullable=False, server_default=sa.false(), default=False
+    )
     id: Mapped[str] = mapped_column(
         StringUUID,
         insert_default=lambda: str(uuid4()),

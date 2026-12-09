@@ -2953,3 +2953,39 @@ forbidden_modules =
     repositories
     sqlalchemy
 allow_indirect_imports = True
+
+[importlinter:contract:log-deletion-settings-application-boundary]
+name = Log deletion settings use cases and errors are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.log_deletion.errors
+    services.log_deletion.settings_service
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    enterprise
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:console-log-deletion-settings-controller-boundary]
+name = Console log deletion settings reach persistence through the composition root
+type = forbidden
+source_modules =
+    controllers.console.app.log_deletion_settings
+forbidden_modules =
+    extensions.ext_database
+    extensions.ext_redis
+    extensions.ext_storage
+    models
+    repositories
+    services.log_deletion.settings_adapters
+    sqlalchemy
+allow_indirect_imports = True

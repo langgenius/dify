@@ -111,6 +111,7 @@ from repositories.file.plugin_file_upload_repository import SQLAlchemyPluginFile
 from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
 from repositories.file_transfer_repository import SQLAlchemyFileTransferRepository
 from repositories.installation_state_repository import InstallationStateRepository
+from repositories.log_deletion import SQLAlchemyAppApiLogDeletionSettingsRepository
 from repositories.log_export_email_repository import LogExportEmailRepository
 from repositories.message_repository import MessageRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
@@ -231,6 +232,8 @@ from services.knowledge.api_key_service import DatasetApiKeyService
 from services.knowledge_fs.builtin_tool.knowledge_fs.knowledge_fs import KnowledgeFSProvider
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.workflow_runtime import build_knowledge_fs_node_dependencies
+from services.log_deletion import AppApiLogDeletionSettingsService
+from services.log_deletion.settings_adapters import CloudLogDeletionEntitlementAdapter
 from services.message_feedback_service import MessageFeedbackService
 from services.message_file_preview_service import MessageFilePreviewService
 from services.message_more_like_this_generator import MessageMoreLikeThisGenerator
@@ -457,6 +460,7 @@ class ApplicationServices:
     conversation_commands: ConversationCommandService
     conversation_queries: ConversationQueryService
     conversation_log_exports: LogExportTaskService[ConsoleConversationLogFilters]
+    log_deletion_settings: AppApiLogDeletionSettingsService
     log_export_command: LogExportCommandService
     log_export_email_notifications: LogExportEmailNotifications
     log_export_email_repository: LogExportEmailRepository
@@ -913,6 +917,7 @@ def build_application_services(
     workflow_composer_store, workflow_composer = build_workflow_composer(
         database_client=database_client, retirement=workflow_agent_retirement
     )
+    log_deletion_settings_repo = SQLAlchemyAppApiLogDeletionSettingsRepository(session_factory=database_client)
 
     return ApplicationServices(
         consumer=build_consumer_service(
@@ -955,6 +960,11 @@ def build_application_services(
         conversation_commands=conversation_commands,
         conversation_queries=conversation_queries,
         conversation_log_exports=conversation_log_exports,
+        log_deletion_settings=AppApiLogDeletionSettingsService(
+            store=log_deletion_settings_repo,
+            member_roles=log_deletion_settings_repo,
+            entitlement=CloudLogDeletionEntitlementAdapter(),
+        ),
         log_export_command=LogExportCommandService(
             apps=console_apps,
             conversations=conversation_log_csv,

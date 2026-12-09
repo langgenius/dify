@@ -73,6 +73,7 @@ class ServiceApiAppRecord(NamedTuple):
     status: str
     enable_api: bool
     tenant_status: str | None
+    enable_api_log_deletion: bool = False
 
 
 class AppSiteConfiguration(NamedTuple):
