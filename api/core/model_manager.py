@@ -1,5 +1,8 @@
+import contextlib
 import logging
-from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+import random
+import time
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
 from typing import (
@@ -14,6 +17,7 @@ from typing import (
     cast,
     overload,
     override,
+    runtime_checkable,
 )
 from uuid import UUID
 
@@ -60,6 +64,27 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 P = ParamSpec("P")
 R = TypeVar("R")
+
+# Provider 429 responses are transient; retry a bounded number of times with
+# jittered backoff when no load-balanced fallback credential is available.
+_RATE_LIMIT_MAX_ATTEMPTS = 3
+_RATE_LIMIT_BACKOFF_SECONDS = (0.5, 1.5)
+
+
+@runtime_checkable
+class _Closable(Protocol):
+    def close(self) -> object: ...
+
+
+def _close_iterator(iterator: object) -> None:
+    """Close a partially consumed or failed iterator without masking errors.
+
+    Preconditions: ``iterator`` may or may not implement ``close()``.
+    Postconditions: Calls ``iterator.close()`` when available, suppressing close errors.
+    """
+    if isinstance(iterator, _Closable):
+        with contextlib.suppress(Exception):
+            iterator.close()
 
 
 class LLMModerationPolicy(Protocol):
@@ -531,16 +556,116 @@ class ModelInstance:
         :return:
         """
         if not self.load_balancing_manager:
-            return function(*args, **kwargs)
+            return self._invoke_with_rate_limit_retry(function, args, kwargs)
 
-        last_exception: InvokeRateLimitError | InvokeAuthorizationError | InvokeConnectionError | None = None
+        return self._invoke_with_load_balancing(function, args, kwargs)
+
+    @staticmethod
+    def _compute_rate_limit_backoff(retry_index: int) -> float:
+        base_delay = _RATE_LIMIT_BACKOFF_SECONDS[min(retry_index, len(_RATE_LIMIT_BACKOFF_SECONDS) - 1)]
+        return base_delay * random.uniform(0.5, 1.5)  # noqa: S311
+
+    def _wait_before_rate_limit_retry(self, retry_index: int) -> None:
+        delay = self._compute_rate_limit_backoff(retry_index)
+        logger.info("Model invocation hit a provider rate limit; retrying in %.2fs", delay)
+        time.sleep(delay)
+
+    def _call_with_rate_limit_backoff(
+        self,
+        function: Callable[..., R],
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+        retries: int,
+    ) -> tuple[R, int]:
+        """Invoke ``function`` and retry ``InvokeRateLimitError`` up to the attempt budget.
+
+        Preconditions: ``0 <= retries < _RATE_LIMIT_MAX_ATTEMPTS``.
+        Postconditions: Returns ``(result, retries_used)`` or re-raises when attempts are exhausted.
+        """
+        while True:
+            try:
+                return function(*args, **kwargs), retries
+            except InvokeRateLimitError:
+                if retries >= _RATE_LIMIT_MAX_ATTEMPTS - 1:
+                    raise
+                self._wait_before_rate_limit_retry(retries)
+                retries += 1
+
+    def _invoke_with_rate_limit_retry(
+        self,
+        function: Callable[..., R],
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+    ) -> R:
+        """Retry rate-limited calls, including streams failing before chunk 1.
+
+        Preconditions: ``self.load_balancing_manager`` is ``None``.
+        Postconditions: Retries ``InvokeRateLimitError`` before returning or yielding chunk 1;
+        errors after chunk 1 propagate without replay.
+        """
+        result, retries = self._call_with_rate_limit_backoff(function, args, kwargs, retries=0)
+        if isinstance(result, Iterator):
+            return self._stream_with_rate_limit_retry(result, function, args, kwargs, retries)
+        return result
+
+    def _stream_with_rate_limit_retry(
+        self,
+        stream: Iterator[Any],
+        function: Callable[..., R],
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+        retries: int,
+    ) -> Any:
+        """Retry a rate-limited stream only before the first chunk is yielded.
+
+        Preconditions: ``stream`` has not yet been iterated; ``0 <= retries < _RATE_LIMIT_MAX_ATTEMPTS``.
+        Postconditions: Closes any failed stream before retry; once chunk 1 is yielded,
+        streams remaining chunks without replay and closes ``stream`` on exit.
+        """
+        while True:
+            try:
+                first_chunk = next(stream)
+            except StopIteration:
+                _close_iterator(stream)
+                return
+            except InvokeRateLimitError:
+                _close_iterator(stream)
+                if retries >= _RATE_LIMIT_MAX_ATTEMPTS - 1:
+                    raise
+                self._wait_before_rate_limit_retry(retries)
+                retries += 1
+                next_result, retries = self._call_with_rate_limit_backoff(function, args, kwargs, retries)
+                if not isinstance(next_result, Iterator):
+                    raise TypeError("Streaming model invocation did not return an iterator.") from None
+                stream = next_result
+            except BaseException:
+                _close_iterator(stream)
+                raise
+            else:
+                try:
+                    yield first_chunk
+                    yield from stream
+                finally:
+                    _close_iterator(stream)
+                return
+
+    def _next_compliant_lb_config(
+        self,
+        last_exception: InvokeRateLimitError | InvokeAuthorizationError | InvokeConnectionError | None,
+    ) -> ModelLoadBalancingConfiguration:
+        """Fetch the next policy-compliant load-balancing credential or raise.
+
+        Preconditions: ``self.load_balancing_manager`` is not ``None``.
+        Postconditions: Returns a compliant credential config or raises ``last_exception`` /
+        ``ProviderTokenNotInitError`` when all configs are unavailable.
+        """
+        assert self.load_balancing_manager is not None
         while True:
             lb_config = self.load_balancing_manager.fetch_next()
             if not lb_config:
                 if not last_exception:
                     raise ProviderTokenNotInitError("Model credentials is not initialized.")
-                else:
-                    raise last_exception
+                raise last_exception
 
             # Additional policy compliance check as fallback (in case fetch_next didn't catch it)
             try:
@@ -554,26 +679,121 @@ class ModelInstance:
                     )
             except Exception as e:
                 logger.warning(
-                    "Load balancing config %s failed policy compliance check in round-robin: %s", lb_config.id, str(e)
+                    "Load balancing config %s failed policy compliance check in round-robin: %s",
+                    lb_config.id,
+                    str(e),
                 )
                 self.load_balancing_manager.cooldown(lb_config, expire=60)
-                continue
+            else:
+                return lb_config
 
+    def _acquire_lb_result(
+        self,
+        function: Callable[..., R],
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+        *,
+        last_exception: InvokeRateLimitError | InvokeAuthorizationError | InvokeConnectionError | None = None,
+    ) -> tuple[
+        R,
+        ModelLoadBalancingConfiguration,
+        InvokeRateLimitError | InvokeAuthorizationError | InvokeConnectionError | None,
+    ]:
+        """Invoke ``function`` across load-balanced credentials until one returns or none remain.
+
+        Preconditions: ``self.load_balancing_manager`` is not ``None``.
+        Postconditions: Cools down failing credentials and returns ``(result, lb_config, last_exception)``.
+        """
+        assert self.load_balancing_manager is not None
+        while True:
+            lb_config = self._next_compliant_lb_config(last_exception)
             try:
                 kwargs["credentials"] = lb_config.credentials
-                return function(*args, **kwargs)
+                return function(*args, **kwargs), lb_config, last_exception
             except InvokeRateLimitError as e:
                 # expire in 60 seconds
                 self.load_balancing_manager.cooldown(lb_config, expire=60)
                 last_exception = e
-                continue
             except (InvokeAuthorizationError, InvokeConnectionError) as e:
                 # expire in 10 seconds
                 self.load_balancing_manager.cooldown(lb_config, expire=10)
                 last_exception = e
-                continue
-            except Exception as e:
-                raise e
+
+    def _invoke_with_load_balancing(
+        self,
+        function: Callable[..., R],
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+    ) -> R:
+        """Invoke ``function`` with immediate credential failover for sync and stream calls.
+
+        Preconditions: ``self.load_balancing_manager`` is not ``None``.
+        Postconditions: Switches credentials without sleeping on pre-first-chunk errors.
+        """
+        result, lb_config, last_exception = self._acquire_lb_result(function, args, kwargs)
+        if isinstance(result, Iterator):
+            return self._stream_with_load_balancing(
+                result,
+                lb_config,
+                function,
+                args,
+                kwargs,
+                last_exception=last_exception,
+            )
+        return result
+
+    def _stream_with_load_balancing(
+        self,
+        stream: Iterator[Any],
+        lb_config: ModelLoadBalancingConfiguration,
+        function: Callable[..., R],
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+        *,
+        last_exception: InvokeRateLimitError | InvokeAuthorizationError | InvokeConnectionError | None,
+    ) -> Any:
+        """Fail over a load-balanced stream only before the first chunk is yielded.
+
+        Preconditions: ``self.load_balancing_manager`` is not ``None`` and ``stream`` is unconsumed.
+        Postconditions: Cools down failing credentials and retries next healthy credential before chunk 1;
+        errors after chunk 1 propagate directly and ``stream`` is always closed.
+        """
+        assert self.load_balancing_manager is not None
+        while True:
+            try:
+                first_chunk = next(stream)
+            except StopIteration:
+                _close_iterator(stream)
+                return
+            except InvokeRateLimitError as e:
+                _close_iterator(stream)
+                self.load_balancing_manager.cooldown(lb_config, expire=60)
+                last_exception = e
+            except (InvokeAuthorizationError, InvokeConnectionError) as e:
+                _close_iterator(stream)
+                self.load_balancing_manager.cooldown(lb_config, expire=10)
+                last_exception = e
+            except BaseException:
+                _close_iterator(stream)
+                raise
+            else:
+                try:
+                    yield first_chunk
+                    yield from stream
+                finally:
+                    _close_iterator(stream)
+                return
+
+            # Fail over immediately to the next healthy credential without sleeping.
+            next_result, lb_config, last_exception = self._acquire_lb_result(
+                function,
+                args,
+                kwargs,
+                last_exception=last_exception,
+            )
+            if not isinstance(next_result, Iterator):
+                raise TypeError("Streaming model invocation did not return an iterator.") from None
+            stream = next_result
 
     def get_tts_voices(self, language: str | None = None):
         """
