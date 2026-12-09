@@ -2,9 +2,9 @@
 import type { Field, StructuredOutput, TypeWithArray } from '../../../llm/types'
 import { memo } from 'react'
 import BlockIcon from '@/app/components/workflow/block-icon'
-import { PickerPanelMain as Panel } from '@/app/components/workflow/nodes/_base/components/variable/object-child-tree-panel/picker'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { Type } from '../../../llm/types'
+import { PickerPanelMain as Panel } from './object-child-tree-panel/picker'
 
 type Props = {
   nodeName: string

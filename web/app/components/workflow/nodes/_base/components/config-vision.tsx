@@ -5,10 +5,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { produce } from 'immer'
 import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import Field from '@/app/components/workflow/nodes/_base/components/field'
 import ResolutionPicker from '@/app/components/workflow/nodes/llm/components/resolution-picker'
 import { VarType } from '@/app/components/workflow/types'
 import { Resolution } from '@/types/app'
+import Field from './field'
 import VarReferencePicker from './variable/var-reference-picker'
 
 const i18nPrefix = 'nodes.llm'

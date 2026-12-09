@@ -34,7 +34,7 @@ import {
   isAppAccessError,
   isAppAccessScopeCurrent,
 } from '@/features/app-access-error/state'
-import { consoleClient } from '@/service/console'
+import { consoleClient } from './console'
 import { streamEvents } from './event-stream'
 import { webAppClient } from './webapp'
 import { resolveWebAppAddress } from './webapp-address'
