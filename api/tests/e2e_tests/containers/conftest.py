@@ -225,16 +225,19 @@ def application_redis(redis_container: RedisContainer) -> Generator[RedisClientW
 
 @pytest.fixture(scope="session")
 def dify_sandbox_container(testcontainers_network: Network) -> Generator[DockerContainer]:
-    """Provide Dify Sandbox with its endpoint environment."""
+    """Start Sandbox on the test network and yield it once its health check passes.
+
+    Scope code execution settings to the container lifetime and restore them on teardown.
+    """
     sandbox_image = os.getenv(SANDBOX_TEST_IMAGE_ENV, DEFAULT_SANDBOX_TEST_IMAGE)
     sandbox = DockerContainer(image=sandbox_image).with_network(testcontainers_network)
     sandbox.with_exposed_ports(8194)
     sandbox.waiting_for(HttpWaitStrategy(8194, "/health").with_startup_timeout(180))
+    # The 30-second limit has killed a worker rendering a simple template in CI.
+    worker_timeout = 60
     sandbox.env = {
         "API_KEY": "test_api_key",
-        # Python startup under parallel CI load has exhausted the 15-second worker
-        # budget. Allow more time in this fixture while keeping the worker bounded.
-        "WORKER_TIMEOUT": "30",
+        "WORKER_TIMEOUT": str(worker_timeout),
     }
 
     with ExitStack() as stack:
@@ -254,6 +257,8 @@ def dify_sandbox_container(testcontainers_network: Network) -> Generator[DockerC
         with config_overrides_context(
             CODE_EXECUTION_ENDPOINT=f"http://{sandbox_host}:{sandbox_port}",
             CODE_EXECUTION_API_KEY="test_api_key",
+            # Give Sandbox time to report a worker timeout before the client stops waiting.
+            CODE_EXECUTION_READ_TIMEOUT=worker_timeout + 15.0,
         ):
             yield sandbox
 
