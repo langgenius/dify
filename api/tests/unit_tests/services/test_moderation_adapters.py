@@ -379,6 +379,28 @@ def test_platform_json_input_boundaries(text: str, expected: list[str]) -> None:
     assert checked == expected
 
 
+def test_platform_moderation_falls_back_to_raw_text_after_json_recursion_error() -> None:
+    payload = "[" * 10_000 + "0" + "]" * 10_000
+    checked: list[str] = []
+
+    def check(segments: Iterable[str], phase: ModerationPhase) -> None:
+        assert phase == "input"
+        checked.extend(segments)
+
+    guard = LLMModerationGuard(
+        tenant_id="tenant-1",
+        check=check,
+        check_input=True,
+        check_output=False,
+        platform=True,
+        non_stream_segment_size=len(payload),
+        stream_segment_size=300,
+    )
+    guard.check_inputs([UserPromptMessage(content=payload)])
+
+    assert checked == [payload]
+
+
 @pytest.mark.parametrize(
     ("template", "expected"),
     [
