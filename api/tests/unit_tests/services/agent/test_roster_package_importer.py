@@ -1108,7 +1108,7 @@ def test_import_rejects_when_cloud_quota_exhausted_before_uploading_resources(
         existing_app.id = str(uuid4())
         session.add_all([tenant, existing_app])
 
-    # Billing reports stale-low size=0, but the shared projection has 1 slot used out of limit=1.
+    # Billing reports stale-low size=0, but the existing Roster Agent already occupies the only slot.
     monkeypatch.setattr(
         FeatureService,
         "get_features",

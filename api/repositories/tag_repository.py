@@ -499,7 +499,7 @@ class TagRepository(TagStore):
                         ),
                     ),
                     Agent.scope == AgentScope.ROSTER,
-                    Agent.status == AgentStatus.ACTIVE,
+                    Agent.status != AgentStatus.ARCHIVED,
                 )
                 .with_for_update()
             )

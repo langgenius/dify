@@ -75,15 +75,10 @@ class AgentStatus(StrEnum):
 
     # Available for roster lookup, composer use, and workflow binding.
     ACTIVE = "active"
+    # A quota-disabled Roster Agent retains its identity, name and slot.
+    DISABLED = "disabled"
     # Hidden from active roster queries while preserving historical bindings.
     ARCHIVED = "archived"
-
-
-class AgentQuotaStatus(StrEnum):
-    """Quota availability state for Agent records, independent of lifecycle."""
-
-    NORMAL = "normal"
-    DISABLED = "disabled"
 
 
 class AgentConfigRevisionOperation(StrEnum):
@@ -258,17 +253,10 @@ class Agent(AgentDefaultFieldsDCMixin, TypeBase, kw_only=True):
     status: Mapped[AgentStatus] = mapped_column(
         EnumText(AgentStatus, length=32), nullable=False, default=AgentStatus.ACTIVE
     )
-    quota_status: Mapped[AgentQuotaStatus] = mapped_column(
-        EnumText(AgentQuotaStatus, length=32),
-        nullable=False,
-        default=AgentQuotaStatus.NORMAL,
-        server_default=sa.text("'normal'"),
-        comment="Quota availability state, independent of lifecycle archival and publication.",
-    )
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, init=False)
     roster_unique_name: Mapped[str | None] = mapped_column(
         String(255),
-        sa.Computed("CASE WHEN scope = 'roster' AND status = 'active' THEN name ELSE NULL END"),
+        sa.Computed("CASE WHEN scope = 'roster' AND status IN ('active', 'disabled') THEN name ELSE NULL END"),
         nullable=True,
         init=False,
     )

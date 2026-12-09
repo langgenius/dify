@@ -861,9 +861,11 @@ class TestAgentAppType:
         sqlite_session.expire_all()
         assert sqlite_session.get(Agent, backing_agent.id).name == "Old"  # type: ignore[union-attr]
 
-    def test_delete_agent_app_archives_backing_agent(self, sqlite_session: Session) -> None:
+    @pytest.mark.parametrize("status", [AgentStatus.ACTIVE, AgentStatus.DISABLED])
+    def test_delete_agent_app_archives_backing_agent(self, sqlite_session: Session, status: AgentStatus) -> None:
         """Archive the backing Agent and retire its Workflow Binding before publishing cleanup."""
         app, backing_agent = _persist_agent_app(sqlite_session)
+        backing_agent.status = status
         workflow_app = _persist_app(sqlite_session, tenant_id=app.tenant_id, name="Workflow")
         workflow_app.mode = AppMode.WORKFLOW
         snapshot_id = str(uuid4())

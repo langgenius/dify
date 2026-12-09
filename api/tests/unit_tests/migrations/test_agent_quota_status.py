@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import importlib.util
 import io
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
+from threading import Event
 from types import ModuleType
 from uuid import uuid4
 
@@ -14,12 +16,13 @@ import sqlalchemy as sa
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
-from sqlalchemy.dialects import mysql, postgresql, sqlite
+from sqlalchemy.dialects import mysql, postgresql
 from sqlalchemy.engine import Dialect
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from models.account import Tenant
-from models.agent import Agent, AgentKind, AgentQuotaStatus, AgentScope, AgentSource, AgentStatus
+from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
 from models.enums import AppStatus, AppTriggerStatus, AppTriggerType
 from models.model import App, AppMode
 from models.trigger import AppTrigger
@@ -30,7 +33,7 @@ from repositories.app_quota_repository import (
 )
 
 API = Path(__file__).resolve().parents[3]
-MIGRATION = API / "migrations/versions/2026_12_03_1500-d4e8a91c2b3f_add_agent_quota_status.py"
+MIGRATION = API / "migrations/versions/2026_12_03_1500-d4e8a91c2b3f_reserve_disabled_roster_names.py"
 REVISION = "d4e8a91c2b3f"
 PARENT_REVISION = "bd78540f31e2"
 
@@ -55,72 +58,45 @@ def test_revision_is_sole_head_after_run_recency_revision() -> None:
 def test_sqlite_upgrade_downgrade_reupgrade_preserves_rows() -> None:
     engine = sa.create_engine("sqlite:///:memory:")
     with engine.begin() as connection:
-        # Build minimal pre-migration apps and agents tables without quota_status.
-        connection.exec_driver_sql(
-            """
-            CREATE TABLE apps (
-                id CHAR(36) PRIMARY KEY,
-                tenant_id CHAR(36) NOT NULL,
-                mode VARCHAR(255) NOT NULL,
-                status VARCHAR(255) NOT NULL DEFAULT 'normal',
-                is_universal BOOLEAN NOT NULL DEFAULT 0
-            )
-            """
-        )
-        connection.exec_driver_sql(
-            """
+        connection.exec_driver_sql("""
             CREATE TABLE agents (
-                id CHAR(36) PRIMARY KEY,
-                tenant_id CHAR(36) NOT NULL,
-                name VARCHAR(255) NOT NULL,
-                scope VARCHAR(32) NOT NULL,
-                status VARCHAR(32) NOT NULL DEFAULT 'active',
+                id INTEGER PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL,
+                scope TEXT NOT NULL, status TEXT NOT NULL,
                 roster_unique_name VARCHAR(255) GENERATED ALWAYS AS (
                     CASE WHEN scope = 'roster' AND status = 'active' THEN name ELSE NULL END
-                ) VIRTUAL
+                ) VIRTUAL,
+                CONSTRAINT agents_tenant_id_key UNIQUE (tenant_id, roster_unique_name)
             )
-            """
-        )
-        tenant_id = str(uuid4())
-        connection.execute(
-            sa.text("INSERT INTO apps (id, tenant_id, mode, status, is_universal) VALUES (:id, :tid, :mode, :st, :u)"),
-            {"id": str(uuid4()), "tid": tenant_id, "mode": "workflow", "st": "normal", "u": False},
-        )
-        connection.execute(
-            sa.text(
-                "INSERT INTO agents (id, tenant_id, name, scope, status) VALUES (:id, :tid, :name, 'roster', 'active')"
-            ),
-            {"id": str(uuid4()), "tid": tenant_id, "name": "Existing Roster"},
-        )
-
+        """)
+        connection.exec_driver_sql("CREATE INDEX agent_tenant_scope_idx ON agents (tenant_id, scope)")
+        connection.exec_driver_sql("INSERT INTO agents VALUES (1, 'workspace', 'Support', 'roster', 'active')")
         context = MigrationContext.configure(connection)
-        migration = _load_migration()
         with Operations.context(context):
-            migration.upgrade()
-
-        inspector = sa.inspect(connection)
-        assert "quota_status" in {col["name"] for col in inspector.get_columns("agents")}
-        quota_status = connection.execute(
-            sa.text("SELECT quota_status FROM agents WHERE tenant_id = :tid"),
-            {"tid": tenant_id},
-        ).scalar_one()
-        assert quota_status == "normal"
-
-        with Operations.context(context):
-            migration.downgrade()
-
-        inspector = sa.inspect(connection)
-        assert "quota_status" not in {col["name"] for col in inspector.get_columns("agents")}
-
-        with Operations.context(context):
-            migration.upgrade()
-
-        inspector = sa.inspect(connection)
-        assert "quota_status" in {col["name"] for col in inspector.get_columns("agents")}
+            migration = _load_migration()
+            for migrate, expected in (
+                (migration.upgrade, "Support"),
+                (migration.downgrade, None),
+                (migration.upgrade, "Support"),
+            ):
+                migrate()
+                connection.exec_driver_sql("UPDATE agents SET status = 'disabled' WHERE id = 1")
+                assert (
+                    connection.exec_driver_sql("SELECT roster_unique_name FROM agents WHERE id = 1").scalar_one()
+                    == expected
+                )
+                if expected is not None:
+                    with pytest.raises(IntegrityError):
+                        connection.exec_driver_sql(
+                            "INSERT INTO agents VALUES (2, 'workspace', 'Support', 'roster', 'active')"
+                        )
+                connection.exec_driver_sql("UPDATE agents SET status = 'active' WHERE id = 1")
+            connection.exec_driver_sql("UPDATE agents SET status = 'archived' WHERE id = 1")
+            connection.exec_driver_sql("INSERT INTO agents VALUES (2, 'workspace', 'Support', 'roster', 'active')")
+            assert sa.inspect(connection).get_indexes("agents")[0]["name"] == "agent_tenant_scope_idx"
     engine.dispose()
 
 
-@pytest.mark.parametrize("dialect", [postgresql.dialect(), mysql.dialect(), sqlite.dialect()])
+@pytest.mark.parametrize("dialect", [postgresql.dialect(), mysql.dialect()])
 def test_migration_ddl_compiles_for_supported_dialects(dialect: Dialect) -> None:
     migration = _load_migration()
     upgrade_buffer = io.StringIO()
@@ -131,7 +107,8 @@ def test_migration_ddl_compiles_for_supported_dialects(dialect: Dialect) -> None
     with Operations.context(upgrade_context):
         migration.upgrade()
     upgrade_sql = upgrade_buffer.getvalue()
-    assert "ALTER TABLE agents ADD COLUMN quota_status" in upgrade_sql
+    assert "status IN ('active', 'disabled')" in upgrade_sql
+    assert "quota_status" not in upgrade_sql
     assert "CREATE TABLE _alembic_tmp_agents" not in upgrade_sql
 
     downgrade_buffer = io.StringIO()
@@ -142,7 +119,7 @@ def test_migration_ddl_compiles_for_supported_dialects(dialect: Dialect) -> None
     with Operations.context(downgrade_context):
         migration.downgrade()
     downgrade_sql = downgrade_buffer.getvalue()
-    assert "ALTER TABLE agents DROP COLUMN quota_status" in downgrade_sql
+    assert "status = 'active'" in downgrade_sql
 
 
 def _make_app(
@@ -194,7 +171,7 @@ def test_app_quota_count_adds_apps_and_roster_agents_accurately(sqlite_session: 
     universal_app = _make_app(tenant_id=tenant_id, mode=AppMode.WORKFLOW, is_universal=True)
     other_tenant_app = _make_app(tenant_id=other_tenant_id, mode=AppMode.WORKFLOW)
 
-    # Counted Agents: 1 backed Roster Agent (normal), 1 unbacked Roster Agent (quota_status=disabled)
+    # Counted Agents: 1 backed Roster Agent (normal), 1 unbacked Roster Agent (disabled)
     backed_roster_agent = Agent(
         id=str(uuid4()),
         tenant_id=tenant_id,
@@ -205,7 +182,6 @@ def test_app_quota_count_adds_apps_and_roster_agents_accurately(sqlite_session: 
         app_id=backing_app.id,
         backing_app_id=backing_app.id,
         status=AgentStatus.ACTIVE,
-        quota_status=AgentQuotaStatus.NORMAL,
     )
     unbacked_roster_agent = Agent(
         id=str(uuid4()),
@@ -216,8 +192,7 @@ def test_app_quota_count_adds_apps_and_roster_agents_accurately(sqlite_session: 
         source=AgentSource.ROSTER,
         app_id=None,
         backing_app_id=None,
-        status=AgentStatus.ACTIVE,
-        quota_status=AgentQuotaStatus.DISABLED,
+        status=AgentStatus.DISABLED,
     )
 
     # Excluded Agents: workflow_only Agent pointing at parent workflow_app + hidden runtime App,
@@ -271,6 +246,11 @@ def test_app_quota_count_adds_apps_and_roster_agents_accurately(sqlite_session: 
 
     # Acceptance: 1 ordinary Workflow App + 1 disabled legacy agent-chat + 2 Roster Agents = 4 slots.
     assert count_app_quota_resources(sqlite_session, tenant_id=tenant_id) == 4
+    for excluded in (workflow_only_agent, archived_roster_agent, other_tenant_agent):
+        assert not set_agent_quota_status(
+            sqlite_session, tenant_id=tenant_id, agent_id=excluded.id, status=AgentStatus.DISABLED
+        )
+
     # Archiving the quota-disabled unbacked Roster Agent releases exactly one slot.
     unbacked_roster_agent.status = AgentStatus.ARCHIVED
     sqlite_session.commit()
@@ -313,7 +293,6 @@ def test_quota_status_updates_preserve_timestamps_settings_and_lifecycle(sqlite_
         backing_app_id=None,
         active_config_is_published=True,
         status=AgentStatus.ACTIVE,
-        quota_status=AgentQuotaStatus.NORMAL,
         updated_at=fixed_time,
     )
     sqlite_session.add_all([app, trigger, unbacked_agent])
@@ -342,28 +321,72 @@ def test_quota_status_updates_preserve_timestamps_settings_and_lifecycle(sqlite_
     assert reloaded_app.status == AppStatus.NORMAL
     assert reloaded_app.updated_at == fixed_time
 
-    # Disable unbacked Roster Agent: lifecycle, publication, updated_at, and slot count remain unchanged.
-    assert (
-        set_agent_quota_status(
-            sqlite_session,
-            tenant_id=tenant_id,
-            agent_id=unbacked_agent.id,
-            quota_status=AgentQuotaStatus.DISABLED,
-        )
-        is True
-    )
-    sqlite_session.commit()
-    sqlite_session.expire_all()
-    reloaded_agent = sqlite_session.get(Agent, unbacked_agent.id)
-    assert reloaded_agent is not None
-    assert reloaded_agent.quota_status == AgentQuotaStatus.DISABLED
-    assert reloaded_agent.status == AgentStatus.ACTIVE
-    assert reloaded_agent.active_config_is_published is True
-    assert reloaded_agent.backing_app_id is None
-    assert reloaded_agent.updated_at == fixed_time
-    assert count_app_quota_resources(sqlite_session, tenant_id=tenant_id) == 2
+    def transition(status: AgentStatus) -> bool:
+        return set_agent_quota_status(sqlite_session, tenant_id=tenant_id, agent_id=unbacked_agent.id, status=status)
 
-    # Archiving releases its slot without changing quota_status.
-    reloaded_agent.status = AgentStatus.ARCHIVED
+    for target in (AgentStatus.DISABLED, AgentStatus.ACTIVE, AgentStatus.DISABLED):
+        assert transition(target)
+        assert not transition(target)
+        sqlite_session.commit()
+        sqlite_session.expire_all()
+        agent = sqlite_session.get_one(Agent, unbacked_agent.id)
+        assert agent.status == target
+        assert agent.active_config_is_published
+        assert agent.backing_app_id is None
+        assert agent.updated_at == fixed_time
+        assert agent.archived_at is None
+        assert count_app_quota_resources(sqlite_session, tenant_id=tenant_id) == 2
+
+    with pytest.raises(ValueError, match="cannot archive"):
+        transition(AgentStatus.ARCHIVED)
+    unbacked_agent.status = AgentStatus.ARCHIVED
     sqlite_session.commit()
+    assert not transition(AgentStatus.ACTIVE)
+    assert not transition(AgentStatus.DISABLED)
     assert count_app_quota_resources(sqlite_session, tenant_id=tenant_id) == 1
+
+
+@pytest.mark.parametrize("archive_first", [True, False])
+def test_archive_wins_against_concurrent_restore(tmp_path: Path, archive_first: bool) -> None:
+    engine = sa.create_engine(sa.URL.create("sqlite", database=str(tmp_path / "agent.db")))
+    tenant_id, agent_id = str(uuid4()), str(uuid4())
+    second_started = Event()
+
+    def apply(session: Session, *, archive: bool) -> bool:
+        if archive:
+            agent = session.get_one(Agent, agent_id)
+            agent.status = AgentStatus.ARCHIVED
+            session.flush()
+            return True
+        return set_agent_quota_status(session, tenant_id=tenant_id, agent_id=agent_id, status=AgentStatus.ACTIVE)
+
+    def second_writer() -> bool:
+        with Session(engine) as session, session.begin():
+            second_started.set()
+            return apply(session, archive=not archive_first)
+
+    try:
+        table = Agent.__table__
+        assert isinstance(table, sa.Table)
+        table.create(engine)
+        with Session(engine) as session, session.begin():
+            session.add(
+                Agent(
+                    id=agent_id,
+                    tenant_id=tenant_id,
+                    name="Roster",
+                    scope=AgentScope.ROSTER,
+                    source=AgentSource.ROSTER,
+                    status=AgentStatus.DISABLED,
+                )
+            )
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with Session(engine) as session, session.begin():
+                assert apply(session, archive=archive_first)
+                second = executor.submit(second_writer)
+                assert second_started.wait(timeout=5)
+            assert second.result(timeout=5) == (not archive_first)
+        with Session(engine) as session:
+            assert session.get_one(Agent, agent_id).status == AgentStatus.ARCHIVED
+    finally:
+        engine.dispose()

@@ -544,7 +544,7 @@ class App(TypeBase):
             ),
         ]
         if not include_archived:
-            conditions.append(Agent.status == AgentStatus.ACTIVE)
+            conditions.append(Agent.status != AgentStatus.ARCHIVED)
 
         return session.scalar(select(Agent).where(*conditions).limit(1))
 

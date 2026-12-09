@@ -171,7 +171,7 @@ def ensure_workflow_agent_backing_app(session: Session, *, agent: Agent, account
 def get_or_create_agent_build_conversation(
     session: Session, *, tenant_id: str, agent_id: str, account_id: str
 ) -> str | None:
-    """Resolve the active tenant Agent's Build conversation in the caller's transaction.
+    """Resolve the non-archived tenant Agent's Build conversation in the caller's transaction.
 
     Reuse the editor's valid conversation or stage its replacement and any
     missing inline backing App. Return None if the Agent or backing App id
@@ -181,7 +181,7 @@ def get_or_create_agent_build_conversation(
         select(Agent).where(
             Agent.tenant_id == tenant_id,
             Agent.id == agent_id,
-            Agent.status == AgentStatus.ACTIVE,
+            Agent.status != AgentStatus.ARCHIVED,
         )
     )
     if agent is None:
@@ -202,8 +202,8 @@ def get_or_create_agent_build_conversation(
 def find_runtime_resolvable_agent(session: Session, *, tenant_id: str, agent_id: str) -> Agent | None:
     """Load an Agent that is eligible to resolve to a runtime backing App.
 
-    Shared by the runtime resolvers and the read-only authorization resolver
-    so both agree on what counts as a resolvable Agent.
+    Detail and authorization also resolve this identity. Quota disablement does
+    not sever the backing App relation or change the applicable permissions.
     """
 
     return session.scalar(
@@ -211,7 +211,7 @@ def find_runtime_resolvable_agent(session: Session, *, tenant_id: str, agent_id:
         .where(
             Agent.tenant_id == tenant_id,
             Agent.id == agent_id,
-            Agent.status == AgentStatus.ACTIVE,
+            Agent.status != AgentStatus.ARCHIVED,
             or_(
                 and_(Agent.scope == AgentScope.ROSTER, Agent.source.in_(APP_BACKED_AGENT_SOURCES)),
                 and_(

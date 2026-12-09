@@ -150,7 +150,7 @@ def _copy_roster_snapshot_to_binding(
     )
     if source is None:
         raise AgentComposerAgentMissingError
-    if source.scope != AgentScope.ROSTER or source.status != AgentStatus.ACTIVE:
+    if source.scope != AgentScope.ROSTER or source.status == AgentStatus.ARCHIVED:
         raise WorkflowComposerCopyRejectedError("Source agent must be an active roster agent.")
     if not agent_has_workflow_callable_active_snapshot(session=session, agent=source):
         raise WorkflowComposerCopyRejectedError("Source agent must have a published config snapshot.")

@@ -22,6 +22,7 @@ from models.agent import (
     AgentDebugConversation,
     AgentScope,
     AgentSource,
+    AgentStatus,
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
@@ -49,6 +50,7 @@ def test_list_paginates_agents_and_counts_published_and_draft_apps(harness: Harn
         assert first is not None
         first.name = "Published Agent"
         first.active_config_is_published = True
+        first.status = AgentStatus.DISABLED
     second_id, second_app = harness.create_agent()
     response = harness.client.get("/console/api/agent?limit=10", headers=harness.headers)
     assert response.status_code == HTTPStatus.OK
@@ -59,6 +61,9 @@ def test_list_paginates_agents_and_counts_published_and_draft_apps(harness: Harn
     by_id = {item["id"]: item for item in body["data"]}
     assert set(by_id) == {first_id, second_id}
     assert by_id[first_id]["app_id"] == first_app
+    detail = harness.client.get(f"/console/api/agent/{first_id}", headers=harness.headers)
+    assert detail.status_code == HTTPStatus.OK
+    assert detail.get_json()["app_id"] == first_app
     assert by_id[second_id]["app_id"] == second_app
     assert by_id[first_id]["active_config_is_published"] is True
     assert by_id[second_id]["active_config_is_published"] is False
@@ -250,7 +255,8 @@ def test_list_excludes_agents_from_another_workspace(harness: Harness) -> None:
     assert foreign_id != own_id
 
 
-def test_invite_options_includes_roster_agent_without_app(harness: Harness) -> None:
+@pytest.mark.parametrize("status", [AgentStatus.ACTIVE, AgentStatus.DISABLED])
+def test_invite_options_includes_roster_agent_without_app(harness: Harness, status: AgentStatus) -> None:
     agent_id, snapshot_id = str(uuid4()), str(uuid4())
     with harness.sessions.begin() as session:
         session.add(
@@ -258,6 +264,7 @@ def test_invite_options_includes_roster_agent_without_app(harness: Harness) -> N
                 id=agent_id,
                 tenant_id=harness.tenant_id,
                 name="Roster Agent",
+                status=status,
                 source=AgentSource.ROSTER,
                 scope=AgentScope.ROSTER,
                 active_config_snapshot_id=snapshot_id,
@@ -278,6 +285,7 @@ def test_invite_options_includes_roster_agent_without_app(harness: Harness) -> N
     assert response.status_code == HTTPStatus.OK
     [item] = response.get_json()["data"]
     assert item["id"] == agent_id
+    assert item["status"] == status.value
     assert item["app_id"] is None
     assert item["backing_app_id"] is None
 

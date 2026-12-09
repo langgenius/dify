@@ -274,7 +274,7 @@ class AgentKnowledgeGateway:
                 select(Agent).where(
                     Agent.id == context.agent_id,
                     Agent.tenant_id == context.tenant_id,
-                    Agent.status == AgentStatus.ACTIVE,
+                    Agent.status != AgentStatus.ARCHIVED,
                 )
             )
             if app is None or agent is None:

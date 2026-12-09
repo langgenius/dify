@@ -94,7 +94,7 @@ class AgentDslService:
                 Agent.app_id == app.id,
                 Agent.scope == AgentScope.ROSTER,
                 Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-                Agent.status == AgentStatus.ACTIVE,
+                Agent.status != AgentStatus.ARCHIVED,
             )
             .limit(1)
         )
@@ -829,7 +829,7 @@ class AgentDslService:
                 select(Agent.name).where(
                     Agent.tenant_id == tenant_id,
                     Agent.scope == AgentScope.ROSTER,
-                    Agent.status == AgentStatus.ACTIVE,
+                    Agent.status != AgentStatus.ARCHIVED,
                     Agent.name.in_(candidates),
                 )
             ).all()

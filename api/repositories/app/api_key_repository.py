@@ -36,7 +36,7 @@ class AppApiKeyRepository(AppApiKeyStore):
                     Agent.id == agent_id,
                     Agent.scope == AgentScope.ROSTER,
                     Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-                    Agent.status == AgentStatus.ACTIVE,
+                    Agent.status != AgentStatus.ARCHIVED,
                 )
             )
             if app_id is None:

@@ -42,7 +42,7 @@ class SQLAlchemyNetworkAccessGroupAppRepository(NetworkAccessGroupAppQuery):
                     str(binding.id)
                     if binding is not None
                     and binding.scope == AgentScope.ROSTER
-                    and binding.status == AgentStatus.ACTIVE
+                    and binding.status != AgentStatus.ARCHIVED
                     else None
                 )
                 return self._to_record(app, bound_agent_id=bound_agent_id)
@@ -79,7 +79,7 @@ class SQLAlchemyNetworkAccessGroupAppRepository(NetworkAccessGroupAppQuery):
                         or_(
                             and_(
                                 Agent.scope == AgentScope.ROSTER,
-                                Agent.status == AgentStatus.ACTIVE,
+                                Agent.status != AgentStatus.ARCHIVED,
                                 Agent.source.in_(APP_BACKED_AGENT_SOURCES),
                                 Agent.app_id.in_(resolved_app_ids),
                             ),

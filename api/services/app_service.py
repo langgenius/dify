@@ -473,7 +473,7 @@ class AppService:
                 Agent.app_id == app.id,
                 Agent.scope == AgentScope.ROSTER,
                 Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-                Agent.status == AgentStatus.ACTIVE,
+                Agent.status != AgentStatus.ARCHIVED,
             )
         )
 
@@ -673,7 +673,7 @@ class AppService:
                     Agent.tenant_id == app.tenant_id,
                     Agent.app_id == app.id,
                     Agent.scope == AgentScope.WORKFLOW_ONLY,
-                    Agent.status == AgentStatus.ACTIVE,
+                    Agent.status != AgentStatus.ARCHIVED,
                 )
             ).all()
         )

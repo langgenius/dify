@@ -577,7 +577,7 @@ class WorkflowAgentPublishService:
                 Agent.tenant_id == draft_workflow.tenant_id,
                 Agent.id == agent_id,
                 Agent.scope == AgentScope.ROSTER,
-                Agent.status == AgentStatus.ACTIVE,
+                Agent.status != AgentStatus.ARCHIVED,
                 workflow_callable_active_snapshot_filter(),
             )
             .limit(1)

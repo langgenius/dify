@@ -406,7 +406,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
                 select(Agent.created_by).where(
                     Agent.id == agent_id,
                     Agent.tenant_id == workspace_id,
-                    Agent.status == AgentStatus.ACTIVE,
+                    Agent.status != AgentStatus.ARCHIVED,
                 )
             )
 
@@ -654,7 +654,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
             Agent.app_id == App.id,
             Agent.scope == AgentScope.ROSTER,
             Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-            Agent.status == AgentStatus.ACTIVE,
+            Agent.status != AgentStatus.ARCHIVED,
         ]
         if is_published is not None:
             has_published_config = sa.and_(
@@ -740,7 +740,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
                             select(Agent.app_id).where(
                                 Agent.tenant_id == tenant_id,
                                 Agent.scope == AgentScope.ROSTER,
-                                Agent.status == AgentStatus.ACTIVE,
+                                Agent.status != AgentStatus.ARCHIVED,
                                 Agent.id.in_(target_ids),
                             )
                         )
@@ -1093,7 +1093,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
                 Agent.app_id == app.id,
                 Agent.scope == AgentScope.ROSTER,
                 Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-                Agent.status == AgentStatus.ACTIVE,
+                Agent.status != AgentStatus.ARCHIVED,
             )
         )
 
@@ -1420,7 +1420,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
                     Agent.tenant_id == app.tenant_id,
                     Agent.app_id == app.id,
                     Agent.scope == AgentScope.WORKFLOW_ONLY,
-                    Agent.status == AgentStatus.ACTIVE,
+                    Agent.status != AgentStatus.ARCHIVED,
                 )
             ).all()
         )
