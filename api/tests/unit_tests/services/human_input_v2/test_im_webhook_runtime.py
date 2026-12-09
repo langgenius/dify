@@ -148,9 +148,15 @@ def approval(
     cipher: BoundCredentialCipher
     if deployment_owned:
         fernet = Fernet(Fernet.generate_key())
-        cipher = create_autospec(BoundCredentialCipher, instance=True)
-        cipher.encrypt.side_effect = lambda text: fernet.encrypt(text.encode())
-        cipher.decrypt.side_effect = lambda ciphertext: fernet.decrypt(ciphertext).decode()
+
+        class DeploymentCipher:
+            def encrypt(self, plaintext: str) -> bytes:
+                return fernet.encrypt(plaintext.encode())
+
+            def decrypt(self, ciphertext: bytes) -> str:
+                return fernet.decrypt(ciphertext).decode()
+
+        cipher = DeploymentCipher()
         monkeypatch.setattr(deployment_credential_composition, "build_deployment_credential_cipher", lambda **_: cipher)
     else:
         cipher = TenantBoundCredentialCipher(key_provider, str(created.form.tenant_id))
