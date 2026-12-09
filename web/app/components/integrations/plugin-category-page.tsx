@@ -1,13 +1,11 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { cn } from '@langgenius/dify-ui/cn'
-import { FileDrop } from '@langgenius/dify-ui/file-drop'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { pageFileDropClassName } from '@/app/components/base/page-file-drop'
+import { PageFileDrop } from '@/app/components/base/page-file-drop'
 import InstallFromLocalPackage from '@/app/components/plugins/install-plugin/install-from-local-package'
 import InstallFromMarketplaceQuery from '@/app/components/plugins/install-plugin/install-from-marketplace-query'
 import { PluginPageContextProvider } from '@/app/components/plugins/plugin-page/context-provider'
@@ -51,7 +49,7 @@ const PluginCategoryPageContent = ({
     canInstall && supportsDropInstall && !pluginInstallationPermission.restrict_to_marketplace_only
 
   return (
-    <FileDrop
+    <PageFileDrop
       accept={SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS}
       disabled={!canDropLocalPackage}
       onFileSelect={setCurrentFile}
@@ -62,10 +60,7 @@ const PluginCategoryPageContent = ({
             : t(($) => $['stepOne.uploader.validation.typeError'], { ns: 'datasetCreation' }),
         )
       }}
-      className={cn(
-        pageFileDropClassName,
-        'flex h-0 grow flex-col overflow-hidden bg-components-panel-bg',
-      )}
+      className="flex h-0 grow flex-col overflow-hidden bg-components-panel-bg"
     >
       <PluginsPanel
         canInstall={canInstall}
@@ -91,7 +86,7 @@ const PluginCategoryPageContent = ({
         isPermissionLoading={isInstallPermissionLoading}
         installContextCategory={category}
       />
-    </FileDrop>
+    </PageFileDrop>
   )
 }
 

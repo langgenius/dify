@@ -26,6 +26,7 @@ import { useTranslation } from 'react-i18next'
 import { DeleteAppForm } from '@/app/components/app/delete-app-form'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
+import { AppImportFileDropHint } from '@/features/app-creation/app-import-file-drop'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
@@ -320,12 +321,9 @@ function AppListCatalogContent({
       )}
 
       {canCreateApp && !showFirstEmptyState && (
-        <div className="flex items-center justify-center gap-2 py-4 text-text-quaternary group-data-dragging/dsl-drop:text-text-accent">
-          <span className="i-ri-drag-drop-line size-4" />
-          <span className="system-xs-regular">
-            {t(($) => $['newApp.dropDSLToCreateApp'], { ns: 'app' })}
-          </span>
-        </div>
+        <AppImportFileDropHint>
+          {t(($) => $['newApp.dropDSLToCreateApp'], { ns: 'app' })}
+        </AppImportFileDropHint>
       )}
       <AppListDialogs handles={appListDialogs} />
       <AlertDialog

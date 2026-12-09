@@ -289,6 +289,7 @@
   "roster.deleteDialog.inputPlaceholder": "Voer de agentnaam in",
   "roster.deleteDialog.title": "{{name}} verwijderen?",
   "roster.deleteFailed": "Verwijderen van agent mislukt.",
+  "roster.dropDSLToCreateAgent": "Sleep hier een agentpakket of DSL-bestand naartoe om een agent aan te maken",
   "roster.duplicateDialog.description": "Maak een kopie van {{name}} en pas de Agent-identiteit aan.",
   "roster.duplicateDialog.title": "Agent dupliceren",
   "roster.duplicateForm.changeIcon": "Duplicaatpictogram voor {{name}} wijzigen",

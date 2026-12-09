@@ -292,6 +292,7 @@
   "roster.deleteDialog.inputPlaceholder": "Digite o nome do agente",
   "roster.deleteDialog.title": "Excluir {{name}}?",
   "roster.deleteFailed": "Falha ao excluir o agente.",
+  "roster.dropDSLToCreateAgent": "Solte um pacote de agente ou arquivo DSL aqui para criar um agente",
   "roster.duplicateDialog.description": "Crie uma cópia de {{name}} e personalize sua identidade de Agent.",
   "roster.duplicateDialog.title": "Duplicar agente",
   "roster.duplicateForm.changeIcon": "Alterar ícone da duplicata de {{name}}",

@@ -4,27 +4,30 @@ import { useAtomValue } from 'jotai'
 import { useState } from 'react'
 import { CreateAppMenu } from '@/app/components/app/create-app-menu'
 import { useCanCreateAgents, useCanImportAgents } from '@/features/agent-v2/permissions'
-import CreateFromDSLDialog from '@/features/app-creation/dsl-dialog'
 import CreateAppTemplateDialog from '@/features/app-creation/template-dialog'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { CreateAgentDialog } from './create-agent-dialog'
 
-export function RosterCreateMenu() {
+type RosterCreateMenuProps = {
+  /** Opens the DSL import dialog the roster owns; omitted when the user cannot import. */
+  onImportDSL?: () => void
+}
+
+export function RosterCreateMenu({ onImportDSL }: RosterCreateMenuProps) {
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
-  const [importDialogOpen, setImportDialogOpen] = useState(false)
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false)
   const canCreate = useCanCreateAgents()
   const canImport = useCanImportAgents()
   const deploymentEdition = useAtomValue(deploymentEditionAtom)
   const canCreateFromTemplate = deploymentEdition === 'CLOUD' && canImport
 
-  if (!canCreate && !canImport) return null
+  if (!canCreate && !onImportDSL) return null
 
   return (
     <>
       <CreateAppMenu
         onCreateBlank={canCreate ? () => setCreateDialogOpen(true) : undefined}
-        onImportDSL={canImport ? () => setImportDialogOpen(true) : undefined}
+        onImportDSL={onImportDSL}
         onCreateTemplate={canCreateFromTemplate ? () => setTemplateDialogOpen(true) : undefined}
       />
       {canCreateFromTemplate && (
@@ -38,9 +41,6 @@ export function RosterCreateMenu() {
       )}
       {canCreate && (
         <CreateAgentDialog open={createDialogOpen} onOpenChange={setCreateDialogOpen} />
-      )}
-      {canImport && (
-        <CreateFromDSLDialog open={importDialogOpen} onClose={() => setImportDialogOpen(false)} />
       )}
     </>
   )

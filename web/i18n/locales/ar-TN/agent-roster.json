@@ -301,6 +301,7 @@
   "roster.deleteDialog.inputPlaceholder": "أدخل اسم الوكيل",
   "roster.deleteDialog.title": "حذف {{name}}؟",
   "roster.deleteFailed": "فشل حذف الوكيل.",
+  "roster.dropDSLToCreateAgent": "أفلت حزمة وكيل أو ملف DSL هنا لإنشاء وكيل",
   "roster.duplicateDialog.description": "أنشئ نسخة من {{name}} وخصّص هوية Agent الخاصة بها.",
   "roster.duplicateDialog.title": "نسخ الوكيل",
   "roster.duplicateForm.changeIcon": "تغيير أيقونة نسخة {{name}}",

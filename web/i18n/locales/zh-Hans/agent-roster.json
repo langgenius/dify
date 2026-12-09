@@ -289,6 +289,7 @@
   "roster.deleteDialog.inputPlaceholder": "输入 Agent 名称",
   "roster.deleteDialog.title": "删除 {{name}}？",
   "roster.deleteFailed": "Agent 删除失败。",
+  "roster.dropDSLToCreateAgent": "将 Agent 包或 DSL 文件拖放到此处以创建 Agent",
   "roster.duplicateDialog.description": "创建 {{name}} 的副本，并自定义它的 Agent 身份信息。",
   "roster.duplicateDialog.title": "复制 Agent",
   "roster.duplicateForm.changeIcon": "更换 {{name}} 副本的图标",

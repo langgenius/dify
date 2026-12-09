@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithConsoleQuery as renderWithoutUrlState } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -36,6 +36,21 @@ vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path: string) => path,
 }))
 
+const permissions = vi.hoisted(() => ({ canImport: true }))
+vi.mock('@/features/agent-v2/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/agent-v2/permissions')>()),
+  useCanImportAgents: () => permissions.canImport,
+}))
+
+vi.mock('@/features/app-creation/dsl-dialog', () => ({
+  default: ({ open, droppedFile }: { open: boolean; droppedFile?: File }) =>
+    open ? (
+      <div role="dialog" aria-label="app.importApp">
+        {droppedFile?.name}
+      </div>
+    ) : null,
+}))
+
 vi.mock('../components/agent-roster-list', () => ({
   AgentRosterList: () => <div>Agent roster</div>,
 }))
@@ -57,6 +72,7 @@ describe('RosterPage', () => {
     queryValues.keyword = ''
     queryValues.sort_by = 'last_modified'
     queryValues.tag_ids = ''
+    permissions.canImport = true
     listAgents.mockReset().mockResolvedValue({
       data: [],
       has_more: false,
@@ -152,5 +168,36 @@ describe('RosterPage', () => {
     expect(
       screen.getByRole('radio', { name: 'agentRoster.roster.filters.drafts 0' }),
     ).toBeInTheDocument()
+  })
+
+  describe('dropping a file on the Dify roster', () => {
+    const dsl = () =>
+      new File(['version: 0.1.0\nkind: app\napp:\n  mode: agent'], 'researcher.yml', {
+        type: 'application/yaml',
+      })
+    const drop = (files: File[]) =>
+      fireEvent.drop(screen.getByText('Agent roster'), {
+        dataTransfer: { files, types: ['Files'] },
+      })
+
+    it('opens the import dialog with the dropped file', async () => {
+      render(<RosterPage />)
+      expect(screen.queryByRole('dialog', { name: 'app.importApp' })).not.toBeInTheDocument()
+
+      drop([dsl()])
+
+      expect(await screen.findByRole('dialog', { name: 'app.importApp' })).toHaveTextContent(
+        'researcher.yml',
+      )
+    })
+
+    it('ignores the drop without import permission', () => {
+      permissions.canImport = false
+      render(<RosterPage />)
+
+      drop([dsl()])
+
+      expect(screen.queryByRole('dialog', { name: 'app.importApp' })).not.toBeInTheDocument()
+    })
   })
 })

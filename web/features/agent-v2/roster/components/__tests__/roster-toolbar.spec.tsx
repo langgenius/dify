@@ -14,11 +14,6 @@ vi.mock('@/features/agent-v2/permissions', () => ({
   useCanImportAgents: () => permissions.canImport,
 }))
 
-vi.mock('@/features/app-creation/dsl-dialog', () => ({
-  default: ({ open }: { open: boolean }) =>
-    open ? <div role="dialog" aria-label="agentRoster.roster.importDSL" /> : null,
-}))
-
 // The real template picker, plus a way to finish a creation without running the import flow.
 vi.mock('@/features/app-creation/template-dialog', async (importOriginal) => {
   const { default: CreateAppTemplateDialog } =
@@ -52,6 +47,7 @@ const renderToolbar = ({
     systemFeatures: { deployment_edition: deploymentEdition },
   })
   seedTags(queryClient, [])
+  const onImportDSL = vi.fn()
 
   const result = renderWithNuqs(
     <ConsoleQueryProvider>
@@ -60,12 +56,14 @@ const renderToolbar = ({
         tagIds={[]}
         onTagIdsChange={vi.fn()}
         onOpenTagManagement={vi.fn()}
+        // The roster owns the import dialog and passes this only to users who may import.
+        onImportDSL={permissions.canImport ? onImportDSL : undefined}
       />
     </ConsoleQueryProvider>,
     { searchParams },
   )
 
-  return { ...result, queryClient }
+  return { ...result, queryClient, onImportDSL }
 }
 
 describe('RosterToolbar', () => {
@@ -161,18 +159,16 @@ describe('RosterToolbar', () => {
 
   it('opens the shared create menu for blank Agent creation and App import', async () => {
     const user = userEvent.setup()
-    renderToolbar()
+    const { onImportDSL } = renderToolbar()
 
     await user.click(screen.getByRole('button', { name: 'common.operation.create' }))
 
     expect(screen.getByRole('menuitem', { name: 'app.newApp.startFromBlank' })).toBeInTheDocument()
-    expect(screen.getByRole('menuitem', { name: /app\.importApp/ })).toBeInTheDocument()
+    expect(onImportDSL).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('menuitem', { name: /app\.importApp/ }))
 
-    expect(
-      await screen.findByRole('dialog', { name: 'agentRoster.roster.importDSL' }),
-    ).toBeInTheDocument()
+    expect(onImportDSL).toHaveBeenCalledTimes(1)
   })
 
   it('enables roster filters and emits the selected filter', async () => {
