@@ -15,6 +15,15 @@ from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from models.dataset import Dataset, DocumentSegment
 from repositories.knowledge.dataset_read_repository import get_dataset_keyword_table
+from repositories.knowledge.keyword_index_repository import (
+    backfill_keyword_index_from_legacy_table,
+    delete_keyword_index_by_dataset,
+    delete_keyword_index_by_node_ids,
+    has_keyword_index_rows,
+    insert_keyword_index_rows,
+    node_exists_in_keyword_index,
+    search_keyword_index,
+)
 from repositories.knowledge.keyword_table_repository import (
     keyword_file_key,
     load_dataset_keyword_table,
@@ -41,20 +50,33 @@ class Jieba(BaseKeyword):
 
     @override
     def add_texts(self, texts: list[Document], session: Session, **kwargs: Any):
-        self.update_texts(
-            texts,
-            read=lambda: self._read_keyword_record(session),
-            write=lambda storage_type, data, keywords: persist_keyword_table(
-                session,
-                tenant_id=self.dataset.tenant_id,
-                dataset_id=self.dataset.id,
-                storage_type=storage_type,
-                data=data,
-                keywords=keywords,
-            ),
-            lock=redis_client.lock(f"keyword_indexing_lock_{self.dataset.id}", timeout=600),
-            keywords_list=kwargs.get("keywords_list"),
-        )
+        keywords_list = kwargs.get("keywords_list")
+        lock = redis_client.lock(f"keyword_indexing_lock_{self.dataset.id}", timeout=600)
+        with lock:
+            if not has_keyword_index_rows(session, dataset_id=self.dataset.id):
+                legacy_payload = self._load_current_keyword_table(session)
+                if legacy_payload:
+                    legacy_table = legacy_payload.get("__data__", {}).get("table") or {}
+                    backfill_keyword_index_from_legacy_table(
+                        session,
+                        dataset_id=self.dataset.id,
+                        legacy_table=legacy_table,
+                    )
+
+            handler: JiebaKeywordTableHandler | None = None
+            keyword_number = self.dataset.keyword_number or self._config.max_keywords_per_chunk
+            selected: dict[str, Sequence[str]] = {}
+            for position, text in enumerate(texts):
+                keywords = keywords_list[position] if keywords_list else None
+                if not keywords:
+                    if handler is None:
+                        handler = JiebaKeywordTableHandler()
+                    keywords = list(handler.extract_keywords(text.page_content, keyword_number))
+                node_id = text.metadata["doc_id"]
+                selected[node_id] = list(keywords)
+
+            insert_keyword_index_rows(session, dataset_id=self.dataset.id, node_keywords=selected)
+            session.commit()
 
     def update_texts(
         self,
@@ -140,12 +162,15 @@ class Jieba(BaseKeyword):
 
     @override
     def text_exists(self, id: str, *, session: Session) -> bool:
-        """Report whether the last committed keyword table indexes ``id``.
+        """Report whether the last committed keyword index indexes ``id``.
 
         This is a lock-free read (see ``_load_current_keyword_table``) and must
         not be used as a write guard; ``update_texts`` is idempotent per node id
         and needs no prior existence check.
         """
+        if has_keyword_index_rows(session, dataset_id=self.dataset.id):
+            return node_exists_in_keyword_index(session, dataset_id=self.dataset.id, node_id=id)
+
         keyword_table = None
         keyword_table_dict = self._load_current_keyword_table(session)
         if keyword_table_dict:
@@ -157,6 +182,13 @@ class Jieba(BaseKeyword):
 
     @override
     def delete_by_ids(self, ids: list[str], session: Session, **kwargs: Any):
+        lock = redis_client.lock(f"keyword_indexing_lock_{self.dataset.id}", timeout=600)
+        with lock:
+            if has_keyword_index_rows(session, dataset_id=self.dataset.id):
+                delete_keyword_index_by_node_ids(session, dataset_id=self.dataset.id, node_ids=ids)
+                session.commit()
+                return
+
         self.update_texts(
             [],
             read=lambda: self._read_keyword_record(session),
@@ -168,7 +200,7 @@ class Jieba(BaseKeyword):
                 data=data,
                 keywords=keywords,
             ),
-            lock=redis_client.lock(f"keyword_indexing_lock_{self.dataset.id}", timeout=600),
+            lock=lock,
             deleted_ids=ids,
         )
 
@@ -182,12 +214,6 @@ class Jieba(BaseKeyword):
         The keyword table is the last committed one; searches do not wait for the
         dataset's keyword writer lock and run concurrently with each other.
         """
-        keyword_table = None
-        keyword_table_dict = self._load_current_keyword_table(session)
-        if keyword_table_dict:
-            data: Any = keyword_table_dict["__data__"]
-            keyword_table = dict(data["table"])
-
         k = kwargs.get("top_k", 4)
         document_ids_filter = kwargs.get("document_ids_filter")
         candidate_ids: set[str] | None = None
@@ -200,7 +226,25 @@ class Jieba(BaseKeyword):
                 )
             ).all()
             candidate_ids = {node_id for node_id in node_ids if node_id is not None}
-        sorted_chunk_indices = self._retrieve_ids_by_query(keyword_table or {}, query, k, candidate_ids=candidate_ids)
+
+        keyword_table: Mapping[str, Iterable[str]]
+        if has_keyword_index_rows(session, dataset_id=self.dataset.id):
+            query_keywords = JiebaKeywordTableHandler().extract_keywords(query)
+            keyword_table = search_keyword_index(
+                session,
+                dataset_id=self.dataset.id,
+                keywords=query_keywords,
+                candidate_ids=candidate_ids,
+            )
+        else:
+            keyword_table_dict = self._load_current_keyword_table(session)
+            if keyword_table_dict:
+                data: Any = keyword_table_dict["__data__"]
+                keyword_table = dict(data["table"])
+            else:
+                keyword_table = {}
+
+        sorted_chunk_indices = self._retrieve_ids_by_query(keyword_table, query, k, candidate_ids=candidate_ids)
 
         documents = []
         segment_query_stmt = select(DocumentSegment).where(
@@ -234,6 +278,7 @@ class Jieba(BaseKeyword):
     def delete(self, *, session: Session):
         lock_name = f"keyword_indexing_lock_{self.dataset.id}"
         with redis_client.lock(lock_name, timeout=600):
+            deleted_rows = delete_keyword_index_by_dataset(session, dataset_id=self.dataset.id)
             dataset_keyword_table = get_dataset_keyword_table(
                 self.dataset,
                 session=session,
@@ -241,10 +286,11 @@ class Jieba(BaseKeyword):
             )
             if dataset_keyword_table:
                 session.delete(dataset_keyword_table)
-                session.commit()
                 if dataset_keyword_table.data_source_type != "database":
                     file_key = keyword_file_key(self.dataset.tenant_id, self.dataset.id)
                     storage.delete(file_key)
+            if deleted_rows or dataset_keyword_table:
+                session.commit()
 
     def _add_text_to_keyword_table(
         self, keyword_table: dict[str, set[str]], id: str, keywords: list[str]
