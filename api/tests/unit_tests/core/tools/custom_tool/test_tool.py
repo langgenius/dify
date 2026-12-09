@@ -27,6 +27,7 @@ from core.tools.entities.tool_entities import (
 )
 from core.tools.errors import ToolInvokeError, ToolParameterValidationError, ToolProviderCredentialValidationError
 from core.tools.utils.parser import ApiBasedToolSchemaParser
+from graphon.file import File, FileTransferMethod, FileType
 
 pytest_plugins = ("tests.helpers.unit.core.tools.custom_tool.api_tool_http_fixture",)
 
@@ -223,7 +224,16 @@ class TestApiToolRequestAssemblyCases:
                 bundle.server_url,
                 bundle.method,
                 {},
-                {"petId": 7, "file": SimpleNamespace(filename="rex.png", mime_type="image/png")},
+                {
+                    "petId": 7,
+                    "file": File(
+                        type=FileType.IMAGE,
+                        transfer_method=FileTransferMethod.REMOTE_URL,
+                        remote_url="https://example.com/rex.png",
+                        filename="rex.png",
+                        mime_type="image/png",
+                    ),
+                },
             )
 
         [request] = sent_requests
