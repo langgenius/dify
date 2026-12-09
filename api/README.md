@@ -107,6 +107,8 @@ make type-check
 
 ## API contracts
 
+See [Automate workspace skill imports](../docs/WORKSPACE_SKILL_OPENAPI.md) for authentication and examples of importing, updating, and publishing skills.
+
 Service API requests that resolve an EndUser are forbidden when the app's current
 published workflow declares EndUser tool authentication. A caller-supplied `user`
 identifier is not proof of personal authorization. This applies to both app API
