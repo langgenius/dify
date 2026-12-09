@@ -31,6 +31,7 @@ from extensions.application_services.agent import (
     AgentAppServices,
     build_agent_app_repository,
     build_agent_app_services,
+    build_agent_file_request_service,
     build_agent_invite_options_service,
     build_agent_observability,
     build_agent_resource_collection_service,
@@ -149,6 +150,7 @@ from services.account.service import AccountSetupProvisioner
 from services.account_password_hasher import DefaultAccountPasswordHasher
 from services.agent.agent_tracing_config_service import AgentTracingConfigService
 from services.agent.app_composer import redact_published_agent_composer
+from services.agent.file_request_service import AgentFileRequestService
 from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.observability_contracts import AgentLogExportFilters, AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
@@ -416,6 +418,7 @@ class ApplicationServices:
     agent_apps: AgentAppServices
     agent_resource_collection: AgentResourceCollectionService
     workflow_agent_retirement: WorkflowAgentRetirementService
+    agent_file_requests: AgentFileRequestService
     agent_tools: AgentToolInnerService
     plugin_apps: PluginAppInvocationService
     plugin_nodes: PluginNodeInvocationService
@@ -966,6 +969,9 @@ def build_application_services(
         accounts=account_services,
         apps=apps,
         credential_queries=credential_queries,
+        agent_file_requests=build_agent_file_request_service(
+            database_client=database_client, workspaces=workspace_repository
+        ),
         agent_tools=AgentToolInnerService(knowledge_retrieval=knowledge.retrieval),
         plugin_apps=PluginAppInvocationService(
             session_factory=database_client,

@@ -1655,6 +1655,36 @@ forbidden_modules =
     sqlalchemy
 allow_indirect_imports = True
 
+[importlinter:contract:agent-file-request-service-boundary]
+name = Agent file request application service depends on injected identities and file capabilities
+type = forbidden
+source_modules =
+    services.agent.file_request_service
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:inner-agent-file-request-controllers]
+name = Agent file request handlers reach persistence through the composition root
+type = forbidden
+source_modules =
+    controllers.inner_api.agent.files
+forbidden_modules =
+    controllers.inner_api.plugin.wraps
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:inner-agent-config-controllers]
 name = Agent config and Knowledge handlers reach persistence through the composition root
 type = forbidden
