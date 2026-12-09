@@ -143,6 +143,15 @@ More text.
 """.replace("\n", "\r\n"),
             """# Intro
 Before
+```sh
+# shell comment
+```
+After
+## Details
+More text.
+""".replace("\n", "\r"),
+            """# Intro
+Before
 
 - ```sh
   # shell comment
