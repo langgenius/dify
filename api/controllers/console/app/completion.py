@@ -124,6 +124,11 @@ class ChatMessagePayload(BaseMessagePayload):
         return uuid_value(value)
 
 
+def _is_explicit_blocking_request(raw_payload: object, payload: ChatMessagePayload) -> bool:
+    """Distinguish an explicit blocking request from the legacy payload default."""
+    return isinstance(raw_payload, dict) and "response_mode" in raw_payload and payload.response_mode == "blocking"
+
+
 _BUILD_CHAT_FINALIZATION_QUERY = """Finalize this Build chat configuration for the agent.
 
 This step is only for persisting Agent config changes discovered in the current Build chat. Do not install packages,
@@ -298,7 +303,7 @@ class AgentChatMessageApi(Resource):
         """Start the admitted Agent's debug conversation and preflight its stream before responding."""
         raw = console_ns.payload or {}
         payload = ChatMessagePayload.model_validate(raw)
-        if isinstance(raw, dict) and "response_mode" in raw and payload.response_mode == "blocking":
+        if _is_explicit_blocking_request(raw, payload):
             raise BadRequest("Agent App only supports streaming response mode.")
         args = payload.model_dump(exclude_none=True, by_alias=True)
         args.update(response_mode="streaming", auto_generate_name=False)
@@ -413,9 +418,7 @@ def _create_chat_message(*, session: Session, current_user: Account, app_model: 
                 args=args,
                 draft_type=AgentConfigDraftType(args_model.draft_type),
                 conversation_id=args_model.conversation_id,
-                blocking_requested=isinstance(raw_payload, dict)
-                and "response_mode" in raw_payload
-                and args_model.response_mode == "blocking",
+                blocking_requested=_is_explicit_blocking_request(raw_payload, args_model),
             )
         return helper.compact_generate_response(_raise_agent_stream_error_before_response(stream))
 

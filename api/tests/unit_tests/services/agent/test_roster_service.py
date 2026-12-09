@@ -2245,6 +2245,61 @@ class TestAgentAppBackingAgent:
         assert transaction.is_active
 
 
+@pytest.mark.parametrize("draft_type", [AgentConfigDraftType.DRAFT, AgentConfigDraftType.DEBUG_BUILD])
+def test_generate_chat_for_app_uses_distinct_backing_app_for_debug_mapping(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], draft_type: AgentConfigDraftType
+) -> None:
+    """Commit the backing App's debug conversation before generating against the admitted App."""
+    session = sqlite_session
+    app = _app(mode=AppMode.AGENT)
+    backing_app = _app(app_id="backing-app-1", mode=AppMode.AGENT)
+    agent = _agent(source=AgentSource.AGENT_APP, app_id=app.id)
+    agent.backing_app_id = backing_app.id
+    account = _account()
+    session.add_all([app, backing_app, agent, account])
+    session.commit()
+
+    def generate(**kwargs: object) -> dict[str, object]:
+        assert kwargs["app_model"] is app
+        assert kwargs["user"] is account
+        assert kwargs["session"] is session
+        assert kwargs["streaming"] is True
+        with sqlite_session_factory() as persisted:
+            mapping = persisted.scalars(select(AgentDebugConversation)).one()
+            assert (mapping.tenant_id, mapping.agent_id, mapping.account_id, mapping.draft_type) == (
+                agent.tenant_id,
+                agent.id,
+                account.id,
+                draft_type,
+            )
+            assert mapping.app_id == backing_app.id
+            conversation = persisted.get_one(Conversation, mapping.conversation_id)
+            assert conversation.app_id == backing_app.id
+            assert conversation.from_account_id == account.id
+            assert kwargs["args"] == {"query": "hello", "conversation_id": conversation.id}
+        return {"generated": True}
+
+    def collect_resources(**_kwargs: object) -> None:
+        pytest.fail("A new debug conversation has no prior binding to collect")
+
+    runtime = AgentConsoleRuntime(
+        session_factory=sqlite_session_factory,
+        preview_enabled=lambda: True,
+        generate=generate,
+        collect_resources=collect_resources,
+    )
+    response = runtime.generate_chat_for_app(
+        session=session,
+        app_model=app,
+        user=account,
+        args={"query": "hello"},
+        draft_type=draft_type,
+        conversation_id=None,
+        blocking_requested=False,
+    )
+    assert response == {"generated": True}
+
+
 class TestAgentPreviewRotation:
     @staticmethod
     def _seed_preview_binding(session: Session, *, app_id: str) -> tuple[AgentDebugConversation, str]:

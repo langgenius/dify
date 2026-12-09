@@ -3522,6 +3522,84 @@ def test_agent_chat_rejects_explicit_blocking_without_preparing_a_conversation(
         assert session.scalar(select(Conversation.id).where(Conversation.app_id == agent_chat_target.app_id)) is None
 
 
+def test_agent_preview_blocking_request_preserves_conversation_and_binding(
+    harness: Harness, agent_chat_target: _AgentChatTarget, agent_generator: _AgentGenerator
+) -> None:
+    """An unsupported blocking request must not rotate an existing Preview or retire its active Binding."""
+    agent_id, app_id, path = agent_chat_target.agent_id, agent_chat_target.app_id, agent_chat_target.path
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
+        started = harness.client.post(
+            path, headers=harness.headers, json={"inputs": {}, "query": "First preview"}, buffered=True
+        )
+        assert started.status_code == HTTPStatus.OK, started.get_data(as_text=True)
+        with harness.sessions.begin() as session:
+            preview = session.scalars(
+                select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent_id)
+            ).one()
+            preview_id = preview.id
+            conversation_id = preview.conversation_id
+            binding_id = _attach_preview_binding(
+                session, tenant_id=harness.tenant_id, app_id=app_id, conversation_id=conversation_id, agent_id=agent_id
+            )
+        rejected = harness.client.post(
+            path,
+            headers=harness.headers,
+            json={"inputs": {}, "query": "Next preview", "response_mode": "blocking"},
+        )
+
+    assert rejected.status_code == HTTPStatus.BAD_REQUEST, rejected.get_json()
+    assert rejected.get_json()["code"] == "bad_request"
+    assert len(agent_generator.calls) == 1
+    assert agent_generator.collected_bindings == []
+    with harness.sessions() as session:
+        preview = session.scalars(
+            select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent_id)
+        ).one()
+        assert (preview.id, preview.conversation_id) == (preview_id, conversation_id)
+        conversation = session.get_one(Conversation, conversation_id)
+        assert conversation.agent_workspace_binding_id == binding_id
+        assert conversation.name == "Generation 1"
+        assert session.get_one(AgentWorkspaceBinding, binding_id).status == AgentWorkingResourceStatus.ACTIVE
+        assert set(session.scalars(select(Conversation.id).where(Conversation.app_id == app_id))) == {conversation_id}
+
+
+@pytest.mark.parametrize(
+    ("draft_type", "has_agent", "status", "code"),
+    [
+        (AgentConfigDraftType.DRAFT, True, HTTPStatus.FORBIDDEN, "agent_preview_unavailable"),
+        (AgentConfigDraftType.DRAFT, False, HTTPStatus.FORBIDDEN, "agent_preview_unavailable"),
+        (AgentConfigDraftType.DEBUG_BUILD, False, HTTPStatus.NOT_FOUND, "agent_not_found_error"),
+    ],
+    ids=["preview-disabled", "preview-disabled-missing-agent", "missing-build-agent"],
+)
+def test_legacy_agent_chat_preserves_error_precedence_over_blocking_mode(
+    harness: Harness,
+    agent_generator: _AgentGenerator,
+    draft_type: AgentConfigDraftType,
+    has_agent: bool,
+    status: HTTPStatus,
+    code: str,
+) -> None:
+    """Preserve legacy Preview policy and backing-Agent lookup precedence over blocking-mode validation."""
+    agent_id, app_id = harness.create_agent()
+    if not has_agent:
+        with harness.sessions.begin() as session:
+            session.delete(session.get_one(Agent, agent_id))
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY):
+        response = harness.client.post(
+            f"/console/api/apps/{app_id}/chat-messages",
+            headers=harness.headers,
+            json={"inputs": {}, "query": "Hello", "draft_type": draft_type.value, "response_mode": "blocking"},
+        )
+    assert response.status_code == status, response.get_json()
+    assert response.get_json()["code"] == code
+    assert agent_generator.calls == []
+    assert agent_generator.collected_bindings == []
+    with harness.sessions() as session:
+        assert session.scalar(select(AgentDebugConversation.id)) is None
+        assert session.scalar(select(Conversation.id)) is None
+
+
 @pytest.mark.parametrize("foreign_app", [False, True], ids=["missing-app", "foreign-workspace"])
 def test_legacy_agent_chat_admission_rejects_unavailable_app_before_runtime(
     harness: Harness, agent_generator: _AgentGenerator, foreign_app: bool
