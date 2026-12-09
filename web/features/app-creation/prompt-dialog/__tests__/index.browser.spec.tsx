@@ -33,7 +33,9 @@ describe('Builder prompt input', () => {
     // The unit environment cannot reveal clipped prompts or actions scrolling out of reach.
     // Render the production starter and its real model improvement hook to cover both paths.
     await page.viewport(1000, 900)
-    const { queryClient, wrapper: Wrapper } = createConsoleQueryWrapper()
+    const { queryClient, wrapper: Wrapper } = createConsoleQueryWrapper({
+      features: { dify_builder_enabled: true },
+    })
     queryClient.setQueryData(
       consoleQuery.workspaces.current.defaultModel.get.queryOptions({
         input: { query: { model_type: 'llm' } },
@@ -59,9 +61,9 @@ describe('Builder prompt input', () => {
     const screen = await render(
       <Wrapper>
         <CreateAppPromptDialog
-          show
+          open
           mode="workflow"
-          onClose={vi.fn()}
+          onOpenChange={vi.fn()}
           onCreate={onCreate}
           isCreating={false}
           disabled={false}

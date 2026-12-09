@@ -18,6 +18,7 @@ import {
 import { renderWorkflowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import agentDefault from '@/app/components/workflow/nodes/agent-v2/default'
 import codeDefault from '@/app/components/workflow/nodes/code/default'
+import { ToolCredentialSource } from '@/app/components/workflow/nodes/tool/types'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
@@ -361,6 +362,7 @@ it('waits for the current graph to save before publishing and updates the public
     app_name: 'Workflow app',
     app_mode: 'workflow',
     has_external_agent: false,
+    has_end_user_auth: false,
   })
   expect(store.getState()).toMatchObject({
     publishedAt: 1704067200000,
@@ -370,26 +372,32 @@ it('waits for the current graph to save before publishing and updates the public
 
 it.each([
   {
-    description: 'a bound node in the new snapshot',
+    description: 'a bound agent and App user tool in the new snapshot',
     bindingEpoch: 'binding-1',
+    toolCredentialSources: [ToolCredentialSource.EndUser],
     refreshed: true,
-    expected: true,
+    hasExternalAgent: true,
+    hasEndUserAuth: true,
   },
   {
-    description: 'a node without a persisted binding',
+    description: 'an unbound agent and tools with Workspace or reused credentials',
     bindingEpoch: null,
+    toolCredentialSources: [ToolCredentialSource.Workspace, ToolCredentialSource.ReuseNode],
     refreshed: true,
-    expected: false,
+    hasExternalAgent: false,
+    hasEndUserAuth: false,
   },
   {
-    description: 'a bound node only in the previous snapshot',
+    description: 'a bound agent and App user tool only in the previous snapshot',
     bindingEpoch: 'binding-1',
+    toolCredentialSources: [ToolCredentialSource.EndUser],
     refreshed: false,
-    expected: false,
+    hasExternalAgent: false,
+    hasEndUserAuth: false,
   },
 ])(
   'tracks the Chatflow publication with $description',
-  async ({ bindingEpoch, refreshed, expected }) => {
+  async ({ bindingEpoch, toolCredentialSources, refreshed, hasExternalAgent, hasEndUserAuth }) => {
     const snapshot = createWorkflowResponseFixture({
       created_at: publishReceipt.created_at,
       graph: {
@@ -408,6 +416,10 @@ it.each([
               },
             },
           },
+          ...toolCredentialSources.map((credentialSource) => ({
+            id: `tool-${credentialSource}`,
+            data: { type: BlockEnum.Tool, credential_source: credentialSource },
+          })),
         ],
       },
     })
@@ -429,7 +441,8 @@ it.each([
         app_id: 'app-1',
         app_name: 'Workflow app',
         app_mode: 'chatflow',
-        has_external_agent: expected,
+        has_external_agent: hasExternalAgent,
+        has_end_user_auth: hasEndUserAuth,
       }),
     )
   },

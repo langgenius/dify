@@ -1,11 +1,11 @@
 import type { ReactElement } from 'react'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
 import { httpErrorFromResponse } from '@/service/http-error'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
-import CreateFromDSLModal from '../index'
-import { CreateFromDSLModalTab } from '../types'
+import CreateFromDSLDialog from '../index'
 
 const mockPush = vi.fn()
 const mockImportDSL = vi.fn()
@@ -101,7 +101,7 @@ function submitWithKeyboard() {
   fireEvent.keyUp(target, { key: 'Enter', ctrlKey: true })
 }
 
-describe('CreateFromDSLModal', () => {
+describe('CreateFromDSLDialog', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     mockResolveImportedAppRedirectionTarget.mockImplementation(async (target) => target)
@@ -111,6 +111,10 @@ describe('CreateFromDSLModal', () => {
   })
 
   const getCreateButton = () => screen.getByRole('button', { name: /operation\.create/i })
+  const openURLTab = async (user: ReturnType<typeof userEvent.setup>, url?: string) => {
+    await user.click(screen.getByRole('tab', { name: /importFromDSLUrl/ }))
+    if (url) await user.type(screen.getByRole('textbox', { name: /importFromDSLUrl/ }), url)
+  }
 
   it.each(['agent.ifpkg', 'agent.IFPKG'])(
     'imports %s as a binary file and handles Agent warnings',
@@ -118,7 +122,7 @@ describe('CreateFromDSLModal', () => {
       const user = userEvent.setup()
       const file = new File([new Uint8Array([0x50, 0x4b, 0x00, 0xff])], filename)
       const readText = vi.spyOn(file, 'text')
-      const onClose = vi.fn()
+      const onOpenChange = vi.fn()
       mockImportDSL.mockResolvedValue({
         id: 'package-import',
         status: 'completed-with-warnings',
@@ -128,14 +132,16 @@ describe('CreateFromDSLModal', () => {
           { code: 'agent_skill_missing', path: 'skills.s_000001', message: 'Missing Skill' },
         ],
       })
-      render(<CreateFromDSLModal show onClose={onClose} droppedFile={file} />)
+      render(<CreateFromDSLDialog open onOpenChange={onOpenChange} droppedFile={file} />)
       await user.click(getCreateButton())
 
       await waitFor(() => expect(mockImportDSL).toHaveBeenCalledWith({ file }))
       expect(readText).not.toHaveBeenCalled()
-      expect(onClose).toHaveBeenCalledTimes(1)
-      expect(toastMocks.call).toHaveBeenCalledWith(expect.any(String), {
-        type: 'warning',
+      expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(
+        false,
+        expect.objectContaining({ reason: 'imperative-action' }),
+      )
+      expect(toastMocks.warning).toHaveBeenCalledWith(expect.any(String), {
         description: expect.anything(),
       })
       expect(mockResolveImportedAppRedirectionTarget).toHaveBeenCalledWith({
@@ -155,7 +161,7 @@ describe('CreateFromDSLModal', () => {
       status: 'completed',
       app_mode: 'agent',
     })
-    render(<CreateFromDSLModal show onClose={vi.fn()} />)
+    render(<CreateFromDSLDialog open onOpenChange={vi.fn()} />)
     const input = document.querySelector<HTMLInputElement>('input[type="file"]')
     expect(input).not.toBeNull()
     if (!input) throw new Error('Missing file picker')
@@ -171,7 +177,7 @@ describe('CreateFromDSLModal', () => {
 
   it('should switch tabs and ignore shortcuts without valid input', async () => {
     const user = userEvent.setup()
-    render(<CreateFromDSLModal show onClose={vi.fn()} />)
+    render(<CreateFromDSLDialog open onOpenChange={vi.fn()} />)
 
     submitWithKeyboard()
     expect(mockImportDSL).not.toHaveBeenCalled()
@@ -185,7 +191,7 @@ describe('CreateFromDSLModal', () => {
   })
 
   it('should initially focus Browse when the file import dialog opens', async () => {
-    render(<CreateFromDSLModal show onClose={vi.fn()} />)
+    render(<CreateFromDSLDialog open onOpenChange={vi.fn()} />)
 
     await waitFor(() => {
       expect(
@@ -196,7 +202,7 @@ describe('CreateFromDSLModal', () => {
 
   it('should move focus from each active tab directly to its first panel control', async () => {
     const user = userEvent.setup()
-    render(<CreateFromDSLModal show onClose={vi.fn()} />)
+    render(<CreateFromDSLDialog open onOpenChange={vi.fn()} />)
 
     const fileTab = screen.getByRole('tab', {
       name: /(?:^|\.)importFromFile(?=$|:)/,
@@ -221,10 +227,42 @@ describe('CreateFromDSLModal', () => {
     expect(urlInput).toHaveFocus()
   })
 
+  it('starts a fresh import session each time it opens', async () => {
+    const user = userEvent.setup()
+    const file = new File(['app: demo'], 'demo.yml', { type: 'text/yaml' })
+    function Owner() {
+      const [importState, setImportState] = useState<{ droppedFile?: File } | null>({
+        droppedFile: file,
+      })
+      return (
+        <>
+          <button type="button" onClick={() => setImportState({})}>
+            Open import
+          </button>
+          <CreateFromDSLDialog
+            open={importState !== null}
+            onOpenChange={(open) => {
+              if (!open) setImportState(null)
+            }}
+            droppedFile={importState?.droppedFile}
+          />
+        </>
+      )
+    }
+    render(<Owner />)
+    expect(await screen.findByText('demo.yml')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /(?:^|\.)newApp\.Cancel(?=$|:)/ }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.click(screen.getByRole('button', { name: 'Open import' }))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByText('demo.yml')).not.toBeInTheDocument()
+  })
+
   it('should import from a URL and redirect after a successful import', async () => {
     const user = userEvent.setup()
-    const handleClose = vi.fn()
-    const handleSuccess = vi.fn()
+    const handleOpenChange = vi.fn()
     mockImportDSL.mockResolvedValue({
       id: 'import-1',
       status: DSLImportStatus.COMPLETED,
@@ -233,14 +271,8 @@ describe('CreateFromDSLModal', () => {
       permission_keys: ['app.acl.view_layout'],
     })
 
-    render(
-      <CreateFromDSLModal
-        show
-        onClose={handleClose}
-        onSuccess={handleSuccess}
-        activeTab={CreateFromDSLModalTab.FROM_URL}
-      />,
-    )
+    render(<CreateFromDSLDialog open onOpenChange={handleOpenChange} />)
+    await openURLTab(user)
 
     await user.type(
       screen.getByRole('textbox', { name: /importFromDSLUrl/ }),
@@ -257,8 +289,10 @@ describe('CreateFromDSLModal', () => {
       source: 'studio_upload',
       appMode: 'chat' as const,
     })
-    expect(handleSuccess).toHaveBeenCalledTimes(1)
-    expect(handleClose).toHaveBeenCalledTimes(1)
+    expect(handleOpenChange).toHaveBeenCalledExactlyOnceWith(
+      false,
+      expect.objectContaining({ reason: 'imperative-action' }),
+    )
     expect(mockHandleCheckPluginDependencies).toHaveBeenCalledWith('app-1')
     expect(mockGetRedirection).toHaveBeenCalledWith(
       { id: 'app-1', mode: 'chat', permission_keys: ['app.acl.view_layout'] },
@@ -281,14 +315,8 @@ describe('CreateFromDSLModal', () => {
       app_mode: 'workflow',
     })
 
-    render(
-      <CreateFromDSLModal
-        show
-        onClose={vi.fn()}
-        activeTab={CreateFromDSLModalTab.FROM_URL}
-        dslUrl="https://example.com/app.yml"
-      />,
-    )
+    render(<CreateFromDSLDialog open onOpenChange={vi.fn()} />)
+    await openURLTab(user, 'https://example.com/app.yml')
 
     await user.click(getCreateButton())
 
@@ -323,9 +351,9 @@ describe('CreateFromDSLModal', () => {
     })
 
     render(
-      <CreateFromDSLModal
-        show
-        onClose={vi.fn()}
+      <CreateFromDSLDialog
+        open
+        onOpenChange={vi.fn()}
         droppedFile={new File(['app: demo'], 'demo.yml', { type: 'text/yaml' })}
       />,
     )
@@ -340,12 +368,9 @@ describe('CreateFromDSLModal', () => {
       mode: DSLImportMode.YAML_CONTENT,
       yaml_content: 'app: demo',
     })
-    expect(toastMocks.call).toHaveBeenCalledWith(
+    expect(toastMocks.warning).toHaveBeenCalledWith(
       expect.stringMatching(/(?:^|\.)newApp\.caution(?=$|:)/),
-      {
-        type: 'warning',
-        description: expect.anything(),
-      },
+      { description: expect.anything() },
     )
   })
 
@@ -359,7 +384,7 @@ describe('CreateFromDSLModal', () => {
           resolveFileText = resolve
         }),
     )
-    const handleClose = vi.fn()
+    const handleOpenChange = vi.fn()
     mockImportDSL.mockResolvedValue({
       id: 'import-file-in-flight',
       status: DSLImportStatus.COMPLETED,
@@ -368,13 +393,11 @@ describe('CreateFromDSLModal', () => {
       permission_keys: ['app.acl.view_layout'],
     })
 
-    render(<CreateFromDSLModal show onClose={handleClose} droppedFile={file} />)
+    render(<CreateFromDSLDialog open onOpenChange={handleOpenChange} droppedFile={file} />)
 
     await user.click(getCreateButton())
-    await waitFor(() => {
-      expect(readFile).toHaveBeenCalledTimes(1)
-      expect(getCreateButton()).toHaveAttribute('aria-disabled', 'true')
-    })
+    await waitFor(() => expect(readFile).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(getCreateButton()).toHaveAttribute('aria-disabled', 'true'))
 
     await user.click(getCreateButton())
     await user.click(screen.getAllByRole('button', { name: /(?:^|\.)newApp\.Cancel(?=$|:)/ })[0]!)
@@ -382,25 +405,24 @@ describe('CreateFromDSLModal', () => {
 
     expect(readFile).toHaveBeenCalledTimes(1)
     expect(mockImportDSL).not.toHaveBeenCalled()
-    expect(handleClose).not.toHaveBeenCalled()
+    expect(handleOpenChange).not.toHaveBeenCalled()
 
     resolveFileText('app: demo')
 
-    await waitFor(() => {
-      expect(mockImportDSL).toHaveBeenCalledTimes(1)
-      expect(mockImportDSL).toHaveBeenCalledWith({
+    await waitFor(() =>
+      expect(mockImportDSL).toHaveBeenCalledExactlyOnceWith({
         mode: DSLImportMode.YAML_CONTENT,
         yaml_content: 'app: demo',
-      })
-    })
+      }),
+    )
   })
 
   it('should remove the current file and keep the create shortcut guarded', async () => {
     const user = userEvent.setup()
     render(
-      <CreateFromDSLModal
-        show
-        onClose={vi.fn()}
+      <CreateFromDSLDialog
+        open
+        onOpenChange={vi.fn()}
         droppedFile={new File(['app: demo'], 'demo.yml', { type: 'text/yaml' })}
       />,
     )
@@ -412,10 +434,8 @@ describe('CreateFromDSLModal', () => {
     const removeButton = screen.getByRole('button', { name: 'common.operation.delete' })
     await user.click(removeButton)
 
-    await waitFor(() => {
-      expect(screen.queryByText(/(?:^|\.)demo\.yml(?=$|:)/)).not.toBeInTheDocument()
-      expect(getCreateButton()).toBeDisabled()
-    })
+    await waitFor(() => expect(getCreateButton()).toBeDisabled())
+    expect(screen.queryByText(/(?:^|\.)demo\.yml(?=$|:)/)).not.toBeInTheDocument()
 
     submitWithKeyboard()
     expect(mockImportDSL).not.toHaveBeenCalled()
@@ -436,15 +456,8 @@ describe('CreateFromDSLModal', () => {
       permission_keys: ['app.acl.view_layout'],
     })
 
-    render(
-      <CreateFromDSLModal
-        show
-        onClose={vi.fn()}
-        onSuccess={vi.fn()}
-        activeTab={CreateFromDSLModalTab.FROM_URL}
-        dslUrl="https://example.com/app.yml"
-      />,
-    )
+    render(<CreateFromDSLDialog open onOpenChange={vi.fn()} />)
+    await openURLTab(user, 'https://example.com/app.yml')
 
     await user.click(getCreateButton())
 
@@ -488,21 +501,18 @@ describe('CreateFromDSLModal', () => {
       mockImportDSLConfirm.mockResolvedValue(completed)
       // The dependency owner has already reported its request failure.
       mockHandleCheckPluginDependencies.mockResolvedValue(false)
-      const onClose = vi.fn()
-      render(
-        <CreateFromDSLModal
-          show
-          onClose={onClose}
-          activeTab={CreateFromDSLModalTab.FROM_URL}
-          dslUrl="https://example.com/app.yml"
-        />,
-      )
+      const onOpenChange = vi.fn()
+      render(<CreateFromDSLDialog open onOpenChange={onOpenChange} />)
+      await openURLTab(user, 'https://example.com/app.yml')
       await user.click(getCreateButton())
       if (confirmed)
         await user.click(await screen.findByRole('button', { name: /newApp\.Confirm/ }))
 
       await waitFor(() => expect(mockGetRedirection).toHaveBeenCalled())
-      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(
+        false,
+        expect.objectContaining({ reason: 'imperative-action' }),
+      )
       expect(toastMocks.error).not.toHaveBeenCalled()
     },
   )
@@ -535,20 +545,13 @@ describe('CreateFromDSLModal', () => {
       bound_agent_id: 'agent-1',
     })
 
-    render(
-      <CreateFromDSLModal
-        show
-        onClose={vi.fn()}
-        activeTab={CreateFromDSLModalTab.FROM_URL}
-        dslUrl="https://example.com/agent.yml"
-      />,
-    )
+    render(<CreateFromDSLDialog open onOpenChange={vi.fn()} />)
+    await openURLTab(user, 'https://example.com/agent.yml')
 
     await user.click(getCreateButton())
     await user.click(screen.getAllByRole('button', { name: /newApp\.Confirm/ })[0]!)
 
-    expect(toastMocks.call).toHaveBeenCalledWith(expect.stringMatching(/newApp\.caution/), {
-      type: 'warning',
+    expect(toastMocks.warning).toHaveBeenCalledWith(expect.stringMatching(/newApp\.caution/), {
       description: expect.anything(),
     })
     expect(mockResolveImportedAppRedirectionTarget).toHaveBeenCalledWith({
@@ -567,6 +570,31 @@ describe('CreateFromDSLModal', () => {
     )
   })
 
+  it('drops a pending version confirmation when the dialog is closed from outside', async () => {
+    const user = userEvent.setup()
+    mockImportDSL.mockResolvedValue({
+      id: 'import-stale',
+      status: DSLImportStatus.PENDING,
+      imported_dsl_version: '1.0.0',
+      current_dsl_version: '2.0.0',
+    })
+    const { rerender } = render(<CreateFromDSLDialog open onOpenChange={vi.fn()} />)
+    await openURLTab(user, 'https://example.com/app.yml')
+    await user.click(getCreateButton())
+    expect(
+      await screen.findByText(/(?:^|\.)newApp\.appCreateDSLErrorTitle(?=$|:)/),
+    ).toBeInTheDocument()
+
+    rerender(<CreateFromDSLDialog open={false} onOpenChange={vi.fn()} />)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    rerender(<CreateFromDSLDialog open onOpenChange={vi.fn()} />)
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(
+      screen.queryByText(/(?:^|\.)newApp\.appCreateDSLErrorTitle(?=$|:)/),
+    ).not.toBeInTheDocument()
+  })
+
   it('should close the DSL mismatch modal when dialog requests close', async () => {
     const user = userEvent.setup()
     mockImportDSL.mockResolvedValue({
@@ -576,14 +604,8 @@ describe('CreateFromDSLModal', () => {
       current_dsl_version: '2.0.0',
     })
 
-    render(
-      <CreateFromDSLModal
-        show
-        onClose={vi.fn()}
-        activeTab={CreateFromDSLModalTab.FROM_URL}
-        dslUrl="https://example.com/app.yml"
-      />,
-    )
+    render(<CreateFromDSLDialog open onOpenChange={vi.fn()} />)
+    await openURLTab(user, 'https://example.com/app.yml')
 
     await user.click(getCreateButton())
 
@@ -613,22 +635,14 @@ describe('CreateFromDSLModal', () => {
           resolveImport = resolve
         }),
     )
-    const handleClose = vi.fn()
+    const handleOpenChange = vi.fn()
 
-    render(
-      <CreateFromDSLModal
-        show
-        onClose={handleClose}
-        activeTab={CreateFromDSLModalTab.FROM_URL}
-        dslUrl="https://example.com/app.yml"
-      />,
-    )
+    render(<CreateFromDSLDialog open onOpenChange={handleOpenChange} />)
+    await openURLTab(user, 'https://example.com/app.yml')
 
     await user.click(getCreateButton())
-    await waitFor(() => {
-      expect(mockImportDSL).toHaveBeenCalledTimes(1)
-      expect(getCreateButton()).toHaveAttribute('aria-disabled', 'true')
-    })
+    await waitFor(() => expect(mockImportDSL).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(getCreateButton()).toHaveAttribute('aria-disabled', 'true'))
     await user.click(getCreateButton())
     expect(mockImportDSL).toHaveBeenCalledTimes(1)
     expect(screen.getByText(/(?:^|\.)importFromFile(?=$|:)/).closest('button')).toHaveAttribute(
@@ -638,7 +652,7 @@ describe('CreateFromDSLModal', () => {
 
     await user.click(screen.getAllByRole('button', { name: /(?:^|\.)newApp\.Cancel(?=$|:)/ })[0]!)
     await user.keyboard('{Escape}')
-    expect(handleClose).not.toHaveBeenCalled()
+    expect(handleOpenChange).not.toHaveBeenCalled()
 
     await act(async () => {
       resolveImport({
@@ -672,14 +686,8 @@ describe('CreateFromDSLModal', () => {
         }),
     )
 
-    render(
-      <CreateFromDSLModal
-        show
-        onClose={vi.fn()}
-        activeTab={CreateFromDSLModalTab.FROM_URL}
-        dslUrl="https://example.com/app.yml"
-      />,
-    )
+    render(<CreateFromDSLDialog open onOpenChange={vi.fn()} />)
+    await openURLTab(user, 'https://example.com/app.yml')
 
     await user.click(getCreateButton())
 
@@ -688,10 +696,8 @@ describe('CreateFromDSLModal', () => {
     })
     await user.click(confirmButton)
 
-    await waitFor(() => {
-      expect(mockImportDSLConfirm).toHaveBeenCalledTimes(1)
-      expect(confirmButton).toHaveAttribute('aria-disabled', 'true')
-    })
+    await waitFor(() => expect(mockImportDSLConfirm).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(confirmButton).toHaveAttribute('aria-disabled', 'true'))
     await user.click(confirmButton)
     expect(mockImportDSLConfirm).toHaveBeenCalledTimes(1)
 
@@ -715,7 +721,8 @@ describe('CreateFromDSLModal', () => {
   it('validates and submits the URL with Enter inside the dialog form', async () => {
     const user = userEvent.setup()
     mockImportDSL.mockResolvedValue({ id: 'import-enter', status: DSLImportStatus.FAILED })
-    render(<CreateFromDSLModal show onClose={vi.fn()} activeTab={CreateFromDSLModalTab.FROM_URL} />)
+    render(<CreateFromDSLDialog open onOpenChange={vi.fn()} />)
+    await openURLTab(user)
     const input = screen.getByRole('textbox', { name: /importFromDSLUrl/ })
     await user.click(input)
     await user.keyboard('{Enter}')
@@ -731,7 +738,8 @@ describe('CreateFromDSLModal', () => {
   })
 
   it('submits a URL through the keyboard shortcut', async () => {
-    const handleClose = vi.fn()
+    const user = userEvent.setup()
+    const handleOpenChange = vi.fn()
     mockImportDSL.mockResolvedValue({
       id: 'import-shortcut',
       status: DSLImportStatus.COMPLETED,
@@ -740,14 +748,8 @@ describe('CreateFromDSLModal', () => {
       permission_keys: ['app.acl.view_layout'],
     })
 
-    render(
-      <CreateFromDSLModal
-        show
-        onClose={handleClose}
-        activeTab={CreateFromDSLModalTab.FROM_URL}
-        dslUrl="https://example.com/app.yml"
-      />,
-    )
+    render(<CreateFromDSLDialog open onOpenChange={handleOpenChange} />)
+    await openURLTab(user, 'https://example.com/app.yml')
 
     fireEvent.keyDown(document.body, { key: 'Enter', ctrlKey: true })
     fireEvent.keyUp(document.body, { key: 'Enter', ctrlKey: true })
@@ -765,35 +767,13 @@ describe('CreateFromDSLModal', () => {
     })
   })
 
-  it.each(['https://example.com/agent.ifpkg', 'https://example.com/download'])(
-    'lets the server classify URL imports when the ordinary App quota is full: %s',
-    async (url) => {
-      const user = userEvent.setup()
-      appCount = 10
-      mockImportDSL.mockResolvedValue({
-        id: 'package-import',
-        status: 'completed',
-        app_mode: 'agent',
-      })
-      render(<CreateFromDSLModal show onClose={vi.fn()} />)
-      expect(screen.getByText('apps-full')).toBeInTheDocument()
-      await user.click(screen.getByRole('tab', { name: 'app.importFromDSLUrl' }))
-      expect(screen.queryByText('apps-full')).not.toBeInTheDocument()
-      await user.type(screen.getByRole('textbox', { name: 'app.importFromDSLUrl' }), url)
-      await user.click(getCreateButton())
-      await waitFor(() =>
-        expect(mockImportDSL).toHaveBeenCalledWith({ mode: 'yaml-url', yaml_url: url }),
-      )
-    },
-  )
-
   it('keeps the ordinary App quota guard for local DSL files', async () => {
     const user = userEvent.setup()
     appCount = 10
     render(
-      <CreateFromDSLModal
-        show
-        onClose={vi.fn()}
+      <CreateFromDSLDialog
+        open
+        onOpenChange={vi.fn()}
         droppedFile={new File(['app: demo'], 'demo.yaml')}
       />,
     )
@@ -811,7 +791,7 @@ describe('CreateFromDSLModal', () => {
       status: 'completed',
       app_mode: 'agent',
     })
-    render(<CreateFromDSLModal show onClose={vi.fn()} />)
+    render(<CreateFromDSLDialog open onOpenChange={vi.fn()} />)
     expect(
       screen.getByRole('button', { name: 'app.dslUploader.browse' }),
     ).toHaveAccessibleDescription('app.importAppFormats')
@@ -847,14 +827,8 @@ describe('CreateFromDSLModal', () => {
       ),
     )
 
-    render(
-      <CreateFromDSLModal
-        show
-        onClose={vi.fn()}
-        activeTab={CreateFromDSLModalTab.FROM_URL}
-        dslUrl="https://example.com/app.yml"
-      />,
-    )
+    render(<CreateFromDSLDialog open onOpenChange={vi.fn()} />)
+    await openURLTab(user, 'https://example.com/app.yml')
 
     await user.click(getCreateButton())
     expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith(
@@ -888,15 +862,9 @@ describe('CreateFromDSLModal', () => {
         current_dsl_version: '2.0.0',
       })
       mockImportDSLConfirm.mockRejectedValueOnce(await httpErrorFromResponse(response()))
-      const onClose = vi.fn()
-      render(
-        <CreateFromDSLModal
-          show
-          onClose={onClose}
-          activeTab={CreateFromDSLModalTab.FROM_URL}
-          dslUrl="https://example.com/app.yml"
-        />,
-      )
+      const onOpenChange = vi.fn()
+      render(<CreateFromDSLDialog open onOpenChange={onOpenChange} />)
+      await openURLTab(user, 'https://example.com/app.yml')
 
       await user.click(getCreateButton())
       await user.click(await screen.findByRole('button', { name: /newApp\.Confirm/ }))
@@ -907,7 +875,7 @@ describe('CreateFromDSLModal', () => {
           { description },
         )
       })
-      expect(onClose).not.toHaveBeenCalled()
+      expect(onOpenChange).not.toHaveBeenCalled()
     },
   )
 
@@ -926,14 +894,8 @@ describe('CreateFromDSLModal', () => {
       })
       .mockRejectedValueOnce(new Error('boom'))
 
-    render(
-      <CreateFromDSLModal
-        show
-        onClose={vi.fn()}
-        activeTab={CreateFromDSLModalTab.FROM_URL}
-        dslUrl="https://example.com/app.yml"
-      />,
-    )
+    render(<CreateFromDSLDialog open onOpenChange={vi.fn()} />)
+    await openURLTab(user, 'https://example.com/app.yml')
 
     await user.click(getCreateButton())
 

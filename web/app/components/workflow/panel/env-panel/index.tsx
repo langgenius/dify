@@ -22,8 +22,6 @@ import {
   findUsedVarNodes,
   updateNodeVars,
 } from '@/app/components/workflow/nodes/_base/components/variable/utils'
-import EnvItem from '@/app/components/workflow/panel/env-panel/env-item'
-import VariableTrigger from '@/app/components/workflow/panel/env-panel/variable-trigger'
 import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
@@ -35,7 +33,9 @@ import {
 import { getErrorMessage } from '@/utils/error-message'
 import { useCollaborativeWorkflow } from '../../hooks/use-collaborative-workflow'
 import { useNodesSyncDraft } from '../../hooks/use-nodes-sync-draft'
+import EnvItem from './env-item'
 import { fetchEnvironmentVariables } from './requests'
+import VariableTrigger from './variable-trigger'
 
 const HIDDEN_SECRET_VALUE = '[__HIDDEN__]'
 

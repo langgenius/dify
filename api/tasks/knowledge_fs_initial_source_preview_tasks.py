@@ -62,7 +62,7 @@ def run_knowledge_fs_initial_source_preview(
         preview_payload = KnowledgeFSInitialWebsiteSourcePreviewPayload.model_validate(payload)
         result = KnowledgeFSInitialSourcePreviewService(session_factory.get_session_maker()).preview(
             tenant_id=tenant_id,
-            account=account,
+            account_id=account.id,
             payload=preview_payload,
             is_canceled=lambda: _preview_was_canceled(
                 job_service=job_service,

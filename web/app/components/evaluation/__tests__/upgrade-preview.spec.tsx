@@ -1,4 +1,5 @@
 import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import EvaluationPreviewLayout from '../preview-layout'
 import EvaluationUpgradePreview from '../upgrade-preview'
@@ -53,5 +54,26 @@ describe('EvaluationUpgradePreview', () => {
     )
     expect(screen.getByRole('button', { name: /evaluation\.metrics\.add/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: /evaluation\.batch\.uploadAndRun/ })).toBeDisabled()
+  })
+
+  it('marks the framework and judge model as required and keeps the framework help usable', async () => {
+    const user = userEvent.setup()
+    renderWithConsoleQuery(<EvaluationPreviewLayout resourceType="apps" />, {
+      systemFeatures: { deployment_edition: 'CLOUD' },
+    })
+
+    expect(screen.getByRole('combobox', { name: 'evaluation.judgeFramework.title' })).toBeDisabled()
+    const markers = screen.getAllByText('*')
+    expect(markers).toHaveLength(2)
+    markers.forEach((marker) => expect(marker).toHaveAttribute('aria-hidden', 'true'))
+
+    await user.click(screen.getByRole('button', { name: 'evaluation.judgeFramework.title' }))
+
+    expect(await screen.findByText(/evaluation\.judgeFramework\.description/)).toBeInTheDocument()
+    expect(
+      screen
+        .getAllByRole('link', { name: /common\.operation\.learnMore/ })
+        .map((link) => link.getAttribute('href')),
+    ).toContain('https://docs.dify.ai/en/cloud/use-dify/evaluate/metrics#choose-a-framework')
   })
 })

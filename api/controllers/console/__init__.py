@@ -160,6 +160,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         system,
         workflow_run_archive,
     )
+    from . import knowledge_fs as knowledge_fs_controllers
     from .agent import api_access as agent_api_access
     from .agent import composer as agent_composer
     from .agent import external as external_agents
@@ -253,7 +254,6 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     from .human_input_v2 import contact as human_input_contact
     from .human_input_v2 import form as human_input_v2_form
     from .knowledge_fs import features as knowledge_fs_features
-    from .knowledge_fs import resources as knowledge_fs_resources
     from .snippets import snippet_workflow, snippet_workflow_draft_variable
     from .socketio import workflow as socketio_workflow
 
@@ -373,7 +373,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         saved_message,
         trial,
         knowledge_fs_features,
-        knowledge_fs_resources,
+        knowledge_fs_controllers,
         snippet_workflow,
         snippet_workflow_draft_variable,
         socketio_workflow,
@@ -491,7 +491,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     saved_message,
     trial,
     knowledge_fs_features,
-    knowledge_fs_resources,
+    knowledge_fs_controllers,
     snippet_workflow,
     snippet_workflow_draft_variable,
     socketio_workflow,
@@ -578,8 +578,8 @@ __all__ = [
     "init_validate",
     "installed_app",
     "installed_app_connections",
+    "knowledge_fs_controllers",
     "knowledge_fs_features",
-    "knowledge_fs_resources",
     "load_balancing_config",
     "login",
     "mcp_server",
