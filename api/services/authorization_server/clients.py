@@ -1,11 +1,13 @@
 """The OAuth client registry: dynamic registration (RFC 7591) and client ID metadata documents.
 
 Registration is unauthenticated, so it is bounded twice per fixed one-hour window: per caller
-address (``DCR_PER_IP_PER_HOUR``) and, because that address can be shared behind a proxy that
-does not forward it or rotated by an attacker, for the whole deployment
-(``DCR_GLOBAL_PER_HOUR``). Idle registrations are purged on every successful registration, so
-the ceiling also bounds how many unused clients can exist: at most ``DCR_GLOBAL_PER_HOUR`` per
-hour of the ``_DCR_IDLE_RETENTION`` window.
+address and, because that address can be shared behind a proxy that does not forward it or
+rotated by an attacker, for the whole deployment. Idle registrations are purged on every
+successful registration, so the deployment-wide limit also bounds how many unused clients can
+exist: at most that many per hour of the ``_DCR_IDLE_RETENTION`` window.
+
+The deployment can turn registration off and limit which hosts metadata documents come from. Both
+are checked when a client asks for consent; connections that already exist are not affected.
 """
 
 from __future__ import annotations
@@ -21,7 +23,14 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.oauth import OAuthClient, OAuthGrant
-from services.authorization_server.contracts import AccessError, AuthorizationRedis, ClientMetadataFetcher, Clock, aware
+from services.authorization_server.contracts import (
+    AccessError,
+    AuthorizationRedis,
+    AuthorizationServerSettings,
+    ClientMetadataFetcher,
+    Clock,
+    aware,
+)
 from services.authorization_server.oauth import (
     OAuthError,
     client_display_name,
@@ -35,10 +44,6 @@ logger = logging.getLogger(__name__)
 _CLIENT_METADATA_TTL = timedelta(hours=24)
 CLIENT_METADATA_MAX_BYTES = 64 * 1024
 _DCR_IDLE_RETENTION = timedelta(days=30)
-DCR_PER_IP_PER_HOUR = 20
-# Deployment-wide ceiling: 20 times the per-address limit. A client registers once per install,
-# so 400 an hour is far above organic use, yet it caps what rotating or spoofed addresses create.
-DCR_GLOBAL_PER_HOUR = 20 * DCR_PER_IP_PER_HOUR
 DCR_RATE_WINDOW_SECONDS = 3600
 _MAX_REDIRECT_URIS = 10
 _DCR_RATE_KEY = "authorization_server:dcr:{ip}"
@@ -52,12 +57,14 @@ class ClientRegistry:
     def __init__(
         self,
         *,
+        settings: AuthorizationServerSettings,
         session_maker: sessionmaker[Session],
         redis_client: AuthorizationRedis,
         fetch_client_metadata: ClientMetadataFetcher | None,
         client_id_prefix: str,
         clock: Clock,
     ) -> None:
+        self._settings = settings
         self._sessions = session_maker
         self._redis = redis_client
         self._fetch_client_metadata = fetch_client_metadata
@@ -72,13 +79,15 @@ class ClientRegistry:
         carry the seconds until the window reopens: ``slow_down`` for the address,
         ``temporarily_unavailable`` for the deployment.
         """
+        if not self._settings.client_registration_enabled:
+            raise OAuthError("access_denied", "Client registration is turned off", 403)
         count, retry_after = self._count_attempt(_DCR_RATE_KEY.format(ip=ip_address or "unknown"))
-        if count > DCR_PER_IP_PER_HOUR:
+        if count > self._settings.client_registrations_per_ip_per_hour:
             raise OAuthError(
                 "slow_down", "Too many client registrations; try again later", 429, retry_after=retry_after
             )
         count, retry_after = self._count_attempt(_DCR_GLOBAL_RATE_KEY)
-        if count > DCR_GLOBAL_PER_HOUR:
+        if count > self._settings.client_registrations_per_hour:
             raise OAuthError(
                 "temporarily_unavailable",
                 "Client registration is temporarily unavailable; try again later",
@@ -147,8 +156,9 @@ class ClientRegistry:
     def resolve(self, raw_client_id: object) -> OAuthClient:
         """The client an authorization request names, as a detached row.
 
-        Registered ids must exist. Metadata URLs are fetched, validated and cached for a day; a
-        stale copy keeps a known client working while its metadata host is down.
+        Registered ids must exist, and registration must be on. Metadata URLs must be on an allowed
+        host; they are fetched, validated and cached for a day, and a stale copy keeps a known
+        client working while its metadata host is down.
         """
         if not isinstance(raw_client_id, str) or not raw_client_id:
             raise AccessError(422, "invalid_client", "client_id is required")
@@ -157,9 +167,12 @@ class ClientRegistry:
             if cached is not None:
                 session.expunge(cached)
         if not is_client_metadata_url(raw_client_id):
-            if cached is None or cached.kind != "dcr":
+            if cached is None or cached.kind != "dcr" or not self._settings.client_registration_enabled:
                 raise AccessError(422, "invalid_client", "Unknown client")
             return cached
+        allowed_hosts = self._settings.client_metadata_hosts
+        if allowed_hosts and urlsplit(raw_client_id).hostname not in allowed_hosts:
+            raise AccessError(422, "invalid_client", "Clients from this host are not allowed")
         fetched_at = aware(cached.metadata_fetched_at) if cached else None
         if cached is not None and fetched_at is not None and self._now() - fetched_at < _CLIENT_METADATA_TTL:
             return cached

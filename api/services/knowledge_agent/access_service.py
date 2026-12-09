@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from services.authorization_server import authorization
 from services.authorization_server.contracts import (
     AuthorizationRedis,
+    AuthorizationServerSettings,
     AuthorizationUrls,
     ClientMetadataFetcher,
     Clock,
@@ -61,6 +62,7 @@ class KnowledgeAgentAccessService:
     def __init__(
         self,
         *,
+        settings: AuthorizationServerSettings,
         session_maker: sessionmaker[Session],
         bearer_session: Callable[[], Session],
         redis_client: AuthorizationRedis,
@@ -70,6 +72,7 @@ class KnowledgeAgentAccessService:
         clock: Clock = utcnow,
     ) -> None:
         components = build_knowledge_agent_components(
+            settings=settings,
             session_maker=session_maker,
             redis_client=redis_client,
             spaces=spaces,
@@ -96,9 +99,9 @@ class KnowledgeAgentAccessService:
         return authorization.protected_resource_metadata(KNOWLEDGE_RESOURCE, urls)
 
     @staticmethod
-    def authorization_server_metadata(urls: AuthorizationUrls) -> dict[str, Any]:
-        """RFC 8414 metadata: PKCE S256 only, public clients, metadata documents and registration."""
-        return authorization.authorization_server_metadata(KNOWLEDGE_RESOURCE, urls)
+    def authorization_server_metadata(urls: AuthorizationUrls, settings: AuthorizationServerSettings) -> dict[str, Any]:
+        """RFC 8414 metadata: PKCE S256 only, public clients, metadata documents and, if enabled, registration."""
+        return authorization.authorization_server_metadata(KNOWLEDGE_RESOURCE, urls, settings)
 
     def require_enabled(self) -> None:
         """Raise the 404 access error when this deployment does not offer agent connections."""

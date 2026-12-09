@@ -16,7 +16,7 @@ from services.authorization_server.contracts import utcnow
 from services.feature_service import FeatureService
 from services.file_scan import FileScanService
 from services.file_service import UploadFileCreator
-from services.knowledge_agent import fetch_client_metadata
+from services.knowledge_agent import authorization_server_settings, fetch_client_metadata
 from services.knowledge_agent.components import KnowledgeAgentComponents, build_knowledge_agent_components
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
 from services.knowledge_agent.spaces import SQLKnowledgeAgentSpacePort
@@ -228,6 +228,7 @@ def build_knowledge_fs_services(
 def _knowledge_agent_components(*, database_client: sessionmaker[Session]) -> KnowledgeAgentComponents:
     """The knowledge-agent records and Redis state behind the console's connection and consent ports."""
     return build_knowledge_agent_components(
+        settings=authorization_server_settings(),
         session_maker=database_client,
         redis_client=redis_client,
         spaces=SQLKnowledgeAgentSpacePort(database_client),

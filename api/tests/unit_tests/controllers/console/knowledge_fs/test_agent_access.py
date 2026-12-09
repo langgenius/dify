@@ -34,6 +34,7 @@ from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE, KnowledgeAgentR
 from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections, KnowledgeAgentConsent
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
+    SETTINGS,
     World,
     console_account,
     knowledge_agent_world,
@@ -73,8 +74,9 @@ def _knowledge_fs(world: World) -> _KnowledgeFS:
     policy = KnowledgeAgentAccessPolicy(
         session_maker=world.sessions, spaces=world.spaces, enabled=lambda: world.deployment.on
     )
-    tokens = GrantStore(spec=KNOWLEDGE_RESOURCE, redis_client=world.redis, clock=utcnow)
+    tokens = GrantStore(spec=KNOWLEDGE_RESOURCE, settings=SETTINGS, redis_client=world.redis, clock=utcnow)
     clients = ClientRegistry(
+        settings=SETTINGS,
         session_maker=world.sessions,
         redis_client=world.redis,
         fetch_client_metadata=None,

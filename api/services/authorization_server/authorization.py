@@ -22,6 +22,7 @@ from services.authorization_server.clients import ClientRegistry
 from services.authorization_server.contracts import (
     AccessError,
     AuthorizationRedis,
+    AuthorizationServerSettings,
     AuthorizationUrls,
     Clock,
     access_unavailable,
@@ -57,13 +58,15 @@ def protected_resource_metadata(spec: ResourceSpec, urls: AuthorizationUrls) -> 
     }
 
 
-def authorization_server_metadata(spec: ResourceSpec, urls: AuthorizationUrls) -> dict[str, Any]:
-    """RFC 8414 metadata: PKCE S256 only, public clients, metadata documents and registration."""
+def authorization_server_metadata(
+    spec: ResourceSpec, urls: AuthorizationUrls, settings: AuthorizationServerSettings
+) -> dict[str, Any]:
+    """RFC 8414 metadata: PKCE S256 only, public clients, metadata documents and, if enabled, registration."""
     return {
         "issuer": urls.issuer,
         "authorization_endpoint": urls.authorize,
         "token_endpoint": urls.token,
-        "registration_endpoint": urls.register,
+        **({"registration_endpoint": urls.register} if settings.client_registration_enabled else {}),
         "revocation_endpoint": urls.revocation,
         "response_types_supported": ["code"],
         "grant_types_supported": ["authorization_code", "refresh_token"],

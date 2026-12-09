@@ -24,7 +24,7 @@ from services.knowledge_agent.access_service import (
     KnowledgeAgentAuthFailure,
     KnowledgeAgentPrincipal,
 )
-from tests.helpers.unit.knowledge_agent import CALLBACK, URLS, World, knowledge_agent_world
+from tests.helpers.unit.knowledge_agent import CALLBACK, SETTINGS, URLS, World, knowledge_agent_world
 from tests.helpers.unit.knowledge_agent import authorize as _authorize
 from tests.helpers.unit.knowledge_agent import exchange as _exchange
 from tests.helpers.unit.knowledge_agent import pkce as _pkce
@@ -46,7 +46,7 @@ def test_discovery_documents_advertise_pkce_metadata_documents_and_the_resource(
     resource = KnowledgeAgentAccessService.protected_resource_metadata(URLS)
     assert resource["resource"] == URLS.resource
     assert resource["authorization_servers"] == [URLS.issuer]
-    server = KnowledgeAgentAccessService.authorization_server_metadata(URLS)
+    server = KnowledgeAgentAccessService.authorization_server_metadata(URLS, SETTINGS)
     assert server["code_challenge_methods_supported"] == ["S256"]
     assert server["client_id_metadata_document_supported"] is True
     assert server["token_endpoint_auth_methods_supported"] == ["none"]

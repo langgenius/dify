@@ -15,11 +15,12 @@ from werkzeug.test import EnvironBuilder
 
 import controllers.mcp.knowledge_agent as module
 from controllers import well_known
-from services.authorization_server.clients import DCR_GLOBAL_PER_HOUR, DCR_RATE_WINDOW_SECONDS
+from services.authorization_server.clients import DCR_RATE_WINDOW_SECONDS
 from services.authorization_server.contracts import AccessError, AuthorizationUrls
 from services.authorization_server.oauth import OAuthError
 from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
 from tests.helpers.unit.knowledge_agent import (
+    SETTINGS,
     FakeKnowledgeFacade,
     FakeKnowledgeRuntime,
     World,
@@ -369,7 +370,7 @@ def test_registration_reports_the_deployment_wide_ceiling_with_retry_after(
     app: Flask, world: tuple[World, FakeKnowledgeFacade]
 ) -> None:
     built, _ = world
-    built.redis.set("authorization_server:dcr-global", str(DCR_GLOBAL_PER_HOUR), ex=1500, nx=True)
+    built.redis.set("authorization_server:dcr-global", str(SETTINGS.client_registrations_per_hour), ex=1500, nx=True)
     with app.test_request_context(
         "/mcp/knowledge/oauth/register",
         method="POST",
