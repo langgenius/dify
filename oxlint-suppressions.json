@@ -175,11 +175,6 @@
       "count": 2
     }
   },
-  "web/app/(auth)/signin/normal-form.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
   "web/app/(auth)/signup/_components/input-mail.tsx": {
     "react/jsx-no-useless-fragment": {
       "count": 1
