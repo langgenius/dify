@@ -31,6 +31,7 @@ export const namespaces = [
   'workflowHistory',
   'onboarding',
   'modelProvider',
+  'modelUsage',
   'workspaceMembers',
   'navigation',
   'accountSettings',

@@ -181,6 +181,12 @@ export const freshnessPolicies: ConsolePolicies = {
   },
   workspaces: {
     current: {
+      // A usage inventory answers what the workspace uses right now, so a model
+      // replaced in an app must disappear on the next open.
+      modelUsages: {
+        get: { queryOptions: { staleTime: 0 } },
+        references: { get: { queryOptions: { staleTime: 0 } } },
+      },
       modelProviders: {
         byProvider: {
           credentials: {

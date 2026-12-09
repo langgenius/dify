@@ -74,6 +74,16 @@ class AppPermissions(Protocol):
 
     def keys_for(self, app_ids: list[str]) -> dict[str, list[str]]: ...
 
+    def accessible_app_ids(self) -> set[str] | None:
+        """Return the app ids the caller may preview, or ``None`` when unrestricted.
+
+        The set is a whitelist that a maintainer exemption widens; callers that
+        need an exact answer for one app must also compare its maintainer. It is
+        the same restriction the app list pushes into its query, exposed for
+        workspace-wide reads that cannot page through the list.
+        """
+        ...
+
 
 class ConsoleAppAccess(Protocol):
     def require_import(self, context: RequestContext, kind: Literal["url", "dsl", "agent"]) -> None: ...
@@ -416,6 +426,17 @@ class ConsoleAppService:
     def check_import_dependencies(self, context: RequestContext, app_id: str) -> CheckDependenciesResult:
         self._apps.get_reference(context, app_id)
         return self._transfers.check_dependencies(context, app_id)
+
+    def accessible_app_ids(self, context: RequestContext) -> set[str] | None:
+        """Return the apps the caller may preview, or ``None`` when the workspace is unrestricted.
+
+        Precondition: ``context`` carries an active workspace and an account id.
+        Postcondition: the value is the console app list's access restriction
+        for this caller, reused by workspace-wide readers that cannot page the
+        list. ``None`` means every app in the workspace is visible; a set means
+        only those apps are visible in addition to apps the caller maintains.
+        """
+        return self._access.permissions(context).accessible_app_ids()
 
     def list_apps(self, context: RequestContext, params: AppListParams | StarredAppListParams) -> AppPage:
         permissions = self._access.permissions(context)

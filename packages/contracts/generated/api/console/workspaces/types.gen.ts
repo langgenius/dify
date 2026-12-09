@@ -749,6 +749,18 @@ export type ParserPreferredProviderType = {
   preferred_provider_type: 'custom' | 'system'
 }
 
+export type ModelUsageListResponse = {
+  data: Array<ModelUsageSummaryResponse>
+}
+
+export type ModelUsageReferenceListResponse = {
+  data: Array<ModelUsageReferenceResponse>
+  has_more: boolean
+  limit: number
+  page: number
+  total: number
+}
+
 export type AvailableModelListResponse = {
   data: Array<ProviderWithModelsResponse>
 }
@@ -2381,6 +2393,31 @@ export type ParameterRule = {
   use_template?: string | null
 }
 
+export type ModelUsageSummaryResponse = {
+  app_count: number
+  mode?: string | null
+  model: string
+  model_type: ModelReferenceType
+  provider: string
+  published_app_count: number
+  unpublished_app_count: number
+}
+
+export type ModelUsageReferenceResponse = {
+  app_id: string
+  app_mode: string
+  app_name: string
+  dynamic: boolean
+  icon?: string | null
+  icon_background?: string | null
+  icon_type?: string | null
+  kind: ModelReferenceKind
+  node_id: string
+  node_title: string
+  node_type: string
+  published: boolean
+}
+
 export type ProviderWithModelsResponse = {
   icon_small?: ModelRuntimeI18nObject | null
   icon_small_dark?: ModelRuntimeI18nObject | null
@@ -3332,6 +3369,10 @@ export type ModelLoadBalancingConfigResponse = {
 }
 
 export type ParameterType = 'boolean' | 'float' | 'int' | 'string' | 'text'
+
+export type ModelReferenceType = 'llm' | 'rerank'
+
+export type ModelReferenceKind = 'agent' | 'llm' | 'metadata' | 'rerank'
 
 export type ProviderModelWithStatusEntity = {
   deprecated?: boolean
@@ -6827,6 +6868,78 @@ export type PostWorkspacesCurrentModelProvidersByProviderPreferredProviderTypeRe
 
 export type PostWorkspacesCurrentModelProvidersByProviderPreferredProviderTypeResponse =
   PostWorkspacesCurrentModelProvidersByProviderPreferredProviderTypeResponses[keyof PostWorkspacesCurrentModelProvidersByProviderPreferredProviderTypeResponses]
+
+export type GetWorkspacesCurrentModelUsagesData = {
+  body?: never
+  path?: never
+  query?: {
+    app_mode?:
+      | 'advanced-chat'
+      | 'agent'
+      | 'agent-chat'
+      | 'channel'
+      | 'chat'
+      | 'completion'
+      | 'rag-pipeline'
+      | 'workflow'
+    model?: string
+    model_type?: 'llm' | 'rerank'
+    provider?: string
+    scope?: 'all' | 'published' | 'unpublished'
+  }
+  url: '/workspaces/current/model-usages'
+}
+
+export type GetWorkspacesCurrentModelUsagesErrors = {
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentModelUsagesError =
+  GetWorkspacesCurrentModelUsagesErrors[keyof GetWorkspacesCurrentModelUsagesErrors]
+
+export type GetWorkspacesCurrentModelUsagesResponses = {
+  200: ModelUsageListResponse
+}
+
+export type GetWorkspacesCurrentModelUsagesResponse =
+  GetWorkspacesCurrentModelUsagesResponses[keyof GetWorkspacesCurrentModelUsagesResponses]
+
+export type GetWorkspacesCurrentModelUsagesReferencesData = {
+  body?: never
+  path?: never
+  query?: {
+    app_mode?:
+      | 'advanced-chat'
+      | 'agent'
+      | 'agent-chat'
+      | 'channel'
+      | 'chat'
+      | 'completion'
+      | 'rag-pipeline'
+      | 'workflow'
+    limit?: number
+    model?: string
+    model_type?: 'llm' | 'rerank'
+    page?: number
+    provider?: string
+    scope?: 'all' | 'published' | 'unpublished'
+  }
+  url: '/workspaces/current/model-usages/references'
+}
+
+export type GetWorkspacesCurrentModelUsagesReferencesErrors = {
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentModelUsagesReferencesError =
+  GetWorkspacesCurrentModelUsagesReferencesErrors[keyof GetWorkspacesCurrentModelUsagesReferencesErrors]
+
+export type GetWorkspacesCurrentModelUsagesReferencesResponses = {
+  200: ModelUsageReferenceListResponse
+}
+
+export type GetWorkspacesCurrentModelUsagesReferencesResponse =
+  GetWorkspacesCurrentModelUsagesReferencesResponses[keyof GetWorkspacesCurrentModelUsagesReferencesResponses]
 
 export type GetWorkspacesCurrentModelsModelTypesByModelTypeData = {
   body?: never
