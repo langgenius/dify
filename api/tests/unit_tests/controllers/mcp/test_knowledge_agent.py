@@ -15,15 +15,10 @@ from werkzeug.test import EnvironBuilder
 
 import controllers.mcp.knowledge_agent as module
 from controllers import well_known
-from services.knowledge_agent.access_service import (
-    KnowledgeAgentAccessError,
-    KnowledgeAgentAuthFailure,
-    KnowledgeAgentPrincipal,
-    KnowledgeAgentUrls,
-)
-from services.knowledge_agent.clients import DCR_GLOBAL_PER_HOUR, DCR_RATE_WINDOW_SECONDS
-from services.knowledge_agent.oauth import KnowledgeAgentOAuthError
-from services.knowledge_fs.product_dto import KnowledgeFSLogicalDocumentListResponse
+from services.authorization_server.clients import DCR_GLOBAL_PER_HOUR, DCR_RATE_WINDOW_SECONDS
+from services.authorization_server.contracts import AccessError, AuthorizationUrls
+from services.authorization_server.oauth import OAuthError
+from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
 from tests.helpers.unit.knowledge_agent import (
     FakeKnowledgeFacade,
     FakeKnowledgeRuntime,
@@ -31,9 +26,11 @@ from tests.helpers.unit.knowledge_agent import (
     authorize,
     code_form,
     knowledge_agent_world,
+    knowledge_application_services,
     knowledge_fs_features,
     register,
 )
+from tests.helpers.unit.knowledge_fs_documents import logical_document_page
 
 if TYPE_CHECKING:
     from _typeshed.wsgi import StartResponse, WSGIEnvironment
@@ -53,7 +50,7 @@ class StubService:
     def __init__(self) -> None:
         self.auth: KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure = PRINCIPAL
         self.tokens: list[str] = []
-        self.exchanges: list[tuple[dict[str, object], KnowledgeAgentUrls]] = []
+        self.exchanges: list[tuple[dict[str, object], AuthorizationUrls]] = []
         self.revoked: list[dict[str, object]] = []
 
     def authenticate(self, token: str) -> KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure:
@@ -69,9 +66,9 @@ class StubService:
     def require_enabled(self) -> None:
         return None
 
-    def exchange_token(self, form: dict[str, object], urls: KnowledgeAgentUrls) -> dict[str, object]:
+    def exchange_token(self, form: dict[str, object], urls: AuthorizationUrls) -> dict[str, object]:
         self.exchanges.append((form, urls))
-        raise KnowledgeAgentOAuthError("invalid_grant", "The authorization code is invalid")
+        raise OAuthError("invalid_grant", "The authorization code is invalid")
 
     def revoke_token(self, form: dict[str, object]) -> None:
         self.revoked.append(form)
@@ -85,11 +82,9 @@ def service(monkeypatch: pytest.MonkeyPatch) -> StubService:
     monkeypatch.setattr(module.dify_config, "SERVICE_API_URL", "https://dify.test")
     monkeypatch.setattr(module.dify_config, "CONSOLE_WEB_URL", "https://cloud.dify.test")
     monkeypatch.setattr(module, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True))
-    monkeypatch.setattr(
-        module,
-        "get_knowledge_fs_runtime",
-        lambda _maker: FakeKnowledgeRuntime(facade=FakeKnowledgeFacade()),
-    )
+    facade = FakeKnowledgeFacade()
+    monkeypatch.setattr(module, "get_knowledge_fs_runtime", lambda _maker: FakeKnowledgeRuntime(facade=facade))
+    monkeypatch.setattr(module, "application_services", lambda: knowledge_application_services(facade))
     return stub
 
 
@@ -214,7 +209,7 @@ def test_revocation_always_answers_200(app: Flask, service: StubService) -> None
 def _document_facade() -> FakeKnowledgeFacade:
     """The facade answering the one operation these tests reach; it records who each call ran as."""
     facade = FakeKnowledgeFacade()
-    facade.answers["list_logical_documents"] = KnowledgeFSLogicalDocumentListResponse.model_validate(
+    facade.answers["list_logical_documents"] = logical_document_page(
         {
             "data": [
                 {
@@ -247,6 +242,7 @@ def world(
     monkeypatch.setattr(module.dify_config, "CONSOLE_WEB_URL", "https://cloud.dify.test")
     monkeypatch.setattr(module, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True))
     monkeypatch.setattr(module, "get_knowledge_fs_runtime", lambda _maker: FakeKnowledgeRuntime(facade=facade))
+    monkeypatch.setattr(module, "application_services", lambda: knowledge_application_services(facade))
     with knowledge_agent_world(sqlite_session_factory) as built:
         monkeypatch.setattr(module, "knowledge_agent_access_service", lambda: built.service)
         yield built, facade
@@ -269,8 +265,8 @@ def test_a_personal_token_reads_its_bases_and_nothing_else_until_it_is_revoked(
     app: Flask, world: tuple[World, FakeKnowledgeFacade]
 ) -> None:
     built, facade = world
-    created = built.service.create_personal_token(
-        account=built.member_account, tenant_id=built.tenant, body={"name": "CI", "knowledge_base_ids": ["kb-handbook"]}
+    created = built.grants.create_personal_token(
+        account_id=built.member, tenant_id=built.tenant, body={"name": "CI", "knowledge_base_ids": ["kb-handbook"]}
     )
     token = created["token"]
 
@@ -298,8 +294,8 @@ def test_a_personal_token_reads_its_bases_and_nothing_else_until_it_is_revoked(
         assert refused["isError"] is True
     assert len(facade.calls) == 1
 
-    built.service.revoke_grant(
-        account=built.member_account, tenant_id=built.tenant, role="normal", grant_id=created["grant"]["id"]
+    built.grants.revoke_grant(
+        account_id=built.member, tenant_id=built.tenant, role="normal", grant_id=created["grant"]["id"]
     )
     revoked = _call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"})
     assert revoked.status_code == 401
@@ -373,7 +369,7 @@ def test_registration_reports_the_deployment_wide_ceiling_with_retry_after(
     app: Flask, world: tuple[World, FakeKnowledgeFacade]
 ) -> None:
     built, _ = world
-    built.redis.set("knowledge_agent:dcr-global", str(DCR_GLOBAL_PER_HOUR), ex=1500, nx=True)
+    built.redis.set("authorization_server:dcr-global", str(DCR_GLOBAL_PER_HOUR), ex=1500, nx=True)
     with app.test_request_context(
         "/mcp/knowledge/oauth/register",
         method="POST",
@@ -414,13 +410,13 @@ def test_registration_is_limited_by_the_address_the_shared_helper_reports(
 
     # Default deployment: the header is not trusted, the key is the proxy's socket address.
     register_app(environ(), _ignore_start)
-    assert built.redis.values["knowledge_agent:dcr:172.18.0.5"] == 1
-    assert "knowledge_agent:dcr:203.0.113.9" not in built.redis.values
+    assert built.redis.values["authorization_server:dcr:172.18.0.5"] == 1
+    assert "authorization_server:dcr:203.0.113.9" not in built.redis.values
 
     # RESPECT_XFORWARD_HEADERS_ENABLED installs exactly this middleware (extensions/ext_proxy_fix.py).
     ProxyFix(register_app, x_for=1, x_port=1)(environ(), _ignore_start)
-    assert built.redis.values["knowledge_agent:dcr:203.0.113.9"] == 1
-    assert built.redis.values["knowledge_agent:dcr:172.18.0.5"] == 1
+    assert built.redis.values["authorization_server:dcr:203.0.113.9"] == 1
+    assert built.redis.values["authorization_server:dcr:172.18.0.5"] == 1
 
 
 # -- Public URLs and the Host header -----------------------------------------------------------------
@@ -585,8 +581,8 @@ def test_a_tool_call_costs_two_statements_and_two_permission_lookups(
     knowledge base's sharing are all still read on this very request.
     """
     built, facade = world
-    created = built.service.create_personal_token(
-        account=built.member_account,
+    created = built.grants.create_personal_token(
+        account_id=built.member,
         tenant_id=built.tenant,
         body={"name": "CI", "knowledge_base_ids": ["kb-handbook", "kb-finance"]},
     )
@@ -620,7 +616,7 @@ def test_a_tool_call_costs_two_statements_and_two_permission_lookups(
     assert len(facade.calls) == 2
     assert len(typical) == 2, typical
     assert all(statement.lstrip().upper().startswith("SELECT") for statement in typical)
-    assert "JOIN knowledge_agent_grants" in typical[0]
+    assert "JOIN oauth_grants" in typical[0]
     assert typical_lookups == [("readable", ("kb-handbook",)), ("blocked", ("kb-handbook",))]
     assert cheap_lookups == []
     assert len(statements) == 3 * 2, statements
@@ -629,8 +625,8 @@ def test_a_tool_call_costs_two_statements_and_two_permission_lookups(
     built.spaces.readable_ids.discard("kb-handbook")
     refused = json.loads(_call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"}).get_data())
     assert refused["result"]["isError"] is True
-    built.service.revoke_grant(
-        account=built.member_account, tenant_id=built.tenant, role="normal", grant_id=created["grant"]["id"]
+    built.grants.revoke_grant(
+        account_id=built.member, tenant_id=built.tenant, role="normal", grant_id=created["grant"]["id"]
     )
     assert _call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"}).status_code == 401
 
@@ -791,8 +787,8 @@ def test_revocation_reports_a_missing_token_and_takes_json_too(
     app: Flask, world: tuple[World, FakeKnowledgeFacade]
 ) -> None:
     built, _ = world
-    token = built.service.create_personal_token(
-        account=built.member_account, tenant_id=built.tenant, body={"name": "CI", "knowledge_base_ids": ["kb-handbook"]}
+    token = built.grants.create_personal_token(
+        account_id=built.member, tenant_id=built.tenant, body={"name": "CI", "knowledge_base_ids": ["kb-handbook"]}
     )["token"]
     view = module.KnowledgeAgentRevokeApi().post
 
@@ -850,7 +846,7 @@ def test_any_other_access_error_at_registration_is_a_400_with_its_code(
     app: Flask, service: StubService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def refuse() -> None:
-        raise KnowledgeAgentAccessError(403, "agent_access_disabled", "Agent access is turned off for this workspace")
+        raise AccessError(403, "agent_access_disabled", "Agent access is turned off for this workspace")
 
     monkeypatch.setattr(service, "require_enabled", refuse)
     response = _oauth_post(

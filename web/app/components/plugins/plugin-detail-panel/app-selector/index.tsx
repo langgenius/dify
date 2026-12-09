@@ -6,11 +6,11 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgeni
 import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import AppInputsPanel from '@/app/components/plugins/plugin-detail-panel/app-selector/app-inputs-panel'
-import { AppPicker } from '@/app/components/plugins/plugin-detail-panel/app-selector/app-picker'
-import { AppTrigger } from '@/app/components/plugins/plugin-detail-panel/app-selector/app-trigger'
 import { consoleQuery } from '@/service/console'
+import AppInputsPanel from './app-inputs-panel'
 import { appListOptions } from './app-list-query'
+import { AppPicker } from './app-picker'
+import { AppTrigger } from './app-trigger'
 
 export type AppSelectorValue = {
   app_id: string

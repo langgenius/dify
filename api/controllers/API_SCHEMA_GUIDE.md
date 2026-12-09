@@ -25,8 +25,11 @@ This is a Console frontend entry-point gate, not a runtime authorization switch.
 Connections nor disables execution of existing workflows. Web `/api/parameters` retains its separate
 `account_login_enabled` and `allow_anonymous_end_user_auth` policies.
 
-This adds one scalar to the existing authenticated workspace feature request, with no additional I/O or state changes.
-Account admission, query failure behavior, SSR timing, and cache ownership are unchanged. The shared `FeatureModel`,
+The same authenticated response reports `webapp_account_login_enabled` from `WEBAPP_ACCOUNT_PASSPORT_ENABLED`.
+The Console sidebar uses this required boolean to show the **Visited apps** entry when Account login is available.
+
+These fields add no I/O or state changes to the existing workspace feature request. Account admission,
+query failure behavior, SSR timing, and cache ownership are unchanged. The shared `FeatureModel`,
 public Console and Web `/system-features` responses, and backend authorization rules remain unchanged.
 
 ## Public System Features Contract

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
-import EditItem, { EditItemType } from './edit-item'
+import EditItem from './edit-item'
+import { EditItemType } from './edit-item/types'
 
 export type AnnotationEditorProps = {
   question: string

@@ -1,7 +1,7 @@
 import { webcrypto } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { captureAppAccessScope } from '@/features/app-access-error/state'
-import { parseWebAppAddress, resolveWebAppAddress } from '../webapp-address'
+import { parseWebAppAddress, resolveWebAppAddress } from '@/service/webapp-address'
 import {
   getAnonymousWebAppPassport,
   getAuthenticatedWebAppPassport,
@@ -11,7 +11,7 @@ import {
   setWebAppAccessToken,
   setWebAppPassport,
   startWebAppAccountSession,
-} from '../webapp-auth'
+} from '@/service/webapp-auth'
 import {
   beginWebAppAccountLogin,
   cancelWebAppAccountLogin,
@@ -176,30 +176,38 @@ describe('Webapp Account PKCE transaction', () => {
     },
   )
 
-  it.each(['navigation', 'cancel', 'new transaction'] as const)(
+  async function expectAbortedExchange(changeScope: () => Promise<unknown> | void) {
+    await beginWebAppAccountLogin(accountUrl, returnUrl)
+    callback()
+    let finish!: (response: Response) => void
+    const response = new Promise<Response>((resolve) => {
+      finish = resolve
+    })
+    vi.spyOn(globalThis, 'fetch').mockReturnValue(response)
+    const operation = completeWebAppAccountLogin(returnUrl, 'old-one-use-code')
+    await changeScope()
+
+    finish(Response.json({ access_token: 'old-passport' }))
+
+    await expect(operation).rejects.toMatchObject({ name: 'AbortError' })
+    expect(getWebAppAccessToken()).toBe('')
+    expect(getWebAppPassport({ kind: 'default', code: `app-${sequence}` })).toBe('')
+  }
+
+  it.each([
+    ['navigation', () => window.history.replaceState({}, '', '/base/chat/another-app')],
+    ['cancel', () => cancelWebAppAccountLogin(returnUrl)],
+  ] as const)(
     'does not complete an exchange after %s changes its scope',
-    async (change) => {
-      await beginWebAppAccountLogin(accountUrl, returnUrl)
-      callback()
-      let finish!: (response: Response) => void
-      const response = new Promise<Response>((resolve) => {
-        finish = resolve
-      })
-      vi.spyOn(globalThis, 'fetch').mockReturnValue(response)
-      const operation = completeWebAppAccountLogin(returnUrl, 'old-one-use-code')
-      if (change === 'navigation') window.history.replaceState({}, '', '/base/chat/another-app')
-      else if (change === 'cancel') cancelWebAppAccountLogin(returnUrl)
-      else await beginWebAppAccountLogin(accountUrl, returnUrl)
-
-      finish(Response.json({ access_token: 'old-passport' }))
-
-      await expect(operation).rejects.toMatchObject({ name: 'AbortError' })
-      expect(getWebAppAccessToken()).toBe('')
-      expect(getWebAppPassport({ kind: 'default', code: `app-${sequence}` })).toBe('')
-      if (change === 'new transaction')
-        expect(sessionStorage.getItem(`webapp-account-login-app-${sequence}`)).not.toBeNull()
+    async (_change, changeScope) => {
+      await expectAbortedExchange(changeScope)
     },
   )
+
+  it('does not complete an exchange after a new transaction changes its scope', async () => {
+    await expectAbortedExchange(() => beginWebAppAccountLogin(accountUrl, returnUrl))
+    expect(sessionStorage.getItem(`webapp-account-login-app-${sequence}`)).not.toBeNull()
+  })
 
   it('discards a failed exchange transaction without losing anonymous history credentials', async () => {
     const address = { kind: 'default', code: `app-${sequence}` } as const

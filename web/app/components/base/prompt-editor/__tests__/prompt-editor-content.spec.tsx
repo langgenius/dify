@@ -1,7 +1,6 @@
-import type { EventEmitter } from 'ahooks/lib/useEventEmitter'
 import type { LexicalEditor } from 'lexical'
 import type { ComponentProps } from 'react'
-import type { EventEmitterValue } from '@/context/event-emitter'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import { CodeNode } from '@lexical/code-core'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -22,19 +21,19 @@ import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { TestLexicalComposer } from '@/test/lexical'
 import { AgentOutputBlockNode } from '../plugins/agent-output-block/node'
-import { ContextBlockNode } from '../plugins/context-block'
-import { CurrentBlockNode } from '../plugins/current-block'
+import { ContextBlockNode } from '../plugins/context-block/node'
+import { CurrentBlockNode } from '../plugins/current-block/node'
 import { CustomTextNode } from '../plugins/custom-text/node'
-import { ErrorMessageBlockNode } from '../plugins/error-message-block'
-import { HistoryBlockNode } from '../plugins/history-block'
-import { HITLInputNode } from '../plugins/hitl-input-block'
-import { LastRunBlockNode } from '../plugins/last-run-block'
-import { QueryBlockNode } from '../plugins/query-block'
-import { RequestURLBlockNode } from '../plugins/request-url-block'
+import { ErrorMessageBlockNode } from '../plugins/error-message-block/node'
+import { HistoryBlockNode } from '../plugins/history-block/node'
+import { HITLInputNode } from '../plugins/hitl-input-block/node'
+import { LastRunBlockNode } from '../plugins/last-run-block/node'
+import { QueryBlockNode } from '../plugins/query-block/node'
+import { RequestURLBlockNode } from '../plugins/request-url-block/node'
 import { RosterReferenceBlockNode } from '../plugins/roster-reference-block/node'
 import { PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER } from '../plugins/update-block'
 import { VariableValueBlockNode } from '../plugins/variable-value-block/node'
-import { WorkflowVariableBlockNode } from '../plugins/workflow-variable-block'
+import { WorkflowVariableBlockNode } from '../plugins/workflow-variable-block/node'
 import PromptEditorContent from '../prompt-editor-content'
 import { textToEditorState } from '../utils'
 
@@ -356,7 +355,6 @@ describe('PromptEditorContent', () => {
                   true,
                   nextOutputs,
                   initialOnChange,
-                  undefined,
                   false,
                   true,
                 )

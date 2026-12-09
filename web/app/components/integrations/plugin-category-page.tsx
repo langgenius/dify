@@ -5,7 +5,7 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileDrop } from '@/app/components/base/file-drop'
+import { PageFileDrop } from '@/app/components/base/page-file-drop'
 import InstallFromLocalPackage from '@/app/components/plugins/install-plugin/install-from-local-package'
 import InstallFromMarketplaceQuery from '@/app/components/plugins/install-plugin/install-from-marketplace-query'
 import { PluginPageContextProvider } from '@/app/components/plugins/plugin-page/context-provider'
@@ -38,6 +38,8 @@ const PluginCategoryPageContent = ({
 }: PluginCategoryPageProps) => {
   const { t } = useTranslation(['datasetCreation'])
   const [currentFile, setCurrentFile] = useState<File | null>(null)
+  const [retainedFile, setRetainedFile] = useState<File | null>(null)
+  if (currentFile && currentFile !== retainedFile) setRetainedFile(currentFile)
   const { data: pluginInstallationPermission } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: (s) => s.plugin_installation_permission,
@@ -47,7 +49,7 @@ const PluginCategoryPageContent = ({
     canInstall && supportsDropInstall && !pluginInstallationPermission.restrict_to_marketplace_only
 
   return (
-    <FileDrop
+    <PageFileDrop
       accept={SUPPORT_INSTALL_LOCAL_FILE_EXTENSIONS}
       disabled={!canDropLocalPackage}
       onFileSelect={setCurrentFile}
@@ -58,7 +60,7 @@ const PluginCategoryPageContent = ({
             : t(($) => $['stepOne.uploader.validation.typeError'], { ns: 'datasetCreation' }),
         )
       }}
-      className="group/plugin-drop relative flex h-0 grow flex-col overflow-hidden bg-components-panel-bg"
+      className="flex h-0 grow flex-col overflow-hidden bg-components-panel-bg"
     >
       <PluginsPanel
         canInstall={canInstall}
@@ -70,10 +72,10 @@ const PluginCategoryPageContent = ({
         onSwitchToMarketplace={onSwitchToMarketplace}
         toolbarAction={toolbarAction}
       />
-      <div className="pointer-events-none absolute inset-0 m-0.5 hidden rounded-2xl border-2 border-dashed border-components-dropzone-border-accent bg-[rgba(21,90,239,0.14)] p-2 group-data-dragging/plugin-drop:block" />
-      {currentFile && (
+      {retainedFile && (
         <InstallFromLocalPackage
-          file={currentFile}
+          open={Boolean(currentFile)}
+          file={retainedFile}
           installContextCategory={category}
           onClose={() => setCurrentFile(null)}
           onSuccess={noop}
@@ -84,7 +86,7 @@ const PluginCategoryPageContent = ({
         isPermissionLoading={isInstallPermissionLoading}
         installContextCategory={category}
       />
-    </FileDrop>
+    </PageFileDrop>
   )
 }
 

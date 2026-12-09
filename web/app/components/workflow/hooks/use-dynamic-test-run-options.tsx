@@ -1,24 +1,19 @@
-import type { ComponentProps } from 'react'
-import type { TestRunOptions, TriggerOption } from '../header/test-run-menu'
+import type { TestRunOptions, TriggerOption } from '../header/test-run-menu.types'
 import type { CommonNodeType } from '../types'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
+import { matchesProviderReference } from '@/utils/provider-reference'
 import BlockIcon from '../block-icon'
-import { TriggerType } from '../header/test-run-menu'
-import { useStore } from '../store'
+import { TriggerType } from '../header/test-run-menu.types'
 import { BlockEnum } from '../types'
 import { getWorkflowEntryNode } from '../utils/workflow-entry'
 
 export const useDynamicTestRunOptions = (): TestRunOptions => {
   const { t } = useTranslation(['workflow'])
   const nodes = useNodes()
-  const buildInTools = useStore((s) => s.buildInTools)
-  const customTools = useStore((s) => s.customTools)
-  const workflowTools = useStore((s) => s.workflowTools)
-  const mcpTools = useStore((s) => s.mcpTools)
   const { data: triggerPlugins } = useQuery(allTriggerPluginsQueryOptions())
 
   return useMemo(() => {
@@ -58,16 +53,22 @@ export const useDynamicTestRunOptions = (): TestRunOptions => {
           enabled: true,
         })
       } else if (nodeData.type === BlockEnum.TriggerPlugin) {
-        let triggerIcon: ComponentProps<typeof BlockIcon>['toolIcon']
+        const provider = nodeData.provider_id
+          ? triggerPlugins?.find(
+              (plugin) =>
+                plugin.name === nodeData.provider_id ||
+                matchesProviderReference(plugin, nodeData.provider_id),
+            )
+          : undefined
 
-        if (nodeData.provider_id) {
-          const targetTriggers = triggerPlugins || []
-          triggerIcon = targetTriggers.find(
-            (toolWithProvider) => toolWithProvider.name === nodeData.provider_id,
-          )?.icon
-        }
-
-        const icon = <BlockIcon type={BlockEnum.TriggerPlugin} size="md" toolIcon={triggerIcon} />
+        const icon = (
+          <BlockIcon
+            type={BlockEnum.TriggerPlugin}
+            size="md"
+            toolIcon={provider?.icon}
+            toolIconDark={provider?.icon_dark}
+          />
+        )
 
         allTriggers.push({
           id: node.id,
@@ -124,5 +125,5 @@ export const useDynamicTestRunOptions = (): TestRunOptions => {
       triggers: allTriggers,
       runAll,
     }
-  }, [nodes, buildInTools, customTools, workflowTools, mcpTools, triggerPlugins, t])
+  }, [nodes, triggerPlugins, t])
 }

@@ -1,4 +1,4 @@
-import type { FC, SubmitEvent } from 'react'
+import type { MouseEvent, RefObject, SubmitEvent } from 'react'
 import type { InputValueTypes } from '../types'
 import type { FileUploaderInAttachmentRef } from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
@@ -17,11 +17,9 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { RiLoader2Line, RiPlayLargeLine } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useEffectEvent, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileUploaderInAttachmentWrapper } from '@/app/components/base/file-uploader'
+import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import TextGenerationImageUploader from '@/app/components/base/image-uploader/text-generation-image-uploader'
 import BoolInput from '@/app/components/workflow/nodes/_base/components/before-run-form/bool-input'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
@@ -31,7 +29,7 @@ type IRunOnceProps = {
   siteInfo: SiteInfo
   promptConfig: PromptConfig
   inputs: Record<string, InputValueTypes>
-  inputsRef: React.RefObject<Record<string, InputValueTypes>>
+  inputsRef: RefObject<Record<string, InputValueTypes>>
   onInputsChange: (inputs: Record<string, InputValueTypes>) => void
   onSend: () => void
   disabled?: boolean
@@ -43,7 +41,7 @@ type IRunOnceProps = {
   } | null
 }
 
-const RunOnce: FC<IRunOnceProps> = ({
+const RunOnce = ({
   promptConfig,
   inputs,
   inputsRef,
@@ -53,10 +51,10 @@ const RunOnce: FC<IRunOnceProps> = ({
   visionConfig,
   onVisionFilesChange,
   runControl,
-}) => {
+}: IRunOnceProps) => {
   const { t } = useTranslation(['common', 'share', 'workflow'])
   const baseId = useId()
-  const [isInitialized, setIsInitialized] = useState(false)
+  const initializedRef = useRef(false)
   const fileUploadersRef = useRef(new Map<string, FileUploaderInAttachmentRef>())
 
   const handleInputsChange = useCallback(
@@ -88,7 +86,7 @@ const RunOnce: FC<IRunOnceProps> = ({
   const isRunning = !!runControl
   const stopLabel = t(($) => $['generation.stopRun'], { ns: 'share', defaultValue: 'Stop Run' })
   const handlePrimaryClick = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
+    (e: MouseEvent<HTMLButtonElement>) => {
       if (!isRunning) return
       e.preventDefault()
       runControl?.onStop?.()
@@ -96,8 +94,13 @@ const RunOnce: FC<IRunOnceProps> = ({
     [isRunning, runControl],
   )
 
+  const handleInputsInit = useEffectEvent((newInputs: Record<string, InputValueTypes>) => {
+    onInputsChange(newInputs)
+  })
+
   useEffect(() => {
-    if (isInitialized) return
+    if (initializedRef.current) return
+    initializedRef.current = true
     const newInputs: Record<string, any> = {}
     promptConfig.prompt_variables.forEach((item) => {
       if (item.type === 'select') newInputs[item.key] = item.default
@@ -114,19 +117,15 @@ const RunOnce: FC<IRunOnceProps> = ({
         newInputs[item.key] = Array.isArray(item.default) ? item.default : []
       else newInputs[item.key] = undefined
     })
-    onInputsChange(newInputs)
-    setIsInitialized(true)
-  }, [promptConfig.prompt_variables, onInputsChange])
+    handleInputsInit(newInputs)
+  }, [promptConfig.prompt_variables])
 
   return (
     <div className="">
       <section>
         {/* input form */}
         <form onSubmit={onSubmit}>
-          {inputs === null ||
-          inputs === undefined ||
-          Object.keys(inputs).length === 0 ||
-          !isInitialized
+          {inputs === null || inputs === undefined || Object.keys(inputs).length === 0
             ? null
             : promptConfig.prompt_variables
                 .filter((item) => item.hide !== true)
@@ -334,7 +333,10 @@ const RunOnce: FC<IRunOnceProps> = ({
                 {isRunning ? (
                   <>
                     {runControl?.isStopping ? (
-                      <RiLoader2Line className="size-4 shrink-0 animate-spin" aria-hidden="true" />
+                      <span
+                        aria-hidden="true"
+                        className="i-ri-loader-2-line size-4 shrink-0 animate-spin"
+                      />
                     ) : (
                       <span
                         aria-hidden="true"
@@ -345,7 +347,7 @@ const RunOnce: FC<IRunOnceProps> = ({
                   </>
                 ) : (
                   <>
-                    <RiPlayLargeLine className="size-4 shrink-0" aria-hidden="true" />
+                    <span aria-hidden="true" className="i-ri-play-large-line size-4 shrink-0" />
                     <span className="text-[13px]">
                       {t(($) => $['generation.run'], { ns: 'share' })}
                     </span>
@@ -359,4 +361,4 @@ const RunOnce: FC<IRunOnceProps> = ({
     </div>
   )
 }
-export default React.memo(RunOnce)
+export default memo(RunOnce)

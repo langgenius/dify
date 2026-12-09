@@ -1,12 +1,11 @@
 import type { ReactElement } from 'react'
-import type { UserProfile } from '@/app/components/workflow/comment/types'
+import type { UserProfile } from './types'
 import { act, render as renderComponent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { EditorResourceScope } from '../editor-resource/provider'
-import { createWorkflowStore } from '../store'
-import { WorkflowContext } from '../store/workflow'
+import { createWorkflowStore, WorkflowContext } from '../store/workflow'
 import { seedMentionableUsers } from './__tests__/comment-query-data'
 import { MentionInput } from './mention-input'
 
@@ -75,9 +74,9 @@ describe('MentionInput', () => {
 
     render(<ControlledMentionInput onSubmit={onSubmit} />)
 
-    const textarea = screen.getByPlaceholderText(
+    const textarea = screen.getByPlaceholderText<HTMLTextAreaElement>(
       'workflowComments.comments.placeholder.add',
-    ) as HTMLTextAreaElement
+    )
     await user.type(textarea, '@Ali')
 
     await waitFor(() => {
@@ -150,13 +149,13 @@ describe('MentionInput', () => {
     vi.useFakeTimers()
     try {
       const { unmount } = render(
-        <MentionInput value="draft" onChange={vi.fn()} onSubmit={vi.fn()} autoFocus />,
+        <MentionInput value="draft" onChange={vi.fn()} onSubmit={vi.fn()} focusOnMount />,
         mentionUsers,
       )
 
-      const textarea = screen.getByPlaceholderText(
+      const textarea = screen.getByPlaceholderText<HTMLTextAreaElement>(
         'workflowComments.comments.placeholder.add',
-      ) as HTMLTextAreaElement
+      )
 
       act(() => {
         vi.runOnlyPendingTimers()

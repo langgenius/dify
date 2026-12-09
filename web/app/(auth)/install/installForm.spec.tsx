@@ -51,7 +51,7 @@ describe('InstallForm', () => {
     const passwordInput = screen.getByLabelText('login.password')
 
     expect(emailInput).toHaveAttribute('type', 'email')
-    expect(emailInput).toHaveAttribute('autocomplete', 'email')
+    expect(emailInput).toHaveAttribute('autocomplete', 'username')
     expect(nameInput).toHaveAttribute('autocomplete', 'name')
     expect(nameInput).toHaveAttribute('maxlength', '30')
     expect(passwordInput).toHaveAttribute('autocomplete', 'new-password')

@@ -23,7 +23,7 @@ import {
   collaborationUpgradeOpenedAtom,
 } from '../collaboration/upgrade-state'
 import { getUserColor } from '../collaboration/utils/user-color'
-import { useHooksStore } from '../hooks-store'
+import { useHooksStore } from '../hooks-store/store'
 
 const OnlineUsers = () => {
   const { t } = useTranslation(['billing', 'workspaceMembers', 'workflowComments', 'workflow'])
@@ -32,8 +32,8 @@ const OnlineUsers = () => {
   const upgradeOpened = useSetAtom(collaborationUpgradeOpenedAtom)
   const canEdit = useHooksStore((s) => s.accessControl.canEdit)
   const {
-    onlineUsers,
     cursors,
+    onlineUsers,
     isConnected,
     isEnabled: isCollaborationEnabled,
   } = useCollaboration(appId, canEdit)
@@ -168,7 +168,7 @@ const OnlineUsers = () => {
               <button
                 type="button"
                 aria-label={user.username || fallbackUsername}
-                className="relative flex rounded-full transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                className="relative flex rounded-full transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 onClick={() => jumpToUserCursor(user.user_id)}
               />
             ),
@@ -193,7 +193,7 @@ const OnlineUsers = () => {
         render={
           <CollaboratorPill
             overflowCount={remainingCount}
-            className="cursor-pointer hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="cursor-pointer hover:bg-state-base-hover"
           >
             {visibleUsers.map((user) =>
               renderPillAvatar(user, <span className="relative flex rounded-full" />),
@@ -218,7 +218,7 @@ const OnlineUsers = () => {
               key={user.sid}
               disabled={isCurrentUser}
               className={cn(
-                'flex w-full items-center gap-2 rounded-lg py-1 ps-2 pe-3 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
+                'flex w-full items-center gap-2 rounded-lg py-1 ps-2 pe-3 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                 !isCurrentUser && 'hover:bg-state-base-hover',
               )}
               onClick={() => jumpToUserCursor(user.user_id)}

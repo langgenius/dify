@@ -637,6 +637,7 @@ const main = async () => {
     case 'web-build':
       await ensureWebBuild()
       return
+    case undefined:
     default:
       printUsage()
       process.exitCode = 1

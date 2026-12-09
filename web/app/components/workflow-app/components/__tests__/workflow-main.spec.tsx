@@ -1,14 +1,12 @@
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
-import type { InjectWorkflowStoreSliceFn, Shape } from '@/app/components/workflow/store'
+import type { InjectWorkflowStoreSliceFn, Shape } from '@/app/components/workflow/store/workflow'
 import type { Node } from '@/app/components/workflow/types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import type { FetchWorkflowDraftResponse } from '@/types/workflow'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { EventEmitter } from 'ahooks/lib/useEventEmitter'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { FeaturesContext } from '@/app/components/base/features/context'
-import { createFeaturesStore } from '@/app/components/base/features/store'
+import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { CollectionType } from '@/app/components/tools/types'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
 import { createStartNode } from '@/app/components/workflow/__tests__/fixtures'
@@ -18,7 +16,7 @@ import { collaborationManager } from '@/app/components/workflow/collaboration/co
 import { DSL_EXPORT_CHECK } from '@/app/components/workflow/constants'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { EventEmitterContext } from '@/context/event-emitter'
+import { EventEmitter, EventEmitterContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
 import { convertToTriggerWithProvider, normalizeTriggerProvider } from '@/service/trigger-queries'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
@@ -573,41 +571,52 @@ it('ignores an older environment refresh that resolves after the latest update',
   expect(api.saveDraft).toHaveBeenCalledOnce()
 })
 
-it.each(['before', 'after'] as const)(
-  'recovers the latest successful snapshot when it resolves %s a newer refresh fails',
-  async (order) => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    const first = createDeferred<FetchWorkflowDraftResponse>()
-    const second = createDeferred<FetchWorkflowDraftResponse>()
-    api.fetchDraft
-      .mockReturnValueOnce(first.promise)
-      .mockReturnValueOnce(second.promise)
-      .mockRejectedValueOnce(new Error('Retry failed'))
-    const { store } = await renderMain()
-    const older = updateVars(true)
-    const newer = updateVars()
-    if (order === 'before') {
-      await act(async () => {
-        first.resolve(modelSnapshot('recovered-model'))
-        await older
-      })
-      expect(store.getState().environmentVariables).toEqual([])
-    }
-    await act(async () => {
-      second.reject(new Error('Latest refresh failed'))
-      await newer
-    })
-    if (order === 'after')
-      await act(async () => {
-        first.resolve(modelSnapshot('recovered-model'))
-        await older
-      })
-    expect(store.getState().environmentVariables).toMatchObject([
-      { value: { name: 'recovered-model' } },
-    ])
-    expect(api.saveDraft).toHaveBeenCalledOnce()
-  },
-)
+async function startTwoEnvironmentRefreshes() {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const first = createDeferred<FetchWorkflowDraftResponse>()
+  const second = createDeferred<FetchWorkflowDraftResponse>()
+  api.fetchDraft
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise)
+    .mockRejectedValueOnce(new Error('Retry failed'))
+  const { store } = await renderMain()
+  const older = updateVars(true)
+  const newer = updateVars()
+  return { store, first, second, older, newer }
+}
+
+it('recovers the latest successful snapshot when it resolves before a newer refresh fails', async () => {
+  const { store, first, second, older, newer } = await startTwoEnvironmentRefreshes()
+  await act(async () => {
+    first.resolve(modelSnapshot('recovered-model'))
+    await older
+  })
+  expect(store.getState().environmentVariables).toEqual([])
+  await act(async () => {
+    second.reject(new Error('Latest refresh failed'))
+    await newer
+  })
+  expect(store.getState().environmentVariables).toMatchObject([
+    { value: { name: 'recovered-model' } },
+  ])
+  expect(api.saveDraft).toHaveBeenCalledOnce()
+})
+
+it('recovers the latest successful snapshot when it resolves after a newer refresh fails', async () => {
+  const { store, first, second, older, newer } = await startTwoEnvironmentRefreshes()
+  await act(async () => {
+    second.reject(new Error('Latest refresh failed'))
+    await newer
+  })
+  await act(async () => {
+    first.resolve(modelSnapshot('recovered-model'))
+    await older
+  })
+  expect(store.getState().environmentVariables).toMatchObject([
+    { value: { name: 'recovered-model' } },
+  ])
+  expect(api.saveDraft).toHaveBeenCalledOnce()
+})
 
 it('applies an older slow retry after newer refresh attempts fail', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {})

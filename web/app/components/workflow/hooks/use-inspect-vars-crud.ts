@@ -2,12 +2,12 @@ import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import {
   conversationVarValuesQueryOptions,
   sysVarValuesQueryOptions,
 } from '@/service/workflow-queries'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import { BlockEnum } from '../types'
 
 const varsAppendStartNodeKeys = ['query', 'files']

@@ -1,12 +1,12 @@
 'use client'
 
-import type { FC, MouseEvent } from 'react'
+import type { MouseEvent } from 'react'
 import type { StepTwoProps } from './types'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import {
@@ -21,27 +21,19 @@ import { LanguagesSupported } from '@/i18n/language'
 import { DataSourceProvider } from '@/models/common'
 import { ChunkingMode, IndexingType, ProcessMode } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
-import {
-  GeneralChunkingOptions,
-  IndexingModeSection,
-  ParentChildOptions,
-  PreviewPanel,
-  StepTwoFooter,
-} from './components'
-import {
-  MAXIMUM_CHUNK_TOKEN_LENGTH,
-  useDocumentCreation,
-  useIndexingConfig,
-  useIndexingEstimate,
-  usePreviewState,
-  useSegmentationState,
-} from './hooks'
+import { GeneralChunkingOptions } from './components/general-chunking-options'
+import { IndexingModeSection } from './components/indexing-mode-section'
+import { ParentChildOptions } from './components/parent-child-options'
+import { PreviewPanel } from './components/preview-panel'
+import { StepTwoFooter } from './components/step-two-footer'
+import { useDocumentCreation } from './hooks/use-document-creation'
+import { useIndexingConfig } from './hooks/use-indexing-config'
+import { useIndexingEstimate } from './hooks/use-indexing-estimate'
+import { usePreviewState } from './hooks/use-preview-state'
+import { MAXIMUM_CHUNK_TOKEN_LENGTH, useSegmentationState } from './hooks/use-segmentation-state'
 import { isProcessMode, toSegmentationRules } from './process-rule'
 
-// oxlint-disable-next-line no-barrel-files/no-barrel-files -- Preserve the public IndexingType re-export for step-two callers.
-export { IndexingType }
-
-const StepTwo: FC<StepTwoProps> = ({
+const StepTwo = ({
   isSetting,
   documentDetail,
   isAPIKeySet,
@@ -62,7 +54,7 @@ const StepTwo: FC<StepTwoProps> = ({
   onSave,
   onCancel,
   updateRetrievalMethodCache,
-}) => {
+}: StepTwoProps) => {
   const generalChunkingModes: readonly ChunkingMode[] = [ChunkingMode.text, ChunkingMode.qa]
 
   const { t } = useTranslation(['datasetCreation'])
@@ -271,8 +263,9 @@ const StepTwo: FC<StepTwoProps> = ({
     setDocForm(ChunkingMode.qa)
   }, [indexing])
 
-  // Initialize rules
-  useEffect(() => {
+  // Initialize rules once on mount; ref guard prevents duplicate setup under Strict Mode.
+  const hasInitializedRulesRef = useRef(false)
+  const initializeProcessRules = useEffectEvent(() => {
     if (!isSetting) {
       fetchDefaultProcessRuleMutation.mutate({})
     } else if (documentDetail?.dataset_process_rule) {
@@ -286,7 +279,12 @@ const StepTwo: FC<StepTwoProps> = ({
       }
       if (isProcessMode(mode)) segmentation.setSegmentationType(mode)
     }
-    // oxlint-disable-next-line react/exhaustive-deps -- Initialize process rules once on mount using the initial creation or setting mode and document detail.
+  })
+
+  useEffect(() => {
+    if (hasInitializedRulesRef.current) return
+    hasInitializedRulesRef.current = true
+    initializeProcessRules()
   }, [])
 
   // Show options conditions

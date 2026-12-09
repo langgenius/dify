@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { KnowledgeRetrievalV2Mode, KnowledgeRetrievalV2RerankingModel } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
@@ -26,7 +25,7 @@ import { KNOWLEDGE_RETRIEVAL_V2_TOP_N_MAX } from '../constants'
 const i18nPrefix = 'nodes.knowledgeRetrievalV2'
 const DEFAULT_SCORE_THRESHOLD = 0.5
 
-type Props = Readonly<{
+type Props = {
   mode?: KnowledgeRetrievalV2Mode
   onModeChange: (mode?: KnowledgeRetrievalV2Mode) => void
   onRerankingModelChange: (model?: KnowledgeRetrievalV2RerankingModel) => void
@@ -36,9 +35,9 @@ type Props = Readonly<{
   rerankingModel?: KnowledgeRetrievalV2RerankingModel
   scoreThreshold?: number | null
   topK: number
-}>
+}
 
-const RecallSettings: FC<Props> = ({
+const RecallSettings = ({
   mode,
   onModeChange,
   onRerankingModelChange,
@@ -48,7 +47,7 @@ const RecallSettings: FC<Props> = ({
   rerankingModel,
   scoreThreshold,
   topK,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflow', 'dataset', 'common', 'modelProvider'])
   const { currentModel, currentProvider, modelList } =
     useModelListAndDefaultModelAndCurrentProviderAndModel(ModelTypeEnum.rerank)
@@ -152,9 +151,7 @@ const RecallSettings: FC<Props> = ({
                 disabled={readonly}
                 onValueChange={(value) => {
                   if (!value) return
-                  onModeChange(
-                    value === 'space-default' ? undefined : (value as KnowledgeRetrievalV2Mode),
-                  )
+                  onModeChange(value === 'space-default' ? undefined : value)
                 }}
               >
                 <SelectLabel className="mb-1 block py-0 system-sm-semibold">

@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 import pytest
 
-from extensions.ext_redis import redis_client
+from extensions.ext_redis import RedisClientWrapper, redis_client
 from libs import helper as helper_module
 
 
@@ -24,6 +24,25 @@ def test_rate_limiter_counts_multiple_attempts_in_same_second(monkeypatch: pytes
     limiter.increment_rate_limit("203.0.113.10")
 
     assert limiter.is_rate_limited("203.0.113.10") is True
+
+
+def test_independent_limiters_share_one_rolling_rpm_window(application_redis: RedisClientWrapper) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    prefix = f"test_rpm:{uuid.uuid4().hex}"
+    ready = Barrier(8, timeout=5)
+
+    def acquire(_index: int) -> int:
+        limiter = helper_module.RateLimiter(prefix, max_attempts=2, time_window=60, redis_client=application_redis)
+        ready.wait()
+        return limiter.acquire_ms("global")
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        delays = list(executor.map(acquire, range(8)))
+    assert delays.count(0) == 2
+    assert all(1_000 < delay <= 60_000 for delay in delays if delay)
+    assert application_redis.zcard(f"{prefix}:global") == 2
 
 
 @pytest.mark.usefixtures("flask_app_with_containers")

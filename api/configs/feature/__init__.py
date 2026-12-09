@@ -1038,6 +1038,18 @@ class WorkflowConfig(BaseSettings):
         default=10,
     )
 
+    DIFY_BUILDER_MAX_ADVANCE_SECONDS: PositiveInt = Field(
+        description=(
+            "Max wall-clock seconds for one dify_builder advance; also the advance-lock TTL and Celery soft_time_limit."
+        ),
+        default=600,
+    )
+
+    DIFY_BUILDER_ENABLED: bool = Field(
+        description="Expose the Dify Builder feature (console routes + UI flag). Off by default; opt-in.",
+        default=False,
+    )
+
 
 class WorkflowNodeExecutionConfig(BaseSettings):
     """
@@ -1461,10 +1473,11 @@ class DataSetConfig(BaseSettings):
 
 
 class OpenApiAgentConfig(BaseSettings):
-    """Settings for agents that work through /openapi/v1: the MCP endpoint and run jobs."""
+    """Settings for agents that work through /openapi/v1: the MCP endpoint, run jobs and file transfers."""
 
     OPENAPI_MCP_ENABLED: bool = Field(
-        description="Serve the MCP endpoint, POST /openapi/v1/mcp. When false the endpoint answers 404.",
+        description="Serve the MCP endpoint, POST /openapi/v1/mcp, and file transfers. When false the endpoint "
+        "answers 404 and file transfers answer 503.",
         default=True,
     )
 
@@ -1477,6 +1490,34 @@ class OpenApiAgentConfig(BaseSettings):
     OPENAPI_MCP_RESULT_MAX_CHARS: PositiveInt = Field(
         description="Characters of one MCP tool result. A longer result is cut there, with a note that says so.",
         default=40_000,
+    )
+
+    FILE_TRANSFER_TTL_SECONDS: PositiveInt = Field(
+        description="How long a file transfer id can be used in calls, in seconds, before the transfer is deleted.",
+        default=1800,
+    )
+
+    FILE_TRANSFER_MAX_BYTES: PositiveInt = Field(
+        description="Largest file one transfer holds, in bytes. The operation that uses the file applies its own "
+        "limit too: for an app's file, UPLOAD_FILE_SIZE_LIMIT and the image, audio and video limits. One upload "
+        "request must also fit the reverse proxy's body limit (100 MB in the bundled nginx).",
+        default=32 * 1024 * 1024,
+    )
+
+    FILE_TRANSFER_MAX_PER_OWNER: PositiveInt = Field(
+        description="Live file transfers per owner. Creating one more first deletes the owner's expired "
+        "transfers, then its oldest.",
+        default=20,
+    )
+
+    FILE_TRANSFER_MAX_ACTIVE: PositiveInt = Field(
+        description="Max requests that hold file transfer bytes in one API process at the same time. Each holds "
+        "one of the worker's SERVER_WORKER_CONNECTIONS (10 by default) and the file in memory, so raise it only "
+        "together with that number and the process's memory. At worst one process holds this number x 3 x "
+        "FILE_TRANSFER_MAX_BYTES for folders (the zip, its unpacked files and the copy being stored) and x 2 for "
+        "single files: about 192 MiB with the defaults. Each of the SERVER_WORKER_AMOUNT processes has its own "
+        "slots.",
+        default=2,
     )
 
 
@@ -1566,6 +1607,10 @@ class CeleryBeatConfig(BaseSettings):
 
 
 class CeleryScheduleTasksConfig(BaseSettings):
+    ENABLE_LOG_EXPORT_QUEUE_RECOVERY_TASK: bool = Field(
+        description="Enable periodic recovery of log exports waiting for worker delivery",
+        default=True,
+    )
     ENABLE_TRACE_PAYLOAD_SWEEP_TASK: bool = Field(
         description="Enable the daily cleanup of trace payloads that an interrupted delivery left in storage",
         default=True,
@@ -1702,6 +1747,15 @@ class CeleryScheduleTasksConfig(BaseSettings):
     TRIGGER_PROVIDER_SUBSCRIPTION_THRESHOLD_SECONDS: int = Field(
         description="Proactive subscription refresh threshold in seconds",
         default=60 * 60,
+    )
+
+    ENABLE_DIFY_BUILDER_RECONCILER: bool = Field(
+        description="Enable the dify-builder interrupted-session reconciler (beat sweeper)",
+        default=False,
+    )
+    DIFY_BUILDER_RECONCILE_INTERVAL: PositiveInt = Field(
+        description="Minutes between dify-builder reconciler sweeps",
+        default=5,
     )
 
 

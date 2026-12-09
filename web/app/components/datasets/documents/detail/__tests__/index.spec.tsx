@@ -16,6 +16,7 @@ import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import DatasetDetailContext from '@/context/dataset-detail'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
@@ -99,8 +100,8 @@ const render = (ui: ReactElement) => {
     createFileUploadConfigFixture(),
   )
   const view = renderWithConsoleQuery(
-    // oxlint-disable-next-line eslint-react/no-context-provider -- This use-context-selector context requires its Provider.
-    <DatasetDetailContext.Provider
+    <ContextSelectorProvider
+      context={DatasetDetailContext}
       value={{
         dataset: mocks.state.dataset
           ? createDatasetFixture({ id: 'ds-1', ...mocks.state.dataset })
@@ -111,7 +112,7 @@ const render = (ui: ReactElement) => {
         {ui}
         <AppToaster timeout={0} />
       </EventEmitterContextProvider>
-    </DatasetDetailContext.Provider>,
+    </ContextSelectorProvider>,
     { queryClient, workspacePermissionKeys: [] },
   )
   return { ...view, queryClient }
@@ -343,27 +344,32 @@ describe('DocumentDetail', () => {
       }
     })
 
-    it.each([true, false])(
-      'allows metadata editing only with edit permission (%s)',
-      async (canEdit) => {
-        const user = userEvent.setup()
-        mocks.state.dataset = {
-          embedding_available: true,
-          permission_keys: [canEdit ? DatasetACLPermission.Edit : DatasetACLPermission.Readonly],
-        }
-        render(<DocumentDetail datasetId="ds-1" documentId="doc-1" />)
-        const label = 'dataset.metadata.documentMetadata.startLabeling'
-        if (canEdit) {
-          await user.click(screen.getByRole('button', { name: label }))
-          expect(screen.getByRole('button', { name: 'common.operation.save' })).toBeVisible()
-        } else {
-          expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument()
-          expect(
-            screen.queryByRole('button', { name: 'common.operation.save' }),
-          ).not.toBeInTheDocument()
-        }
-      },
-    )
+    it('allows metadata editing when dataset has edit permission', async () => {
+      const user = userEvent.setup()
+      mocks.state.dataset = {
+        embedding_available: true,
+        permission_keys: [DatasetACLPermission.Edit],
+      }
+      render(<DocumentDetail datasetId="ds-1" documentId="doc-1" />)
+      await user.click(
+        screen.getByRole('button', { name: 'dataset.metadata.documentMetadata.startLabeling' }),
+      )
+      expect(screen.getByRole('button', { name: 'common.operation.save' })).toBeVisible()
+    })
+
+    it('hides metadata editing when dataset only has readonly permission', () => {
+      mocks.state.dataset = {
+        embedding_available: true,
+        permission_keys: [DatasetACLPermission.Readonly],
+      }
+      render(<DocumentDetail datasetId="ds-1" documentId="doc-1" />)
+      expect(
+        screen.queryByRole('button', { name: 'dataset.metadata.documentMetadata.startLabeling' }),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'common.operation.save' }),
+      ).not.toBeInTheDocument()
+    })
   })
 
   describe('Navigation', () => {

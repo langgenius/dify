@@ -1,11 +1,9 @@
 'use client'
 
-import type { FC } from 'react'
 import type { IconPickerValue } from '@/app/components/base/icon-picker'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import type { AppIconType } from '@/types/app'
 import { zSsoProtocol } from '@dify/contracts/api/console/system-features/zod.gen'
-import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -29,6 +27,7 @@ import {
   IconPickerIcon,
   IconPickerTrigger,
 } from '@/app/components/base/icon-picker'
+import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { MCPAuthMethod } from '@/app/components/tools/types'
 import { toast } from '@/app/notifications'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -75,7 +74,7 @@ type MCPModalContentProps = {
   onHide: () => void
 }
 
-const MCPModalContent: FC<MCPModalContentProps> = ({ data, onConfirm, onHide }) => {
+const MCPModalContent = ({ data, onConfirm, onHide }: MCPModalContentProps) => {
   const { t } = useTranslation(['common', 'tools'])
   const serverUrlInputId = useId()
   const nameInputId = useId()
@@ -220,26 +219,18 @@ const MCPModalContent: FC<MCPModalContentProps> = ({ data, onConfirm, onHide }) 
                       className="group/edit-icon relative size-14 rounded-2xl p-0"
                     >
                       <>
-                        {shouldUseMcpIconForAppIcon(
-                          state.appIcon.type,
-                          state.appIcon.type === 'emoji' ? state.appIcon.icon : '',
-                        ) ? (
-                          <Avatar
-                            aria-hidden="true"
-                            className="size-14 rounded-2xl border-[0.5px] border-divider-regular"
-                          >
-                            <AvatarFallback
-                              className="text-text-primary-on-surface"
-                              style={{
-                                background:
-                                  state.appIcon.type === 'emoji'
-                                    ? state.appIcon.background || '#FFEAD5'
-                                    : '#FFEAD5',
-                              }}
-                            >
-                              <span className="i-custom-vender-other-mcp size-8" />
-                            </AvatarFallback>
-                          </Avatar>
+                        {state.appIcon.type === 'emoji' &&
+                        shouldUseMcpIconForAppIcon('emoji', state.appIcon.icon) ? (
+                          <PluginIdentityIcon
+                            size={56}
+                            category="mcp"
+                            src={{
+                              content: state.appIcon.icon,
+                              background: state.appIcon.background,
+                            }}
+                          />
+                        ) : state.appIcon.type === 'image' ? (
+                          <PluginIdentityIcon size={56} src={state.appIcon.url} category="mcp" />
                         ) : (
                           <IconPickerIcon size="xxl" />
                         )}
@@ -377,7 +368,7 @@ const MCPModalContent: FC<MCPModalContentProps> = ({ data, onConfirm, onHide }) 
  * Uses a keyed inner component to ensure form state resets when switching
  * between create mode and edit mode with different data.
  */
-const MCPModal: FC<DuplicateAppModalProps> = ({ data, show, onConfirm, onHide }) => {
+const MCPModal = ({ data, show, onConfirm, onHide }: DuplicateAppModalProps) => {
   // Use data ID as key to reset form state when switching between items
   const formKey = data?.id ?? 'create'
 

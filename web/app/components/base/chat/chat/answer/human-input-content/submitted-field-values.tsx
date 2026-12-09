@@ -1,7 +1,7 @@
 import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
 import type { HumanInputFormValue } from '@/types/workflow'
-import * as React from 'react'
-import { FileList } from '@/app/components/base/file-uploader'
+import { memo } from 'react'
+import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
 import {
   isFileFormInput,
@@ -74,4 +74,4 @@ const SubmittedFieldValues = ({ fields, values }: SubmittedFieldValuesProps) => 
   )
 }
 
-export default React.memo(SubmittedFieldValues)
+export default memo(SubmittedFieldValues)

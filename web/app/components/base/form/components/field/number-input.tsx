@@ -15,7 +15,6 @@ import {
   NumberFieldInput,
   NumberFieldUnit,
 } from '@langgenius/dify-ui/number-field'
-import * as React from 'react'
 import { useFieldContext } from '../../form-context'
 import Label from '../label'
 

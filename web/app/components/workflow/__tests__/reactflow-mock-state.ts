@@ -11,7 +11,8 @@
  * )
  * ```
  */
-import * as React from 'react'
+import type { ReactNode } from 'react'
+import { createElement, Fragment } from 'react'
 
 type MockNode = {
   id: string
@@ -113,17 +114,17 @@ export async function createReactFlowModuleMock() {
     useNodesState: vi.fn((initial: unknown[] = []) => [initial, vi.fn(), vi.fn()]),
     useEdgesState: vi.fn((initial: unknown[] = []) => [initial, vi.fn(), vi.fn()]),
 
-    ReactFlowProvider: ({ children }: { children?: React.ReactNode }) =>
-      React.createElement(React.Fragment, null, children),
-    ReactFlow: ({ children }: { children?: React.ReactNode }) =>
-      React.createElement('div', { 'data-testid': 'reactflow-mock' }, children),
+    ReactFlowProvider: ({ children }: { children?: ReactNode }) =>
+      createElement(Fragment, null, children),
+    ReactFlow: ({ children }: { children?: ReactNode }) =>
+      createElement('div', { 'data-testid': 'reactflow-mock' }, children),
     Background: () => null,
     MiniMap: () => null,
     Controls: () => null,
-    Handle: (props: Record<string, unknown>) => React.createElement('div', props),
-    BaseEdge: (props: Record<string, unknown>) => React.createElement('path', props),
-    EdgeLabelRenderer: ({ children }: { children?: React.ReactNode }) =>
-      React.createElement('div', null, children),
+    Handle: (props: Record<string, unknown>) => createElement('div', props),
+    BaseEdge: (props: Record<string, unknown>) => createElement('path', props),
+    EdgeLabelRenderer: ({ children }: { children?: ReactNode }) =>
+      createElement('div', null, children),
   }
 }
 
