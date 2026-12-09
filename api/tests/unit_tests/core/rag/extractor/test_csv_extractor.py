@@ -1,7 +1,7 @@
 import csv
 import io
 from pathlib import Path
-from types import SimpleNamespace, TracebackType
+from types import TracebackType
 from typing import Self, override
 
 import pandas as pd
@@ -9,6 +9,7 @@ import pytest
 
 import core.rag.extractor.csv_extractor as csv_module
 from core.rag.extractor.csv_extractor import CSVExtractor
+from core.rag.extractor.helpers import FileEncoding
 
 
 class _ManagedStringIO(io.StringIO):
@@ -118,7 +119,10 @@ class TestCSVExtractor:
         monkeypatch.setattr(
             csv_module,
             "detect_file_encodings",
-            lambda _: [SimpleNamespace(encoding="bad"), SimpleNamespace(encoding="utf-8")],
+            lambda _: [
+                FileEncoding(encoding="bad", confidence=1.0, language=None),
+                FileEncoding(encoding="utf-8", confidence=1.0, language=None),
+            ],
         )
 
         docs = extractor.extract()
@@ -134,7 +138,11 @@ class TestCSVExtractor:
             raise UnicodeDecodeError("utf-8", b"x", 0, 1, "decode error")
 
         monkeypatch.setattr("builtins.open", always_raise)
-        monkeypatch.setattr(csv_module, "detect_file_encodings", lambda _: [SimpleNamespace(encoding="bad")])
+        monkeypatch.setattr(
+            csv_module,
+            "detect_file_encodings",
+            lambda _: [FileEncoding(encoding="bad", confidence=1.0, language=None)],
+        )
 
         with pytest.raises(RuntimeError, match="all detected encodings failed"):
             extractor.extract()
