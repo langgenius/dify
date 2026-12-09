@@ -40,7 +40,12 @@ from models.model import AppMode
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from services.agent.llm_inner_service import AgentLLMInnerService
 from services.agent.llm_runtime_gateway import resolve_agent_media_prompt_messages
-from services.entities.agent_llm_inner import AgentLLMInvokeCaller, AgentLLMInvokeRequest, AgentLLMInvokeTarget
+from services.entities.agent_llm_inner import (
+    AgentLLMInnerServiceError,
+    AgentLLMInvokeCaller,
+    AgentLLMInvokeRequest,
+    AgentLLMInvokeTarget,
+)
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.model_factories import make_app
@@ -363,6 +368,41 @@ def test_post_requires_owned_app_before_model_resolution(
     assert response.status_code == status
     assert response.get_json() == {"code": code, "message": message, "status": status}
     assert harness.resolver.requests == []
+    assert harness.provider.messages == []
+
+
+def test_post_rejects_invalid_managed_media_before_streaming(harness: _Harness) -> None:
+    """Malformed managed references fail in the real media resolver before invoking the provider."""
+    harness.request.target.prompt_messages = [
+        {
+            "role": "user",
+            "content": [{"type": "image", "url": "dify-file://tool_file/invalid-reference", "mime_type": "image/png"}],
+        }
+    ]
+    response = harness.client.post(_ROUTE, json=harness.request.model_dump(mode="json"), headers=_HEADERS)
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.get_json() == {
+        "code": "invalid_model_request",
+        "message": "Invalid managed media reference",
+        "status": HTTPStatus.BAD_REQUEST,
+    }
+    assert harness.resolver.requests == [harness.request]
+    assert harness.provider.messages == []
+
+
+def test_post_preserves_model_not_found_error(harness: _Harness) -> None:
+    """A missing model reported by the model resolution boundary remains an HTTP 404."""
+    harness.resolver.failure = AgentLLMInnerServiceError(
+        "model_not_found", "Model gpt-test does not exist for provider openai.", status_code=404
+    )
+    response = harness.client.post(_ROUTE, json=harness.request.model_dump(mode="json"), headers=_HEADERS)
+    assert response.status_code == HTTPStatus.NOT_FOUND
+    assert response.get_json() == {
+        "code": "model_not_found",
+        "message": "Model gpt-test does not exist for provider openai.",
+        "status": HTTPStatus.NOT_FOUND,
+    }
+    assert harness.resolver.requests == [harness.request]
     assert harness.provider.messages == []
 
 

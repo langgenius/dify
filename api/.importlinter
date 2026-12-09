@@ -1713,10 +1713,12 @@ type = forbidden
 source_modules =
     controllers.inner_api.agent.llm
 forbidden_modules =
+    controllers.common.session
     extensions.ext_database
     models
     repositories
     sqlalchemy
+    services.agent.llm_inner_service
     services.agent.llm_runtime_gateway
 allow_indirect_imports = True
 
