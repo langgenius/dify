@@ -24,15 +24,18 @@ vi.mock('react-i18next', async (importOriginal) => importOriginal())
 it('filters the active source while sharing the search and avoiding Dify requests on External', async () => {
   const { picker } = await setup()
   const search = picker.getByRole('searchbox', { name: 'Search agents', exact: true })
+  const manage = picker.getByRole('link', { name: 'Manage in Agents', exact: true })
   await expect
     .element(picker.getByRole('tab', { name: 'All', exact: true }))
     .toHaveAttribute('aria-selected', 'true')
   await expect.element(picker.getByRole('button', { name: /Research Agent/ })).toBeVisible()
   await expect.element(picker.getByRole('button', { name: /Contract Review Agent/ })).toBeVisible()
+  await expect.element(manage).toHaveAttribute('href', '/agents')
   const externalTab = picker.getByRole('tab', { name: 'External', exact: true })
   await expect.element(externalTab.getByText('beta', { exact: true })).toBeVisible()
   await expect.element(externalTab).toHaveAccessibleDescription('beta')
   await externalTab.click()
+  await expect.element(manage).toHaveAttribute('href', '/agents?agent_type=external')
   await expect
     .element(picker.getByRole('button', { name: /Research Agent/ }))
     .not.toBeInTheDocument()
@@ -55,6 +58,7 @@ it('filters the active source while sharing the search and avoiding Dify request
   vi.useRealTimers()
 
   await picker.getByRole('tab', { name: 'Dify', exact: true }).click()
+  await expect.element(manage).toHaveAttribute('href', '/agents')
   await expect
     .poll(() => mocks.fetchAgents.mock.calls.at(-1))
     .toEqual([{ query: { app_id: 'workflow-app', limit: 8, page: 1, keyword: 'document' } }])
@@ -214,16 +218,6 @@ it('shows the All search empty state only after both sources return no matches',
 
   response.resolve({ items: [], total: 0, enabled_count: 0, disabled_count: 0, limit: 20, page: 1 })
   await expect.element(emptyState).toHaveTextContent('No matching agents')
-})
-
-it('links to the External Agents roster when its source is selected', async () => {
-  const { picker } = await setup()
-  const manage = picker.getByRole('link', { name: 'Manage in Agents', exact: true })
-  await expect.element(manage).toHaveAttribute('href', '/agents')
-  await picker.getByRole('tab', { name: 'External', exact: true }).click()
-  await expect.element(manage).toHaveAttribute('href', '/agents?agent_type=external')
-  await picker.getByRole('tab', { name: 'Dify', exact: true }).click()
-  await expect.element(manage).toHaveAttribute('href', '/agents')
 })
 
 it('skips disabled external agents during keyboard selection and closes with the external callback', async () => {
