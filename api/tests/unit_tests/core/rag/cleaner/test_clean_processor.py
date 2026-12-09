@@ -1,3 +1,7 @@
+import time
+
+import pytest
+
 from core.rag.cleaner.clean_processor import CleanProcessor
 
 
@@ -248,6 +252,58 @@ class TestCleanProcessor:
         result = CleanProcessor.clean(text, process_rule)
 
         assert result == "Email  and remove  but keep ![diagram](https://example.com/image.png)"
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            "0123456789abcdef" * 12_500,
+            "eyJhbGciOiJIUzI1NiJ9_-" * 9_091,
+            "." * 200_000,
+            "-" * 200_000,
+            "a" * 200_000 + "@",
+            "a" * 200_000 + "@localhost",
+        ],
+        ids=["hex", "base64url", "dots", "dashes", "run-then-at", "run-then-at-host"],
+    )
+    def test_clean_remove_urls_emails_handles_long_runs_in_linear_time(self, content: str) -> None:
+        """A long run of local-part characters without an email must not be re-scanned from every position.
+
+        With the previous unanchored email pattern, each of these 200k-character inputs took far over the 1 s bound.
+        """
+        process_rule = {"rules": {"pre_processing_rules": [{"id": "remove_urls_emails", "enabled": True}]}}
+        assert len(content) >= 200_000
+
+        # Use thread CPU time to exclude scheduling delays.
+        started_at = time.thread_time()
+        result = CleanProcessor.clean(content, process_rule)
+        elapsed = time.thread_time() - started_at
+
+        assert result == content
+        assert elapsed < 1.0
+
+    def test_clean_remove_urls_emails_removes_emails_after_removed_emails(self) -> None:
+        """Emails are removed in prose, in lists, and when one directly follows a removed email."""
+        process_rule = {"rules": {"pre_processing_rules": [{"id": "remove_urls_emails", "enabled": True}]}}
+
+        # "_d@e.f" starts where "a@b.c" ends; the previous pattern removed it as a separate match.
+        assert CleanProcessor.clean("a@b.c_d@e.f", process_rule) == ""
+        assert CleanProcessor.clean("a@b.c+d@e.f", process_rule) == ""
+        assert CleanProcessor.clean("see a@b.c_d@e.f+g@h.io now", process_rule) == "see  now"
+        text = "Write to alice@example.com, bob.smith+tag@mail.example.org; or _carol@x.io."
+        assert CleanProcessor.clean(text, process_rule) == "Write to , ; or "
+        assert CleanProcessor.clean("é_a@b.c", process_rule) == "é"
+
+    def test_clean_remove_urls_emails_keeps_text_that_is_not_an_email(self) -> None:
+        """Incomplete email candidates, suffixes left after a greedy match, and protected Markdown URLs are kept."""
+        process_rule = {"rules": {"pre_processing_rules": [{"id": "remove_urls_emails", "enabled": True}]}}
+
+        for text in ["a@b", "@x.com", "x@.com", "a@b.", "a@b-c", "user@localhost", "中@x.com"]:
+            assert CleanProcessor.clean(text, process_rule) == text
+        assert CleanProcessor.clean("x.y@z.co_note", process_rule) == "_note"
+        assert CleanProcessor.clean("a@b.c-d@e.f", process_rule) == "@e.f"
+        assert CleanProcessor.clean("foo@bar.baz@qux.io", process_rule) == "@qux.io"
+        text = "[profile](https://x.io/@alice.dev) and ![pic](https://x.io/u@b.c.png)"
+        assert CleanProcessor.clean(text, process_rule) == text
 
     def test_filter_string_returns_input_text(self) -> None:
         """Test filter_string passthrough behavior."""
