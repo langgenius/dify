@@ -130,6 +130,42 @@ More text.
         assert "\r" not in tups[1][0]
         assert "More text." in tups[1][1]
 
+    def test_markdown_to_tups_splits_crlf_after_fenced_code(self) -> None:
+        markdowns = (
+            """# Intro
+Before
+```sh
+# shell comment
+```
+After
+## Details
+More text.
+""".replace("\n", "\r\n"),
+            """# Intro
+Before
+
+- ```sh
+  # shell comment
+  ```
+
+Outside the list.
+
+## Details
+More text.
+""".replace("\n", "\r\n"),
+        )
+
+        extractor = MarkdownExtractor(file_path="dummy_path")
+
+        for markdown in markdowns:
+            tups = extractor.markdown_to_tups(markdown)
+            headed_tups = [(header, body) for header, body in tups if header is not None]
+
+            assert [header for header, _ in headed_tups] == ["Intro", "Details"]
+            assert "# shell comment" in headed_tups[0][1]
+            assert headed_tups[1][0] == "Details"
+            assert "More text." in headed_tups[1][1]
+
     def test_markdown_to_tups_only_splits_top_level_atx_headings(self) -> None:
         markdown = """# Intro
 

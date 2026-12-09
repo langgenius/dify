@@ -51,11 +51,12 @@ class MarkdownExtractor(BaseExtractor):
     def markdown_to_tups(self, markdown_text: str) -> list[tuple[str | None, str]]:
         """Split Markdown source text into (heading, body) pairs, preserving code as body text."""
         markdown_tups: list[tuple[str | None, str]] = []
-        lines = markdown_text.split("\n")
+        normalized = re.sub(r"\r\n?", "\n", markdown_text)
+        lines = normalized.split("\n")
 
         heading_lines: set[int] = set()
-        parser = MarkdownIt("commonmark").disable(["normalize", "inline"])
-        for token in parser.parse(markdown_text):
+        parser = MarkdownIt("commonmark").disable(["inline"])
+        for token in parser.parse(normalized):
             if (
                 token.map is not None
                 and token.type == "heading_open"
