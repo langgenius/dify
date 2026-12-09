@@ -20,8 +20,6 @@ from services import knowledge_agent
 from services.authorization_server.authorization import CODE_REPLAY_MEMORY_SECONDS
 from services.authorization_server.clients import (
     CLIENT_METADATA_MAX_BYTES,
-    DCR_GLOBAL_PER_HOUR,
-    DCR_PER_IP_PER_HOUR,
     DCR_RATE_WINDOW_SECONDS,
     ClientRegistry,
 )
@@ -31,6 +29,7 @@ from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, K
 from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
+    SETTINGS,
     URLS,
     FakeRedis,
     World,
@@ -96,7 +95,7 @@ def _personal_token(world: World, name: str = "CI") -> tuple[str, str]:
 
 def test_client_registration_is_rate_limited_per_address_for_an_hour(world: World) -> None:
     body = {"client_name": "Agent", "redirect_uris": ["http://127.0.0.1/callback"]}
-    for _ in range(DCR_PER_IP_PER_HOUR):
+    for _ in range(SETTINGS.client_registrations_per_ip_per_hour):
         world.service.register_client(body, ip_address="10.0.0.7")
     with pytest.raises(OAuthError) as refused:
         world.service.register_client(body, ip_address="10.0.0.7")
@@ -121,7 +120,7 @@ def test_the_rate_window_is_not_extended_by_later_registrations(world: World) ->
 
 
 def test_refused_registrations_still_count_against_the_limit(world: World) -> None:
-    for _ in range(DCR_PER_IP_PER_HOUR):
+    for _ in range(SETTINGS.client_registrations_per_ip_per_hour):
         with pytest.raises(OAuthError, match="redirect_uris"):
             world.service.register_client({"redirect_uris": []}, ip_address="10.0.0.7")
     with pytest.raises(OAuthError) as refused:
@@ -144,7 +143,7 @@ def test_a_rate_counter_never_exists_without_an_expiry(sqlite_session_factory: s
     body = {"redirect_uris": ["http://127.0.0.1/callback"]}
     with knowledge_agent_world(sqlite_session_factory, redis) as world:
         # The limit is reached within the very first window, and refusals keep counting.
-        for _ in range(DCR_PER_IP_PER_HOUR):
+        for _ in range(SETTINGS.client_registrations_per_ip_per_hour):
             world.service.register_client(body, ip_address="10.0.0.7")
         for _ in range(3):
             with pytest.raises(OAuthError) as refused:
@@ -153,7 +152,7 @@ def test_a_rate_counter_never_exists_without_an_expiry(sqlite_session_factory: s
         assert redis.ttl("authorization_server:dcr:10.0.0.7") == DCR_RATE_WINDOW_SECONDS
         assert redis.ttl("authorization_server:dcr-global") == DCR_RATE_WINDOW_SECONDS
         # Refused attempts did not reach the deployment-wide counter.
-        assert redis.values["authorization_server:dcr-global"] == DCR_PER_IP_PER_HOUR
+        assert redis.values["authorization_server:dcr-global"] == SETTINGS.client_registrations_per_ip_per_hour
         # Once the window lapses the address registers again, in a new window.
         redis.lapse("authorization_server:dcr:10.0.0.7")
         world.service.register_client(body, ip_address="10.0.0.7")
@@ -164,7 +163,7 @@ def test_a_rate_counter_never_exists_without_an_expiry(sqlite_session_factory: s
 def test_a_counter_left_without_an_expiry_is_given_one_and_reports_the_time_left(world: World) -> None:
     body = {"redirect_uris": ["http://127.0.0.1/callback"]}
     # What the former INCR-then-EXPIRE pair left behind when it was interrupted: blocked forever.
-    world.redis.values["authorization_server:dcr:10.0.0.7"] = DCR_PER_IP_PER_HOUR
+    world.redis.values["authorization_server:dcr:10.0.0.7"] = SETTINGS.client_registrations_per_ip_per_hour
     assert world.redis.ttl("authorization_server:dcr:10.0.0.7") == -1
     with pytest.raises(OAuthError) as refused:
         world.service.register_client(body, ip_address="10.0.0.7")
@@ -179,10 +178,9 @@ def test_a_counter_left_without_an_expiry_is_given_one_and_reports_the_time_left
 
 
 def test_registration_stops_deployment_wide_at_the_hourly_ceiling_whatever_the_address(world: World) -> None:
-    assert DCR_GLOBAL_PER_HOUR == 20 * DCR_PER_IP_PER_HOUR
     body = {"redirect_uris": ["http://127.0.0.1/callback"]}
     # Every address stays far below its own limit.
-    for index in range(DCR_GLOBAL_PER_HOUR):
+    for index in range(SETTINGS.client_registrations_per_hour):
         world.service.register_client(body, ip_address=f"10.{index // 250}.{index % 250}.1")
     world.redis.expiries["authorization_server:dcr-global"] = 1200  # twenty minutes of the window remain
     with pytest.raises(OAuthError) as refused:
@@ -554,6 +552,7 @@ def test_a_metadata_document_that_cannot_be_bounded_is_an_invalid_client(
 
     with knowledge_agent_world(sqlite_session_factory) as built:
         registry = ClientRegistry(
+            settings=SETTINGS,
             session_maker=sqlite_session_factory,
             redis_client=built.redis,
             fetch_client_metadata=too_large,

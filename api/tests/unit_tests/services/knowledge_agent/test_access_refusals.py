@@ -16,7 +16,6 @@ from models.oauth import OAuthAccessToken, OAuthGrant
 from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES, ClientRegistry
 from services.authorization_server.contracts import AccessError, ClientMetadataFetcher
 from services.authorization_server.oauth import (
-    REFRESH_TOKEN_TTL_SECONDS,
     OAuthError,
     is_client_metadata_url,
     is_loopback_url,
@@ -28,6 +27,7 @@ from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, K
 from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
+    SETTINGS,
     URLS,
     FakeRedis,
     World,
@@ -299,7 +299,7 @@ def test_only_a_refresh_token_this_server_issued_and_still_holds_can_be_rotated(
         assert (invalid.error, invalid.description) == ("invalid_grant", "The refresh token is invalid")
     assert isinstance(world.service.authenticate(tokens["access_token"]), KnowledgeAgentPrincipal)
 
-    clock.advance(timedelta(seconds=REFRESH_TOKEN_TTL_SECONDS))
+    clock.advance(SETTINGS.refresh_token_ttl)
     expired = _token_error(world, refresh(tokens["refresh_token"]))
     assert (expired.error, expired.description) == ("invalid_grant", "The refresh token is no longer valid")
     # Expiry is not reuse: the connection is left alone and nothing was rotated.
@@ -443,6 +443,7 @@ def test_a_metadata_document_that_cannot_be_trusted_is_an_invalid_client_and_is_
     sqlite_session_factory: sessionmaker[Session], fetcher: ClientMetadataFetcher | None, message: str
 ) -> None:
     registry = ClientRegistry(
+        settings=SETTINGS,
         session_maker=sqlite_session_factory,
         redis_client=FakeRedis(),
         fetch_client_metadata=fetcher,

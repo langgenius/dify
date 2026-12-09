@@ -26,8 +26,8 @@ from libs.oauth_bearer import invalidate_oauth_token_cache
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
 from models.oauth import OAuthAccessToken, OAuthGrant, OAuthRefreshToken
 from repositories.oauth_grant_repository import revoke_oauth_grant
-from services.authorization_server.contracts import AuthorizationRedis, Clock
-from services.authorization_server.oauth import ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS, sha256_hex
+from services.authorization_server.contracts import AuthorizationRedis, AuthorizationServerSettings, Clock
+from services.authorization_server.oauth import ACCESS_TOKEN_TTL_SECONDS, sha256_hex
 from services.authorization_server.profile import ResourceSpec
 from services.oauth_device_contracts import ACCOUNT_ISSUER_SENTINEL
 
@@ -49,8 +49,16 @@ def member_active(session: Session, grant: OAuthGrant) -> bool:
 class GrantStore:
     """Creates and ends one resource's connections and mints their bearers, keeping the bearer cache in step."""
 
-    def __init__(self, *, spec: ResourceSpec, redis_client: AuthorizationRedis, clock: Clock) -> None:
+    def __init__(
+        self,
+        *,
+        spec: ResourceSpec,
+        settings: AuthorizationServerSettings,
+        redis_client: AuthorizationRedis,
+        clock: Clock,
+    ) -> None:
         self._spec = spec
+        self._settings = settings
         self._redis = redis_client
         self._now = clock
 
@@ -163,7 +171,7 @@ class GrantStore:
             OAuthRefreshToken(
                 grant_id=grant.id,
                 token_hash=sha256_hex(refresh_token),
-                expires_at=now + timedelta(seconds=REFRESH_TOKEN_TTL_SECONDS),
+                expires_at=now + self._settings.refresh_token_ttl,
             )
         )
         session.execute(

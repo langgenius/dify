@@ -13,7 +13,7 @@ import secrets
 from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, NoReturn, Unpack, override
 from urllib.parse import parse_qs, urlsplit
 
@@ -26,7 +26,7 @@ from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
 from services.authorization_server.authorization import AuthorizationServer
 from services.authorization_server.clients import ClientRegistry
-from services.authorization_server.contracts import AuthorizationUrls, utcnow
+from services.authorization_server.contracts import AuthorizationServerSettings, AuthorizationUrls, utcnow
 from services.authorization_server.tokens import GrantStore
 from services.knowledge_agent.access_service import KnowledgeAgentAccessService
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
@@ -72,6 +72,13 @@ URLS = AuthorizationUrls(
     revocation="https://dify.test/mcp/knowledge/oauth/revoke",
 )
 CALLBACK = "http://127.0.0.1:33418/callback"
+SETTINGS = AuthorizationServerSettings(
+    refresh_token_ttl=timedelta(days=14),
+    client_registration_enabled=True,
+    client_metadata_hosts=frozenset(),
+    client_registrations_per_ip_per_hour=20,
+    client_registrations_per_hour=400,
+)
 
 
 class FakeRedis:
@@ -530,10 +537,12 @@ def knowledge_agent_world(
     redis: FakeRedis | None = None,
     *,
     clock: Callable[[], datetime] = utcnow,
+    settings: AuthorizationServerSettings = SETTINGS,
 ) -> Generator[World]:
     """Seed the workspace and build the service.
 
-    ``redis`` lets a test supply an instrumented fake and ``clock`` a time it controls.
+    ``redis`` lets a test supply an instrumented fake, ``clock`` a time it controls and ``settings``
+    what the deployment configured.
     """
     with session_factory.begin() as session:
         tenant = Tenant(name="Acme")
@@ -560,6 +569,7 @@ def knowledge_agent_world(
         return (200, json.dumps(documents[url]).encode()) if url in documents else (404, b"")
 
     service = KnowledgeAgentAccessService(
+        settings=settings,
         session_maker=session_factory,
         bearer_session=bearer_session,
         redis_client=redis,
@@ -570,8 +580,9 @@ def knowledge_agent_world(
     )
     # The Console half, wired as the composition root does, over the same records, Redis and clock.
     policy = KnowledgeAgentAccessPolicy(session_maker=session_factory, spaces=spaces, enabled=lambda: deployment.on)
-    tokens = GrantStore(spec=KNOWLEDGE_RESOURCE, redis_client=redis, clock=clock)
+    tokens = GrantStore(spec=KNOWLEDGE_RESOURCE, settings=settings, redis_client=redis, clock=clock)
     clients = ClientRegistry(
+        settings=settings,
         session_maker=session_factory,
         redis_client=redis,
         fetch_client_metadata=fetch_client_metadata,

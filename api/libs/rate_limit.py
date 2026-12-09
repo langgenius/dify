@@ -37,8 +37,16 @@ class RateLimit:
     scopes: tuple[RateLimitScope, ...]
 
 
-LIMIT_DEVICE_CODE_PER_IP = RateLimit(60, timedelta(hours=1), (RateLimitScope.IP,))
-LIMIT_SSO_INITIATE_PER_IP = RateLimit(60, timedelta(hours=1), (RateLimitScope.IP,))
+LIMIT_DEVICE_CODE_PER_IP = RateLimit(
+    limit=dify_config.DEVICE_FLOW_RATE_LIMIT_PER_IP_PER_HOUR,
+    window=timedelta(hours=1),
+    scopes=(RateLimitScope.IP,),
+)
+LIMIT_SSO_INITIATE_PER_IP = RateLimit(
+    limit=dify_config.DEVICE_FLOW_RATE_LIMIT_PER_IP_PER_HOUR,
+    window=timedelta(hours=1),
+    scopes=(RateLimitScope.IP,),
+)
 LIMIT_APPROVE_EXT_PER_EMAIL = RateLimit(10, timedelta(hours=1), (RateLimitScope.SUBJECT_EMAIL,))
 LIMIT_DEVICE_FLOW_APPROVE = RateLimit(
     limit=dify_config.DEVICE_FLOW_APPROVE_RATE_LIMIT_PER_HOUR,

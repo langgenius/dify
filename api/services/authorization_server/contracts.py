@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol, overload
 
 ClientMetadataFetcher = Callable[[str], tuple[int, bytes]]
@@ -28,6 +28,20 @@ class AccessError(Exception):
 def access_unavailable() -> AccessError:
     """The refusal of a Console or registration call while the deployment does not offer the resource."""
     return AccessError(404, "agent_access_unavailable", "Agent connections are not enabled")
+
+
+@dataclass(frozen=True, slots=True)
+class AuthorizationServerSettings:
+    """What the deployment decides for every resource the server protects.
+
+    ``client_metadata_hosts`` holds lower-case host names; empty admits any host.
+    """
+
+    refresh_token_ttl: timedelta
+    client_registration_enabled: bool
+    client_metadata_hosts: frozenset[str]
+    client_registrations_per_ip_per_hour: int
+    client_registrations_per_hour: int
 
 
 @dataclass(frozen=True, slots=True)

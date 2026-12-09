@@ -19,6 +19,7 @@ Production deployments should set both variables.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from urllib.parse import urlsplit
 
 from configs import dify_config
@@ -27,7 +28,7 @@ from core.helper import ssrf_proxy
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
 from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES
-from services.authorization_server.contracts import AuthorizationUrls
+from services.authorization_server.contracts import AuthorizationServerSettings, AuthorizationUrls
 from services.authorization_server.oauth import is_loopback_url
 from services.knowledge_agent.access_service import KnowledgeAgentAccessService
 from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
@@ -54,10 +55,22 @@ def fetch_client_metadata(url: str) -> tuple[int, bytes]:
     return buffered.status_code, buffered.content
 
 
+def authorization_server_settings() -> AuthorizationServerSettings:
+    """The authorization server's settings from this deployment's configuration."""
+    return AuthorizationServerSettings(
+        refresh_token_ttl=timedelta(days=dify_config.OAUTH_TTL_DAYS),
+        client_registration_enabled=dify_config.OAUTH_DYNAMIC_CLIENT_REGISTRATION_ENABLED,
+        client_metadata_hosts=dify_config.OAUTH_CLIENT_METADATA_ALLOWED_HOSTS,
+        client_registrations_per_ip_per_hour=dify_config.OAUTH_CLIENT_REGISTRATION_RATE_LIMIT_PER_IP_PER_HOUR,
+        client_registrations_per_hour=dify_config.OAUTH_CLIENT_REGISTRATION_RATE_LIMIT_PER_HOUR,
+    )
+
+
 def knowledge_agent_access_service() -> KnowledgeAgentAccessService:
     """The service wired to this process: database sessions, Redis, the SSRF-safe metadata fetcher."""
     session_maker = session_factory.get_session_maker()
     return KnowledgeAgentAccessService(
+        settings=authorization_server_settings(),
         session_maker=session_maker,
         # The request-scoped session (as the OpenAPI authenticator uses); request teardown closes it.
         bearer_session=lambda: db.session(),
@@ -116,6 +129,7 @@ __all__ = [
     "KnowledgeAgentAccessService",
     "KnowledgeAgentAuthFailure",
     "KnowledgeAgentPrincipal",
+    "authorization_server_settings",
     "fetch_client_metadata",
     "knowledge_agent_access_service",
     "knowledge_agent_origin_allowed",

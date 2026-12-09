@@ -1203,7 +1203,8 @@ class AuthConfig(BaseSettings):
     )
 
     OAUTH_TTL_DAYS: int = Field(
-        description="Lifetime in days of the OAuth bearer tokens the device flow issues (difyctl login). "
+        description="Lifetime in days of the OAuth bearer tokens the device flow issues (difyctl login), "
+        "and how long an MCP client's sign-in lasts without use. "
         f"Values outside {MIN_OAUTH_TTL_DAYS}-{MAX_OAUTH_TTL_DAYS} are clamped; a non-integer falls back "
         "to the default.",
         ge=MIN_OAUTH_TTL_DAYS,
@@ -1231,6 +1232,36 @@ class AuthConfig(BaseSettings):
             )
         return clamped
 
+    OAUTH_DYNAMIC_CLIENT_REGISTRATION_ENABLED: bool = Field(
+        description="Let MCP clients register themselves (RFC 7591). When false, registration is refused and "
+        "clients that registered earlier cannot start a new sign-in. Existing connections keep working until "
+        "they are revoked.",
+        default=True,
+    )
+
+    inner_oauth_client_metadata_allowed_hosts: str = Field(
+        description="Comma-separated host names whose client metadata documents MCP clients may sign in with. "
+        "Default empty = any HTTPS host. Existing connections keep working until they are revoked.",
+        validation_alias=AliasChoices("OAUTH_CLIENT_METADATA_ALLOWED_HOSTS"),
+        default="",
+    )
+
+    @computed_field  # type: ignore[misc]
+    @property
+    def OAUTH_CLIENT_METADATA_ALLOWED_HOSTS(self) -> frozenset[str]:
+        hosts = (host.strip().lower() for host in self.inner_oauth_client_metadata_allowed_hosts.split(","))
+        return frozenset(host for host in hosts if host)
+
+    OAUTH_CLIENT_REGISTRATION_RATE_LIMIT_PER_IP_PER_HOUR: PositiveInt = Field(
+        description="Max MCP client registrations per client address per hour.",
+        default=20,
+    )
+
+    OAUTH_CLIENT_REGISTRATION_RATE_LIMIT_PER_HOUR: PositiveInt = Field(
+        description="Max MCP client registrations per hour for the whole deployment, whatever the address.",
+        default=400,
+    )
+
     OPENAPI_RATE_LIMIT_PER_TOKEN: NonNegativeInt = Field(
         description="Per-token rate limit on /openapi/v1/* (requests per minute). "
         "Bucket keyed on sha256(token), shared across api replicas via Redis. "
@@ -1241,6 +1272,12 @@ class AuthConfig(BaseSettings):
     DEVICE_FLOW_APPROVE_RATE_LIMIT_PER_HOUR: PositiveInt = Field(
         description="Max device-flow approve requests per session per hour on /openapi/oauth/device/approve.",
         default=10,
+    )
+
+    DEVICE_FLOW_RATE_LIMIT_PER_IP_PER_HOUR: PositiveInt = Field(
+        description="Max device-flow logins started per client address per hour, counting device code requests "
+        "and SSO sign-in starts together.",
+        default=60,
     )
 
 

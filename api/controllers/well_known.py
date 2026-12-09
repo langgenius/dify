@@ -16,6 +16,7 @@ from flask import Blueprint, Response, request
 from configs import dify_config
 from services.knowledge_agent import (
     KnowledgeAgentAccessService,
+    authorization_server_settings,
     knowledge_agent_urls,
     knowledge_agent_urls_configured,
 )
@@ -47,4 +48,8 @@ def oauth_protected_resource() -> Response:
 def oauth_authorization_server() -> Response:
     if not dify_config.KNOWLEDGE_AGENT_ACCESS_ENABLED:
         return _not_found()
-    return _metadata(KnowledgeAgentAccessService.authorization_server_metadata(knowledge_agent_urls(request.host_url)))
+    return _metadata(
+        KnowledgeAgentAccessService.authorization_server_metadata(
+            knowledge_agent_urls(request.host_url), authorization_server_settings()
+        )
+    )

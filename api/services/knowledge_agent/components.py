@@ -11,7 +11,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from services.authorization_server.authorization import AuthorizationServer
 from services.authorization_server.clients import ClientRegistry
-from services.authorization_server.contracts import AuthorizationRedis, ClientMetadataFetcher, Clock
+from services.authorization_server.contracts import (
+    AuthorizationRedis,
+    AuthorizationServerSettings,
+    ClientMetadataFetcher,
+    Clock,
+)
 from services.authorization_server.tokens import GrantStore
 from services.knowledge_agent.contracts import KnowledgeAgentSpacePort
 from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
@@ -29,6 +34,7 @@ class KnowledgeAgentComponents:
 
 def build_knowledge_agent_components(
     *,
+    settings: AuthorizationServerSettings,
     session_maker: sessionmaker[Session],
     redis_client: AuthorizationRedis,
     spaces: KnowledgeAgentSpacePort,
@@ -42,8 +48,9 @@ def build_knowledge_agent_components(
     connection revoked through one entry point is revoked for the other. Builds no connections.
     """
     policy = KnowledgeAgentAccessPolicy(session_maker=session_maker, spaces=spaces, enabled=enabled)
-    tokens = GrantStore(spec=KNOWLEDGE_RESOURCE, redis_client=redis_client, clock=clock)
+    tokens = GrantStore(spec=KNOWLEDGE_RESOURCE, settings=settings, redis_client=redis_client, clock=clock)
     clients = ClientRegistry(
+        settings=settings,
         session_maker=session_maker,
         redis_client=redis_client,
         fetch_client_metadata=fetch_client_metadata,
