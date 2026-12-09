@@ -42,9 +42,6 @@
   "packages/dify-ui/src/coachmark/index.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    },
-    "react/memo-dependencies": {
-      "count": 1
     }
   },
   "packages/dify-ui/src/date-time/date-picker/index.tsx": {
