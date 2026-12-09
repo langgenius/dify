@@ -575,7 +575,7 @@ def test_compact_generate_response_sets_sse_no_buffering_headers() -> None:
 
     app = Flask(__name__)
     with app.test_request_context("/v1/workflows/run"):
-        response = compact_generate_response(iter(["data: {\"event\": \"workflow_started\"}\n\n"]))
+        response = compact_generate_response(iter(['data: {"event": "workflow_started"}\n\n']))
         assert response.status_code == 200
         assert response.mimetype == "text/event-stream"
         assert response.headers["Cache-Control"] == "no-cache"
