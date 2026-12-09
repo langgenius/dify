@@ -4,11 +4,12 @@ import type { ReactNode } from 'react'
 import type { EvaluationResourceType } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Select, SelectLabel, SelectTrigger, SelectValue } from '@langgenius/dify-ui/select'
+import { Select, SelectTrigger, SelectValue } from '@langgenius/dify-ui/select'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
+import EvaluationFrameworkLabel from './components/evaluation-framework-label'
 import MetricSectionEmptyState from './components/metric-section/metric-section-empty-state'
 import SectionHeader, { InlineSectionHeader } from './components/section-header'
 import { TAB_CLASS_NAME } from './utils'
@@ -66,10 +67,8 @@ const EvaluationPreviewLayout = ({
           {notice}
           <section className="grid grid-cols-2 gap-3 py-4 xl:max-w-175">
             <div className="min-w-0">
-              <Select value="ragas" disabled>
-                <SelectLabel className="flex min-h-6 items-center system-md-semibold text-text-primary">
-                  {t(($) => $['judgeFramework.title'])}
-                </SelectLabel>
+              <Select value="ragas" required disabled>
+                <EvaluationFrameworkLabel />
                 <SelectTrigger
                   aria-label={t(($) => $['judgeFramework.title'])}
                   className="mt-1.5 w-full"
@@ -83,6 +82,7 @@ const EvaluationPreviewLayout = ({
                 title={t(($) => $['judgeModel.title'])}
                 titleId={judgeModelTitleId}
                 tooltip={t(($) => $['judgeModel.description'])}
+                required
               />
               {/* Drawn like the empty model selector, which would otherwise load the workspace's models. */}
               <button
