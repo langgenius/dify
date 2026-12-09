@@ -106,7 +106,8 @@ def test_workflow_request_builder_serializes_inherited_tool_reservations() -> No
     request = AgentBackendRunRequestBuilder().build_for_workflow_node(run_input)
     assert request.initial_tool_call_limits == run_input.initial_tool_call_limits
     assert CreateRunRequest.model_validate_json(request.model_dump_json()) == request
-    redacted = cast(dict[str, Any], redact_for_agent_backend_log(request))
+    redacted = redact_for_agent_backend_log(request)
+    assert isinstance(redacted, dict)
     assert redacted["initial_tool_call_limits"] == {digest: summary.model_dump(mode="json")}
 
 
