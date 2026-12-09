@@ -43,13 +43,8 @@ function readExportTargets(): ReadonlyMap<string, string> {
   if (typeof exports !== 'object' || exports === null) return targets
   const entries: [string, unknown][] = Object.entries(exports)
   for (const [subpath, target] of entries) {
-    if (
-      typeof target === 'object' &&
-      target !== null &&
-      'types' in target &&
-      typeof target.types === 'string'
-    )
-      targets.set(subpath.replace(/^\.\//, ''), path.join(difyUiRoot, target.types))
+    if (typeof target === 'string' && /\.tsx?$/.test(target))
+      targets.set(subpath.replace(/^\.\//, ''), path.join(difyUiRoot, target))
   }
   return targets
 }
@@ -148,6 +143,7 @@ export {
   difyUiSourceRoot,
   publicExportNames,
   readExportManifest,
+  readExportTargets,
   readModuleGraph,
   resolveDifyUiModule,
 }

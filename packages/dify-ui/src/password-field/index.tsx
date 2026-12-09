@@ -18,7 +18,7 @@ type PasswordFieldContextValue = {
 const PasswordFieldContext = React.createContext<PasswordFieldContextValue | null>(null)
 
 function usePasswordFieldContext() {
-  const context = React.useContext(PasswordFieldContext)
+  const context = React.use(PasswordFieldContext)
   if (!context) throw new Error('PasswordField parts must be placed within <PasswordField>.')
   return context
 }
@@ -42,9 +42,9 @@ function PasswordField({ disabled = false, ...props }: PasswordFieldProps) {
   const contextValue = React.useMemo(() => ({ visible, setVisible, disabled }), [visible, disabled])
 
   return (
-    <PasswordFieldContext.Provider value={contextValue}>
+    <PasswordFieldContext value={contextValue}>
       <InputGroup {...props} />
-    </PasswordFieldContext.Provider>
+    </PasswordFieldContext>
   )
 }
 
@@ -116,7 +116,7 @@ function PasswordFieldToggle({ disabled, ...props }: PasswordFieldToggleProps) {
       >
         <span
           aria-hidden="true"
-          className={visible ? 'i-ri-eye-off-line size-4' : 'i-ri-eye-line size-4'}
+          className={visible ? 'i-dify-ui-ri-eye-off-line size-4' : 'i-dify-ui-ri-eye-line size-4'}
         />
       </IconButton>
     </InputGroupAddon>

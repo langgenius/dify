@@ -1,9 +1,6 @@
-import type { FC } from 'react'
 import type { SchemaRoot } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiArrowLeftLine, RiCloseLine, RiSparklingLine } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getValidationErrorMessage, validateSchemaAgainstDraft7 } from '../../../utils'
@@ -19,14 +16,14 @@ type GeneratedResultProps = {
   onApply: () => void
 }
 
-const GeneratedResult: FC<GeneratedResultProps> = ({
+const GeneratedResult = ({
   schema,
   isGenerating,
   onBack,
   onRegenerate,
   onClose,
   onApply,
-}) => {
+}: GeneratedResultProps) => {
   const { t } = useTranslation(['common', 'workflowModels'])
   const [parseError, setParseError] = useState<Error | null>(null)
   const [validationError, setValidationError] = useState<string>('')
@@ -72,7 +69,7 @@ const GeneratedResult: FC<GeneratedResultProps> = ({
             className="absolute inset-e-2.5 top-2.5 flex size-8 items-center justify-center border-none bg-transparent p-0"
             onClick={onClose}
           >
-            <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
           </button>
           {/* Title */}
           <div className="flex flex-col gap-y-[0.5px] px-3 pt-3.5 pb-1">
@@ -98,12 +95,12 @@ const GeneratedResult: FC<GeneratedResultProps> = ({
           {/* Footer */}
           <div className="flex items-center justify-between p-4 pt-2">
             <Button variant="secondary" className="flex items-center" onClick={onBack}>
-              <RiArrowLeftLine className="size-4" />
+              <span aria-hidden="true" className="i-ri-arrow-left-line size-4" />
               <span>{t(($) => $['nodes.llm.jsonSchema.back'], { ns: 'workflowModels' })}</span>
             </Button>
             <div className="flex items-center gap-x-2">
               <Button variant="secondary" className="flex items-center" onClick={onRegenerate}>
-                <RiSparklingLine className="size-4" />
+                <span aria-hidden="true" className="i-ri-sparkling-line size-4" />
                 <span>
                   {t(($) => $['nodes.llm.jsonSchema.regenerate'], { ns: 'workflowModels' })}
                 </span>
@@ -119,4 +116,4 @@ const GeneratedResult: FC<GeneratedResultProps> = ({
   )
 }
 
-export default React.memo(GeneratedResult)
+export default memo(GeneratedResult)

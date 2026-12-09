@@ -14,8 +14,8 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '..'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../../menu'
 
 const renderWithSafeViewport = (ui: React.ReactNode) =>

@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import IconWithTooltip from './icon-with-tooltip'
 
 type VerifiedProps = {
@@ -6,7 +5,7 @@ type VerifiedProps = {
   text: string
 }
 
-const Verified: FC<VerifiedProps> = ({ className, text }) => {
+const Verified = ({ className, text }: VerifiedProps) => {
   return (
     <IconWithTooltip
       className={className}

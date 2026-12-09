@@ -4,7 +4,7 @@ import type { AgentPublicationCountsResponse } from '@dify/contracts/api/console
 import type { AgentRosterListState } from './components/agent-roster-list'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useQueryState, useQueryStates } from 'nuqs'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { TagManagementDialogContent } from '@/features/tag-management/tag-management-dialog'
@@ -57,7 +57,7 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
   const [tagManagementDialog] = useState(() => createDialogHandle())
   const [sortBy] = useQueryState(rosterQueryParamNames.sortBy, rosterSortByQueryParser)
   const trimmedKeyword = keyword.trim()
-  const delayedKeyword = useDebounce(trimmedKeyword, { wait: 300 })
+  const delayedKeyword = useDebouncedValue(trimmedKeyword, 300)
   const debouncedKeyword = trimmedKeyword ? delayedKeyword : ''
   const resetRosterPagination = (input: ReturnType<typeof buildDifyRosterQueryInput>) => {
     queryClient.removeQueries({

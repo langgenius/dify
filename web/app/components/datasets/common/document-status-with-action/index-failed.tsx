@@ -1,18 +1,14 @@
 'use client'
-import type { FC } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
 import { useEffect, useReducer } from 'react'
 import { useTranslation } from 'react-i18next'
-import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
-import { retryErrorDocs } from '@/service/datasets'
 import StatusWithAction from './status-with-action'
 
-type Props = Readonly<{
+type Props = {
   datasetId: string
-}>
+}
 type IIndexState = {
   value: string
 }
@@ -34,7 +30,7 @@ const indexStateReducer = (state: IIndexState, action: IAction) => {
   }
 }
 
-const RetryButton: FC<Props> = ({ datasetId }) => {
+const RetryButton = ({ datasetId }: Props) => {
   const { t } = useTranslation(['dataset'])
   const [indexState, dispatch] = useReducer(indexStateReducer, { value: 'success' })
   const {
@@ -48,15 +44,19 @@ const RetryButton: FC<Props> = ({ datasetId }) => {
     }),
   )
 
+  const { mutateAsync: retryErrorDocs } = useMutation(
+    consoleQuery.datasets.byDatasetId.retry.post.mutationOptions(),
+  )
+
   const onRetryErrorDocs = async () => {
     dispatch({ type: 'retry' })
     const document_ids = errorDocs?.data.map((doc) => doc.id) || []
     try {
-      await retryErrorDocs({ datasetId, document_ids })
+      await retryErrorDocs({ params: { dataset_id: datasetId }, body: { document_ids } })
       refetchErrorDocs()
       dispatch({ type: 'success' })
-    } catch (error) {
-      reportRequestError(error)
+    } catch {
+      // The mutation cache already reported the failure.
       dispatch({ type: 'error' })
     }
   }

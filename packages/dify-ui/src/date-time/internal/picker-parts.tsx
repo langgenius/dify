@@ -31,7 +31,6 @@ import { useValueChanged } from '@base-ui/react/internals/useValueChanged'
 import { ownerDocument, ownerWindow } from '@base-ui/utils/owner'
 import { activeElement, contains, getTarget } from '@base-ui/utils/shadowDom'
 import { useStableCallback } from '@base-ui/utils/useStableCallback'
-import { useTimeout } from '@base-ui/utils/useTimeout'
 import { visuallyHidden, visuallyHiddenInput } from '@base-ui/utils/visuallyHidden'
 import * as React from 'react'
 import { cn } from '../../cn'
@@ -40,6 +39,7 @@ import { resolveClassName } from '../../internal/resolve-class-name'
 import { mergeProps } from '../../merge-props'
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '../../popover'
 import { useMergedRefs } from '../../use-merged-refs'
+import { useTimeout } from '../../use-timeout'
 import { arePickerValuesEqual } from './use-picker-value'
 
 type PickerOpenChangeDetails = Omit<PopoverChangeEventDetails, 'preventUnmountOnClose'>
@@ -122,7 +122,7 @@ type PickerContextValue = Omit<PickerFieldProps, 'children'> & {
 const PickerContext = React.createContext<PickerContextValue | null>(null)
 
 function usePickerContext() {
-  const context = React.useContext(PickerContext)
+  const context = React.use(PickerContext)
   if (!context) throw new Error('Picker parts must be inside their picker root.')
   return context
 }
@@ -332,7 +332,7 @@ function PickerRoot({
   }, [props.form, formElementRef, resetPicker, resetTimeout])
 
   return (
-    <PickerContext.Provider
+    <PickerContext
       value={{
         ...props,
         disabled,
@@ -445,7 +445,7 @@ function PickerRoot({
           {errorMessage}
         </span>
       )}
-    </PickerContext.Provider>
+    </PickerContext>
   )
 }
 
@@ -469,6 +469,11 @@ function isLabelTextInteraction(
     )
 }
 
+/**
+ * An accessible label that is automatically associated with the Trigger; clicking its text
+ * focuses the Trigger.
+ * Renders a `<div>` element.
+ */
 function PickerLabel({ className, style, ...props }: PickerLabelProps) {
   const { disabled, triggerId, triggerRef, setLabelId } = usePickerContext()
   const field = useFieldRootContext()
@@ -524,7 +529,7 @@ function PickerTrigger({
   ref,
   id,
   children,
-  glyph = 'i-ri-calendar-line',
+  glyph = 'i-dify-ui-ri-calendar-line',
   className,
   disabled,
   onFocus,
@@ -599,6 +604,11 @@ type PickerValueProps = Omit<React.ComponentProps<'span'>, 'children' | 'id'> & 
   /** Receives the formatted committed value, or the placeholder when empty. */
   children?: React.ReactNode | ((displayValue: string) => React.ReactNode)
 }
+/**
+ * Displays the formatted committed value, or the placeholder while empty. Trigger renders it by
+ * default when given no children.
+ * Renders a `<span>` element.
+ */
 function PickerValue({ children, ...props }: PickerValueProps) {
   const field = usePickerContext()
   const displayValue = field.serializedValue ? field.displayValue : (field.placeholder ?? '')
@@ -619,7 +629,7 @@ function PickerIcon({ className, glyph, ...props }: PickerIconProps & { glyph: s
         glyph,
         'size-4 shrink-0 text-text-quaternary forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none',
         'group-data-popup-open/picker-trigger:text-text-secondary group-[:enabled:not([data-readonly]):hover]/picker-trigger:text-text-secondary',
-        'group-has-[>[data-dify-picker-clear]:enabled]/picker:group-focus-within/picker:invisible group-has-[>[data-dify-picker-clear]:enabled]/picker:group-hover/picker:invisible any-pointer-coarse:group-has-[>[data-dify-picker-clear]:enabled]/picker:invisible',
+        'group-has-[>[data-dify-picker-clear]:enabled]/picker:group-hover/picker:invisible group-has-[>[data-dify-picker-clear]:enabled]/picker:group-has-[:focus-visible]/picker:invisible any-pointer-coarse:group-has-[>[data-dify-picker-clear]:enabled]/picker:invisible',
         className,
       )}
     />
@@ -709,7 +719,7 @@ function PickerClear({
       className={(state) =>
         cn(
           'absolute inset-y-0 end-0 flex items-center ps-0.5 pe-2 text-text-quaternary outline-hidden hover:text-text-tertiary focus-visible:text-text-tertiary disabled:invisible any-pointer-coarse:ps-2',
-          'opacity-0 group-focus-within/picker:opacity-100 group-hover/picker:opacity-100 any-pointer-coarse:opacity-100',
+          'opacity-0 group-hover/picker:opacity-100 group-has-[:focus-visible]/picker:opacity-100 any-pointer-coarse:opacity-100',
           resolveClassName(className, state),
         )
       }
@@ -718,7 +728,7 @@ function PickerClear({
         className="flex rounded-sm outline-offset-0 outline-state-accent-solid in-focus-visible:outline-2 in-focus-visible:outline-solid"
         aria-hidden="true"
       >
-        <span className="i-ri-close-circle-fill size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none" />
+        <span className="i-dify-ui-ri-close-circle-fill size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none" />
       </span>
     </BaseButton>
   )

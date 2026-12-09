@@ -1,5 +1,4 @@
 import type { TFunction } from 'i18next'
-import type { FC } from 'react'
 import type { Topic } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
@@ -18,13 +17,7 @@ type TruncatedClassItemProps = {
   defaultLabel?: string
 }
 
-const TruncatedClassItem: FC<TruncatedClassItemProps> = ({
-  topic,
-  index,
-  nodeId,
-  t,
-  defaultLabel,
-}) => {
+const TruncatedClassItem = ({ topic, index, nodeId, t, defaultLabel }: TruncatedClassItemProps) => {
   const displayLabel =
     topic.label?.trim() || defaultLabel || getDisplayClassLabel(topic.label, index + 1, t)
   const truncatedText =

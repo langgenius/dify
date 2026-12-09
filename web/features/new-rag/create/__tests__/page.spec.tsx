@@ -178,6 +178,8 @@ vi.mock('@/service/console', async (importOriginal) => {
       [`${space}.sources.bySourceId.syncPolicy.get`]: serviceMock.getSyncPolicy,
       [`${space}.sources.bySourceId.syncPolicy.put`]: serviceMock.updateSyncPolicy,
       [`${space}.sources.post`]: serviceMock.createKfsSource,
+      'website.crawl.post': serviceMock.createCrawl,
+      'website.crawl.status.byJobId.get': serviceMock.getCrawlStatus,
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.defaultModel.get': (input) =>
@@ -192,15 +194,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-
-vi.mock('@/service/datasets', () => ({
-  checkFirecrawlTaskStatus: serviceMock.getCrawlStatus,
-  checkJinaReaderTaskStatus: serviceMock.getCrawlStatus,
-  checkWatercrawlTaskStatus: serviceMock.getCrawlStatus,
-  createFirecrawlTask: serviceMock.createCrawl,
-  createJinaReaderTask: serviceMock.createCrawl,
-  createWatercrawlTask: serviceMock.createCrawl,
-}))
 
 const firecrawlDatasourcePlugin = {
   declaration: {
@@ -1209,9 +1202,9 @@ describe('CreateKnowledgePage', () => {
     expect(screen.getByRole('button', { name: 'knowledgeCreate.createTitle' })).toBeDisabled()
     expect(serviceMock.create).not.toHaveBeenCalled()
 
-    await user.click(screen.getByRole('button', { name: /Alice alice@example.com/ }))
-    expect(screen.getByRole('button', { name: /Alice alice@example.com/ })).toHaveAttribute(
-      'aria-pressed',
+    await user.click(screen.getByRole('option', { name: /Alice alice@example.com/ }))
+    expect(screen.getByRole('option', { name: /Alice alice@example.com/ })).toHaveAttribute(
+      'aria-selected',
       'true',
     )
     expect(screen.queryByText('knowledgeSettings.settings.membersRequired')).not.toBeInTheDocument()
@@ -1237,7 +1230,7 @@ describe('CreateKnowledgePage', () => {
     await renderPage()
     await fillRequiredFields(user)
     await choosePermission(user, 'datasetSettings.form.permissionsInvitedMembers')
-    await user.click(screen.getByRole('button', { name: /Alice alice@example.com/ }))
+    await user.click(screen.getByRole('option', { name: /Alice alice@example.com/ }))
     await user.click(
       screen.getByRole('radio', { name: /datasetSettings\.form\.permissionsOnlyMe/ }),
     )
@@ -1257,7 +1250,7 @@ describe('CreateKnowledgePage', () => {
     await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
     await choosePermission(user, 'datasetSettings.form.permissionsInvitedMembers')
-    expect(screen.getByRole('button', { name: /Alice alice@example.com/ })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /Alice alice@example.com/ })).toBeInTheDocument()
   })
 
   it('keeps the legacy private default editable when RBAC is disabled', async () => {

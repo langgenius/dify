@@ -17,7 +17,7 @@ import {
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
 import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
@@ -43,7 +43,7 @@ export default function AddMemberOrGroupDialog({
   >([])
   const scrollRootRef = useRef<HTMLDivElement>(null)
   const anchorRef = useRef<HTMLDivElement>(null)
-  const debouncedKeyword = useDebounce(keyword, { wait: 500 })
+  const debouncedKeyword = useDebouncedValue(keyword, 500)
   const lastAvailableGroup = selectedGroupsForBreadcrumb[selectedGroupsForBreadcrumb.length - 1]
   const { isLoading, isFetchingNextPage, fetchNextPage, data } = useSearchForWhiteListCandidates(
     { keyword: debouncedKeyword, groupId: lastAvailableGroup?.id, resultsPerPage: 10 },

@@ -14,7 +14,10 @@ import { SearchResultItem } from './result'
 import { StateMessage } from './state-message'
 
 const suggestions = [
-  { label: 'Get started', pages: ['get-started/overview', 'get-started/installation'] },
+  {
+    label: 'Get started',
+    pages: ['get-started/overview', 'get-started/installation', 'get-started/releases'],
+  },
   {
     label: 'Popular components',
     pages: ['components/button', 'components/dialog', 'components/select', 'components/menu'],
@@ -49,12 +52,19 @@ type SearchPanelProps = {
 
 function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
   const highlightedRef = React.useRef<SearchResult | undefined>(undefined)
-  const { query, setQuery, trimmed, results, noResults, isLoadingSlow, isError, status, retry } =
-    useStaticDocsSearch()
-
-  let groups: SearchResultGroup[] = []
-  if (trimmed === '') groups = suggestedGroups
-  else if (results) groups = results
+  const {
+    query,
+    setQuery,
+    hasQuery,
+    results,
+    resultsQuery,
+    noResults,
+    isLoadingSlow,
+    isError,
+    status,
+    retry,
+  } = useStaticDocsSearch()
+  const groups = hasQuery ? (results ?? []) : suggestedGroups
 
   return (
     <Autocomplete.Root
@@ -94,19 +104,11 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
             else onNavigate(item.url)
           }}
         />
-        {query !== '' && (
-          <Autocomplete.Clear
-            aria-label="Clear search"
-            className={`flex size-6 shrink-0 items-center justify-center rounded-md text-text-quaternary hover:bg-state-base-hover hover:text-text-tertiary active:bg-state-base-active ${insetFocusRingClassName}`}
-          >
-            <span aria-hidden="true" className="i-ri-close-circle-fill size-4" />
-          </Autocomplete.Clear>
-        )}
         <DialogClose
           className={`flex h-6 shrink-0 items-center rounded-md px-1 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary active:bg-state-base-active max-sm:h-8 max-sm:px-2 max-sm:system-md-medium max-sm:text-text-accent ${insetFocusRingClassName}`}
         >
           <span className="max-sm:hidden">
-            <Kbd className="h-5 px-1.5">Esc</Kbd>
+            <Kbd>Esc</Kbd>
             <span className="sr-only"> Close search</span>
           </span>
           <span className="sm:hidden">Cancel</span>
@@ -131,7 +133,7 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
           </StateMessage>
         )}
         {noResults && (
-          <StateMessage icon="i-ri-search-eye-line" title={`No results for “${trimmed}”`}>
+          <StateMessage icon="i-ri-search-eye-line" title={`No results for “${resultsQuery}”`}>
             <p className="system-xs-regular text-text-tertiary">
               Try a component name, a guide topic or a prop such as nativeButton.
             </p>
@@ -151,7 +153,7 @@ function SearchPanel({ inputRef, onClose, onNavigate }: SearchPanelProps) {
                   <SearchResultItem
                     key={item.id}
                     item={item}
-                    query={trimmed}
+                    query={resultsQuery}
                     onNavigate={onNavigate}
                   />
                 )}

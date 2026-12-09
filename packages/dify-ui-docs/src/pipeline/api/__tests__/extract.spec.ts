@@ -112,6 +112,12 @@ describe('extractApiReference', { timeout: 60_000 }, () => {
 
     const mergeProps = await inspectApiReference('merge-props')
     expect(mergeProps.functions.map((fn) => fn.name)).toEqual(['mergeProps'])
+
+    const timeout = await inspectApiReference('use-timeout')
+    expect(timeout.functions.map((fn) => fn.name)).toEqual(['useTimeout'])
+    expect(timeout.functions[0]?.signature).toBe('useTimeout(): Timeout')
+    expect(timeout.functions[0]?.returns?.type).toBe('Timeout')
+    expect(timeout.problems).toEqual([])
   })
   it('preserves every overload in the generated reference without exposing unexported helpers', async () => {
     const refs = await inspectApiReference('use-merged-refs')

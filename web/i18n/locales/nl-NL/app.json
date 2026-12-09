@@ -289,6 +289,8 @@
   "structOutput.structuredTip": "Structured Outputs is a feature that ensures the model will always generate responses that adhere to your supplied JSON Schema",
   "studio.allApps": "Alle apps",
   "studio.filters.creators": "Makers",
+  "studio.filters.publishStatus": "Publicatiestatus",
+  "studio.filters.publishStatusScope": "Alleen voor workflows en chatflows",
   "studio.filters.reset": "Opnieuw instellen",
   "studio.filters.searchCreators": "Zoekmaker...",
   "studio.filters.types": "Soorten",
@@ -430,9 +432,9 @@
   "typeSelector.workflow": "Workflow",
   "types.advanced": "Chatflow",
   "types.agent": "Agent",
-  "types.all": "All",
+  "types.all": "Alle",
   "types.chatbot": "Chatbot",
   "types.completion": "Completion",
-  "types.evaluationWorkflow": "Evaluatieworkflow",
+  "types.evaluationWorkflow": "Aangepaste evaluator",
   "types.workflow": "Workflow"
 }

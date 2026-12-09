@@ -53,7 +53,7 @@ const renderWithProviders = (ui: ReactNode) => {
       <EditorResourceScope
         resource={{ kind: 'app', collaborationEnabled: false, appId: 'app-1', mode: 'workflow' }}
       >
-        <HooksStoreContext.Provider value={hooksStore}>{ui}</HooksStoreContext.Provider>
+        <HooksStoreContext value={hooksStore}>{ui}</HooksStoreContext>
       </EditorResourceScope>
     </QueryClientProvider>,
   )

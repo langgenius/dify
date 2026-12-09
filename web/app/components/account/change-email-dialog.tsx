@@ -21,9 +21,9 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Field, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { ORPCError } from '@orpc/client'
 import { useMutation } from '@tanstack/react-query'
-import { useDebounceFn } from 'ahooks'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
@@ -220,11 +220,7 @@ function ChangeEmailDialogContent({
       if (latestEmailRef.current === address) setIsCheckingEmail(false)
     }
   }
-  const { run: checkEmailDebounced, cancel: cancelEmailCheck } = useDebounceFn(
-    checkNewEmailExisted,
-    { wait: 500 },
-  )
-  useEffect(() => cancelEmailCheck, [cancelEmailCheck])
+  const checkEmailTimeout = useTimeout()
 
   const handleNewEmailValueChange = (value: string) => {
     const address = value.trim()
@@ -235,10 +231,12 @@ function ChangeEmailDialogContent({
     operation.reset()
     if (emailPattern.test(address)) {
       setIsCheckingEmail(true)
-      checkEmailDebounced(address)
+      checkEmailTimeout.start(500, () => {
+        void checkNewEmailExisted(address)
+      })
       return
     }
-    cancelEmailCheck()
+    checkEmailTimeout.clear()
     setIsCheckingEmail(false)
   }
 
