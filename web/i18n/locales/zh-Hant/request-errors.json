@@ -40,6 +40,8 @@
   "code.conversation_not_found": "找不到此對話。",
   "code.current_password_incorrect": "目前的密碼不正確。",
   "code.current_workspace_archived": "目前的工作空間已歸檔。",
+  "code.custom_model_order_conflict": "模型清單已變更。請重新整理後再試一次。",
+  "code.custom_model_order_invalid": "每個模型在排序中只能出現一次。",
   "code.data_source_credential_validation_failed": "無法驗證資料來源憑證。",
   "code.data_source_credential_validation_rate_limited": "憑證驗證請求過多，請稍後再試。",
   "code.data_source_credential_validation_unavailable": "憑證驗證暫時無法使用，請稍後再試。",

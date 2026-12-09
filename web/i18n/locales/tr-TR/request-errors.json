@@ -40,6 +40,8 @@
   "code.conversation_not_found": "Sohbet bulunamadı.",
   "code.current_password_incorrect": "Mevcut parola yanlış.",
   "code.current_workspace_archived": "Mevcut çalışma alanı arşivlendi.",
+  "code.custom_model_order_conflict": "Model listesi değişti. Yeniden yükleyip tekrar deneyin.",
+  "code.custom_model_order_invalid": "Her model sıralamada yalnızca bir kez yer alabilir.",
   "code.data_source_credential_validation_failed": "Veri kaynağının kimlik bilgileri doğrulanamadı.",
   "code.data_source_credential_validation_rate_limited": "Çok fazla kimlik bilgisi doğrulama isteği gönderildi. Biraz sonra tekrar deneyin.",
   "code.data_source_credential_validation_unavailable": "Kimlik bilgisi doğrulaması geçici olarak kullanılamıyor. Daha sonra tekrar deneyin.",

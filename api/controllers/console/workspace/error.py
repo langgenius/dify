@@ -229,3 +229,15 @@ class NetworkAccessUnsupportedAccessPointsError(BaseHTTPException):
     error_code = "network_access_unsupported_access_points"
     description = "Some access points are not supported for this app."
     code = 400
+
+
+class CustomModelOrderInvalidError(BaseHTTPException):
+    error_code = "custom_model_order_invalid"
+    description = "The model order names a model more than once."
+    code = 400
+
+
+class CustomModelOrderConflictError(BaseHTTPException):
+    error_code = "custom_model_order_conflict"
+    description = "The model order names models the provider does not have. Reload and try again."
+    code = 409

@@ -40,6 +40,8 @@
   "code.conversation_not_found": "Het gesprek is niet gevonden.",
   "code.current_password_incorrect": "Het huidige wachtwoord is onjuist.",
   "code.current_workspace_archived": "De huidige werkruimte is gearchiveerd.",
+  "code.custom_model_order_conflict": "De modellenlijst is gewijzigd. Laad opnieuw en probeer het nog eens.",
+  "code.custom_model_order_invalid": "Elk model mag maar één keer in de volgorde voorkomen.",
   "code.data_source_credential_validation_failed": "De inloggegevens van de gegevensbron konden niet worden gecontroleerd.",
   "code.data_source_credential_validation_rate_limited": "Te veel aanvragen om inloggegevens te controleren. Probeer het zo opnieuw.",
   "code.data_source_credential_validation_unavailable": "De controle van inloggegevens is tijdelijk niet beschikbaar. Probeer het later opnieuw.",

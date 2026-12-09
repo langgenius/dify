@@ -18605,6 +18605,30 @@ performs no writes or provider I/O. Storage failures propagate normally.
 | 200 | Credential validation result | **application/json**: [LoadBalancingCredentialValidateResponse](#loadbalancingcredentialvalidateresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [PATCH] /workspaces/current/model-providers/{provider}/models/order
+**Replace the display order of a provider's custom models of one type**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| provider | path |  | Yes | string |
+
+#### Request Body
+
+| Required | Schema |
+| -------- | ------ |
+|  Yes | **application/json**: [ModelOrderPayload](#modelorderpayload)<br> |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Model order updated successfully | **application/json**: [SimpleResultResponse](#simpleresultresponse)<br> |
+| 400 | Bad Request | **application/json**: [CustomModelOrderInvalidError](#custommodelorderinvaliderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [CustomModelOrderConflictError](#custommodelorderconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [GET] /workspaces/current/model-providers/{provider}/models/parameter-rules
 #### Parameters
 
@@ -28034,7 +28058,24 @@ Model class for provider custom model configuration.
 | current_credential_name | string |  | No |
 | model | string |  | Yes |
 | model_type | [ModelType](#modeltype) |  | Yes |
+| position | integer |  | No |
 | unadded_to_model_list | boolean |  | No |
+
+#### CustomModelOrderConflictError
+
+The model order names models the provider does not have. Reload and try again.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CustomModelOrderConflictError |  | The model order names models the provider does not have. Reload and try again. |  |
+
+#### CustomModelOrderInvalidError
+
+The model order names a model more than once.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| CustomModelOrderInvalidError |  | The model order names a model more than once. |  |
 
 #### CustomizeTokenStrategy
 
@@ -37946,6 +37987,13 @@ Enum class for llm feature.
 | ---- | ---- | ----------- | -------- |
 | configs | [ [ModelLoadBalancingConfigResponse](#modelloadbalancingconfigresponse) ] |  | Yes |
 | enabled | boolean |  | Yes |
+
+#### ModelOrderPayload
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| model_type | [ModelType](#modeltype) |  | Yes |
+| models | [ string ] | Custom models of the provider and type, first-displayed first. Omitted models become unranked. | Yes |
 
 #### ModelParameterRuleListResponse
 

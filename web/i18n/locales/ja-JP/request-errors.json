@@ -40,6 +40,8 @@
   "code.conversation_not_found": "会話が見つかりません。",
   "code.current_password_incorrect": "現在のパスワードが正しくありません。",
   "code.current_workspace_archived": "現在のワークスペースはアーカイブされています。",
+  "code.custom_model_order_conflict": "モデル一覧が変更されました。再読み込みしてもう一度お試しください。",
+  "code.custom_model_order_invalid": "各モデルは並び順に一度だけ指定できます。",
   "code.data_source_credential_validation_failed": "データソースの認証情報を検証できませんでした。",
   "code.data_source_credential_validation_rate_limited": "認証情報の検証リクエストが多すぎます。少し待ってから再試行してください。",
   "code.data_source_credential_validation_unavailable": "現在、認証情報を検証できません。しばらくしてから再試行してください。",

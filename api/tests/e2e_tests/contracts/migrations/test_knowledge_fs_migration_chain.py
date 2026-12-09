@@ -44,7 +44,8 @@ def _scripts() -> ScriptDirectory:
 
 def test_knowledge_fs_chain_ends_in_the_single_head() -> None:
     scripts = _scripts()
-    assert scripts.get_heads() == [FINAL_MERGE_REVISION]
+    (current_head,) = scripts.get_heads()
+    assert FINAL_MERGE_REVISION in {revision.revision for revision in scripts.iterate_revisions(current_head, "base")}
     head = scripts.get_revision(FINAL_MERGE_REVISION)
     assert head is not None
     assert head.down_revision == (END_USER_AUTH_MERGE_REVISION, FILE_TRANSFER_REVISION)

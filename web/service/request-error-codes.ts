@@ -202,6 +202,8 @@ export const catalogedRequestErrorCodes = [
   'conversation_not_found',
   'current_password_incorrect',
   'current_workspace_archived',
+  'custom_model_order_conflict',
+  'custom_model_order_invalid',
   'data_source_credential_validation_failed',
   'data_source_credential_validation_rate_limited',
   'data_source_credential_validation_unavailable',

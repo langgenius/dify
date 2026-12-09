@@ -170,6 +170,22 @@ const zRoleAlreadyAssignedError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zCustomModelOrderInvalidError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('custom_model_order_invalid'),
+      status: z.literal(400),
+    }),
+  ))()
+
+const zCustomModelOrderConflictError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('custom_model_order_conflict'),
+      status: z.literal(409),
+    }),
+  ))()
+
 const zNetworkAccessForbiddenError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -459,6 +475,11 @@ export const delete8Errors = {
   member_not_found: { status: 404, data: zMemberNotFoundError },
 }
 
+export const patch6Errors = {
+  custom_model_order_conflict: { status: 409, data: zCustomModelOrderConflictError },
+  custom_model_order_invalid: { status: 400, data: zCustomModelOrderInvalidError },
+}
+
 export const get39Errors = {
   network_access_role_denied: { status: 403, data: zNetworkAccessRoleDeniedError },
 }
@@ -590,7 +611,7 @@ export const get98Errors = { invalid_request: { status: 400, data: zInvalidReque
 
 export const get99Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
-export const patch6Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
+export const patch7Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
 export const put25Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
@@ -598,11 +619,11 @@ export const post67Errors = { invalid_request: { status: 400, data: zInvalidRequ
 
 export const post68Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
-export const patch7Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
+export const patch8Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
 export const delete20Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
-export const patch8Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
+export const patch9Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 
 export const post69Errors = { invalid_request: { status: 400, data: zInvalidRequestError } }
 

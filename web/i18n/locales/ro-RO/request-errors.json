@@ -40,6 +40,8 @@
   "code.conversation_not_found": "Conversația nu a fost găsită.",
   "code.current_password_incorrect": "Parola actuală este incorectă.",
   "code.current_workspace_archived": "Spațiul de lucru curent a fost arhivat.",
+  "code.custom_model_order_conflict": "Lista de modele s-a schimbat. Reîncarcă și încearcă din nou.",
+  "code.custom_model_order_invalid": "Fiecare model poate apărea o singură dată în ordine.",
   "code.data_source_credential_validation_failed": "Datele de autentificare ale sursei de date nu au putut fi validate.",
   "code.data_source_credential_validation_rate_limited": "Prea multe solicitări de validare a datelor de autentificare. Încercați din nou peste câteva momente.",
   "code.data_source_credential_validation_unavailable": "Validarea datelor de autentificare este temporar indisponibilă. Încercați din nou mai târziu.",

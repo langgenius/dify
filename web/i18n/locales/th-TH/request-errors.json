@@ -40,6 +40,8 @@
   "code.conversation_not_found": "ไม่พบการสนทนา",
   "code.current_password_incorrect": "รหัสผ่านปัจจุบันไม่ถูกต้อง",
   "code.current_workspace_archived": "พื้นที่ทำงานปัจจุบันถูกเก็บถาวรแล้ว",
+  "code.custom_model_order_conflict": "รายการโมเดลมีการเปลี่ยนแปลง โปรดโหลดใหม่แล้วลองอีกครั้ง",
+  "code.custom_model_order_invalid": "แต่ละโมเดลปรากฏในลำดับได้เพียงครั้งเดียว",
   "code.data_source_credential_validation_failed": "ไม่สามารถตรวจสอบข้อมูลรับรองของแหล่งข้อมูลได้",
   "code.data_source_credential_validation_rate_limited": "มีคำขอตรวจสอบข้อมูลรับรองมากเกินไป โปรดลองอีกครั้งในอีกสักครู่",
   "code.data_source_credential_validation_unavailable": "ไม่สามารถตรวจสอบข้อมูลรับรองได้ชั่วคราว โปรดลองอีกครั้งในภายหลัง",

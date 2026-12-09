@@ -2,6 +2,7 @@ import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/w
 import type { ComponentType } from 'react'
 import type { Credential, ModelItem, ModelProvider } from '../declarations'
 import type { ModelLoadBalancingModalProps } from './model-load-balancing-modal'
+import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
   DialogBody,
@@ -9,16 +10,20 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
+import { useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
+import { consoleQuery } from '@/service/console'
 import { canConfigureModelsAtom } from '../atoms'
 import { ConfigurationMethodEnum } from '../declarations'
 import { useLazyModelProviderDetail } from '../hooks'
 import LazyCustomModelActions from './lazy-custom-model-actions'
 // import Tab from './tab'
 import ModelListItem from './model-list-item'
+import { getSortableModelGroups } from './model-order'
+import ModelOrderEditor from './model-order-editor'
 
 const ModelLoadBalancingLoadingDialog = ({
   open = true,
@@ -74,8 +79,17 @@ const loadModelLoadBalancingModal = () => {
   return modelLoadBalancingModalPromise
 }
 
+const saveOrderFilter = {
+  mutationKey:
+    consoleQuery.workspaces.current.modelProviders.byProvider.models.order.patch.mutationKey(),
+  exact: true,
+}
+
 const ModelList = ({ provider, models, onCollapse, onChange }: ModelListProps) => {
   const { t } = useTranslation(['common', 'modelProvider'])
+  const queryClient = useQueryClient()
+  const sortableModelGroups = useMemo(() => getSortableModelGroups(models), [models])
+  const [isModelOrderOpen, setIsModelOrderOpen] = useState(false)
   const configurativeMethods = provider.configurate_methods.filter(
     (method) => method !== ConfigurationMethodEnum.fetchFromRemote,
   )
@@ -150,6 +164,17 @@ const ModelList = ({ provider, models, onCollapse, onChange }: ModelListProps) =
             </span>
             {isConfigurable && canConfigureModels && (
               <div className="flex grow justify-end">
+                {sortableModelGroups.length > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="small"
+                    className="me-0.5 text-text-tertiary"
+                    onClick={() => setIsModelOrderOpen(true)}
+                  >
+                    <span aria-hidden="true" className="me-1 i-ri-sort-desc size-3.5" />
+                    {t(($) => $['modelProvider.modelOrder.sort'], { ns: 'modelProvider' })}
+                  </Button>
+                )}
                 <LazyCustomModelActions provider={provider} />
               </div>
             )}
@@ -171,6 +196,26 @@ const ModelList = ({ provider, models, onCollapse, onChange }: ModelListProps) =
           ))}
         </div>
       </div>
+      <Dialog
+        open={isModelOrderOpen}
+        disablePointerDismissal
+        onOpenChange={(open, details) => {
+          // Don't close mid-save.
+          if (!open && queryClient.isMutating(saveOrderFilter)) {
+            details.cancel()
+            return
+          }
+          setIsModelOrderOpen(open)
+        }}
+      >
+        <DialogContent className="w-120">
+          <ModelOrderEditor
+            provider={provider}
+            groups={sortableModelGroups}
+            onSaved={() => setIsModelOrderOpen(false)}
+          />
+        </DialogContent>
+      </Dialog>
       <ModelLoadBalancingLoadingDialog
         open={isModelLoadBalancingModalLoading && Boolean(modelLoadBalancingModalProps)}
         onClose={() => setModelLoadBalancingModalProps(null)}

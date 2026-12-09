@@ -40,6 +40,8 @@
   "code.conversation_not_found": "Nie znaleziono rozmowy.",
   "code.current_password_incorrect": "Obecne hasło jest nieprawidłowe.",
   "code.current_workspace_archived": "Bieżąca przestrzeń robocza została zarchiwizowana.",
+  "code.custom_model_order_conflict": "Lista modeli uległa zmianie. Odśwież i spróbuj ponownie.",
+  "code.custom_model_order_invalid": "Każdy model może wystąpić w kolejności tylko raz.",
   "code.data_source_credential_validation_failed": "Nie udało się zweryfikować danych uwierzytelniających źródła danych.",
   "code.data_source_credential_validation_rate_limited": "Zbyt wiele żądań weryfikacji danych uwierzytelniających. Spróbuj ponownie za chwilę.",
   "code.data_source_credential_validation_unavailable": "Weryfikacja danych uwierzytelniających jest chwilowo niedostępna. Spróbuj ponownie później.",

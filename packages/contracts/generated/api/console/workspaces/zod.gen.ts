@@ -623,6 +623,30 @@ export const zLoadBalancingCredentialValidateResponse = z.object({
 })
 
 /**
+ * CustomModelOrderInvalidError
+ *
+ * The model order names a model more than once.
+ */
+export const zCustomModelOrderInvalidError = zErrorResponse.and(
+  z.object({
+    code: z.literal('custom_model_order_invalid'),
+    status: z.literal(400),
+  }),
+)
+
+/**
+ * CustomModelOrderConflictError
+ *
+ * The model order names models the provider does not have. Reload and try again.
+ */
+export const zCustomModelOrderConflictError = zErrorResponse.and(
+  z.object({
+    code: z.literal('custom_model_order_conflict'),
+    status: z.literal(409),
+  }),
+)
+
+/**
  * ParserPreferredProviderType
  */
 export const zParserPreferredProviderType = z.object({
@@ -2181,6 +2205,14 @@ export const zLoadBalancingCredentialPayload = z.object({
   credentials: z.record(z.string(), z.union([z.string(), z.boolean()])),
   model: z.string(),
   model_type: zModelType,
+})
+
+/**
+ * ModelOrderPayload
+ */
+export const zModelOrderPayload = z.object({
+  model_type: zModelType,
+  models: z.array(z.string()).min(1),
 })
 
 /**
@@ -4881,6 +4913,7 @@ export const zCustomModelConfiguration = z.object({
   current_credential_name: z.string().nullish(),
   model: z.string(),
   model_type: zModelType,
+  position: z.int().nullish(),
   unadded_to_model_list: z.boolean().optional().default(false),
 })
 
@@ -7617,6 +7650,18 @@ export const zPostWorkspacesCurrentModelProvidersByProviderModelsLoadBalancingCo
  */
 export const zPostWorkspacesCurrentModelProvidersByProviderModelsLoadBalancingConfigsByConfigIdCredentialsValidateResponse =
   zLoadBalancingCredentialValidateResponse
+
+export const zPatchWorkspacesCurrentModelProvidersByProviderModelsOrderBody = zModelOrderPayload
+
+export const zPatchWorkspacesCurrentModelProvidersByProviderModelsOrderPath = z.object({
+  provider: z.string(),
+})
+
+/**
+ * Model order updated successfully
+ */
+export const zPatchWorkspacesCurrentModelProvidersByProviderModelsOrderResponse =
+  zSimpleResultResponse
 
 export const zGetWorkspacesCurrentModelProvidersByProviderModelsParameterRulesPath = z.object({
   provider: z.string(),

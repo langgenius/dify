@@ -22,6 +22,7 @@ from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.db.session_factory import get_session_maker
 from core.plugin.impl.trigger import PluginTriggerClient
 from core.plugin.plugin_service import PluginService
+from core.provider_manager import ProviderConfigurationCacheSource, ProviderManager
 from core.schemas.schema_manager import SchemaManager
 from core.tools.tool_file_manager import ToolFileManager
 from core.tools.tool_manager import ToolManager
@@ -104,6 +105,7 @@ from repositories.conversation.message_file_preview_repository import MessageFil
 from repositories.conversation_repository import ConversationRepository
 from repositories.conversation_variable_repository import ConversationVariableRepository
 from repositories.credentials.query_repository import CredentialQueryRepository
+from repositories.custom_model_order_repository import SQLAlchemyCustomModelOrderRepository
 from repositories.end_user_connection_repository import EndUserConnectionRepository
 from repositories.explore_banner_query_repository import ExploreBannerQueryRepository
 from repositories.file.file_grant_repository import FileGrantRepository
@@ -240,6 +242,7 @@ from services.message_query_service import MessageQueryService
 from services.message_suggested_questions_generator import SuggestedQuestionsGenerator
 from services.message_suggested_questions_queries import SuggestedQuestionsQuery
 from services.message_suggested_questions_service import MessageSuggestedQuestions, MessageSuggestedQuestionsService
+from services.model_provider.custom_model_order_service import CustomModelOrderService
 from services.moderation_service import ModerationService
 from services.network_access_group_gateway import (
     BillingNetworkAccessGroupEntitlementGateway,
@@ -456,6 +459,7 @@ class ApplicationServices:
     conversation_names: ConversationNameService
     conversation_commands: ConversationCommandService
     conversation_queries: ConversationQueryService
+    custom_model_orders: CustomModelOrderService
     conversation_log_exports: LogExportTaskService[ConsoleConversationLogFilters]
     log_export_command: LogExportCommandService
     log_export_email_notifications: LogExportEmailNotifications
@@ -608,6 +612,12 @@ def _build_file_grant_service(*, repository: FileGrantRepository, files: FileSer
             batch_count_limit=dify_config.UPLOAD_FILE_BATCH_LIMIT,
         ),
         now=lambda: int(time.time()),
+    )
+
+
+def _invalidate_custom_model_cache(*, workspace_id: str) -> None:
+    ProviderManager.invalidate_configurations_cache(
+        workspace_id, sources=[ProviderConfigurationCacheSource.PROVIDER_MODELS]
     )
 
 
@@ -954,6 +964,10 @@ def build_application_services(
         conversation_names=conversation_names,
         conversation_commands=conversation_commands,
         conversation_queries=conversation_queries,
+        custom_model_orders=CustomModelOrderService(
+            orders=SQLAlchemyCustomModelOrderRepository(session_factory=database_client),
+            invalidate_cache=_invalidate_custom_model_cache,
+        ),
         conversation_log_exports=conversation_log_exports,
         log_export_command=LogExportCommandService(
             apps=console_apps,
