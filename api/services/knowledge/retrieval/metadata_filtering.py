@@ -42,6 +42,8 @@ from services.knowledge.retrieval.template_prompts import (
 
 logger = logging.getLogger(__name__)
 
+_AUTOMATIC_OPERATOR_ALIASES = {">=": "≥", "<=": "≤", "!=": "≠"}
+
 
 @dataclass(frozen=True, slots=True)
 class MetadataFilterPlan:
@@ -78,22 +80,27 @@ class MetadataFilterPlanner:
                 model=request.metadata_model_config,
             )
             if filters:
+                automatic_conditions: list[Condition] = []
+                for item in filters:
+                    operator = item.get("condition")
+                    if isinstance(operator, str):
+                        operator = _AUTOMATIC_OPERATOR_ALIASES.get(operator, operator)
+                    automatic_conditions.append(
+                        Condition.model_validate(
+                            {
+                                "name": item.get("metadata_name"),
+                                "comparison_operator": operator,
+                                "value": item.get("value"),
+                            }
+                        )
+                    )
                 condition = MetadataFilteringCondition(
                     logical_operator=(
                         request.metadata_filtering_conditions.logical_operator
                         if request.metadata_filtering_conditions
                         else "or"
                     ),
-                    conditions=[
-                        Condition.model_validate(
-                            {
-                                "name": item.get("metadata_name"),
-                                "comparison_operator": item.get("condition"),
-                                "value": item.get("value"),
-                            }
-                        )
-                        for item in filters
-                    ],
+                    conditions=automatic_conditions,
                 )
         elif request.metadata_filtering_mode == "manual":
             configured = request.metadata_filtering_conditions

@@ -12,6 +12,7 @@ from opentelemetry.trace import StatusCode, get_current_span
 
 from core.app.apps.exc import ModerationInvocationError
 from core.rag.models.document import Document
+from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.nodes.llm.entities import ModelConfig
 from libs.datetime_utils import Timing
 from services.knowledge.admission.application import DatasetAdmissionLimits
@@ -305,6 +306,50 @@ def test_retriever_thread_exception_emits_skip_event_when_requested(
     assert skip_event.attributes["dataset_id"] == retrieval_dataset.id
     assert skip_event.attributes["error.message"] == "retrieval failed"
     assert documents == []
+
+
+@pytest.mark.parametrize("mode", ["chat", "completion"])
+@pytest.mark.parametrize(
+    ("operator", "expected"),
+    [
+        (">=", "≥"),
+        ("<=", "≤"),
+        ("!=", "≠"),
+        ("≥", "≥"),
+        ("≤", "≤"),
+        ("≠", "≠"),
+    ],
+)
+def test_automatic_filters_normalize_comparison_operators(
+    monkeypatch: pytest.MonkeyPatch,
+    retrieval_dataset: RetrievalDatasetSnapshot,
+    mode: str,
+    operator: str,
+    expected: str,
+) -> None:
+    model_config = ModelConfig(provider="test-provider", name="test-model", mode=mode)
+    request = _request(retrieval_dataset).model_copy(
+        update={"metadata_filtering_mode": "automatic", "metadata_model_config": model_config}
+    )
+    repository = EmptyRetrievalRepository()
+    planner = MetadataFilterPlanner(repository=repository)
+    monkeypatch.setattr(
+        planner,
+        "_automatic_filters",
+        lambda **_: (
+            [
+                {"metadata_name": "quantity", "value": 5, "condition": ">"},
+                {"metadata_name": "quantity", "value": 10, "condition": operator},
+            ],
+            LLMUsage.empty_usage(),
+        ),
+    )
+
+    with patch.object(repository, "filter_document_ids", wraps=repository.filter_document_ids) as filter_document_ids:
+        planner.plan(request=request, dataset_ids=[retrieval_dataset.id])
+
+    conditions = filter_document_ids.call_args.kwargs["conditions"]
+    assert [(item.comparison_operator, item.value) for item in conditions] == [(">", 5), (expected, 10)]
 
 
 @pytest.mark.parametrize("phase", ["input", "output"])
