@@ -14,9 +14,9 @@ vi.mock('../../readme-panel/entrance', () => ({ ReadmeEntrance: () => null }))
 
 const detail = createPluginDetail()
 
-const createEndpoint = (): EndpointListItemResponse => ({
-  id: 'ep-1',
-  name: 'Endpoint 1',
+const createEndpoint = (index = 1): EndpointListItemResponse => ({
+  id: `ep-${index}`,
+  name: `Endpoint ${index}`,
   url: 'https://api.example.com',
   enabled: true,
   created_at: '2024-01-01',
@@ -41,6 +41,12 @@ let failAfterWrite: boolean
 let mutationGate: Promise<void> | undefined
 const mutations: { path: string; method: string; body: unknown }[] = []
 
+const createEndpoints = (count: number) =>
+  Array.from({ length: count }, (_, index) => createEndpoint(index + 1))
+
+const getPageRequests = (page: number) =>
+  request.mock.calls.filter(([url]) => new URL(url).searchParams.get('page') === String(page))
+
 const renderEndpoints = () => render(<EndpointList detail={detail} />)
 
 beforeEach(() => {
@@ -54,7 +60,14 @@ beforeEach(() => {
     async (url: string, _init: RequestInit, options: { request: Request }) => {
       const method = options.request.method
       const path = new URL(url).pathname.replace(/^.*\/workspaces/, '/workspaces')
-      if (method === 'GET') return Response.json({ endpoints })
+      if (method === 'GET') {
+        const params = new URL(url).searchParams
+        const page = Number(params.get('page') ?? '1')
+        const pageSize = Number(params.get('page_size') ?? '100')
+        return Response.json({
+          endpoints: endpoints.slice((page - 1) * pageSize, page * pageSize),
+        })
+      }
       const body: unknown = options.request.body ? await options.request.json() : undefined
       mutations.push({ path, method, body })
       await mutationGate
@@ -87,6 +100,42 @@ describe('Endpoint management', () => {
     expect(requestedURL.searchParams.get('plugin_id')).toBe('test-plugin')
     expect(requestedURL.searchParams.get('page')).toBe('1')
     expect(requestedURL.searchParams.get('page_size')).toBe('100')
+  })
+
+  it('loads the next page when the first page is full', async () => {
+    const user = userEvent.setup()
+    endpoints = createEndpoints(101)
+    renderEndpoints()
+    expect(await screen.findByText('Endpoint 100')).toBeInTheDocument()
+    expect(screen.queryByText('Endpoint 101')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'plugin.detailPanel.endpointsLoadMore' }))
+    expect(await screen.findByText('Endpoint 101')).toBeInTheDocument()
+    expect(getPageRequests(2)).toHaveLength(1)
+  })
+
+  it('hides Load more after an empty second page without requesting it again', async () => {
+    const user = userEvent.setup()
+    endpoints = createEndpoints(100)
+    renderEndpoints()
+    await user.click(
+      await screen.findByRole('button', { name: 'plugin.detailPanel.endpointsLoadMore' }),
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'plugin.detailPanel.endpointsLoadMore' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(getPageRequests(2)).toHaveLength(1)
+  })
+
+  it('shows no Load more button when the first page is not full', async () => {
+    endpoints = createEndpoints(50)
+    renderEndpoints()
+    expect(await screen.findByText('Endpoint 50')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'plugin.detailPanel.endpointsLoadMore' }),
+    ).not.toBeInTheDocument()
+    expect(getPageRequests(2)).toHaveLength(0)
   })
 
   it('creates through the canonical route and refreshes the list', async () => {

@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "エンドポイント",
   "detailPanel.endpointsDocLink": "ドキュメントを表示する",
   "detailPanel.endpointsEmpty": "エンドポイントを追加するには、'+'ボタンをクリックしてください",
+  "detailPanel.endpointsLoadMore": "さらに読み込む",
   "detailPanel.endpointsTip": "このプラグインはエンドポイントを介して特定の機能を提供し、現在のワークスペースのために複数のエンドポイントセットを構成できます。",
   "detailPanel.modelNum": "{{num}} モデルが含まれています",
   "detailPanel.operation.back": "戻る",

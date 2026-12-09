@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "Son nöqtələr",
   "detailPanel.endpointsDocLink": "Sənədə bax",
   "detailPanel.endpointsEmpty": "Son nöqtə əlavə etmək üçün '+' düyməsinə klikləyin",
+  "detailPanel.endpointsLoadMore": "Daha çox yüklə",
   "detailPanel.endpointsTip": "Bu inteqrasiya son nöqtələr vasitəsilə xüsusi funksiyalar təqdim edir və cari iş sahəsi üçün bir neçə son nöqtə dəstini konfiqurasiya edə bilərsiniz.",
   "detailPanel.modelNum": "{{num}} model daxildir",
   "detailPanel.operation.back": "Geri qayıt",

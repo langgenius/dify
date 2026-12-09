@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "Endpoints",
   "detailPanel.endpointsDocLink": "ເບິ່ງເອກະສານ",
   "detailPanel.endpointsEmpty": "ຄລິກປຸ່ມ '+' ເພື່ອເພີ່ມ endpoint",
+  "detailPanel.endpointsLoadMore": "ໂຫຼດເພີ່ມເຕີມ",
   "detailPanel.endpointsTip": "ການເຊື່ອມຕໍ່ນີ້ໃຫ້ບໍລິການຜ່ານ endpoints, ທ່ານສາມາດຕັ້ງຄ່າໄດ້ຫຼາຍຊຸດສຳລັບ Workspace ນີ້.",
   "detailPanel.modelNum": "ລວມມີ {{num}} ໂມເດວ",
   "detailPanel.operation.back": "ກັບຄືນ",

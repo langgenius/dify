@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "Punkty końcowe",
   "detailPanel.endpointsDocLink": "Wyświetlanie dokumentu",
   "detailPanel.endpointsEmpty": "Kliknij przycisk \"+\", aby dodać punkt końcowy",
+  "detailPanel.endpointsLoadMore": "Załaduj więcej",
   "detailPanel.endpointsTip": "Ta wtyczka zapewnia określone funkcje za pośrednictwem punktów końcowych i można skonfigurować wiele zestawów punktów końcowych dla bieżącego obszaru roboczego.",
   "detailPanel.modelNum": "{{num}} MODELE W ZESTAWIE",
   "detailPanel.operation.back": "Wstecz",

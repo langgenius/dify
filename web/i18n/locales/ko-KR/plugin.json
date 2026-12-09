@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "엔드포인트",
   "detailPanel.endpointsDocLink": "문서 보기",
   "detailPanel.endpointsEmpty": "'+' 버튼을 클릭하여 엔드포인트를 추가합니다.",
+  "detailPanel.endpointsLoadMore": "더 보기",
   "detailPanel.endpointsTip": "이 플러그인은 엔드포인트를 통해 특정 기능을 제공하며 현재 작업 공간에 대해 여러 엔드포인트 세트를 구성할 수 있습니다.",
   "detailPanel.modelNum": "{{num}} 포함 된 모델",
   "detailPanel.operation.back": "뒤로",

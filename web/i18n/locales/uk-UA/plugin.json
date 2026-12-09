@@ -165,6 +165,7 @@
   "detailPanel.endpoints": "Кінцеві точки",
   "detailPanel.endpointsDocLink": "Переглянути документ",
   "detailPanel.endpointsEmpty": "Натисніть кнопку «+», щоб додати кінцеву точку",
+  "detailPanel.endpointsLoadMore": "Завантажити ще",
   "detailPanel.endpointsTip": "Цей плагін надає конкретні функції через кінцеві точки, і ви можете налаштувати кілька наборів кінцевих точок для поточного робочого простору.",
   "detailPanel.modelNum": "{{num}} МОДЕЛІ В КОМПЛЕКТІ",
   "detailPanel.operation.back": "Назад",
