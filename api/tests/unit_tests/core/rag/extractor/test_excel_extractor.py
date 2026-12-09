@@ -1,18 +1,11 @@
 from collections.abc import Iterator, Sequence
-from datetime import date, datetime, time, timedelta
-from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
-from typing import Protocol, runtime_checkable
 
 import pandas as pd
 import pytest
 from openpyxl import Workbook, load_workbook
-from openpyxl.cell import Cell, MergedCell
-from openpyxl.cell.rich_text import CellRichText
 from openpyxl.drawing.image import Image as WorksheetImage
-from openpyxl.drawing.spreadsheet_drawing import OneCellAnchor
-from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 from openpyxl.worksheet.worksheet import Worksheet
 from PIL import Image
 
@@ -55,106 +48,58 @@ class _RecordingImageWriter:
         return ImageReference(preview_url=f"http://files.local/files/image-{len(self.calls)}/file-preview")
 
 
-type _WorkbookSheet = Worksheet | _FailingRowSheet
+def _pin_image_bytes(workbook: Workbook, image_data: bytes, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the bytes of already-loaded images readable across repeated extractions.
 
+    Precondition: ``workbook`` comes from a non read-only ``load_workbook``, and every image the
+    extraction is meant to see has already been parsed onto its worksheet.
 
-class _WorkbookShim:
-    """Stand in for the loaded workbook so tests can substitute sheets and assert closing.
+    Postcondition: ``_data()`` returns ``image_data`` on every call, while each image keeps the
+    anchor and format openpyxl parsed, because only ``_data`` is replaced.
 
-    Invariant: the extractor only touches ``sheetnames``, item access and ``close``,
-    so forwarding those to the substituted state preserves the real load behavior.
+    Invariant: all images are pinned to the same bytes, so a workbook used with this helper must
+    embed one identical payload per sheet. Differing payloads would collapse the content hash the
+    extractor uses for de-duplication and hide a real difference.
     """
-
-    def __init__(self, sheets: dict[str, _WorkbookSheet]) -> None:
-        self._sheets = sheets
-        self.sheetnames: list[str] = list(sheets.keys())
-        self.closed = False
-
-    def __getitem__(self, key: str) -> _WorkbookSheet:
-        return self._sheets[key]
-
-    def close(self) -> None:
-        self.closed = True
+    for worksheet in workbook.worksheets:
+        for image in getattr(worksheet, "_images", ()):
+            monkeypatch.setattr(image, "_data", lambda: image_data)
 
 
-def _shim_for_workbook(workbook: Workbook) -> _WorkbookShim:
-    """Wrap a real workbook so tests keep real sheets while asserting ``close``."""
-    return _WorkbookShim({sheet.title: sheet for sheet in workbook.worksheets})
+def _fail_on_second_row_scan(worksheet: Worksheet, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make cell-bearing row iteration raise on its second pass, mirroring a storage fault.
 
+    Precondition: ``worksheet`` is a real worksheet, and the patch is installed before the first
+    ``extract()`` call so that every scan in the test observes the same counter.
 
-class _ReplayableImage:
-    """Wrap a worksheet image so its bytes stay re-readable across extractions.
+    Postcondition: the first cell-bearing scan returns real rows, the second raises
+    ``RuntimeError("row extraction failed")``, and ``values_only`` scans never fail because the
+    header probe depends on them. The failure surfaces when the scan is requested rather than on
+    the first ``next()``, which the extractor cannot tell apart: it consumes the iterator
+    immediately inside the same ``try`` block.
 
-    Invariant: anchor and format come from the loaded image; ``_data`` replays the
-    original payload because openpyxl closes the underlying stream after first read.
+    Invariant: the running counter is private to the patched attribute, so the real worksheet keeps
+    its own iteration state untouched.
     """
-
-    def __init__(self, image: WorksheetImage, data: bytes) -> None:
-        anchor = image.anchor
-        assert isinstance(anchor, OneCellAnchor)
-        self.anchor = anchor
-        self.format = image.format
-        self._data_bytes = data
-
-    def _data(self) -> bytes:
-        return self._data_bytes
-
-
-type _RowEntry = (
-    Cell
-    | MergedCell
-    | str
-    | int
-    | float
-    | bool
-    | Decimal
-    | date
-    | datetime
-    | time
-    | timedelta
-    | CellRichText
-    | ArrayFormula
-    | DataTableFormula
-    | None
-)
-
-
-@runtime_checkable
-class _WorksheetImages(Protocol):
-    """Image collection provided by a non-read-only openpyxl worksheet."""
-
-    @property
-    def _images(self) -> Sequence[WorksheetImage]: ...
-
-
-class _FailingRowSheet:
-    """Wrap a real worksheet whose data rows raise on the second extraction attempt.
-
-    Invariant: ``values_only`` iteration stays intact because the header scan needs it;
-    only cell-bearing iteration fails, mirroring a mid-extraction storage fault.
-    """
-
-    def __init__(self, sheet: Worksheet, image_data: bytes) -> None:
-        self._sheet = sheet
-        assert isinstance(sheet, _WorksheetImages)
-        self._images = [_ReplayableImage(image, image_data) for image in sheet._images]
-        self._data_row_calls = 0
+    real_iter_rows = worksheet.iter_rows
+    scans = 0
 
     def iter_rows(
-        self,
-        min_row: int = 1,
+        min_row: int | None = None,
         max_row: int | None = None,
+        min_col: int | None = None,
         max_col: int | None = None,
         values_only: bool = False,
-    ) -> Iterator[tuple[_RowEntry, ...]]:
+    ) -> Iterator[tuple[object, ...]]:
+        nonlocal scans
         if values_only:
-            yield from self._sheet.iter_rows(min_row=min_row, max_row=max_row, max_col=max_col, values_only=True)
-            return
-        self._data_row_calls += 1
-        if self._data_row_calls == 1:
-            yield from self._sheet.iter_rows(min_row=min_row, max_row=max_row, max_col=max_col, values_only=False)
-            return
+            return real_iter_rows(min_row=min_row, max_row=max_row, min_col=min_col, max_col=max_col, values_only=True)
+        scans += 1
+        if scans == 1:
+            return real_iter_rows(min_row=min_row, max_row=max_row, min_col=min_col, max_col=max_col, values_only=False)
         raise RuntimeError("row extraction failed")
+
+    monkeypatch.setattr(worksheet, "iter_rows", iter_rows)
 
 
 class TestExcelExtractor:
@@ -165,19 +110,15 @@ class TestExcelExtractor:
         workbook.create_sheet("Empty")
         path = tmp_path / "sample.xlsx"
         workbook.save(path)
-        closed_workbooks: list[Workbook] = []
-        close = Workbook.close
-
-        def record_close(loaded_workbook: Workbook) -> None:
-            close(loaded_workbook)
-            closed_workbooks.append(loaded_workbook)
-
-        monkeypatch.setattr(Workbook, "close", record_close)
+        loaded = load_workbook(path, data_only=True)
+        closed: list[bool] = []
+        monkeypatch.setattr(loaded, "close", lambda: closed.append(True))
+        monkeypatch.setattr(excel_module, "load_workbook", lambda *_args, **_kwargs: loaded)
 
         docs = ExcelExtractor(str(path)).extract()
 
-        assert len(closed_workbooks) == 1
-        assert closed_workbooks[0].sheetnames == ["Data", "Empty"]
+        assert closed == [True]
+        assert loaded.sheetnames == ["Data", "Empty"]
         assert len(docs) == 2
         assert docs[0].page_content == '"Name":"Alice";"Link":"[Doc](https://example.com/doc)"'
         assert docs[1].page_content == '"Name":"";"Link":"123"'
@@ -194,14 +135,16 @@ class TestExcelExtractor:
         _add_png(sheet, image_bytes, "C2")
         path = tmp_path / "sample.xlsx"
         workbook.save(path)
-        tracked = _shim_for_workbook(load_workbook(path, data_only=True))
-        monkeypatch.setattr(excel_module, "load_workbook", lambda *_args, **_kwargs: tracked)
+        loaded = load_workbook(path, data_only=True)
+        closed: list[bool] = []
+        monkeypatch.setattr(loaded, "close", lambda: closed.append(True))
+        monkeypatch.setattr(excel_module, "load_workbook", lambda *_args, **_kwargs: loaded)
         writer = _RecordingImageWriter()
 
         extractor = ExcelExtractor(str(path), image_writer=writer)
         docs = extractor.extract()
 
-        assert tracked.closed is True
+        assert closed == [True]
         assert len(docs) == 2
         # Duplicate images at the same anchor share one upload within the extraction.
         assert len(writer.calls) == 1
@@ -288,9 +231,10 @@ class TestExcelExtractor:
         _add_png(sheet, image_bytes, "B2")
         path = tmp_path / "sample.xlsx"
         workbook.save(path)
-        real_workbook = load_workbook(path, data_only=True)
-        shim = _WorkbookShim({"Data": _FailingRowSheet(real_workbook["Data"], image_bytes)})
-        monkeypatch.setattr(excel_module, "load_workbook", lambda *_args, **_kwargs: shim)
+        loaded = load_workbook(path, data_only=True)
+        _pin_image_bytes(loaded, image_bytes, monkeypatch)
+        _fail_on_second_row_scan(loaded["Data"], monkeypatch)
+        monkeypatch.setattr(excel_module, "load_workbook", lambda *_args, **_kwargs: loaded)
         writer = _RecordingImageWriter()
 
         extractor = ExcelExtractor(str(path), image_writer=writer)
