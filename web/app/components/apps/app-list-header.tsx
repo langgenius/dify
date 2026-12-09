@@ -26,6 +26,9 @@ import { StudioListLink } from './list-navigation'
 import { useStudioListHref } from './list-navigation-state'
 import { StudioListHeader } from './studio-list-header'
 
+const secondaryLinkClassName =
+  'inline-flex h-8 items-center justify-center gap-1 rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-3.5 text-[13px] leading-4 font-medium whitespace-nowrap text-components-button-secondary-text shadow-xs outline-hidden backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid'
+
 type AppListQuery = NonNullable<GetAppsData['query']>
 type AppListCategory = AppListUrlQuery['category']
 type AppListPublishStatus = AppListUrlQuery['published']
@@ -76,7 +79,7 @@ export function AppListHeader({
   onOpenTagManagement,
   showCreateButton,
 }: AppListHeaderProps) {
-  const { t } = useTranslation(['app', 'navigation'])
+  const { t } = useTranslation(['app', 'navigation', 'modelUsage'])
   const snippetsHref = useStudioListHref('/snippets')
   const activeStepByStepTourTaskId = useAtomValue(activeStepByStepTourTaskIdAtom)
   const activeStepByStepTourGuideIndex = useAtomValue(activeStepByStepTourGuideIndexAtom)
@@ -132,10 +135,11 @@ export function AppListHeader({
           />
         </div>
         <div className="ms-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
-          <StudioListLink
-            href={snippetsHref}
-            className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-3.5 text-[13px] leading-4 font-medium whitespace-nowrap text-components-button-secondary-text shadow-xs outline-hidden backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-          >
+          <StudioListLink href="/apps/model-usage" className={secondaryLinkClassName}>
+            <span aria-hidden className="i-ri-stack-line size-4 shrink-0" />
+            {t(($) => $.entry, { ns: 'modelUsage' })}
+          </StudioListLink>
+          <StudioListLink href={snippetsHref} className={secondaryLinkClassName}>
             <span aria-hidden className="i-ri-braces-line size-4 shrink-0" />
             {t(($) => $['studio.viewSnippets'], { ns: 'app' })}
           </StudioListLink>

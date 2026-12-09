@@ -145,6 +145,9 @@ class Permissions:
     def keys_for(self, app_ids: list[str]) -> dict[str, list[str]]:
         return {app_id: ["app.preview"] for app_id in app_ids}
 
+    def accessible_app_ids(self) -> set[str] | None:
+        return {"app"}
+
 
 @dataclass
 class Access:

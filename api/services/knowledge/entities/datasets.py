@@ -83,3 +83,27 @@ class DatasetCleanupRecord(NamedTuple):
     # None means neither the dataset nor any of its documents declares a form.
     doc_form: str | None
     pipeline_id: str | None
+
+
+class DatasetModelConfigurationRecord(NamedTuple):
+    """Dataset state the model-usage inventory reads, free of ORM objects.
+
+    The record carries the columns that name a model, not a decoded selection:
+    the inventory applies the same interpretation to every row. ``icon_info`` is
+    the stored display icon payload and is empty when the dataset has none.
+    """
+
+    id: str
+    name: str
+    # "vendor" for a locally indexed knowledge base, "external" for one that
+    # delegates retrieval to an external API and indexes nothing locally.
+    provider: str
+    # None when the dataset never selected an index technique.
+    indexing_technique: str | None
+    embedding_model: str | None
+    embedding_model_provider: str | None
+    # Empty when the dataset never saved retrieval settings.
+    retrieval_model: Mapping[str, JsonValue]
+    # Empty when the dataset never saved summary-index settings.
+    summary_index_setting: Mapping[str, JsonValue]
+    icon_info: Mapping[str, JsonValue]

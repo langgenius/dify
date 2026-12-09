@@ -125,6 +125,14 @@ it('renders real knowledge cards linking to their documents', async () => {
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
 })
 
+it('links to the model usage inventory from the title bar', async () => {
+  setup()
+  expect(await screen.findByRole('link', { name: 'modelUsage.entry' })).toHaveAttribute(
+    'href',
+    '/datasets/model-usage',
+  )
+})
+
 it('offers creation from the first empty state only when permitted', async () => {
   api.datasets.mockResolvedValue(datasetPage([]))
   setup({ workspacePermissionKeys: ['dataset.create_and_management'] })

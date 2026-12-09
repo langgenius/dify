@@ -11,6 +11,7 @@ import {
   useStepByStepTourControlledMenu,
 } from '@/app/components/step-by-step-tour/menu'
 import { TagFilter } from '@/features/tag-management/tag-filter'
+import { KnowledgeModelUsageEntryLink } from '../model-usage/entry-link'
 
 type Props = {
   canConnectExternalDataset: boolean
@@ -91,6 +92,7 @@ const DatasetListHeader = ({
         )}
       </div>
       <div className="flex items-center gap-2">
+        <KnowledgeModelUsageEntryLink />
         {showCreateMenu && (
           <Menu modal={false} open={createMenu.open} onOpenChange={createMenu.onOpenChange}>
             <MenuTrigger

@@ -169,6 +169,10 @@ class ConsoleAppPermissions(AppPermissions):
     def keys_for(self, app_ids: list[str]) -> dict[str, list[str]]:
         return self.snapshot.app.permission_keys_by_resource_ids(app_ids)
 
+    @override
+    def accessible_app_ids(self) -> set[str] | None:
+        return self.access_filter.accessible_app_ids
+
 
 class EnterpriseConsoleAppAccess(ConsoleAppAccess):
     @override

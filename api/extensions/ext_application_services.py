@@ -113,6 +113,7 @@ from repositories.file_transfer_repository import SQLAlchemyFileTransferReposito
 from repositories.installation_state_repository import InstallationStateRepository
 from repositories.log_export_email_repository import LogExportEmailRepository
 from repositories.message_repository import MessageRepository
+from repositories.model_usage_query_repository import ModelUsageQueryRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
 from repositories.oauth_device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
 from repositories.oauth_server_repository import RedisOAuthServerTokenRepository, SQLAlchemyOAuthServerRepository
@@ -195,6 +196,7 @@ from services.conversation_variable_command_service import ConversationVariableC
 from services.conversation_variable_query import ConversationVariableQuery
 from services.credentials.query import CredentialQuery
 from services.data_source.auth.provider_gateway import DatasourceCredentialManagementAccess
+from services.dataset_model_usage_query_service import DatasetModelUsageQuery
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.execution import ConnectionExecutionService
@@ -240,6 +242,7 @@ from services.message_query_service import MessageQueryService
 from services.message_suggested_questions_generator import SuggestedQuestionsGenerator
 from services.message_suggested_questions_queries import SuggestedQuestionsQuery
 from services.message_suggested_questions_service import MessageSuggestedQuestions, MessageSuggestedQuestionsService
+from services.model_usage_query_service import ModelUsageQuery, ModelUsageQueryService
 from services.moderation_service import ModerationService
 from services.network_access_group_gateway import (
     BillingNetworkAccessGroupEntitlementGateway,
@@ -449,6 +452,8 @@ class ApplicationServices:
     conversation_variables: ConversationVariableQuery
     conversation_variable_commands: ConversationVariableCommandService
     app_statistics: AppStatisticQuery
+    model_usage: ModelUsageQuery
+    knowledge_model_usage: DatasetModelUsageQuery
     app_tracing_configs: AppTracingConfigService
     agent_tracing_configs: AgentTracingConfigService
     billing_portal: BillingPortalService
@@ -965,6 +970,11 @@ def build_application_services(
         log_export_email_repository=LogExportEmailRepository(session_factory=database_client),
         accounts=account_services,
         apps=apps,
+        model_usage=ModelUsageQueryService(
+            sources=ModelUsageQueryRepository(session_factory=database_client),
+            visibility=apps.console,
+        ),
+        knowledge_model_usage=knowledge.dataset_model_usage,
         credential_queries=credential_queries,
         agent_tools=AgentToolInnerService(knowledge_retrieval=knowledge.retrieval),
         plugin_apps=PluginAppInvocationService(

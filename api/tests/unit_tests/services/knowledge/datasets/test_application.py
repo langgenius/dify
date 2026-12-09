@@ -464,3 +464,29 @@ def test_invalid_vector_store(store: str | None) -> None:
         ValueError, match=("(?:Unsupported vector db type unsupported\\.|Vector store type is not configured\\.)")
     ):
         retrieval_methods(store)
+
+
+def test_model_usage_sources_resolve_the_account_scope(service: DatasetApplicationService, operations: Mock) -> None:
+    operations.visibility.return_value = DatasetVisibility(
+        default_permissions=["dataset.preview"],
+        overrides={"dataset": ["dataset.preview"]},
+    )
+    operations.list_dataset_model_configurations.return_value = ("dataset",)
+
+    assert service.list_model_usage_sources(CONTEXT) == ("dataset",)
+    operations.list_dataset_model_configurations.assert_called_once_with(CONTEXT, None, False)
+
+
+def test_model_usage_sources_follow_a_restricted_whitelist(
+    service: DatasetApplicationService, operations: Mock
+) -> None:
+    operations.visibility.return_value = DatasetVisibility(
+        default_permissions=["dataset.preview"],
+        unrestricted=False,
+        whitelist_ids=["allowed"],
+    )
+    operations.list_dataset_model_configurations.return_value = ()
+
+    service.list_model_usage_sources(CONTEXT)
+
+    operations.list_dataset_model_configurations.assert_called_once_with(CONTEXT, ["allowed"], False)

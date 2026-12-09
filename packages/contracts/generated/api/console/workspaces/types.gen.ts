@@ -473,6 +473,18 @@ export type HumanInputTestChannelsResponse = {
   channels: Array<DebugChannel>
 }
 
+export type KnowledgeModelUsageListResponse = {
+  data: Array<KnowledgeModelUsageSummaryResponse>
+}
+
+export type KnowledgeModelUsageReferenceListResponse = {
+  data: Array<KnowledgeModelUsageReferenceResponse>
+  has_more: boolean
+  limit: number
+  page: number
+  total: number
+}
+
 export type WorkspaceMemberListResponse = {
   accounts: Array<AccountWithRoleResponse>
   pending_total?: number | null
@@ -747,6 +759,18 @@ export type ModelParameterRuleListResponse = {
 
 export type ParserPreferredProviderType = {
   preferred_provider_type: 'custom' | 'system'
+}
+
+export type ModelUsageListResponse = {
+  data: Array<ModelUsageSummaryResponse>
+}
+
+export type ModelUsageReferenceListResponse = {
+  data: Array<ModelUsageReferenceResponse>
+  has_more: boolean
+  limit: number
+  page: number
+  total: number
 }
 
 export type AvailableModelListResponse = {
@@ -2272,6 +2296,25 @@ export type DebugChannel =
   | 'slack'
   | 'we_com'
 
+export type KnowledgeModelUsageSummaryResponse = {
+  dataset_count: number
+  model: string
+  model_type: DatasetModelType
+  provider: string
+}
+
+export type KnowledgeModelUsageReferenceResponse = {
+  dataset_id: string
+  dataset_name: string
+  icon?: string | null
+  icon_background?: string | null
+  icon_type?: string | null
+  icon_url?: string | null
+  model: string
+  model_type: DatasetModelType
+  provider: string
+}
+
 export type MemberInviteSuccessResponse = {
   email: string
   status: 'success'
@@ -2379,6 +2422,31 @@ export type ParameterRule = {
   required?: boolean
   type: ParameterType
   use_template?: string | null
+}
+
+export type ModelUsageSummaryResponse = {
+  app_count: number
+  mode?: string | null
+  model: string
+  model_type: ModelReferenceType
+  provider: string
+  published_app_count: number
+  unpublished_app_count: number
+}
+
+export type ModelUsageReferenceResponse = {
+  app_id: string
+  app_mode: string
+  app_name: string
+  dynamic: boolean
+  icon?: string | null
+  icon_background?: string | null
+  icon_type?: string | null
+  kind: ModelReferenceKind
+  node_id: string
+  node_title: string
+  node_type: string
+  published: boolean
 }
 
 export type ProviderWithModelsResponse = {
@@ -3231,6 +3299,8 @@ export type HumanInputNodeData = {
   version?: string
 }
 
+export type DatasetModelType = 'llm' | 'rerank' | 'text-embedding'
+
 export type ConfigurateMethod = 'customizable-model' | 'predefined-model'
 
 export type CustomConfigurationResponse = {
@@ -3332,6 +3402,10 @@ export type ModelLoadBalancingConfigResponse = {
 }
 
 export type ParameterType = 'boolean' | 'float' | 'int' | 'string' | 'text'
+
+export type ModelReferenceType = 'llm' | 'rerank'
+
+export type ModelReferenceKind = 'agent' | 'llm' | 'metadata' | 'rerank'
 
 export type ProviderModelWithStatusEntity = {
   deprecated?: boolean
@@ -6053,6 +6127,58 @@ export type GetWorkspacesCurrentHumanInputV2TestChannelsResponses = {
 export type GetWorkspacesCurrentHumanInputV2TestChannelsResponse =
   GetWorkspacesCurrentHumanInputV2TestChannelsResponses[keyof GetWorkspacesCurrentHumanInputV2TestChannelsResponses]
 
+export type GetWorkspacesCurrentKnowledgeModelUsagesData = {
+  body?: never
+  path?: never
+  query?: {
+    model?: string
+    model_type?: 'llm' | 'rerank' | 'text-embedding'
+    provider?: string
+  }
+  url: '/workspaces/current/knowledge-model-usages'
+}
+
+export type GetWorkspacesCurrentKnowledgeModelUsagesErrors = {
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentKnowledgeModelUsagesError =
+  GetWorkspacesCurrentKnowledgeModelUsagesErrors[keyof GetWorkspacesCurrentKnowledgeModelUsagesErrors]
+
+export type GetWorkspacesCurrentKnowledgeModelUsagesResponses = {
+  200: KnowledgeModelUsageListResponse
+}
+
+export type GetWorkspacesCurrentKnowledgeModelUsagesResponse =
+  GetWorkspacesCurrentKnowledgeModelUsagesResponses[keyof GetWorkspacesCurrentKnowledgeModelUsagesResponses]
+
+export type GetWorkspacesCurrentKnowledgeModelUsagesReferencesData = {
+  body?: never
+  path?: never
+  query?: {
+    limit?: number
+    model?: string
+    model_type?: 'llm' | 'rerank' | 'text-embedding'
+    page?: number
+    provider?: string
+  }
+  url: '/workspaces/current/knowledge-model-usages/references'
+}
+
+export type GetWorkspacesCurrentKnowledgeModelUsagesReferencesErrors = {
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentKnowledgeModelUsagesReferencesError =
+  GetWorkspacesCurrentKnowledgeModelUsagesReferencesErrors[keyof GetWorkspacesCurrentKnowledgeModelUsagesReferencesErrors]
+
+export type GetWorkspacesCurrentKnowledgeModelUsagesReferencesResponses = {
+  200: KnowledgeModelUsageReferenceListResponse
+}
+
+export type GetWorkspacesCurrentKnowledgeModelUsagesReferencesResponse =
+  GetWorkspacesCurrentKnowledgeModelUsagesReferencesResponses[keyof GetWorkspacesCurrentKnowledgeModelUsagesReferencesResponses]
+
 export type GetWorkspacesCurrentMembersData = {
   body?: never
   path?: never
@@ -6827,6 +6953,78 @@ export type PostWorkspacesCurrentModelProvidersByProviderPreferredProviderTypeRe
 
 export type PostWorkspacesCurrentModelProvidersByProviderPreferredProviderTypeResponse =
   PostWorkspacesCurrentModelProvidersByProviderPreferredProviderTypeResponses[keyof PostWorkspacesCurrentModelProvidersByProviderPreferredProviderTypeResponses]
+
+export type GetWorkspacesCurrentModelUsagesData = {
+  body?: never
+  path?: never
+  query?: {
+    app_mode?:
+      | 'advanced-chat'
+      | 'agent'
+      | 'agent-chat'
+      | 'channel'
+      | 'chat'
+      | 'completion'
+      | 'rag-pipeline'
+      | 'workflow'
+    model?: string
+    model_type?: 'llm' | 'rerank'
+    provider?: string
+    scope?: 'all' | 'published' | 'unpublished'
+  }
+  url: '/workspaces/current/model-usages'
+}
+
+export type GetWorkspacesCurrentModelUsagesErrors = {
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentModelUsagesError =
+  GetWorkspacesCurrentModelUsagesErrors[keyof GetWorkspacesCurrentModelUsagesErrors]
+
+export type GetWorkspacesCurrentModelUsagesResponses = {
+  200: ModelUsageListResponse
+}
+
+export type GetWorkspacesCurrentModelUsagesResponse =
+  GetWorkspacesCurrentModelUsagesResponses[keyof GetWorkspacesCurrentModelUsagesResponses]
+
+export type GetWorkspacesCurrentModelUsagesReferencesData = {
+  body?: never
+  path?: never
+  query?: {
+    app_mode?:
+      | 'advanced-chat'
+      | 'agent'
+      | 'agent-chat'
+      | 'channel'
+      | 'chat'
+      | 'completion'
+      | 'rag-pipeline'
+      | 'workflow'
+    limit?: number
+    model?: string
+    model_type?: 'llm' | 'rerank'
+    page?: number
+    provider?: string
+    scope?: 'all' | 'published' | 'unpublished'
+  }
+  url: '/workspaces/current/model-usages/references'
+}
+
+export type GetWorkspacesCurrentModelUsagesReferencesErrors = {
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentModelUsagesReferencesError =
+  GetWorkspacesCurrentModelUsagesReferencesErrors[keyof GetWorkspacesCurrentModelUsagesReferencesErrors]
+
+export type GetWorkspacesCurrentModelUsagesReferencesResponses = {
+  200: ModelUsageReferenceListResponse
+}
+
+export type GetWorkspacesCurrentModelUsagesReferencesResponse =
+  GetWorkspacesCurrentModelUsagesReferencesResponses[keyof GetWorkspacesCurrentModelUsagesReferencesResponses]
 
 export type GetWorkspacesCurrentModelsModelTypesByModelTypeData = {
   body?: never

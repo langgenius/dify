@@ -3680,6 +3680,59 @@ export const zGetLatestImSyncRunResponse = z.object({
 })
 
 /**
+ * DatasetModelType
+ *
+ * The model runtime a knowledge-base reference belongs to.
+ *
+ * ``LLM`` is the summary-index model today; no other knowledge-base setting
+ * selects an LLM, so the runtime identifies why the model is used.
+ */
+export const zDatasetModelType = z.enum(['llm', 'rerank', 'text-embedding'])
+
+/**
+ * KnowledgeModelUsageSummaryResponse
+ */
+export const zKnowledgeModelUsageSummaryResponse = z.object({
+  dataset_count: z.int(),
+  model: z.string(),
+  model_type: zDatasetModelType,
+  provider: z.string(),
+})
+
+/**
+ * KnowledgeModelUsageListResponse
+ */
+export const zKnowledgeModelUsageListResponse = z.object({
+  data: z.array(zKnowledgeModelUsageSummaryResponse),
+})
+
+/**
+ * KnowledgeModelUsageReferenceResponse
+ */
+export const zKnowledgeModelUsageReferenceResponse = z.object({
+  dataset_id: z.string(),
+  dataset_name: z.string(),
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: z.string().nullish(),
+  icon_url: z.string().nullish(),
+  model: z.string(),
+  model_type: zDatasetModelType,
+  provider: z.string(),
+})
+
+/**
+ * KnowledgeModelUsageReferenceListResponse
+ */
+export const zKnowledgeModelUsageReferenceListResponse = z.object({
+  data: z.array(zKnowledgeModelUsageReferenceResponse),
+  has_more: z.boolean(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
+})
+
+/**
  * ConfigurateMethod
  *
  * Enum class for configurate method of provider model.
@@ -3856,6 +3909,73 @@ export const zParameterRule = z.object({
  */
 export const zModelParameterRuleListResponse = z.object({
   data: z.array(zParameterRule),
+})
+
+/**
+ * ModelReferenceType
+ *
+ * The model runtime a reference belongs to.
+ */
+export const zModelReferenceType = z.enum(['llm', 'rerank'])
+
+/**
+ * ModelUsageSummaryResponse
+ */
+export const zModelUsageSummaryResponse = z.object({
+  app_count: z.int(),
+  mode: z.string().nullish(),
+  model: z.string(),
+  model_type: zModelReferenceType,
+  provider: z.string(),
+  published_app_count: z.int(),
+  unpublished_app_count: z.int(),
+})
+
+/**
+ * ModelUsageListResponse
+ */
+export const zModelUsageListResponse = z.object({
+  data: z.array(zModelUsageSummaryResponse),
+})
+
+/**
+ * ModelReferenceKind
+ *
+ * Why the workflow needs the referenced model.
+ *
+ * The kind tells an operator which editor field to open when replacing a
+ * discontinued model. Node types alone are not enough: one knowledge-retrieval
+ * node can hold a query model, a metadata model, and a reranking model.
+ */
+export const zModelReferenceKind = z.enum(['agent', 'llm', 'metadata', 'rerank'])
+
+/**
+ * ModelUsageReferenceResponse
+ */
+export const zModelUsageReferenceResponse = z.object({
+  app_id: z.string(),
+  app_mode: z.string(),
+  app_name: z.string(),
+  dynamic: z.boolean(),
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: z.string().nullish(),
+  kind: zModelReferenceKind,
+  node_id: z.string(),
+  node_title: z.string(),
+  node_type: z.string(),
+  published: z.boolean(),
+})
+
+/**
+ * ModelUsageReferenceListResponse
+ */
+export const zModelUsageReferenceListResponse = z.object({
+  data: z.array(zModelUsageReferenceResponse),
+  has_more: z.boolean(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
 })
 
 /**
@@ -7271,6 +7391,31 @@ export const zGetWorkspacesCurrentHumanInputV2OrganizationCandidatesResponse =
  */
 export const zGetWorkspacesCurrentHumanInputV2TestChannelsResponse = zHumanInputTestChannelsResponse
 
+export const zGetWorkspacesCurrentKnowledgeModelUsagesQuery = z.object({
+  model: z.string().optional(),
+  model_type: z.enum(['llm', 'rerank', 'text-embedding']).optional(),
+  provider: z.string().optional(),
+})
+
+/**
+ * Knowledge-base model usages retrieved successfully
+ */
+export const zGetWorkspacesCurrentKnowledgeModelUsagesResponse = zKnowledgeModelUsageListResponse
+
+export const zGetWorkspacesCurrentKnowledgeModelUsagesReferencesQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  model: z.string().optional(),
+  model_type: z.enum(['llm', 'rerank', 'text-embedding']).optional(),
+  page: z.int().gte(1).optional().default(1),
+  provider: z.string().optional(),
+})
+
+/**
+ * Knowledge-base model usage references retrieved successfully
+ */
+export const zGetWorkspacesCurrentKnowledgeModelUsagesReferencesResponse =
+  zKnowledgeModelUsageReferenceListResponse
+
 export const zGetWorkspacesCurrentMembersQuery = z.object({
   keyword: z.string().max(255).optional(),
   language: z.enum(['en', 'ja', 'zh']).optional(),
@@ -7644,6 +7789,56 @@ export const zPostWorkspacesCurrentModelProvidersByProviderPreferredProviderType
  */
 export const zPostWorkspacesCurrentModelProvidersByProviderPreferredProviderTypeResponse =
   zSimpleResultResponse
+
+export const zGetWorkspacesCurrentModelUsagesQuery = z.object({
+  app_mode: z
+    .enum([
+      'advanced-chat',
+      'agent',
+      'agent-chat',
+      'channel',
+      'chat',
+      'completion',
+      'rag-pipeline',
+      'workflow',
+    ])
+    .optional(),
+  model: z.string().optional(),
+  model_type: z.enum(['llm', 'rerank']).optional(),
+  provider: z.string().optional(),
+  scope: z.enum(['all', 'published', 'unpublished']).optional().default('all'),
+})
+
+/**
+ * Model usages retrieved successfully
+ */
+export const zGetWorkspacesCurrentModelUsagesResponse = zModelUsageListResponse
+
+export const zGetWorkspacesCurrentModelUsagesReferencesQuery = z.object({
+  app_mode: z
+    .enum([
+      'advanced-chat',
+      'agent',
+      'agent-chat',
+      'channel',
+      'chat',
+      'completion',
+      'rag-pipeline',
+      'workflow',
+    ])
+    .optional(),
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  model: z.string().optional(),
+  model_type: z.enum(['llm', 'rerank']).optional(),
+  page: z.int().gte(1).optional().default(1),
+  provider: z.string().optional(),
+  scope: z.enum(['all', 'published', 'unpublished']).optional().default('all'),
+})
+
+/**
+ * Model usage references retrieved successfully
+ */
+export const zGetWorkspacesCurrentModelUsagesReferencesResponse = zModelUsageReferenceListResponse
 
 export const zGetWorkspacesCurrentModelsModelTypesByModelTypePath = z.object({
   model_type: z.string(),

@@ -56,6 +56,22 @@ describe('freshness policies', () => {
     expect(options).toMatchObject({ refetchOnMount: 'always' })
   })
 
+  it('revalidates the model usage inventories whenever they open', () => {
+    expect(
+      consoleQuery.workspaces.current.modelUsages.get.queryOptions({ input: { query: {} } }),
+    ).toMatchObject({ staleTime: 0 })
+    expect(
+      consoleQuery.workspaces.current.knowledgeModelUsages.get.queryOptions({
+        input: { query: {} },
+      }),
+    ).toMatchObject({ staleTime: 0 })
+    expect(
+      consoleQuery.workspaces.current.knowledgeModelUsages.references.get.queryOptions({
+        input: { query: {} },
+      }),
+    ).toMatchObject({ staleTime: 0 })
+  })
+
   it('lets a call site override the shared freshness', () => {
     const options = consoleQuery.account.personalAccessTokens.byTokenId.get.queryOptions({
       input: { params: { token_id: 'token-1' } },
