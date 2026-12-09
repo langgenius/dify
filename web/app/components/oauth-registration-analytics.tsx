@@ -1,5 +1,6 @@
 'use client'
 
+import type { RegistrationEntryMode } from './base/amplitude/registration-session-state'
 import Cookies from 'js-cookie'
 import { useEffect, useRef } from 'react'
 import { useAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
@@ -10,7 +11,10 @@ import {
   hasSentOAuthRegistrationGA,
   markOAuthRegistrationGASent,
 } from './base/amplitude/registration-session-state'
-import { rememberRegistrationSuccess } from './base/amplitude/registration-tracking'
+import {
+  flushRegistrationSuccess,
+  rememberRegistrationSuccess,
+} from './base/amplitude/registration-tracking'
 import {
   OAUTH_NEW_USER_PARAM,
   readOAuthRegistrationAttribution,
@@ -22,7 +26,11 @@ const removeOAuthNewUserParam = () => {
   window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
 }
 
-export function OAuthRegistrationAnalytics() {
+export function OAuthRegistrationAnalytics({
+  entryMode = 'console',
+}: {
+  entryMode?: RegistrationEntryMode
+}) {
   const analyticsConsent = useAnalyticsConsent()
   const searchParams = useSearchParams()
   const oauthNewUserParam = searchParams.get(OAUTH_NEW_USER_PARAM)
@@ -65,7 +73,7 @@ export function OAuthRegistrationAnalytics() {
         sendGAEvent(eventName, {
           method: 'oauth',
           ...utmInfo,
-          entry_mode: 'console',
+          entry_mode: entryMode,
         })
         markOAuthRegistrationGASent()
       }
@@ -75,9 +83,14 @@ export function OAuthRegistrationAnalytics() {
       (analyticsConsent === 'unknown' || analyticsConsent === 'granted') &&
       !amplitudeHandledRef.current
     ) {
-      const persisted = rememberRegistrationSuccess({ method: 'oauth', utmInfo })
+      const persisted = rememberRegistrationSuccess({
+        method: 'oauth',
+        utmInfo,
+        ...(entryMode === 'end_user' && { entryMode }),
+      })
       if (!persisted) return
       amplitudeHandledRef.current = true
+      if (entryMode === 'end_user') void flushRegistrationSuccess()
     }
 
     if (!cleanedRef.current) {
@@ -85,7 +98,7 @@ export function OAuthRegistrationAnalytics() {
       Cookies.remove('utm_info')
       removeOAuthNewUserParam()
     }
-  }, [analyticsConsent, oauthNewUserParam, searchParams])
+  }, [analyticsConsent, entryMode, oauthNewUserParam, searchParams])
 
   return null
 }

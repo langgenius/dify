@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
 const tracking = vi.hoisted(() => ({
   sendGAEvent: vi.fn(),
   rememberRegistrationSuccess: vi.fn(),
+  flushRegistrationSuccess: vi.fn<() => Promise<void>>(),
 }))
 
 vi.mock('@/utils/var', async (importOriginal) => ({
@@ -44,6 +45,7 @@ vi.mock(
   async (importOriginal) => ({
     ...(await importOriginal()),
     rememberRegistrationSuccess: tracking.rememberRegistrationSuccess,
+    flushRegistrationSuccess: tracking.flushRegistrationSuccess,
   }),
 )
 // boundary: keeps real login requests independent of analytics.
@@ -119,6 +121,7 @@ beforeEach(() => {
   window.sessionStorage.removeItem('oauth_registration_ga_sent')
   setAnalyticsConsent('granted')
   tracking.rememberRegistrationSuccess.mockReturnValue(true)
+  tracking.flushRegistrationSuccess.mockResolvedValue(undefined)
   loginStatus.mockReset().mockImplementation((query) => ({
     logged_in: authenticated,
     redirect_url: authenticated ? (query?.redirect_url ?? null) : null,
@@ -274,21 +277,27 @@ async function resumeOAuthSignIn(newAccount: boolean) {
   expect(window.location.search).not.toContain('oauth_new_user')
 }
 
-it('records a new OAuth registration before the personal handoff', async () => {
+it('records a new End User registration without waiting for analytics delivery before the handoff', async () => {
+  tracking.flushRegistrationSuccess.mockReturnValue(new Promise(() => {}))
+
   await resumeOAuthSignIn(true)
   expect(tracking.sendGAEvent).toHaveBeenCalledExactlyOnceWith('user_registration_success', {
     method: 'oauth',
+    entry_mode: 'end_user',
   })
   expect(tracking.rememberRegistrationSuccess).toHaveBeenCalledExactlyOnceWith({
     method: 'oauth',
+    entryMode: 'end_user',
     utmInfo: null,
   })
+  expect(tracking.flushRegistrationSuccess).toHaveBeenCalledOnce()
 })
 
 it('does not track a returning OAuth user before the personal handoff', async () => {
   await resumeOAuthSignIn(false)
   expect(tracking.sendGAEvent).not.toHaveBeenCalled()
   expect(tracking.rememberRegistrationSuccess).not.toHaveBeenCalled()
+  expect(tracking.flushRegistrationSuccess).not.toHaveBeenCalled()
 })
 
 it('preserves personal mode and the complete return URL across OAuth', async () => {

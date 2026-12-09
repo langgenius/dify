@@ -1,5 +1,6 @@
 import type {
   RegistrationAttribution,
+  RegistrationEntryMode,
   RegistrationIntent,
   RegistrationMethod,
 } from './registration-session-state'
@@ -18,7 +19,7 @@ import {
   removeStoredRegistrationMarker,
   scheduleRegistrationFlushRetry,
 } from './registration-session-state'
-import { trackEvent } from './utils'
+import { flushEvents, trackEvent } from './utils'
 
 const REGISTRATION_MARKER_VERSION = 2
 const REGISTRATION_MARKER_TTL_MS = 24 * 60 * 60 * 1000
@@ -80,11 +81,13 @@ export const normalizeRegistrationAttribution = (
 
 const createRegistrationIntent = (
   method: RegistrationMethod,
+  entryMode: RegistrationEntryMode,
   utmInfo?: Record<string, unknown> | null,
 ): RegistrationIntent => ({
   registrationId: createRegistrationId(),
   occurredAt: Date.now(),
   method,
+  ...(entryMode === 'end_user' && { entryMode }),
   attribution: normalizeRegistrationAttribution(utmInfo) ?? {},
 })
 
@@ -113,9 +116,11 @@ const storeRegistrationIntent = (intent: RegistrationIntent) => {
 
 export const rememberRegistrationSuccess = ({
   method,
+  entryMode = 'console',
   utmInfo,
 }: {
   method: RegistrationMethod
+  entryMode?: RegistrationEntryMode
   utmInfo?: Record<string, unknown> | null
 }) => {
   const consent = getAnalyticsConsent()
@@ -126,7 +131,7 @@ export const rememberRegistrationSuccess = ({
 
   // Persist even while consent is unknown. Flush waits for grant + Amplitude init
   // + user identity, so a later full-page redirect still has the marker.
-  return storeRegistrationIntent(createRegistrationIntent(method, utmInfo))
+  return storeRegistrationIntent(createRegistrationIntent(method, entryMode, utmInfo))
 }
 
 export const coordinateRegistrationConsent = (consent: AnalyticsConsent) => {
@@ -162,6 +167,7 @@ const parsePendingRegistration = (raw: string): PendingRegistrationSuccessEvent 
     if (value.expiresAt !== value.occurredAt + REGISTRATION_MARKER_TTL_MS) return null
     if (!isRegistrationEventName(value.eventName)) return null
     if (!isRegistrationMethod(value.method)) return null
+    if (value.entryMode !== undefined && value.entryMode !== 'end_user') return null
     if (!isRegistrationAttribution(value.attribution)) return null
 
     const hasAttribution = Object.keys(value.attribution).length > 0
@@ -217,7 +223,7 @@ const runRegistrationFlush = async (generation: number) => {
         pending.eventName,
         {
           method: pending.method,
-          entry_mode: 'console',
+          entry_mode: pending.entryMode ?? 'console',
           ...pending.attribution,
           registration_id: pending.registrationId,
           event_version: REGISTRATION_MARKER_VERSION,
@@ -226,6 +232,11 @@ const runRegistrationFlush = async (generation: number) => {
         {
           insert_id: pending.registrationId,
           time: pending.occurredAt,
+          // A Console identity cookie may belong to someone other than the Web App account.
+          ...(pending.entryMode === 'end_user' && {
+            user_id: undefined,
+            device_id: pending.registrationId,
+          }),
         },
       )
     } catch {
@@ -235,6 +246,7 @@ const runRegistrationFlush = async (generation: number) => {
 
     let acknowledged = false
     try {
+      if (pending.entryMode === 'end_user') void flushEvents()?.promise.catch(() => undefined)
       const result: { code?: unknown } = await trackResult.promise
       acknowledged =
         typeof result.code === 'number' &&

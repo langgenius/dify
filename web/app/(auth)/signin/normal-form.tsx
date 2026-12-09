@@ -113,7 +113,8 @@ function NormalForm() {
     : isInviteLink
       ? isInvitationForCurrentAccount
       : isLoggedIn
-  const hasOAuthRegistrationOutcome = isEndUser && searchParams.has(OAUTH_NEW_USER_PARAM)
+  const hasOAuthRegistrationOutcome =
+    isEndUser && shouldRedirectLoggedInUser && searchParams.has(OAUTH_NEW_USER_PARAM)
   const isLoading =
     (isEndUser &&
       Boolean(accountInput) &&
@@ -237,7 +238,7 @@ function NormalForm() {
 
   return (
     <>
-      {hasOAuthRegistrationOutcome && <OAuthRegistrationAnalytics />}
+      {hasOAuthRegistrationOutcome && <OAuthRegistrationAnalytics entryMode="end_user" />}
       <div className="mx-auto mt-8 w-full">
         {isInviteLink ? (
           <div className="mx-auto w-full">
