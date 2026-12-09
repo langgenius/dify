@@ -60,8 +60,8 @@ _INJECTED_KWARGS: Final = frozenset({"ctx", "query", "body"})
 MULTIPART_HEADER_BYTES_PER_PART: Final = 1024
 
 # These decorators wrap a view without changing how it is called, so the signature
-# travels through them as ``P``: the decorated name keeps the view's own parameters,
-# and the checker stops seeing ``*args, **kwargs`` at every call site.
+# travels through them as ``**P``: the decorated name keeps the view's own
+# parameters, and the checker stops seeing ``*args, **kwargs`` at every call site.
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
 
@@ -75,7 +75,7 @@ def paginated(op: str) -> Callable[[Callable[_P, Any]], Callable[_P, Any]]:
     def decorator(view: Callable[_P, Any]) -> Callable[_P, Any]:
         @wraps(view)
         # ``kwargs`` is read by name here (the injected ``query``, the path args), so the
-        # wrapper stays generic over it; the decorator still hands back ``Callable[P, Any]``.
+        # wrapper stays generic over it; the decorator still hands back ``Callable[_P, Any]``.
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             result = view(*args, **kwargs)
             if not isinstance(result, PaginationEnvelope) or any(h.op == op for h in result.hints):
