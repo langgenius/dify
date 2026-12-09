@@ -31,7 +31,6 @@ from core.workflow.nodes.human_input.entities import (
     ParagraphInputConfig,
     SelectInputConfig,
 )
-from extensions.ext_database import db
 from factories.human_input_v2_form_presentation import build_service_api_form_presentation
 from fields.base import ResponseModel
 from fields.human_input_v2 import (
@@ -230,7 +229,7 @@ class WorkflowHumanInputFormApi(Resource):
     )
     @validate_app_token
     def get(self, app_model: App, form_token: str):
-        service = ServiceAPIHumanInputService(db.engine)
+        service = ServiceAPIHumanInputService(session_factory.get_session_maker())
         form = service.get_form_by_token(form_token)
         if form is None:
             v2_service = HumanInputSubmissionService(session_factory=session_factory.get_session_maker())
@@ -294,7 +293,7 @@ class WorkflowHumanInputFormApi(Resource):
     @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True))
     @model_validate(HumanInputFormSubmitPayload)
     def post(self, payload: HumanInputFormSubmitPayload, app_model: App, end_user: EndUser, form_token: str):
-        service = ServiceAPIHumanInputService(db.engine)
+        service = ServiceAPIHumanInputService(session_factory.get_session_maker())
         form = service.get_form_by_token(form_token)
         if form is None:
             v2_service = HumanInputSubmissionService(session_factory=session_factory.get_session_maker())
