@@ -1002,7 +1002,7 @@ export type PluginCategoryListResponse = {
 
 export type AccessPolicyList = {
   data?: Array<AccessPolicy>
-  pagination?: Pagination | null
+  pagination: Pagination
 }
 
 export type AccessPolicyCreateRequest = {
@@ -1056,7 +1056,7 @@ export type AgentAccessMatrix = {
 
 export type ResourceUserAccessPoliciesResponse = {
   data?: Array<ResourceUserAccessPolicies>
-  pagination?: Pagination | null
+  pagination: Pagination
 }
 
 export type ReplaceUserAccessPolicies = {
@@ -1112,7 +1112,7 @@ export type PermissionCatalogResponse = {
 
 export type RbacRoleList = {
   data?: Array<RbacRole>
-  pagination?: Pagination | null
+  pagination: Pagination
 }
 
 export type RoleUpsertRequest = {
@@ -1139,7 +1139,7 @@ export type CopyRoleParam = {
 
 export type MembersInRoleList = {
   data?: Array<MembersInRole>
-  pagination?: Pagination | null
+  pagination: Pagination
 }
 
 export type ReplaceBindingsRequest = {
@@ -1155,7 +1155,7 @@ export type AccessMatrixItem = {
 
 export type WorkspaceAccessMatrix = {
   items?: Array<AccessMatrixItem>
-  pagination?: Pagination | null
+  pagination: Pagination
 }
 
 export type SkillListResponse = {
