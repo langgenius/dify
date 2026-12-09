@@ -127,7 +127,7 @@ class TestCSVExtractor:
         assert docs[0].page_content == "id: source-1;body: hello"
         assert attempted_encodings == [None, "bad", "utf-8"]
 
-    def test_extract_autodetect_encoding_all_attempts_fail_returns_empty(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_extract_autodetect_encoding_all_attempts_fail_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
         extractor = CSVExtractor("dummy.csv", autodetect_encoding=True)
 
         def always_raise[**P](*args: P.args, **kwargs: P.kwargs) -> None:
@@ -136,7 +136,14 @@ class TestCSVExtractor:
         monkeypatch.setattr("builtins.open", always_raise)
         monkeypatch.setattr(csv_module, "detect_file_encodings", lambda _: [SimpleNamespace(encoding="bad")])
 
-        assert extractor.extract() == []
+        with pytest.raises(RuntimeError, match="all detected encodings failed"):
+            extractor.extract()
+
+    def test_extract_decodable_file_without_rows_returns_no_documents(self, tmp_path: Path) -> None:
+        file_path = tmp_path / "header-only.csv"
+        file_path.write_text("id,body\n", encoding="utf-8")
+
+        assert CSVExtractor(str(file_path), encoding="utf-8", autodetect_encoding=True).extract() == []
 
     def test_read_from_file_re_raises_csv_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
         extractor = CSVExtractor("dummy.csv")
