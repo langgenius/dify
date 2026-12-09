@@ -63,5 +63,11 @@ importPathRuleTester.run('prefer-relative-child-imports', rule, {
       output: "import { a } from './base/button'",
       errors,
     },
+    {
+      code: 'const page = import(`@/app/(console)/apps/page`)',
+      filename: 'web/app/(console)/layout.tsx',
+      output: 'const page = import(`./apps/page`)',
+      errors,
+    },
   ],
 })

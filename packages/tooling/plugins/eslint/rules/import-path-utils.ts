@@ -22,15 +22,45 @@ export function resolveWebSpecifier(specifier: string, currentFile: string) {
   return undefined
 }
 
-type SourceLiteral = Extract<Rule.Node, { type: 'Literal' }> & { value: string }
+/** A statically known import specifier, from a string literal or an expression-free template literal. */
+export type ImportSource = {
+  node: Rule.Node
+  value: string
+  /** Delimiter the specifier was written with: `'`, `"`, or a backtick. */
+  delimiter: string
+}
 
-/** Visits the static string source of every import, re-export, and literal dynamic import. */
+type SourceNode = {
+  type: string
+  value?: unknown
+  raw?: string
+  expressions?: unknown[]
+  quasis?: { value: { cooked?: string | null } }[]
+}
+
+function toImportSource(source: SourceNode | null | undefined): ImportSource | undefined {
+  if (!source) return undefined
+  if (source.type === 'Literal' && typeof source.value === 'string')
+    return {
+      node: source as Rule.Node,
+      value: source.value,
+      delimiter: source.raw?.[0] === '"' ? '"' : "'",
+    }
+  if (source.type === 'TemplateLiteral' && source.expressions?.length === 0) {
+    const cooked = source.quasis?.[0]?.value.cooked
+    if (typeof cooked === 'string')
+      return { node: source as Rule.Node, value: cooked, delimiter: '`' }
+  }
+  return undefined
+}
+
+/** Visits the static source of every import, re-export, and statically known dynamic import. */
 export function createImportSourceVisitor(
-  visit: (source: SourceLiteral) => void,
+  visit: (source: ImportSource) => void,
 ): Rule.RuleListener {
-  const check = (source: { type: string; value?: unknown } | null | undefined) => {
-    if (source?.type === 'Literal' && typeof source.value === 'string')
-      visit(source as SourceLiteral)
+  const check = (source: SourceNode | null | undefined) => {
+    const importSource = toImportSource(source)
+    if (importSource) visit(importSource)
   }
   return {
     ImportDeclaration: (node) => check(node.source),
@@ -40,8 +70,7 @@ export function createImportSourceVisitor(
   }
 }
 
-/** Replaces a string literal's contents while keeping its original quote style. */
-export function replaceSpecifier(fixer: Rule.RuleFixer, source: SourceLiteral, specifier: string) {
-  const quote = source.raw?.[0] === '"' ? '"' : "'"
-  return fixer.replaceText(source, `${quote}${specifier}${quote}`)
+/** Replaces an import source's contents while keeping its original delimiter. */
+export function replaceSpecifier(fixer: Rule.RuleFixer, source: ImportSource, specifier: string) {
+  return fixer.replaceText(source.node, `${source.delimiter}${specifier}${source.delimiter}`)
 }

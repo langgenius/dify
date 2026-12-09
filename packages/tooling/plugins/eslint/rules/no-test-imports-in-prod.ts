@@ -36,7 +36,11 @@ const rule: Rule.RuleModule = {
       const target = resolveWebSpecifier(source.value, currentFile)
       if (target === undefined || target.startsWith('../')) return
       if (isTestOnlyPath(target))
-        context.report({ node: source, messageId: 'testImport', data: { specifier: source.value } })
+        context.report({
+          node: source.node,
+          messageId: 'testImport',
+          data: { specifier: source.value },
+        })
     })
   },
 }

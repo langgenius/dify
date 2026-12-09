@@ -12,6 +12,7 @@ importPathRuleTester.run('no-test-imports-in-prod', rule, {
     { code: "import { x } from '@/utils/latest'", filename: 'web/app/page.tsx' },
     { code: "import { x } from './contest'", filename: 'web/app/page.tsx' },
     { code: 'const m = import(name)', filename: 'web/app/page.tsx' },
+    { code: `const m = import(\`@/test/\${name}\`)`, filename: 'web/app/page.tsx' },
     { code: "import { x } from '../test/utils'", filename: 'packages/dify-ui/src/a.ts' },
   ],
   invalid: [
@@ -52,6 +53,11 @@ importPathRuleTester.run('no-test-imports-in-prod', rule, {
     },
     {
       code: "const mod = import('@/test/i18n-mock')",
+      filename: 'web/features/foo/index.ts',
+      errors,
+    },
+    {
+      code: 'const mod = import(`@/test/i18n-mock`)',
       filename: 'web/features/foo/index.ts',
       errors,
     },

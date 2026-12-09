@@ -77,5 +77,11 @@ importPathRuleTester.run('no-cross-domain-parent-imports', rule, {
       output: "const mod = import('@/features/other/a')",
       errors,
     },
+    {
+      code: 'const types = import(`../workflow/types`)',
+      filename: 'web/app/components/tools/index.tsx',
+      output: 'const types = import(`@/app/components/workflow/types`)',
+      errors,
+    },
   ],
 })

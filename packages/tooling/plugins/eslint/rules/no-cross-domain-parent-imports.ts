@@ -53,7 +53,7 @@ const rule: Rule.RuleModule = {
       if (target === '..' || target.startsWith('../') || target === '.') return
       const alias = `@/${target}`
       context.report({
-        node: source,
+        node: source.node,
         messageId: 'crossDomain',
         data: { specifier: source.value, domain, alias },
         fix: (fixer) => replaceSpecifier(fixer, source, alias),

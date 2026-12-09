@@ -31,7 +31,7 @@ const rule: Rule.RuleModule = {
       if (!target.startsWith(`${currentDir}/`)) return
       const relative = `./${target.slice(currentDir.length + 1)}`
       context.report({
-        node: source,
+        node: source.node,
         messageId: 'preferRelative',
         data: { specifier: source.value, relative },
         fix: (fixer) => replaceSpecifier(fixer, source, relative),
