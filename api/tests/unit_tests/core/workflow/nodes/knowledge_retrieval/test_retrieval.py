@@ -307,6 +307,68 @@ def test_retriever_thread_exception_emits_skip_event_when_requested(
     assert documents == []
 
 
+_RERANKING_MODEL = {"reranking_provider_name": "langgenius/tongyi/tongyi", "reranking_model_name": "qwen3-vl-rerank"}
+
+
+@pytest.mark.parametrize(
+    ("stored_mode", "expected_mode", "expected_model"),
+    [
+        pytest.param(None, "reranking_model", _RERANKING_MODEL, id="null-mode"),
+        pytest.param(..., "reranking_model", _RERANKING_MODEL, id="missing-mode"),
+        pytest.param("reranking_model", "reranking_model", _RERANKING_MODEL, id="reranking-model"),
+        pytest.param("unknown_mode", "unknown_mode", None, id="unknown-mode"),
+    ],
+)
+def test_dataset_retrieval_treats_null_reranking_mode_as_reranking_model(
+    stored_mode: object,
+    expected_mode: str,
+    expected_model: dict[str, str] | None,
+) -> None:
+    """A stored ``reranking_mode: null`` with reranking on must rerank with the model, not fail validation."""
+    retrieval_model: dict[str, object] = {
+        "search_method": "semantic_search",
+        "reranking_enable": True,
+        "reranking_model": _RERANKING_MODEL,
+        "top_k": 3,
+        "score_threshold_enabled": False,
+    }
+    if stored_mode is not ...:
+        retrieval_model["reranking_mode"] = stored_mode
+    dataset = RetrievalDatasetSnapshot(
+        id=str(uuid4()),
+        tenant_id=str(uuid4()),
+        name="Refund policy",
+        description=None,
+        provider="dify",
+        retrieval_model=retrieval_model,
+        indexing_technique="high_quality",
+        embedding_model_provider="openai",
+        embedding_model="text-embedding-3-small",
+    )
+    internal_retrieval = create_autospec(InternalDatasetCandidateRetriever, instance=True, spec_set=True)
+    internal_retrieval.retrieve.return_value = []
+    search = CandidateSearch(
+        internal_retrieval=internal_retrieval,
+        external_retrieval=create_autospec(ExternalDatasetRetriever, instance=True, spec_set=True),
+        reranker=create_autospec(CandidateReranker, instance=True, spec_set=True),
+    )
+
+    search._retrieve_dataset(
+        dataset=dataset,
+        query="refund policy version",
+        top_k=4,
+        document_filter=None,
+        metadata_condition=None,
+        attachment_ids=None,
+    )
+
+    call = internal_retrieval.retrieve.call_args.kwargs
+    assert call["reranking_mode"] == expected_mode
+    expected_reranking_model = expected_model or {"reranking_provider_name": "", "reranking_model_name": ""}
+    assert call["reranking_model"] == expected_reranking_model
+    assert call["top_k"] == 3
+
+
 @pytest.mark.parametrize("phase", ["input", "output"])
 @pytest.mark.parametrize("unavailable", [False, True])
 def test_automatic_filters_propagate_model_moderation(
