@@ -1,8 +1,8 @@
 import type { AgentAppPartial } from '@dify/contracts/api/console/agent/types.gen'
 import type { ActionItem, AgentSearchResult, SearchQueryOptions } from './types'
 import { getI18n } from 'react-i18next'
+import AppIcon from '@/app/components/base/app-icon'
 import { consoleQuery } from '@/service/console'
-import AppIcon from '../../base/app-icon'
 
 function getAgentResults(agents: AgentAppPartial[]): AgentSearchResult[] {
   return agents.map((agent) => {

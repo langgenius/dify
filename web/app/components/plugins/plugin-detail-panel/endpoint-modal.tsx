@@ -5,11 +5,11 @@ import type {
   EndpointUpdatePayload,
   ProviderConfigType,
 } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { PluginDetail } from '../types'
 import type {
   CredentialFormSchema,
   TypeWithI18N,
-} from '../../header/account-setting/model-provider-page/declarations'
-import type { PluginDetail } from '../types'
+} from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -25,9 +25,9 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
+import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import Form from '@/app/components/header/account-setting/model-provider-page/model-modal/Form'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
-import { FormTypeEnum } from '../../header/account-setting/model-provider-page/declarations'
 import { ReadmeEntrance } from '../readme-panel/entrance'
 
 const NAME_FIELD = {

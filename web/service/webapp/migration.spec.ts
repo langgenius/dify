@@ -4,7 +4,7 @@ import {
   getAuthenticatedWebAppPassport,
   setWebAppPassport,
   startWebAppAccountSession,
-} from '../webapp-auth'
+} from '@/service/webapp-auth'
 import {
   claimWebAppMigration,
   getWebAppMigrationTarget,

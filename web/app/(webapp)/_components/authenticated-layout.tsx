@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react'
 import type { WebAppAddress } from '@/service/webapp-address'
-import { useQuery } from '@tanstack/react-query'
+import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useCallback, useEffect, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppUnavailable from '@/app/components/base/app-unavailable'
@@ -11,14 +11,15 @@ import { getWebAppEntryState, WebAppEntryContext } from '@/app/components/share/
 import WebAppSignInHandoff from '@/app/components/share/webapp-sign-in-handoff'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { usePathname, useRouter, useSearchParams } from '@/next/navigation'
-import { useGetUserCanAccessApp } from '@/service/access-control/use-app-access-control'
 import {
   webAppAccountStatusQueryOptions,
   webAppInfoQueryOptions,
   webAppMetaQueryOptions,
   webAppParamsQueryOptions,
 } from '@/service/share-queries'
+import { webAppQuery } from '@/service/webapp'
 import { getWebAppScopeKey, resolveWebAppAddress } from '@/service/webapp-address'
 import {
   expireWebAppAccountSession,
@@ -39,7 +40,6 @@ const AuthenticatedApp = ({
   const updateAppInfo = useWebAppStore((s) => s.updateAppInfo)
   const updateAppParams = useWebAppStore((s) => s.updateAppParams)
   const updateWebAppMeta = useWebAppStore((s) => s.updateWebAppMeta)
-  const updateUserCanAccessApp = useWebAppStore((s) => s.updateUserCanAccessApp)
   const authSession = useSyncExternalStore(
     subscribeWebAppAuthSession,
     getWebAppAuthSessionSnapshot,
@@ -67,15 +67,23 @@ const AuthenticatedApp = ({
     data: appMeta,
     error: appMetaError,
   } = useQuery(webAppMetaQueryOptions())
-  const { data: userCanAccessApp, error: useCanAccessAppError } = useGetUserCanAccessApp({
-    appId: appInfo?.app_id,
-    isInstalledApp: false,
+  const { data: webAppAuthEnabled } = useSuspenseQuery({
+    ...systemFeaturesQueryOptions(),
+    select: (systemFeatures) => systemFeatures.webapp_auth.enabled,
   })
+  const { data: userCanAccessApp, error: accessCheckError } = useQuery(
+    webAppQuery.webapp.permission.get.queryOptions({
+      input: webAppAuthEnabled && appInfo ? { query: { appId: appInfo.app_id } } : skipToken,
+      context: { address, authSession },
+    }),
+  )
+  const canAccessApp = webAppAuthEnabled ? userCanAccessApp?.result : true
   const entry = getWebAppEntryState({
+    app: appInfo,
     parameters: appParams,
     loginStatus,
     loginStatusError: Boolean(loginStatusError),
-    canAccess: userCanAccessApp?.result,
+    canAccess: canAccessApp,
     appDataReady: Boolean(
       appInfo &&
       appParams &&
@@ -84,24 +92,14 @@ const AuthenticatedApp = ({
       !isLoadingAppParams &&
       !isLoadingAppMeta,
     ),
-    hasError: Boolean(appInfoError || appParamsError || appMetaError || useCanAccessAppError),
+    hasError: Boolean(appInfoError || appParamsError || appMetaError || accessCheckError),
   })
 
   useEffect(() => {
     if (appInfo) updateAppInfo(appInfo)
     if (appParams) updateAppParams(appParams)
     if (appMeta) updateWebAppMeta(appMeta)
-    updateUserCanAccessApp(Boolean(userCanAccessApp && userCanAccessApp?.result))
-  }, [
-    appInfo,
-    appMeta,
-    appParams,
-    updateAppInfo,
-    updateAppParams,
-    updateUserCanAccessApp,
-    updateWebAppMeta,
-    userCanAccessApp,
-  ])
+  }, [appInfo, appMeta, appParams, updateAppInfo, updateAppParams, updateWebAppMeta])
 
   const router = useRouter()
   const pathname = usePathname()
@@ -147,10 +145,10 @@ const AuthenticatedApp = ({
       </div>
     )
   }
-  if (useCanAccessAppError) {
+  if (accessCheckError) {
     return (
       <div className="flex h-full items-center justify-center">
-        <AppUnavailable unknownReason={useCanAccessAppError.message} />
+        <AppUnavailable unknownReason={accessCheckError.message} />
       </div>
     )
   }

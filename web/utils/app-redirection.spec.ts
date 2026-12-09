@@ -3,8 +3,8 @@
  * Tests navigation path generation based on user permissions and app modes
  */
 
-import { AppACLPermission } from '@/utils/permission'
 import { getRedirection, getRedirectionPath } from './app-redirection'
+import { AppACLPermission } from './permission'
 
 describe('app-redirection', () => {
   /**
