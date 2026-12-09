@@ -1051,9 +1051,6 @@
     }
   },
   "web/app/components/base/chat/chat/question.tsx": {
-    "react/capitalized-calls": {
-      "count": 1
-    },
     "react/exhaustive-effect-dependencies": {
       "count": 1
     }
@@ -1113,11 +1110,6 @@
   "web/app/components/base/chat/embedded-chatbot/header/__tests__/index.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
-    }
-  },
-  "web/app/components/base/chat/embedded-chatbot/header/index.tsx": {
-    "react/capitalized-calls": {
-      "count": 3
     }
   },
   "web/app/components/base/chat/embedded-chatbot/hooks.tsx": {
@@ -1206,11 +1198,6 @@
   },
   "web/app/components/base/features/types.ts": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/file-thumb/index.tsx": {
-    "react/capitalized-calls": {
       "count": 1
     }
   },
@@ -1388,9 +1375,6 @@
     }
   },
   "web/app/components/base/markdown-blocks/form.tsx": {
-    "react/capitalized-calls": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -1459,9 +1443,6 @@
   "web/app/components/base/premium-badge/index.tsx": {
     "react/button-has-type": {
       "count": 1
-    },
-    "react/capitalized-calls": {
-      "count": 2
     }
   },
   "web/app/components/base/prompt-editor/__tests__/hooks.spec.tsx": {
@@ -2995,9 +2976,6 @@
     }
   },
   "web/app/components/plugins/marketplace/list/carousel.tsx": {
-    "react/capitalized-calls": {
-      "count": 1
-    },
     "react/exhaustive-effect-dependencies": {
       "count": 1
     },
