@@ -10,11 +10,11 @@ knowledge bases' own switches and the member's current permissions.
 ``KnowledgeAgentAccessService`` is the facade the MCP endpoints use; the console reaches the connection
 and consent modules through its own use cases. The work lives in:
 
-- ``clients``: the client registry (dynamic registration, metadata documents);
-- ``authorization``: the authorization server (consent, codes, token endpoint, revocation);
+- ``services.authorization_server``: clients, consent, codes, the token endpoint, grants and tokens;
+- ``profile``: what the authorization server needs to know about the knowledge endpoint;
 - ``authentication``: bearer authentication for the MCP endpoint;
 - ``grants``: connection management for the Console;
-- ``tokens`` and ``policy``: the rows behind a connection and what it may reach right now.
+- ``policy``: what a connection may reach right now.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from services.authorization_server import authorization
 from services.authorization_server.contracts import (
     AuthorizationRedis,
     AuthorizationUrls,
@@ -31,7 +32,6 @@ from services.authorization_server.contracts import (
     Clock,
     utcnow,
 )
-from services.knowledge_agent import authorization
 from services.knowledge_agent.authentication import KnowledgeAgentBearerAuthentication
 from services.knowledge_agent.components import build_knowledge_agent_components
 from services.knowledge_agent.contracts import (
@@ -42,6 +42,7 @@ from services.knowledge_agent.contracts import (
     KnowledgeAgentSpacePort,
 )
 from services.knowledge_agent.grants import TOKEN_HINT_LENGTH
+from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 
 __all__ = [
     "AUDIT_GRANT_CREATED",
@@ -92,12 +93,12 @@ class KnowledgeAgentAccessService:
     @staticmethod
     def protected_resource_metadata(urls: AuthorizationUrls) -> dict[str, Any]:
         """RFC 9728 metadata for the knowledge MCP endpoint."""
-        return authorization.protected_resource_metadata(urls)
+        return authorization.protected_resource_metadata(KNOWLEDGE_RESOURCE, urls)
 
     @staticmethod
     def authorization_server_metadata(urls: AuthorizationUrls) -> dict[str, Any]:
         """RFC 8414 metadata: PKCE S256 only, public clients, metadata documents and registration."""
-        return authorization.authorization_server_metadata(urls)
+        return authorization.authorization_server_metadata(KNOWLEDGE_RESOURCE, urls)
 
     def require_enabled(self) -> None:
         """Raise the 404 access error when this deployment does not offer agent connections."""

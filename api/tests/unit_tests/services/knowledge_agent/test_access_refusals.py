@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TypedDict
 
 import pytest
-from sqlalchemy import delete, event, select
+from sqlalchemy import delete, event, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.account import TenantAccountJoin
@@ -273,7 +273,7 @@ def test_a_code_presented_with_the_wrong_details_is_burnt_and_issues_nothing(
     # The code is gone for the rightful client too, and nothing is left to revoke on a replay.
     again = _token_error(world, code_form(flow))
     assert (again.error, again.description) == ("invalid_grant", "The authorization code is invalid or expired")
-    assert not [key for key in world.redis.values if key.startswith("knowledge_agent:code")]
+    assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
 
 
 def test_a_code_is_redeemed_with_the_redirect_uri_it_was_issued_for(world: World) -> None:
@@ -318,6 +318,18 @@ def test_a_member_who_left_the_workspace_cannot_refresh(world: World) -> None:
     )
     assert (gone.error, gone.description) == ("invalid_grant", "The refresh token is no longer valid")
     assert world.service.authenticate(tokens["access_token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
+
+
+def test_a_grant_of_another_resource_cannot_be_refreshed_here(world: World) -> None:
+    client_id = register(world)
+    tokens = exchange(world, authorize(world, client_id=client_id, spaces=["kb-handbook"]))
+    with world.sessions.begin() as session:
+        session.execute(update(OAuthGrant).values(resource="/openapi/v1"))
+    foreign = _token_error(
+        world, {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id}
+    )
+    assert (foreign.error, foreign.description) == ("invalid_grant", "The refresh token is invalid")
+    assert len(_live_grants(world)) == 1
 
 
 def test_revocation_needs_a_token_and_an_access_token_ends_the_connection_too(world: World) -> None:
@@ -571,7 +583,7 @@ def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_get_a
     mine = world.grants.list_mine(account_id=world.member, tenant_id=world.tenant, urls=URLS)
     assert mine["available"] is False
     assert [grant["name"] for grant in mine["grants"]] == ["CI"]
-    assert not [key for key in world.redis.values if key.startswith("knowledge_agent:code")]
+    assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
 
     world.deployment.on = True
     world.service.require_enabled()
@@ -630,7 +642,7 @@ def test_the_workspace_switch_stops_new_and_existing_connections_until_it_is_tur
             urls=URLS,
         )
     assert (approved.value.status, approved.value.code) == (403, "agent_access_disabled")
-    assert not [key for key in world.redis.values if key.startswith("knowledge_agent:code")]
+    assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
     assert (
         world.grants.list_mine(account_id=world.member, tenant_id=world.tenant, urls=URLS)["agent_access_enabled"]
         is False

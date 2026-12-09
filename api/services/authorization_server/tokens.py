@@ -1,6 +1,6 @@
-"""Connections and their tokens: the rows behind every knowledge-agent bearer.
+"""Connections and their tokens: the rows behind every bearer the authorization server issues.
 
-One ``OAuthGrant`` per connection, one ``dfok_`` row in ``oauth_access_tokens`` per grant
+One ``OAuthGrant`` per connection, one row in ``oauth_access_tokens`` per grant
 (rotated in place) and, for OAuth connections, rotating refresh tokens. Every method works inside
 the caller's session, so issuing and revoking stay atomic with whatever decided them.
 
@@ -24,19 +24,11 @@ from sqlalchemy.orm import Session
 
 from libs.oauth_bearer import invalidate_oauth_token_cache
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
-from models.knowledge_agent import KnowledgeAgentGrantSpace
 from models.oauth import OAuthAccessToken, OAuthGrant, OAuthRefreshToken
 from repositories.oauth_grant_repository import revoke_oauth_grant
 from services.authorization_server.contracts import AuthorizationRedis, Clock
 from services.authorization_server.oauth import ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS, sha256_hex
-from services.knowledge_agent.contracts import AUDIT_GRANT_CREATED, AUDIT_GRANT_REVOKED
-from services.knowledge_agent.oauth import (
-    ACCESS_TOKEN_PREFIX,
-    DEFAULT_KNOWLEDGE_AGENT_SCOPE,
-    REFRESH_TOKEN_PREFIX,
-    RESOURCE_PATH,
-    TOKEN_ROW_CLIENT_ID,
-)
+from services.authorization_server.profile import ResourceSpec
 from services.oauth_device_contracts import ACCOUNT_ISSUER_SENTINEL
 
 logger = logging.getLogger(__name__)
@@ -54,10 +46,11 @@ def member_active(session: Session, grant: OAuthGrant) -> bool:
     return status == AccountStatus.ACTIVE and member is not None
 
 
-class KnowledgeAgentTokenStore:
-    """Creates and ends connections and mints their bearers, keeping the bearer cache in step."""
+class GrantStore:
+    """Creates and ends one resource's connections and mints their bearers, keeping the bearer cache in step."""
 
-    def __init__(self, *, redis_client: AuthorizationRedis, clock: Clock) -> None:
+    def __init__(self, *, spec: ResourceSpec, redis_client: AuthorizationRedis, clock: Clock) -> None:
+        self._spec = spec
         self._redis = redis_client
         self._now = clock
 
@@ -70,12 +63,11 @@ class KnowledgeAgentTokenStore:
         kind: str,
         name: str,
         scopes: list[str],
-        space_ids: list[str],
         client_ref: str | None,
         expires_at: datetime | None,
         grant_id: str | None = None,
     ) -> OAuthGrant:
-        """Insert a connection with its chosen knowledge bases and write the audit record.
+        """Insert a connection to the store's resource and write the audit record.
 
         ``grant_id`` lets the caller fix the id before the row exists (the token endpoint reserves
         it against authorization-code replay); otherwise the model generates one.
@@ -83,10 +75,10 @@ class KnowledgeAgentTokenStore:
         grant = OAuthGrant(
             tenant_id=tenant_id,
             account_id=account_id,
-            resource=RESOURCE_PATH,
+            resource=self._spec.path,
             kind=kind,
             name=name[:255],
-            scope=" ".join(scopes) or DEFAULT_KNOWLEDGE_AGENT_SCOPE,
+            scope=" ".join(scopes) or self._spec.default_scope,
             client_ref=client_ref,
             expires_at=expires_at,
         )
@@ -94,13 +86,9 @@ class KnowledgeAgentTokenStore:
             grant.id = grant_id
         session.add(grant)
         session.flush()
-        session.add_all(
-            KnowledgeAgentGrantSpace(grant_id=grant.id, control_space_id=space_id, tenant_id=tenant_id)
-            for space_id in space_ids
-        )
         logger.info(
             "audit: %s grant_id=%s kind=%s",
-            AUDIT_GRANT_CREATED,
+            self._spec.audit_grant_created,
             grant.id,
             kind,
             extra={"audit": True, "grant_id": grant.id, "account_id": account_id, "tenant_id": tenant_id},
@@ -115,7 +103,7 @@ class KnowledgeAgentTokenStore:
         if revocation.newly_revoked:
             logger.info(
                 "audit: %s grant_id=%s reason=%s",
-                AUDIT_GRANT_REVOKED,
+                self._spec.audit_grant_revoked,
                 grant_id,
                 reason,
                 extra={"audit": True, "grant_id": grant_id, "reason": reason},
@@ -123,16 +111,16 @@ class KnowledgeAgentTokenStore:
 
     def upsert_bearer(self, session: Session, grant: OAuthGrant, expires_at: datetime) -> str:
         """One bearer row per connection, rotated in place like the device-flow tokens."""
-        token = f"{ACCESS_TOKEN_PREFIX}{secrets.token_urlsafe(32)}"
+        token = f"{self._spec.access_token_prefix}{secrets.token_urlsafe(32)}"
         row = session.scalar(sa.select(OAuthAccessToken).where(OAuthAccessToken.grant_id == grant.id).with_for_update())
         previous_hash = row.token_hash if row else None
         if row is None:
             account = session.get(Account, grant.account_id)
             row = OAuthAccessToken(
                 subject_email=account.email if account else "",
-                client_id=TOKEN_ROW_CLIENT_ID,
+                client_id=self._spec.token_row_client_id,
                 device_label=self._token_row_label(session, grant),
-                prefix=ACCESS_TOKEN_PREFIX,
+                prefix=self._spec.access_token_prefix,
                 expires_at=expires_at,
                 subject_issuer=ACCOUNT_ISSUER_SENTINEL,
                 account_id=grant.account_id,
@@ -162,7 +150,7 @@ class KnowledgeAgentTokenStore:
             try:
                 invalidate_oauth_token_cache(redis, token_hash)
             except RedisError:
-                logger.warning("knowledge agent bearer cache entry was not dropped after rotation", exc_info=True)
+                logger.warning("OAuth bearer cache entry was not dropped after rotation", exc_info=True)
 
         event.listen(session, "after_commit", invalidate, once=True)
 
@@ -170,7 +158,7 @@ class KnowledgeAgentTokenStore:
         """Rotate the access token, add a refresh token and return the RFC 6749 token response."""
         now = self._now()
         access_token = self.upsert_bearer(session, grant, now + timedelta(seconds=ACCESS_TOKEN_TTL_SECONDS))
-        refresh_token = f"{REFRESH_TOKEN_PREFIX}{secrets.token_urlsafe(32)}"
+        refresh_token = f"{self._spec.refresh_token_prefix}{secrets.token_urlsafe(32)}"
         session.add(
             OAuthRefreshToken(
                 grant_id=grant.id,

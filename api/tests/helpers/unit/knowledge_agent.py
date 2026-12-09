@@ -24,14 +24,15 @@ from typing_extensions import TypedDict
 from enums.account import TenantAccountRole
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
+from services.authorization_server.authorization import AuthorizationServer
 from services.authorization_server.clients import ClientRegistry
 from services.authorization_server.contracts import AuthorizationUrls, utcnow
+from services.authorization_server.tokens import GrantStore
 from services.knowledge_agent.access_service import KnowledgeAgentAccessService
-from services.knowledge_agent.authorization import KnowledgeAgentAuthorizationServer
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
 from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
-from services.knowledge_agent.tokens import KnowledgeAgentTokenStore
+from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.document_detail.adapters import RemoteDocumentDetailGateway
@@ -515,7 +516,7 @@ class World:
     admin_account: Account
     service: KnowledgeAgentAccessService
     grants: KnowledgeAgentGrantConsole
-    authorization: KnowledgeAgentAuthorizationServer
+    authorization: AuthorizationServer
     sessions: sessionmaker[Session]
     redis: FakeRedis
     spaces: FakeSpaces
@@ -569,7 +570,7 @@ def knowledge_agent_world(
     )
     # The Console half, wired as the composition root does, over the same records, Redis and clock.
     policy = KnowledgeAgentAccessPolicy(session_maker=session_factory, spaces=spaces, enabled=lambda: deployment.on)
-    tokens = KnowledgeAgentTokenStore(redis_client=redis, clock=clock)
+    tokens = GrantStore(spec=KNOWLEDGE_RESOURCE, redis_client=redis, clock=clock)
     clients = ClientRegistry(
         session_maker=session_factory,
         redis_client=redis,
@@ -578,12 +579,13 @@ def knowledge_agent_world(
         clock=clock,
     )
     grants = KnowledgeAgentGrantConsole(session_maker=session_factory, tokens=tokens, policy=policy, clock=clock)
-    authorization = KnowledgeAgentAuthorizationServer(
+    authorization = AuthorizationServer(
+        spec=KNOWLEDGE_RESOURCE,
+        policy=KnowledgeAgentResourcePolicy(policy),
         session_maker=session_factory,
         redis_client=redis,
         clients=clients,
         tokens=tokens,
-        policy=policy,
         clock=clock,
     )
     try:

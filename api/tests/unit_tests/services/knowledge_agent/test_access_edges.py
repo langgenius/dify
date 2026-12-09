@@ -17,6 +17,7 @@ from models.account import Tenant
 from models.knowledge_agent import KnowledgeAgentGrantSpace
 from models.oauth import OAuthAccessToken, OAuthGrant, OAuthRefreshToken
 from services import knowledge_agent
+from services.authorization_server.authorization import CODE_REPLAY_MEMORY_SECONDS
 from services.authorization_server.clients import (
     CLIENT_METADATA_MAX_BYTES,
     DCR_GLOBAL_PER_HOUR,
@@ -27,7 +28,6 @@ from services.authorization_server.clients import (
 from services.authorization_server.contracts import AccessError
 from services.authorization_server.oauth import OAuthError, sha256_hex
 from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
-from services.knowledge_agent.authorization import CODE_REPLAY_MEMORY_SECONDS
 from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
@@ -56,7 +56,7 @@ class InterleavingRedis(FakeRedis):
     def delete(self, *names: str | bytes) -> int:
         removed = super().delete(*names)
         callback = self.after_code_delete
-        if callback is not None and any(str(name).startswith("knowledge_agent:code:") for name in names):
+        if callback is not None and any(str(name).startswith("authorization_server:code:") for name in names):
             self.after_code_delete = None
             callback()
         return removed
@@ -246,7 +246,7 @@ def test_the_used_marker_is_reserved_before_the_code_is_deleted(world: World, re
     redis.after_code_delete = lambda: seen.append(dict(redis.values))
     exchange(world, flow)
     [snapshot] = seen
-    used = [key for key in snapshot if key.startswith("knowledge_agent:code_used:")]
+    used = [key for key in snapshot if key.startswith("authorization_server:code_used:")]
     assert len(used) == 1
     # It names the connection the redemption then created, and outlives the code itself.
     assert _live_grants(world) == [snapshot[used[0]]]
@@ -286,7 +286,7 @@ def test_a_failed_redemption_burns_the_code_without_leaving_a_replay_marker(worl
     with pytest.raises(OAuthError) as retry:
         exchange(world, flow)
     assert retry.value.description == "The authorization code is invalid or expired"
-    assert [key for key in world.redis.values if key.startswith("knowledge_agent:code")] == []
+    assert [key for key in world.redis.values if key.startswith("authorization_server:code")] == []
     assert _live_grants(world) == []
 
 

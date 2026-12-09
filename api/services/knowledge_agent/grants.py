@@ -13,14 +13,16 @@ from models.account import Account
 from models.knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
 from models.oauth import OAuthClient, OAuthGrant
 from services.authorization_server.contracts import AccessError, AuthorizationUrls, Clock, aware
+from services.authorization_server.tokens import GrantStore
 from services.knowledge_agent.contracts import is_workspace_admin
 from services.knowledge_agent.oauth import (
     DEFAULT_KNOWLEDGE_AGENT_SCOPE,
     PERSONAL_TOKEN_DEFAULT_DAYS,
     PERSONAL_TOKEN_MAX_DAYS,
+    RESOURCE_PATH,
 )
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
-from services.knowledge_agent.tokens import KnowledgeAgentTokenStore
+from services.knowledge_agent.profile import add_grant_spaces
 
 TOKEN_HINT_LENGTH = 4
 # The shared bearer table requires an expiry; a personal token that never expires gets this one.
@@ -34,7 +36,7 @@ class KnowledgeAgentGrantConsole:
         self,
         *,
         session_maker: sessionmaker[Session],
-        tokens: KnowledgeAgentTokenStore,
+        tokens: GrantStore,
         policy: KnowledgeAgentAccessPolicy,
         clock: Clock,
     ) -> None:
@@ -88,10 +90,10 @@ class KnowledgeAgentGrantConsole:
                 kind="personal",
                 name=name,
                 scopes=[DEFAULT_KNOWLEDGE_AGENT_SCOPE],
-                space_ids=space_ids,
                 client_ref=None,
                 expires_at=expires_at,
             )
+            add_grant_spaces(session, grant, space_ids)
             # The bearer row needs a date; the grant, which is what gets checked, carries "never".
             token = self._tokens.upsert_bearer(session, grant, expires_at or _NEVER_EXPIRES)
             grant.token_hint = token[-TOKEN_HINT_LENGTH:]
@@ -111,16 +113,15 @@ class KnowledgeAgentGrantConsole:
             account_id=account_id, tenant_id=tenant_id, raw=body.get("knowledge_base_ids")
         )
         with self._sessions.begin() as session:
-            self._owned_live_grant(session, account_id=account_id, tenant_id=tenant_id, grant_id=grant_id, lock=True)
+            grant = self._owned_live_grant(
+                session, account_id=account_id, tenant_id=tenant_id, grant_id=grant_id, lock=True
+            )
             session.execute(
                 sa.delete(KnowledgeAgentGrantSpace)
                 .where(KnowledgeAgentGrantSpace.grant_id == grant_id)
                 .execution_options(synchronize_session=False)
             )
-            session.add_all(
-                KnowledgeAgentGrantSpace(grant_id=grant_id, control_space_id=space_id, tenant_id=tenant_id)
-                for space_id in space_ids
-            )
+            add_grant_spaces(session, grant, space_ids)
         return self._live_view(grant_id)
 
     def revoke_grant(self, *, account_id: str, tenant_id: str, role: str | None, grant_id: str) -> None:
@@ -173,6 +174,7 @@ class KnowledgeAgentGrantConsole:
     def _find_grant(session: Session, *, tenant_id: str, grant_id: str, lock: bool = False) -> OAuthGrant:
         statement = sa.select(OAuthGrant).where(
             OAuthGrant.id == grant_id,
+            OAuthGrant.resource == RESOURCE_PATH,
             OAuthGrant.tenant_id == tenant_id,
             OAuthGrant.revoked_at.is_(None),
         )
@@ -198,6 +200,7 @@ class KnowledgeAgentGrantConsole:
             sa.select(OAuthGrant)
             .where(
                 *where,
+                OAuthGrant.resource == RESOURCE_PATH,
                 OAuthGrant.revoked_at.is_(None),
                 sa.or_(OAuthGrant.expires_at.is_(None), OAuthGrant.expires_at > now),
             )

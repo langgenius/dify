@@ -2720,10 +2720,11 @@ forbidden_modules =
     extensions.ext_storage
     models
     repositories
+    services.authorization_server.authorization
     services.authorization_server.clients
+    services.authorization_server.tokens
     services.file_scan
     services.knowledge_agent.access_service
-    services.knowledge_agent.authorization
     services.knowledge_agent.grants
     services.knowledge_fs.agent_access.adapters
     services.knowledge_fs.app_binding_management

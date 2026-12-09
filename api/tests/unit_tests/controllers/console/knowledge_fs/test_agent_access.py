@@ -21,15 +21,16 @@ from enums.account import TenantAccountRole
 from libs.exception import RelayedHTTPError
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
+from services.authorization_server.authorization import AuthorizationServer
 from services.authorization_server.clients import ClientRegistry
 from services.authorization_server.contracts import AccessError, utcnow
+from services.authorization_server.tokens import GrantStore
 from services.knowledge_agent import knowledge_agent_urls
 from services.knowledge_agent.access_service import KnowledgeAgentPrincipal
-from services.knowledge_agent.authorization import KnowledgeAgentAuthorizationServer
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
 from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
-from services.knowledge_agent.tokens import KnowledgeAgentTokenStore
+from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
 from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections, KnowledgeAgentConsent
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
@@ -72,7 +73,7 @@ def _knowledge_fs(world: World) -> _KnowledgeFS:
     policy = KnowledgeAgentAccessPolicy(
         session_maker=world.sessions, spaces=world.spaces, enabled=lambda: world.deployment.on
     )
-    tokens = KnowledgeAgentTokenStore(redis_client=world.redis, clock=utcnow)
+    tokens = GrantStore(spec=KNOWLEDGE_RESOURCE, redis_client=world.redis, clock=utcnow)
     clients = ClientRegistry(
         session_maker=world.sessions,
         redis_client=world.redis,
@@ -85,12 +86,13 @@ def _knowledge_fs(world: World) -> _KnowledgeFS:
             grants=KnowledgeAgentGrantConsole(session_maker=world.sessions, tokens=tokens, policy=policy, clock=utcnow)
         ),
         agent_consent=KnowledgeAgentConsent(
-            server=KnowledgeAgentAuthorizationServer(
+            server=AuthorizationServer(
+                spec=KNOWLEDGE_RESOURCE,
+                policy=KnowledgeAgentResourcePolicy(policy),
                 session_maker=world.sessions,
                 redis_client=world.redis,
                 clients=clients,
                 tokens=tokens,
-                policy=policy,
                 clock=utcnow,
             )
         ),
@@ -378,7 +380,7 @@ def test_denying_sends_the_browser_back_without_a_code(app: Flask, signed_in: Si
     assert query["error"] == ["access_denied"]
     assert query["state"] == ["state-1"]
     assert "code" not in query
-    assert not [key for key in world.redis.values if key.startswith("knowledge_agent:code")]
+    assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
 
 
 def test_a_decision_the_service_refuses_keeps_its_code_and_details(app: Flask, signed_in: SignedIn) -> None:
@@ -399,7 +401,7 @@ def test_a_decision_the_service_refuses_keeps_its_code_and_details(app: Flask, s
     foreign = decide(redirect_uri="https://evil.example/cb")
     assert (foreign["status"], foreign["code"]) == (422, "invalid_redirect_uri")
     assert "details" not in foreign
-    assert not [key for key in world.redis.values if key.startswith("knowledge_agent:code")]
+    assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
 
     with app.test_request_context(
         "/console/api/knowledge-fs/agent-access/authorize",

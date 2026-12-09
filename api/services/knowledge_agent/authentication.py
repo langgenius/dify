@@ -26,6 +26,7 @@ from models.oauth import OAuthAccessToken, OAuthClient, OAuthGrant
 from services.authorization_server.contracts import AuthorizationRedis, Clock, aware
 from services.authorization_server.oauth import sha256_hex
 from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
+from services.knowledge_agent.oauth import RESOURCE_PATH
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 
 _TOUCH_INTERVAL = timedelta(minutes=5)
@@ -89,7 +90,7 @@ class KnowledgeAgentBearerAuthentication:
                     KnowledgeAgentWorkspaceSetting.tenant_id == OAuthGrant.tenant_id,
                 )
                 .outerjoin(OAuthClient, OAuthClient.id == OAuthGrant.client_ref)
-                .where(OAuthAccessToken.id == str(context.token_id))
+                .where(OAuthAccessToken.id == str(context.token_id), OAuthGrant.resource == RESOURCE_PATH)
                 .limit(1)
             ).first()
             if found is None:

@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.knowledge_agent import KnowledgeAgentWorkspaceSetting
-from services.authorization_server.contracts import AccessError
+from services.authorization_server.contracts import AccessError, access_unavailable
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal, KnowledgeAgentSpacePort
 from services.knowledge_agent.oauth import MAX_GRANT_KNOWLEDGE_BASES
 
@@ -37,7 +37,7 @@ class KnowledgeAgentAccessPolicy:
     def require_enabled(self) -> None:
         """Answer 404 on Console and registration calls when the deployment switch is off."""
         if not self._enabled():
-            raise AccessError(404, "agent_access_unavailable", "Agent connections are not enabled")
+            raise access_unavailable()
 
     @staticmethod
     def workspace_enabled_in(session: Session, tenant_id: str) -> bool:

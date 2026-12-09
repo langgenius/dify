@@ -25,6 +25,11 @@ class AccessError(Exception):
         self.details = details or {}
 
 
+def access_unavailable() -> AccessError:
+    """The refusal of a Console or registration call while the deployment does not offer the resource."""
+    return AccessError(404, "agent_access_unavailable", "Agent connections are not enabled")
+
+
 @dataclass(frozen=True, slots=True)
 class AuthorizationUrls:
     """Public URLs of one protected resource and its OAuth endpoints, as the request reaches this deployment."""
