@@ -7,15 +7,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import BinaryIO
 from urllib.parse import urlsplit
-from uuid import uuid4
 
 from pydantic import ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
 from configs import dify_config
-from constants.model_template import default_app_templates
 from core.db.session_factory import session_factory
+from domain.app_quota import AppQuotaAllowance
 from extensions.ext_storage import storage
 from libs.datetime_utils import naive_utc_now
 from models import Account
@@ -30,7 +29,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.model import App, AppMode, AppModelConfig, IconType, UploadFile
 from repositories.agent.agent_runtime_app import create_backing_agent_for_app
-from repositories.app_quota_repository import admit_app_quota_growth
+from repositories.app_quota_repository import create_app_record
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.dsl_entities import AgentAppDsl, AgentPackage, AgentPackageMetadata
 from services.agent.dsl_service import AgentDslService
@@ -209,7 +208,7 @@ class RosterAgentPackageImporter:
 
         try:
             # Resolve billing and preflight quota before uploading package members or opening the write transaction.
-            quota_limit = AppQuotaService.check_preflight_quota(
+            quota = AppQuotaService.check_preflight_quota(
                 tenant_id=tenant_id,
                 added_slots=1,
                 session_factory=session_factory.create_session,
@@ -266,7 +265,7 @@ class RosterAgentPackageImporter:
                 site_data=site_data,
                 allow_premium_site_settings=allow_premium_site_settings,
                 soul=resolved_soul,
-                quota_limit=quota_limit,
+                quota=quota,
             )
         except Exception as exc:
             if isinstance(exc, IntegrityError) and "roster_unique_name" in str(exc):
@@ -316,38 +315,39 @@ class RosterAgentPackageImporter:
         allow_premium_site_settings: bool,
         app_metadata: AgentPackageMetadata | None = None,
         site_data: SiteDsl | None = None,
-        quota_limit: int | None = None,
+        quota: AppQuotaAllowance,
     ) -> tuple[str, str]:
         with session_factory.create_session() as session, session.begin():
-            admit_app_quota_growth(
-                session,
-                tenant_id=tenant_id,
-                quota_limit=quota_limit,
-                added_slots=1,
-            )
             name = AgentDslService(session).unique_roster_name(tenant_id=tenant_id, requested=metadata.name)
-            app = App(**default_app_templates[AppMode.AGENT]["app"])
-            app.id = str(uuid4())
-            app.tenant_id = tenant_id
-            app.name = name
-            app.description = metadata.description
-            app.icon_type = DEFAULT_ICON_TYPE
-            app.icon = DEFAULT_ICON
-            app.icon_background = DEFAULT_ICON_BACKGROUND
             app_metadata = app_metadata or metadata
+            resolved_icon_type = DEFAULT_ICON_TYPE
+            resolved_icon = DEFAULT_ICON
+            resolved_icon_background = DEFAULT_ICON_BACKGROUND
             if app_metadata.icon_type in {item.value for item in IconType} and is_valid_image_icon(
                 session=session, tenant_id=tenant_id, icon_type=app_metadata.icon_type, icon=app_metadata.icon
             ):
-                app.icon_type = IconType(app_metadata.icon_type)
-                app.icon = app_metadata.icon or DEFAULT_ICON
-                app.icon_background = app_metadata.icon_background or DEFAULT_ICON_BACKGROUND
-            app.api_rph = 0
-            app.api_rpm = 0
-            app.max_active_requests = None
-            app.created_by = account.id
-            app.maintainer = account.id
-            app.updated_by = account.id
-            session.add(app)
+                resolved_icon_type = IconType(app_metadata.icon_type)
+                resolved_icon = app_metadata.icon or DEFAULT_ICON
+                resolved_icon_background = app_metadata.icon_background or DEFAULT_ICON_BACKGROUND
+            app = create_app_record(
+                session,
+                tenant_id=tenant_id,
+                name=name,
+                description=metadata.description,
+                mode=AppMode.AGENT,
+                enable_site=False,
+                enable_api=False,
+                icon_type=resolved_icon_type,
+                icon=resolved_icon,
+                icon_background=resolved_icon_background,
+                api_rph=0,
+                api_rpm=0,
+                max_active_requests=None,
+                created_by=account.id,
+                maintainer=account.id,
+                updated_by=account.id,
+                quota=quota,
+            )
 
             app_model_config = AppModelConfig(app_id=app.id, created_by=account.id, updated_by=account.id)
             session.add(app_model_config)
@@ -367,6 +367,7 @@ class RosterAgentPackageImporter:
                 source=AgentSource.IMPORTED,
                 initial_soul=soul,
                 revision_operation=AgentConfigRevisionOperation.IMPORT_PACKAGE,
+                quota=quota,
             )
             if metadata.icon_type in {item.value for item in AgentIconType} and is_valid_image_icon(
                 session=session, tenant_id=tenant_id, icon_type=metadata.icon_type, icon=metadata.icon

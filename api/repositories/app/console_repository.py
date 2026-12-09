@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from constants.trigger import TRIGGER_NODE_TYPES
 from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from core.app.public_runtime import published_app_filter
+from domain.app_quota import AppQuotaAllowance
 from libs.datetime_utils import naive_utc_now
 from libs.pagination import PaginatedResult, paginate_query
 from machinery.context import AppRequestContext, RequestContext
@@ -49,6 +50,7 @@ from models.workflow import Workflow
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.app.response import app_record, app_summary
 from repositories.app_definition_query_repository import load_app_parameter_config
+from repositories.app_quota_repository import create_app_record
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.tag_repository import TagRepository
 from services.agent.errors import (
@@ -1012,27 +1014,41 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
 
     @staticmethod
     def insert_app_record(
-        tenant_id: str, params: CreateAppParams, account: Account, settings: AppCreationSettings, *, session: Session
+        tenant_id: str,
+        params: CreateAppParams,
+        account: Account,
+        settings: AppCreationSettings,
+        *,
+        session: Session,
+        quota: AppQuotaAllowance,
     ) -> App:
         """Persist the App aggregate and required records before any external creation hooks."""
         app_mode = AppMode.value_of(params.mode)
-        app = App(**settings.app)
-        app.name = params.name
-        app.description = params.description or ""
-        app.mode = app_mode
-        app.icon_type = IconType(params.icon_type) if params.icon_type else IconType.EMOJI
-        app.icon = params.icon
-        app.icon_background = params.icon_background
-        app.tenant_id = tenant_id
-        app.api_rph = params.api_rph
-        app.api_rpm = params.api_rpm
-        app.max_active_requests = params.max_active_requests
-        app.created_by = account.id
-        app.maintainer = account.id
-        app.updated_by = account.id
-
-        session.add(app)
-        session.flush()
+        app_settings = settings.app
+        app = create_app_record(
+            session,
+            tenant_id=tenant_id,
+            name=params.name,
+            description=params.description or "",
+            mode=app_mode,
+            enable_site=bool(app_settings.get("enable_site", app_mode != AppMode.AGENT)),
+            enable_api=bool(app_settings.get("enable_api", app_mode != AppMode.AGENT)),
+            icon_type=IconType(params.icon_type) if params.icon_type else IconType.EMOJI,
+            icon=params.icon,
+            icon_background=params.icon_background,
+            api_rph=params.api_rph,
+            api_rpm=params.api_rpm,
+            is_demo=bool(app_settings.get("is_demo", False)),
+            is_public=bool(app_settings.get("is_public", False)),
+            is_universal=bool(app_settings.get("is_universal", False)),
+            max_active_requests=params.max_active_requests,
+            created_by=account.id,
+            maintainer=account.id,
+            updated_by=account.id,
+            use_icon_as_answer_icon=bool(app_settings.get("use_icon_as_answer_icon", False)),
+            status=app_settings.get("status", AppStatus.NORMAL),
+            quota=quota,
+        )
         if app.icon_type == IconType.IMAGE and app.icon:
             lock_and_validate_owned_upload_files_in_session(
                 session,

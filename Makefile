@@ -81,6 +81,7 @@ lint:
 	@uv run --project api --dev ruff check --fix ./api
 	@$(MAKE) api-contract-lint
 	@uv run --project api python scripts/check_no_spec_mock.py
+	@uv run --project api python scripts/check_no_direct_app_or_agent_instantiation.py
 	@uv run --project api python scripts/check_no_new_base_model.py
 	@uv run --project api python scripts/check_no_new_constructor_bypass.py
 	@uv run --project api python scripts/check_no_new_cast.py

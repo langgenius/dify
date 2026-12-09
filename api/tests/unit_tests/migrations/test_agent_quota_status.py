@@ -1,4 +1,4 @@
-"""Migration, shared resource projection, and timestamp-preservation tests for SNP-1304."""
+"""Migration, additive quota counting, and timestamp-preservation tests for SNP-1304."""
 
 from __future__ import annotations
 
@@ -20,12 +20,6 @@ from sqlalchemy.orm import Session
 
 from models.account import Tenant
 from models.agent import Agent, AgentKind, AgentQuotaStatus, AgentScope, AgentSource, AgentStatus
-from models.app_quota import (
-    APP_QUOTA_RESOURCES_VIEW_NAME,
-    CREATE_APP_QUOTA_RESOURCES_VIEW_SQL,
-    AppQuotaResourceKind,
-    app_quota_resources,
-)
 from models.enums import AppStatus, AppTriggerStatus, AppTriggerType
 from models.model import App, AppMode
 from models.trigger import AppTrigger
@@ -36,7 +30,7 @@ from repositories.app_quota_repository import (
 )
 
 API = Path(__file__).resolve().parents[3]
-MIGRATION = API / "migrations/versions/2026_12_03_1500-d4e8a91c2b3f_add_agent_quota_status_and_app_quota_view.py"
+MIGRATION = API / "migrations/versions/2026_12_03_1500-d4e8a91c2b3f_add_agent_quota_status.py"
 REVISION = "d4e8a91c2b3f"
 PARENT_REVISION = "bd78540f31e2"
 
@@ -56,11 +50,9 @@ def test_revision_is_sole_head_after_run_recency_revision() -> None:
     current = scripts.get_revision(REVISION)
     assert current is not None
     assert current.down_revision == PARENT_REVISION
-    module = _load_migration()
-    assert module._CREATE_APP_QUOTA_RESOURCES_VIEW_SQL.strip() == CREATE_APP_QUOTA_RESOURCES_VIEW_SQL.strip()
 
 
-def test_sqlite_upgrade_downgrade_reupgrade_preserves_rows_and_projection() -> None:
+def test_sqlite_upgrade_downgrade_reupgrade_preserves_rows() -> None:
     engine = sa.create_engine("sqlite:///:memory:")
     with engine.begin() as connection:
         # Build minimal pre-migration apps and agents tables without quota_status.
@@ -108,31 +100,23 @@ def test_sqlite_upgrade_downgrade_reupgrade_preserves_rows_and_projection() -> N
 
         inspector = sa.inspect(connection)
         assert "quota_status" in {col["name"] for col in inspector.get_columns("agents")}
-        assert APP_QUOTA_RESOURCES_VIEW_NAME in inspector.get_view_names()
-        rows = connection.execute(
-            sa.text("SELECT resource_kind, quota_status FROM app_quota_resources WHERE tenant_id = :tid"),
+        quota_status = connection.execute(
+            sa.text("SELECT quota_status FROM agents WHERE tenant_id = :tid"),
             {"tid": tenant_id},
-        ).all()
-        assert sorted(rows) == [("app", "normal"), ("roster_agent", "normal")]
+        ).scalar_one()
+        assert quota_status == "normal"
 
         with Operations.context(context):
             migration.downgrade()
 
         inspector = sa.inspect(connection)
         assert "quota_status" not in {col["name"] for col in inspector.get_columns("agents")}
-        assert APP_QUOTA_RESOURCES_VIEW_NAME not in inspector.get_view_names()
 
         with Operations.context(context):
             migration.upgrade()
 
         inspector = sa.inspect(connection)
         assert "quota_status" in {col["name"] for col in inspector.get_columns("agents")}
-        assert APP_QUOTA_RESOURCES_VIEW_NAME in inspector.get_view_names()
-        count = connection.execute(
-            sa.text("SELECT COUNT(*) FROM app_quota_resources WHERE tenant_id = :tid"),
-            {"tid": tenant_id},
-        ).scalar_one()
-        assert count == 2
     engine.dispose()
 
 
@@ -148,8 +132,6 @@ def test_migration_ddl_compiles_for_supported_dialects(dialect: Dialect) -> None
         migration.upgrade()
     upgrade_sql = upgrade_buffer.getvalue()
     assert "ALTER TABLE agents ADD COLUMN quota_status" in upgrade_sql
-    assert "app_quota_resources" in upgrade_sql
-    assert upgrade_sql.index("ALTER TABLE agents ADD COLUMN quota_status") < upgrade_sql.index("app_quota_resources")
     assert "CREATE TABLE _alembic_tmp_agents" not in upgrade_sql
 
     downgrade_buffer = io.StringIO()
@@ -160,14 +142,7 @@ def test_migration_ddl_compiles_for_supported_dialects(dialect: Dialect) -> None
     with Operations.context(downgrade_context):
         migration.downgrade()
     downgrade_sql = downgrade_buffer.getvalue()
-    assert "DROP VIEW IF EXISTS app_quota_resources" in downgrade_sql
     assert "ALTER TABLE agents DROP COLUMN quota_status" in downgrade_sql
-    assert downgrade_sql.index("DROP VIEW IF EXISTS app_quota_resources") < downgrade_sql.index(
-        "ALTER TABLE agents DROP COLUMN quota_status"
-    )
-
-    compiled = sa.select(sa.func.count()).select_from(app_quota_resources).compile(dialect=dialect)
-    assert APP_QUOTA_RESOURCES_VIEW_NAME in str(compiled)
 
 
 def _make_app(
@@ -202,7 +177,7 @@ def _make_tenant(*, tenant_id: str, name: str) -> Tenant:
     return tenant
 
 
-def test_app_quota_projection_counts_logical_resources_accurately(sqlite_session: Session) -> None:
+def test_app_quota_count_adds_apps_and_roster_agents_accurately(sqlite_session: Session) -> None:
     tenant_id = str(uuid4())
     other_tenant_id = str(uuid4())
     sqlite_session.add_all(
@@ -296,20 +271,6 @@ def test_app_quota_projection_counts_logical_resources_accurately(sqlite_session
 
     # Acceptance: 1 ordinary Workflow App + 1 disabled legacy agent-chat + 2 Roster Agents = 4 slots.
     assert count_app_quota_resources(sqlite_session, tenant_id=tenant_id) == 4
-    projected = sqlite_session.execute(
-        sa.select(
-            app_quota_resources.c.resource_kind,
-            app_quota_resources.c.logical_id,
-            app_quota_resources.c.quota_status,
-        ).where(app_quota_resources.c.tenant_id == tenant_id)
-    ).all()
-    assert set(projected) == {
-        (AppQuotaResourceKind.APP.value, workflow_app.id, AppStatus.NORMAL.value),
-        (AppQuotaResourceKind.APP.value, disabled_legacy_agent.id, AppStatus.DISABLED.value),
-        (AppQuotaResourceKind.ROSTER_AGENT.value, backed_roster_agent.id, AgentQuotaStatus.NORMAL.value),
-        (AppQuotaResourceKind.ROSTER_AGENT.value, unbacked_roster_agent.id, AgentQuotaStatus.DISABLED.value),
-    }
-
     # Archiving the quota-disabled unbacked Roster Agent releases exactly one slot.
     unbacked_roster_agent.status = AgentStatus.ARCHIVED
     sqlite_session.commit()

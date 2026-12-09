@@ -987,7 +987,7 @@ def test_external_agent_create_quota_replay_conflict_outage_and_archive(
         clock=control.clock.now,
         new_id=uid,
         limits=ExternalAgentLimits(),
-        resolve_app_quota_limit=AppQuotaService.get_quota_limit,
+        resolve_app_quota=AppQuotaService.resolve_quota,
         invalidate_billing_cache=invalidated.append,
     )
 

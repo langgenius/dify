@@ -148,7 +148,7 @@ def build_agent_app_services(
             notify_created=notify_app_created,
             detail=detail,
             inherit_webapp_access=inherit_agent_webapp_access,
-            resolve_quota_limit=AppQuotaService.get_quota_limit,
+            resolve_quota=AppQuotaService.resolve_quota,
         ),
         features=AgentAppFeatureConfigService(features=apps, validator=AgentAppFeatureValidator()),
         runtime=AgentConsoleRuntime(

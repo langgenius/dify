@@ -34,7 +34,6 @@ from repositories.app.console_repository import (
     require_console_app,
 )
 from repositories.app.response import app_record
-from repositories.app_quota_repository import admit_app_quota_growth
 from services.agent.agent_app_contracts import AgentAppDetail
 from services.agent.errors import AgentNameConflictError
 from services.agent.roster_package_entities import RosterAgentPackageExport
@@ -607,18 +606,14 @@ class AppLifecycleGateway(AppLifecycle):
 
     @override
     def create(self, context: RequestContext, params: CreateAppParams, settings: AppCreationSettings) -> AppRecord:
-        added_slots = 0 if settings.app.get("is_universal", False) else 1
-        quota_limit = AppQuotaService.get_quota_limit(context.active_workspace_id) if added_slots > 0 else None
+        quota = AppQuotaService.resolve_quota_for_app(
+            context.active_workspace_id,
+            is_universal=bool(settings.app.get("is_universal", False)),
+        )
         with self._session_factory.begin() as session:
-            admit_app_quota_growth(
-                session,
-                tenant_id=context.active_workspace_id,
-                quota_limit=quota_limit,
-                added_slots=added_slots,
-            )
             account = console_app_actor(session, context)
             app = ConsoleAppRepository.insert_app_record(
-                context.active_workspace_id, params, account, settings, session=session
+                context.active_workspace_id, params, account, settings, session=session, quota=quota
             )
             if app.mode == AppMode.AGENT:
                 initial_soul = AppService.prepare_agent_soul(context.active_workspace_id, session=session)
@@ -635,6 +630,7 @@ class AppLifecycleGateway(AppLifecycle):
                         icon=params.icon,
                         icon_background=params.icon_background,
                         initial_soul=initial_soul,
+                        quota=quota,
                     )
                 except IntegrityError as exc:
                     raise AgentNameConflictError() from exc

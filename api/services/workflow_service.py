@@ -2378,7 +2378,7 @@ class WorkflowService:
 
         source_app_id = app_model.id
         tenant_id = app_model.tenant_id
-        quota_limit = AppQuotaService.get_quota_limit(tenant_id)
+        quota = AppQuotaService.resolve_quota(tenant_id)
         # convert to workflow
         new_app: App = workflow_converter.convert_to_workflow(
             app_model=app_model,
@@ -2388,8 +2388,7 @@ class WorkflowService:
             icon=args.get("icon", "🤖"),
             icon_background=args.get("icon_background", "#FFEAD5"),
             session=session,
-            quota_limit=quota_limit,
-            quota_limit_resolved=True,
+            quota=quota,
         )
         AppQuotaService.invalidate_billing_cache(tenant_id)
 

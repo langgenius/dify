@@ -290,7 +290,7 @@ def build_external_agent_services(
             clock=clock.now,
             new_id=ids.new_id,
             limits=limits,
-            resolve_app_quota_limit=AppQuotaService.get_quota_limit,
+            resolve_app_quota=AppQuotaService.resolve_quota,
             invalidate_billing_cache=AppQuotaService.invalidate_billing_cache,
         ),
         tests=ExternalTestService(

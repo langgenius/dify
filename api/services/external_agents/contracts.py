@@ -10,6 +10,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any, Protocol
 
+from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
 from machinery.context import RequestContext
 
 
@@ -397,7 +398,7 @@ class ExternalAssetStore(Protocol):
         metadata: dict[str, Any],
         operation_key: str,
         fingerprint: str,
-        quota_limit: int | None = None,
+        quota: AppQuotaAllowance = UNLIMITED_APP_QUOTA,
         quota_error: Exception | None = None,
     ) -> OperationResult: ...
 
