@@ -644,7 +644,9 @@ def test_composite_guard_rejects_a_non_admin_workspace_member(
     monkeypatch.setattr(dify_config, "LOGIN_DISABLED", False)
     monkeypatch.setattr(dify_config, "RBAC_ENABLED", rbac_enabled)
 
-    def check(tenant_id, account_id, *, scene, resource_type, resource_id):
+    def check(
+        tenant_id: str, account_id: str | None, *, scene: str, resource_type: str | None, resource_id: str | None
+    ) -> bool:
         assert tenant_id == account.current_tenant_id
         assert account_id == account.id
         assert scene == RBACPermission.CHANNEL_MANAGE
@@ -716,7 +718,9 @@ def test_rbac_test_channel_discovery_checks_workspace_app_edit(monkeypatch: pyte
     allowed = False
     app_id = "00000000-0000-0000-0000-000000000001"
 
-    def check(tenant_id, account_id, *, scene, resource_type, resource_id):
+    def check(
+        tenant_id: str, account_id: str | None, *, scene: str, resource_type: str | None, resource_id: str | None
+    ) -> bool:
         assert tenant_id == account.current_tenant_id
         assert account_id == account.id
         if scene == RBACPermission.APP_TEST_AND_RUN:

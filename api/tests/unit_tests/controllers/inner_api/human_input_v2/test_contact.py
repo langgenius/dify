@@ -164,7 +164,7 @@ def test_invalid_lookup_payload(client: FlaskClient, payload: dict[str, object])
     response = client.post(_URL, json=payload, headers=_HEADERS)
 
     assert response.status_code == 400
-    assert response.json["code"] == "invalid_param"
+    assert response.get_json()["code"] == "invalid_param"
 
 
 @pytest.mark.parametrize("headers", [{}, {"X-Inner-Api-Key": "wrong-key"}])

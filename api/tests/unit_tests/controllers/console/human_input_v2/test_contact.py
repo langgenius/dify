@@ -288,7 +288,9 @@ def test_rbac_checks_contact_directory_writes_and_options_independently(
     current_account.role = TenantAccountRole.NORMAL
     granted: set[str] = set()
 
-    def check(tenant_id, account_id, *, scene, resource_type, resource_id):
+    def check(
+        tenant_id: str, account_id: str | None, *, scene: str, resource_type: str | None, resource_id: str | None
+    ) -> bool:
         assert tenant_id == current_account.current_tenant_id
         assert account_id == current_account.id
         assert resource_type is None

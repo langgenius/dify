@@ -1,11 +1,13 @@
 """Real HTTP -> service -> repository contracts; external providers and dispatch are isolated."""
 
 from datetime import datetime
-from unittest.mock import MagicMock
+from typing import Never
 
 import pytest
 from flask import Flask
-from sqlalchemy import select
+from flask.testing import FlaskClient
+from sqlalchemy import event, select
+from sqlalchemy.exc import StatementError
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
@@ -14,8 +16,9 @@ from controllers.inner_api import api, bp
 from controllers.inner_api.human_input_v2 import contact, im_channel, im_sync
 from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters.entities import CredentialTestSuccess
-from core.human_input_v2.shared import AccountId, ContactId, IMIdentityId, IMSyncRunId
-from libs.credential_cipher import CredentialKeyUnavailableError
+from core.human_input_v2.im_integration.adapters.feishu_lark import FeishuIMProviderAdapter, _FeishuLarkDirectory
+from core.human_input_v2.shared import AccountId, ContactId, DirectoryScope, IMIdentityId, IMSyncRunId
+from libs.credential_cipher import BoundCredentialCipher, CredentialKeyUnavailableError
 from libs.key_providers.deployment_local import LocalDeploymentKeyBackend
 from models.account import Account, AccountStatus
 from models.human_input_v2 import HumanInputContactIdentity, HumanInputIMChannel
@@ -27,6 +30,8 @@ from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlc
 from services.human_input_v2 import im_channel_service as channel_service
 from services.human_input_v2.im_channel_service import DeploymentIMChannelService
 from services.human_input_v2.im_contact_sync.service import IMSyncService
+
+type _ApiContext = tuple[FlaskClient, sessionmaker[Session], list[tuple[IMSyncRunId, DirectoryScope]]]
 
 _BASE = "/inner/api/enterprise/human-input/v2"
 _HEADERS = {"X-Inner-Api-Key": "test-inner-key"}
@@ -76,17 +81,26 @@ def inner_app() -> Flask:
 
 
 @pytest.fixture
-def api_context(inner_app, sqlite_session_factory, monkeypatch):
+def deployment_cipher() -> BoundCredentialCipher:
+    backend = LocalDeploymentKeyBackend(_Storage())
+    return backend.bind("test-deployment", backend.provision("test-deployment", None))
+
+
+@pytest.fixture
+def api_context(
+    inner_app: Flask,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    deployment_cipher: BoundCredentialCipher,
+) -> _ApiContext:
     monkeypatch.setattr(dify_config, "INNER_API", True)
     monkeypatch.setattr(dify_config, "INNER_API_KEY", "test-inner-key")
-    backend = LocalDeploymentKeyBackend(_Storage())
-    cipher = backend.bind("test-deployment", backend.provision("test-deployment", None))
-    service = DeploymentIMChannelService(sqlite_session_factory, cipher, IMEventTransportMode.WEBHOOK)
+    service = DeploymentIMChannelService(sqlite_session_factory, deployment_cipher, IMEventTransportMode.WEBHOOK)
     monkeypatch.setattr(im_channel, "build_deployment_im_channel_service", lambda: service)
-    adapter = MagicMock()
-    adapter.test_credentials.return_value = CredentialTestSuccess(IMProvider.FEISHU, "company-1")
-    monkeypatch.setattr(channel_service, "build_im_provider_adapter", lambda _: adapter)
-    dispatched = []
+    monkeypatch.setattr(
+        FeishuIMProviderAdapter, "test_credentials", lambda _: CredentialTestSuccess(IMProvider.FEISHU, "company-1")
+    )
+    dispatched: list[tuple[IMSyncRunId, DirectoryScope]] = []
     sync = IMSyncService(
         sqlite_session_factory,
         lambda session, _: DeploymentIMChannelReader(session).get(),
@@ -98,21 +112,23 @@ def api_context(inner_app, sqlite_session_factory, monkeypatch):
     return inner_app.test_client(), sqlite_session_factory, dispatched
 
 
-def _create(client):
+def _create(client: FlaskClient) -> dict[str, object]:
     response = client.post(f"{_BASE}/channels", headers=_HEADERS, json={"credentials": _CREDENTIALS})
-    assert response.status_code == 200, response.json
-    return response.json["summary"]
+    assert response.status_code == 200, response.get_json()
+    summary = response.get_json()["summary"]
+    assert isinstance(summary, dict)
+    return summary
 
 
-def test_channel_http_lifecycle_and_cas(api_context) -> None:
+def test_channel_http_lifecycle_and_cas(api_context: _ApiContext) -> None:
     client, sessions, dispatched = api_context
-    assert len(client.get(f"{_BASE}/channel-providers", headers=_HEADERS).json["im_providers"]) == 6
-    assert client.get(f"{_BASE}/channels", headers=_HEADERS).json == {"channels": []}
+    assert len(client.get(f"{_BASE}/channel-providers", headers=_HEADERS).get_json()["im_providers"]) == 6
+    assert client.get(f"{_BASE}/channels", headers=_HEADERS).get_json() == {"channels": []}
     created = _create(client)
     channel_id = created["id"]
     detail = client.get(f"{_BASE}/channels/{channel_id}", headers=_HEADERS)
     assert detail.status_code == 200
-    assert detail.json["credentials"]["app_secret"] == {"type": "redacted"}
+    assert detail.get_json()["credentials"]["app_secret"] == {"type": "redacted"}
     assert "secret-must-never-escape" not in detail.text
     with sessions() as session:
         row = session.scalar(select(HumanInputIMChannel))
@@ -121,46 +137,48 @@ def test_channel_http_lifecycle_and_cas(api_context) -> None:
         assert row.configured_by_account_id is None
     duplicate = client.post(f"{_BASE}/channels", headers=_HEADERS, json={"credentials": _CREDENTIALS})
     assert duplicate.status_code == 409
-    assert duplicate.json["code"] == "conflict"
+    assert duplicate.get_json()["code"] == "conflict"
     edit = {"credentials": _UNCHANGED, "expected_config_version": created["config_version"]}
     tested = client.post(f"{_BASE}/channels/{channel_id}:test", headers=_HEADERS, json=edit)
     assert tested.status_code == 200
-    assert tested.json["status"] == "connected"
-    assert client.get(f"{_BASE}/channels/{channel_id}", headers=_HEADERS).json["summary"] == created
+    assert tested.get_json()["status"] == "connected"
+    assert client.get(f"{_BASE}/channels/{channel_id}", headers=_HEADERS).get_json()["summary"] == created
     updated = client.patch(f"{_BASE}/channels/{channel_id}", headers=_HEADERS, json=edit)
     assert updated.status_code == 200
-    assert updated.json["summary"]["id"] == channel_id
-    assert updated.json["summary"]["config_version"] != created["config_version"]
+    assert updated.get_json()["summary"]["id"] == channel_id
+    assert updated.get_json()["summary"]["config_version"] != created["config_version"]
     stale = client.patch(f"{_BASE}/channels/{channel_id}", headers=_HEADERS, json=edit)
     assert stale.status_code == 409
-    assert stale.json["code"] == "provider_configuration_updated"
+    assert stale.get_json()["code"] == "provider_configuration_updated"
     replacement = client.post(
         f"{_BASE}/channels/{channel_id}:replace",
         headers=_HEADERS,
         json={
             "credentials": _CREDENTIALS,
-            "expected_config_version": updated.json["summary"]["config_version"],
+            "expected_config_version": updated.get_json()["summary"]["config_version"],
         },
     )
     assert replacement.status_code == 200
-    assert replacement.json["summary"]["id"] != channel_id
+    assert replacement.get_json()["summary"]["id"] != channel_id
     assert client.get(f"{_BASE}/channels/{channel_id}", headers=_HEADERS).status_code == 404
-    summary = replacement.json["summary"]
+    summary = replacement.get_json()["summary"]
     deleted = client.delete(
         f"{_BASE}/channels/{summary['id']}",
         headers=_HEADERS,
         query_string={"expected_config_version": summary["config_version"]},
     )
     assert deleted.status_code == 200
-    assert deleted.json == {"channel_id": summary["id"]}
+    assert deleted.get_json() == {"channel_id": summary["id"]}
     assert dispatched == []
 
 
-def test_sync_reuses_original_ee_initiator_and_latest_results(api_context) -> None:
+def test_sync_reuses_original_ee_initiator_and_latest_results(api_context: _ApiContext) -> None:
     client, _, dispatched = api_context
-    assert client.get(f"{_BASE}/sync-runs/latest", headers=_HEADERS).json["code"] == "im_integration_not_configured"
+    assert (
+        client.get(f"{_BASE}/sync-runs/latest", headers=_HEADERS).get_json()["code"] == "im_integration_not_configured"
+    )
     _create(client)
-    assert client.get(f"{_BASE}/sync-runs/latest", headers=_HEADERS).json["code"] == "im_sync_run_not_found"
+    assert client.get(f"{_BASE}/sync-runs/latest", headers=_HEADERS).get_json()["code"] == "im_sync_run_not_found"
     first = client.post(
         f"{_BASE}/sync-runs",
         headers=_HEADERS,
@@ -168,7 +186,7 @@ def test_sync_reuses_original_ee_initiator_and_latest_results(api_context) -> No
             "started_by_sys_user_id": "00000000-0000-0000-0000-000000000001",
         },
     )
-    assert first.status_code == 200, first.json
+    assert first.status_code == 200, first.get_json()
     second = client.post(
         f"{_BASE}/sync-runs",
         headers=_HEADERS,
@@ -176,19 +194,21 @@ def test_sync_reuses_original_ee_initiator_and_latest_results(api_context) -> No
             "started_by_sys_user_id": "00000000-0000-0000-0000-000000000002",
         },
     )
-    assert second.json == first.json
-    assert second.json["run"]["started_by_sys_user_id"] == "00000000-0000-0000-0000-000000000001"
-    assert second.json["run"]["initiator_display_name"] == ""
+    assert second.get_json() == first.get_json()
+    assert second.get_json()["run"]["started_by_sys_user_id"] == "00000000-0000-0000-0000-000000000001"
+    assert second.get_json()["run"]["initiator_display_name"] == ""
     assert len(dispatched) == 2
     latest = client.get(f"{_BASE}/sync-runs/latest", headers=_HEADERS)
-    assert latest.json == first.json
+    assert latest.get_json() == first.get_json()
     page = client.get(f"{_BASE}/sync-runs/latest/records?result=added", headers=_HEADERS)
     assert page.status_code == 200
-    assert page.json == {"data": [], "page": 1, "limit": 20, "total": 0}
+    assert page.get_json() == {"data": [], "page": 1, "limit": 20, "total": 0}
     assert client.get(f"{_BASE}/sync-runs/latest/records?result=all", headers=_HEADERS).status_code == 400
 
 
-def _seed_contact(sessions: sessionmaker[Session], email: str, *, status=AccountStatus.ACTIVE) -> ContactId:
+def _seed_contact(
+    sessions: sessionmaker[Session], email: str, *, status: AccountStatus = AccountStatus.ACTIVE
+) -> ContactId:
     with sessions.begin() as session:
         account = Account(name=email.split("@")[0], email=email, status=status)
         account.created_at = datetime(2020, 1, 1)
@@ -198,26 +218,26 @@ def _seed_contact(sessions: sessionmaker[Session], email: str, *, status=Account
     return contact_id
 
 
-def test_organization_contacts_and_atomic_default_binding(api_context) -> None:
+def test_organization_contacts_and_atomic_default_binding(api_context: _ApiContext) -> None:
     client, sessions, _ = api_context
     first = _seed_contact(sessions, "first@example.com")
     second = _seed_contact(sessions, "second@example.com")
     _seed_contact(sessions, "disabled@example.com", status=AccountStatus.BANNED)
     listed = client.get(f"{_BASE}/contacts", headers=_HEADERS)
     assert listed.status_code == 200
-    assert listed.json["total"] == 2
-    assert listed.json["data"][0]["joined_at"] == 1577836800
-    assert "type" not in listed.json["data"][0]
-    assert client.get(f"{_BASE}/contacts?keyword=SECOND", headers=_HEADERS).json["total"] == 1
+    assert listed.get_json()["total"] == 2
+    assert listed.get_json()["data"][0]["joined_at"] == 1577836800
+    assert "type" not in listed.get_json()["data"][0]
+    assert client.get(f"{_BASE}/contacts?keyword=SECOND", headers=_HEADERS).get_json()["total"] == 1
     current_channel = _create(client)
-    assert client.get(f"{_BASE}/identities", headers=_HEADERS).json["total"] == 0
+    assert client.get(f"{_BASE}/identities", headers=_HEADERS).get_json()["total"] == 0
     run = client.post(
         f"{_BASE}/sync-runs",
         headers=_HEADERS,
         json={
             "started_by_sys_user_id": "00000000-0000-0000-0000-000000000001",
         },
-    ).json["run"]
+    ).get_json()["run"]
     identity_id = IMIdentityId("00000000-0000-0000-0000-000000000099")
     with sessions.begin() as session:
         channel = DeploymentIMChannelReader(session).get()
@@ -251,14 +271,14 @@ def test_organization_contacts_and_atomic_default_binding(api_context) -> None:
             bound_by_account_id=None,
         )
     bound = client.put(f"{_BASE}/contacts/{first}/bindings", headers=_HEADERS, json={"identity_id": identity_id})
-    assert bound.status_code == 200, bound.json
-    binding_id = bound.json["contact"]["im_bindings"][0]["id"]
+    assert bound.status_code == 200, bound.get_json()
+    binding_id = bound.get_json()["contact"]["im_bindings"][0]["id"]
     repeated = client.put(f"{_BASE}/contacts/{first}/bindings", headers=_HEADERS, json={"identity_id": identity_id})
-    assert repeated.json == bound.json
+    assert repeated.get_json() == bound.get_json()
     detail = client.get(f"{_BASE}/contacts/{first}", headers=_HEADERS)
-    assert detail.json["im_binding_details"][0]["identity"]["provider_user_id"] == "provider-user"
+    assert detail.get_json()["im_binding_details"][0]["identity"]["provider_user_id"] == "provider-user"
     identities = client.get(f"{_BASE}/identities?keyword=Provider", headers=_HEADERS)
-    assert identities.json["data"][0]["binding_status"] == "bound"
+    assert identities.get_json()["data"][0]["binding_status"] == "bound"
     rejected = client.put(
         f"{_BASE}/contacts/{second}/bindings",
         headers=_HEADERS,
@@ -268,17 +288,21 @@ def test_organization_contacts_and_atomic_default_binding(api_context) -> None:
     )
     assert rejected.status_code == 404
     assert (
-        client.get(f"{_BASE}/contacts/{first}", headers=_HEADERS).json["contact"]["im_bindings"][0]["id"] == binding_id
+        client.get(f"{_BASE}/contacts/{first}", headers=_HEADERS).get_json()["contact"]["im_bindings"][0]["id"]
+        == binding_id
     )
     moved = client.put(f"{_BASE}/contacts/{second}/bindings", headers=_HEADERS, json={"identity_id": identity_id})
     assert moved.status_code == 200
-    new_id = moved.json["contact"]["im_bindings"][0]["id"]
+    new_id = moved.get_json()["contact"]["im_bindings"][0]["id"]
     assert new_id != binding_id
-    assert client.get(f"{_BASE}/contacts/{first}", headers=_HEADERS).json["contact"]["im_bindings"] == []
+    assert client.get(f"{_BASE}/contacts/{first}", headers=_HEADERS).get_json()["contact"]["im_bindings"] == []
     deleted = client.delete(f"{_BASE}/contacts/{second}/bindings", headers=_HEADERS)
     assert deleted.status_code == 200
-    assert deleted.json == {"binding_id": new_id}
-    assert client.delete(f"{_BASE}/contacts/{second}/bindings", headers=_HEADERS).json["code"] == "im_binding_not_found"
+    assert deleted.get_json() == {"binding_id": new_id}
+    assert (
+        client.delete(f"{_BASE}/contacts/{second}/bindings", headers=_HEADERS).get_json()["code"]
+        == "im_binding_not_found"
+    )
     with sessions() as session:
         assert len(session.scalars(select(HumanInputContactIdentity)).all()) == 3
         preserved = session.get(HumanInputIMBindingWorkspaceOverride, str(override.id))
@@ -294,11 +318,13 @@ def test_organization_contacts_and_atomic_default_binding(api_context) -> None:
         },
     )
     assert replacement.status_code == 200
-    assert client.get(f"{_BASE}/identities", headers=_HEADERS).json["total"] == 0
-    assert client.get(f"{_BASE}/contacts/{first}", headers=_HEADERS).json["contact"]["im_bindings"] == []
+    assert client.get(f"{_BASE}/identities", headers=_HEADERS).get_json()["total"] == 0
+    assert client.get(f"{_BASE}/contacts/{first}", headers=_HEADERS).get_json()["contact"]["im_bindings"] == []
 
 
-def test_authentication_and_sanitized_boundary_errors(api_context, monkeypatch) -> None:
+def test_authentication_and_sanitized_boundary_errors(
+    api_context: _ApiContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client, _, _ = api_context
     assert client.get(f"{_BASE}/channels").status_code == 401
     assert client.get(f"{_BASE}/channels", headers={"X-Inner-Api-Key": "wrong"}).status_code == 401
@@ -318,7 +344,7 @@ def test_authentication_and_sanitized_boundary_errors(api_context, monkeypatch) 
     assert client.get(f"{_BASE}/contacts?tenant_id=spoofed", headers=_HEADERS).status_code == 400
 
 
-def test_generated_schema_documents_both_collection_operations(inner_app) -> None:
+def test_generated_schema_documents_both_collection_operations(inner_app: Flask) -> None:
     with inner_app.test_request_context():
         schema = api.__schema__
     assert isinstance(schema, dict)
@@ -337,37 +363,36 @@ def test_generated_schema_documents_both_collection_operations(inner_app) -> Non
     assert len(operations) == 18
 
 
-def test_persistence_failure_uses_global_error_response(api_context, monkeypatch) -> None:
-    from sqlalchemy.exc import StatementError
+def test_persistence_failure_uses_global_error_response(api_context: _ApiContext) -> None:
+    client, sessions, _ = api_context
 
-    client, _, _ = api_context
-    service = MagicMock()
-    service.create.side_effect = StatementError(
-        "raw database error",
-        "INSERT ciphertext",
-        {"ciphertext": "private-ciphertext-parameter"},
-        ConnectionError(),
-    )
-    monkeypatch.setattr(im_channel, "build_deployment_im_channel_service", lambda: service)
-    response = client.post(f"{_BASE}/channels", headers=_HEADERS, json={"credentials": _CREDENTIALS})
+    def fail_write(_session: Session, _context: object, _instances: object) -> Never:
+        raise StatementError(
+            "raw database error",
+            "INSERT ciphertext",
+            {"ciphertext": "private-ciphertext-parameter"},
+            ConnectionError(),
+        )
+
+    event.listen(sessions, "before_flush", fail_write)
+    try:
+        response = client.post(f"{_BASE}/channels", headers=_HEADERS, json={"credentials": _CREDENTIALS})
+    finally:
+        event.remove(sessions, "before_flush", fail_write)
     assert response.status_code == 500
-    assert response.json["code"] == "unknown"
+    assert response.get_json()["code"] == "unknown"
     assert "private-ciphertext-parameter" not in response.text
     assert "secret-must-never-escape" not in response.text
 
 
 @pytest.mark.parametrize("operation", ["get_detail", "update", "delete", "replace", "test_saved"])
-def test_addressed_channel_operations_preserve_not_found_contract(api_context, monkeypatch, operation) -> None:
+def test_addressed_channel_operations_preserve_not_found_contract(api_context: _ApiContext, operation: str) -> None:
     from controllers.common.human_input_v2.config_version import encode_im_config_version
     from repositories.human_input_v2.im_channel_repository import IMChannelId
-    from services.human_input_v2.errors import ChannelNotFoundError
 
     client, _, _ = api_context
     channel_id = "00000000-0000-0000-0000-000000000001"
     version = encode_im_config_version(IMChannelId(channel_id), 1)
-    service = MagicMock()
-    monkeypatch.setattr(service, operation, MagicMock(side_effect=ChannelNotFoundError("Missing Channel")))
-    monkeypatch.setattr(im_channel, "build_deployment_im_channel_service", lambda: service)
     path = f"{_BASE}/channels/{channel_id}"
     if operation == "get_detail":
         response = client.get(path, headers=_HEADERS)
@@ -386,87 +411,80 @@ def test_addressed_channel_operations_preserve_not_found_contract(api_context, m
             f"{path}:test", headers=_HEADERS, json={"credentials": _UNCHANGED, "expected_config_version": version}
         )
     assert response.status_code == 404
-    assert response.json["code"] == "not_found"
+    assert response.get_json()["code"] == "not_found"
 
 
 @pytest.mark.parametrize("operation", ["put", "delete"])
-def test_binding_operations_preserve_missing_contact_contract(api_context, monkeypatch, operation) -> None:
-    from core.human_input_v2.im_integration import IMBindingCommandError, IMBindingCommandErrorCode
-
+def test_binding_operations_preserve_missing_contact_contract(api_context: _ApiContext, operation: str) -> None:
     client, _, _ = api_context
-    service = MagicMock()
-    error = IMBindingCommandError(IMBindingCommandErrorCode.CONTACT_NOT_FOUND, "Contact was not found")
-    service.set_organization_im_binding.side_effect = error
-    service.delete_organization_im_binding.side_effect = error
-    monkeypatch.setattr(contact, "build_deployment_contact_service", lambda _session, **_options: service)
+    _create(client)
     path = f"{_BASE}/contacts/00000000-0000-0000-0000-000000000001/bindings"
     if operation == "put":
         response = client.put(path, headers=_HEADERS, json={"identity_id": "00000000-0000-0000-0000-000000000002"})
     else:
         response = client.delete(path, headers=_HEADERS)
     assert response.status_code == 404
-    assert response.json["code"] == "contact_not_found"
+    assert response.get_json()["code"] == "contact_not_found"
 
 
 @pytest.mark.parametrize("path", ["/sync-runs/latest", "/sync-runs/latest/records?result=added"])
-def test_latest_sync_operations_preserve_run_not_found_contract(api_context, monkeypatch, path) -> None:
-    from services.human_input_v2.im_contact_sync.service import IMSyncRunNotFoundError
-
+def test_latest_sync_operations_preserve_run_not_found_contract(api_context: _ApiContext, path: str) -> None:
     client, _, _ = api_context
-    service = MagicMock()
-    service.get_latest_run.side_effect = IMSyncRunNotFoundError("No run")
-    service.list_latest_results.side_effect = IMSyncRunNotFoundError("No run")
-    monkeypatch.setattr(im_sync, "build_im_sync_service", lambda: service)
+    _create(client)
     response = client.get(f"{_BASE}{path}", headers=_HEADERS)
     assert response.status_code == 404
-    assert response.json["code"] == "im_sync_run_not_found"
+    assert response.get_json()["code"] == "im_sync_run_not_found"
 
 
-def test_uninitialized_deployment_key_rejects_save_before_provider_io(api_context, monkeypatch) -> None:
+def test_uninitialized_deployment_key_rejects_save_before_provider_io(
+    api_context: _ApiContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client, sessions, _ = api_context
-    cipher = MagicMock()
-    cipher.encrypt.side_effect = CredentialKeyUnavailableError("Unavailable deployment key")
-    service = DeploymentIMChannelService(sessions, cipher, IMEventTransportMode.WEBHOOK)
+
+    class UnavailableCipher:
+        def encrypt(self, *_args: object, **_kwargs: object) -> Never:
+            raise CredentialKeyUnavailableError("Unavailable deployment key")
+
+        decrypt = encrypt
+
+    def unexpected_provider(_credentials: object) -> Never:
+        pytest.fail("A failed encryption must prevent provider access")
+
+    service = DeploymentIMChannelService(sessions, UnavailableCipher(), IMEventTransportMode.WEBHOOK)
     monkeypatch.setattr(im_channel, "build_deployment_im_channel_service", lambda: service)
-    provider = MagicMock()
-    provider.test_credentials.return_value = CredentialTestSuccess(IMProvider.FEISHU, "company-1")
-    constructed = []
-
-    def build_adapter(credentials):
-        constructed.append(credentials)
-        return provider
-
-    monkeypatch.setattr(channel_service, "build_im_provider_adapter", build_adapter)
+    monkeypatch.setattr(channel_service, "build_im_provider_adapter", unexpected_provider)
     saved = client.post(f"{_BASE}/channels", headers=_HEADERS, json={"credentials": _CREDENTIALS})
     assert saved.status_code == 503
-    assert constructed == []
 
 
-def test_expected_provider_failures_are_status_results_only_for_tests(api_context, monkeypatch) -> None:
+def test_expected_provider_failures_are_status_results_only_for_tests(
+    api_context: _ApiContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from core.human_input_v2.im_integration.adapters.entities import CredentialTestFailure, CredentialTestFailureKind
 
     client, _, dispatched = api_context
-    adapter = MagicMock()
-    adapter.test_credentials.return_value = CredentialTestFailure(
+    failure = CredentialTestFailure(
         CredentialTestFailureKind.AUTHENTICATION_REJECTED,
         "raw-provider-body-secret",
     )
-    monkeypatch.setattr(channel_service, "build_im_provider_adapter", lambda _: adapter)
+    monkeypatch.setattr(FeishuIMProviderAdapter, "test_credentials", lambda _: failure)
     tested = client.post(f"{_BASE}/channels:test", headers=_HEADERS, json={"credentials": _CREDENTIALS})
     assert tested.status_code == 200
-    assert tested.json["status"] == "invalid_credentials"
+    assert tested.get_json()["status"] == "invalid_credentials"
     saved = client.post(f"{_BASE}/channels", headers=_HEADERS, json={"credentials": _CREDENTIALS})
     assert saved.status_code == 400
     assert "secret" not in tested.text + saved.text
-    assert client.get(f"{_BASE}/channels", headers=_HEADERS).json == {"channels": []}
+    assert client.get(f"{_BASE}/channels", headers=_HEADERS).get_json() == {"channels": []}
     assert dispatched == []
 
 
-def test_dispatch_failure_preserves_queued_run_for_latest(api_context, monkeypatch) -> None:
+def test_dispatch_failure_preserves_queued_run_for_latest(
+    api_context: _ApiContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
     client, sessions, _ = api_context
     _create(client)
 
-    def unavailable(_run_id, _scope):
+    def unavailable(_run_id: IMSyncRunId, _scope: DirectoryScope) -> Never:
         raise ConnectionError("broker unavailable")
 
     sync = IMSyncService(
@@ -484,16 +502,19 @@ def test_dispatch_failure_preserves_queued_run_for_latest(api_context, monkeypat
         },
     )
     assert response.status_code == 503
-    assert response.json["code"] == "im_sync_dispatch_unavailable"
+    assert response.get_json()["code"] == "im_sync_dispatch_unavailable"
     latest = client.get(f"{_BASE}/sync-runs/latest", headers=_HEADERS)
     assert latest.status_code == 200
-    assert latest.json["run"]["status"] == "queued"
+    assert latest.get_json()["run"]["status"] == "queued"
 
 
-def test_deployment_worker_uses_global_contacts_without_initialization(api_context) -> None:
+def test_deployment_worker_uses_global_contacts_without_initialization(
+    api_context: _ApiContext, deployment_cipher: BoundCredentialCipher, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from core.human_input_v2.im_integration.adapters.entities import Directory, DirectoryEntry, ProviderUserId
     from core.human_input_v2.shared import DeploymentScope
     from models.human_input_v2 import HumanInputIMBinding
+    from services.human_input_v2.im_channel_runtime import DifyIMChannelAdapterFactory
     from services.human_input_v2.im_contact_sync.composition import build_im_contact_sync_worker
 
     client, sessions, _ = api_context
@@ -508,15 +529,17 @@ def test_deployment_worker_uses_global_contacts_without_initialization(api_conte
         json={
             "started_by_sys_user_id": "00000000-0000-0000-0000-000000000001",
         },
-    ).json["run"]
-    adapter = MagicMock()
-    adapter.directory.read_directory.return_value = Directory(
+    ).get_json()["run"]
+    directory = Directory(
         (
             DirectoryEntry(ProviderUserId("provider-first"), "First", "first@example.com"),
             DirectoryEntry(ProviderUserId("provider-unprojected"), "Unprojected", "unprojected@example.com"),
         )
     )
-    worker = build_im_contact_sync_worker(session_maker=sessions, deployment_adapter_factory=lambda _: adapter)
+    monkeypatch.setattr(_FeishuLarkDirectory, "read_directory", lambda _: directory)
+    worker = build_im_contact_sync_worker(
+        session_maker=sessions, deployment_adapter_factory=DifyIMChannelAdapterFactory(deployment_cipher)
+    )
     finished = worker.execute(IMSyncRunId(run["id"]), DeploymentScope())
     assert finished.status.value == "succeeded"
     assert finished.added_count == 1
@@ -528,4 +551,4 @@ def test_deployment_worker_uses_global_contacts_without_initialization(api_conte
         assert binding.contact_id == str(contact_id)
     results = client.get(f"{_BASE}/sync-runs/latest/records?result=added", headers=_HEADERS)
     assert results.status_code == 200
-    assert results.json["data"][0]["result"]["contact"]["email"] == "first@example.com"
+    assert results.get_json()["data"][0]["result"]["contact"]["email"] == "first@example.com"

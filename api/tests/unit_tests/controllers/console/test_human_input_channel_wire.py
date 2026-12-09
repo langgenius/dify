@@ -19,7 +19,6 @@ from core.human_input_v2.im_integration.adapters.entities import (
     CredentialTestRejectedError,
 )
 from enums import DeploymentEdition
-from libs.login import AccountWithTenant
 from models.account import Account, AccountStatus, TenantAccountRole
 from repositories.human_input_v2.im_channel_repository import IMChannelId
 from services.human_input_v2.errors import (
@@ -30,6 +29,7 @@ from services.human_input_v2.errors import (
     ProviderFailureKind,
     ReplacementRequiredError,
 )
+from tests.helpers.unit.model_factories import make_tenant
 
 _CHANNEL_ID = "00000000-0000-0000-0000-000000000001"
 _BASE_PATH = "/console/api/workspaces/current/human-input/v2"
@@ -72,16 +72,13 @@ def wire_app(console_app: Flask, monkeypatch: pytest.MonkeyPatch) -> Flask:
     account = Account(name="Owner", email="owner@example.com", status=AccountStatus.ACTIVE)
     account.id = "account-1"
     account.role = TenantAccountRole.OWNER
+    account._current_tenant = make_tenant(tenant_id="workspace-1", name="Workspace")
     _is_setup_completed.mark_success()
 
     monkeypatch.setattr(dify_config, "LOGIN_DISABLED", True)
     monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.CLOUD)
     monkeypatch.setattr(dify_config, "RBAC_ENABLED", False)
     monkeypatch.setattr("libs.login.current_user", LocalProxy(lambda: account))
-    monkeypatch.setattr(
-        "controllers.console.wraps.current_account_with_tenant",
-        lambda: AccountWithTenant(account=account, tenant_id="workspace-1"),
-    )
     return console_app
 
 

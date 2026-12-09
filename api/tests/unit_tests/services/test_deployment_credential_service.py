@@ -40,7 +40,7 @@ class _Lease:
 
 
 @pytest.fixture
-def credential_service(sqlite_session_factory: sessionmaker[Session]):
+def credential_service(sqlite_session_factory: sessionmaker[Session]) -> tuple[DeploymentCredentialService, _Storage]:
     storage = _Storage()
     mutex = Lock()
 
@@ -55,14 +55,18 @@ def credential_service(sqlite_session_factory: sessionmaker[Session]):
     return service, storage
 
 
-def test_runtime_before_initialization_does_not_create_material(credential_service) -> None:
+def test_runtime_before_initialization_does_not_create_material(
+    credential_service: tuple[DeploymentCredentialService, _Storage],
+) -> None:
     service, storage = credential_service
     with pytest.raises(CredentialKeyUnavailableError):
         service.build_cipher()
     assert storage.files == {}
 
 
-def test_concurrent_provisioning_keeps_one_key(credential_service) -> None:
+def test_concurrent_provisioning_keeps_one_key(
+    credential_service: tuple[DeploymentCredentialService, _Storage],
+) -> None:
     service, storage = credential_service
     with ThreadPoolExecutor(max_workers=4) as executor:
         references = list(executor.map(lambda _: service.provision(), range(8)))
@@ -73,7 +77,9 @@ def test_concurrent_provisioning_keeps_one_key(credential_service) -> None:
     assert service.provision() == references[0]
 
 
-def test_recovery_after_database_commit_failure(credential_service, sqlite_session_factory) -> None:
+def test_recovery_after_database_commit_failure(
+    credential_service: tuple[DeploymentCredentialService, _Storage], sqlite_session_factory: sessionmaker[Session]
+) -> None:
     service, storage = credential_service
 
     def fail_commit(_session: Session) -> None:
@@ -93,7 +99,9 @@ def test_recovery_after_database_commit_failure(credential_service, sqlite_sessi
     assert storage.files == snapshot
 
 
-def test_missing_identity_fails_without_key_write(credential_service, sqlite_session_factory) -> None:
+def test_missing_identity_fails_without_key_write(
+    credential_service: tuple[DeploymentCredentialService, _Storage], sqlite_session_factory: sessionmaker[Session]
+) -> None:
     service, storage = credential_service
     with sqlite_session_factory.begin() as session:
         setup = session.scalar(select(DifySetup))

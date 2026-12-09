@@ -3,12 +3,16 @@
 from collections.abc import Callable
 from contextlib import nullcontext
 from datetime import datetime
+from pathlib import Path
+from typing import Never
 from unittest.mock import Mock
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from extensions.storage.opendal_storage import OpenDALStorage
+from libs.credential_cipher import CredentialKeyUnavailableError
 from libs.key_providers.deployment_local import LocalDeploymentKeyBackend
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity
@@ -222,12 +226,17 @@ def test_authentication_rejects_banned_account(account_domain: AccountDomain) ->
         account_domain.accounts.authenticate("b@example.com", "Valid123!")
 
 
+class _UnexpectedTelemetry:
+    def report(self) -> Never:
+        pytest.fail("Failed setup cannot report success")
+
+
 def test_setup_cleans_partial_state_on_failure(
     account_domain: AccountDomain, sqlite_session_factory: sessionmaker[Session], sqlite_session: Session
 ) -> None:
-    class Telemetry:
-        def report(self) -> None:
-            pytest.fail("Failed setup cannot report success")
+    class CredentialKeys:
+        def provision(self) -> Never:
+            pytest.fail("Failed setup cannot provision a deployment key")
 
     installation = InstallationStateRepository(session_factory=sqlite_session_factory)
     account_domain.policy.has_workspace_capacity.return_value = False
@@ -235,8 +244,8 @@ def test_setup_cleans_partial_state_on_failure(
         accounts=account_domain.accounts,
         workspaces=account_domain.provisioning,
         installation=installation,
-        telemetry=Telemetry(),
-        credential_keys=Mock(),
+        telemetry=_UnexpectedTelemetry(),
+        credential_keys=CredentialKeys(),
     )
     with pytest.raises(ValueError, match="Setup failed"):
         provisioner.provision(
@@ -249,29 +258,18 @@ def test_setup_cleans_partial_state_on_failure(
 
 
 def test_setup_persists_initialized_owner_before_telemetry(
-    account_domain: AccountDomain, sqlite_session_factory: sessionmaker[Session]
+    account_domain: AccountDomain, sqlite_session_factory: sessionmaker[Session], tmp_path: Path
 ) -> None:
     reported: list[str] = []
-    files: dict[str, bytes] = {}
-    storage = Mock()
 
-    def load(filename: str) -> bytes:
-        if filename not in files:
-            raise FileNotFoundError
-        return files[filename]
+    class Lease:
+        def ensure_owned(self) -> None:
+            pass
 
-    def save_if_absent(filename: str, encoded: bytes) -> bool:
-        if filename in files:
-            return False
-        files[filename] = encoded
-        return True
-
-    storage.load_once.side_effect = load
-    storage.save_if_absent.side_effect = save_if_absent
     credential_keys = DeploymentCredentialService(
         sqlite_session_factory,
-        LocalDeploymentKeyBackend(storage),
-        lambda _: nullcontext(Mock()),
+        LocalDeploymentKeyBackend(OpenDALStorage("fs", root=str(tmp_path))),
+        lambda _: nullcontext(Lease()),
     )
 
     class Telemetry:
@@ -301,25 +299,26 @@ def test_setup_persists_initialized_owner_before_telemetry(
         SetupInput(email="a@example.com", name="A", password="Valid123!", ip_address="127.0.0.1", language="en-US")
     )
     assert len(reported) == 1
-    key_material = dict(files)
+    (key_path,) = tmp_path.rglob("private.pem")
+    key_material = key_path.read_bytes()
     credential_keys.provision()
-    assert len(files) == 1
-    assert files == key_material
+    assert list(tmp_path.rglob("private.pem")) == [key_path]
+    assert key_path.read_bytes() == key_material
 
 
 def test_setup_preserves_committed_identity_after_credential_key_failure(
     account_domain: AccountDomain, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
-    from libs.credential_cipher import CredentialKeyUnavailableError
+    class UnavailableKeys:
+        def provision(self) -> Never:
+            raise CredentialKeyUnavailableError("Key unavailable")
 
-    credential_keys = Mock()
-    credential_keys.provision.side_effect = CredentialKeyUnavailableError("Key unavailable")
     provisioner = AccountSetupProvisioner(
         accounts=account_domain.accounts,
         workspaces=account_domain.provisioning,
         installation=InstallationStateRepository(session_factory=sqlite_session_factory),
-        telemetry=Mock(),
-        credential_keys=credential_keys,
+        telemetry=_UnexpectedTelemetry(),
+        credential_keys=UnavailableKeys(),
     )
     with pytest.raises(CredentialKeyUnavailableError):
         provisioner.provision(

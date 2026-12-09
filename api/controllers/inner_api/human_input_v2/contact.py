@@ -39,7 +39,7 @@ from services.human_input_v2.contact_service_composition import build_deployment
 from services.human_input_v2.im_contact_sync.composition import build_im_sync_service
 from services.human_input_v2.im_contact_sync.service import IMChannelNotConfiguredError
 
-from .contracts import APIErrorResponse, RequestModel, parse_request
+from .contracts import RequestModel, parse_request
 
 logger = logging.getLogger(__name__)
 
@@ -131,7 +131,6 @@ register_response_schema_models(
 
 
 @inner_api_ns.route("/enterprise/human-input/v2/contacts:batch-get-by-account-ids")
-@inner_api_ns.response("default", "Error", inner_api_ns.models[APIErrorResponse.__name__])
 class MemberIMContactsApi(Resource):
     @inner_api_ns.expect(inner_api_ns.models[BatchGetMemberIMContactsPayload.__name__])
     @inner_api_ns.response(
@@ -170,7 +169,6 @@ class MemberIMContactsApi(Resource):
 
 
 @inner_api_ns.route("/enterprise/human-input/v2/contacts")
-@inner_api_ns.response("default", "Error", inner_api_ns.models[APIErrorResponse.__name__])
 class OrganizationContactsApi(Resource):
     @inner_api_ns.doc(params=query_params_from_model(ListOrganizationContactsQuery))
     @inner_api_ns.response(200, "Success", inner_api_ns.models[ListOrganizationContactsResponse.__name__])
@@ -199,7 +197,6 @@ class OrganizationContactsApi(Resource):
 
 
 @inner_api_ns.route("/enterprise/human-input/v2/contacts/<uuid:contact_id>")
-@inner_api_ns.response("default", "Error", inner_api_ns.models[APIErrorResponse.__name__])
 class OrganizationContactApi(Resource):
     @inner_api_ns.response(200, "Success", inner_api_ns.models[GetOrganizationContactResponse.__name__])
     @enterprise_inner_api_only
@@ -232,7 +229,6 @@ class OrganizationContactApi(Resource):
 
 
 @inner_api_ns.route("/enterprise/human-input/v2/identities")
-@inner_api_ns.response("default", "Error", inner_api_ns.models[APIErrorResponse.__name__])
 class IMIdentitiesApi(Resource):
     @inner_api_ns.doc(params=query_params_from_model(ListIMIdentitiesQuery))
     @inner_api_ns.response(200, "Success", inner_api_ns.models[ListIMIdentitiesResponse.__name__])
@@ -266,7 +262,6 @@ class IMIdentitiesApi(Resource):
 
 
 @inner_api_ns.route("/enterprise/human-input/v2/contacts/<uuid:contact_id>/bindings")
-@inner_api_ns.response("default", "Error", inner_api_ns.models[APIErrorResponse.__name__])
 class OrganizationContactIMBindingsApi(Resource):
     @inner_api_ns.expect(inner_api_ns.models[CreateIMBindingRequest.__name__])
     @inner_api_ns.response(200, "Success", inner_api_ns.models[SetOrganizationIMBindingResponse.__name__])
