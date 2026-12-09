@@ -3167,6 +3167,10 @@ export const zPostDatasetsByDatasetIdEvaluationTemplateDownloadPath = z.object({
   dataset_id: z.uuid(),
 })
 
+export const zPostDatasetsByDatasetIdEvaluationTemplateDownloadQuery = z.object({
+  locale: z.string().optional(),
+})
+
 /**
  * Knowledge base evaluation template
  */
