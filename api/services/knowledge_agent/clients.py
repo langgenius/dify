@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
-from models.knowledge_agent import KnowledgeAgentClient, KnowledgeAgentGrant
+from models.oauth import OAuthClient, OAuthGrant
 from services.knowledge_agent.contracts import (
     ClientMetadataFetcher,
     Clock,
@@ -104,7 +104,7 @@ class KnowledgeAgentClientRegistry:
         now = self._now()
         with self._sessions.begin() as session:
             session.add(
-                KnowledgeAgentClient(
+                OAuthClient(
                     client_id=client_id,
                     client_id_hash=sha256_hex(client_id),
                     kind="dcr",
@@ -114,15 +114,14 @@ class KnowledgeAgentClientRegistry:
             )
             # Registrations nobody used within the retention window are garbage.
             active_grant = sa.exists().where(
-                KnowledgeAgentGrant.client_ref == KnowledgeAgentClient.id,
-                KnowledgeAgentGrant.revoked_at.is_(None),
+                OAuthGrant.client_ref == OAuthClient.id,
+                OAuthGrant.revoked_at.is_(None),
             )
             session.execute(
-                sa.delete(KnowledgeAgentClient)
+                sa.delete(OAuthClient)
                 .where(
-                    KnowledgeAgentClient.kind == "dcr",
-                    sa.func.coalesce(KnowledgeAgentClient.last_used_at, KnowledgeAgentClient.created_at)
-                    < now - _DCR_IDLE_RETENTION,
+                    OAuthClient.kind == "dcr",
+                    sa.func.coalesce(OAuthClient.last_used_at, OAuthClient.created_at) < now - _DCR_IDLE_RETENTION,
                     ~active_grant,
                 )
                 .execution_options(synchronize_session=False)
@@ -152,7 +151,7 @@ class KnowledgeAgentClientRegistry:
             remaining = DCR_RATE_WINDOW_SECONDS
         return count, max(remaining, 1)
 
-    def resolve(self, raw_client_id: object) -> KnowledgeAgentClient:
+    def resolve(self, raw_client_id: object) -> OAuthClient:
         """The client an authorization request names, as a detached row.
 
         Registered ids must exist. Metadata URLs are fetched, validated and cached for a day; a
@@ -181,7 +180,7 @@ class KnowledgeAgentClientRegistry:
         with self._sessions.begin() as session:
             row = self._load(session, raw_client_id)
             if row is None:
-                row = KnowledgeAgentClient(
+                row = OAuthClient(
                     client_id=raw_client_id,
                     client_id_hash=sha256_hex(raw_client_id),
                     kind="cimd",
@@ -199,17 +198,15 @@ class KnowledgeAgentClientRegistry:
     def mark_used(self, session: Session, client_ref: str) -> None:
         """Record that the client just completed a sign-in, which keeps its registration alive."""
         session.execute(
-            sa.update(KnowledgeAgentClient)
-            .where(KnowledgeAgentClient.id == client_ref)
+            sa.update(OAuthClient)
+            .where(OAuthClient.id == client_ref)
             .values(last_used_at=self._now())
             .execution_options(synchronize_session=False)
         )
 
     @staticmethod
-    def _load(session: Session, client_id: str) -> KnowledgeAgentClient | None:
-        return session.scalar(
-            sa.select(KnowledgeAgentClient).where(KnowledgeAgentClient.client_id_hash == sha256_hex(client_id))
-        )
+    def _load(session: Session, client_id: str) -> OAuthClient | None:
+        return session.scalar(sa.select(OAuthClient).where(OAuthClient.client_id_hash == sha256_hex(client_id)))
 
     def _fetch_metadata_document(self, client_id: str) -> tuple[str, list[str]]:
         if self._fetch_client_metadata is None:

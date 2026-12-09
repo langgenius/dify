@@ -14,8 +14,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.helper.ssrf_proxy import ResponseTooLargeError
 from models.account import Tenant
-from models.knowledge_agent import KnowledgeAgentGrant, KnowledgeAgentGrantSpace, KnowledgeAgentRefreshToken
-from models.oauth import OAuthAccessToken
+from models.knowledge_agent import KnowledgeAgentGrantSpace
+from models.oauth import OAuthAccessToken, OAuthGrant, OAuthRefreshToken
 from services import knowledge_agent
 from services.knowledge_agent.access_service import (
     KnowledgeAgentAccessError,
@@ -82,7 +82,7 @@ def world(sqlite_session_factory: sessionmaker[Session], redis: InterleavingRedi
 
 def _live_grants(world: World) -> list[str]:
     with world.sessions() as session:
-        return list(session.scalars(select(KnowledgeAgentGrant.id).where(KnowledgeAgentGrant.revoked_at.is_(None))))
+        return list(session.scalars(select(OAuthGrant.id).where(OAuthGrant.revoked_at.is_(None))))
 
 
 def _personal_token(world: World, name: str = "CI") -> tuple[str, str]:
@@ -231,7 +231,7 @@ def test_a_second_redemption_is_refused_and_revokes_the_grant_and_its_tokens(wor
     assert _live_grants(world) == []
     assert world.service.authenticate(tokens["access_token"]) == INVALID
     with world.sessions() as session:
-        assert session.scalars(select(KnowledgeAgentRefreshToken)).all() == []
+        assert session.scalars(select(OAuthRefreshToken)).all() == []
         row = session.scalar(select(OAuthAccessToken).where(OAuthAccessToken.prefix == "dfok_"))
         assert row is not None
         assert row.token_hash is None
@@ -276,7 +276,7 @@ def test_a_concurrent_second_redemption_cannot_slip_between_the_code_and_its_mar
     assert first.value.description == "The authorization code was already used"
     assert _live_grants(world) == []
     with world.sessions() as session:
-        assert session.scalars(select(KnowledgeAgentRefreshToken)).all() == []
+        assert session.scalars(select(OAuthRefreshToken)).all() == []
         assert session.scalars(select(OAuthAccessToken.token_hash)).all() == [None]
 
 
@@ -354,7 +354,7 @@ def test_updating_an_expired_connection_is_a_clean_not_found(world: World) -> No
     """Regression: this unpacked an empty list of views and surfaced as an unhandled error."""
     grant_id, _ = _personal_token(world, "Old")
     with world.sessions.begin() as session:
-        grant = session.get(KnowledgeAgentGrant, grant_id)
+        grant = session.get(OAuthGrant, grant_id)
         assert grant is not None
         grant.expires_at = datetime.now(UTC) - timedelta(minutes=1)
     with pytest.raises(KnowledgeAgentAccessError) as error:

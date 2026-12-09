@@ -21,13 +21,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from constants.oauth_bearer import TokenType
 from libs.oauth_bearer import BearerAuthenticator, InvalidBearerError, OAuthAccessTokenResolver
 from models.account import Account, AccountStatus, TenantAccountJoin
-from models.knowledge_agent import (
-    KnowledgeAgentClient,
-    KnowledgeAgentGrant,
-    KnowledgeAgentGrantSpace,
-    KnowledgeAgentWorkspaceSetting,
-)
-from models.oauth import OAuthAccessToken
+from models.knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
+from models.oauth import OAuthAccessToken, OAuthClient, OAuthGrant
 from services.knowledge_agent.contracts import (
     Clock,
     KnowledgeAgentAuthFailure,
@@ -79,26 +74,26 @@ class KnowledgeAgentBearerAuthentication:
             found = session.execute(
                 sa.select(
                     OAuthAccessToken,
-                    KnowledgeAgentGrant,
+                    OAuthGrant,
                     Account.status,
                     TenantAccountJoin.id,
                     KnowledgeAgentWorkspaceSetting.enabled,
-                    KnowledgeAgentClient.name,
+                    OAuthClient.name,
                 )
-                .join(KnowledgeAgentGrant, KnowledgeAgentGrant.id == OAuthAccessToken.knowledge_agent_grant_id)
-                .outerjoin(Account, Account.id == KnowledgeAgentGrant.account_id)
+                .join(OAuthGrant, OAuthGrant.id == OAuthAccessToken.grant_id)
+                .outerjoin(Account, Account.id == OAuthGrant.account_id)
                 .outerjoin(
                     TenantAccountJoin,
                     sa.and_(
-                        TenantAccountJoin.tenant_id == KnowledgeAgentGrant.tenant_id,
-                        TenantAccountJoin.account_id == KnowledgeAgentGrant.account_id,
+                        TenantAccountJoin.tenant_id == OAuthGrant.tenant_id,
+                        TenantAccountJoin.account_id == OAuthGrant.account_id,
                     ),
                 )
                 .outerjoin(
                     KnowledgeAgentWorkspaceSetting,
-                    KnowledgeAgentWorkspaceSetting.tenant_id == KnowledgeAgentGrant.tenant_id,
+                    KnowledgeAgentWorkspaceSetting.tenant_id == OAuthGrant.tenant_id,
                 )
-                .outerjoin(KnowledgeAgentClient, KnowledgeAgentClient.id == KnowledgeAgentGrant.client_ref)
+                .outerjoin(OAuthClient, OAuthClient.id == OAuthGrant.client_ref)
                 .where(OAuthAccessToken.id == str(context.token_id))
                 .limit(1)
             ).first()

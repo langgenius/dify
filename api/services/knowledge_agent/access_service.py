@@ -3,7 +3,7 @@
 The platform is its own OAuth 2.1 authorization server for MCP clients (PKCE S256, client ID
 metadata documents and dynamic registration, resource-bound tokens) and also mints personal
 tokens. Every bearer is a ``dfok_`` row in ``oauth_access_tokens`` linked to one connection
-(``KnowledgeAgentGrant``): one account, one workspace, the knowledge bases chosen for it. Effective
+(``OAuthGrant``): one account, one workspace, the knowledge bases chosen for it. Effective
 access is re-evaluated on every request: account, membership, the workspace switch, the
 knowledge bases' own switches and the member's current permissions.
 

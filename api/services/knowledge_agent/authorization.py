@@ -16,8 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from libs.uuid_utils import uuidv7
 from models.account import Tenant
-from models.knowledge_agent import KnowledgeAgentClient, KnowledgeAgentGrant, KnowledgeAgentRefreshToken
-from models.oauth import OAuthAccessToken
+from models.oauth import OAuthAccessToken, OAuthClient, OAuthGrant, OAuthRefreshToken
 from services.knowledge_agent.clients import KnowledgeAgentClientRegistry
 from services.knowledge_agent.contracts import (
     Clock,
@@ -221,11 +220,11 @@ class KnowledgeAgentAuthorizationServer:
         with self._sessions.begin() as session:
             # Connecting the same client again in the same workspace replaces the earlier connection.
             previous = session.scalars(
-                sa.select(KnowledgeAgentGrant.id).where(
-                    KnowledgeAgentGrant.account_id == payload["account_id"],
-                    KnowledgeAgentGrant.tenant_id == payload["tenant_id"],
-                    KnowledgeAgentGrant.client_ref == payload["client_ref"],
-                    KnowledgeAgentGrant.revoked_at.is_(None),
+                sa.select(OAuthGrant.id).where(
+                    OAuthGrant.account_id == payload["account_id"],
+                    OAuthGrant.tenant_id == payload["tenant_id"],
+                    OAuthGrant.client_ref == payload["client_ref"],
+                    OAuthGrant.revoked_at.is_(None),
                 )
             ).all()
             for previous_id in previous:
@@ -276,14 +275,14 @@ class KnowledgeAgentAuthorizationServer:
             return KnowledgeAgentOAuthError("invalid_grant", "The refresh token is invalid")
         with self._sessions.begin() as session:
             row = session.scalar(
-                sa.select(KnowledgeAgentRefreshToken)
-                .where(KnowledgeAgentRefreshToken.token_hash == sha256_hex(refresh_token))
+                sa.select(OAuthRefreshToken)
+                .where(OAuthRefreshToken.token_hash == sha256_hex(refresh_token))
                 .with_for_update()
             )
-            grant = session.get(KnowledgeAgentGrant, row.grant_id) if row else None
+            grant = session.get(OAuthGrant, row.grant_id) if row else None
             if row is None or grant is None or grant.revoked_at is not None:
                 return KnowledgeAgentOAuthError("invalid_grant", "The refresh token is invalid")
-            client = session.get(KnowledgeAgentClient, grant.client_ref) if grant.client_ref else None
+            client = session.get(OAuthClient, grant.client_ref) if grant.client_ref else None
             if client is None or client_id != client.client_id:
                 return KnowledgeAgentOAuthError("invalid_grant", "The refresh token belongs to another client")
             if row.rotated_at is not None:
@@ -303,12 +302,8 @@ class KnowledgeAgentAuthorizationServer:
         token_hash = sha256_hex(token)
         with self._sessions.begin() as session:
             grant_id = session.scalar(
-                sa.select(OAuthAccessToken.knowledge_agent_grant_id).where(OAuthAccessToken.token_hash == token_hash)
-            ) or session.scalar(
-                sa.select(KnowledgeAgentRefreshToken.grant_id).where(
-                    KnowledgeAgentRefreshToken.token_hash == token_hash
-                )
-            )
+                sa.select(OAuthAccessToken.grant_id).where(OAuthAccessToken.token_hash == token_hash)
+            ) or session.scalar(sa.select(OAuthRefreshToken.grant_id).where(OAuthRefreshToken.token_hash == token_hash))
             if grant_id:
                 self._tokens.revoke_grant(session, grant_id, reason="client_revocation")
 

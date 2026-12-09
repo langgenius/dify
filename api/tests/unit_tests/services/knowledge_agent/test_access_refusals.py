@@ -12,8 +12,7 @@ from sqlalchemy import delete, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.account import TenantAccountJoin
-from models.knowledge_agent import KnowledgeAgentGrant
-from models.oauth import OAuthAccessToken
+from models.oauth import OAuthAccessToken, OAuthGrant
 from services.knowledge_agent import knowledge_agent_origin_allowed
 from services.knowledge_agent.access_service import (
     KnowledgeAgentAccessError,
@@ -151,7 +150,7 @@ def _refused_token(world: World, **body: object) -> KnowledgeAgentAccessError:
 
 def _live_grants(world: World) -> list[str]:
     with world.sessions() as session:
-        return list(session.scalars(select(KnowledgeAgentGrant.id).where(KnowledgeAgentGrant.revoked_at.is_(None))))
+        return list(session.scalars(select(OAuthGrant.id).where(OAuthGrant.revoked_at.is_(None))))
 
 
 # -- The authorization request -----------------------------------------------------------------------
@@ -678,9 +677,7 @@ def test_a_bearer_whose_row_is_gone_is_refused_even_while_it_is_still_cached(wor
     created = _personal_token(world)
     assert isinstance(world.service.authenticate(created["token"]), KnowledgeAgentPrincipal)
     with world.sessions.begin() as session:
-        session.execute(
-            delete(OAuthAccessToken).where(OAuthAccessToken.knowledge_agent_grant_id == created["grant"]["id"])
-        )
+        session.execute(delete(OAuthAccessToken).where(OAuthAccessToken.grant_id == created["grant"]["id"]))
     assert world.service.authenticate(created["token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
 
 

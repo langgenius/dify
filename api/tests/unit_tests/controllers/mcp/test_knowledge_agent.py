@@ -620,7 +620,7 @@ def test_a_tool_call_costs_two_statements_and_two_permission_lookups(
     assert len(facade.calls) == 2
     assert len(typical) == 2, typical
     assert all(statement.lstrip().upper().startswith("SELECT") for statement in typical)
-    assert "JOIN knowledge_agent_grants" in typical[0]
+    assert "JOIN oauth_grants" in typical[0]
     assert typical_lookups == [("readable", ("kb-handbook",)), ("blocked", ("kb-handbook",))]
     assert cheap_lookups == []
     assert len(statements) == 3 * 2, statements

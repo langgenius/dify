@@ -14,8 +14,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from constants.oauth_bearer import TokenType
 from libs.oauth_bearer import InvalidBearerError, build_authenticator, sha256_hex
 from models.account import TenantAccountJoin
-from models.knowledge_agent import KnowledgeAgentGrant, KnowledgeAgentWorkspaceSetting
-from models.oauth import OAuthAccessToken
+from models.knowledge_agent import KnowledgeAgentWorkspaceSetting
+from models.oauth import OAuthAccessToken, OAuthGrant
 from repositories.oauth_access_token_repository import SQLAlchemyOAuthAccessTokenRepository
 from services.knowledge_agent.access_service import (
     KnowledgeAgentAccessError,
@@ -75,7 +75,7 @@ def test_registered_client_signs_in_with_pkce_and_reads_only_its_chosen_bases(wo
         assert row is not None
         assert row.token_hash == sha256_hex(tokens["access_token"])
         assert row.account_id == world.member
-        assert row.knowledge_agent_grant_id == principal.grant_id
+        assert row.grant_id == principal.grant_id
 
 
 def test_knowledge_agent_bearers_and_account_bearers_never_cross(
@@ -310,7 +310,7 @@ def test_connections_can_change_their_bases_and_reconnecting_replaces_the_old_on
     assert mine["mcp_url"] == URLS.resource
     assert [grant["client_name"] for grant in mine["grants"]] == ["Claude Code"]
     with world.sessions() as session:
-        assert session.scalar(select(KnowledgeAgentGrant).where(KnowledgeAgentGrant.revoked_at.is_(None))) is not None
+        assert session.scalar(select(OAuthGrant).where(OAuthGrant.revoked_at.is_(None))) is not None
 
 
 def test_deny_redirects_with_access_denied_and_no_code(world: World) -> None:
@@ -341,7 +341,7 @@ def test_expired_personal_tokens_stop_working(world: World) -> None:
         body={"name": "Old", "knowledge_base_ids": ["kb-handbook"]},
     )
     with world.sessions.begin() as session:
-        grant = session.scalar(select(KnowledgeAgentGrant).where(KnowledgeAgentGrant.id == created["grant"]["id"]))
+        grant = session.scalar(select(OAuthGrant).where(OAuthGrant.id == created["grant"]["id"]))
         assert grant is not None
         grant.expires_at = datetime.now(UTC) - timedelta(minutes=1)
     assert service.authenticate(created["token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")

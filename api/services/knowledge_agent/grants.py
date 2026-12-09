@@ -10,12 +10,8 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.account import Account
-from models.knowledge_agent import (
-    KnowledgeAgentClient,
-    KnowledgeAgentGrant,
-    KnowledgeAgentGrantSpace,
-    KnowledgeAgentWorkspaceSetting,
-)
+from models.knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
+from models.oauth import OAuthClient, OAuthGrant
 from services.knowledge_agent.contracts import (
     Clock,
     KnowledgeAgentAccessError,
@@ -57,7 +53,7 @@ class KnowledgeAgentGrantConsole:
         with self._sessions() as session:
             grants = self._grant_views(
                 session,
-                (KnowledgeAgentGrant.account_id == account_id, KnowledgeAgentGrant.tenant_id == tenant_id),
+                (OAuthGrant.account_id == account_id, OAuthGrant.tenant_id == tenant_id),
                 with_account=False,
             )
         return {
@@ -147,7 +143,7 @@ class KnowledgeAgentGrantConsole:
         if not is_workspace_admin(role):
             raise KnowledgeAgentAccessError(403, "permission_denied", "Only workspace admins can do this")
         with self._sessions() as session:
-            grants = self._grant_views(session, (KnowledgeAgentGrant.tenant_id == tenant_id,), with_account=True)
+            grants = self._grant_views(session, (OAuthGrant.tenant_id == tenant_id,), with_account=True)
         return {"agent_access_enabled": self._policy.workspace_enabled(tenant_id), "grants": grants}
 
     def update_workspace_settings(
@@ -170,7 +166,7 @@ class KnowledgeAgentGrantConsole:
 
     def _owned_live_grant(
         self, session: Session, *, account_id: str, tenant_id: str, grant_id: str, lock: bool
-    ) -> KnowledgeAgentGrant:
+    ) -> OAuthGrant:
         """The member's own connection, if it is live; ``lock`` holds its row until the transaction ends."""
         grant = self._find_grant(session, tenant_id=tenant_id, grant_id=grant_id, lock=lock)
         if grant.account_id != account_id:
@@ -181,11 +177,11 @@ class KnowledgeAgentGrantConsole:
         return grant
 
     @staticmethod
-    def _find_grant(session: Session, *, tenant_id: str, grant_id: str, lock: bool = False) -> KnowledgeAgentGrant:
-        statement = sa.select(KnowledgeAgentGrant).where(
-            KnowledgeAgentGrant.id == grant_id,
-            KnowledgeAgentGrant.tenant_id == tenant_id,
-            KnowledgeAgentGrant.revoked_at.is_(None),
+    def _find_grant(session: Session, *, tenant_id: str, grant_id: str, lock: bool = False) -> OAuthGrant:
+        statement = sa.select(OAuthGrant).where(
+            OAuthGrant.id == grant_id,
+            OAuthGrant.tenant_id == tenant_id,
+            OAuthGrant.revoked_at.is_(None),
         )
         if lock:
             # A row lock, and a fresh read even if the session has seen the row before.
@@ -198,7 +194,7 @@ class KnowledgeAgentGrantConsole:
     def _live_view(self, grant_id: str) -> dict[str, Any]:
         """The view of one connection, or not-found if it was revoked or expired in the meantime."""
         with self._sessions() as session:
-            views = self._grant_views(session, (KnowledgeAgentGrant.id == grant_id,), with_account=False)
+            views = self._grant_views(session, (OAuthGrant.id == grant_id,), with_account=False)
         if not views:
             raise _grant_not_found()
         return views[0]
@@ -206,13 +202,13 @@ class KnowledgeAgentGrantConsole:
     def _grant_views(self, session: Session, where: Iterable[Any], *, with_account: bool) -> list[dict[str, Any]]:
         now = self._now()
         grants = session.scalars(
-            sa.select(KnowledgeAgentGrant)
+            sa.select(OAuthGrant)
             .where(
                 *where,
-                KnowledgeAgentGrant.revoked_at.is_(None),
-                sa.or_(KnowledgeAgentGrant.expires_at.is_(None), KnowledgeAgentGrant.expires_at > now),
+                OAuthGrant.revoked_at.is_(None),
+                sa.or_(OAuthGrant.expires_at.is_(None), OAuthGrant.expires_at > now),
             )
-            .order_by(KnowledgeAgentGrant.created_at.desc(), KnowledgeAgentGrant.id.desc())
+            .order_by(OAuthGrant.created_at.desc(), OAuthGrant.id.desc())
             .limit(500)
         ).all()
         if not grants:
@@ -227,8 +223,8 @@ class KnowledgeAgentGrantConsole:
             spaces.setdefault(grant_id, []).append(space_id)
         clients = dict(
             session.execute(
-                sa.select(KnowledgeAgentClient.id, KnowledgeAgentClient.name).where(
-                    KnowledgeAgentClient.id.in_([grant.client_ref for grant in grants if grant.client_ref])
+                sa.select(OAuthClient.id, OAuthClient.name).where(
+                    OAuthClient.id.in_([grant.client_ref for grant in grants if grant.client_ref])
                 )
             )
             .tuples()

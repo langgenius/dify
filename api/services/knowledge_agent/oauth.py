@@ -22,8 +22,10 @@ MAX_GRANT_KNOWLEDGE_BASES = 100
 ACCESS_TOKEN_PREFIX = "dfok_"
 REFRESH_TOKEN_PREFIX = "dfokr_"
 DCR_CLIENT_ID_PREFIX = "dfokc_"
+# Stored in ``oauth_grants.resource``: the resource path, not its URL.
+RESOURCE_PATH = "/mcp/knowledge"
 # The `client_id` column of `oauth_access_tokens` for knowledge-agent rows; the connection itself
-# (and its OAuth client, if any) is linked through `knowledge_agent_grant_id`.
+# (and its OAuth client, if any) is linked through `grant_id`.
 TOKEN_ROW_CLIENT_ID = "knowledge-agent"
 
 _PKCE_VERIFIER = re.compile(r"^[A-Za-z0-9\-._~]{43,128}$")
