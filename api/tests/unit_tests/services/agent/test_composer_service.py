@@ -8,11 +8,14 @@ from typing_extensions import TypedDict
 
 from models.agent import (
     Agent,
+    AgentConfigDraft,
     AgentConfigDraftType,
     AgentConfigSnapshot,
     AgentDebugConversation,
+    AgentKind,
     AgentScope,
     AgentSource,
+    AgentStatus,
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
@@ -20,6 +23,7 @@ from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from models.model import App, AppMode, Conversation
 from models.workflow import Workflow
 from repositories.workflow_agent_composer_queries import WorkflowComposerRepository, read_workflow_composer_state
+from services.agent.composer_service import AgentComposerService
 from services.agent.workflow_composer_store import WorkflowComposerTarget, WorkflowComposerTargetKind
 from services.entities.agent_entities import ComposerSavePayload
 from tests.helpers.unit.model_factories import make_account, make_app, make_workflow
@@ -177,3 +181,93 @@ def test_roster_bound_node_does_not_create_an_inline_build_conversation(sqlite_s
     )
     assert state.debug_conversation_id is None
     assert sqlite_session.scalar(select(AgentDebugConversation.id)) is None
+
+
+def test_get_or_create_normal_agent_draft_rebases_stale_workflow_only_draft(sqlite_session: Session) -> None:
+    session = sqlite_session
+    agent = Agent(
+        id="inline-agent-1",
+        tenant_id="tenant-1",
+        name="Inline",
+        description="",
+        agent_kind=AgentKind.DIFY_AGENT,
+        scope=AgentScope.WORKFLOW_ONLY,
+        source=AgentSource.WORKFLOW,
+        status=AgentStatus.ACTIVE,
+        active_config_snapshot_id="inline-version-2",
+        created_by="account-1",
+        updated_by="account-2",
+    )
+    draft = AgentConfigDraft(
+        id="draft-1",
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        draft_type=AgentConfigDraftType.DRAFT,
+        account_id=None,
+        draft_owner_key="",
+        base_snapshot_id="inline-version-1",
+        home_snapshot_id="home-inline-1",
+        config_snapshot=AgentSoulConfig.model_validate({"prompt": {"system_prompt": "old"}}),
+    )
+    active_snapshot = AgentConfigSnapshot(
+        id="inline-version-2",
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        version=2,
+        home_snapshot_id="home-inline-2",
+        config_snapshot=AgentSoulConfig.model_validate({"prompt": {"system_prompt": "new"}}),
+    )
+    session.add_all([agent, draft, active_snapshot])
+    session.commit()
+
+    resolved = AgentComposerService.get_or_create_normal_agent_draft(
+        session=session,
+        tenant_id="tenant-1",
+        agent=agent,
+        created_by="account-2",
+    )
+
+    assert resolved is draft
+    assert resolved.id == "draft-1"
+    assert resolved.base_snapshot_id == "inline-version-2"
+    assert resolved.home_snapshot_id == "home-inline-2"
+    assert resolved.config_snapshot_dict == active_snapshot.config_snapshot_dict
+    assert resolved.updated_by == "account-2"
+
+
+def test_get_or_create_normal_agent_draft_keeps_roster_draft_edits(sqlite_session: Session) -> None:
+    session = sqlite_session
+    agent = Agent(
+        id="roster-agent-1",
+        tenant_id="tenant-1",
+        name="Roster",
+        description="",
+        agent_kind=AgentKind.DIFY_AGENT,
+        scope=AgentScope.ROSTER,
+        source=AgentSource.AGENT_APP,
+        status=AgentStatus.ACTIVE,
+        active_config_snapshot_id="version-2",
+    )
+    draft = AgentConfigDraft(
+        id="draft-1",
+        tenant_id="tenant-1",
+        agent_id=agent.id,
+        draft_type=AgentConfigDraftType.DRAFT,
+        account_id=None,
+        draft_owner_key="",
+        base_snapshot_id="version-1",
+        config_snapshot=AgentSoulConfig.model_validate({"prompt": {"system_prompt": "local edit"}}),
+    )
+    session.add_all([agent, draft])
+    session.commit()
+
+    resolved = AgentComposerService.get_or_create_normal_agent_draft(
+        session=session,
+        tenant_id="tenant-1",
+        agent=agent,
+        created_by="account-1",
+    )
+
+    assert resolved is draft
+    assert resolved.base_snapshot_id == "version-1"
+    assert resolved.config_snapshot_dict["prompt"]["system_prompt"] == "local edit"

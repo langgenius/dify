@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import {
   Menu,
   MenuCheckboxItem,
@@ -45,7 +44,7 @@ type ZoomInOutProps = {
   isCommentMode?: boolean
 }
 
-const ZoomInOut: FC<ZoomInOutProps> = ({
+const ZoomInOut = ({
   showMiniMap = true,
   onToggleMiniMap,
   showUserCursors = true,
@@ -53,7 +52,7 @@ const ZoomInOut: FC<ZoomInOutProps> = ({
   showUserComments = true,
   onToggleUserComments,
   isCommentMode = false,
-}) => {
+}: ZoomInOutProps) => {
   const { t } = useTranslation(['workflow'])
   const [open, setOpen] = useState(false)
   const { zoomIn, zoomOut, zoomTo, fitView } = useReactFlow()

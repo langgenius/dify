@@ -1,16 +1,15 @@
 'use client'
-import type { FC } from 'react'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { useQueryState } from 'nuqs'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   settingsQueryParamName,
   settingsQueryParser,
 } from '@/app/components/header/account-setting/query-params'
 import { toast } from '@/app/notifications'
-import { checkWatercrawlTaskStatus, createWatercrawlTask } from '@/service/datasets'
+import { DataSourceProvider } from '@/models/common'
+import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { sleep } from '@/utils'
 import CrawledResult from '../base/crawled-result'
@@ -26,14 +25,14 @@ const I18N_PREFIX = 'stepOne.website'
 
 type CrawlFailure = { error: unknown } | { message?: string }
 
-type Props = Readonly<{
+type Props = {
   onPreview: (payload: CrawlResultItem) => void
   checkedCrawlResult: CrawlResultItem[]
   onCheckedCrawlResultChange: (payload: CrawlResultItem[]) => void
   onJobIdChange: (jobId: string) => void
   crawlOptions: CrawlOptions
   onCrawlOptionsChange: (payload: CrawlOptions) => void
-}>
+}
 const Step = {
   init: 'init',
   running: 'running',
@@ -45,14 +44,14 @@ const STEP_CONTROL_FOLD_OPTIONS: Record<Step, number> = {
   [Step.running]: 1,
   [Step.finished]: 2,
 }
-const WaterCrawl: FC<Props> = ({
+const WaterCrawl = ({
   onPreview,
   checkedCrawlResult,
   onCheckedCrawlResultChange,
   onJobIdChange,
   crawlOptions,
   onCrawlOptionsChange,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common', 'datasetCreation'])
   const describeRequestError = useRequestErrorDescriber()
   const [step, setStep] = useState<Step>(Step.init)
@@ -113,7 +112,10 @@ const WaterCrawl: FC<Props> = ({
   const waitForCrawlFinished = useCallback(
     async (jobId: string): Promise<any> => {
       try {
-        const res = (await checkWatercrawlTaskStatus(jobId)) as any
+        const res = (await consoleClient.website.crawl.status.byJobId.get({
+          params: { job_id: jobId },
+          query: { provider: DataSourceProvider.waterCrawl },
+        })) as any
         if (res.status === 'completed') {
           return {
             isError: false,
@@ -167,9 +169,8 @@ const WaterCrawl: FC<Props> = ({
           ...crawlOptions,
         }
         if (crawlOptions.max_depth === '') delete passToServerCrawlOptions.max_depth
-        const res = (await createWatercrawlTask({
-          url,
-          options: passToServerCrawlOptions,
+        const res = (await consoleClient.website.crawl.post({
+          body: { url, options: passToServerCrawlOptions, provider: DataSourceProvider.waterCrawl },
         })) as any
         const jobId = res.job_id
         onJobIdChange(jobId)
@@ -238,4 +239,4 @@ const WaterCrawl: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(WaterCrawl)
+export default memo(WaterCrawl)

@@ -174,6 +174,7 @@ function EnvEditorInput({
     <Input
       ref={inputRef}
       aria-label={ariaLabel}
+      autoComplete="off"
       className="h-full rounded-none bg-transparent px-3 py-0 system-xs-regular text-text-secondary shadow-none -outline-offset-2 hover:bg-state-base-hover focus-visible:bg-state-base-hover"
       placeholder={placeholder}
       value={value}

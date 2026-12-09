@@ -10,10 +10,12 @@ function Caller({ initial = [], disabled = false }: { initial?: Recipient[]; dis
   const [value, setValue] = useState(initial)
   return (
     <>
+      <span id="recipient-label">Email recipients</span>
       <EmailInput
         email="owner@example.com"
         value={value}
         list={members}
+        labelId="recipient-label"
         onAdd={(email) => setValue((previous) => [...previous, { type: 'external', email }])}
         onSelect={(user_id) => setValue((previous) => [...previous, { type: 'member', user_id }])}
         onDelete={(recipient) =>
@@ -27,29 +29,30 @@ function Caller({ initial = [], disabled = false }: { initial?: Recipient[]; dis
   )
 }
 
+const input = () => page.getByRole('combobox', { name: 'Email recipients' })
+const recipients = () => page.getByRole('status', { name: 'Recipients' })
+
 beforeEach(async () => {
   await page.viewport(1280, 900)
   onTestFinished(guardUnexpectedFetch())
 })
 
-it('selects an unselected suggestion, updates its chip and returns focus to typing', async () => {
+it('selects a suggestion with the arrow keys and Enter, then keeps typing focused', async () => {
   await render(<Caller initial={[{ type: 'member', user_id: 'member-1' }]} />)
-  const input = page.getByRole('textbox')
-  await expect.element(input).toHaveAttribute('placeholder', '')
-  await input.click()
+  await input().click()
+  await userEvent.keyboard('member')
   await expect
-    .element(input)
-    .toHaveAttribute(
-      'placeholder',
-      'workflowHumanInput.nodes.humanInput.deliveryMethod.emailConfigure.memberSelector.placeholder',
-    )
-  await input.fill('member')
-  await expect.element(page.getByRole('button', { name: /Member One/ })).toBeDisabled()
-  await page.getByRole('button', { name: /Member Two/ }).click()
-  await expect.element(page.getByText('member-2@example.com', { exact: true })).toBeVisible()
-  await expect.element(page.getByRole('button', { name: /Member Two/ })).not.toBeInTheDocument()
-  await expect.element(input).toHaveFocus()
-  await expect.element(page.getByRole('status', { name: 'Recipients' })).toHaveTextContent(
+    .element(page.getByRole('option', { name: /Member One/ }))
+    .toHaveAttribute('aria-disabled', 'true')
+  await userEvent.keyboard('{ArrowDown}{ArrowDown}')
+  await expect
+    .element(page.getByRole('option', { name: /Member Two/ }))
+    .toHaveAttribute('data-highlighted')
+  await userEvent.keyboard('{Enter}')
+  await expect.element(page.getByRole('listbox')).not.toBeInTheDocument()
+  await expect.element(input()).toHaveValue('')
+  await expect.element(input()).toHaveFocus()
+  await expect.element(recipients()).toHaveTextContent(
     JSON.stringify([
       { type: 'member', user_id: 'member-1' },
       { type: 'member', user_id: 'member-2' },
@@ -57,22 +60,50 @@ it('selects an unselected suggestion, updates its chip and returns focus to typi
   )
 })
 
-it('commits member and external addresses with native separators and rejects duplicates and invalid blur', async () => {
-  await render(<Caller initial={[{ type: 'external', email: 'existing@example.com' }]} />)
-  const input = page.getByRole('textbox')
-  await input.fill('member-2@example.com')
-  await userEvent.keyboard(',')
-  await expect.element(input).toHaveValue('')
-  await expect.element(page.getByText('member-2@example.com', { exact: true })).toBeVisible()
-  await input.fill('new@example.com')
-  await userEvent.keyboard('{Enter}')
-  await expect.element(page.getByText('new@example.com', { exact: true })).toBeVisible()
-  await input.fill('existing@example.com')
+it('closes suggestions with Escape and never clears recipients with it', async () => {
+  const initial: Recipient[] = [{ type: 'external', email: 'existing@example.com' }]
+  await render(<Caller initial={initial} />)
+  await input().click()
+  await userEvent.keyboard('member')
+  await expect.element(page.getByRole('listbox')).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(page.getByRole('listbox')).not.toBeInTheDocument()
+  await expect.element(input()).toHaveFocus()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(input()).toHaveFocus()
+  expect(recipients().element().textContent).toBe(JSON.stringify(initial))
+})
+
+it('Tab leaves the open suggestions without adding the highlighted member', async () => {
+  await render(<Caller />)
+  await input().click()
+  await userEvent.keyboard('member{ArrowDown}')
+  await expect
+    .element(page.getByRole('option', { name: /Member One/ }))
+    .toHaveAttribute('data-highlighted')
   await userEvent.tab()
   await expect.element(page.getByRole('button', { name: 'Save' })).toHaveFocus()
-  await input.fill('bad-email')
+  await expect.element(page.getByRole('listbox')).not.toBeInTheDocument()
+  expect(recipients().element().textContent).toBe('[]')
+})
+
+it('commits member and external addresses with native separators and rejects duplicates and invalid blur', async () => {
+  await render(<Caller initial={[{ type: 'external', email: 'existing@example.com' }]} />)
+  await input().fill('member-2@example.com')
+  await userEvent.keyboard(',')
+  await expect.element(input()).toHaveValue('')
+  await expect.element(page.getByText('member-2@example.com', { exact: true })).toBeVisible()
+  await input().fill('new@example.com')
+  await userEvent.keyboard('{Enter}')
+  await expect.element(page.getByText('new@example.com', { exact: true })).toBeVisible()
+  await input().fill('member-2@example.com')
+  await userEvent.keyboard('{Enter}')
+  await input().fill('existing@example.com')
+  await userEvent.tab()
+  await expect.element(page.getByRole('button', { name: 'Save' })).toHaveFocus()
+  await input().fill('bad-email')
   await page.getByRole('button', { name: 'Save' }).click()
-  await expect.element(page.getByRole('status', { name: 'Recipients' })).toHaveTextContent(
+  await expect.element(recipients()).toHaveTextContent(
     JSON.stringify([
       { type: 'external', email: 'existing@example.com' },
       { type: 'member', user_id: 'member-2' },
@@ -86,11 +117,11 @@ it.each(['', 'bad-email', 'existing@example.com', 'new@example.com'])(
   async (value) => {
     const initial: Recipient[] = [{ type: 'external', email: 'existing@example.com' }]
     await render(<Caller initial={initial} />)
-    await page.getByRole('textbox').fill(value)
+    await input().fill(value)
     await userEvent.tab()
     await expect.element(page.getByRole('button', { name: 'Save' })).toHaveFocus()
     await expect
-      .element(page.getByRole('status', { name: 'Recipients' }))
+      .element(recipients())
       .toHaveTextContent(
         JSON.stringify(
           value === 'new@example.com' ? [...initial, { type: 'external', email: value }] : initial,
@@ -109,22 +140,42 @@ it('keeps typing focused and isolates native keys from workflow listeners', asyn
     window.removeEventListener('keydown', onWindowKeyDown)
   })
   await render(<Caller />)
-  await page.getByRole('textbox').click()
+  await input().click()
   await userEvent.keyboard('a')
-  await expect.element(page.getByRole('textbox')).toHaveValue('a')
-  await expect.element(page.getByRole('textbox')).toHaveFocus()
+  await expect.element(input()).toHaveValue('a')
+  await expect.element(input()).toHaveFocus()
   expect(onParentKeyDown).not.toHaveBeenCalled()
   expect(onWindowKeyDown).not.toHaveBeenCalled()
 })
 
-it('Backspace removes an unavailable member and readonly prop changes remove the input', async () => {
-  const screen = await render(<Caller initial={[{ type: 'member', user_id: 'missing-member' }]} />)
-  await expect
-    .element(page.getByRole('status', { name: 'Recipients' }))
-    .toHaveTextContent('[{"type":"member","user_id":"missing-member"}]')
-  await page.getByRole('textbox').click()
+it('removes recipients from the chips with Backspace, Left Arrow and the remove button', async () => {
+  await render(
+    <Caller
+      initial={[
+        { type: 'external', email: 'first@example.com' },
+        { type: 'external', email: 'second@example.com' },
+        { type: 'member', user_id: 'missing-member' },
+      ]}
+    />,
+  )
+  await input().click()
   await userEvent.keyboard('{Backspace}')
-  await expect.element(page.getByRole('status', { name: 'Recipients' })).toHaveTextContent('[]')
-  await screen.rerender(<Caller disabled />)
-  await expect.element(page.getByRole('textbox')).not.toBeInTheDocument()
+  await expect.element(recipients()).not.toHaveTextContent('missing-member')
+  await userEvent.keyboard('{ArrowLeft}')
+  await expect.element(page.getByText('second@example.com', { exact: true })).toBeVisible()
+  await userEvent.keyboard('{Delete}')
+  await expect
+    .element(page.getByText('second@example.com', { exact: true }))
+    .not.toBeInTheDocument()
+  await page.getByRole('button', { name: /recipients\.remove/ }).click()
+  await expect.element(recipients()).toHaveTextContent('[]')
+})
+
+it('hides the input and remove buttons while disabled', async () => {
+  await render(<Caller initial={[{ type: 'external', email: 'first@example.com' }]} disabled />)
+  await expect.element(page.getByText('first@example.com', { exact: true })).toBeVisible()
+  await expect.element(page.getByRole('combobox')).not.toBeInTheDocument()
+  await expect
+    .element(page.getByRole('button', { name: /recipients\.remove/ }))
+    .not.toBeInTheDocument()
 })

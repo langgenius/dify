@@ -1,11 +1,9 @@
 'use client'
-import type { FC } from 'react'
 import type { ValueSelector, Var, VisionSetting } from '@/app/components/workflow/types'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import ResolutionPicker from '@/app/components/workflow/nodes/llm/components/resolution-picker'
@@ -15,7 +13,7 @@ import VarReferencePicker from './variable/var-reference-picker'
 
 const i18nPrefix = 'nodes.llm'
 
-type Props = Readonly<{
+type Props = {
   isVisionModel: boolean
   readOnly: boolean
   enabled: boolean
@@ -23,9 +21,9 @@ type Props = Readonly<{
   nodeId: string
   config?: VisionSetting
   onConfigChange: (config: VisionSetting) => void
-}>
+}
 
-const ConfigVision: FC<Props> = ({
+const ConfigVision = ({
   isVisionModel,
   readOnly,
   enabled,
@@ -36,7 +34,7 @@ const ConfigVision: FC<Props> = ({
     variable_selector: [],
   },
   onConfigChange,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflowModels', 'fileUpload'])
 
   const filterVar = useCallback((payload: Var) => {
@@ -103,4 +101,4 @@ const ConfigVision: FC<Props> = ({
     </Field>
   )
 }
-export default React.memo(ConfigVision)
+export default memo(ConfigVision)

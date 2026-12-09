@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Credential, CustomCollectionBackend, CustomParamSchema, Emoji } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -16,10 +15,9 @@ import {
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useDebounce, useGetState } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   IconPicker,
@@ -31,13 +29,14 @@ import { TextLink } from '@/app/components/base/text-link'
 import LabelSelector from '@/app/components/tools/labels/selector'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
-import { parseParamsSchema } from '@/service/tools'
+import { consoleClient } from '@/service/console'
 import { AuthHeaderPrefix, AuthType } from '../types'
+import { selectApiSchemaParameters } from '../utils/query-select'
 import ConfigCredentials from './config-credentials'
 import GetSchema from './get-schema'
 import TestApi from './test-api'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   positionLeft?: boolean
   dialogClassName?: string
@@ -46,9 +45,9 @@ type Props = Readonly<{
   onAdd?: (payload: CustomCollectionBackend) => void
   onRemove?: () => void
   onEdit?: (payload: CustomCollectionBackend) => void
-}>
+}
 // Add and Edit
-const EditCustomCollectionModal: FC<Props> = ({
+const EditCustomCollectionModal = ({
   open = true,
   positionLeft,
   dialogClassName = '',
@@ -57,7 +56,7 @@ const EditCustomCollectionModal: FC<Props> = ({
   onAdd,
   onEdit,
   onRemove,
-}) => {
+}: Props) => {
   const isAdd = !payload
 
   return (
@@ -104,9 +103,9 @@ function EditCustomCollectionModalContent({
   onEdit,
   onRemove,
 }: Omit<Props, 'open' | 'positionLeft' | 'dialogClassName'>) {
-  const providerNameInputId = React.useId()
-  const privacyPolicyInputId = React.useId()
-  const customDisclaimerInputId = React.useId()
+  const providerNameInputId = useId()
+  const privacyPolicyInputId = useId()
+  const customDisclaimerInputId = useId()
   const { t } = useTranslation(['common', 'tools'])
   const isAdd = !payload
   const isEdit = !!payload
@@ -114,25 +113,24 @@ function EditCustomCollectionModalContent({
   const lastParsedSchemaRef = useRef<string | undefined>(isEdit ? payload.schema : undefined)
   const [paramsSchemas, setParamsSchemas] = useState<CustomParamSchema[]>(payload?.tools || [])
   const [labels, setLabels] = useState<string[]>(payload?.labels || [])
-  const [customCollection, setCustomCollection, getCustomCollection] =
-    useGetState<CustomCollectionBackend>(
-      isAdd
-        ? {
-            provider: '',
-            credentials: {
-              auth_type: AuthType.none,
-              api_key_header: 'Authorization',
-              api_key_header_prefix: AuthHeaderPrefix.basic,
-            },
-            icon: {
-              content: '🕵️',
-              background: '#FEF7C3',
-            },
-            schema_type: '',
-            schema: '',
-          }
-        : payload,
-    )
+  const [customCollection, setCustomCollection] = useState<CustomCollectionBackend>(
+    isAdd
+      ? {
+          provider: '',
+          credentials: {
+            auth_type: AuthType.none,
+            api_key_header: 'Authorization',
+            api_key_header_prefix: AuthHeaderPrefix.basic,
+          },
+          icon: {
+            content: '🕵️',
+            background: '#FEF7C3',
+          },
+          schema_type: '',
+          schema: '',
+        }
+      : payload,
+  )
 
   const originalProvider = isEdit ? payload.provider : ''
   const [prevPayload, setPrevPayload] = useState(payload)
@@ -153,7 +151,7 @@ function EditCustomCollectionModalContent({
     setCustomCollection(newCollection)
   }
   const schema = customCollection.schema
-  const debouncedSchema = useDebounce(schema, { wait: 500 })
+  const debouncedSchema = useDebouncedValue(schema, 500)
   const setSchema = (schema: any) => {
     const newCollection = produce(customCollection, (draft) => {
       draft.schema = schema
@@ -167,24 +165,28 @@ function EditCustomCollectionModalContent({
     lastParsedSchemaRef.current = debouncedSchema
     ;(async () => {
       try {
-        const { parameters_schema, schema_type } = await parseParamsSchema(debouncedSchema)
-        const customCollection = getCustomCollection()
-        const newCollection = produce(customCollection, (draft) => {
-          draft.schema_type = schema_type
-        })
-        setCustomCollection(newCollection)
+        const { parameters_schema, schema_type } = selectApiSchemaParameters(
+          await consoleClient.workspaces.current.toolProvider.api.schema.post({
+            body: { schema: debouncedSchema },
+          }),
+        )
+        setCustomCollection((prev) =>
+          produce(prev, (draft) => {
+            draft.schema_type = schema_type
+          }),
+        )
         setParamsSchemas(parameters_schema)
       } catch (error) {
         reportRequestError(error)
-        const customCollection = getCustomCollection()
-        const newCollection = produce(customCollection, (draft) => {
-          draft.schema_type = ''
-        })
-        setCustomCollection(newCollection)
+        setCustomCollection((prev) =>
+          produce(prev, (draft) => {
+            draft.schema_type = ''
+          }),
+        )
         setParamsSchemas([])
       }
     })()
-  }, [debouncedSchema, getCustomCollection, setCustomCollection])
+  }, [debouncedSchema])
 
   const [credentialsModalShow, setCredentialsModalShow] = useState(false)
   const credential = customCollection.credentials
@@ -533,4 +535,4 @@ function EditCustomCollectionModalContent({
     </>
   )
 }
-export default React.memo(EditCustomCollectionModal)
+export default memo(EditCustomCollectionModal)

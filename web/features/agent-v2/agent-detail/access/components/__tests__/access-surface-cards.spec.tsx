@@ -3,7 +3,7 @@ import type {
   AgentAppDetailWithSite,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { AppDetail } from '@dify/contracts/api/console/apps/types.gen'
-import type React from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import { MutationCache, QueryClient, useQuery } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -169,7 +169,7 @@ function createAgentApiAccessResponse(
 
 function createAccessCardWrapper(queryClient: QueryClient) {
   const QueryWrapper = createQueryClientWrapper(queryClient)
-  return function AccessCardWrapper({ children }: { children: React.ReactNode }) {
+  return function AccessCardWrapper({ children }: { children: ReactNode }) {
     return (
       <NuqsTestingAdapter>
         <QueryWrapper>{children}</QueryWrapper>
@@ -179,7 +179,7 @@ function createAccessCardWrapper(queryClient: QueryClient) {
 }
 
 function renderWithQueryClient(
-  ui: React.ReactElement,
+  ui: ReactElement,
   {
     webAppAuthEnabled = true,
     agent,

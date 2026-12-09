@@ -1508,6 +1508,8 @@ export const zDatasetQuerySource = z.enum(['app', 'hit_testing'])
 
 /**
  * IconType
+ *
+ * Supported App and Site icon representations.
  */
 export const zIconType = z.enum(['emoji', 'image', 'link'])
 

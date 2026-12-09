@@ -290,6 +290,8 @@
   "structOutput.structuredTip": "Les sorties structurées sont une fonctionnalité qui garantit que le modèle générera toujours des réponses qui respectent votre schéma JSON fourni.",
   "studio.allApps": "Toutes les applications",
   "studio.filters.creators": "Créateurs",
+  "studio.filters.publishStatus": "Statut de publication",
+  "studio.filters.publishStatusScope": "Uniquement pour les workflows et chatflows",
   "studio.filters.reset": "Réinitialiser",
   "studio.filters.searchCreators": "Créateur de recherche...",
   "studio.filters.types": "Espèces",
@@ -434,6 +436,6 @@
   "types.all": "Tout",
   "types.chatbot": "Chatbot",
   "types.completion": "Terminaison",
-  "types.evaluationWorkflow": "Workflow d’évaluation",
+  "types.evaluationWorkflow": "Évaluateur personnalisé",
   "types.workflow": "Flux de travail"
 }

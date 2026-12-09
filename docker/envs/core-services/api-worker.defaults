@@ -88,6 +88,9 @@ CELERY_WORKER_AMOUNT=${CELERY_WORKER_AMOUNT-4}
 # process sharing this Redis broker. It must exceed the KnowledgeFS hard task limit (7230s by
 # default). Keep unset to preserve Celery's existing default when this rollout is disabled.
 # CELERY_BROKER_VISIBILITY_TIMEOUT=10800
+# Optional Redis/Sentinel broker socket timeout in seconds. Unset waits forever, so publishing a
+# task on a connection the broker dropped without closing can block for minutes.
+# CELERY_BROKER_SOCKET_TIMEOUT=5
 # CELERY_TASK_ANNOTATIONS=null
 # CELERY_SENTINEL_PASSWORD=
 # CELERY_BACKEND=redis

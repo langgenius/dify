@@ -7,7 +7,6 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgeni
 import { useAtomValue } from 'jotai'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
 import BlockIcon from '../block-icon'
 import { WorkflowAgentSelectorContent } from './workflow-agent-selector'
@@ -24,8 +23,7 @@ export function AgentBlockItem({
   onSelectExternal?: (agent: ExternalAgentWorkflowPreviewAgent) => void
   onStartFromScratch: () => void
 }) {
-  const { t } = useTranslation(['navigation'])
-  const { t: tAgentRoster } = useTranslation(['agentRoster'])
+  const { t } = useTranslation(['agentRoster'])
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const actionsRef = useRef<PopoverActions>(null)
 
@@ -45,12 +43,6 @@ export function AgentBlockItem({
         <span className="min-w-0 grow truncate system-sm-medium text-text-secondary">
           {block.metaData.title}
         </span>
-        <Badge
-          size="xs"
-          variant="dimm"
-          text={t(($) => $['menus.status'], { ns: 'navigation' })}
-          className="ms-2 shrink-0"
-        />
         <span
           aria-hidden
           className="i-custom-vender-solid-general-arrow-down-round-fill size-4 shrink-0 -rotate-90 text-text-tertiary"
@@ -62,7 +54,7 @@ export function AgentBlockItem({
         className="w-92 max-w-[calc(100vw-1rem)] overflow-visible"
       >
         <PopoverTitle className="sr-only">
-          {tAgentRoster(($) => $['roster.nodeSelector.dialogLabel'])}
+          {t(($) => $['roster.nodeSelector.dialogLabel'])}
         </PopoverTitle>
         <WorkflowAgentSelectorContent
           onSelect={onSelect}

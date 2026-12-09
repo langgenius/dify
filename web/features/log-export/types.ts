@@ -8,7 +8,7 @@ import type { ConsoleClientContext } from '@/service/console'
 
 export type LogExportKind = 'conversation' | 'workflow' | 'agent'
 
-export type LogExportPhase = 'checking' | 'exporting' | 'retry-status' | 'selecting'
+export type LogExportPhase = 'checking' | 'exporting' | 'retry-status' | 'selecting' | 'upgrade'
 
 export type LogExportTaskStatus = {
   task_id: string
@@ -22,16 +22,23 @@ export type LogExportLatestTask = Omit<LogExportTaskStatus, 'email_notification'
   expires_at?: string | null
 }
 
+export type LogExportSubmission<TInput> = {
+  taskId: string
+  input: TInput
+  storageKey?: string
+  timezone?: string
+}
+
 export type LogExportCounts = {
   rows: number
+  rowUnit?: 'runs' | 'messages'
   logs?: number
   conversations?: number
 }
 
 export type LastLogExportDetails = {
-  status: LogExportStatus
+  task: LogExportLatestTask
   fileUrl?: string
-  expiresAt?: string | null
   start?: string | null
   end?: string | null
   keyword?: string | null
@@ -76,4 +83,37 @@ export type LogExportTaskProcedures<TParams extends { task_id: string }, TError>
     { email_notification: LogExportEmailState },
     TError
   >
+}
+
+export type LogExportProcedures<
+  TParams extends Record<string, string>,
+  TPreviewQuery,
+  TPreviewData,
+  TCreateBody,
+  TTask extends LogExportTaskStatus,
+  TLatestTask extends LogExportLatestTask,
+  TError,
+> = {
+  latest: {
+    get: ProcedureUtils<
+      ConsoleClientContext,
+      { params: TParams },
+      { task: TLatestTask | null },
+      TError
+    >
+  }
+  preview: {
+    get: ProcedureUtils<
+      ConsoleClientContext,
+      { params: TParams; query?: TPreviewQuery },
+      TPreviewData,
+      TError
+    >
+  }
+  post: ProcedureUtils<ConsoleClientContext, { params: TParams; body: TCreateBody }, TTask, TError>
+  byTaskId: LogExportTaskProcedures<TParams & { task_id: string }, TError> & {
+    cancel: {
+      post: LogExportCancelProcedure<TParams & { task_id: string }, TError>
+    }
+  }
 }
