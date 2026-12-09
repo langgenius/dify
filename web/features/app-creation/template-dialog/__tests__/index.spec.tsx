@@ -55,7 +55,7 @@ beforeEach(() => {
   })
 })
 const setup = (props: Partial<ComponentProps<typeof CreateAppTemplateDialog>> = {}) =>
-  render(<CreateAppTemplateDialog show onClose={vi.fn()} {...props} />, {
+  render(<CreateAppTemplateDialog open onClose={vi.fn()} {...props} />, {
     workspacePermissionKeys: ['app.create_and_management'],
   })
 
@@ -68,9 +68,9 @@ it('omits create from blank when no callback is available', async () => {
 })
 
 it('opens the template catalog when shown', async () => {
-  const { rerender } = setup({ show: false })
+  const { rerender } = setup({ open: false })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  rerender(<CreateAppTemplateDialog show onClose={vi.fn()} />)
+  rerender(<CreateAppTemplateDialog open onClose={vi.fn()} />)
   expect(await screen.findByTitle('Template')).toBeInTheDocument()
   expect(screen.getByRole('dialog')).toBeInTheDocument()
 })
@@ -78,19 +78,19 @@ it('opens the template catalog when shown', async () => {
 it('closes from the dialog shell close button', async () => {
   const user = userEvent.setup()
   function Scenario() {
-    const [show, setShow] = useState(true)
-    return <CreateAppTemplateDialog show={show} onClose={() => setShow(false)} />
+    const [open, setOpen] = useState(true)
+    return <CreateAppTemplateDialog open={open} onClose={() => setOpen(false)} />
   }
   render(<Scenario />)
-  await user.click(screen.getByRole('button', { name: 'Close' }))
+  await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 })
 
 it('imports the selected template with the edited name and keeps the picker for navigation', async () => {
   const user = userEvent.setup()
   function Scenario() {
-    const [show, setShow] = useState(true)
-    return <CreateAppTemplateDialog show={show} onClose={() => setShow(false)} />
+    const [open, setOpen] = useState(true)
+    return <CreateAppTemplateDialog open={open} onClose={() => setOpen(false)} />
   }
   render(<Scenario />, { workspacePermissionKeys: ['app.create_and_management'] })
   await user.click(await screen.findByRole('button', { name: /^app.newApp.useTemplate/ }))
@@ -113,7 +113,7 @@ it('offers the caller create-from-blank action through the real sidebar', async 
     return blank ? (
       <p>Blank app form</p>
     ) : (
-      <CreateAppTemplateDialog show onClose={vi.fn()} onCreateFromBlank={() => setBlank(true)} />
+      <CreateAppTemplateDialog open onClose={vi.fn()} onCreateFromBlank={() => setBlank(true)} />
     )
   }
   render(<Scenario />)
