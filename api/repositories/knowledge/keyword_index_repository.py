@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable, Mapping, Sequence
 
-from sqlalchemy import delete, select
+from sqlalchemy import CursorResult, delete, select
 from sqlalchemy.orm import Session
 
 from models.dataset import DatasetKeywordIndex
@@ -99,14 +99,14 @@ def delete_keyword_index_by_node_ids(
         )
     )
     session.flush()
-    return int(getattr(result, "rowcount", 0) or 0)
+    return int(result.rowcount or 0) if isinstance(result, CursorResult) else 0
 
 
 def delete_keyword_index_by_dataset(session: Session, *, dataset_id: str) -> int:
     """Delete all keyword index rows belonging to ``dataset_id``."""
     result = session.execute(delete(DatasetKeywordIndex).where(DatasetKeywordIndex.dataset_id == dataset_id))
     session.flush()
-    return int(getattr(result, "rowcount", 0) or 0)
+    return int(result.rowcount or 0) if isinstance(result, CursorResult) else 0
 
 
 def search_keyword_index(

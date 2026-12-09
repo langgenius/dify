@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from typing import Any, cast
 
+
 import httpx
 import pytest
 from pytest_mock import MockerFixture

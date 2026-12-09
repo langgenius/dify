@@ -1,8 +1,11 @@
 from __future__ import annotations
 
-from sqlalchemy import create_engine, select
+from typing import cast
+
+from sqlalchemy import Table, create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from models.base import TypeBase
 from models.dataset import DatasetKeywordIndex
 from repositories.knowledge.keyword_index_repository import (
     backfill_keyword_index_from_legacy_table,
@@ -17,7 +20,7 @@ from repositories.knowledge.keyword_index_repository import (
 
 def _make_session() -> Session:
     engine = create_engine("sqlite:///:memory:")
-    DatasetKeywordIndex.__table__.create(engine)
+    TypeBase.metadata.create_all(engine, tables=[cast(Table, DatasetKeywordIndex.__table__)])
     return sessionmaker(bind=engine, expire_on_commit=False)()
 
 
