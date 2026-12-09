@@ -19,25 +19,6 @@ export const zErrorResponse = z.object({
 })
 
 /**
- * AppImportPayload
- */
-export const zAppImportPayload = z.object({
-  app_id: z.string().nullish(),
-  description: z.string().nullish(),
-  destination: z.enum(['roster', 'studio']).nullish(),
-  icon: z.string().nullish(),
-  icon_background: z.string().nullish(),
-  icon_type: z.string().nullish(),
-  mode: z.string(),
-  name: z.string().nullish(),
-  package_url: z.string().nullish(),
-  template_id: z.uuid().nullish(),
-  version_id: z.uuid().nullish(),
-  yaml_content: z.string().nullish(),
-  yaml_url: z.string().nullish(),
-})
-
-/**
  * AppImportDestinationMismatchError
  *
  * Agents import only into Agents, and other apps only into Studio.
@@ -1975,6 +1956,32 @@ export const zWorkflowPartial = z.object({
   type: z.string(),
   updated_at: z.int().nullish(),
   updated_by: z.string().nullish(),
+})
+
+/**
+ * AppImportDestination
+ *
+ * Where the caller lists the imported app: Studio lists every app but Agents, the roster lists only Agents.
+ */
+export const zAppImportDestination = z.enum(['roster', 'studio'])
+
+/**
+ * AppImportPayload
+ */
+export const zAppImportPayload = z.object({
+  app_id: z.string().nullish(),
+  description: z.string().nullish(),
+  destination: zAppImportDestination.nullish(),
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: z.string().nullish(),
+  mode: z.string(),
+  name: z.string().nullish(),
+  package_url: z.string().nullish(),
+  template_id: z.uuid().nullish(),
+  version_id: z.uuid().nullish(),
+  yaml_content: z.string().nullish(),
+  yaml_url: z.string().nullish(),
 })
 
 /**

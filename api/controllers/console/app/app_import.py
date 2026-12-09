@@ -28,7 +28,13 @@ from services.agent.errors import (
     RosterAgentPackageTooLargeError,
 )
 from services.app.console_service import ConsoleAppNotFoundError
-from services.entities.dsl_entities import AppImportParams, CheckDependenciesResult, Import, ImportStatus
+from services.entities.dsl_entities import (
+    AppImportDestination,
+    AppImportParams,
+    CheckDependenciesResult,
+    Import,
+    ImportStatus,
+)
 from services.errors.app import AppImportDestinationMismatchError, DraftChangedError
 from services.errors.base import NoPermissionError
 from services.recommended_app_query_service import RecommendedAppNotFoundError
@@ -38,7 +44,7 @@ class AppImportPayload(AppImportParams):
     pass
 
 
-register_enum_models(console_ns, ImportStatus)
+register_enum_models(console_ns, AppImportDestination, ImportStatus)
 register_schema_models(console_ns, AppImportPayload, CheckDependenciesResult)
 register_response_schema_models(console_ns, Import)
 

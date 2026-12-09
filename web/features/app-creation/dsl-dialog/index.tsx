@@ -1,9 +1,8 @@
 'use client'
 
-import type { AppMode } from '@dify/contracts/api/console/apps/types.gen'
+import type { AppImportDestination, AppMode } from '@dify/contracts/api/console/apps/types.gen'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { RefObject } from 'react'
-import type { AppImportDestination } from '../use-app-import'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,

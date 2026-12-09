@@ -1,5 +1,6 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any, Literal, Protocol, Self, TypedDict
 from uuid import UUID
 
@@ -15,8 +16,12 @@ from models.model import App, AppMode, IconType
 from services.entities.dsl_import_status import ImportStatus
 from services.errors.app import AppImportDestinationMismatchError
 
-AppImportDestination = Literal["studio", "roster"]
-"""Where the caller lists the imported app: Studio lists every app but Agents, the roster lists only Agents."""
+
+class AppImportDestination(StrEnum):
+    """Where the caller lists the imported app: Studio lists every app but Agents, the roster lists only Agents."""
+
+    STUDIO = "studio"
+    ROSTER = "roster"
 
 
 def dsl_app_mode(data: object) -> object:
@@ -33,7 +38,7 @@ def ensure_import_destination(destination: AppImportDestination | None, app_mode
     """
     if destination is None or not isinstance(app_mode, str) or app_mode not in AppMode._value2member_map_:
         return
-    if (app_mode == AppMode.AGENT) != (destination == "roster"):
+    if (app_mode == AppMode.AGENT) != (destination == AppImportDestination.ROSTER):
         raise AppImportDestinationMismatchError(destination=destination, app_mode=app_mode)
 
 

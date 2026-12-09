@@ -1,5 +1,5 @@
 import type {
-  AppImportPayload,
+  AppImportDestination,
   Import,
   PostAppsImportsData,
 } from '@dify/contracts/api/console/apps/types.gen'
@@ -40,9 +40,6 @@ type PendingImport = {
   callbacks: AppImportCallbacks
   open: boolean
 }
-
-/** Where the imported app must appear: the server rejects Agents in Studio and other apps in the roster. */
-export type AppImportDestination = NonNullable<AppImportPayload['destination']>
 
 const toImportBody = async (
   source: AppImportSource,

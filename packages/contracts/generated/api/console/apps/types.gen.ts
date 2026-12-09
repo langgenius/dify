@@ -67,7 +67,7 @@ export type AppDetailWithSite = {
 export type AppImportPayload = {
   app_id?: string | null
   description?: string | null
-  destination?: 'roster' | 'studio' | null
+  destination?: AppImportDestination | null
   icon?: string | null
   icon_background?: string | null
   icon_type?: string | null
@@ -2011,6 +2011,8 @@ export type WorkflowPartial = {
   updated_at?: number | null
   updated_by?: string | null
 }
+
+export type AppImportDestination = 'roster' | 'studio'
 
 export type ImportStatus = 'completed' | 'completed-with-warnings' | 'failed' | 'pending'
 
