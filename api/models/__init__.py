@@ -33,6 +33,7 @@ from .agent import (
 )
 from .agent_sandbox_usage import AgentSandboxExecution, AgentSandboxUsageEvent
 from .api_based_extension import APIBasedExtension, APIBasedExtensionPoint
+from .app_quota import AppQuotaTransition
 from .application_trace import ApplicationTraceBatch, ApplicationTraceInvocation, ApplicationTraceRun
 from .comment import (
     WorkflowComment,
@@ -317,6 +318,7 @@ __all__ = [
     "AppMCPServer",
     "AppMode",
     "AppModelConfig",
+    "AppQuotaTransition",
     "AppStar",
     "AppTrigger",
     "AppTriggerStatus",

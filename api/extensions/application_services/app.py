@@ -15,6 +15,7 @@ from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.dsl_import_repository import DslImportRepository
 from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from repositories.app.export_repository import AppExportRepository
+from repositories.app.quota_transition_repository import AppQuotaTransitionRepository
 from repositories.app.run_recency_repository import AppRunRecencyRepository, RedisRunRecencyThrottle
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
@@ -31,11 +32,13 @@ from services.app.enterprise_app_service import EnterpriseAppService
 from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
 from services.app.query_service import AppDiscoveryService
+from services.app.quota_transition import AppQuotaTransitionService
 from services.app.run_recency import AppRunRecencyService
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService
 from services.app_tracing_config_service import AppTracingConfigService
 from services.evaluation_service import EvaluationService
+from services.feature_service import FeatureService
 from services.oauth_server_service import OAuthServerService
 from services.rbac.members import MemberService
 from services.recommended_app_package_service import RecommendedAppPackageService
@@ -52,6 +55,7 @@ class AppServices:
     discovery: AppDiscoveryService
     console: ConsoleAppService
     enterprise: EnterpriseAppService
+    quota_transitions: AppQuotaTransitionService
     run_recency: AppRunRecencyService
     triggers: AppTriggerStore
     trigger_status: AppTriggerService
@@ -107,6 +111,12 @@ def build_app_services(
             ),
             workflow_runs=WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker=database_client),
             now=naive_utc_now,
+        ),
+        quota_transitions=AppQuotaTransitionService(
+            AppQuotaTransitionRepository(database_client),
+            FeatureService.has_app_subscription_limits,
+            lambda: dify_config.ENABLE_APP_QUOTA_DOWNGRADE_WRITES,
+            naive_utc_now,
         ),
         run_recency=AppRunRecencyService(
             throttle=RedisRunRecencyThrottle(

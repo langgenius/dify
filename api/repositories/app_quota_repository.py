@@ -2,7 +2,7 @@
 
 from uuid import uuid4
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, and_, func, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,7 @@ from models.agent import (
     AgentSource,
     AgentStatus,
 )
+from models.app_quota import AppQuotaTransition
 from models.enums import AppStatus
 from models.model import App, AppMode, IconType
 from services.errors.base import NoPermissionError
@@ -24,42 +25,53 @@ from services.errors.base import NoPermissionError
 APP_QUOTA_EXCEEDED_MESSAGE = "The number of apps has reached the limit of your subscription."
 
 
-def count_app_quota_resources(session: Session, *, tenant_id: str) -> int:
-    """Add ordinary App and non-archived Roster Agent counts in one consistent query."""
+def ordinary_app_scope(tenant_id: str) -> ColumnElement[bool]:
+    """Return the tenant-owned ordinary App pool, independently of availability."""
+    return and_(App.tenant_id == tenant_id, App.is_universal.is_(False), App.mode != AppMode.AGENT)
+
+
+def roster_scope(tenant_id: str) -> ColumnElement[bool]:
+    """Return the tenant-owned Roster pool, without requiring a backing App or filtering agent kind."""
+    return and_(Agent.tenant_id == tenant_id, Agent.scope == AgentScope.ROSTER)
+
+
+def count_app_quota_resources(session: Session, *, tenant_id: str, current: bool = False) -> int:
+    """Count shared slots in one query. Use a current read only after acquiring the tenant lock."""
     app_count = (
         select(func.count())
         .select_from(App)
         .where(
-            App.tenant_id == tenant_id,
-            App.is_universal.is_(False),
-            App.mode != AppMode.AGENT,
+            ordinary_app_scope(tenant_id),
             App.status.in_((AppStatus.NORMAL, AppStatus.DISABLED)),
         )
-        .scalar_subquery()
     )
     roster_agent_count = (
         select(func.count())
         .select_from(Agent)
         .where(
-            Agent.tenant_id == tenant_id,
-            Agent.scope == AgentScope.ROSTER,
+            roster_scope(tenant_id),
             Agent.status != AgentStatus.ARCHIVED,
         )
-        .scalar_subquery()
     )
-    count = session.scalar(select(app_count + roster_agent_count))
+    if current and session.get_bind().dialect.name == "mysql":
+        # The caller may have established an InnoDB snapshot before waiting for the tenant lock.
+        app_count = app_count.with_for_update(read=True)
+        roster_agent_count = roster_agent_count.with_for_update(read=True)
+    count = session.scalar(select(app_count.scalar_subquery() + roster_agent_count.scalar_subquery()))
     return int(count or 0)
 
 
-def lock_tenant_app_quota(session: Session, *, tenant_id: str) -> None:
-    """Serialize concurrent positive-growth quota admissions on the workspace tenant row."""
+def lock_tenant_app_quota(session: Session, *, tenant_id: str) -> bool:
+    """Serialize quota lifecycle and admissions until commit. False means the workspace does not exist."""
     bind = session.get_bind()
     if bind.dialect.name == "sqlite":
         # SQLite ignores SELECT ... FOR UPDATE; a no-op write acquires its write lock
         # before reading the additive counts so concurrent writers serialize instead of deadlocking.
-        session.execute(update(Tenant).where(Tenant.id == tenant_id).values(id=Tenant.id, updated_at=Tenant.updated_at))
-        return
-    session.scalar(select(Tenant.id).where(Tenant.id == tenant_id).with_for_update())
+        result = session.execute(
+            update(Tenant).where(Tenant.id == tenant_id).values(id=Tenant.id, updated_at=Tenant.updated_at)
+        )
+        return isinstance(result, CursorResult) and result.rowcount == 1
+    return session.scalar(select(Tenant.id).where(Tenant.id == tenant_id).with_for_update()) is not None
 
 
 def admit_app_quota_growth(
@@ -71,14 +83,31 @@ def admit_app_quota_growth(
 ) -> None:
     """Lock the tenant and reject positive growth that would exceed ``quota.limit``.
 
-    Zero-growth operations, non-Cloud deployments, and unlimited plans (``quota.limit is None``)
-    pass without acquiring the tenant lock.
+    Opted-in Cloud growth, including previously unlimited growth, also observes the latest local
+    capacity. A Billing allowance read before the lock cannot undo a committed downgrade.
     """
-    if added_slots <= 0 or quota.limit is None:
+    limit = quota.limit
+    if added_slots <= 0 or (limit is None and not quota.guard_transitions):
         return
-    lock_tenant_app_quota(session, tenant_id=tenant_id)
-    current_usage = count_app_quota_resources(session, tenant_id=tenant_id)
-    if current_usage + added_slots > quota.limit:
+    locked = lock_tenant_app_quota(session, tenant_id=tenant_id)
+    if quota.guard_transitions:
+        if not locked:
+            raise NoPermissionError("Workspace no longer exists")
+        # A locking read also observes the latest receipt on MySQL REPEATABLE READ after preflight queries.
+        committed = session.scalar(
+            select(AppQuotaTransition.target_limit)
+            .where(AppQuotaTransition.tenant_id == tenant_id)
+            .order_by(AppQuotaTransition.revision.desc())
+            .limit(1)
+            .with_for_update(read=True)
+        )
+        if committed is not None:
+            limit = committed if limit is None else min(committed, limit)
+    if (
+        limit is not None
+        and count_app_quota_resources(session, tenant_id=tenant_id, current=quota.guard_transitions) + added_slots
+        > limit
+    ):
         raise NoPermissionError(APP_QUOTA_EXCEEDED_MESSAGE)
 
 
@@ -298,10 +327,8 @@ def set_app_quota_status(
     result = session.execute(
         update(App)
         .where(
-            App.tenant_id == tenant_id,
+            ordinary_app_scope(tenant_id),
             App.id == app_id,
-            App.is_universal.is_(False),
-            App.mode != AppMode.AGENT,
         )
         .values(status=status, updated_at=App.updated_at)
     )
@@ -322,9 +349,8 @@ def set_agent_quota_status(
     result = session.execute(
         update(Agent)
         .where(
-            Agent.tenant_id == tenant_id,
+            roster_scope(tenant_id),
             Agent.id == agent_id,
-            Agent.scope == AgentScope.ROSTER,
             Agent.status == source,
         )
         .values(status=status, updated_at=Agent.updated_at)

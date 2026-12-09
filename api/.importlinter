@@ -1489,10 +1489,11 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:app-run-recency-service-boundary]
-name = App run recency uses plain records and injected ports
+name = App run recency and quota transitions use plain records and injected ports
 type = forbidden
 source_modules =
     services.app.run_recency
+    services.app.quota_transition
 forbidden_modules =
     configs
     controllers

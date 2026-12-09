@@ -1,0 +1,3 @@
+- [x] Verify mixed-resource ordering, status-only writes and both lock orders for creation with a stale unlimited allowance in Dify repository tests.
+- [x] Verify replay after confirmation, supersession, preview, seven-day deadlines and rollback in Dify endpoint and repository tests.
+- [x] Verify Billing paid fulfillment, terminal revocation and expiry compensation with transactional delivery and a truncated acknowledgement in PostgreSQL/Redis integration tests.

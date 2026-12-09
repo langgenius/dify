@@ -7,6 +7,7 @@ from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import UnboundExecutionError
 from sqlalchemy.orm import Session
 
+from configs import dify_config
 from core.db.session_factory import session_factory
 from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
 from repositories.app_quota_repository import APP_QUOTA_EXCEEDED_MESSAGE, count_app_quota_resources
@@ -16,6 +17,13 @@ from services.errors.base import NoPermissionError
 from services.feature_service import FeatureService
 
 logger = logging.getLogger(__name__)
+
+
+def _cloud_allowance(limit: int) -> AppQuotaAllowance:
+    """Keep unlimited Cloud growth serialized when downgrade writes are enabled."""
+    return AppQuotaAllowance(
+        limit if limit > 0 else None, guard_transitions=dify_config.ENABLE_APP_QUOTA_DOWNGRADE_WRITES
+    )
 
 
 def _session_bind(session: Session | None) -> Engine | Connection | None:
@@ -46,7 +54,7 @@ class AppQuotaService:
             apps = FeatureService.get_features(tenant_id, exclude_vector_space=True).apps
         except Exception as error:
             raise AppQuotaCheckError("Unable to check the app quota.") from error
-        return AppQuotaAllowance(limit=apps.limit) if apps.limit > 0 else UNLIMITED_APP_QUOTA
+        return _cloud_allowance(apps.limit)
 
     @staticmethod
     def resolve_quota_for_app(tenant_id: str, *, is_universal: bool = False) -> AppQuotaAllowance:
@@ -80,7 +88,7 @@ class AppQuotaService:
         except Exception as error:
             raise AppQuotaCheckError("Unable to check the app quota.") from error
         if apps.limit <= 0:
-            return UNLIMITED_APP_QUOTA
+            return _cloud_allowance(apps.limit)
 
         current_usage: int
         if session_factory is not None:
@@ -100,7 +108,7 @@ class AppQuotaService:
 
         if current_usage + added_slots > apps.limit:
             raise NoPermissionError(APP_QUOTA_EXCEEDED_MESSAGE)
-        return AppQuotaAllowance(limit=apps.limit)
+        return _cloud_allowance(apps.limit)
 
     @staticmethod
     def check_workspace_preflight_quota(*, tenant_id: str, added_slots: int = 1) -> AppQuotaAllowance:

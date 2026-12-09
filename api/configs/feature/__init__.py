@@ -131,6 +131,10 @@ class AppExecutionConfig(BaseSettings):
         ge=1,
     )
 
+    ENABLE_APP_QUOTA_DOWNGRADE_WRITES: bool = Field(
+        default=False,
+        description="Allow internal Cloud Apps entitlement writes and serialize growth with those transitions",
+    )
     ENABLE_APP_RUN_RECENCY: bool = Field(
         description="Record throttled production last_run_at timestamps for Apps and Roster Agents",
         default=True,
