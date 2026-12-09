@@ -292,6 +292,7 @@
   "roster.deleteDialog.inputPlaceholder": "Introdu numele agentului",
   "roster.deleteDialog.title": "Ștergeți {{name}}?",
   "roster.deleteFailed": "Ștergerea agentului a eșuat.",
+  "roster.dropDSLToCreateAgent": "Plasează aici un fișier .ifpkg sau DSL pentru a crea un agent",
   "roster.duplicateDialog.description": "Creați o copie a {{name}} și personalizați-i identitatea Agent.",
   "roster.duplicateDialog.title": "Duplică agentul",
   "roster.duplicateForm.changeIcon": "Schimbă pictograma duplicatului pentru {{name}}",

@@ -442,7 +442,7 @@ export function AgentRosterList({
         aria-labelledby={ariaLabelledBy}
         aria-busy={isBusy}
         tabIndex={-1}
-        className="min-w-0 px-2 pt-2 pb-8 outline-hidden sm:px-8"
+        className="min-w-0 grow px-2 pt-2 pb-8 outline-hidden sm:px-8"
       >
         {state.status === 'pending' && <AgentRosterSkeleton showTagPlaceholder />}
         {state.status === 'error' && (
