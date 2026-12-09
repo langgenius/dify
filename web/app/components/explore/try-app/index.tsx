@@ -7,6 +7,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
   DialogBackdrop,
+  DialogClose,
   DialogPopup,
   DialogPortal,
   DialogTitle,
@@ -33,7 +34,6 @@ type ContentProps = {
   templateMode?: NonNullable<RecommendedAppResponse['app']>['mode']
   canCreate?: boolean
   createButtonStepByStepTourTarget?: string
-  onClose: () => void
   onCreate: () => void
 }
 
@@ -45,7 +45,6 @@ function TryAppContent({
   templateMode,
   canCreate = true,
   createButtonStepByStepTourTarget,
-  onClose,
   onCreate,
   detailTabRef,
 }: ContentProps & { detailTabRef: RefObject<HTMLButtonElement | null> }) {
@@ -106,15 +105,18 @@ function TryAppContent({
       <DialogTitle className="sr-only">
         {templateName ?? appDetail?.name ?? t(($) => $['apps.title'], { ns: 'explore' })}
       </DialogTitle>
-      <IconButton
-        size="lg"
-        variant="tertiary"
-        className="absolute inset-e-2 top-2"
-        aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-        onClick={onClose}
-      >
-        <span aria-hidden className="i-ri-close-line size-5" />
-      </IconButton>
+      <DialogClose
+        render={
+          <IconButton
+            size="lg"
+            variant="tertiary"
+            className="absolute inset-e-2 top-2"
+            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+          >
+            <span aria-hidden className="i-ri-close-line size-5" />
+          </IconButton>
+        }
+      />
       <Tabs defaultValue={TypeEnum.DETAIL} className="flex h-full flex-col">
         <div className="flex shrink-0 ps-4 pe-10">
           <TabsList>
@@ -244,7 +246,7 @@ function TryAppContent({
   )
 }
 
-type TryAppProps = Pick<DialogProps<RecommendedAppResponse>, 'onOpenChange'> & {
+type TryAppProps = Pick<DialogProps<RecommendedAppResponse>, 'open' | 'onOpenChange'> & {
   handle: DialogHandle<RecommendedAppResponse>
   /** Whether the previewed template may be created here; it may when omitted. */
   canCreate?: (app: RecommendedAppResponse) => boolean
@@ -257,13 +259,14 @@ function TryApp({
   canCreate,
   createButtonStepByStepTourTarget,
   onCreate,
+  open,
   onOpenChange,
 }: TryAppProps) {
   const detailTabRef = useRef<HTMLButtonElement>(null)
-  const close = () => handle.close()
   return (
     <Dialog<RecommendedAppResponse>
       handle={handle}
+      open={open}
       onOpenChange={onOpenChange}
       disablePointerDismissal
     >
@@ -276,7 +279,11 @@ function TryApp({
           >
             {app && (
               <Suspense fallback={<LoadingPlaceholder className="h-full" />}>
-                <TrialAppAccessBoundary key={app.app_id} appId={app.app_id} onClose={close}>
+                <TrialAppAccessBoundary
+                  key={app.app_id}
+                  appId={app.app_id}
+                  onClose={() => handle.close()}
+                >
                   <TryAppContent
                     appId={app.app_id}
                     canTrial={app.can_trial}
@@ -285,7 +292,6 @@ function TryApp({
                     templateMode={app.app?.mode}
                     canCreate={canCreate?.(app) ?? true}
                     createButtonStepByStepTourTarget={createButtonStepByStepTourTarget}
-                    onClose={close}
                     onCreate={() => onCreate(app)}
                     detailTabRef={detailTabRef}
                   />

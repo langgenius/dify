@@ -1,5 +1,4 @@
 'use client'
-import { useTranslation } from 'react-i18next'
 import { CreateAppDialogShell } from '../dialog-shell'
 import AppList from './template-list'
 
@@ -18,14 +17,8 @@ const CreateAppTemplateDialog = ({
   onCreated,
   templateMode,
 }: CreateAppDialogProps) => {
-  const { t } = useTranslation(['app'])
-
   return (
-    <CreateAppDialogShell
-      open={open}
-      title={t(($) => $['newApp.startFromTemplate'], { ns: 'app' })}
-      onClose={onClose}
-    >
+    <CreateAppDialogShell open={open} onClose={onClose}>
       <AppList
         onCreateFromBlank={onCreateFromBlank}
         onCreated={onCreated}

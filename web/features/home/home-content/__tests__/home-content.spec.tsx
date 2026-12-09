@@ -134,17 +134,20 @@ vi.mock('@/service/console', async (importOriginal) => {
 })
 
 vi.mock('@/app/components/explore/try-app', async () => {
-  const { Dialog, DialogPopup, DialogPortal } = await import('@langgenius/dify-ui/dialog')
+  const { Dialog, DialogClose, DialogPopup, DialogPortal } =
+    await import('@langgenius/dify-ui/dialog')
   return {
     default: ({
       handle,
       canCreate,
       createButtonStepByStepTourTarget,
       onCreate,
+      open,
       onOpenChange,
     }: ComponentProps<typeof import('@/app/components/explore/try-app').default>) => (
       <Dialog<RecommendedAppResponse>
         handle={handle}
+        open={open}
         modal={false}
         disablePointerDismissal
         onOpenChange={onOpenChange}
@@ -163,9 +166,7 @@ vi.mock('@/app/components/explore/try-app', async () => {
                       Create from preview
                     </button>
                   )}
-                  <button type="button" onClick={() => handle.close()}>
-                    Close preview
-                  </button>
+                  <DialogClose>Close preview</DialogClose>
                 </section>
               </DialogPopup>
             </DialogPortal>

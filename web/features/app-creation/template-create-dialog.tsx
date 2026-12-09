@@ -1,8 +1,12 @@
 'use client'
 
 import type { UpdateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
-import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
+import type {
+  RecommendedAppDetailResponse,
+  RecommendedAppResponse,
+} from '@dify/contracts/api/console/explore/types.gen'
 import type { DialogHandle, DialogProps } from '@langgenius/dify-ui/dialog'
+import type { AppImportCallbacks } from './use-app-import'
 import type { TrackCreateAppParams } from '@/utils/create-app-tracking'
 import { zIconType } from '@dify/contracts/api/console/apps/zod.gen'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
@@ -23,13 +27,16 @@ export type TemplateCreatePayload = {
   app: RecommendedAppResponse
   /** Reports the created app under this source; shortcuts that create directly leave it out. */
   source?: TrackCreateAppParams['source']
-  redirect?: boolean
+  redirect?: AppImportCallbacks['redirect']
 }
 
-type TemplateCreateDialogProps = Pick<DialogProps<TemplateCreatePayload>, 'onOpenChange'> & {
+type TemplateCreateDialogProps = Pick<
+  DialogProps<TemplateCreatePayload>,
+  'open' | 'onOpenChange'
+> & {
   handle: DialogHandle<TemplateCreatePayload>
   /** Decides from the template's current detail whether this entry may create it. */
-  canCreateMode?: (mode: string) => boolean
+  canCreateMode?: (mode: RecommendedAppDetailResponse['mode']) => boolean
   prefillDescription?: boolean
   onSubmit?: () => void
   onCompleted?: () => void
@@ -44,6 +51,7 @@ export function TemplateCreateDialog({
   onSubmit,
   onCompleted,
   onAbandoned,
+  open,
   onOpenChange,
 }: TemplateCreateDialogProps) {
   const { t } = useTranslation(['app'], { useSuspense: false })
@@ -112,15 +120,16 @@ export function TemplateCreateDialog({
     <>
       <Dialog<TemplateCreatePayload>
         handle={handle}
+        open={open}
         disablePointerDismissal
-        onOpenChange={(open, details) => {
-          const dismissed = !open && details.reason !== 'imperative-action'
+        onOpenChange={(nextOpen, details) => {
+          const dismissed = !nextOpen && details.reason !== 'imperative-action'
           if (dismissed && isPending) {
             details.cancel()
             return
           }
-          onOpenChange?.(open, details)
-          if (dismissed) onAbandoned?.()
+          onOpenChange?.(nextOpen, details)
+          if (dismissed && !details.isCanceled) onAbandoned?.()
         }}
       >
         {({ payload }) => (

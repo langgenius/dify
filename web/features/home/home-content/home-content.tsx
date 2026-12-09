@@ -135,7 +135,6 @@ export function HomeContent() {
 
   const [createHandle] = useState(() => createDialogHandle<TemplateCreatePayload>())
   const [previewHandle] = useState(() => createDialogHandle<RecommendedAppResponse>())
-  // The step-by-step tour follows both dialogs, so they report their open state here.
   const [isPreviewOpen, setIsPreviewOpen] = useState(false)
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const isCurrentTryAppFromLearnDifyRef = useRef(false)
@@ -201,9 +200,8 @@ export function HomeContent() {
     isCurrentTryAppFromLearnDifyRef.current = false
     shouldCompleteHomeTourOnCreateRef.current = false
     abandonHomeTour()
-    previewHandle.close()
-    createHandle.close()
-  }, [abandonHomeTour, createHandle, previewHandle])
+    setIsPreviewOpen(false)
+  }, [abandonHomeTour])
 
   const homeTryAppCreateGuideActive =
     activeStepByStepTourTaskId === HOME_STEP_BY_STEP_TOUR_TASK_ID &&
@@ -222,9 +220,10 @@ export function HomeContent() {
 
     if (wasHomeTryAppCreateGuideActiveRef.current) {
       wasHomeTryAppCreateGuideActiveRef.current = false
-      previewHandle.close()
+      setIsPreviewOpen(false)
+      abandonHomeTourCreate()
     }
-  }, [homeTryAppCreateGuideActive, isCreateOpen, isPreviewOpen, previewHandle])
+  }, [abandonHomeTourCreate, homeTryAppCreateGuideActive, isCreateOpen, isPreviewOpen])
   const handleTryApp = useCallback(
     (app: RecommendedAppResponse, fromLearnDify = false) => {
       // Start the workflow request while the preview dialog's code and app details load.
@@ -349,10 +348,11 @@ export function HomeContent() {
         handle={createHandle}
         canCreateMode={canCreateTemplate}
         prefillDescription
+        open={isCreateOpen}
         onOpenChange={setIsCreateOpen}
         onSubmit={() => {
           isSubmittingHomeTourCreateRef.current = shouldCompleteHomeTourOnCreateRef.current
-          previewHandle.close()
+          setIsPreviewOpen(false)
         }}
         onCompleted={completeHomeTourAfterCreate}
         onAbandoned={() => {
@@ -368,6 +368,7 @@ export function HomeContent() {
             ? STEP_BY_STEP_TOUR_TARGETS.homeTryAppCreate
             : undefined
         }
+        open={isPreviewOpen}
         onOpenChange={(open) => {
           setIsPreviewOpen(open)
           if (!open) abandonHomeTourCreate()

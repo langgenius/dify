@@ -19,7 +19,8 @@ type CreateAppDialogShellProps = {
   children: ReactNode
   onClose: () => void
   open: boolean
-  title: ReactNode
+  /** A visually hidden dialog title; omit it when the content renders its own `DialogTitle`. */
+  title?: ReactNode
 }
 
 export function CreateAppDialogShell({
@@ -77,7 +78,7 @@ export function CreateAppDialogShell({
             )}
           >
             <div className="relative h-full overflow-hidden">
-              <DialogTitle className="sr-only">{title}</DialogTitle>
+              {title && <DialogTitle className="sr-only">{title}</DialogTitle>}
               {legacyLayout && closeButton}
               <Suspense fallback={<LoadingPlaceholder className="h-full" />}>{children}</Suspense>
               {!legacyLayout && closeButton}

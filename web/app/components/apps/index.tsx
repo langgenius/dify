@@ -9,6 +9,7 @@ import { useCallback, useRef, useState } from 'react'
 import TryApp from '@/app/components/explore/try-app'
 import { EducationExpireNotice } from '@/app/education/expire-notice'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import DSLConfirmModal from '@/features/app-creation/dsl-version-confirm-dialog'
 import { TemplateCreateDialog } from '@/features/app-creation/template-create-dialog'
 import { useAppImport } from '@/features/app-creation/use-app-import'
 import { DSLImportMode } from '@/models/app'
@@ -18,12 +19,6 @@ import { trackCreateApp } from '@/utils/create-app-tracking'
 import { hasPermission } from '@/utils/permission'
 import { List } from './list'
 
-const DSLConfirmModal = dynamic(
-  () => import('@/features/app-creation/dsl-version-confirm-dialog'),
-  {
-    ssr: false,
-  },
-)
 const ImportFromMarketplaceTemplateModal = dynamic(
   () => import('./import-from-marketplace-template-modal'),
   { ssr: false },
