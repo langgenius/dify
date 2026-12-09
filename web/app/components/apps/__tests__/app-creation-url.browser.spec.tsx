@@ -13,6 +13,7 @@ import difyBuilder from '@/i18n/locales/en-US/dify-builder.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import time from '@/i18n/locales/en-US/time.json'
 import { consoleQuery } from '@/service/console'
+import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
@@ -143,6 +144,30 @@ it('returns to the list in one Back step after closing a dialog that Forward reo
   await expect.poll(currentUrl).toBe('/apps?category=workflow')
 
   await goBack('/previous-page')
+})
+
+it('keeps the import dialog mounted through its exit transition', async () => {
+  vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false)
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  await emulateReducedMotion(false)
+  const { screen } = await setup('/apps')
+  await screen.getByRole('button', { name: 'Create', exact: true }).click()
+  await screen.getByRole('menuitem', { name: /Import App/ }).click()
+  const dialog = screen.getByRole('dialog', { name: 'Import App' })
+  await expect.element(dialog).toBeVisible()
+  const popup = dialog.element()
+  await expect.poll(() => popup.getAnimations().length).toBe(0)
+  const exitStarted = vi.fn()
+  popup.addEventListener('transitionstart', (event) => {
+    if (event.target === popup && popup.hasAttribute('data-ending-style')) exitStarted()
+  })
+
+  await userEvent.keyboard('{Escape}')
+
+  await expect.poll(() => exitStarted.mock.calls.length).toBeGreaterThan(0)
+  await expect.element(dialog).not.toBeInTheDocument()
 })
 
 it('closes a creation dialog when browser Back leaves its entry', async () => {

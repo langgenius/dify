@@ -1,6 +1,6 @@
 'use client'
 
-import type { AppImportPayload, AppMode, Import } from '@dify/contracts/api/console/apps/types.gen'
+import type { AppMode } from '@dify/contracts/api/console/apps/types.gen'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { RefObject } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
@@ -20,32 +20,22 @@ import { Input } from '@langgenius/dify-ui/input'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { matchesKeyboardEvent, useFormatForDisplay } from '@tanstack/react-hotkeys'
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { useAtomValue } from 'jotai'
+import { useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
-import { usePluginDependencies } from '@/app/components/workflow/plugin-dependency/hooks'
-import { toast } from '@/app/notifications'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { Uploader } from '@/features/dsl-import/uploader'
-import DSLImportWarningDescription from '@/features/dsl-import/warning-description'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { getRedirection } from '@/utils/app-redirection'
 import { trackCreateApp } from '@/utils/create-app-tracking'
-import { getErrorMessage } from '@/utils/error-message'
-import { resolveImportedAppRedirectionTarget } from '@/utils/imported-app-redirection'
 import DSLConfirmModal from '../dsl-version-confirm-dialog'
+import { useAppImport } from '../use-app-import'
 import { CreateFromDSLModalTab } from './types'
 
 type CreateFromDSLDialogProps = {
   open: boolean
   onClose: () => void
-  /** Preselects a file dropped outside the dialog; read when the dialog opens. */
+  /** Preselects a file dropped outside the dialog; read when the dialog content mounts. */
   droppedFile?: File
 }
 
@@ -53,31 +43,17 @@ type ImportFormValues = {
   dslUrl?: string
 }
 
-type ImportVersions = {
-  importedVersion: string
-  systemVersion: string
-}
-
-type ImportSource =
-  | { type: (typeof CreateFromDSLModalTab)['FROM_FILE']; file: File }
-  | { type: (typeof CreateFromDSLModalTab)['FROM_URL']; url: string }
-
 const CREATE_FROM_DSL_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
 
 function getImportedAppMode(mode?: string | null): AppMode | undefined {
   switch (mode) {
     case 'completion':
-      return 'completion'
     case 'workflow':
-      return 'workflow'
     case 'chat':
-      return 'chat'
     case 'advanced-chat':
-      return 'advanced-chat'
     case 'agent-chat':
-      return 'agent-chat'
     case 'agent':
-      return 'agent'
+      return mode
     default:
       return undefined
   }
@@ -88,22 +64,40 @@ export default function CreateFromDSLDialog({
   onClose,
   droppedFile,
 }: CreateFromDSLDialogProps) {
-  const queryClient = useQueryClient()
+  const appImport = useAppImport()
   const browseButtonRef = useRef<HTMLButtonElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
 
   return (
     <Dialog
       open={open}
       onOpenChange={(nextOpen, details) => {
         if (nextOpen) return
-        if (queryClient.isMutating({ mutationKey: consoleQuery.apps.imports.post.mutationKey() }))
-          details.cancel()
+        if (appImport.isImporting) details.cancel()
         else onClose()
       }}
     >
-      <DialogContent initialFocus={browseButtonRef}>
+      <DialogContent
+        initialFocus={browseButtonRef}
+        onKeyDown={(event) => {
+          if (
+            !open ||
+            event.defaultPrevented ||
+            event.nativeEvent.isComposing ||
+            !(event.target instanceof Node) ||
+            !event.currentTarget.contains(event.target) ||
+            !matchesKeyboardEvent(event.nativeEvent, CREATE_FROM_DSL_HOTKEY)
+          )
+            return
+          event.preventDefault()
+          event.stopPropagation()
+          if (!event.repeat) formRef.current?.requestSubmit()
+        }}
+      >
         <ImportSession
+          appImport={appImport}
           browseButtonRef={browseButtonRef}
+          formRef={formRef}
           droppedFile={droppedFile}
           onClose={onClose}
         />
@@ -113,69 +107,24 @@ export default function CreateFromDSLDialog({
 }
 
 function ImportSession({
+  appImport,
   browseButtonRef,
+  formRef,
   droppedFile,
   onClose,
 }: {
+  appImport: ReturnType<typeof useAppImport>
   browseButtonRef: RefObject<HTMLButtonElement | null>
+  formRef: RefObject<HTMLFormElement | null>
   droppedFile?: File
   onClose: () => void
 }) {
-  const { push } = useRouter()
   const { t } = useTranslation(['app', 'common'])
   const formatForDisplay = useFormatForDisplay()
   const [currentFile, setCurrentFile] = useState<File | undefined>(droppedFile)
   const [currentTab, setCurrentTab] = useState<CreateFromDSLModalTab>(
     CreateFromDSLModalTab.FROM_FILE,
   )
-  const [pendingImport, setPendingImport] = useState<{
-    id: string
-    versions: ImportVersions
-    open: boolean
-  } | null>(null)
-  const closePendingImport = () =>
-    setPendingImport((current) => current && { ...current, open: false })
-  const { mutateAsync: requestImport } = useMutation(
-    consoleQuery.apps.imports.post.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
-  const importMutation = useMutation({
-    mutationKey: consoleQuery.apps.imports.post.mutationKey(),
-    meta: { errorToast: false },
-    mutationFn: async (source: ImportSource) => {
-      if (
-        source.type === CreateFromDSLModalTab.FROM_FILE &&
-        source.file.name.toLowerCase().endsWith('.ifpkg')
-      )
-        return requestImport({ body: { file: source.file } })
-
-      const body =
-        source.type === CreateFromDSLModalTab.FROM_FILE
-          ? ({
-              mode: 'yaml-content',
-              yaml_content: await source.file.text(),
-            } satisfies AppImportPayload)
-          : ({
-              mode: 'yaml-url',
-              yaml_url: source.url,
-            } satisfies AppImportPayload)
-
-      return requestImport({ body })
-    },
-  })
-  const confirmImportMutation = useMutation(
-    consoleQuery.apps.imports.byImportId.confirm.post.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
-  const { handleCheckPluginDependencies } = usePluginDependencies()
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const { data: appQuota } = useQuery(
     consoleQuery.features.get.queryOptions({
       select: (data) => getCountQuota(data.apps),
@@ -188,130 +137,28 @@ function ImportSession({
   const requiresAppQuota = currentTab === CreateFromDSLModalTab.FROM_FILE && !isPackageImport
   const isAppQuotaUnavailable = requiresAppQuota && appQuota === undefined
   const isAppsFull = requiresAppQuota && appQuota !== undefined && isQuotaReached(appQuota)
-  const isImporting = importMutation.isPending
-  const isConfirming = confirmImportMutation.isPending
-
-  const handleCompletedImport = async (response: Import) => {
-    const appMode = getImportedAppMode(response.app_mode)
-
-    if (appMode) trackCreateApp({ source: 'studio_upload', appMode })
-    onClose()
-
-    toast(
-      t(($) => $[response.status === 'completed' ? 'newApp.appCreated' : 'newApp.caution'], {
-        ns: 'app',
-      }),
-      {
-        type: response.status === 'completed' ? 'success' : 'warning',
-        description:
-          response.status === 'completed-with-warnings' ? (
-            <DSLImportWarningDescription
-              warnings={response.warnings}
-              fallback={t(($) => $['newApp.appCreateDSLWarning'], { ns: 'app' })}
-            />
-          ) : undefined,
-      },
-    )
-    if (!response.app_id || !appMode) return
-
-    // Dependency checks own their error feedback; a created app remains navigable.
-    await handleCheckPluginDependencies(response.app_id)
-    const redirectionTarget = await resolveImportedAppRedirectionTarget({
-      id: response.app_id,
-      mode: appMode,
-      permission_keys: response.permission_keys,
-    })
-    getRedirection(redirectionTarget, push, {
-      currentUserId,
-      resourceMaintainer: currentUserId,
-      workspacePermissionKeys,
-      isRbacEnabled: systemFeatures.rbac_enabled,
-    })
-  }
-
-  const handleImportResponse = async (response: Import) => {
-    if (response.status === 'completed' || response.status === 'completed-with-warnings') {
-      await handleCompletedImport(response)
-      return
-    }
-
-    if (response.status === 'pending') {
-      setPendingImport({
-        id: response.id,
-        versions: {
-          importedVersion: response.imported_dsl_version ?? '',
-          systemVersion: response.current_dsl_version ?? '',
-        },
-        open: true,
-      })
-      return
-    }
-
-    toast.error(
-      t(($) => $['newApp.appCreateFailed'], { ns: 'app' }),
-      {
-        description: response.error || undefined,
-      },
-    )
-  }
+  const isImporting = appImport.isImporting
 
   const handleSubmit = async (values: ImportFormValues) => {
     if (isAppQuotaUnavailable || isAppsFull || isImporting) return
 
-    let response: Import
-    try {
-      let source: ImportSource
-      if (currentTab === CreateFromDSLModalTab.FROM_FILE) {
-        if (!currentFile) return
-        source = { type: CreateFromDSLModalTab.FROM_FILE, file: currentFile }
-      } else {
-        const yamlUrl = values.dslUrl?.trim()
-        if (!yamlUrl) return
-        source = { type: CreateFromDSLModalTab.FROM_URL, url: yamlUrl }
-      }
-
-      response = await importMutation.mutateAsync(source)
-    } catch (error) {
-      toast.error(
-        t(($) => $['newApp.appCreateFailed'], { ns: 'app' }),
-        {
-          description: getErrorMessage(error),
-        },
-      )
-      return
-    }
-    await handleImportResponse(response)
-  }
-
-  const handleConfirm = async () => {
-    if (!pendingImport?.open || isConfirming) return
-
-    let response: Import
-    try {
-      response = await confirmImportMutation.mutateAsync({
-        params: { import_id: pendingImport.id },
-      })
-    } catch (error) {
-      toast.error(
-        t(($) => $['newApp.appCreateFailed'], { ns: 'app' }),
-        {
-          description: getErrorMessage(error),
-        },
-      )
-      return
+    let source: File | { mode: 'yaml-url'; yaml_url: string }
+    if (currentTab === CreateFromDSLModalTab.FROM_FILE) {
+      if (!currentFile) return
+      source = currentFile
+    } else {
+      const yamlUrl = values.dslUrl?.trim()
+      if (!yamlUrl) return
+      source = { mode: 'yaml-url', yaml_url: yamlUrl }
     }
 
-    if (response.status === 'completed' || response.status === 'completed-with-warnings') {
-      closePendingImport()
-      await handleCompletedImport(response)
-      return
-    }
-
-    if (response.status === 'failed')
-      toast.error(
-        t(($) => $['newApp.appCreateFailed'], { ns: 'app' }),
-        { description: response.error || undefined },
-      )
+    await appImport.startImport(source, {
+      onCompleted: (response) => {
+        const appMode = getImportedAppMode(response.app_mode)
+        if (appMode) trackCreateApp({ source: 'studio_upload', appMode })
+        onClose()
+      },
+    })
   }
 
   const handleTabChange = (value: string | number) => {
@@ -325,27 +172,7 @@ function ImportSession({
     (currentTab === CreateFromDSLModalTab.FROM_FILE && !currentFile)
 
   return (
-    <Form<ImportFormValues>
-      className="contents"
-      onFormSubmit={handleSubmit}
-      onKeyDown={(event) => {
-        if (
-          createDisabled ||
-          isImporting ||
-          pendingImport?.open ||
-          event.defaultPrevented ||
-          event.nativeEvent.isComposing ||
-          !(event.target instanceof Node) ||
-          !event.currentTarget.contains(event.target) ||
-          !matchesKeyboardEvent(event.nativeEvent, CREATE_FROM_DSL_HOTKEY)
-        )
-          return
-        event.preventDefault()
-        event.stopPropagation()
-        if (event.repeat) return
-        event.currentTarget.requestSubmit()
-      }}
-    >
+    <Form<ImportFormValues> ref={formRef} className="contents" onFormSubmit={handleSubmit}>
       <DialogHeader>
         <DialogTitle>{t(($) => $.importApp, { ns: 'app' })}</DialogTitle>
         <DialogHeaderCloseButton
@@ -416,13 +243,7 @@ function ImportSession({
           </KbdGroup>
         </Button>
       </DialogFooter>
-      <DSLConfirmModal
-        open={pendingImport?.open ?? false}
-        versions={pendingImport?.versions}
-        onCancel={closePendingImport}
-        onConfirm={handleConfirm}
-        confirmLoading={isConfirming}
-      />
+      <DSLConfirmModal {...appImport.versionConfirm} />
     </Form>
   )
 }

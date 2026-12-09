@@ -138,8 +138,7 @@ describe('CreateFromDSLDialog', () => {
       await waitFor(() => expect(mockImportDSL).toHaveBeenCalledWith({ file }))
       expect(readText).not.toHaveBeenCalled()
       expect(onClose).toHaveBeenCalledTimes(1)
-      expect(toastMocks.call).toHaveBeenCalledWith(expect.any(String), {
-        type: 'warning',
+      expect(toastMocks.warning).toHaveBeenCalledWith(expect.any(String), {
         description: expect.anything(),
       })
       expect(mockResolveImportedAppRedirectionTarget).toHaveBeenCalledWith({
@@ -361,12 +360,9 @@ describe('CreateFromDSLDialog', () => {
       mode: DSLImportMode.YAML_CONTENT,
       yaml_content: 'app: demo',
     })
-    expect(toastMocks.call).toHaveBeenCalledWith(
+    expect(toastMocks.warning).toHaveBeenCalledWith(
       expect.stringMatching(/(?:^|\.)newApp\.caution(?=$|:)/),
-      {
-        type: 'warning',
-        description: expect.anything(),
-      },
+      { description: expect.anything() },
     )
   })
 
@@ -392,10 +388,8 @@ describe('CreateFromDSLDialog', () => {
     render(<CreateFromDSLDialog open onClose={handleClose} droppedFile={file} />)
 
     await user.click(getCreateButton())
-    await waitFor(() => {
-      expect(readFile).toHaveBeenCalledTimes(1)
-      expect(getCreateButton()).toHaveAttribute('aria-disabled', 'true')
-    })
+    await waitFor(() => expect(readFile).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(getCreateButton()).toHaveAttribute('aria-disabled', 'true'))
 
     await user.click(getCreateButton())
     await user.click(screen.getAllByRole('button', { name: /(?:^|\.)newApp\.Cancel(?=$|:)/ })[0]!)
@@ -407,13 +401,12 @@ describe('CreateFromDSLDialog', () => {
 
     resolveFileText('app: demo')
 
-    await waitFor(() => {
-      expect(mockImportDSL).toHaveBeenCalledTimes(1)
-      expect(mockImportDSL).toHaveBeenCalledWith({
+    await waitFor(() =>
+      expect(mockImportDSL).toHaveBeenCalledExactlyOnceWith({
         mode: DSLImportMode.YAML_CONTENT,
         yaml_content: 'app: demo',
-      })
-    })
+      }),
+    )
   })
 
   it('should remove the current file and keep the create shortcut guarded', async () => {
@@ -433,10 +426,8 @@ describe('CreateFromDSLDialog', () => {
     const removeButton = screen.getByRole('button', { name: 'common.operation.delete' })
     await user.click(removeButton)
 
-    await waitFor(() => {
-      expect(screen.queryByText(/(?:^|\.)demo\.yml(?=$|:)/)).not.toBeInTheDocument()
-      expect(getCreateButton()).toBeDisabled()
-    })
+    await waitFor(() => expect(getCreateButton()).toBeDisabled())
+    expect(screen.queryByText(/(?:^|\.)demo\.yml(?=$|:)/)).not.toBeInTheDocument()
 
     submitWithKeyboard()
     expect(mockImportDSL).not.toHaveBeenCalled()
@@ -549,8 +540,7 @@ describe('CreateFromDSLDialog', () => {
     await user.click(getCreateButton())
     await user.click(screen.getAllByRole('button', { name: /newApp\.Confirm/ })[0]!)
 
-    expect(toastMocks.call).toHaveBeenCalledWith(expect.stringMatching(/newApp\.caution/), {
-      type: 'warning',
+    expect(toastMocks.warning).toHaveBeenCalledWith(expect.stringMatching(/newApp\.caution/), {
       description: expect.anything(),
     })
     expect(mockResolveImportedAppRedirectionTarget).toHaveBeenCalledWith({
@@ -615,10 +605,8 @@ describe('CreateFromDSLDialog', () => {
     await openURLTab(user, 'https://example.com/app.yml')
 
     await user.click(getCreateButton())
-    await waitFor(() => {
-      expect(mockImportDSL).toHaveBeenCalledTimes(1)
-      expect(getCreateButton()).toHaveAttribute('aria-disabled', 'true')
-    })
+    await waitFor(() => expect(mockImportDSL).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(getCreateButton()).toHaveAttribute('aria-disabled', 'true'))
     await user.click(getCreateButton())
     expect(mockImportDSL).toHaveBeenCalledTimes(1)
     expect(screen.getByText(/(?:^|\.)importFromFile(?=$|:)/).closest('button')).toHaveAttribute(
@@ -672,10 +660,8 @@ describe('CreateFromDSLDialog', () => {
     })
     await user.click(confirmButton)
 
-    await waitFor(() => {
-      expect(mockImportDSLConfirm).toHaveBeenCalledTimes(1)
-      expect(confirmButton).toHaveAttribute('aria-disabled', 'true')
-    })
+    await waitFor(() => expect(mockImportDSLConfirm).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(confirmButton).toHaveAttribute('aria-disabled', 'true'))
     await user.click(confirmButton)
     expect(mockImportDSLConfirm).toHaveBeenCalledTimes(1)
 
@@ -743,6 +729,25 @@ describe('CreateFromDSLDialog', () => {
         yaml_url: 'https://example.com/app.yml',
       })
     })
+  })
+
+  it('submits through the keyboard shortcut while focus rests on the dialog itself', async () => {
+    const user = userEvent.setup()
+    mockImportDSL.mockResolvedValue({ id: 'import-popup-focus', status: DSLImportStatus.FAILED })
+    render(<CreateFromDSLDialog open onClose={vi.fn()} />)
+    await openURLTab(user, 'https://example.com/app.yml')
+    const dialog = screen.getByRole('dialog')
+    dialog.focus()
+    expect(dialog).toHaveFocus()
+
+    fireEvent.keyDown(dialog, { key: 'Enter', ctrlKey: true })
+
+    await waitFor(() =>
+      expect(mockImportDSL).toHaveBeenCalledExactlyOnceWith({
+        mode: DSLImportMode.YAML_URL,
+        yaml_url: 'https://example.com/app.yml',
+      }),
+    )
   })
 
   it.each(['https://example.com/agent.ifpkg', 'https://example.com/download'])(

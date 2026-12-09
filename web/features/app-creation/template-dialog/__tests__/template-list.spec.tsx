@@ -34,6 +34,24 @@ vi.mock('@/context/permission-state', async (importOriginal) => {
     canImportAgentsAtom: atom(() => agentPermissions.canImport),
   }
 })
+vi.mock('@/app/components/explore/try-app', () => ({
+  default: ({
+    open,
+    templateName,
+    onCreate,
+  }: {
+    open: boolean
+    templateName?: string
+    onCreate: () => void
+  }) =>
+    open ? (
+      <section aria-label={`Preview ${templateName}`}>
+        <button type="button" onClick={onCreate}>
+          Create from preview
+        </button>
+      </section>
+    ) : null,
+}))
 vi.mock('#i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#i18n')>()),
   useLocale: () => locale.value,
@@ -122,6 +140,27 @@ const openFirst = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(screen.getAllByRole('button', { name: /^app\.newApp\.useTemplate/ })[0]!)
   return screen.findByRole('dialog')
 }
+
+it('opens the creation form for the previewed template and closes the preview', async () => {
+  const user = userEvent.setup()
+  const queryClient = createConsoleQueryClient()
+  queryClient.setQueryData(catalogKey('en-US'), catalog)
+  render(<Apps />, {
+    queryClient,
+    workspacePermissionKeys: ['app.create_and_management'],
+    systemFeatures: { deployment_edition: 'CLOUD' },
+  })
+  await user.click(screen.getAllByRole('button', { name: /^explore\.appCard\.try/ })[0]!)
+  expect(await screen.findByRole('region', { name: 'Preview Alpha' })).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Create from preview' }))
+
+  expect(await screen.findByRole('dialog')).toBeInTheDocument()
+  expect(screen.getByPlaceholderText('app.newApp.appNamePlaceholder')).toHaveValue('Alpha')
+  expect(
+    screen.queryByRole('region', { name: 'Preview Alpha', hidden: true }),
+  ).not.toBeInTheDocument()
+})
 
 it('reuses the prewarmed canonical locale cache and sorts only the consumer view', () => {
   const { queryClient } = renderApps()

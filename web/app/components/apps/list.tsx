@@ -248,7 +248,6 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
         canCreateApp={canCreateApp}
         defaultMode={creationQuery.mode ?? (category === 'all' ? 'advanced-chat' : category)}
         dialog={creationDialog}
-        isBuilderEnabled={isBuilderEnabled}
         onClose={closeCreationDialog}
         onOpenBlank={openCreateBlankModal}
         onOpenTemplate={openCreateTemplateDialog}

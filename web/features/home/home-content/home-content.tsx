@@ -40,7 +40,7 @@ import { STEP_BY_STEP_TOUR_TASKS } from '@/app/components/step-by-step-tour/task
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { useCanImportAgents } from '@/features/agent-v2/permissions'
-import { useImportDSL } from '@/features/app-creation/use-import-dsl'
+import { useAppImport } from '@/features/app-creation/use-app-import'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { trackCreateApp } from '@/utils/create-app-tracking'
@@ -158,10 +158,7 @@ export function HomeContent() {
   const [isShowCreateModal, setIsShowCreateModal] = useState(false)
   const createNameRef = useRef<HTMLInputElement>(null)
 
-  const { handleImportDSL, handleImportDSLConfirm, versions, isFetching } = useImportDSL()
-  const [showDSLConfirmModal, setShowDSLConfirmModal] = useState(false)
-  const [hasOpenedDSLConfirm, setHasOpenedDSLConfirm] = useState(false)
-  if (showDSLConfirmModal && !hasOpenedDSLConfirm) setHasOpenedDSLConfirm(true)
+  const appImport = useAppImport()
 
   const [currentTryApp, setCurrentTryApp] = useState<RecommendedAppResponse | undefined>(undefined)
   const [retainedTryApp, setRetainedTryApp] = useState<RecommendedAppResponse | undefined>(
@@ -406,25 +403,19 @@ export function HomeContent() {
         icon_background,
         description,
       }
-      let didTransitionCreateFlow = false
-      await handleImportDSL(payload, {
-        onSuccess: (response) => {
-          didTransitionCreateFlow = true
+      await appImport.startImport(payload, {
+        onCompleted: (response) => {
           trackCurrentCreateApp(response.app_mode)
           completeHomeTourAfterCreate()
           setIsShowCreateModal(false)
         },
-        onPending: () => {
-          didTransitionCreateFlow = true
-          setIsShowCreateModal(false)
-          setShowDSLConfirmModal(true)
+        onPending: () => setIsShowCreateModal(false),
+        onAbandoned: () => {
+          isSubmittingHomeTourCreateRef.current = false
+          abandonHomeTourCreate()
         },
-        skipRedirectOnSuccess: shouldCompleteHomeTourOnCreateRef.current,
+        redirect: !shouldCompleteHomeTourOnCreateRef.current,
       })
-      if (!didTransitionCreateFlow && shouldCompleteHomeTourOnCreateRef.current) {
-        isSubmittingHomeTourCreateRef.current = false
-        abandonHomeTourCreate()
-      }
     },
     [
       abandonHomeTourCreate,
@@ -432,7 +423,7 @@ export function HomeContent() {
       canCreateTemplate,
       currApp?.app?.mode,
       currApp?.app_id,
-      handleImportDSL,
+      appImport,
       hideTryAppPanel,
       queryClient,
       t,
@@ -441,23 +432,7 @@ export function HomeContent() {
   )
 
   const submission = useMutation({ mutationFn: onCreate })
-  const isCreatePending = submission.isPending || isFetching
-
-  const onConfirmDSL = useCallback(async () => {
-    await handleImportDSLConfirm({
-      onSuccess: (response) => {
-        trackCurrentCreateApp(response.app_mode)
-        completeHomeTourAfterCreate()
-      },
-      skipRedirectOnSuccess: shouldCompleteHomeTourOnCreateRef.current,
-    })
-  }, [completeHomeTourAfterCreate, handleImportDSLConfirm, trackCurrentCreateApp])
-
-  const handleCancelDSLConfirm = useCallback(() => {
-    setShowDSLConfirmModal(false)
-    isSubmittingHomeTourCreateRef.current = false
-    abandonHomeTourCreate()
-  }, [abandonHomeTourCreate])
+  const isCreatePending = submission.isPending || appImport.isImporting
 
   return (
     <HomeShell>
@@ -550,15 +525,7 @@ export function HomeContent() {
           )}
         </DialogContent>
       </Dialog>
-      {hasOpenedDSLConfirm && (
-        <DSLConfirmModal
-          open={showDSLConfirmModal}
-          versions={versions}
-          onCancel={handleCancelDSLConfirm}
-          onConfirm={onConfirmDSL}
-          confirmLoading={isFetching}
-        />
-      )}
+      <DSLConfirmModal {...appImport.versionConfirm} />
 
       {retainedTryApp && (
         <TryApp

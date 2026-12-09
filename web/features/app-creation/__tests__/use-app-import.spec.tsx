@@ -10,7 +10,7 @@ import { httpErrorFromResponse } from '@/service/http-error'
 import { renderHookWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture } from '@/test/fixtures/app'
-import { useImportDSL } from '../use-import-dsl'
+import { useAppImport } from '../use-app-import'
 
 const mockPush = vi.hoisted(() => vi.fn())
 const mockImportDSL = vi.hoisted(() => vi.fn<typeof consoleClient.apps.imports.post>())
@@ -28,7 +28,7 @@ const createImport = (overrides: Partial<Import> = {}) =>
     ...overrides,
   })
 const renderImport = () =>
-  renderHookWithConsoleQuery(useImportDSL, {
+  renderHookWithConsoleQuery(useAppImport, {
     workspacePermissionKeys: ['app.create_and_management'],
     systemFeatures: { rbac_enabled: true },
   })
@@ -63,7 +63,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-describe('useImportDSL', () => {
+describe('useAppImport', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockImportDSL.mockReset()
@@ -78,8 +78,10 @@ describe('useImportDSL', () => {
       )
   })
 
-  it('should preserve nullable app metadata in the import request', async () => {
-    mockImportDSL.mockResolvedValue(createImport())
+  it('sends the request body unchanged and opens the version confirmation when pending', async () => {
+    mockImportDSL.mockResolvedValue(
+      createImport({ imported_dsl_version: '0.2.0', current_dsl_version: '0.1.0' }),
+    )
     const payload = {
       mode: DSLImportMode.YAML_CONTENT,
       yaml_content: 'app: demo',
@@ -91,16 +93,41 @@ describe('useImportDSL', () => {
     }
     const onPending = vi.fn()
     const { result } = renderImport()
+    expect(result.current.versionConfirm.open).toBe(false)
 
     await act(async () => {
-      await result.current.handleImportDSL(payload, { onPending })
+      await result.current.startImport(payload, { onPending })
     })
 
     expect(mockImportDSL).toHaveBeenCalledWith({ body: payload })
-    expect(onPending).toHaveBeenCalledWith(createImport())
+    expect(onPending).toHaveBeenCalledOnce()
+    expect(result.current.versionConfirm.open).toBe(true)
+    expect(result.current.versionConfirm.versions).toEqual({
+      importedVersion: '0.2.0',
+      systemVersion: '0.1.0',
+    })
   })
 
-  it('should show response warnings when an import completes with warnings', async () => {
+  it('uploads an ifpkg file and sends any other file as DSL text', async () => {
+    mockImportDSL.mockResolvedValue(createImport())
+    const pkg = new File([new Uint8Array([0x50, 0x4b])], 'agent.IFPKG')
+    const dsl = new File(['app: demo'], 'demo.yml', { type: 'text/yaml' })
+    const { result } = renderImport()
+
+    await act(async () => {
+      await result.current.startImport(pkg)
+    })
+    await act(async () => {
+      await result.current.startImport(dsl)
+    })
+
+    expect(mockImportDSL).toHaveBeenNthCalledWith(1, { body: { file: pkg } })
+    expect(mockImportDSL).toHaveBeenNthCalledWith(2, {
+      body: { mode: DSLImportMode.YAML_CONTENT, yaml_content: 'app: demo' },
+    })
+  })
+
+  it('shows response warnings and skips the redirect when asked', async () => {
     const completedResponse = createImport({
       id: 'import-1',
       status: DSLImportStatus.COMPLETED_WITH_WARNINGS,
@@ -117,19 +144,17 @@ describe('useImportDSL', () => {
       ],
     })
     mockImportDSL.mockResolvedValue(completedResponse)
-
+    const onCompleted = vi.fn()
     const { result } = renderImport()
 
     await act(async () => {
-      await result.current.handleImportDSL(
-        {
-          mode: DSLImportMode.YAML_CONTENT,
-          yaml_content: 'app: demo',
-        },
-        { skipRedirectOnSuccess: true },
+      await result.current.startImport(
+        { mode: DSLImportMode.YAML_CONTENT, yaml_content: 'app: demo' },
+        { onCompleted, redirect: false },
       )
     })
 
+    expect(onCompleted).toHaveBeenCalledExactlyOnceWith(completedResponse)
     expect(toastMocks.warning).toHaveBeenCalledWith('app.newApp.caution', {
       description: expect.anything(),
     })
@@ -141,19 +166,11 @@ describe('useImportDSL', () => {
     expect(mockPush).not.toHaveBeenCalled()
   })
 
-  it('should complete a confirmed import that returns warnings', async () => {
+  it('completes a confirmed import with the callbacks given when it started', async () => {
     const pluginCheck =
       createDeferred<
         Awaited<ReturnType<typeof consoleClient.apps.imports.byAppId.checkDependencies.get>>
       >()
-    const pendingResponse = createImport({
-      id: 'import-1',
-      status: DSLImportStatus.PENDING,
-      app_mode: 'agent',
-      imported_dsl_version: '0.2.0',
-      current_dsl_version: '0.1.0',
-      permission_keys: [],
-    })
     const completedResponse = createImport({
       id: 'import-1',
       status: DSLImportStatus.COMPLETED_WITH_WARNINGS,
@@ -169,155 +186,148 @@ describe('useImportDSL', () => {
         },
       ],
     })
-    const onPending = vi.fn()
-    const onSuccess = vi.fn()
-    const onFailed = vi.fn()
-    mockImportDSL.mockResolvedValue(pendingResponse)
+    const onCompleted = vi.fn()
+    const onAbandoned = vi.fn()
+    mockImportDSL.mockResolvedValue(createImport({ app_mode: 'agent' }))
     mockImportDSLConfirm.mockResolvedValue(completedResponse)
     checkDependencies.mockReturnValue(pluginCheck.promise)
-
     const { result } = renderImport()
 
     await act(async () => {
-      await result.current.handleImportDSL(
-        {
-          mode: DSLImportMode.YAML_CONTENT,
-          yaml_content: 'app: demo',
-        },
-        { onPending },
+      await result.current.startImport(
+        { mode: DSLImportMode.YAML_CONTENT, yaml_content: 'app: demo' },
+        { onCompleted, onAbandoned },
       )
     })
     let confirmPromise: Promise<void> | undefined
     act(() => {
-      confirmPromise = result.current.handleImportDSLConfirm({ onSuccess, onFailed })
+      confirmPromise = result.current.versionConfirm.onConfirm()
     })
     await waitFor(() => {
       expect(checkDependencies).toHaveBeenCalledWith({ params: { app_id: 'app-1' } })
     })
-    expect(result.current.isFetching).toBe(true)
-    expect(getImportedApp).not.toHaveBeenCalled()
+    expect(result.current.versionConfirm.open).toBe(false)
     expect(mockPush).not.toHaveBeenCalled()
-
-    await act(async () => {
-      await result.current.handleImportDSLConfirm({ onSuccess, onFailed })
-    })
-    expect(mockImportDSLConfirm).toHaveBeenCalledTimes(1)
 
     await act(async () => {
       pluginCheck.resolve({ leaked_dependencies: [] })
       await confirmPromise
     })
 
-    expect(mockImportDSLConfirm).toHaveBeenCalledWith({ params: { import_id: 'import-1' } })
-    expect(onSuccess).toHaveBeenCalledWith(completedResponse)
-    expect(onFailed).not.toHaveBeenCalled()
-    expect(toastMocks.warning).toHaveBeenCalledWith('app.newApp.caution', {
-      description: expect.anything(),
+    expect(mockImportDSLConfirm).toHaveBeenCalledExactlyOnceWith({
+      params: { import_id: 'import-1' },
     })
+    expect(onCompleted).toHaveBeenCalledExactlyOnceWith(completedResponse)
+    expect(onAbandoned).not.toHaveBeenCalled()
     const warningDescription = toastMocks.warning.mock.calls[0]![1].description
     render(<>{warningDescription}</>)
     expect(screen.getByText('Agent file was not included.')).toBeInTheDocument()
-    expect(screen.queryByText('app.newApp.appCreateDSLWarning')).not.toBeInTheDocument()
-    expect(checkDependencies).toHaveBeenCalledWith({ params: { app_id: 'app-1' } })
     expect(getImportedApp).toHaveBeenCalledWith({ params: { app_id: 'app-1' } })
     expect(mockPush).toHaveBeenCalledExactlyOnceWith('/agents/agent-1/configure')
-    expect(result.current.isFetching).toBe(false)
   })
 
-  it('should toast the backend error when import status is failed', async () => {
+  it('abandons the import when the version confirmation is cancelled', async () => {
+    mockImportDSL.mockResolvedValue(createImport())
+    const onAbandoned = vi.fn()
+    const { result } = renderImport()
+
+    await act(async () => {
+      await result.current.startImport(
+        { mode: DSLImportMode.YAML_CONTENT, yaml_content: 'app: demo' },
+        { onAbandoned },
+      )
+    })
+    expect(result.current.versionConfirm.open).toBe(true)
+    act(() => result.current.versionConfirm.onCancel())
+
+    expect(result.current.versionConfirm.open).toBe(false)
+    expect(onAbandoned).toHaveBeenCalledOnce()
+    expect(mockImportDSLConfirm).not.toHaveBeenCalled()
+  })
+
+  it('toasts the backend error when import status is failed', async () => {
     const importError =
       'Missing app data in YAML content. ' +
       "Not a valid Dify app DSL: the top-level 'app' section is required (found: meta)."
     mockImportDSL.mockResolvedValue(
-      createImport({
-        id: 'import-failed',
-        status: DSLImportStatus.FAILED,
-        error: importError,
-      }),
+      createImport({ id: 'import-failed', status: DSLImportStatus.FAILED, error: importError }),
     )
-    const onFailed = vi.fn()
+    const onAbandoned = vi.fn()
     const { result } = renderImport()
 
     await act(async () => {
-      await result.current.handleImportDSL(
-        {
-          mode: DSLImportMode.YAML_CONTENT,
-          yaml_content: 'meta: {}\n',
-        },
-        { onFailed },
+      await result.current.startImport(
+        { mode: DSLImportMode.YAML_CONTENT, yaml_content: 'meta: {}\n' },
+        { onAbandoned },
       )
     })
 
     expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith('app.newApp.appCreateFailed', {
       description: importError,
     })
-    expect(onFailed).toHaveBeenCalled()
+    expect(onAbandoned).toHaveBeenCalledOnce()
   })
 
   it.each([
-    [
-      'JSON',
-      () => Response.json({ message: 'Missing app section' }, { status: 400 }),
-      'Missing app section',
-    ],
-    ['empty', () => new Response(null, { status: 500 }), 'HTTP 500'],
-    ['HTML', () => new Response('<html>Bad gateway</html>', { status: 502 }), 'HTTP 502'],
-    ['network', () => new Error('network'), 'network'],
-  ] as const)('shows one failure toast for a %s import error', async (_, response, description) => {
+    {
+      name: 'JSON',
+      response: () => Response.json({ message: 'Missing app section' }, { status: 400 }),
+      description: 'Missing app section',
+    },
+    { name: 'empty', response: () => new Response(null, { status: 500 }), description: 'HTTP 500' },
+    {
+      name: 'HTML',
+      response: () => new Response('<html>Bad gateway</html>', { status: 502 }),
+      description: 'HTTP 502',
+    },
+    { name: 'network', response: () => new Error('network'), description: 'network' },
+  ])('shows one failure toast for a $name import error', async ({ response, description }) => {
     const error = response()
     mockImportDSL.mockRejectedValue(
       error instanceof Response ? await httpErrorFromResponse(error) : error,
     )
-    const onFailed = vi.fn()
+    const onAbandoned = vi.fn()
     const { result } = renderImport()
 
     await act(async () => {
-      await result.current.handleImportDSL(
-        {
-          mode: DSLImportMode.YAML_CONTENT,
-          yaml_content: 'meta: {}\n',
-        },
-        { onFailed },
+      await result.current.startImport(
+        { mode: DSLImportMode.YAML_CONTENT, yaml_content: 'meta: {}\n' },
+        { onAbandoned },
       )
     })
 
     expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith('app.newApp.appCreateFailed', {
       description,
     })
-    expect(onFailed).toHaveBeenCalled()
+    expect(onAbandoned).toHaveBeenCalledOnce()
   })
 
-  it.each([undefined, 'Import confirmation expired'])(
-    'shows one error when a confirmed import fails (%s)',
-    async (importError) => {
+  it.each([
+    { name: 'without a backend error', importError: undefined },
+    { name: 'with a backend error', importError: 'Import confirmation expired' },
+  ])(
+    'keeps the version confirmation open when the confirmed import fails $name',
+    async ({ importError }) => {
       mockImportDSL.mockResolvedValue(createImport())
       mockImportDSLConfirm.mockResolvedValue(
-        createImport({
-          id: 'import-1',
-          status: DSLImportStatus.FAILED,
-          error: importError,
-        }),
+        createImport({ id: 'import-1', status: DSLImportStatus.FAILED, error: importError }),
       )
-      const onFailed = vi.fn()
       const { result } = renderImport()
 
       await act(async () => {
-        await result.current.handleImportDSL(
-          {
-            mode: DSLImportMode.YAML_CONTENT,
-            yaml_content: 'app: demo',
-          },
-          {},
-        )
+        await result.current.startImport({
+          mode: DSLImportMode.YAML_CONTENT,
+          yaml_content: 'app: demo',
+        })
       })
       await act(async () => {
-        await result.current.handleImportDSLConfirm({ onFailed })
+        await result.current.versionConfirm.onConfirm()
       })
 
       expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith('app.newApp.appCreateFailed', {
         description: importError,
       })
-      expect(onFailed).toHaveBeenCalled()
+      expect(result.current.versionConfirm.open).toBe(true)
     },
   )
 
@@ -328,21 +338,22 @@ describe('useImportDSL', () => {
         Response.json({ error: 'Import confirmation expired' }, { status: 400 }),
       ),
     )
-    const onFailed = vi.fn()
     const { result } = renderImport()
 
     await act(async () => {
-      await result.current.handleImportDSL(
-        { mode: DSLImportMode.YAML_CONTENT, yaml_content: 'app: demo' },
-        {},
-      )
-      await result.current.handleImportDSLConfirm({ onFailed })
+      await result.current.startImport({
+        mode: DSLImportMode.YAML_CONTENT,
+        yaml_content: 'app: demo',
+      })
+    })
+    await act(async () => {
+      await result.current.versionConfirm.onConfirm()
     })
 
     expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith('app.newApp.appCreateFailed', {
       description: 'Import confirmation expired',
     })
-    expect(onFailed).toHaveBeenCalledExactlyOnceWith()
-    expect(result.current.isFetching).toBe(false)
+    expect(result.current.versionConfirm.confirmLoading).toBe(false)
+    expect(result.current.versionConfirm.open).toBe(true)
   })
 })
