@@ -20,6 +20,7 @@ from repositories.agent.agent_knowledge_repository import AgentKnowledgeReposito
 from repositories.agent.agent_observability_repository import SQLAlchemyAgentObservabilityRepository
 from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
+from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
 from repositories.knowledge_fs_app_bindings import stage_published_agent_knowledge_bindings
 from repositories.plugin_end_user_repository import PluginEndUserRepository
@@ -48,6 +49,8 @@ from services.agent.invite_options_store import AgentInviteOptionsStore
 from services.agent.knowledge_gateway import AgentKnowledgeGateway
 from services.agent.knowledge_spaces import AgentKnowledgeAuthorization
 from services.agent.knowledge_store import AgentKnowledgeAuthoringStore
+from services.agent.llm_inner_service import AgentLLMInnerService
+from services.agent.llm_runtime_gateway import resolve_agent_llm_model, resolve_agent_media_prompt_messages
 from services.agent.observability_contracts import AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.resource_collection_store import AgentResourceCollectionStore
@@ -288,6 +291,15 @@ def build_agent_file_request_service(
         resolve_end_user_id=PluginEndUserRepository(session_factory=database_client).resolve_id,
         sign_upload=get_signed_file_uri_for_plugin,
         download_files=FileRequestService().request_download,
+    )
+
+
+def build_agent_llm_inner_service(*, apps: AppDefinitionQueryRepository) -> AgentLLMInnerService:
+    """Inject detached app lookups and the existing model runtime into the Inner API use case."""
+    return AgentLLMInnerService(
+        get_app_identity=apps.get_runtime_identity,
+        resolve_model=resolve_agent_llm_model,
+        resolve_prompt_messages=resolve_agent_media_prompt_messages,
     )
 
 

@@ -1685,6 +1685,39 @@ forbidden_modules =
     sqlalchemy
 allow_indirect_imports = True
 
+[importlinter:contract:agent-llm-inner-service-boundary]
+name = Agent LLM inner service uses injected app and model runtime capabilities
+type = forbidden
+source_modules =
+    services.agent.llm_inner_service
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+    core.db
+    core.plugin
+    factories
+    services.agent.llm_runtime_gateway
+allow_indirect_imports = True
+
+[importlinter:contract:inner-agent-llm-controller]
+name = Agent LLM controller reaches persistence and model resolution through the composition root
+type = forbidden
+source_modules =
+    controllers.inner_api.agent.llm
+forbidden_modules =
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+    services.agent.llm_runtime_gateway
+allow_indirect_imports = True
+
 [importlinter:contract:inner-agent-config-controllers]
 name = Agent config and Knowledge handlers reach persistence through the composition root
 type = forbidden

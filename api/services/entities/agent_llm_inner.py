@@ -12,6 +12,14 @@ type AgentLLMMode = Literal["workflow_run", "single_step", "agent_app", "babysit
 type AgentConfigVersionKind = Literal["snapshot", "draft", "build_draft"]
 
 
+class AgentLLMInnerServiceError(RuntimeError):
+    def __init__(self, error_code: str, description: str, *, status_code: int = 500) -> None:
+        self.error_code = error_code
+        self.description = description
+        self.status_code = status_code
+        super().__init__(description)
+
+
 class AgentLLMInvokeCaller(BaseModel):
     invocation_id: str
     agent_run_id: str
@@ -59,6 +67,7 @@ class AgentLLMInvokeRequest(BaseModel):
 
 __all__ = [
     "AgentConfigVersionKind",
+    "AgentLLMInnerServiceError",
     "AgentLLMInvokeCaller",
     "AgentLLMInvokeRequest",
     "AgentLLMInvokeTarget",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Generator
+from http import HTTPStatus
 
 from flask import Response, stream_with_context
 from flask_restx import Resource
@@ -13,15 +14,15 @@ from controllers.common.schema import register_schema_models
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import agent_inner_api_only
 from core.errors.error import QuotaExceededError
+from extensions.ext_application_services import application_services
 from libs.exception import BaseHTTPException
-from services.agent_llm_inner_service import AgentLLMInnerService, AgentLLMInnerServiceError
-from services.entities.agent_llm_inner import AgentLLMInvokeRequest
+from services.entities.agent_llm_inner import AgentLLMInnerServiceError, AgentLLMInvokeRequest
 
 
 class AgentLLMInvokeHttpError(BaseHTTPException):
     error_code = "agent_llm_invoke_failed"
     description = "Agent LLM invocation failed."
-    code = 500
+    code = HTTPStatus.INTERNAL_SERVER_ERROR
 
     def __init__(self, *, error_code: str, description: str, status_code: int) -> None:
         self.error_code = error_code
@@ -48,10 +49,10 @@ class AgentLLMInvokeApi(Resource):
             raise AgentLLMInvokeHttpError(
                 error_code="invalid_request",
                 description=str(exc),
-                status_code=400,
+                status_code=HTTPStatus.BAD_REQUEST,
             ) from exc
 
-        service = AgentLLMInnerService()
+        service = application_services().agent_llm
         try:
             prepared = service.prepare(payload)
         except AgentLLMInnerServiceError as exc:
@@ -64,13 +65,13 @@ class AgentLLMInvokeApi(Resource):
             raise AgentLLMInvokeHttpError(
                 error_code="agent_llm_quota_exceeded",
                 description=str(exc) or "Insufficient AI Credits.",
-                status_code=429,
+                status_code=HTTPStatus.TOO_MANY_REQUESTS,
             ) from exc
         except ValueError as exc:
             raise AgentLLMInvokeHttpError(
                 error_code="invalid_model_request",
                 description=str(exc),
-                status_code=400,
+                status_code=HTTPStatus.BAD_REQUEST,
             ) from exc
 
         def generate() -> Generator[str]:

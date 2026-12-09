@@ -33,6 +33,7 @@ from extensions.application_services.agent import (
     build_agent_app_services,
     build_agent_file_request_service,
     build_agent_invite_options_service,
+    build_agent_llm_inner_service,
     build_agent_observability,
     build_agent_resource_collection_service,
     build_agent_version_service,
@@ -152,6 +153,7 @@ from services.agent.agent_tracing_config_service import AgentTracingConfigServic
 from services.agent.app_composer import redact_published_agent_composer
 from services.agent.file_request_service import AgentFileRequestService
 from services.agent.invite_options import AgentInviteOptionsService
+from services.agent.llm_inner_service import AgentLLMInnerService
 from services.agent.observability_contracts import AgentLogExportFilters, AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.retirement_service import WorkflowAgentRetirementService
@@ -419,6 +421,7 @@ class ApplicationServices:
     agent_resource_collection: AgentResourceCollectionService
     workflow_agent_retirement: WorkflowAgentRetirementService
     agent_file_requests: AgentFileRequestService
+    agent_llm: AgentLLMInnerService
     agent_tools: AgentToolInnerService
     plugin_apps: PluginAppInvocationService
     plugin_nodes: PluginNodeInvocationService
@@ -972,6 +975,7 @@ def build_application_services(
         agent_file_requests=build_agent_file_request_service(
             database_client=database_client, workspaces=workspace_repository
         ),
+        agent_llm=build_agent_llm_inner_service(apps=app_definition_repository),
         agent_tools=AgentToolInnerService(knowledge_retrieval=knowledge.retrieval),
         plugin_apps=PluginAppInvocationService(
             session_factory=database_client,

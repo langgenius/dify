@@ -72,7 +72,6 @@ jobs:
               - 'api/controllers/service_api/wraps.py'
               - 'api/controllers/web/completion.py'
               - 'api/controllers/web/wraps.py'
-              - 'api/services/agent_llm_inner_service.py'
               - 'api/services/agent_tool_inner_service.py'
               - 'api/services/audio_service.py'
               - 'api/services/entities/agent_llm_inner.py'
