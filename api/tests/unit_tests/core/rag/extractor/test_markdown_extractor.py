@@ -132,6 +132,22 @@ after
         assert len(tups) == 2
         assert calls == [None, "bad-encoding", "utf-8"]
 
+    def test_parse_tups_autodetect_encoding_all_attempts_fail_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        extractor = MarkdownExtractor(file_path="dummy_path", autodetect_encoding=True)
+
+        def always_raise(_self, encoding: str | None = None) -> NoReturn:
+            raise UnicodeDecodeError("utf-8", b"x", 0, 1, "fail")
+
+        monkeypatch.setattr(Path, "read_text", always_raise, raising=True)
+        monkeypatch.setattr(
+            markdown_module,
+            "detect_file_encodings",
+            lambda _: [SimpleNamespace(encoding="bad-encoding")],
+        )
+
+        with pytest.raises(RuntimeError, match="all detected encodings failed"):
+            extractor.parse_tups("dummy_path")
+
     def test_parse_tups_decode_error_with_autodetect_disabled_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
         extractor = MarkdownExtractor(file_path="dummy_path", autodetect_encoding=False)
 
