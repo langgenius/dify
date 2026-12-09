@@ -14,15 +14,24 @@ def _normalize_keyword(keyword: str) -> str:
     return keyword.strip()[:_MAX_KEYWORD_LENGTH]
 
 
-def has_keyword_index_rows(session: Session, *, dataset_id: str) -> bool:
+def has_keyword_index_rows(session: Session, *, dataset_id: str, current: bool = False) -> bool:
     """Return True if at least one normalized keyword index row exists for the dataset."""
-    row = session.scalar(select(DatasetKeywordIndex.id).where(DatasetKeywordIndex.dataset_id == dataset_id).limit(1))
+    stmt = select(DatasetKeywordIndex.id).where(DatasetKeywordIndex.dataset_id == dataset_id).limit(1)
+    if current:
+        stmt = stmt.with_for_update(read=True)
+    row = session.scalar(stmt)
     return row is not None
 
 
-def node_exists_in_keyword_index(session: Session, *, dataset_id: str, node_id: str) -> bool:
+def node_exists_in_keyword_index(
+    session: Session,
+    *,
+    dataset_id: str,
+    node_id: str,
+    current: bool = False,
+) -> bool:
     """Return True if ``node_id`` has at least one indexed keyword row in ``dataset_id``."""
-    row = session.scalar(
+    stmt = (
         select(DatasetKeywordIndex.id)
         .where(
             DatasetKeywordIndex.dataset_id == dataset_id,
@@ -30,6 +39,9 @@ def node_exists_in_keyword_index(session: Session, *, dataset_id: str, node_id: 
         )
         .limit(1)
     )
+    if current:
+        stmt = stmt.with_for_update(read=True)
+    row = session.scalar(stmt)
     return row is not None
 
 
@@ -115,6 +127,7 @@ def search_keyword_index(
     dataset_id: str,
     keywords: Iterable[str],
     candidate_ids: set[str] | None = None,
+    current: bool = False,
 ) -> dict[str, set[str]]:
     """Query matching ``node_id`` sets only for the requested ``keywords``."""
     normalized_keywords = list(dict.fromkeys(k for raw in keywords if (k := _normalize_keyword(raw))))
@@ -129,6 +142,8 @@ def search_keyword_index(
     )
     if candidate_ids is not None:
         stmt = stmt.where(DatasetKeywordIndex.node_id.in_(candidate_ids))
+    if current:
+        stmt = stmt.with_for_update(read=True)
 
     postings: dict[str, set[str]] = {}
     for keyword, node_id in session.execute(stmt).all():

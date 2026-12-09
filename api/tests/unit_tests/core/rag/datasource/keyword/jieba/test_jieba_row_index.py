@@ -4,7 +4,6 @@ import json
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import MagicMock
 
 from pytest_mock import MockerFixture
 from sqlalchemy import Table, create_engine
@@ -52,12 +51,6 @@ def test_jieba_add_texts_search_exists_and_delete_uses_rows(mocker: MockerFixtur
         assert jieba.text_exists("node-1", session=session) is True
         assert jieba.text_exists("missing", session=session) is False
 
-        seg1 = MagicMock(spec=DocumentSegment)
-        seg1.index_node_id = "node-1"
-        seg1.index_node_hash = "h1"
-        seg1.document_id = "d1"
-        seg1.dataset_id = "ds-1"
-        seg1.content = "alpha beta"
         session.add(
             DocumentSegment(
                 tenant_id="tenant-1",

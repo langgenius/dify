@@ -53,7 +53,7 @@ class Jieba(BaseKeyword):
         keywords_list = kwargs.get("keywords_list")
         lock = redis_client.lock(f"keyword_indexing_lock_{self.dataset.id}", timeout=600)
         with lock:
-            if not has_keyword_index_rows(session, dataset_id=self.dataset.id):
+            if not has_keyword_index_rows(session, dataset_id=self.dataset.id, current=True):
                 legacy_payload = self._load_current_keyword_table(session)
                 if legacy_payload:
                     legacy_table = legacy_payload.get("__data__", {}).get("table") or {}
@@ -168,8 +168,8 @@ class Jieba(BaseKeyword):
         not be used as a write guard; ``update_texts`` is idempotent per node id
         and needs no prior existence check.
         """
-        if has_keyword_index_rows(session, dataset_id=self.dataset.id):
-            return node_exists_in_keyword_index(session, dataset_id=self.dataset.id, node_id=id)
+        if has_keyword_index_rows(session, dataset_id=self.dataset.id, current=True):
+            return node_exists_in_keyword_index(session, dataset_id=self.dataset.id, node_id=id, current=True)
 
         keyword_table = None
         keyword_table_dict = self._load_current_keyword_table(session)
@@ -184,7 +184,7 @@ class Jieba(BaseKeyword):
     def delete_by_ids(self, ids: list[str], session: Session, **kwargs: Any):
         lock = redis_client.lock(f"keyword_indexing_lock_{self.dataset.id}", timeout=600)
         with lock:
-            if has_keyword_index_rows(session, dataset_id=self.dataset.id):
+            if has_keyword_index_rows(session, dataset_id=self.dataset.id, current=True):
                 delete_keyword_index_by_node_ids(session, dataset_id=self.dataset.id, node_ids=ids)
                 session.commit()
                 return
@@ -228,13 +228,14 @@ class Jieba(BaseKeyword):
             candidate_ids = {node_id for node_id in node_ids if node_id is not None}
 
         keyword_table: Mapping[str, Iterable[str]]
-        if has_keyword_index_rows(session, dataset_id=self.dataset.id):
+        if has_keyword_index_rows(session, dataset_id=self.dataset.id, current=True):
             query_keywords = JiebaKeywordTableHandler().extract_keywords(query)
             keyword_table = search_keyword_index(
                 session,
                 dataset_id=self.dataset.id,
                 keywords=query_keywords,
                 candidate_ids=candidate_ids,
+                current=True,
             )
         else:
             keyword_table_dict = self._load_current_keyword_table(session)
