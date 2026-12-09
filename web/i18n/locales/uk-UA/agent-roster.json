@@ -295,6 +295,7 @@
   "roster.deleteDialog.inputPlaceholder": "Введіть ім’я агента",
   "roster.deleteDialog.title": "Видалити {{name}}?",
   "roster.deleteFailed": "Не вдалося видалити агента.",
+  "roster.dropDSLToCreateAgent": "Перетягніть сюди файл .ifpkg або DSL, щоб створити агента",
   "roster.duplicateDialog.description": "Створіть копію {{name}} та налаштуйте її ідентичність Agent.",
   "roster.duplicateDialog.title": "Дублювати агента",
   "roster.duplicateForm.changeIcon": "Змінити іконку копії для {{name}}",

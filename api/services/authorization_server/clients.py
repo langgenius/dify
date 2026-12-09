@@ -20,17 +20,10 @@ from urllib.parse import urlsplit
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
-from models.knowledge_agent import KnowledgeAgentClient, KnowledgeAgentGrant
-from services.knowledge_agent.contracts import (
-    ClientMetadataFetcher,
-    Clock,
-    KnowledgeAgentAccessError,
-    KnowledgeAgentRedis,
-    aware,
-)
-from services.knowledge_agent.oauth import (
-    DCR_CLIENT_ID_PREFIX,
-    KnowledgeAgentOAuthError,
+from models.oauth import OAuthClient, OAuthGrant
+from services.authorization_server.contracts import AccessError, AuthorizationRedis, ClientMetadataFetcher, Clock, aware
+from services.authorization_server.oauth import (
+    OAuthError,
     client_display_name,
     is_client_metadata_url,
     sha256_hex,
@@ -48,25 +41,27 @@ DCR_PER_IP_PER_HOUR = 20
 DCR_GLOBAL_PER_HOUR = 20 * DCR_PER_IP_PER_HOUR
 DCR_RATE_WINDOW_SECONDS = 3600
 _MAX_REDIRECT_URIS = 10
-_DCR_RATE_KEY = "knowledge_agent:dcr:{ip}"
+_DCR_RATE_KEY = "authorization_server:dcr:{ip}"
 # Not an address, so no caller's per-address key can collide with it.
-_DCR_GLOBAL_RATE_KEY = "knowledge_agent:dcr-global"
+_DCR_GLOBAL_RATE_KEY = "authorization_server:dcr-global"
 
 
-class KnowledgeAgentClientRegistry:
+class ClientRegistry:
     """Public OAuth clients: registered dynamically (``dcr``) or known by a metadata URL (``cimd``)."""
 
     def __init__(
         self,
         *,
         session_maker: sessionmaker[Session],
-        redis_client: KnowledgeAgentRedis,
+        redis_client: AuthorizationRedis,
         fetch_client_metadata: ClientMetadataFetcher | None,
+        client_id_prefix: str,
         clock: Clock,
     ) -> None:
         self._sessions = session_maker
         self._redis = redis_client
         self._fetch_client_metadata = fetch_client_metadata
+        self._client_id_prefix = client_id_prefix
         self._now = clock
 
     def register(self, body: dict[str, Any], *, ip_address: str | None) -> dict[str, Any]:
@@ -79,12 +74,12 @@ class KnowledgeAgentClientRegistry:
         """
         count, retry_after = self._count_attempt(_DCR_RATE_KEY.format(ip=ip_address or "unknown"))
         if count > DCR_PER_IP_PER_HOUR:
-            raise KnowledgeAgentOAuthError(
+            raise OAuthError(
                 "slow_down", "Too many client registrations; try again later", 429, retry_after=retry_after
             )
         count, retry_after = self._count_attempt(_DCR_GLOBAL_RATE_KEY)
         if count > DCR_GLOBAL_PER_HOUR:
-            raise KnowledgeAgentOAuthError(
+            raise OAuthError(
                 "temporarily_unavailable",
                 "Client registration is temporarily unavailable; try again later",
                 429,
@@ -93,18 +88,16 @@ class KnowledgeAgentClientRegistry:
         raw_uris = body.get("redirect_uris")
         uris = [validate_redirect_uri(uri) for uri in raw_uris] if isinstance(raw_uris, list) else []
         if not uris or len(uris) > _MAX_REDIRECT_URIS or any(uri is None for uri in uris):
-            raise KnowledgeAgentOAuthError(
-                "invalid_redirect_uri", "redirect_uris must list 1-10 HTTPS or loopback HTTP URLs"
-            )
+            raise OAuthError("invalid_redirect_uri", "redirect_uris must list 1-10 HTTPS or loopback HTTP URLs")
         grant_types = body.get("grant_types")
         if grant_types is not None and (not isinstance(grant_types, list) or "authorization_code" not in grant_types):
-            raise KnowledgeAgentOAuthError("invalid_client_metadata", "grant_types must include authorization_code")
+            raise OAuthError("invalid_client_metadata", "grant_types must include authorization_code")
         name = client_display_name(body.get("client_name"), "MCP client")
-        client_id = f"{DCR_CLIENT_ID_PREFIX}{secrets.token_urlsafe(18)}"
+        client_id = f"{self._client_id_prefix}{secrets.token_urlsafe(18)}"
         now = self._now()
         with self._sessions.begin() as session:
             session.add(
-                KnowledgeAgentClient(
+                OAuthClient(
                     client_id=client_id,
                     client_id_hash=sha256_hex(client_id),
                     kind="dcr",
@@ -114,15 +107,14 @@ class KnowledgeAgentClientRegistry:
             )
             # Registrations nobody used within the retention window are garbage.
             active_grant = sa.exists().where(
-                KnowledgeAgentGrant.client_ref == KnowledgeAgentClient.id,
-                KnowledgeAgentGrant.revoked_at.is_(None),
+                OAuthGrant.client_ref == OAuthClient.id,
+                OAuthGrant.revoked_at.is_(None),
             )
             session.execute(
-                sa.delete(KnowledgeAgentClient)
+                sa.delete(OAuthClient)
                 .where(
-                    KnowledgeAgentClient.kind == "dcr",
-                    sa.func.coalesce(KnowledgeAgentClient.last_used_at, KnowledgeAgentClient.created_at)
-                    < now - _DCR_IDLE_RETENTION,
+                    OAuthClient.kind == "dcr",
+                    sa.func.coalesce(OAuthClient.last_used_at, OAuthClient.created_at) < now - _DCR_IDLE_RETENTION,
                     ~active_grant,
                 )
                 .execution_options(synchronize_session=False)
@@ -152,28 +144,28 @@ class KnowledgeAgentClientRegistry:
             remaining = DCR_RATE_WINDOW_SECONDS
         return count, max(remaining, 1)
 
-    def resolve(self, raw_client_id: object) -> KnowledgeAgentClient:
+    def resolve(self, raw_client_id: object) -> OAuthClient:
         """The client an authorization request names, as a detached row.
 
         Registered ids must exist. Metadata URLs are fetched, validated and cached for a day; a
         stale copy keeps a known client working while its metadata host is down.
         """
         if not isinstance(raw_client_id, str) or not raw_client_id:
-            raise KnowledgeAgentAccessError(422, "invalid_client", "client_id is required")
+            raise AccessError(422, "invalid_client", "client_id is required")
         with self._sessions() as session:
             cached = self._load(session, raw_client_id)
             if cached is not None:
                 session.expunge(cached)
         if not is_client_metadata_url(raw_client_id):
             if cached is None or cached.kind != "dcr":
-                raise KnowledgeAgentAccessError(422, "invalid_client", "Unknown client")
+                raise AccessError(422, "invalid_client", "Unknown client")
             return cached
         fetched_at = aware(cached.metadata_fetched_at) if cached else None
         if cached is not None and fetched_at is not None and self._now() - fetched_at < _CLIENT_METADATA_TTL:
             return cached
         try:
             name, uris = self._fetch_metadata_document(raw_client_id)
-        except KnowledgeAgentAccessError:
+        except AccessError:
             # A stale copy keeps known clients working through a metadata host outage.
             if cached is not None:
                 return cached
@@ -181,7 +173,7 @@ class KnowledgeAgentClientRegistry:
         with self._sessions.begin() as session:
             row = self._load(session, raw_client_id)
             if row is None:
-                row = KnowledgeAgentClient(
+                row = OAuthClient(
                     client_id=raw_client_id,
                     client_id_hash=sha256_hex(raw_client_id),
                     kind="cimd",
@@ -199,45 +191,35 @@ class KnowledgeAgentClientRegistry:
     def mark_used(self, session: Session, client_ref: str) -> None:
         """Record that the client just completed a sign-in, which keeps its registration alive."""
         session.execute(
-            sa.update(KnowledgeAgentClient)
-            .where(KnowledgeAgentClient.id == client_ref)
+            sa.update(OAuthClient)
+            .where(OAuthClient.id == client_ref)
             .values(last_used_at=self._now())
             .execution_options(synchronize_session=False)
         )
 
     @staticmethod
-    def _load(session: Session, client_id: str) -> KnowledgeAgentClient | None:
-        return session.scalar(
-            sa.select(KnowledgeAgentClient).where(KnowledgeAgentClient.client_id_hash == sha256_hex(client_id))
-        )
+    def _load(session: Session, client_id: str) -> OAuthClient | None:
+        return session.scalar(sa.select(OAuthClient).where(OAuthClient.client_id_hash == sha256_hex(client_id)))
 
     def _fetch_metadata_document(self, client_id: str) -> tuple[str, list[str]]:
         if self._fetch_client_metadata is None:
-            raise KnowledgeAgentAccessError(422, "invalid_client", "Client metadata documents are not supported")
+            raise AccessError(422, "invalid_client", "Client metadata documents are not supported")
         try:
             status, body = self._fetch_client_metadata(client_id)
         except Exception:
-            logger.info("knowledge agent client metadata fetch failed", exc_info=True)
-            raise KnowledgeAgentAccessError(
-                422, "invalid_client", "The client metadata document could not be fetched"
-            ) from None
+            logger.info("OAuth client metadata fetch failed", exc_info=True)
+            raise AccessError(422, "invalid_client", "The client metadata document could not be fetched") from None
         if status != 200 or len(body) > CLIENT_METADATA_MAX_BYTES:
-            raise KnowledgeAgentAccessError(422, "invalid_client", "The client metadata document could not be fetched")
+            raise AccessError(422, "invalid_client", "The client metadata document could not be fetched")
         try:
             document = json.loads(body)
         except ValueError:
-            raise KnowledgeAgentAccessError(
-                422, "invalid_client", "The client metadata document is not valid JSON"
-            ) from None
+            raise AccessError(422, "invalid_client", "The client metadata document is not valid JSON") from None
         if not isinstance(document, dict) or document.get("client_id") != client_id:
-            raise KnowledgeAgentAccessError(
-                422, "invalid_client", "The client metadata document names a different client"
-            )
+            raise AccessError(422, "invalid_client", "The client metadata document names a different client")
         raw_uris = document.get("redirect_uris")
         uris = [validate_redirect_uri(uri) for uri in raw_uris] if isinstance(raw_uris, list) else []
         if not uris or len(uris) > _MAX_REDIRECT_URIS or any(uri is None for uri in uris):
-            raise KnowledgeAgentAccessError(
-                422, "invalid_client", "The client metadata document has invalid redirect URIs"
-            )
+            raise AccessError(422, "invalid_client", "The client metadata document has invalid redirect URIs")
         hostname = urlsplit(client_id).hostname or "MCP client"
         return client_display_name(document.get("client_name"), hostname), [uri for uri in uris if uri]

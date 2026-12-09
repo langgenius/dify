@@ -289,6 +289,7 @@
   "roster.deleteDialog.inputPlaceholder": "ป้อนชื่อเอเจนต์",
   "roster.deleteDialog.title": "ลบ {{name}} หรือไม่",
   "roster.deleteFailed": "ลบตัวแทนไม่สำเร็จ",
+  "roster.dropDSLToCreateAgent": "วางไฟล์ .ifpkg หรือ DSL ที่นี่เพื่อสร้างตัวแทน",
   "roster.duplicateDialog.description": "สร้างสำเนาของ {{name}} และปรับแต่งข้อมูลระบุตัวตนของ Agent",
   "roster.duplicateDialog.title": "ทำสำเนาตัวแทน",
   "roster.duplicateForm.changeIcon": "เปลี่ยนไอคอนสำเนาสำหรับ {{name}}",
