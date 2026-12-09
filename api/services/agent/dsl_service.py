@@ -43,6 +43,7 @@ from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
 from models.workflow import Workflow
 from repositories.agent.agent_package_resources import load_package_soul_facts, read_agent_package_source
 from repositories.agent.agent_roster_queries import unique_roster_name
+from repositories.agent.agent_runtime_app import create_backing_agent_for_app, create_hidden_backing_app
 from repositories.agent.agent_skill_bindings import read_package_workspace_skills
 from repositories.external_agents.workflow_bindings import project_external_bindings
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
@@ -58,7 +59,6 @@ from services.agent.dsl_entities import (
 )
 from services.agent.package_resource import AgentPackageResourceExporter
 from services.agent.package_soul import resolve_package_soul
-from services.agent.roster_service import AgentRosterService
 from services.agent.session_policy import (
     apply_workflow_agent_session_policy_to_node_data,
     merge_workflow_agent_session_policy,
@@ -201,7 +201,8 @@ class AgentDslService:
             app.app_model_config_id = model_config.id
 
         metadata = package.metadata
-        agent = AgentRosterService(self.session).create_backing_agent_for_app(
+        agent = create_backing_agent_for_app(
+            self.session,
             tenant_id=app.tenant_id,
             account_id=account.id,
             app_id=app.id,
@@ -487,7 +488,8 @@ class AgentDslService:
         source: AgentSource,
         operation: AgentConfigRevisionOperation,
     ) -> tuple[Agent, AgentConfigSnapshot]:
-        backing_app = AgentRosterService(self.session).create_hidden_backing_app_for_workflow_agent(
+        backing_app = create_hidden_backing_app(
+            self.session,
             tenant_id=workflow.tenant_id,
             account_id=account_id,
             name=metadata.name,

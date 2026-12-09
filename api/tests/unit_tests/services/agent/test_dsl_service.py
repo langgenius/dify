@@ -17,6 +17,7 @@ from models.agent import (
     AgentConfigRevision,
     AgentConfigRevisionOperation,
     AgentConfigSnapshot,
+    AgentDebugConversation,
     AgentIconType,
     AgentScope,
     AgentSource,
@@ -28,11 +29,12 @@ from models.agent_config_entities import (
     AgentConfigFileRefConfig,
     AgentConfigSkillRefConfig,
     AgentSoulConfig,
+    AgentSoulModelConfig,
     WorkflowNodeJobConfig,
 )
 from models.dataset import Dataset
 from models.enums import AppStatus
-from models.model import App, AppMode, IconType
+from models.model import App, AppMode, AppModelConfig, IconType
 from models.tools import ToolFile
 from models.workflow import Workflow, WorkflowType
 from repositories.agent.agent_roster_queries import unique_roster_name
@@ -45,11 +47,13 @@ from services.agent.dsl_entities import (
     AgentNodeGraphNodeDict,
     AgentPackage,
     AgentPackageMetadata,
+    AgentPackageOmittedAsset,
     make_portable_agent_package,
     parse_agent_node_graph,
 )
 from services.agent.dsl_service import AgentDslService, is_agent_v2_graph
-from tests.helpers.unit.model_factories import make_upload_file
+from services.entities.dsl_entities import DslImportWarning
+from tests.helpers.unit.model_factories import make_upload_file, make_workflow
 
 
 def _agent(
@@ -483,30 +487,37 @@ def test_graph_without_package_bindings_removes_portable_fields() -> None:
 
 
 def test_import_agent_app_package_creates_config_and_unpublished_draft(sqlite_session: Session) -> None:
+    """Stage the imported Agent, configuration and Build mapping in the App transaction."""
     service = AgentDslService(sqlite_session)
     soul = AgentSoulConfig(config_note="portable")
-    app = _app()
+    package = make_portable_agent_package(_agent(), soul)
+    package.omitted_assets = [AgentPackageOmittedAsset(kind="file", name="guide.md")]
+    app = _app(mode=AppMode.AGENT)
     app.icon_type = IconType.LINK
     app.icon = "https://example.com/override.png"
     app.icon_background = "#123456"
     sqlite_session.add(app)
     sqlite_session.commit()
+    transaction = sqlite_session.begin()
 
-    result = service.import_agent_app_package(
-        app=app,
-        account=_account(),
-        package=make_portable_agent_package(_agent(), soul),
-    )
+    result = service.import_agent_app_package(app=app, account=_account(), package=package)
 
-    # The portable Soul carries no assets to remap, so the real resolver finds nothing to warn about.
-    assert result.warnings == []
+    assert result.warnings == [
+        DslImportWarning(
+            code="agent_file_omitted",
+            path="agent.omitted_assets",
+            message="Agent file 'guide.md' was not included in the portable package.",
+            details={"kind": "file", "name": "guide.md"},
+        )
+    ]
     agent = result.agent
     assert sqlite_session.get(Agent, agent.id) is agent
     assert agent.name == "Portable Agent"
-    assert agent.scope == AgentScope.ROSTER
-    assert agent.source == AgentSource.IMPORTED
+    assert agent.tenant_id == app.tenant_id
     assert agent.app_id == app.id
     assert agent.backing_app_id == app.id
+    assert agent.source == AgentSource.IMPORTED
+    assert agent.scope == AgentScope.ROSTER
     assert agent.icon_type == AgentIconType.LINK
     assert agent.icon == app.icon
     assert agent.icon_background == app.icon_background
@@ -522,7 +533,21 @@ def test_import_agent_app_package_creates_config_and_unpublished_draft(sqlite_se
     assert revision.operation == AgentConfigRevisionOperation.IMPORT_PACKAGE
     assert app.name == "Portable Agent"
     assert app.description == "description"
-    assert app.app_model_config_id is not None
+    model_config = sqlite_session.get(AppModelConfig, app.app_model_config_id)
+    assert model_config is not None
+    assert model_config.app_id == app.id
+    assert model_config.created_by == "account-1"
+    assert agent.active_config_snapshot_id == result.snapshot.id
+    revision = sqlite_session.scalar(
+        select(AgentConfigRevision).where(AgentConfigRevision.current_snapshot_id == result.snapshot.id)
+    )
+    assert revision is not None
+    assert revision.operation == AgentConfigRevisionOperation.IMPORT_PACKAGE
+    mapping = sqlite_session.scalar(select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent.id))
+    assert mapping is not None
+    assert mapping.app_id == app.id
+    assert mapping.account_id == "account-1"
+    assert mapping.draft_type == AgentConfigDraftType.DEBUG_BUILD
     draft = sqlite_session.scalar(
         select(AgentConfigDraft).where(
             AgentConfigDraft.agent_id == agent.id,
@@ -530,8 +555,9 @@ def test_import_agent_app_package_creates_config_and_unpublished_draft(sqlite_se
         )
     )
     assert draft is not None
-    assert draft.base_snapshot_id == snapshot.id
+    assert draft.base_snapshot_id == result.snapshot.id
     assert draft.config_snapshot.config_note == "portable"
+    assert transaction.is_active
 
 
 def test_import_workflow_packages_materializes_every_package_binding_as_inline(
@@ -883,24 +909,27 @@ def test_create_imported_inline_agent_uses_import_provenance(sqlite_session: Ses
     assert revision.operation == AgentConfigRevisionOperation.IMPORT_PACKAGE
 
 
-def test_create_workflow_only_agent_sets_backing_app_and_snapshot(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_create_workflow_only_agent_sets_backing_app_and_snapshot(sqlite_session: Session) -> None:
+    """Stage a hidden runtime App and the inline Agent version in the same transaction."""
     service = AgentDslService(sqlite_session)
-    roster_service = Mock()
-    backing_app = _app()
-    backing_app.id = "backing-app"
-    roster_service.create_hidden_backing_app_for_workflow_agent.return_value = backing_app
-    monkeypatch.setattr("services.agent.dsl_service.AgentRosterService", Mock(return_value=roster_service))
-    monkeypatch.setattr("services.agent.dsl_service.agent_soul_has_model", Mock(return_value=True))
-    workflow = _workflow()
+    workflow = make_workflow(workflow_id="workflow-1")
+    sqlite_session.add_all([_app(mode=AppMode.WORKFLOW), workflow])
+    sqlite_session.commit()
+    transaction = sqlite_session.begin()
+    soul = AgentSoulConfig(
+        model=AgentSoulModelConfig(
+            plugin_id="langgenius/openai",
+            model_provider="langgenius/openai/openai",
+            model="gpt-test",
+        )
+    )
 
     agent, snapshot = service._create_workflow_only_agent(
         workflow=workflow,
         node_id="node-1",
         account_id="account-1",
         metadata=AgentPackageMetadata(name="Inline", icon_type=AgentIconType.EMOJI.value),
-        soul=AgentSoulConfig(),
+        soul=soul,
         source=AgentSource.IMPORTED,
         operation=AgentConfigRevisionOperation.IMPORT_PACKAGE,
     )
@@ -908,7 +937,21 @@ def test_create_workflow_only_agent_sets_backing_app_and_snapshot(
     assert sqlite_session.get(Agent, agent.id) is agent
     assert sqlite_session.get(AgentConfigSnapshot, snapshot.id) is snapshot
     assert agent.scope == AgentScope.WORKFLOW_ONLY
-    assert agent.backing_app_id == "backing-app"
+    assert agent.app_id == workflow.app_id
+    assert agent.workflow_id == workflow.id
+    assert agent.workflow_node_id == "node-1"
+    assert agent.backing_app_id != workflow.app_id
+    backing_app = sqlite_session.get(App, agent.backing_app_id)
+    assert backing_app is not None
+    assert backing_app.tenant_id == workflow.tenant_id
+    assert backing_app.name == "Inline"
+    assert backing_app.mode == AppMode.AGENT
+    assert backing_app.enable_site is False
+    assert backing_app.enable_api is False
+    model_config = sqlite_session.get(AppModelConfig, backing_app.app_model_config_id)
+    assert model_config is not None
+    assert model_config.app_id == backing_app.id
+    assert model_config.created_by == "account-1"
     assert agent.active_config_snapshot_id == snapshot.id
     assert agent.active_config_has_model is True
     assert agent.active_config_is_published is True
@@ -917,6 +960,7 @@ def test_create_workflow_only_agent_sets_backing_app_and_snapshot(
     )
     assert revision is not None
     assert revision.operation == AgentConfigRevisionOperation.IMPORT_PACKAGE
+    assert transaction.is_active
 
 
 def test_resolve_package_soul_preserves_existing_and_marks_missing_knowledge(sqlite_session: Session) -> None:
