@@ -1,5 +1,6 @@
 import threading
 from collections.abc import Callable, Generator, Sequence
+from dataclasses import replace
 from unittest.mock import create_autospec, patch
 from uuid import uuid4
 
@@ -9,14 +10,22 @@ from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode, get_current_span
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.apps.exc import ModerationInvocationError
+from core.rag.datasource.retrieval_service import RetrievalService
 from core.rag.models.document import Document
+from core.rag.rerank.rerank_type import RerankMode
+from core.rag.retrieval.retrieval_methods import RetrievalMethod
+from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.nodes.llm.entities import ModelConfig
 from libs.datetime_utils import Timing
+from models.dataset import Dataset
 from services.knowledge.admission.application import DatasetAdmissionLimits
 from services.knowledge.entities.metadata import Condition
 from services.knowledge.entities.retrieval import KnowledgeRetrievalRequest, RetrievalMode
+from services.knowledge.retrieval.adapters import DatasetCandidateRetriever
 from services.knowledge.retrieval.application import KnowledgeRetrievalApplicationService
 from services.knowledge.retrieval.candidate_search import (
     CandidateReranker,
@@ -32,6 +41,15 @@ from services.knowledge.retrieval.retrieval import (
 )
 from services.knowledge.retrieval.routing_model import RoutingModelConfig
 from services.moderation_service import ModerationPhase
+from tests.helpers.unit.core.datasource.hybrid_search import (
+    DATASET_EMBEDDING_MODEL,
+    DATASET_EMBEDDING_PROVIDER,
+    KEYWORD_HIT,
+    QUERY,
+    SEMANTIC_HIT,
+    stub_hybrid_providers,
+    ui_hybrid_model,
+)
 from tests.helpers.unit.core.model_moderation_fixtures import make_failing_moderated_model
 
 
@@ -157,6 +175,188 @@ def _request(dataset: RetrievalDatasetSnapshot) -> KnowledgeRetrievalRequest:
         query="test query",
         reranking_enable=False,
     )
+
+
+@pytest.fixture
+def dataset_candidate_search() -> CandidateSearch:
+    return CandidateSearch(
+        internal_retrieval=DatasetCandidateRetriever(),
+        external_retrieval=create_autospec(ExternalDatasetRetriever, instance=True, spec_set=True),
+        reranker=create_autospec(CandidateReranker, instance=True, spec_set=True),
+    )
+
+
+@pytest.mark.parametrize(
+    ("method", "mode", "reranking_enabled", "expected_mode"),
+    [
+        pytest.param(
+            RetrievalMethod.HYBRID_SEARCH,
+            RerankMode.WEIGHTED_SCORE,
+            False,
+            RerankMode.WEIGHTED_SCORE,
+            id="saved-hybrid-weights",
+        ),
+        pytest.param(
+            RetrievalMethod.HYBRID_SEARCH,
+            RerankMode.WEIGHTED_SCORE,
+            True,
+            RerankMode.WEIGHTED_SCORE,
+            id="enabled-weighted-score",
+        ),
+        pytest.param(
+            RetrievalMethod.HYBRID_SEARCH,
+            RerankMode.RERANKING_MODEL,
+            False,
+            RerankMode.RERANKING_MODEL,
+            id="disabled-rerank-model",
+        ),
+        pytest.param(
+            RetrievalMethod.SEMANTIC_SEARCH,
+            RerankMode.WEIGHTED_SCORE,
+            False,
+            RerankMode.RERANKING_MODEL,
+            id="semantic-with-leftover-weights",
+        ),
+        pytest.param(
+            RetrievalMethod.FULL_TEXT_SEARCH,
+            RerankMode.WEIGHTED_SCORE,
+            False,
+            RerankMode.RERANKING_MODEL,
+            id="full-text-with-leftover-weights",
+        ),
+    ],
+)
+def test_candidate_search_dispatches_saved_reranking_settings(
+    app: Flask,
+    retrieval_dataset: RetrievalDatasetSnapshot,
+    dataset_candidate_search: CandidateSearch,
+    monkeypatch: pytest.MonkeyPatch,
+    method: RetrievalMethod,
+    mode: RerankMode,
+    reranking_enabled: bool,
+    expected_mode: RerankMode,
+) -> None:
+    weights = {
+        "vector_setting": {
+            "vector_weight": 0.3,
+            "embedding_provider_name": "" if reranking_enabled else "saved/embedding/provider",
+            "embedding_model_name": "" if reranking_enabled else "saved-embedding-model",
+        },
+        "keyword_setting": {"keyword_weight": 0.7},
+    }
+    dataset = replace(
+        retrieval_dataset,
+        embedding_model_provider=DATASET_EMBEDDING_PROVIDER,
+        embedding_model=DATASET_EMBEDDING_MODEL,
+        retrieval_model={
+            "search_method": method,
+            "top_k": 4,
+            "score_threshold_enabled": False,
+            "reranking_enable": reranking_enabled,
+            "reranking_mode": mode,
+            "reranking_model": {
+                "reranking_provider_name": "test-provider",
+                "reranking_model_name": "test-reranker",
+            },
+            "weights": weights,
+        },
+    )
+    retrieval = create_autospec(RetrievalService.retrieve, spec_set=True, return_value=[])
+    monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
+
+    request = _request(dataset).model_copy(update={"top_k": 4, "query": "vacation policy"})
+    with app.app_context():
+        dataset_candidate_search.search_multiple(
+            request=request, datasets=[dataset], document_filters={}, metadata_condition=None
+        )
+
+    retrieval.assert_called_once()
+    options = retrieval.call_args.kwargs
+    assert options["retrieval_method"] == method
+    assert options["reranking_model"] == (
+        {"reranking_provider_name": "", "reranking_model_name": ""} if reranking_enabled else None
+    )
+    assert (options["reranking_mode"], options["weights"]) == (
+        expected_mode,
+        weights if expected_mode == RerankMode.WEIGHTED_SCORE else None,
+    )
+
+
+@pytest.mark.parametrize("mode", [RetrievalMode.DIRECT, RetrievalMode.MULTIPLE])
+def test_candidate_search_uses_dataset_embedding_for_unscored_hybrid_hit(
+    retrieval_dataset: RetrievalDatasetSnapshot,
+    dataset_candidate_search: CandidateSearch,
+    sqlite_session_factory: sessionmaker[Session],
+    sqlite_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: RetrievalMode,
+) -> None:
+    dataset = replace(
+        retrieval_dataset,
+        embedding_model_provider=DATASET_EMBEDDING_PROVIDER,
+        embedding_model=DATASET_EMBEDDING_MODEL,
+        retrieval_model=ui_hybrid_model(),
+    )
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            Dataset(
+                id=dataset.id,
+                tenant_id=dataset.tenant_id,
+                name=dataset.name,
+                created_by="actor",
+                indexing_technique=dataset.indexing_technique,
+                embedding_model_provider=dataset.embedding_model_provider,
+                embedding_model=dataset.embedding_model,
+                retrieval_model=dataset.retrieval_model,
+            )
+        )
+    model_lookup = stub_hybrid_providers(monkeypatch, sqlite_engine, "document")
+    request = _request(dataset).model_copy(update={"retrieval_mode": mode, "top_k": 4, "query": QUERY})
+
+    if mode == RetrievalMode.DIRECT:
+        result = dataset_candidate_search.search_direct(
+            request=request, dataset=dataset, document_filter=None, metadata_condition=None
+        )
+    else:
+        result = dataset_candidate_search.search_multiple(
+            request=request, datasets=[dataset], document_filters={}, metadata_condition=None
+        )
+
+    model_lookup.assert_called_once_with(
+        tenant_id=dataset.tenant_id,
+        provider=DATASET_EMBEDDING_PROVIDER,
+        model_type=ModelType.TEXT_EMBEDDING,
+        model=DATASET_EMBEDDING_MODEL,
+    )
+    assert [candidate.page_content for candidate in result.candidates] == [KEYWORD_HIT, SEMANTIC_HIT]
+
+
+@pytest.mark.parametrize(
+    "weights",
+    [
+        pytest.param({}, id="empty"),
+        pytest.param({"weight_type": None, "vector_setting": None, "keyword_setting": None}, id="null-settings"),
+    ],
+)
+def test_candidate_search_ignores_incomplete_hybrid_weights(
+    retrieval_dataset: RetrievalDatasetSnapshot,
+    dataset_candidate_search: CandidateSearch,
+    monkeypatch: pytest.MonkeyPatch,
+    weights: dict[str, object],
+) -> None:
+    dataset = replace(retrieval_dataset, retrieval_model={**ui_hybrid_model(), "weights": weights})
+    retrieval = create_autospec(RetrievalService.retrieve, spec_set=True, return_value=[])
+    monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
+    request = _request(dataset).model_copy(update={"retrieval_mode": RetrievalMode.DIRECT, "top_k": 4, "query": QUERY})
+
+    dataset_candidate_search.search_direct(
+        request=request, dataset=dataset, document_filter=None, metadata_condition=None
+    )
+
+    retrieval.assert_called_once()
+    options = retrieval.call_args.kwargs
+    assert options["reranking_mode"] == RerankMode.RERANKING_MODEL
+    assert options["weights"] is None
 
 
 def test_knowledge_retrieval_creates_a_child_otel_span(

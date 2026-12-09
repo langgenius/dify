@@ -9,10 +9,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.rag.datasource.retrieval_service import DefaultRetrievalModelDict, RetrievalService
 from core.rag.models.document import Document as RetrievalDocument
+from core.rag.rerank.rerank_type import RerankMode
+from core.rag.retrieval.retrieval_methods import RetrievalMethod
+from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.errors.invoke import InvokeError
 from machinery.context import RequestContext
 from models.dataset import Dataset, DatasetQuery, Document, DocumentSegment
-from models.enums import DataSourceType, DocumentCreatedFrom, SegmentStatus
+from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository
 from repositories.knowledge.segment_repository import SQLAlchemySegmentRepository
@@ -24,6 +27,15 @@ from services.knowledge.hit_testing.adapters import DatasetHitTestingGateway
 from services.knowledge.hit_testing.application import HitTestingApplicationService
 from services.knowledge.hit_testing.entities import HitTestingRequest, HitTestingResponse
 from services.knowledge.hit_testing.errors import HitTestingInvocationError, HitTestingUnsupportedInputError
+from tests.helpers.unit.core.datasource.hybrid_search import (
+    DATASET_EMBEDDING_MODEL,
+    DATASET_EMBEDDING_PROVIDER,
+    KEYWORD_HIT,
+    QUERY,
+    SEMANTIC_HIT,
+    stub_hybrid_providers,
+    ui_hybrid_model,
+)
 
 CONTEXT = RequestContext("request", None, "actor", "tenant")
 REF = DatasetRef("tenant", "dataset")
@@ -368,6 +380,7 @@ def test_network_releases_read_connection_and_records_text_and_attachments(
         attachments: list[str] | None,
         document_filter: list[str] | None,
         allowed_document_filter: list[str] | None,
+        **_dataset_settings: object,
     ) -> list[Document]:
         assert not checked_out
         assert dataset_id == "dataset"
@@ -404,7 +417,7 @@ def test_network_releases_read_connection_and_records_text_and_attachments(
 def test_foreign_dataset_is_rejected_before_retrieval(
     gateway: DatasetHitTestingGateway, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def retrieve(*_args: object) -> list[Document]:
+    def retrieve(*_args: object, **_kwargs: object) -> list[Document]:
         pytest.fail("foreign dataset reached retrieval")
 
     monkeypatch.setattr(DatasetHitTestingGateway, "_retrieve_documents", staticmethod(retrieve))
@@ -419,7 +432,7 @@ def test_invocation_failure_is_neutral_and_does_not_record_history(
 ) -> None:
     invocation_error = InvokeError("provider unavailable")
 
-    def retrieve(*_args: object) -> list[Document]:
+    def retrieve(*_args: object, **_kwargs: object) -> list[Document]:
         raise invocation_error
 
     monkeypatch.setattr(DatasetHitTestingGateway, "_retrieve_documents", staticmethod(retrieve))
@@ -494,28 +507,194 @@ def test_retrieval_configuration_precedence(
         assert options["weights"] == requested_model["weights"]
 
 
-def test_disabled_retrieval_features_ignore_inapplicable_legacy_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("method", "mode", "reranking_enabled", "expected_mode"),
+    [
+        pytest.param(
+            RetrievalMethod.HYBRID_SEARCH,
+            RerankMode.WEIGHTED_SCORE,
+            False,
+            RerankMode.WEIGHTED_SCORE,
+            id="saved-hybrid-weights",
+        ),
+        pytest.param(
+            RetrievalMethod.HYBRID_SEARCH,
+            RerankMode.WEIGHTED_SCORE,
+            True,
+            RerankMode.WEIGHTED_SCORE,
+            id="enabled-weighted-score",
+        ),
+        pytest.param(
+            RetrievalMethod.HYBRID_SEARCH,
+            RerankMode.RERANKING_MODEL,
+            False,
+            RerankMode.RERANKING_MODEL,
+            id="disabled-rerank-model",
+        ),
+        pytest.param(
+            RetrievalMethod.SEMANTIC_SEARCH,
+            RerankMode.WEIGHTED_SCORE,
+            False,
+            RerankMode.RERANKING_MODEL,
+            id="semantic-with-leftover-weights",
+        ),
+        pytest.param(
+            RetrievalMethod.FULL_TEXT_SEARCH,
+            RerankMode.WEIGHTED_SCORE,
+            False,
+            RerankMode.RERANKING_MODEL,
+            id="full-text-with-leftover-weights",
+        ),
+    ],
+)
+def test_recall_test_dispatches_saved_reranking_settings(
+    service: HitTestingApplicationService,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    method: RetrievalMethod,
+    mode: RerankMode,
+    reranking_enabled: bool,
+    expected_mode: RerankMode,
+) -> None:
+    weights = {
+        "vector_setting": {
+            "vector_weight": 0.3,
+            "embedding_provider_name": "" if reranking_enabled else "saved/embedding/provider",
+            "embedding_model_name": "" if reranking_enabled else "saved-embedding-model",
+        },
+        "keyword_setting": {"keyword_weight": 0.7},
+    }
+    with sqlite_session_factory.begin() as session:
+        dataset = session.get(Dataset, REF.dataset_id)
+        assert dataset is not None
+        dataset.indexing_technique = "high_quality"
+        dataset.embedding_model_provider = DATASET_EMBEDDING_PROVIDER
+        dataset.embedding_model = DATASET_EMBEDDING_MODEL
+        dataset.retrieval_model = {
+            "search_method": method,
+            "top_k": 4,
+            "score_threshold_enabled": False,
+            "reranking_enable": reranking_enabled,
+            "reranking_mode": mode,
+            "reranking_model": {
+                "reranking_provider_name": "test-provider",
+                "reranking_model_name": "test-reranker",
+            },
+            "weights": weights,
+        }
+    retrieval = create_autospec(RetrievalService.retrieve, spec_set=True, return_value=[])
+    monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
+
+    service.retrieve(CONTEXT, dataset_id=REF.dataset_id, request=HitTestingRequest("vacation policy", None, None, None))
+
+    retrieval.assert_called_once()
+    options = retrieval.call_args.kwargs
+    assert options["retrieval_method"] == method
+    assert options["reranking_model"] is None
+    assert (options["reranking_mode"], options["weights"]) == (
+        expected_mode,
+        weights if expected_mode == RerankMode.WEIGHTED_SCORE else None,
+    )
+
+
+def test_recall_test_uses_dataset_embedding_for_unscored_hybrid_hit(
+    service: HitTestingApplicationService,
+    sqlite_session_factory: sessionmaker[Session],
+    sqlite_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        dataset = session.get(Dataset, REF.dataset_id)
+        assert dataset is not None
+        dataset.indexing_technique = "high_quality"
+        dataset.embedding_model_provider = DATASET_EMBEDDING_PROVIDER
+        dataset.embedding_model = DATASET_EMBEDDING_MODEL
+        dataset.retrieval_model = ui_hybrid_model()
+        document = Document(
+            tenant_id=REF.tenant_id,
+            dataset_id=REF.dataset_id,
+            position=1,
+            data_source_type=DataSourceType.UPLOAD_FILE,
+            batch="batch",
+            name="policy.txt",
+            created_from=DocumentCreatedFrom.API,
+            created_by="actor",
+            indexing_status=IndexingStatus.COMPLETED,
+        )
+        session.add(document)
+        for position, (node_id, content) in enumerate([("semantic", SEMANTIC_HIT), ("keyword", KEYWORD_HIT)], start=1):
+            session.add(
+                DocumentSegment(
+                    tenant_id=REF.tenant_id,
+                    dataset_id=REF.dataset_id,
+                    document_id=document.id,
+                    position=position,
+                    content=content,
+                    word_count=1,
+                    tokens=1,
+                    created_by="actor",
+                    index_node_id=node_id,
+                    status=SegmentStatus.COMPLETED,
+                )
+            )
+    model_lookup = stub_hybrid_providers(monkeypatch, sqlite_engine, document.id)
+
+    result = service.retrieve(CONTEXT, dataset_id=REF.dataset_id, request=HitTestingRequest(QUERY, None, None, None))
+
+    model_lookup.assert_called_once_with(
+        tenant_id=REF.tenant_id,
+        provider=DATASET_EMBEDDING_PROVIDER,
+        model_type=ModelType.TEXT_EMBEDDING,
+        model=DATASET_EMBEDDING_MODEL,
+    )
+    assert [record["segment"]["content"] for record in result["records"] if "segment" in record] == [
+        KEYWORD_HIT,
+        SEMANTIC_HIT,
+    ]
+
+
+@pytest.mark.parametrize(
+    "weights",
+    [
+        pytest.param({}, id="empty"),
+        pytest.param({"weight_type": None, "vector_setting": None, "keyword_setting": None}, id="null-settings"),
+    ],
+)
+def test_recall_test_ignores_incomplete_hybrid_weights(
+    service: HitTestingApplicationService,
+    monkeypatch: pytest.MonkeyPatch,
+    weights: dict[str, object],
+) -> None:
+    retrieval = create_autospec(RetrievalService.retrieve, spec_set=True, return_value=[])
+    monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
+
+    model = {**ui_hybrid_model(), "weights": weights}
+    service.retrieve(CONTEXT, dataset_id=REF.dataset_id, request=HitTestingRequest(QUERY, model, None, None))
+
+    retrieval.assert_called_once()
+    options = retrieval.call_args.kwargs
+    assert options["reranking_mode"] == RerankMode.RERANKING_MODEL
+    assert options["weights"] is None
+
+
+def test_disabled_retrieval_features_ignore_inapplicable_legacy_settings(
+    gateway: DatasetHitTestingGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Disabled features ignore malformed historical payload fragments and publish neutral provider options."""
     retrieval = create_autospec(RetrievalService.retrieve, spec_set=True, return_value=[])
     monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
 
-    DatasetHitTestingGateway._retrieve_documents(
-        REF.dataset_id,
-        "query",
-        {
-            "search_method": "semantic_search",
-            "top_k": 4,
-            "reranking_enable": False,
-            "reranking_mode": {"invalid": "ignored"},
-            "reranking_model": {"invalid": "ignored"},
-            "weights": {"invalid": "ignored"},
-            "score_threshold_enabled": False,
-            "score_threshold": {"invalid": "ignored"},
-        },
-        None,
-        None,
-        None,
-    )
+    model = {
+        "search_method": "semantic_search",
+        "top_k": 4,
+        "reranking_enable": False,
+        "reranking_mode": {"invalid": "ignored"},
+        "reranking_model": {"invalid": "ignored"},
+        "weights": {"invalid": "ignored"},
+        "score_threshold_enabled": False,
+        "score_threshold": {"invalid": "ignored"},
+    }
+    gateway.retrieve(CONTEXT, REF, HitTestingRequest("query", model, None, None))
 
     options = retrieval.call_args.kwargs
     assert options["reranking_mode"] == "reranking_model"
