@@ -4,6 +4,7 @@ import time
 from collections.abc import Sequence
 
 import click
+from sqlalchemy import delete, exists, select
 from sqlalchemy.orm import Session, sessionmaker
 
 import app
@@ -109,7 +110,7 @@ def _delete_batch(
     workflow_runs: Sequence[WorkflowRun],
     attempt_count: int,
 ) -> bool:
-    """Delete a single batch of workflow runs and all related data within a nested transaction."""
+    """Delete a batch of runs, keeping conversations and variables while any messages remain."""
     try:
         with session.begin_nested():
             workflow_run_ids = [run.id for run in workflow_runs]
@@ -141,13 +142,19 @@ def _delete_batch(
                 )
 
             if conversation_id_list:
-                session.query(ConversationVariable).where(
-                    ConversationVariable.conversation_id.in_(conversation_id_list)
-                ).delete(synchronize_session=False)
-
-                session.query(Conversation).where(Conversation.id.in_(conversation_id_list)).delete(
-                    synchronize_session=False
-                )
+                empty_conversation_ids = session.scalars(
+                    select(Conversation.id).where(
+                        Conversation.id.in_(conversation_id_list),
+                        ~exists().where(Message.conversation_id == Conversation.id),
+                    )
+                ).all()
+                if empty_conversation_ids:
+                    session.execute(
+                        delete(ConversationVariable).where(
+                            ConversationVariable.conversation_id.in_(empty_conversation_ids)
+                        )
+                    )
+                    session.execute(delete(Conversation).where(Conversation.id.in_(empty_conversation_ids)))
 
             def _delete_node_executions(active_session: Session, runs: Sequence[WorkflowRun]) -> tuple[int, int]:
                 run_ids = [run.id for run in runs]
