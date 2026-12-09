@@ -5,6 +5,8 @@ import { useTranslation } from 'react-i18next'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
+import { OAuthRegistrationAnalytics } from '@/app/components/oauth-registration-analytics'
+import { OAUTH_NEW_USER_PARAM } from '@/app/components/oauth-registration-attribution'
 import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -111,9 +113,12 @@ function NormalForm() {
     : isInviteLink
       ? isInvitationForCurrentAccount
       : isLoggedIn
+  const hasOAuthRegistrationOutcome = isEndUser && searchParams.has(OAUTH_NEW_USER_PARAM)
   const isLoading =
-    (isEndUser && Boolean(accountInput) && accountSession.isPending) ||
-    shouldRedirectLoggedInUser ||
+    (isEndUser &&
+      Boolean(accountInput) &&
+      (accountSession.isPending || (shouldRedirectLoggedInUser && !hasOAuthRegistrationOutcome))) ||
+    (!isEndUser && shouldRedirectLoggedInUser) ||
     (isInviteLink && isInviteCheckLoading)
 
   useEffect(() => {
@@ -232,6 +237,7 @@ function NormalForm() {
 
   return (
     <>
+      {hasOAuthRegistrationOutcome && <OAuthRegistrationAnalytics />}
       <div className="mx-auto mt-8 w-full">
         {isInviteLink ? (
           <div className="mx-auto w-full">
