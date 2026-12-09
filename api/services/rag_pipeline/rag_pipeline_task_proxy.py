@@ -1,8 +1,10 @@
 import json
 import logging
 from collections.abc import Sequence
+from functools import cached_property
+from typing import TypedDict
 
-from celery import signature
+from celery import Celery, signature
 from celery.canvas import Signature
 
 from configs import dify_config
@@ -20,12 +22,37 @@ from services.file_service import FileService
 logger = logging.getLogger(__name__)
 
 
+class RagPipelineTaskPayload(TypedDict):
+    """Keyword arguments every rag pipeline task accepts.
+
+    Preconditions:
+        The proxy uploaded the invoke entities to the file named by
+        rag_pipeline_invoke_entities_file_id on behalf of the workspace named by tenant_id.
+    Postconditions:
+        A task dispatched with this payload reads the entities back from that file and
+        reconstructs its trusted workspace scope from the tenant id.
+    """
+
+    rag_pipeline_invoke_entities_file_id: str
+    tenant_id: str
+
+
 def dispatch_pipeline_jobs(jobs: Sequence[RagPipelineInvokeEntity], *, files: FileService) -> None:
     first = jobs[0]
     RagPipelineTaskProxy(first.tenant_id, first.user_id, jobs, files=files).delay()
 
 
 class RagPipelineTaskProxy:
+    """Upload the invoke entities of a dispatch and start the pipeline task that consumes them.
+
+    The celery application publishing the pipeline task and the tenant-isolated task queue
+    holding deferred files are constructor dependencies: the dispatch hands its signatures to
+    that application and its pending files to that queue. Production leaves both dependencies
+    unset and therefore publishes through celery's current application and the redis-backed
+    queue of the dataset tenant, while a caller owning other infrastructure can hand in the
+    implementations bound to it.
+    """
+
     # Default uploaded file name for rag pipeline invoke entities
     _RAG_PIPELINE_INVOKE_ENTITIES_FILE_NAME = "rag_pipeline_invoke_entities.json"
 
@@ -35,13 +62,35 @@ class RagPipelineTaskProxy:
         user_id: str,
         rag_pipeline_invoke_entities: Sequence[RagPipelineInvokeEntity],
         *,
+        celery_app: Celery | None = None,
+        task_queue: TenantIsolatedTaskQueue | None = None,
         files: FileService,
     ) -> None:
         self._dataset_tenant_id = dataset_tenant_id
         self._user_id = user_id
         self._rag_pipeline_invoke_entities = rag_pipeline_invoke_entities
+        self._celery_app = celery_app
         self._files = files
-        self._tenant_isolated_task_queue = TenantIsolatedTaskQueue(dataset_tenant_id, "pipeline")
+        self._tenant_isolated_task_queue = (
+            TenantIsolatedTaskQueue(dataset_tenant_id, "pipeline") if task_queue is None else task_queue
+        )
+
+    def _task_signature(self, task: str, queue: str) -> Signature:
+        """Build the signature publishing ``task`` to ``queue``.
+        Preconditions:
+            `task` names one of the rag pipeline tasks and `queue` is the pipeline
+            queue that task is configured to consume.
+        Postconditions:
+            Returns a signature bound to the injected celery application, or to celery's
+            current application when the dependency was not injected.
+        """
+        if self._celery_app is None:
+            return signature(task, queue=queue)
+        return self._celery_app.signature(task, queue=queue)
+
+    @cached_property
+    def features(self):
+        return FeatureService.get_features(self._dataset_tenant_id, exclude_vector_space=True)
 
     def _upload_invoke_entities(self) -> str:
         text = [item.model_dump() for item in self._rag_pipeline_invoke_entities]
@@ -58,12 +107,21 @@ class RagPipelineTaskProxy:
         )
         return upload_file.id
 
-    def _send_to_direct_queue(self, upload_file_id: str, task_func: Signature):
-        logger.info("tenant %s send file %s to direct queue", self._dataset_tenant_id, upload_file_id)
-        task_func.delay(
+    def _pipeline_task_kwargs(self, upload_file_id: str) -> RagPipelineTaskPayload:
+        """Build the keyword arguments dispatching the pipeline task for an uploaded file.
+
+        Postconditions:
+            The returned payload carries the uploaded file id and this proxy's tenant id, so
+            the consuming task reads exactly the entities this dispatch uploaded.
+        """
+        return RagPipelineTaskPayload(
             rag_pipeline_invoke_entities_file_id=upload_file_id,
             tenant_id=self._dataset_tenant_id,
         )
+
+    def _send_to_direct_queue(self, upload_file_id: str, task_func: Signature):
+        logger.info("tenant %s send file %s to direct queue", self._dataset_tenant_id, upload_file_id)
+        task_func.delay(**self._pipeline_task_kwargs(upload_file_id))
 
     def _send_to_tenant_queue(self, upload_file_id: str, task_func: Signature):
         logger.info("tenant %s send file %s to tenant queue", self._dataset_tenant_id, upload_file_id)
@@ -74,35 +132,42 @@ class RagPipelineTaskProxy:
         else:
             # Set flag and execute task
             self._tenant_isolated_task_queue.set_task_waiting_time()
-            task_func.delay(
-                rag_pipeline_invoke_entities_file_id=upload_file_id,
-                tenant_id=self._dataset_tenant_id,
-            )
+            task_func.delay(**self._pipeline_task_kwargs(upload_file_id))
             logger.info("tenant %s init tasks: %s", self._dataset_tenant_id, upload_file_id)
 
-    def _send_to_default_tenant_queue(self, upload_file_id: str):
-        self._send_to_tenant_queue(
-            upload_file_id,
-            signature("tasks.rag_pipeline.rag_pipeline_run_task.rag_pipeline_run_task", queue="pipeline"),
-        )
+    def _send_to_default_tenant_queue(self, upload_file_id: str) -> Signature:
+        """Send the file to the default tenant-isolated pipeline queue.
 
-    def _send_to_priority_tenant_queue(self, upload_file_id: str):
-        self._send_to_tenant_queue(
-            upload_file_id,
-            signature(
-                "tasks.rag_pipeline.priority_rag_pipeline_run_task.priority_rag_pipeline_run_task",
-                queue="priority_pipeline",
-            ),
-        )
+        Postconditions:
+            Returns the celery signature dispatched for the file.
+        """
+        task_func = self._task_signature("tasks.rag_pipeline.rag_pipeline_run_task.rag_pipeline_run_task", "pipeline")
+        self._send_to_tenant_queue(upload_file_id, task_func)
+        return task_func
 
-    def _send_to_priority_direct_queue(self, upload_file_id: str):
-        self._send_to_direct_queue(
-            upload_file_id,
-            signature(
-                "tasks.rag_pipeline.priority_rag_pipeline_run_task.priority_rag_pipeline_run_task",
-                queue="priority_pipeline",
-            ),
+    def _send_to_priority_tenant_queue(self, upload_file_id: str) -> Signature:
+        """Send the file to the priority tenant-isolated pipeline queue.
+
+        Postconditions:
+            Returns the celery signature dispatched for the file.
+        """
+        task_func = self._task_signature(
+            "tasks.rag_pipeline.priority_rag_pipeline_run_task.priority_rag_pipeline_run_task", "priority_pipeline"
         )
+        self._send_to_tenant_queue(upload_file_id, task_func)
+        return task_func
+
+    def _send_to_priority_direct_queue(self, upload_file_id: str) -> Signature:
+        """Send the file to the priority pipeline queue without tenant isolation.
+
+        Postconditions:
+            Returns the celery signature dispatched for the file.
+        """
+        task_func = self._task_signature(
+            "tasks.rag_pipeline.priority_rag_pipeline_run_task.priority_rag_pipeline_run_task", "priority_pipeline"
+        )
+        self._send_to_direct_queue(upload_file_id, task_func)
+        return task_func
 
     def _dispatch(self):
         upload_file_id = self._upload_invoke_entities()
