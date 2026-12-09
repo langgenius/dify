@@ -57,6 +57,18 @@ class TestCleanProcessor:
         expected = "Hello<World"
         assert CleanProcessor.clean(text, {"rules": {}}) == expected
 
+    def test_clean_with_none_rules(self) -> None:
+        """Test cleaning with None rules - only default cleaning applied."""
+        text = "Hello<|World\x00"
+        expected = "Hello<World"
+        assert CleanProcessor.clean(text, {"rules": None}) == expected
+
+    def test_clean_with_missing_rules_key(self) -> None:
+        """Test cleaning with process_rule missing 'rules' key - only default cleaning applied."""
+        text = "Hello<|World\x00"
+        expected = "Hello<World"
+        assert CleanProcessor.clean(text, {"mode": "automatic"}) == expected
+
     def test_clean_remove_extra_spaces_enabled(self) -> None:
         """Test remove_extra_spaces rule when enabled."""
         process_rule = {"rules": {"pre_processing_rules": [{"id": "remove_extra_spaces", "enabled": True}]}}
