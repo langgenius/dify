@@ -178,6 +178,16 @@ def test_result_backend_is_built_once_per_process_only_for_redis(backend: str, s
         assert reused == [shared, shared, shared]
 
 
+@pytest.mark.parametrize("use_sentinel", [False, True], ids=["redis", "sentinel"])
+def test_broker_socket_timeout_reaches_the_broker_only_when_configured(use_sentinel: bool) -> None:
+    """Unset must leave the transport options as they were before the setting existed."""
+    with config_overrides_context(CELERY_USE_SENTINEL=use_sentinel, CELERY_BROKER_SOCKET_TIMEOUT=None):
+        assert "socket_timeout" not in get_celery_broker_transport_options()
+
+    with config_overrides_context(CELERY_USE_SENTINEL=use_sentinel, CELERY_BROKER_SOCKET_TIMEOUT=5.0):
+        assert get_celery_broker_transport_options()["socket_timeout"] == 5.0
+
+
 @pytest.mark.parametrize(
     ("configured", "iana_name"),
     [
@@ -586,6 +596,7 @@ class TestCelerySslCases:
             mock_config.EXTERNAL_AGENTS_QUEUE = "external_agents"
             mock_config.EXTERNAL_AGENTS_SWEEP_SECONDS = 30
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False
+            mock_config.ENABLE_DIFY_BUILDER_RECONCILER = False
             mock_config.ENABLE_CONVERSATION_CLEANUP_TASK = False
             mock_config.CONVERSATION_CLEANUP_TASK_INTERVAL = 5
             mock_config.ENABLE_CLEAN_EMBEDDING_CACHE_TASK = False
@@ -593,6 +604,7 @@ class TestCelerySslCases:
             mock_config.ENABLE_CREATE_TIDB_SERVERLESS_TASK = False
             mock_config.ENABLE_UPDATE_TIDB_SERVERLESS_STATUS_TASK = False
             mock_config.ENABLE_CLEAN_MESSAGES = False
+            mock_config.OPENAPI_MCP_ENABLED = False
             mock_config.ENABLE_MAIL_CLEAN_DOCUMENT_NOTIFY_TASK = False
             mock_config.ENABLE_DATASETS_QUEUE_MONITOR = False
             mock_config.ENABLE_CHECK_UPGRADABLE_PLUGIN_TASK = False
@@ -648,6 +660,8 @@ class TestCelerySslCases:
             mock_config.EXTERNAL_AGENTS_SWEEP_SECONDS = 30
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False
             mock_config.ENABLE_EVALUATION_RUN_RECONCILER = True
+            mock_config.ENABLE_DIFY_BUILDER_RECONCILER = True
+            mock_config.DIFY_BUILDER_RECONCILE_INTERVAL = 5
             mock_config.ENABLE_CONVERSATION_CLEANUP_TASK = True
             mock_config.CONVERSATION_CLEANUP_TASK_INTERVAL = 5
             mock_config.ENABLE_CLEAN_EMBEDDING_CACHE_TASK = False
@@ -655,6 +669,7 @@ class TestCelerySslCases:
             mock_config.ENABLE_CREATE_TIDB_SERVERLESS_TASK = False
             mock_config.ENABLE_UPDATE_TIDB_SERVERLESS_STATUS_TASK = False
             mock_config.ENABLE_CLEAN_MESSAGES = False
+            mock_config.OPENAPI_MCP_ENABLED = False
             mock_config.ENABLE_MAIL_CLEAN_DOCUMENT_NOTIFY_TASK = False
             mock_config.ENABLE_DATASETS_QUEUE_MONITOR = False
             mock_config.ENABLE_HUMAN_INPUT_TIMEOUT_TASK = False
@@ -688,7 +703,15 @@ class TestCelerySslCases:
             assert celery_app.conf["result_backend_transport_options"]["global_keyprefix"] == "enterprise-a:"
             assert "tasks.collect_agent_resources_task" in celery_app.conf["imports"]
             assert "tasks.delete_conversation_task" in celery_app.conf["imports"]
+            assert "schedule.dify_builder_reconcile_task" in celery_app.conf["imports"]
+            assert celery_app.conf.beat_schedule["dify_builder_reconcile"] == {
+                "task": "schedule.dify_builder_reconcile_task.reconcile_interrupted_sessions",
+                "schedule": timedelta(minutes=5),
+            }
             assert "tasks.workflow_run_archive_deletion_tasks" in celery_app.conf["imports"]
+            from extensions.ext_celery import DATASET_TASK_MODULES
+
+            assert set(DATASET_TASK_MODULES) <= set(celery_app.conf["imports"])
             import_module("tasks.workflow_run_archive_deletion_tasks")
             task_name = "tasks.workflow_run_archive_deletion_tasks.delete_workflow_run_archive_task"
             archive_deletion = celery_app.tasks[task_name]
@@ -703,6 +726,20 @@ class TestCelerySslCases:
             assert celery_app.conf["beat_schedule"]["evaluation-run-reconciler"]["task"] == (
                 "tasks.evaluation_task.reconcile_stale_evaluation_runs"
             )
+
+        def test_celery_init_registers_dataset_tasks_dispatched_through_lazy_imports(self) -> None:
+            from extensions.ext_celery import DATASET_TASK_MODULES
+
+            celery_app = Celery("dataset-task-registration")
+            celery_app.conf.update(imports=DATASET_TASK_MODULES)
+            # The worker loads conf.imports at startup; the knowledge services only import
+            # these modules inside the functions that dispatch them.
+            celery_app.loader.import_default_modules()
+
+            registered = set(celery_app.tasks)
+            for module in DATASET_TASK_MODULES:
+                task_name = f"{module}.{module.rsplit('.', 1)[1]}"
+                assert task_name in registered
 
 
 class TestCommunityTelemetryCeleryCases:

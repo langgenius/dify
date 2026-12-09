@@ -27,6 +27,8 @@ import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { SecretInput } from '@/app/components/base/secret-input'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { ContactImCallbackSetup } from './callback-setup'
 import { canRetainCredential } from './credential-draft'
@@ -331,78 +333,81 @@ export function ContactImBindingContent({
                 {t(($) => $['imPlatform.bindingDialog.freshCredentials'])}
               </p>
             )}
-            {adapter.fields.map(({ field, required, secret: isSecret }, index) => (
-              <Field key={field} name={field}>
-                <div className="flex items-center justify-between gap-2">
-                  <FieldLabel>{fieldLabels[field]}</FieldLabel>
-                  {isSecret && !required && canRetainField(field) && (
-                    <Button
-                      size="small"
-                      variant="ghost"
-                      disabled={credentialsDisabled}
-                      aria-label={`${fieldLabels[field]}: ${
-                        clearedFields.includes(field)
+            {adapter.fields.map(({ field, required, secret: isSecret }, index) => {
+              const inputProps = {
+                ref: index === 0 ? firstCredentialRef : undefined,
+                disabled: credentialsDisabled || clearedFields.includes(field),
+                placeholder:
+                  isSecret && canRetainField(field) && !clearedFields.includes(field)
+                    ? '••••••••'
+                    : fieldPlaceholders[field],
+                required: required && !canRetainField(field),
+                value: field === ContactImProviderField.Secret ? secret : (values[field] ?? ''),
+                onValueChange: (value: string) => {
+                  setCredentialsEdited(true)
+                  setTestSucceeded(false)
+                  testConnection.reset()
+                  saveCredentials.reset()
+                  if (field === ContactImProviderField.Secret) setSecret(value)
+                  else setValues((current) => ({ ...current, [field]: value }))
+                },
+              }
+              return (
+                <Field key={field} name={field}>
+                  <div className="flex items-center justify-between gap-2">
+                    <FieldLabel>{fieldLabels[field]}</FieldLabel>
+                    {isSecret && !required && canRetainField(field) && (
+                      <Button
+                        size="small"
+                        variant="ghost"
+                        disabled={credentialsDisabled}
+                        aria-label={`${fieldLabels[field]}: ${
+                          clearedFields.includes(field)
+                            ? t(($) => $['imPlatform.bindingDialog.undoClearCredential'])
+                            : t(($) => $['imPlatform.bindingDialog.clearSavedCredential'])
+                        }`}
+                        onClick={() => {
+                          setClearedFields((current) =>
+                            current.includes(field)
+                              ? current.filter((item) => item !== field)
+                              : [...current, field],
+                          )
+                          setValues((current) => ({ ...current, [field]: '' }))
+                          setCredentialsEdited(true)
+                          setTestSucceeded(false)
+                          testConnection.reset()
+                          saveCredentials.reset()
+                        }}
+                      >
+                        {clearedFields.includes(field)
                           ? t(($) => $['imPlatform.bindingDialog.undoClearCredential'])
-                          : t(($) => $['imPlatform.bindingDialog.clearSavedCredential'])
-                      }`}
-                      onClick={() => {
-                        setClearedFields((current) =>
-                          current.includes(field)
-                            ? current.filter((item) => item !== field)
-                            : [...current, field],
-                        )
-                        setValues((current) => ({ ...current, [field]: '' }))
-                        setCredentialsEdited(true)
-                        setTestSucceeded(false)
-                        testConnection.reset()
-                        saveCredentials.reset()
-                      }}
-                    >
-                      {clearedFields.includes(field)
-                        ? t(($) => $['imPlatform.bindingDialog.undoClearCredential'])
-                        : t(($) => $['imPlatform.bindingDialog.clearSavedCredential'])}
-                    </Button>
+                          : t(($) => $['imPlatform.bindingDialog.clearSavedCredential'])}
+                      </Button>
+                    )}
+                  </div>
+                  {isSecret ? (
+                    <SecretInput {...inputProps} />
+                  ) : (
+                    <Input {...inputProps} autoComplete="off" />
                   )}
-                </div>
-                <Input
-                  ref={index === 0 ? firstCredentialRef : undefined}
-                  autoComplete="off"
-                  disabled={credentialsDisabled || clearedFields.includes(field)}
-                  placeholder={
-                    isSecret && canRetainField(field) && !clearedFields.includes(field)
-                      ? '••••••••'
-                      : fieldPlaceholders[field]
-                  }
-                  required={required && !canRetainField(field)}
-                  type={isSecret ? 'password' : 'text'}
-                  value={field === ContactImProviderField.Secret ? secret : (values[field] ?? '')}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value
-                    setCredentialsEdited(true)
-                    setTestSucceeded(false)
-                    testConnection.reset()
-                    saveCredentials.reset()
-                    if (field === ContactImProviderField.Secret) setSecret(value)
-                    else setValues((current) => ({ ...current, [field]: value }))
-                  }}
-                />
-                {clearedFields.includes(field) ? (
-                  <FieldDescription>
-                    {t(($) => $['imPlatform.bindingDialog.credentialWillBeCleared'])}
-                  </FieldDescription>
-                ) : (
-                  isSecret &&
-                  canRetainField(field) && (
+                  {clearedFields.includes(field) ? (
                     <FieldDescription>
-                      {t(($) => $['imPlatform.bindingDialog.secretConfigured'])}
+                      {t(($) => $['imPlatform.bindingDialog.credentialWillBeCleared'])}
                     </FieldDescription>
-                  )
-                )}
-                <FieldError match="valueMissing">
-                  {t(($) => $['imPlatform.bindingDialog.required'])}
-                </FieldError>
-              </Field>
-            ))}
+                  ) : (
+                    isSecret &&
+                    canRetainField(field) && (
+                      <FieldDescription>
+                        {t(($) => $['imPlatform.bindingDialog.secretConfigured'])}
+                      </FieldDescription>
+                    )
+                  )}
+                  <FieldError match="valueMissing">
+                    {t(($) => $['imPlatform.bindingDialog.required'])}
+                  </FieldError>
+                </Field>
+              )
+            })}
             <Button
               aria-labelledby={testLabelId}
               disabled={saveCredentials.isPending || savedDetailsUnavailable}
@@ -438,15 +443,9 @@ export function ContactImBindingContent({
           </DialogBody>
           <DialogFooter>
             <div className="flex w-full flex-wrap items-center justify-between gap-3">
-              <a
-                className="inline-flex items-center gap-1 rounded-sm system-xs-regular text-text-accent hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-                href={setupGuideUrl}
-                rel="noreferrer"
-                target="_blank"
-              >
+              <TextLink className="system-xs-regular" href={setupGuideUrl} target="_blank">
                 {t(($) => $['imPlatform.bindingDialog.openSetupGuide'])}
-                <span aria-hidden className="i-ri-external-link-line size-3" />
-              </a>
+              </TextLink>
               <div className="ms-auto flex gap-2">
                 <Button className="min-w-18" disabled={isPending} onClick={closeDialog}>
                   {tCommon(($) => $['operation.cancel'])}

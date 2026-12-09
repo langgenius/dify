@@ -8,8 +8,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
 import { webSocketClient } from '@/app/components/workflow/collaboration/core/websocket-manager'
-import { createWorkflowStore } from '@/app/components/workflow/store'
-import { WorkflowContext } from '@/app/components/workflow/store/workflow'
+import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { toast } from '@/app/notifications'
 import { AccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
@@ -54,12 +53,12 @@ vi.mock('@/service/console', async (importOriginal) => {
   const { createConsoleQuery } = await import('@/service/console/query-policies')
   const consoleClient = withConsoleClientResponses(actual.consoleClient, {
     'apps.byAppId.publishToCreatorsPlatform.post': api.marketplace,
-    'workspaces.current.toolProvider.workflow.create.post': api.createTool,
   })
   return {
     ...actual,
     consoleQuery: withConsoleResponses(createConsoleQuery(consoleClient), {
       'apps.byAppId.workflows.byWorkflowId.patch': api.patch,
+      'workspaces.current.toolProvider.workflow.create.post': api.createTool,
       'apps.byAppId.workflows.publish.get': api.published,
       'enterprise.appDeploy.deploymentService.listAppEnvironments': api.environments,
       'enterprise.appDeploy.deploymentService.listEnvironmentDeployments': api.deployments,
@@ -228,13 +227,28 @@ it('edits a published workflow version and shows the saved title and notes when 
   expect(screen.getByText('Updated notes')).toBeInTheDocument()
 })
 
+it('offers environment deployment for a workflow app with deploy permission', async () => {
+  const user = userEvent.setup()
+  renderPublisher({
+    app: { mode: 'workflow', permission_keys: [AppACLPermission.Deploy] },
+    workspacePermissionKeys: [],
+    systemFeatures: { enable_app_deploy: false },
+  })
+  await user.click(trigger())
+  await screen.findByText('Release 5')
+  expect(screen.getByRole('link', { name: 'common.appMenus.deploy' })).toHaveAttribute(
+    'href',
+    `${basePath}/app/app-1/deploy`,
+  )
+  expect(screen.getByRole('group', { name: /studio.environments/ })).toBeInTheDocument()
+})
+
 it.each([
-  { mode: 'workflow' as const, permission_keys: [AppACLPermission.Deploy], available: true },
-  { mode: 'workflow' as const, permission_keys: [], available: false },
-  { mode: 'chat' as const, permission_keys: [AppACLPermission.Deploy], available: false },
+  { mode: 'workflow' as const, permission_keys: [] },
+  { mode: 'chat' as const, permission_keys: [AppACLPermission.Deploy] },
 ])(
-  'offers environment deployment for $mode with permissions $permission_keys',
-  async ({ mode, permission_keys, available }) => {
+  'withholds environment deployment for $mode without deploy eligibility ($permission_keys)',
+  async ({ mode, permission_keys }) => {
     const user = userEvent.setup()
     renderPublisher({
       app: { mode, permission_keys },
@@ -243,17 +257,9 @@ it.each([
     })
     await user.click(trigger())
     if (mode === 'workflow') await screen.findByText('Release 5')
-    if (available) {
-      expect(screen.getByRole('link', { name: 'common.appMenus.deploy' })).toHaveAttribute(
-        'href',
-        `${basePath}/app/app-1/deploy`,
-      )
-      expect(screen.getByRole('group', { name: /studio.environments/ })).toBeInTheDocument()
-    } else {
-      expect(screen.queryByRole('link', { name: 'common.appMenus.deploy' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('group', { name: /studio.environments/ })).not.toBeInTheDocument()
-      expect(api.environments).not.toHaveBeenCalled()
-    }
+    expect(screen.queryByRole('link', { name: 'common.appMenus.deploy' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: /studio.environments/ })).not.toBeInTheDocument()
+    expect(api.environments).not.toHaveBeenCalled()
   },
 )
 
@@ -359,7 +365,7 @@ it.each(['publish', 'create'] as const)(
     await user.click(within(drawer).getByRole('button', { name: 'common.operation.save' }))
     await waitFor(() => expect(error).toHaveBeenCalledWith(`${stage} failed`))
     expect(success).not.toHaveBeenCalled()
-    if (stage === 'publish') expect(api.createTool).not.toHaveBeenCalled()
+    expect(api.createTool).toHaveBeenCalledTimes(stage === 'publish' ? 0 : 1)
     expect(
       within(drawer).getByRole('textbox', { name: 'tools.createTool.nameForToolCall' }),
     ).toHaveValue('workflow_tool')
@@ -589,22 +595,23 @@ it('preserves deployment configuration after an outside press and restores dismi
   expect(trigger()).toHaveAttribute('aria-expanded', 'false')
 })
 
-it.each([
-  { label: 'withholds', onPublishEvaluation: undefined, visible: false },
-  { label: 'offers', onPublishEvaluation: vi.fn().mockResolvedValue(undefined), visible: true },
-])(
-  '$label evaluation publishing for an unpublished workflow when the caller $label the handler',
-  async ({ onPublishEvaluation, visible }) => {
-    const user = userEvent.setup()
-    api.published.mockResolvedValue(null)
-    renderPublisher({
-      app: { mode: 'workflow' },
-      props: { publishedAt: undefined, onPublishEvaluation },
-    })
-    await user.click(trigger())
-    await screen.findByText('workflow.common.notPublishedYet')
-    expect(screen.queryByText('workflow.common.publishAsEvaluationWorkflow')).toEqual(
-      visible ? expect.anything() : null,
-    )
-  },
-)
+async function openUnpublishedWorkflowPublisher(onPublishEvaluation?: () => Promise<void>) {
+  const user = userEvent.setup()
+  api.published.mockResolvedValue(null)
+  renderPublisher({
+    app: { mode: 'workflow' },
+    props: { publishedAt: undefined, onPublishEvaluation },
+  })
+  await user.click(trigger())
+  await screen.findByText('workflow.common.notPublishedYet')
+}
+
+it('withholds evaluation publishing for an unpublished workflow when the caller omits the handler', async () => {
+  await openUnpublishedWorkflowPublisher(undefined)
+  expect(screen.queryByText('workflow.common.publishAsEvaluationWorkflow')).not.toBeInTheDocument()
+})
+
+it('offers evaluation publishing for an unpublished workflow when the caller provides the handler', async () => {
+  await openUnpublishedWorkflowPublisher(vi.fn().mockResolvedValue(undefined))
+  expect(screen.getByText('workflow.common.publishAsEvaluationWorkflow')).toBeInTheDocument()
+})

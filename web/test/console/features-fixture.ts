@@ -4,4 +4,10 @@ import { zGetFeaturesResponse } from '@dify/contracts/api/console/features/zod.g
 
 export const createFeaturesFixture = (
   overrides: DeepPartial<GetFeaturesResponse> = {},
-): GetFeaturesResponse => zGetFeaturesResponse.parse({ end_user_auth_enabled: false, ...overrides })
+): GetFeaturesResponse =>
+  zGetFeaturesResponse.parse({
+    end_user_auth_enabled: false,
+    webapp_account_login_enabled: false,
+    workflow_max_tree_depth: null,
+    ...overrides,
+  })

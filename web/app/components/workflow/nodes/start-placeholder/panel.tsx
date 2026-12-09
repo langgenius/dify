@@ -1,16 +1,14 @@
-import type { FC } from 'react'
 import type {
   PluginDefaultValue,
   TriggerDefaultValue,
 } from '@/app/components/workflow/block-selector/types'
 import type { CommonNodeType, NodePanelProps } from '@/app/components/workflow/types'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PluginSearchInput } from '@/app/components/plugins/plugin-search-input'
 import AllStartBlocks from '@/app/components/workflow/block-selector/all-start-blocks'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
-import { useStore as useWorkflowStore } from '@/app/components/workflow/store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
+import { useStore as useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { useAutoGenerateWebhookUrl } from '../../hooks/use-auto-generate-webhook-url'
 import { useCollaborativeWorkflow } from '../../hooks/use-collaborative-workflow'
@@ -42,7 +40,7 @@ const getTriggerPluginNodeData = (
   }
 }
 
-const Panel: FC<NodePanelProps<CommonNodeType>> = ({ id }) => {
+const Panel = ({ id }: NodePanelProps<CommonNodeType>) => {
   const { t } = useTranslation(['workflow'])
   const [searchText, setSearchText] = useState('')
   const [tags, setTags] = useState<string[]>([])
@@ -165,4 +163,4 @@ const Panel: FC<NodePanelProps<CommonNodeType>> = ({ id }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

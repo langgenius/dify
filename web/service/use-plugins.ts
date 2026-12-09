@@ -7,7 +7,7 @@ import type {
   PluginInstallTaskStartResponse,
   PluginListResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/react-query'
+import type { InfiniteData } from '@tanstack/react-query'
 import type { AutoUpdateConfig } from '@/app/components/plugins/reference-setting-modal/auto-update-setting/types'
 import type {
   Dependency,
@@ -19,6 +19,7 @@ import type {
   Plugin,
   PluginDeclaration,
   PluginDetail,
+  PluginTaskIcon,
   ReferenceSetting,
   VersionInfo,
 } from '@/app/components/plugins/types'
@@ -32,10 +33,15 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { cloneDeep } from 'es-toolkit/object'
 import { useAtomValue } from 'jotai'
 import { useCallback, useEffect, useRef } from 'react'
+import { getMarketplaceReleaseIcons } from '@/app/components/plugins/install-plugin/utils'
 import { PluginCategoryEnum, PluginSource, TaskStatus } from '@/app/components/plugins/types'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { consoleClient, consoleQuery } from '@/service/console'
-import { pluginTaskListInput, upsertStartedPluginTask } from '@/service/console/plugin-task-cache'
+import { consoleQuery } from '@/service/console'
+import {
+  pluginTaskListInput,
+  rememberStartedTaskIcon,
+  upsertStartedPluginTask,
+} from '@/service/console/plugin-task-cache'
 import { pluginTaskListQueryOptions } from '@/service/plugin-install-queries'
 import {
   getBoolean,
@@ -50,8 +56,7 @@ import {
   normalizeTriggerEvent,
   normalizeTriggerParameterSchema,
 } from '@/service/plugin-normalizers'
-import { invalidateInstalledPluginList, refreshPluginList } from '@/service/plugin-refresh'
-import { uninstallPlugin } from '@/service/plugins'
+import { refreshPluginList } from '@/service/plugin-refresh'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { hasPermission } from '@/utils/permission'
 
@@ -419,12 +424,22 @@ export const useRemoveFilteredInstalledPluginPageOnUnmount = (
   }, [category, filters, hasActiveFilters, pageSize, queryClient])
 }
 
-export const useInvalidateInstalledPluginList = () => {
-  const queryClient = useQueryClient()
-  return useCallback(
-    (category?: PluginCategoryEnum) => invalidateInstalledPluginList(queryClient, category),
-    [queryClient],
-  )
+function getBundleTaskIcon(
+  dependency: Dependency,
+  plugin: Plugin | undefined,
+  identifier: string,
+): PluginTaskIcon | undefined {
+  if (dependency.type === 'package')
+    return plugin?.from === 'package' && plugin.plugin_id === identifier
+      ? plugin
+      : (dependency as PackageDependency).value.manifest
+  if (!plugin) return undefined
+  if (dependency.type === 'github')
+    return plugin.plugin_id === identifier || plugin.latest_package_identifier === identifier
+      ? plugin
+      : undefined
+  if (plugin.plugin_id !== identifier.split(':')[0]) return undefined
+  return { category: plugin.category, ...getMarketplaceReleaseIcons(plugin, identifier) }
 }
 
 export const useInstallOrUpdate = ({
@@ -432,6 +447,10 @@ export const useInstallOrUpdate = ({
 }: {
   onSuccess?: (res: InstallStatusResponse[]) => void
 }) => {
+  const queryClient = useQueryClient()
+  const { mutateAsync: uploadFromGitHub } = useMutation(
+    consoleQuery.workspaces.current.plugin.upload.github.post.mutationOptions(),
+  )
   const { mutateAsync: installFromGitHub } = useMutation(
     consoleQuery.workspaces.current.plugin.install.github.post.mutationOptions(),
   )
@@ -440,6 +459,9 @@ export const useInstallOrUpdate = ({
   )
   const { mutateAsync: installFromPackage } = useMutation(
     consoleQuery.workspaces.current.plugin.install.pkg.post.mutationOptions(),
+  )
+  const { mutateAsync: uninstallExistingPlugin } = useMutation(
+    consoleQuery.workspaces.current.plugin.uninstall.post.mutationOptions(),
   )
   const { mutateAsync: upgradeFromMarketplace } = useMutation(
     consoleQuery.workspaces.current.plugin.upgrade.marketplace.post.mutationOptions(),
@@ -468,14 +490,13 @@ export const useInstallOrUpdate = ({
               // From local bundle don't have data.value.github_plugin_unique_identifier
               uniqueIdentifier = data.value.github_plugin_unique_identifier!
               if (!uniqueIdentifier) {
-                const { unique_identifier } =
-                  await consoleClient.workspaces.current.plugin.upload.github.post({
-                    body: {
-                      repo: data.value.repo!,
-                      version: data.value.release! || data.value.version!,
-                      package: data.value.packages! || data.value.package!,
-                    },
-                  })
+                const { unique_identifier } = await uploadFromGitHub({
+                  body: {
+                    repo: data.value.repo!,
+                    version: data.value.release! || data.value.version!,
+                    package: data.value.packages! || data.value.package!,
+                  },
+                })
                 uniqueIdentifier = data.value.github_plugin_unique_identifier! || unique_identifier
                 // has the same version, but not installed
                 if (uniqueIdentifier === installedPayload?.uniqueIdentifier) {
@@ -503,7 +524,9 @@ export const useInstallOrUpdate = ({
             if (item.type === 'marketplace') {
               const data = item as GitHubItemAndMarketPlaceDependency
               uniqueIdentifier =
-                data.value.marketplace_plugin_unique_identifier! ||
+                plugin[i]?.plugin_unique_identifier ||
+                data.value.marketplace_plugin_unique_identifier ||
+                data.value.plugin_unique_identifier ||
                 (plugin[i]?.latest_package_identifier ?? '') ||
                 (plugin[i]?.plugin_id ?? '')
               if (uniqueIdentifier === installedPayload?.uniqueIdentifier) {
@@ -547,7 +570,12 @@ export const useInstallOrUpdate = ({
             }
             if (isInstalled) {
               if (item.type === 'package') {
-                await uninstallPlugin(installedPayload.installedId, { preserveCredentials: true })
+                await uninstallExistingPlugin({
+                  body: {
+                    plugin_installation_id: installedPayload.installedId,
+                    preserve_credentials: true,
+                  },
+                })
                 const response = await installFromPackage({
                   body: {
                     plugin_unique_identifiers: [uniqueIdentifier],
@@ -575,6 +603,9 @@ export const useInstallOrUpdate = ({
                 uniqueIdentifier: '',
               }
             } else {
+              const declaration = getBundleTaskIcon(item, plugin[i], uniqueIdentifier)
+              if (declaration)
+                rememberStartedTaskIcon(queryClient, taskId, uniqueIdentifier, declaration)
               return {
                 status: TaskStatus.running,
                 taskId,
@@ -590,13 +621,6 @@ export const useInstallOrUpdate = ({
     onSuccess,
   })
 }
-
-const pluginPermissionSettingsQueryKey = () =>
-  consoleQuery.workspaces.current.plugin.permission.fetch.get.queryKey()
-const pluginAutoUpgradeSettingsQueryKey = (category: PluginCategoryEnum) =>
-  consoleQuery.workspaces.current.plugin.autoUpgrade.fetch.get.queryKey({
-    input: { query: { category } },
-  })
 
 const areStringArraysEqual = (left: string[], right: string[]) => {
   return left.length === right.length && left.every((value, index) => value === right[index])
@@ -622,72 +646,6 @@ const areAutoUpgradeSettingsEqual = (
   )
 }
 
-// Settings saves are not optimistic: the setting keeps its saved value while a save is
-// pending, shows the accepted value once the server confirms it, and is read again afterwards
-// (the invalidation fallback waits until no plugin write is pending).
-async function writeSavedSetting(queryClient: QueryClient, queryKey: QueryKey, value: unknown) {
-  if (queryClient.isFetching({ queryKey })) await queryClient.cancelQueries({ queryKey })
-  queryClient.setQueryData(queryKey, value)
-}
-
-const permissionChangeKey = () =>
-  consoleQuery.workspaces.current.plugin.permission.change.post.mutationKey()
-// Categories are separate settings, so each has its own pending count.
-const autoUpgradeChangeKey = (category: PluginCategoryEnum) => [
-  ...consoleQuery.workspaces.current.plugin.autoUpgrade.change.post.mutationKey(),
-  category,
-]
-
-export const useMutationPluginPermissionSettings = ({
-  onSuccess,
-}: {
-  onSuccess?: () => void
-} = {}) => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationKey: permissionChangeKey(),
-    mutationFn: (payload: Permissions) => {
-      return consoleClient.workspaces.current.plugin.permission.change.post({ body: payload })
-    },
-    onSuccess: async (_data, payload) => {
-      await writeSavedSetting(queryClient, pluginPermissionSettingsQueryKey(), payload)
-      onSuccess?.()
-    },
-  })
-}
-
-export const useMutationPluginAutoUpgradeSettings = ({
-  category,
-  onSuccess,
-}: {
-  category: PluginCategoryEnum
-  onSuccess?: () => void
-}) => {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationKey: autoUpgradeChangeKey(category),
-    mutationFn: (payload: AutoUpdateConfig) => {
-      return consoleClient.workspaces.current.plugin.autoUpgrade.change.post({
-        body: {
-          category,
-          auto_upgrade: payload,
-        },
-      })
-    },
-    // The category this save started for; the caller may have moved to another one since.
-    onMutate: () => ({ category }),
-    onSuccess: async (_data, payload, { category: savedCategory }) => {
-      await writeSavedSetting(queryClient, pluginAutoUpgradeSettingsQueryKey(savedCategory), {
-        category: savedCategory,
-        auto_upgrade: payload,
-      })
-      onSuccess?.()
-    },
-  })
-}
-
 export const useMutationReferenceSettings = ({
   category,
   currentReferenceSetting,
@@ -697,15 +655,21 @@ export const useMutationReferenceSettings = ({
   currentReferenceSetting?: ReferenceSetting
   onSuccess?: () => void
 }) => {
-  const permission = useMutationPluginPermissionSettings()
-  const autoUpgrade = useMutationPluginAutoUpgradeSettings({ category })
+  const permission = useMutation(
+    consoleQuery.workspaces.current.plugin.permission.change.post.mutationOptions(),
+  )
+  const autoUpgrade = useMutation(
+    consoleQuery.workspaces.current.plugin.autoUpgrade.change.post.mutationOptions(),
+  )
 
   const mutate = (payload: ReferenceSetting) => {
     const saves: Array<Promise<unknown>> = []
     if (!arePermissionsEqual(payload.permission, currentReferenceSetting?.permission))
-      saves.push(permission.mutateAsync(payload.permission))
+      saves.push(permission.mutateAsync({ body: payload.permission }))
     if (!areAutoUpgradeSettingsEqual(payload.auto_upgrade, currentReferenceSetting?.auto_upgrade))
-      saves.push(autoUpgrade.mutateAsync(payload.auto_upgrade))
+      saves.push(
+        autoUpgrade.mutateAsync({ body: { category, auto_upgrade: payload.auto_upgrade } }),
+      )
     // Failures are reported by the mutation cache.
     Promise.all(saves).then(
       () => onSuccess?.(),
@@ -716,7 +680,7 @@ export const useMutationReferenceSettings = ({
   return { mutate, isPending: permission.isPending || autoUpgrade.isPending }
 }
 
-export const usePluginTaskList = (category?: PluginCategoryEnum | string) => {
+export const usePluginTaskList = (category?: string) => {
   const initializedRef = useRef(false)
   const queryClient = useQueryClient()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
@@ -758,8 +722,18 @@ export const usePluginTaskList = (category?: PluginCategoryEnum | string) => {
   )
 
   const handleInstallTaskStart = useCallback(
-    (response: PluginInstallTaskStartResponse) => {
+    (
+      response: PluginInstallTaskStartResponse,
+      presentation?: { identifier: string; declaration: PluginTaskIcon },
+    ) => {
       if (response.all_installed) return
+      if (presentation)
+        rememberStartedTaskIcon(
+          queryClient,
+          response.task_id,
+          presentation.identifier,
+          presentation.declaration,
+        )
 
       upsertStartedPluginTask(consoleQuery, queryClient, response)
       void invalidatePluginTasks()

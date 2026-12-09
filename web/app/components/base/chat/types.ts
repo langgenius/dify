@@ -14,10 +14,6 @@ import type {
   WorkflowPausedResponse,
 } from '@/types/workflow'
 
-export type { Inputs } from '@/models/debug'
-
-export { TransferMethod } from '@/types/app'
-
 export type EnableType = {
   enabled: boolean
 }
@@ -74,6 +70,8 @@ export type WorkflowAgentToolActivity = {
 
 export type ChatItem = IChatItem & {
   isError?: boolean
+  /** The server's reason for a failed answer, shown in place of the generic failure text. */
+  errorMessage?: string
   workflowProcess?: WorkflowProcess
   workflowAgentActivities?: WorkflowAgentToolActivity[]
   conversationId?: string
@@ -85,13 +83,13 @@ export type ChatItemInTree = {
 } & ChatItem
 
 export type OnSend = {
-  (message: string, files?: FileEntity[]): void
+  (message: string, files?: FileEntity[]): void | boolean | Promise<void | boolean>
   (
     message: string,
     files: FileEntity[] | undefined,
     isRegenerate: boolean,
     lastAnswer?: ChatItem | null,
-  ): void
+  ): void | boolean | Promise<void | boolean>
 }
 
 export type OnRegenerate = (

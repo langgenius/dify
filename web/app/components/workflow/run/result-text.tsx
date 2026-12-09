@@ -1,9 +1,8 @@
 'use client'
-import type { FC } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChatContextProvider } from '@/app/components/base/chat/chat/context-provider'
 import LoadingAnim from '@/app/components/base/chat/chat/loading-anim'
-import { FileList } from '@/app/components/base/file-uploader'
+import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
 import StatusContainer from '@/app/components/workflow/run/status-container'
 
@@ -17,7 +16,7 @@ type ResultTextProps = {
   allFiles?: any[]
 }
 
-const ResultText: FC<ResultTextProps> = ({
+const ResultText = ({
   isRunning,
   isPaused,
   isExternalWaiting,
@@ -25,7 +24,7 @@ const ResultText: FC<ResultTextProps> = ({
   error,
   onClick,
   allFiles,
-}) => {
+}: ResultTextProps) => {
   const { t } = useTranslation(['runLog', 'agentRoster'])
   return (
     <div className="bg-background-section-burn">
@@ -45,10 +44,10 @@ const ResultText: FC<ResultTextProps> = ({
         </div>
       )}
       {!isPaused && !isExternalWaiting && !isRunning && !outputs && !error && !allFiles?.length && (
-        <div className="mt-30 flex flex-col items-center px-4 py-2 text-[13px] leading-4.5 text-gray-500">
+        <div className="mt-30 flex flex-col items-center px-4 py-2 text-[13px] leading-4.5 text-text-tertiary">
           <span
             aria-hidden
-            className="i-custom-vender-line-editor-image-indent-left size-6 text-gray-400"
+            className="i-custom-vender-line-editor-image-indent-left size-6 text-text-empty-state-icon"
           />
           <div className="me-2">{t(($) => $['resultEmpty.title'], { ns: 'runLog' })}</div>
           <div>
@@ -56,7 +55,7 @@ const ResultText: FC<ResultTextProps> = ({
             <button
               type="button"
               onClick={onClick}
-              className="inline border-none bg-transparent p-0 text-start text-primary-600"
+              className="inline border-none bg-transparent p-0 text-start text-text-accent"
             >
               {t(($) => $['resultEmpty.link'], { ns: 'runLog' })}
             </button>

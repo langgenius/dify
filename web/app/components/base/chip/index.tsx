@@ -137,7 +137,7 @@ function Chip<T extends ItemValue>({
             type="button"
             disabled={disabled}
             aria-label={clearLabel}
-            className="group/clear absolute inset-e-1.5 top-1/2 flex size-5 -translate-y-1/2 touch-manipulation items-center justify-center rounded-md border-none bg-transparent p-0 outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid disabled:cursor-not-allowed disabled:opacity-50"
+            className="group/clear absolute inset-e-1.5 top-1/2 flex size-5 -translate-y-1/2 touch-manipulation items-center justify-center rounded-md border-none bg-transparent p-0 outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-50"
             onClick={onClear}
           >
             <span

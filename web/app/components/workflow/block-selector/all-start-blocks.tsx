@@ -1,12 +1,12 @@
 'use client'
-import type { RefObject } from 'react'
-import type { BlockEnum, OnSelectBlock } from '../types'
+import type { BlockEnum } from '../types'
 import type { ListRef } from './marketplace-plugin/list'
 import type { TriggerDefaultValue, TriggerWithProvider } from './types'
+import { buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
@@ -104,7 +104,7 @@ function AllStartBlocks({
     () => ({ query: trimmedSearchText, tags }),
     [tags, trimmedSearchText],
   )
-  const debouncedMarketplaceFilters = useDebounce(marketplaceFilters, { wait: 500 })
+  const debouncedMarketplaceFilters = useDebouncedValue(marketplaceFilters, 500)
   const isMarketplaceFilterSettled = debouncedMarketplaceFilters === marketplaceFilters
   const isMarketplaceSearchEnabled = enableTriggerPlugin && marketplace !== null && hasFilter
   const { data: featuredPlugins = [], isLoading: featuredLoading } = useQuery(
@@ -203,7 +203,7 @@ function AllStartBlocks({
             >
               <StartBlocks
                 searchText={trimmedSearchText}
-                onSelect={onSelect as OnSelectBlock}
+                onSelect={onSelect}
                 availableBlocksTypes={entryNodeTypes}
                 hideUserInput={!allowUserInputSelection && !hasTriggerNode}
                 showMostCommonBadge
@@ -243,7 +243,7 @@ function AllStartBlocks({
                 <PluginList
                   marketplace={marketplace}
                   ref={pluginRef}
-                  wrapElemRef={wrapElemRef as RefObject<HTMLElement>}
+                  wrapElemRef={wrapElemRef}
                   list={notInstalledPlugins}
                   searchText={trimmedSearchText}
                   category={PluginCategoryEnum.trigger}
@@ -263,14 +263,14 @@ function AllStartBlocks({
               <div className="text-sm font-medium text-text-secondary">
                 {t(($) => $['nodes.startPlaceholder.noTriggersFound'], { ns: 'workflow' })}
               </div>
-              <Link
-                className="inline-flex h-6 items-center rounded-md px-3 text-xs font-medium text-text-accent hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              <a
+                className={buttonVariants({ variant: 'ghost-accent', size: 'small' })}
                 href="https://github.com/langgenius/dify-plugins/issues/new?template=plugin_request.yaml"
                 target="_blank"
                 rel="noopener noreferrer"
               >
                 {t(($) => $['tabs.requestToCommunity'], { ns: 'workflow' })}
-              </Link>
+              </a>
             </div>
           )}
         </div>
@@ -284,10 +284,8 @@ function AllStartBlocks({
             {isPanelVariant && <MarketplaceFooterDivider />}
             <Link
               className={cn(
-                'inline-flex items-center rounded-md focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden',
-                isPanelVariant
-                  ? 'gap-1 text-text-tertiary hover:text-text-secondary'
-                  : 'text-text-accent-light-mode-only',
+                'inline-flex items-center rounded-md text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+                isPanelVariant && 'gap-1',
               )}
               href={marketplace.category(PluginCategoryEnum.trigger)}
               target="_blank"

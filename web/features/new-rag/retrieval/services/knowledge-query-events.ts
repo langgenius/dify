@@ -83,6 +83,7 @@ export async function streamCapabilityEvents({
     method,
     signal,
   })
+  // oxlint-disable-next-line typescript/only-throw-error -- Callers inspect error instanceof Response to parse plain-text and JSON error bodies alongside HTTP status.
   if (!response.ok) throw response
   if (!response.body) throw new Error('Agent Knowledge Base event stream has no response body')
 

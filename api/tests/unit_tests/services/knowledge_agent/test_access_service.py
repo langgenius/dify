@@ -112,8 +112,8 @@ def test_pkce_resource_and_redirect_are_enforced(world: World) -> None:
     assert foreign.value.code == "invalid_redirect_uri"
     _, challenge = _pkce()
     with pytest.raises(KnowledgeAgentAccessError) as plain:
-        world.service.describe_authorization(
-            account=world.member_account,
+        world.authorization.describe(
+            account_id=world.member,
             tenant_id=world.tenant,
             params={
                 "response_type": "code",
@@ -126,8 +126,8 @@ def test_pkce_resource_and_redirect_are_enforced(world: World) -> None:
         )
     assert plain.value.code == "invalid_request"
     with pytest.raises(KnowledgeAgentAccessError) as target:
-        world.service.describe_authorization(
-            account=world.member_account,
+        world.authorization.describe(
+            account_id=world.member,
             tenant_id=world.tenant,
             params={
                 "response_type": "code",
@@ -206,16 +206,14 @@ def test_client_metadata_documents_are_fetched_and_validated(world: World) -> No
         "code_challenge": challenge,
         "code_challenge_method": "S256",
     }
-    described = world.service.describe_authorization(
-        account=world.member_account, tenant_id=world.tenant, params=base, urls=URLS
-    )
+    described = world.authorization.describe(account_id=world.member, tenant_id=world.tenant, params=base, urls=URLS)
     assert described["client"] == {"kind": "cimd", "name": "Example Agent", "redirect_host": "localhost:61000"}
     assert described["blocked_knowledge_base_ids"] == ["kb-board"]
     liar = "https://agent.example/liar.json"
     world.documents[liar] = {"client_id": "https://agent.example/other.json", "redirect_uris": [CALLBACK]}
     with pytest.raises(KnowledgeAgentAccessError) as error:
-        world.service.describe_authorization(
-            account=world.member_account, tenant_id=world.tenant, params={**base, "client_id": liar}, urls=URLS
+        world.authorization.describe(
+            account_id=world.member, tenant_id=world.tenant, params={**base, "client_id": liar}, urls=URLS
         )
     assert error.value.code == "invalid_client"
     with pytest.raises(KnowledgeAgentOAuthError) as bad:
@@ -227,21 +225,21 @@ def test_personal_tokens_follow_sharing_both_switches_and_membership(world: Worl
     service = world.service
     member = world.member_account
     with pytest.raises(KnowledgeAgentAccessError) as unshared:
-        service.create_personal_token(
-            account=member,
+        world.grants.create_personal_token(
+            account_id=member.id,
             tenant_id=world.tenant,
             body={"name": "CI", "knowledge_base_ids": ["kb-handbook", "kb-secret"]},
         )
     assert unshared.value.code == "invalid_knowledge_bases"
     assert unshared.value.details == {"knowledge_base_ids": ["kb-secret"]}
     with pytest.raises(KnowledgeAgentAccessError) as blocked:
-        service.create_personal_token(
-            account=member, tenant_id=world.tenant, body={"name": "CI", "knowledge_base_ids": ["kb-board"]}
+        world.grants.create_personal_token(
+            account_id=member.id, tenant_id=world.tenant, body={"name": "CI", "knowledge_base_ids": ["kb-board"]}
         )
     assert blocked.value.code == "knowledge_base_agent_access_blocked"
 
-    created = service.create_personal_token(
-        account=member,
+    created = world.grants.create_personal_token(
+        account_id=member.id,
         tenant_id=world.tenant,
         body={"name": "CI", "knowledge_base_ids": ["kb-handbook", "kb-finance"], "expires_in_days": 7},
     )
@@ -261,11 +259,11 @@ def test_personal_tokens_follow_sharing_both_switches_and_membership(world: Worl
 
     # Only admins switch the workspace; then every connection gets 403.
     with pytest.raises(KnowledgeAgentAccessError):
-        service.update_workspace_settings(
-            account=member, tenant_id=world.tenant, role="normal", body={"enabled": False}
+        world.grants.update_workspace_settings(
+            account_id=member.id, tenant_id=world.tenant, role="normal", body={"enabled": False}
         )
-    service.update_workspace_settings(
-        account=world.admin_account, tenant_id=world.tenant, role="owner", body={"enabled": False}
+    world.grants.update_workspace_settings(
+        account_id=world.admin, tenant_id=world.tenant, role="owner", body={"enabled": False}
     )
     assert service.authenticate(token) == KnowledgeAgentAuthFailure(403, "agent_access_disabled")
     with world.sessions.begin() as session:
@@ -275,16 +273,16 @@ def test_personal_tokens_follow_sharing_both_switches_and_membership(world: Worl
     assert isinstance(service.authenticate(token), KnowledgeAgentPrincipal)
 
     # Admins see members' connections and can disconnect them.
-    listing = service.workspace_settings(tenant_id=world.tenant, role="owner")
+    listing = world.grants.workspace_settings(tenant_id=world.tenant, role="owner")
     assert [grant["account"]["email"] for grant in listing["grants"]] == ["mia@example.com"]
-    service.revoke_grant(account=world.admin_account, tenant_id=world.tenant, role="owner", grant_id=principal.grant_id)
+    world.grants.revoke_grant(account_id=world.admin, tenant_id=world.tenant, role="owner", grant_id=principal.grant_id)
     assert service.authenticate(token) == KnowledgeAgentAuthFailure(401, "invalid_token")
 
 
 def test_leaving_the_workspace_ends_connections_on_the_next_request(world: World) -> None:
     service = world.service
-    created = service.create_personal_token(
-        account=world.member_account,
+    created = world.grants.create_personal_token(
+        account_id=world.member,
         tenant_id=world.tenant,
         body={"name": "Laptop", "knowledge_base_ids": ["kb-handbook"]},
     )
@@ -301,14 +299,14 @@ def test_connections_can_change_their_bases_and_reconnecting_replaces_the_old_on
     assert service.authenticate(first["access_token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
     principal = service.authenticate(second["access_token"])
     assert isinstance(principal, KnowledgeAgentPrincipal)
-    updated = service.update_grant(
-        account=world.member_account,
+    updated = world.grants.update_grant(
+        account_id=world.member,
         tenant_id=world.tenant,
         grant_id=principal.grant_id,
         body={"knowledge_base_ids": ["kb-handbook", "kb-finance"]},
     )
     assert sorted(updated["knowledge_base_ids"]) == ["kb-finance", "kb-handbook"]
-    mine = service.list_mine(account=world.member_account, tenant_id=world.tenant, urls=URLS)
+    mine = world.grants.list_mine(account_id=world.member, tenant_id=world.tenant, urls=URLS)
     assert mine["mcp_url"] == URLS.resource
     assert [grant["client_name"] for grant in mine["grants"]] == ["Claude Code"]
     with world.sessions() as session:
@@ -317,8 +315,8 @@ def test_connections_can_change_their_bases_and_reconnecting_replaces_the_old_on
 
 def test_deny_redirects_with_access_denied_and_no_code(world: World) -> None:
     _, challenge = _pkce()
-    decided = world.service.decide_authorization(
-        account=world.member_account,
+    decided = world.authorization.decide(
+        account_id=world.member,
         tenant_id=world.tenant,
         body={
             "response_type": "code",
@@ -337,8 +335,8 @@ def test_deny_redirects_with_access_denied_and_no_code(world: World) -> None:
 
 def test_expired_personal_tokens_stop_working(world: World) -> None:
     service = world.service
-    created = service.create_personal_token(
-        account=world.member_account,
+    created = world.grants.create_personal_token(
+        account_id=world.member,
         tenant_id=world.tenant,
         body={"name": "Old", "knowledge_base_ids": ["kb-handbook"]},
     )
@@ -354,8 +352,8 @@ def test_personal_tokens_may_never_expire_or_take_a_custom_lifetime(world: World
 
     def create(days: object) -> tuple[str, str | None, datetime | None]:
         """The new token, with the hint and the expiry its connection was given."""
-        created = service.create_personal_token(
-            account=world.member_account,
+        created = world.grants.create_personal_token(
+            account_id=world.member,
             tenant_id=world.tenant,
             body={"name": "CI", "knowledge_base_ids": ["kb-handbook"], "expires_in_days": days},
         )

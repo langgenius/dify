@@ -3,7 +3,8 @@ import type {
   WorkflowToolProviderOutputParameter,
   WorkflowToolProviderOutputSchema,
 } from '../types'
-import type { Edge, Node } from '@/app/components/workflow/types'
+import type { Node } from '@/app/components/workflow/types'
+import type { EndOutputConflictEdge } from '@/app/components/workflow/utils/end-output-conflicts'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { getEndOutputConflicts } from '@/app/components/workflow/utils/end-output-conflicts'
 import { normalizeWorkflowOutputName } from '@/app/components/workflow/utils/variable'
@@ -55,7 +56,10 @@ export const getSourceNodeDisplayName = (
   return `${title} (${sourceIndex + 1}/${sameTitleSourceCount})`
 }
 
-export const getNonConflictingWorkflowOutputNames = (nodes: Node[], edges: Edge[]) => {
+export const getNonConflictingWorkflowOutputNames = (
+  nodes: Node[],
+  edges: readonly EndOutputConflictEdge[],
+) => {
   const conflicts = getEndOutputConflicts(nodes, edges)
   const occurrences = new Map<string, string[]>()
   const scopes = new Map(nodes.map((node) => [node.id, node.parentId ?? '']))
@@ -86,7 +90,10 @@ export const getNonConflictingWorkflowOutputNames = (nodes: Node[], edges: Edge[
  * types, mapped to those types. The drawer shows the same "match the types" guidance as the checklist
  * for them instead of asking for unique names.
  */
-export const getWorkflowOutputTypeConflicts = (nodes: Node[], edges: Edge[]) => {
+export const getWorkflowOutputTypeConflicts = (
+  nodes: Node[],
+  edges: readonly EndOutputConflictEdge[],
+) => {
   const result: Record<string, string[]> = {}
   const allConflicts = getEndOutputConflicts(nodes, edges)
   allConflicts.forEach((conflicts) => {

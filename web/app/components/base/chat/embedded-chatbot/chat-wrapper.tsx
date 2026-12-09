@@ -2,7 +2,6 @@ import type { FileEntity } from '../../file-uploader/types'
 import type { ChatConfig, ChatItem, ChatItemInTree, OnSend } from '../types'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiArrowDownSLine, RiArrowUpSLine } from '@remixicon/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackWebAppEvent } from '@/app/components/base/amplitude/web-app-event'
@@ -95,6 +94,7 @@ const ChatWrapper = () => {
     handleSend,
     handleStop,
     handleSwitchSibling,
+    syncChatTree,
     prepareHumanInputSubmission,
     isResponding: respondingState,
     suggestedQuestions,
@@ -166,7 +166,13 @@ const ChatWrapper = () => {
   }, [respondingState, setIsResponding])
 
   // Resume once when history arrives, including histories loaded after the initial render.
+  const syncedPrevChatListRef = useRef(appPrevChatList)
   const resumedWorkflow = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    return () => {
+      resumedWorkflow.current = undefined
+    }
+  }, [])
   useEffect(() => {
     if (!appPrevChatList || appPrevChatList.length === 0) return
 
@@ -197,6 +203,10 @@ const ChatWrapper = () => {
         lastPausedNode.workflow_run_id,
       ])
       if (resumedWorkflow.current === key) return
+      if (syncedPrevChatListRef.current !== appPrevChatList) {
+        if (!syncChatTree(appPrevChatList)) return
+        syncedPrevChatListRef.current = appPrevChatList
+      }
       resumedWorkflow.current = key
       handleSwitchSibling(lastPausedNode.id, {
         onGetSuggestedQuestions: (responseItemId) =>
@@ -209,6 +219,7 @@ const ChatWrapper = () => {
     appPrevChatList,
     currentConversationId,
     handleSwitchSibling,
+    syncChatTree,
     appSourceType,
     appId,
     handleNewConversationCompleted,
@@ -269,7 +280,7 @@ const ChatWrapper = () => {
         ? chatItem
         : chatList.find((item) => item.id === chatItem.parentMessageId)!
       const parentAnswer = chatList.find((item) => item.id === question.parentMessageId)
-      doSend(
+      void doSend(
         editedQuestion ? editedQuestion.message : question.content,
         editedQuestion ? editedQuestion.files : question.message_files,
         true,
@@ -353,12 +364,12 @@ const ChatWrapper = () => {
               >
                 {descExpanded ? (
                   <>
-                    <RiArrowUpSLine className="size-3" />
+                    <span aria-hidden="true" className="i-ri-arrow-up-s-line size-3" />
                     {t(($) => $['chat.collapse'], { ns: 'share' })}
                   </>
                 ) : (
                   <>
-                    <RiArrowDownSLine className="size-3" />
+                    <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3" />
                     {t(($) => $['chat.expand'], { ns: 'share' })}
                   </>
                 )}
@@ -497,7 +508,10 @@ const ChatWrapper = () => {
         'mx-auto w-full max-w-full px-4',
         messageList.length && 'pt-4',
       )}
-      chatFooterClassName={cn('pb-4', !isBelowSm && 'rounded-b-2xl')}
+      chatFooterClassName={cn(
+        isBelowSm && !appData?.custom_config?.remove_webapp_brand ? 'pb-2' : 'pb-4',
+        !isBelowSm && 'rounded-b-2xl',
+      )}
       chatFooterInnerClassName={cn('mx-auto w-full max-w-full px-4', isBelowSm && 'px-2')}
       onSend={doSend}
       inputs={currentConversationId ? (currentConversationInputs as any) : newConversationInputs}

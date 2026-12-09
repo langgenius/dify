@@ -7,36 +7,39 @@ import type {
 import type { WorkflowToolOutputVariable } from '@/app/components/tools/types'
 import type { EndNodeType } from '@/app/components/workflow/nodes/end/types'
 import type { StartNodeType } from '@/app/components/workflow/nodes/start/types'
-import type { CommonEdgeType, Node } from '@/app/components/workflow/types'
+import type { Node } from '@/app/components/workflow/types'
 import type { WorkflowKind } from '@/types/workflow'
 import { Button } from '@langgenius/dify-ui/button'
 import { isDefinedError } from '@orpc/client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useAtomValue } from 'jotai'
+import { useAtomValue, useSetAtom } from 'jotai'
 import { memo, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useEdges } from 'reactflow'
 import { AppPublisher } from '@/app/components/app/app-publisher'
+import { appPublisherOpenAtom } from '@/app/components/app/app-publisher/state'
 import { useFeatures } from '@/app/components/base/features/hooks'
 import {
   getNonConflictingWorkflowOutputNames,
   getWorkflowOutputTypeConflicts,
 } from '@/app/components/tools/workflow-tool/utils'
 import {
+  useWorkflowAppSelector as useStore,
+  useWorkflowAppStore as useWorkflowStore,
+} from '@/app/components/workflow-app/store/workflow'
+import {
   editorResourceAtom,
   isChatflowAtom,
   workflowAppIdentityAtom,
 } from '@/app/components/workflow/editor-resource/state'
-// useWorkflowRunValidation,
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import {
   useChecklist,
   useChecklistBeforePublish,
+  useWorkflowConnections,
 } from '@/app/components/workflow/hooks/use-checklist'
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
 import { useNodesReadOnly } from '@/app/components/workflow/hooks/use-workflow'
 import { getTestCredentialNodes } from '@/app/components/workflow/nodes/tool/authorization'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { BlockEnum, InputVarType, isTriggerNode } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
@@ -54,6 +57,7 @@ const FeaturesTrigger = () => {
   const { t } = useTranslation(['common', 'workflow'])
   const isChatflow = useAtomValue(isChatflowAtom)
   const workflowStore = useWorkflowStore()
+  const setPublisherOpen = useSetAtom(appPublisherOpenAtom)
   const queryClient = useQueryClient()
   const { appId: appID } = useAtomValue(workflowAppIdentityAtom)
   const { data: appDetail } = useQuery(
@@ -70,6 +74,7 @@ const FeaturesTrigger = () => {
   const lastPublishedHasUserInput = useStore((s) => s.lastPublishedHasUserInput)
 
   const nodes = useNodes()
+  const connections = useWorkflowConnections()
   const hasWorkflowNodes = nodes.length > 0
   // An ordinary publish keeps the active workflow's kind.
   const canPublishWorkflow =
@@ -78,7 +83,6 @@ const FeaturesTrigger = () => {
     (appDetail?.workflow_kind !== 'evaluation' || evaluationEnabled)
   const startNode = nodes.find((node) => node.data.type === BlockEnum.Start)
   const startVariables = (startNode as Node<StartNodeType>)?.data?.variables
-  const edges = useEdges<CommonEdgeType>()
 
   const fileSettings = useFeatures((s) => s.features.file)
   const variables = useMemo(() => {
@@ -115,24 +119,23 @@ const FeaturesTrigger = () => {
   )
 
   const nonConflictingOutputNames = useMemo(
-    () => getNonConflictingWorkflowOutputNames(nodes, edges),
-    [nodes, edges],
+    () => getNonConflictingWorkflowOutputNames(nodes, connections),
+    [nodes, connections],
   )
   const outputTypeConflicts = useMemo(
-    () => getWorkflowOutputTypeConflicts(nodes, edges),
-    [nodes, edges],
+    () => getWorkflowOutputTypeConflicts(nodes, connections),
+    [nodes, connections],
   )
 
-  const { handleCheckBeforePublish } = useChecklistBeforePublish()
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
   const startNodeIds = useMemo(
     () => nodes.filter((node) => node.data.type === BlockEnum.Start).map((node) => node.id),
     [nodes],
   )
-  const hasUserInputNode = useMemo(() => {
-    if (!startNodeIds.length) return false
-    return edges.some((edge) => startNodeIds.includes(edge.source))
-  }, [edges, startNodeIds])
+  const hasUserInputNode = useMemo(
+    () => startNodeIds.length > 0 && connections.some((edge) => startNodeIds.includes(edge.source)),
+    [connections, startNodeIds],
+  )
   // Track trigger presence so the publisher can adjust UI (e.g. hide missing start section).
   const hasTriggerNode = useMemo(() => nodes.some((node) => isTriggerNode(node.data.type)), [nodes])
 
@@ -164,8 +167,15 @@ const FeaturesTrigger = () => {
   const { isPending: workflowKindChangePending, mutateAsync: convertWorkflowKind } = useMutation(
     consoleQuery.apps.byAppId.workflows.convertType.post.mutationOptions(),
   )
-  // const { validateBeforeRun } = useWorkflowRunValidation()
-  const needWarningNodes = useChecklist(nodes, edges)
+  const { needWarningNodes } = useChecklist(nodes, connections)
+  const openDepthChecklist = useCallback(() => {
+    setPublisherOpen(false)
+    workflowStore.getState().setChecklistOpen(true)
+  }, [setPublisherOpen, workflowStore])
+  const { handleCheckBeforePublish } = useChecklistBeforePublish({
+    hasUnresolvedItems: needWarningNodes.length > 0,
+    onCloudDepthLimitExceeded: openDepthChecklist,
+  })
 
   const publishByKind = useCallback(
     async (
@@ -174,16 +184,6 @@ const FeaturesTrigger = () => {
       options?: AppPublisherPublishOptions,
     ) => {
       const publishParams = params && 'title' in params ? params : undefined
-      // First check if there are any items in the checklist
-      // if (!validateBeforeRun())
-      //   throw new Error('Checklist has unresolved items')
-
-      if (needWarningNodes.length > 0) {
-        toast.error(t(($) => $['panel.checklistTip'], { ns: 'workflow' }))
-        throw new Error('Checklist has unresolved items')
-      }
-
-      // Then perform the detailed validation
       if (await handleCheckBeforePublish()) {
         const draftSyncResult = await handleSyncWorkflowDraft(true)
         if (!draftSyncResult) throw new Error('Workflow draft sync failed')
@@ -209,14 +209,14 @@ const FeaturesTrigger = () => {
             toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
           workflowStore.getState().setPublishedAt(res.created_at)
           workflowStore.getState().setLastPublishedHasUserInput(hasUserInputNode)
-          resetWorkflowVersionHistory()
+          void resetWorkflowVersionHistory()
         }
+        return res
       } else {
         throw new Error('Checklist failed')
       }
     },
     [
-      needWarningNodes,
       handleCheckBeforePublish,
       handleSyncWorkflowDraft,
       publishWorkflow,

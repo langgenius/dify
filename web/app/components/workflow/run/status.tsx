@@ -1,10 +1,10 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import StatusContainer from '@/app/components/workflow/run/status-container'
 import { ENABLE_HITL_IM } from '@/config'
 import { useDocLink } from '@/context/i18n'
@@ -29,7 +29,7 @@ type ResultProps = {
   preserveUnknownTokens?: boolean
 }
 
-const StatusPanel: FC<ResultProps> = ({
+const StatusPanel = ({
   status,
   time,
   tokens,
@@ -42,7 +42,7 @@ const StatusPanel: FC<ResultProps> = ({
   humanInputWait = false,
   liveExternalWait = true,
   preserveUnknownTokens = false,
-}) => {
+}: ResultProps) => {
   const { t } = useTranslation([
     'runLog',
     'workflow',
@@ -112,14 +112,13 @@ const StatusPanel: FC<ResultProps> = ({
       values={{ num: exceptionCounts }}
       components={{
         tracingLink: onOpenTracingTab ? (
-          <a
-            href="#tracing"
-            className="text-text-accent hover:underline"
-            onClick={(e) => {
-              e.preventDefault()
-              onOpenTracingTab()
-            }}
-          />
+          <button
+            type="button"
+            className="rounded-sm text-text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+            onClick={onOpenTracingTab}
+          >
+            {t(($) => $.tracing, { ns: 'runLog' })}
+          </button>
         ) : (
           <span />
         ),
@@ -250,14 +249,9 @@ const StatusPanel: FC<ResultProps> = ({
           <div className="my-2 h-[0.5px] bg-divider-deep" />
           <div className="system-xs-medium text-text-warning">
             {error}
-            <a
-              href={docLink('/use-dify/debug/error-type')}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-text-accent"
-            >
+            <TextLink href={docLink('/use-dify/debug/error-type')} target="_blank">
               {t(($) => $['common.learnMore'], { ns: 'workflow' })}
-            </a>
+            </TextLink>
           </div>
         </>
       )}
@@ -297,15 +291,9 @@ const StatusPanel: FC<ResultProps> = ({
                   })}
                 </div>
                 {pausedInputURLs.map((url) => (
-                  <a
-                    key={url}
-                    href={url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="system-xs-medium text-text-accent"
-                  >
+                  <TextLink key={url} href={url} target="_blank" className="system-xs-medium">
                     {url}
-                  </a>
+                  </TextLink>
                 ))}
               </div>
             )}

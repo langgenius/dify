@@ -1,10 +1,8 @@
 'use client'
-import type { FC } from 'react'
 import type { ExternalTraceRun } from './external-trace-row'
 import type { WorkflowRunInfo } from './workflow-tool-tracing-context'
 import type { NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import { use, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import formatNodeList from '@/app/components/workflow/run/utils/format-log'
@@ -33,14 +31,14 @@ function findExecution(nodes: NodeTracing[], id: string): NodeTracing | undefine
   }
 }
 
-const TracingPanel: FC<TracingPanelProps> = ({
+const TracingPanel = ({
   list,
   externalTraceRun,
   className,
   hideNodeInfo = false,
   hideNodeProcessDetail = false,
   workflowRun,
-}) => {
+}: TracingPanelProps) => {
   const parentTracing = use(WorkflowToolTracingContext)
   const currentWorkflowRun = workflowRun ?? parentTracing?.workflowRun
   const [workflowTool, setWorkflowTool] = useState<NodeTracing | null>(null)
@@ -81,6 +79,7 @@ const TracingPanel: FC<TracingPanelProps> = ({
       />
     ) : (
       <div
+        role="presentation"
         className={cn('py-2', className)}
         onClick={(e) => {
           e.stopPropagation()

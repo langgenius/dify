@@ -4,7 +4,6 @@ import type { ChatConfig, ChatItem, ChatItemInTree, OnSend } from '../types'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { RiArrowDownSLine, RiArrowUpSLine } from '@remixicon/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackWebAppEvent } from '@/app/components/base/amplitude/web-app-event'
@@ -106,6 +105,7 @@ const ChatWrapper = () => {
     handleSend,
     handleStop,
     handleSwitchSibling,
+    syncChatTree,
     prepareHumanInputSubmission,
     isResponding: respondingState,
     suggestedQuestions,
@@ -185,7 +185,14 @@ const ChatWrapper = () => {
     setIsResponding(respondingState)
   }, [respondingState, setIsResponding])
 
-  // Resume paused workflows when chat history is loaded
+  // Resume once when history arrives, including histories loaded after the initial render.
+  const syncedPrevChatTreeRef = useRef(appPrevChatTree)
+  const resumedWorkflowRef = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    return () => {
+      resumedWorkflowRef.current = undefined
+    }
+  }, [])
   useEffect(() => {
     if (!appPrevChatTree || appPrevChatTree.length === 0) return
 
@@ -211,6 +218,17 @@ const ChatWrapper = () => {
 
     // Only resume the last paused workflow
     if (lastPausedNode) {
+      const key = JSON.stringify([
+        currentConversationId,
+        lastPausedNode.id,
+        lastPausedNode.workflow_run_id,
+      ])
+      if (resumedWorkflowRef.current === key) return
+      if (syncedPrevChatTreeRef.current !== appPrevChatTree) {
+        if (!syncChatTree(appPrevChatTree)) return
+        syncedPrevChatTreeRef.current = appPrevChatTree
+      }
+      resumedWorkflowRef.current = key
       handleSwitchSibling(lastPausedNode.id, {
         onGetSuggestedQuestions: (responseItemId) =>
           fetchSuggestedQuestions(responseItemId, appSourceType, appId),
@@ -218,7 +236,15 @@ const ChatWrapper = () => {
         isPublicAPI: appSourceType === AppSourceType.webApp,
       })
     }
-  }, [])
+  }, [
+    appPrevChatTree,
+    currentConversationId,
+    handleSwitchSibling,
+    syncChatTree,
+    appSourceType,
+    appId,
+    handleNewConversationCompleted,
+  ])
 
   const [hasSent, setHasSent] = useState(false)
   const [prevConversationId, setPrevConversationId] = useState(currentConversationId)
@@ -282,7 +308,7 @@ const ChatWrapper = () => {
         ? chatItem
         : chatList.find((item) => item.id === chatItem.parentMessageId)!
       const parentAnswer = chatList.find((item) => item.id === question.parentMessageId)
-      doSend(
+      void doSend(
         editedQuestion ? editedQuestion.message : question.content,
         editedQuestion ? editedQuestion.files : question.message_files,
         true,
@@ -379,12 +405,12 @@ const ChatWrapper = () => {
           >
             {descExpanded ? (
               <>
-                <RiArrowUpSLine className="size-3" />
+                <span aria-hidden="true" className="i-ri-arrow-up-s-line size-3" />
                 {t(($) => $['chat.collapse'], { ns: 'share' })}
               </>
             ) : (
               <>
-                <RiArrowDownSLine className="size-3" />
+                <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3" />
                 {t(($) => $['chat.expand'], { ns: 'share' })}
               </>
             )}
@@ -459,10 +485,7 @@ const ChatWrapper = () => {
       </div>
     )
   }, [
-    appData?.site.icon,
-    appData?.site.icon_background,
-    appData?.site.icon_type,
-    appData?.site.icon_url,
+    appData?.site,
     chatList,
     collapsed,
     currentConversationId,
@@ -575,7 +598,7 @@ const ChatWrapper = () => {
           showConnectionRepair ? (
             <DialogTrigger
               handle={connectionDialogHandle}
-              className="size-full rounded-xl focus-visible:ring-0 focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+              className="size-full rounded-xl focus-visible:-outline-offset-2"
             >
               <span className="sr-only">
                 {t(($) => $['connections.configure.title'], { ns: 'share' })}

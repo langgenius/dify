@@ -66,9 +66,12 @@ const SVGRenderer = ({ content }: { content: string }) => {
           margin: '0 auto',
         }}
       />
-      {imagePreview && (
-        <ImagePreview url={imagePreview} title="Preview" onCancel={() => setImagePreview('')} />
-      )}
+      <ImagePreview
+        open={Boolean(imagePreview)}
+        url={imagePreview}
+        title="Preview"
+        onCancel={() => setImagePreview('')}
+      />
     </>
   )
 }

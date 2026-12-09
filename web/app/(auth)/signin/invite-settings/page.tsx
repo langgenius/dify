@@ -1,5 +1,5 @@
 'use client'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -25,9 +25,9 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
 import { TimezoneCombobox } from '@/features/account-profile/timezone-combobox'
 import useDocumentTitle from '@/hooks/use-document-title'
-import { i18n } from '@/i18n'
 import { setLocaleOnClient } from '@/i18n/client'
 import { languages } from '@/i18n/language'
+import { defaultLocale } from '@/i18n/locale'
 import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { isUnauthorizedError } from '@/service/http-error'
@@ -35,7 +35,7 @@ import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
 import { getBrowserTimezone } from '@/utils/timezone'
 import { basePath } from '@/utils/var'
-import { resolvePostLoginRedirect } from '../utils/post-login-redirect'
+import { resolvePostLoginRedirect } from '../_utils/post-login-redirect'
 
 const languageItems = languages
   .filter((item) => item.supported)
@@ -44,7 +44,7 @@ const languageItems = languages
 const getInitialLanguage = (locale: Locale): Locale => {
   if (languageItems.some((item) => item.value === locale)) return locale
 
-  return i18n.defaultLocale
+  return defaultLocale
 }
 
 export default function InviteSettingsPage() {
@@ -144,7 +144,7 @@ export default function InviteSettingsPage() {
       }
       if (res.result === 'success') {
         // Tokens are now stored in cookies by the backend
-        if (requiresAccountSetup) await setLocaleOnClient(language!)
+        if (requiresAccountSetup) await setLocaleOnClient(language)
         queryClient.removeQueries({ queryKey: consoleQuery.activate.check.get.key() })
         await queryClient.resetQueries({ queryKey: consoleQuery.account.profile.get.key() })
         replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)

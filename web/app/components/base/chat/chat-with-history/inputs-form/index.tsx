@@ -1,15 +1,14 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import InputsFormContent from '@/app/components/base/chat/chat-with-history/inputs-form/content'
 import { useChatWithHistoryContext } from '../context'
 
-type Props = Readonly<{
+type Props = {
   collapsed: boolean
   setCollapsed: (collapsed: boolean) => void
-}>
+}
 
 const InputsFormNode = ({ collapsed, setCollapsed }: Props) => {
   const { t } = useTranslation(['common', 'share'])

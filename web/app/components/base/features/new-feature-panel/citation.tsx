@@ -1,16 +1,15 @@
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import { produce } from 'immer'
-import * as React from 'react'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import FeatureCard from '@/app/components/base/features/new-feature-panel/feature-card'
 import { FeatureEnum } from '@/app/components/base/features/types'
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   onChange?: OnFeaturesChange
-}>
+}
 
 const Citation = ({ disabled, onChange }: Props) => {
   const { t } = useTranslation(['appDebug'])
@@ -45,7 +44,7 @@ const Citation = ({ disabled, onChange }: Props) => {
       }
       title={t(($) => $['feature.citation.title'], { ns: 'appDebug' })}
       value={!!features.citation?.enabled}
-      description={t(($) => $['feature.citation.description'], { ns: 'appDebug' })!}
+      description={t(($) => $['feature.citation.description'], { ns: 'appDebug' })}
       onChange={(state) => handleChange(FeatureEnum.citation, state)}
       disabled={disabled}
     />

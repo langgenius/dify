@@ -140,7 +140,7 @@ it('marks the selected file as failed when upload rejects', async () => {
   expect(toastMocks.call).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }))
 })
 
-it.each([1, 2])('accepts one dropped file and rejects multiple files (%s)', async (count) => {
+function dropCsvFiles(count: number) {
   const { updateFile } = setup()
   // Synthetic drops exercise the OS file-data contract, not native drag gesture generation.
   fireEvent.drop(screen.getByText(/batchModal.csvUploadTitle/), {
@@ -149,20 +149,26 @@ it.each([1, 2])('accepts one dropped file and rejects multiple files (%s)', asyn
       files: Array.from({ length: count }, (_, i) => createFile(`records-${i}.csv`)),
     },
   })
-  if (count === 1) {
-    await waitFor(() =>
-      expect(updateFile).toHaveBeenLastCalledWith(expect.objectContaining({ progress: 100 })),
-    )
-    expect(mockUpload).toHaveBeenCalledOnce()
-  } else {
-    expect(mockUpload).not.toHaveBeenCalled()
-    expect(toastMocks.call).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'error',
-        message: 'datasetCreation.stepOne.uploader.validation.count',
-      }),
-    )
-  }
+  return updateFile
+}
+
+it('accepts a single dropped CSV file', async () => {
+  const updateFile = dropCsvFiles(1)
+  await waitFor(() =>
+    expect(updateFile).toHaveBeenLastCalledWith(expect.objectContaining({ progress: 100 })),
+  )
+  expect(mockUpload).toHaveBeenCalledOnce()
+})
+
+it('rejects multiple dropped CSV files', () => {
+  dropCsvFiles(2)
+  expect(mockUpload).not.toHaveBeenCalled()
+  expect(toastMocks.call).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: 'error',
+      message: 'datasetCreation.stepOne.uploader.validation.count',
+    }),
+  )
 })
 
 it('shows a type error and keeps the file when a non-CSV file is dropped', async () => {

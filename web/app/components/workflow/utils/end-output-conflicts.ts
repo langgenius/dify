@@ -86,7 +86,10 @@ type OutputOccurrence = { nodeId: string; valueType?: VarType }
 
 const getScopeId = (node: Node) => node.parentId ?? ''
 
-const buildScopeGraph = (nodes: Node[], edges: Edge[]): ScopeGraph => {
+export type EndOutputConflictEdge = Pick<Edge, 'source' | 'target'> &
+  Partial<Pick<Edge, 'sourceHandle' | 'data'>>
+
+const buildScopeGraph = (nodes: Node[], edges: readonly EndOutputConflictEdge[]): ScopeGraph => {
   const nodeIds = nodes.map((node) => node.id)
   const inScope = new Set(nodeIds)
   const outgoing = new Map<string, { handle: string; target: string }[]>()
@@ -328,7 +331,7 @@ const areOutputTypesCompatible = (a?: VarType, b?: VarType) => {
 /**
  * Returns the clashing output variables per Output node id. See `EndOutputConflict` for the two kinds.
  */
-export const getEndOutputConflicts = (nodes: Node[], edges: Edge[]) => {
+export const getEndOutputConflicts = (nodes: Node[], edges: readonly EndOutputConflictEdge[]) => {
   const conflicts = new Map<string, EndOutputConflict[]>()
   const endNodes = nodes.filter((node) => node.data.type === BlockEnum.End)
   if (endNodes.length === 0) return conflicts

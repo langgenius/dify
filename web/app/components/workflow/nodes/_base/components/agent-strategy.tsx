@@ -28,6 +28,7 @@ import {
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ListEmpty from '@/app/components/base/list-empty'
+import { TextLink } from '@/app/components/base/text-link'
 import {
   FormTypeEnum,
   ModelTypeEnum,
@@ -36,8 +37,7 @@ import { useDefaultModel } from '@/app/components/header/account-setting/model-p
 import Form from '@/app/components/header/account-setting/model-provider-page/model-modal/Form'
 import { useDocLink } from '@/context/i18n'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
-import Link from '@/next/link'
-import { useWorkflowStore } from '../../../store'
+import { useWorkflowStore } from '../../../store/workflow'
 import { AgentStrategySelector } from './agent-strategy-selector'
 import Field from './field'
 import Editor from './prompt/editor'
@@ -247,6 +247,8 @@ export const AgentStrategy = memo((props: AgentStrategyProps) => {
             </Field>
           )
         }
+        default:
+          return undefined
       }
     },
   ]
@@ -281,14 +283,9 @@ export const AgentStrategy = memo((props: AgentStrategyProps) => {
           description={
             <div className="text-xs text-text-tertiary">
               {t(($) => $['nodes.agent.strategy.configureTipDesc'], { ns: 'workflowAgent' })} <br />
-              <Link
-                href={docLink('/use-dify/nodes/agent')}
-                className="text-text-accent-secondary"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
+              <TextLink href={docLink('/use-dify/nodes/agent')} target="_blank">
                 {t(($) => $['nodes.agent.learnMore'], { ns: 'workflowAgent' })}
-              </Link>
+              </TextLink>
             </div>
           }
         />

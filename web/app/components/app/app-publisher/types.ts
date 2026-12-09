@@ -11,17 +11,12 @@ export type AppPublisherPublishOptions = {
 }
 
 type AppPublisherPublishHandler =
-  | ((
-      params?: AppPublisherPublishParams,
-      options?: AppPublisherPublishOptions,
-    ) => Promise<unknown> | unknown)
-  | ((params?: unknown, options?: AppPublisherPublishOptions) => Promise<unknown> | unknown)
+  | ((params?: AppPublisherPublishParams, options?: AppPublisherPublishOptions) => unknown)
+  | ((params?: unknown, options?: AppPublisherPublishOptions) => unknown)
 
-type AppPublisherRestoreHandler = () => Promise<unknown> | unknown
+type AppPublisherRestoreHandler = () => unknown
 
-type AppPublisherWorkflowKindChangeHandler = (
-  targetKind: WorkflowKind,
-) => Promise<unknown> | unknown
+type AppPublisherWorkflowKindChangeHandler = (targetKind: WorkflowKind) => unknown
 
 export type AppPublisherProps = Pick<PopoverContentProps, 'alignOffset'> & {
   appId: string
