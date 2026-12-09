@@ -1,7 +1,6 @@
-import type { FC } from 'react'
-import type { SortField, SortOrder } from '../hooks'
+import type { SortField, SortOrder } from '../hooks/use-document-sort'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 
 type SortHeaderProps = {
   field: Exclude<SortField, null>
@@ -11,8 +10,8 @@ type SortHeaderProps = {
   onSort: (field: SortField) => void
 }
 
-const SortHeader: FC<SortHeaderProps> = React.memo(
-  ({ field, label, currentSortField, sortOrder, onSort }) => {
+const SortHeader = memo(
+  ({ field, label, currentSortField, sortOrder, onSort }: SortHeaderProps) => {
     const isActive = currentSortField === field
     const isDesc = isActive && sortOrder === 'desc'
 

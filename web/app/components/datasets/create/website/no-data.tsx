@@ -1,7 +1,7 @@
 'use client'
-import type { FC } from 'react'
+import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ENABLE_WEBSITE_FIRECRAWL,
@@ -13,18 +13,18 @@ import s from './index.module.css'
 
 const I18N_PREFIX = 'stepOne.website'
 
-type Props = Readonly<{
+type Props = {
   onConfig: () => void
   provider: DataSourceProvider
-}>
+}
 
-const NoData: FC<Props> = ({ onConfig, provider }) => {
+const NoData = ({ onConfig, provider }: Props) => {
   const { t } = useTranslation(['datasetCreation'])
 
   const providerConfig: Record<
     DataSourceProvider,
     {
-      emoji: React.ReactNode
+      emoji: ReactNode
       title: string
       description: string
     } | null
@@ -85,4 +85,4 @@ const NoData: FC<Props> = ({ onConfig, provider }) => {
     </>
   )
 }
-export default React.memo(NoData)
+export default memo(NoData)

@@ -19,7 +19,7 @@
   }
 
   .backdrop {
-    @apply absolute inset-0 block;
+    @apply absolute inset-0 block appearance-none border-0 bg-transparent p-0;
   }
 
   .menuTrigger {

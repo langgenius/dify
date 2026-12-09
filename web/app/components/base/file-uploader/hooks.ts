@@ -8,6 +8,17 @@ import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
+import { SupportUploadFileTypes } from '@/app/components/workflow/types'
+import { toast } from '@/app/notifications'
+import { isAppAccessError } from '@/features/app-access-error/state'
+import { useParams } from '@/next/navigation'
+import { consoleQuery } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
+import { webAppClient } from '@/service/webapp'
+import { TransferMethod } from '@/types/app'
+import { getErrorMessage } from '@/utils/error-message'
+import { formatFileSize } from '@/utils/format'
+import { isAbortError } from '@/utils/is-abort-error'
 import {
   AUDIO_SIZE_LIMIT,
   FILE_SIZE_LIMIT,
@@ -15,18 +26,7 @@ import {
   MAX_FILE_UPLOAD_LIMIT,
   SKILL_FILE_SIZE_LIMIT,
   VIDEO_SIZE_LIMIT,
-} from '@/app/components/base/file-uploader/constants'
-import { SupportUploadFileTypes } from '@/app/components/workflow/types'
-import { toast } from '@/app/notifications'
-import { isAppAccessError } from '@/features/app-access-error/state'
-import { useParams } from '@/next/navigation'
-import { uploadPublicRemoteFileInfo } from '@/service/common'
-import { consoleQuery } from '@/service/console'
-import { useRequestErrorDescriber } from '@/service/use-request-error-message'
-import { TransferMethod } from '@/types/app'
-import { getErrorMessage } from '@/utils/error-message'
-import { formatFileSize } from '@/utils/format'
-import { isAbortError } from '@/utils/is-abort-error'
+} from './constants'
 import { useFileStore } from './store'
 import { useFileUploadContext } from './upload-context'
 import { fileUpload, getSupportFileType, isAllowedFileExtension } from './utils'
@@ -186,7 +186,7 @@ export const useFile = (fileConfig: FileUpload, noNeedToCheckEnable = true) => {
         })
         setFiles(newFiles)
         const uploadParams: Parameters<typeof fileUpload>[0] = {
-          file: uploadingFile!.originalFile!,
+          file: uploadingFile.originalFile!,
           onProgressCallback: (progress) => {
             handleUpdateFile({ ...uploadingFile, progress })
           },
@@ -261,7 +261,7 @@ export const useFile = (fileConfig: FileUpload, noNeedToCheckEnable = true) => {
       if (uploadStrategy) remoteUpload = uploadStrategy.uploadRemote(url)
       else if (trialAppId)
         remoteUpload = uploadTrialRemoteFile({ params: { app_id: trialAppId }, body: { url } })
-      else if (params.token) remoteUpload = uploadPublicRemoteFileInfo(url)
+      else if (params.token) remoteUpload = webAppClient.remoteFiles.upload.post({ body: { url } })
       else remoteUpload = uploadConsoleRemoteFile({ body: { url } })
 
       remoteUpload
@@ -329,9 +329,9 @@ export const useFile = (fileConfig: FileUpload, noNeedToCheckEnable = true) => {
     ],
   )
 
-  const handleLoadFileFromLinkSuccess = useCallback(noop, [])
+  const handleLoadFileFromLinkSuccess = noop
 
-  const handleLoadFileFromLinkError = useCallback(noop, [])
+  const handleLoadFileFromLinkError = noop
 
   const handleClearFiles = useCallback(() => {
     const { setFiles } = fileStore.getState()

@@ -15,6 +15,7 @@ from pydantic import JsonValue, TypeAdapter, ValidationError
 
 from core.helper import ssrf_proxy
 from core.tools.errors import ToolSSRFError
+from services.knowledge_fs.errors import KnowledgeFSFailure
 from services.knowledge_fs.product_dto import (
     KnowledgeFSBatchTechnicalSummaryResponse,
     KnowledgeFSPublicFailureResponse,
@@ -214,12 +215,12 @@ class HTTPKnowledgeFSProductRemoteClient:
             if response.status_code == HTTPStatus.NOT_FOUND:
                 raise KnowledgeFSProductResourceNotFoundError(
                     "KnowledgeFS resource was not found",
-                    failure=_public_failure_from_response(response),
+                    failure=_failure_from_response(response),
                 )
             if not HTTPStatus.OK <= response.status_code < HTTPStatus.MULTIPLE_CHOICES:
                 raise KnowledgeFSProductRemoteError(
                     f"KnowledgeFS returned HTTP {response.status_code}",
-                    failure=_public_failure_from_response(response),
+                    failure=_failure_from_response(response),
                 )
             try:
                 return _JSON_ADAPTER.validate_python(response.json())
@@ -304,12 +305,12 @@ class HTTPKnowledgeFSProductRemoteClient:
             if response.status_code == HTTPStatus.NOT_FOUND:
                 raise KnowledgeFSProductResourceNotFoundError(
                     "KnowledgeFS resource was not found",
-                    failure=_public_failure_from_response(response),
+                    failure=_failure_from_response(response),
                 )
             if not HTTPStatus.OK <= response.status_code < HTTPStatus.MULTIPLE_CHOICES:
                 raise KnowledgeFSProductRemoteError(
                     f"KnowledgeFS returned HTTP {response.status_code}",
-                    failure=_public_failure_from_response(response),
+                    failure=_failure_from_response(response),
                 )
             try:
                 return _JSON_ADAPTER.validate_python(response.json())
@@ -507,12 +508,12 @@ class HTTPKnowledgeFSProductRemoteClient:
             if response.status_code == HTTPStatus.NOT_FOUND:
                 raise KnowledgeFSProductResourceNotFoundError(
                     "KnowledgeFS resource was not found",
-                    failure=_public_failure_from_response(response),
+                    failure=_failure_from_response(response),
                 )
             if not HTTPStatus.OK <= response.status_code < HTTPStatus.MULTIPLE_CHOICES:
                 raise KnowledgeFSProductRemoteError(
                     f"KnowledgeFS returned HTTP {response.status_code}",
-                    failure=_public_failure_from_response(response),
+                    failure=_failure_from_response(response),
                 )
             try:
                 return _JSON_ADAPTER.validate_python(response.json())
@@ -526,7 +527,7 @@ def _request_rejected(response: httpx.Response) -> KnowledgeFSProductRequestReje
     status_code = cast(Literal[400, 403, 409, 413, 422, 429, 503, 504], response.status_code)
     return KnowledgeFSProductRequestRejectedError(
         status_code=status_code,
-        failure=_public_failure_from_response(response),
+        failure=_failure_from_response(response),
         violations=_public_violations_from_response(response),
     )
 
@@ -585,6 +586,11 @@ def _public_failure_from_response(response: httpx.Response) -> KnowledgeFSPublic
         return KnowledgeFSPublicFailureResponse.model_validate(failure)
     except ValueError:
         return None
+
+
+def _failure_from_response(response: httpx.Response) -> KnowledgeFSFailure | None:
+    failure = _public_failure_from_response(response)
+    return failure.as_failure() if failure is not None else None
 
 
 def _log_upstream_rejection(*, operation_id: str, trace_id: str, response: httpx.Response) -> None:

@@ -19,8 +19,15 @@ from services.knowledge_agent.mcp_server import (
     _Tool,
 )
 from services.knowledge_fs.product_dto import KnowledgeFSCatQuery, KnowledgeFSListQuery
-from services.knowledge_fs.tidy_dto import KnowledgeFSTidyFindingQuery, TidyFindingKind, TidyFindingStatus
-from tests.helpers.unit.knowledge_agent import FakeKnowledgeFacade, SpaceListing, json_rows
+from services.knowledge_fs.tidy.contracts import TIDY_FINDING_CURSOR_PATTERN, TidyFindingKind, TidyFindingStatus
+from tests.helpers.unit.knowledge_agent import (
+    FakeKnowledgeDocumentDetail,
+    FakeKnowledgeDocuments,
+    FakeKnowledgeFacade,
+    FakeKnowledgeTidy,
+    SpaceListing,
+    json_rows,
+)
 
 PRINCIPAL = KnowledgeAgentPrincipal(
     account_id="acct",
@@ -79,6 +86,9 @@ def _server() -> tuple[KnowledgeAgentMcpServer, FakeKnowledgeFacade, list[dict[s
     events: list[dict[str, object]] = []
     server = KnowledgeAgentMcpServer(
         facade=facade,
+        document_detail=FakeKnowledgeDocumentDetail(facade),
+        documents=FakeKnowledgeDocuments(facade),
+        tidy=FakeKnowledgeTidy(facade),
         spaces=GrantedSpaces(),
         names=NoNames(),
         console_url="https://cloud.dify.test",
@@ -226,7 +236,7 @@ def test_advertised_schemas_and_validation_agree_on_names_and_literals() -> None
     }
     assert search["properties"]["mode"]["enum"] == ["fast", "deep", "research"]
     tidy = advertised["list_tidy_findings"]["properties"]
-    # The Tidy values come from the Tidy DTOs, not from a second list here, and are plain strings.
+    # The Tidy values come from the Tidy contracts, not from a second list here, and are plain strings.
     assert tidy["kind"]["enum"] == [kind.value for kind in TidyFindingKind] == ["duplicate", "similar", "conflict"]
     assert tidy["status"]["enum"] == [status.value for status in TidyFindingStatus]
     assert tidy["status"]["enum"] == ["open", "dismissed", "reviewed", "disabled", "outdated"]
@@ -274,10 +284,7 @@ def test_arguments_the_knowledge_service_would_refuse_are_invalid_arguments_not_
 def test_the_advertised_schema_carries_the_constraints_of_the_queries_the_tools_build() -> None:
     advertised = _advertised()
     cursor = advertised["list_tidy_findings"]["properties"]["cursor"]
-    assert (
-        cursor["pattern"]
-        == KnowledgeFSTidyFindingQuery.model_json_schema()["properties"]["cursor"]["anyOf"][0]["pattern"]
-    )
+    assert cursor["pattern"] == TIDY_FINDING_CURSOR_PATTERN
     # Every path a tool accepts is one the KnowledgeFS queries accept.
     for tool, query in (
         ("browse", KnowledgeFSListQuery),
@@ -301,9 +308,9 @@ def _call_arguments_valid(tool: str, arguments: dict[str, object]) -> bool:
 
 def test_a_query_refused_after_the_tool_model_accepted_it_is_still_a_readable_argument_error() -> None:
     """The safety net behind the argument models: a refused query never becomes a generic failure."""
-    with pytest.raises(KnowledgeAgentToolError, match=r"^Invalid arguments: cursor: "):
-        _downstream(KnowledgeFSTidyFindingQuery, {"status": "open", "cursor": "abc"})
-    assert _downstream(KnowledgeFSTidyFindingQuery, {"status": "open", "cursor": "a" * 64}).cursor == "a" * 64
+    with pytest.raises(KnowledgeAgentToolError, match=r"^Invalid arguments: path: "):
+        _downstream(KnowledgeFSListQuery, {"path": "relative/path"})
+    assert _downstream(KnowledgeFSListQuery, {"path": "/knowledge/a"}).path == "/knowledge/a"
 
 
 def test_every_advertised_tool_has_a_handler_and_no_handler_is_unadvertised() -> None:

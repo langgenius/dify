@@ -318,7 +318,7 @@ def test_sync_draft_workflow_creates_draft_and_updates_input_fields(
     )
     retire_unowned = Mock()
     monkeypatch.setattr(
-        "services.snippet_service.WorkflowAgentRetirementService.retire_unowned",
+        "services.snippet_service.retire_unowned_workflow_agents",
         retire_unowned,
     )
     snippet = _snippet()
@@ -613,7 +613,7 @@ def test_restore_published_snippet_workflow_to_draft_copies_source_snapshot(
     )
     retire_unowned = Mock()
     monkeypatch.setattr(
-        "services.snippet_service.WorkflowAgentRetirementService.retire_unowned",
+        "services.snippet_service.retire_unowned_workflow_agents",
         retire_unowned,
     )
 
@@ -941,11 +941,11 @@ def test_delete_snippet_releases_last_owner_and_retries_archived_agent_cleanup_a
     cleanup_delay = Mock(side_effect=lambda **_kwargs: events.append("cleanup-hidden-app"))
     enqueue_collection = Mock(side_effect=lambda **_kwargs: events.append("enqueue-agent-purge"))
     monkeypatch.setattr(
-        "services.agent.retirement_service.remove_app_and_related_data_task.delay",
+        "extensions.application_services.agent_retirement.remove_app_and_related_data_task.delay",
         cleanup_delay,
     )
     monkeypatch.setattr(
-        "services.agent.retirement_service.enqueue_agent_resource_collection",
+        "extensions.application_services.agent_retirement.enqueue_agent_resource_collection",
         enqueue_collection,
     )
 
@@ -978,10 +978,10 @@ def test_delete_snippet_releases_last_owner_and_retries_archived_agent_cleanup_a
     cleanup_delay.assert_called_once_with(tenant_id=snippet.tenant_id, app_id="backing-app-1")
     enqueue_collection.assert_called_once_with(
         tenant_id=snippet.tenant_id,
-        workspace_ids=[],
-        binding_ids=[],
-        home_snapshot_ids=[],
-        purge_agent_ids=[agent.id],
+        workspace_ids=(),
+        binding_ids=(),
+        home_snapshot_ids=(),
+        purge_agent_ids=(agent.id,),
     )
 
 
@@ -1039,7 +1039,7 @@ def test_delete_snippet_keeps_agent_with_persisted_external_owner(
     sqlite_session.flush()
     cleanup_delay = Mock()
     monkeypatch.setattr(
-        "services.agent.retirement_service.remove_app_and_related_data_task.delay",
+        "extensions.application_services.agent_retirement.remove_app_and_related_data_task.delay",
         cleanup_delay,
     )
 

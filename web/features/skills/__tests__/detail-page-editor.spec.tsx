@@ -391,4 +391,45 @@ describe('SkillDetailPage editor', () => {
       )
     })
   }, 15000)
+
+  it('preserves the selected markdown mode across file switches', async () => {
+    const user = userEvent.setup()
+    mocks.skillDetail = createSkillDetail({
+      files: [
+        ...createSkillDetail().files!,
+        {
+          id: 'file-2',
+          path: 'references/guide.md',
+          kind: 'file',
+          storage: 'text',
+          mime_type: 'text/markdown',
+          content: '# Guide content',
+          tool_file_id: null,
+          size: 15,
+          hash: 'hash-2',
+        },
+      ],
+    })
+
+    renderSkillDetailPage()
+
+    await screen.findByText('skill.skillManagement.detail.builder.title')
+    await user.click(
+      screen.getByRole('radio', { name: 'skill.skillManagement.detail.markdownSourceMode' }),
+    )
+    expect(
+      screen.getByRole('radio', { name: 'skill.skillManagement.detail.markdownSourceMode' }),
+    ).toBeChecked()
+
+    await user.click(getFileTreeButton('references/guide.md'))
+    expect(
+      await screen.findByRole('radio', { name: 'skill.skillManagement.detail.markdownSourceMode' }),
+    ).toBeChecked()
+    expect(screen.getByDisplayValue('# Guide content')).toBeInTheDocument()
+
+    await user.click(getFileTreeButton('SKILL.md'))
+    expect(
+      await screen.findByRole('radio', { name: 'skill.skillManagement.detail.markdownSourceMode' }),
+    ).toBeChecked()
+  })
 })

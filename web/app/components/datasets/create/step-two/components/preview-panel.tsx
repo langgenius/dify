@@ -1,13 +1,12 @@
 'use client'
 
 import type { IndexingEstimateResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { ComponentProps, FC } from 'react'
-import type { ParentChildConfig } from '../hooks'
+import type { ComponentProps } from 'react'
+import type { ParentChildConfig } from '../hooks/use-segmentation-state'
 import type { DataSourceType } from '@/models/datasets'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiSearchEyeLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import FloatRightContainer from '@/app/components/base/float-right-container'
 import {
   SkeletonContainer,
@@ -45,7 +44,7 @@ type PreviewPanelProps = {
   onPickerChange: (selected: { id: string; name: string }) => void
 }
 
-export const PreviewPanel: FC<PreviewPanelProps> = ({
+export const PreviewPanel = ({
   isBelowSm,
   isOpen,
   onClose,
@@ -60,7 +59,7 @@ export const PreviewPanel: FC<PreviewPanelProps> = ({
   isIdle,
   isPending,
   onPickerChange,
-}) => {
+}: PreviewPanelProps) => {
   const { t } = useTranslation(['common', 'datasetCreation'])
 
   return (
@@ -92,9 +91,7 @@ export const PreviewPanel: FC<PreviewPanelProps> = ({
             )}
             <div className="flex min-w-0 flex-wrap items-center gap-1">
               <PreviewDocumentPicker
-                files={
-                  pickerFiles as Array<Required<{ id: string; name: string; extension: string }>>
-                }
+                files={pickerFiles}
                 onChange={onPickerChange}
                 value={isSetting ? pickerFiles[0] : pickerValue}
               />
@@ -181,7 +178,10 @@ export const PreviewPanel: FC<PreviewPanelProps> = ({
         {isIdle && (
           <div className="flex size-full items-center justify-center">
             <div className="flex flex-col items-center justify-center gap-3">
-              <RiSearchEyeLine className="size-10 text-text-empty-state-icon" />
+              <span
+                aria-hidden="true"
+                className="i-ri-search-eye-line size-10 text-text-empty-state-icon"
+              />
               <p className="text-sm text-text-tertiary">
                 {t(($) => $['stepTwo.previewChunkTip'], { ns: 'datasetCreation' })}
               </p>

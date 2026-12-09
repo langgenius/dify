@@ -1,8 +1,8 @@
 import type { SnippetWorkflow } from '@/types/snippet'
-import { queryOptions, useQuery } from '@tanstack/react-query'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import isEqual from 'fast-deep-equal'
 import { useEffect, useMemo, useState } from 'react'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
@@ -52,42 +52,27 @@ export const useSnippetInit = (snippetId: string) => {
   const workflowStore = useWorkflowStore()
   const snippetApiDetail = useQuery(
     consoleQuery.workspaces.current.customizedSnippets.bySnippetId.get.queryOptions({
-      input: { params: { snippet_id: snippetId } },
-      enabled: !!snippetId,
+      input: snippetId ? { params: { snippet_id: snippetId } } : skipToken,
     }),
   )
   const [draftWorkflowState, setDraftWorkflowState] = useState<DraftWorkflowState>({
     snippetId: '',
     isLoaded: false,
   })
-  const defaultBlockConfigsOptions =
+  const defaultBlockConfigsQuery = useQuery(
     consoleQuery.snippets.bySnippetId.workflows.defaultWorkflowBlockConfigs.get.queryOptions({
-      input: { params: { snippet_id: snippetId } },
-      enabled: !!snippetId,
+      input: snippetId ? { params: { snippet_id: snippetId } } : skipToken,
+    }),
+  )
+  const publishedWorkflowQuery = useQuery(snippetPublishedWorkflowQueryOptions(snippetId))
+
+  useEffect(() => {
+    if (defaultBlockConfigsQuery.data === undefined) return
+
+    workflowStore.setState({
+      nodesDefaultConfigs: normalizeNodesDefaultConfigs(defaultBlockConfigsQuery.data),
     })
-  useQuery(
-    queryOptions({
-      ...defaultBlockConfigsOptions,
-      queryFn: async (context) => {
-        const nodesDefaultConfigs = await defaultBlockConfigsOptions.queryFn(context)
-        workflowStore.setState({
-          nodesDefaultConfigs: normalizeNodesDefaultConfigs(nodesDefaultConfigs),
-        })
-        return nodesDefaultConfigs
-      },
-    }),
-  )
-  const publishedWorkflowOptions = snippetPublishedWorkflowQueryOptions(snippetId)
-  const publishedWorkflowQuery = useQuery(
-    queryOptions({
-      ...publishedWorkflowOptions,
-      queryFn: async (context) => {
-        const publishedWorkflow = await publishedWorkflowOptions.queryFn(context)
-        if (publishedWorkflow) workflowStore.getState().setPublishedAt(publishedWorkflow.created_at)
-        return publishedWorkflow
-      },
-    }),
-  )
+  }, [defaultBlockConfigsQuery.data, workflowStore])
 
   useEffect(() => {
     if (publishedWorkflowQuery.isLoading) return
@@ -168,7 +153,6 @@ export const useSnippetInit = (snippetId: string) => {
   ])
 
   return {
-    ...snippetApiDetail,
     data,
     isLoading:
       snippetApiDetail.isLoading || publishedWorkflowQuery.isLoading || isDraftWorkflowLoading,

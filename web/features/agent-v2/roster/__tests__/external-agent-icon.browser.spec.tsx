@@ -174,6 +174,28 @@ it('keeps nested emoji drafts local, discards both cancellation scopes, and comm
   expect(uploadImage()).not.toHaveBeenCalled()
 })
 
+it('disables Save when the original icon and background are restored', async () => {
+  await setup()
+  await openEdit()
+  const save = edit().getByRole('button', { name: 'Save', exact: true })
+  await expect.element(save).toBeDisabled()
+
+  await avatar().click()
+  await chooseCoolGreen()
+  await picker().getByRole('button', { name: 'OK', exact: true }).click()
+  await expect.element(save).toBeEnabled()
+
+  await avatar().click()
+  await picker()
+    .getByRole('combobox', { name: 'Search emoji...', exact: true })
+    .fill('Grinning face')
+  await picker().getByRole('gridcell', { name: 'Grinning face', exact: true }).click()
+  await picker().getByRole('radio', { name: 'Red', exact: true }).click()
+  await picker().getByRole('button', { name: 'OK', exact: true }).click()
+  await expect.element(save).toBeDisabled()
+  expect(info()).not.toHaveBeenCalled()
+})
+
 it('saves an image file ID and displays the server icon URL after saving and reloading', async () => {
   const rendered = await setup()
   await openEdit()

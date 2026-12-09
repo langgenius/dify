@@ -1,11 +1,10 @@
 'use client'
-import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useCSVDownloader } from 'react-papaparse'
 import { useLocale } from '#i18n'
 import { LanguagesSupported } from '@/i18n/language'
 import { ChunkingMode } from '@/models/datasets'
+import { downloadCsv } from '@/utils/csv'
 
 const CSV_TEMPLATE_QA_EN = [
   ['question', 'answer'],
@@ -20,10 +19,9 @@ const CSV_TEMPLATE_QA_CN = [
 const CSV_TEMPLATE_EN = [['segment content'], ['content1'], ['content2']]
 const CSV_TEMPLATE_CN = [['分段内容'], ['内容 1'], ['内容 2']]
 
-const CSVDownload: FC<{ docForm: ChunkingMode }> = ({ docForm }) => {
+const CSVDownload = ({ docForm }: { docForm: ChunkingMode }) => {
   const { t } = useTranslation(['datasetDocuments', 'share'])
   const locale = useLocale()
-  const { CSVDownloader, Type } = useCSVDownloader()
 
   const getTemplate = () => {
     if (locale === LanguagesSupported[1]) {
@@ -96,19 +94,15 @@ const CSVDownload: FC<{ docForm: ChunkingMode }> = ({ docForm }) => {
           </table>
         )}
       </div>
-      <CSVDownloader
-        className="mt-2 block cursor-pointer"
-        type={Type.Link}
-        filename="template"
-        bom={true}
-        data={getTemplate()}
+      <button
+        type="button"
+        className="mt-2 flex h-4.5 items-center space-x-1 text-xs font-medium text-text-accent"
+        onClick={() => downloadCsv({ data: getTemplate(), fileName: 'template' })}
       >
-        <div className="flex h-4.5 items-center space-x-1 text-xs font-medium text-text-accent">
-          <span aria-hidden className="me-1 i-custom-vender-solid-general-download-02 size-3" />
-          {t(($) => $['list.batchModal.template'], { ns: 'datasetDocuments' })}
-        </div>
-      </CSVDownloader>
+        <span aria-hidden className="me-1 i-custom-vender-solid-general-download-02 size-3" />
+        {t(($) => $['list.batchModal.template'], { ns: 'datasetDocuments' })}
+      </button>
     </div>
   )
 }
-export default React.memo(CSVDownload)
+export default memo(CSVDownload)

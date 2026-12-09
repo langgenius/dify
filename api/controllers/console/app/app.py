@@ -166,10 +166,13 @@ class RecentAppListQuery(BaseModel):
 
 
 class AppListQuery(AppListBaseQuery):
-    pass
+    published: bool | None = Field(
+        default=None,
+        description="Filter workflow and advanced-chat apps by whether they have a published version",
+    )
 
 
-class StarredAppListQuery(AppListBaseQuery):
+class StarredAppListQuery(AppListQuery):
     pass
 
 

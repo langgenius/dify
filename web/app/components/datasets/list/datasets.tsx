@@ -25,7 +25,7 @@ const DATASET_GRID_CLASS_NAME = cn('content-start gap-2.5', MAIN_NAV_APP_CARD_GR
 
 type DatasetListQuery = UseInfiniteQueryResult<InfiniteData<DatasetListResponse, number>>
 
-type Props = Readonly<{
+type Props = {
   datasetList: DatasetListQuery['data'] | null
   fetchNextPage: DatasetListQuery['fetchNextPage']
   hasNextPage: DatasetListQuery['hasNextPage']
@@ -38,7 +38,7 @@ type Props = Readonly<{
   stepByStepTourActionMenuHighlightPart?: string
   stepByStepTourActionMenuOpen?: boolean
   stepByStepTourCardTarget?: string
-}>
+}
 
 const Datasets = ({
   datasetList,
@@ -115,7 +115,6 @@ const Datasets = ({
         datasets.length > 0 && (
           <ul
             // Safari list semantics: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/list-style#accessibility
-            // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Dify's preflight removes list markers.
             role="list"
             aria-label={t(($) => $.knowledge, { ns: 'dataset' })}
             className={DATASET_GRID_CLASS_NAME}

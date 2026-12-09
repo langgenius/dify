@@ -1,14 +1,21 @@
+import type { ExternalAgentWorkflowBinding } from '../types'
 import type { WorkflowDataUpdater } from '@/app/components/workflow/types'
 import { page, userEvent } from 'vite-plus/test/browser'
+import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 import { consoleClient } from '@/service/console'
 import { createDeferred } from '@/test/deferred'
+import { isExternalAgentWorkflowPreviewData } from '../types'
 import {
   createExternalAgentWorkflowGraph,
   createSerializedWorkflowDraftStorage,
   renderExternalAgentWorkflow,
 } from './preview-browser-fixture'
-import { setupWorkflowPreviewApi, workflowPreviewAppId } from './workflow-api-fixtures'
+import {
+  setupWorkflowPreviewApi,
+  workflowExternalAgents,
+  workflowPreviewAppId,
+} from './workflow-api-fixtures'
 import 'reactflow/dist/style.css'
 
 // boundary: use the fixture’s real I18nextProvider resources instead of the global translator double.
@@ -45,8 +52,153 @@ beforeEach(() => {
   draftApi.rebind.mockImplementation(storage.rebind)
 })
 
+it.each([
+  { scope: 'all matching nodes', includeMatching: true, hasStaleBinding: true },
+  { scope: 'only the current node', includeMatching: false, hasStaleBinding: false },
+])('persists the replacement for $scope', async ({ includeMatching, hasStaleBinding }) => {
+  const connectedAgent = workflowExternalAgents[0]!
+  const replacement = workflowExternalAgents[1]!
+  const original = {
+    workspace_id: connectedAgent.tenant_id,
+    agent_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    display_name: 'Archived Review Agent',
+  }
+  const disconnected: ExternalAgentWorkflowBinding = {
+    binding_type: 'roster_agent',
+    agent_id: hasStaleBinding ? original.agent_id : null,
+    binding_epoch: hasStaleBinding ? 'previous-epoch' : null,
+    original_reference: original,
+  }
+  const graph = createExternalAgentWorkflowGraph({
+    nodeData: {
+      title: 'Current review',
+      agent_binding: disconnected,
+      agent_task: 'Review the contract terms.',
+    },
+  })
+  const current = graph.nodes.find((node) => node.id === 'external-agent')!
+  const addReviewNode = (id: string, binding: ExternalAgentWorkflowBinding, y: number) => {
+    graph.nodes.push(
+      createNode({
+        id,
+        position: { x: 340, y },
+        data: {
+          ...current.data,
+          title: id,
+          selected: false,
+          agent_binding: binding,
+          agent_task: 'Flag any unusual liability clauses.',
+          agent_declared_outputs: [{ name: 'liability_notes', type: 'string', required: true }],
+        },
+      }),
+    )
+  }
+  addReviewNode('matching', disconnected, 50)
+  addReviewNode(
+    'same-name',
+    {
+      ...disconnected,
+      agent_id: null,
+      binding_epoch: null,
+      original_reference: { ...original, agent_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' },
+    },
+    150,
+  )
+  addReviewNode(
+    'other-workspace',
+    {
+      ...disconnected,
+      agent_id: null,
+      binding_epoch: null,
+      original_reference: { ...original, workspace_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' },
+    },
+    250,
+  )
+  addReviewNode(
+    'connected',
+    {
+      binding_type: 'roster_agent',
+      agent_id: connectedAgent.id,
+      binding_epoch: 'connected-epoch',
+    },
+    350,
+  )
+  graph.edges.push(createEdge({ source: 'policy', target: 'matching' }))
+
+  const { panel } = await setup({ graph })
+  const agentField = panel.getByRole('group', { name: 'Agent', exact: true })
+  const connectionStatus = agentField.getByRole('status')
+  await expect.element(connectionStatus).toHaveTextContent('Agent not connected')
+  await expect.element(agentField.getByText(original.display_name, { exact: true })).toBeVisible()
+  expect(draftApi.save).not.toHaveBeenCalled()
+  const change = panel.getByRole('button', { name: 'Change', exact: true })
+  const picker = page.getByRole('dialog', { name: 'Select an agent', exact: true })
+  const scope = picker.getByRole('checkbox', {
+    name: 'Also connect 1 other unconnected node',
+    exact: true,
+  })
+  await change.click()
+  await expect.element(scope).toBeChecked()
+  await expect
+    .element(scope)
+    .toHaveAccessibleDescription('Previously used Archived Review Agent · This workflow')
+
+  await picker.getByRole('tab', { name: 'Dify', exact: true }).click()
+  await expect.element(scope).not.toBeInTheDocument()
+  await picker.getByRole('tab', { name: 'External', exact: true }).click()
+  await expect.element(scope).toBeChecked()
+  await scope.click()
+  await expect.element(scope).not.toBeChecked()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(picker).not.toBeInTheDocument()
+  await change.click()
+  await expect.element(scope).toBeChecked()
+  if (!includeMatching) await scope.click()
+  await expect.element(scope).toHaveAttribute('aria-checked', String(includeMatching))
+  await picker.getByRole('button', { name: /Document Review Agent/ }).click()
+  await expect.element(panel.getByRole('button', { name: /Document Review Agent/ })).toBeVisible()
+  await expect.element(connectionStatus).not.toBeInTheDocument()
+  expect(draftApi.rebind).toHaveBeenCalledWith({
+    params: { app_id: workflowPreviewAppId, node_id: 'external-agent' },
+    body: {
+      target_agent_id: replacement.id,
+      expected_hash: 'saved-1',
+      include_matching: includeMatching,
+    },
+  })
+
+  const draft = await readDraft()
+  const savedGraph = draft.graph as WorkflowDataUpdater
+  const bindings = Object.fromEntries(
+    savedGraph.nodes.flatMap((node) =>
+      isExternalAgentWorkflowPreviewData(node.data)
+        ? [[node.id, node.data.agent_binding?.agent_id]]
+        : [],
+    ),
+  )
+  expect(bindings).toEqual({
+    'external-agent': replacement.id,
+    matching: includeMatching ? replacement.id : null,
+    'same-name': null,
+    'other-workspace': null,
+    connected: connectedAgent.id,
+  })
+  expect(savedGraph.nodes.find((node) => node.id === 'external-agent')?.data).toMatchObject({
+    agent_task: 'Review the contract terms.',
+  })
+  expect(savedGraph.nodes.find((node) => node.id === 'matching')?.data).toMatchObject({
+    agent_task: 'Flag any unusual liability clauses.',
+    agent_declared_outputs: [{ name: 'liability_notes', type: 'string', required: true }],
+  })
+  expect(savedGraph.edges.map(({ source, target }) => [source, target])).toEqual(
+    graph.edges.map(({ source, target }) => [source, target]),
+  )
+})
+
 it('restores the external agent and its settings from a serialized draft after remounting the graph', async () => {
-  const { panel, unmount } = await setup()
+  const { panel, unmount } = await setup({
+    graph: createExternalAgentWorkflowGraph({ nodeData: { error_strategy: 'fail-branch' } }),
+  })
   await panel.getByRole('button', { name: 'Change', exact: true }).click()
   await page.getByRole('button', { name: /Document Review Agent/ }).click()
   const changed = page.getByRole('region', {
@@ -65,6 +217,7 @@ it('restores the external agent and its settings from a serialized draft after r
   await userEvent.tab()
   await changed.getByRole('textbox', { name: 'Retry interval', exact: true }).fill('45')
   await userEvent.tab()
+  await changed.getByRole('button', { name: 'Output Variables', exact: true }).click()
   await changed.getByRole('button', { name: 'New output', exact: true }).click()
   await changed.getByRole('textbox', { name: 'Field name', exact: true }).fill('review_notes')
   await changed.getByRole('button', { name: 'Confirm', exact: true }).click()
@@ -124,6 +277,7 @@ it('restores the external agent and its settings from a serialized draft after r
   await expect
     .element(restored.getByRole('textbox', { name: 'Agent task', exact: true }))
     .toHaveTextContent('Review the saved contract.')
+  await restored.getByRole('button', { name: 'Output Variables', exact: true }).click()
   await expect
     .element(restored.getByRole('button', { name: 'Delete review_notes', exact: true }))
     .toBeInTheDocument()
@@ -181,6 +335,7 @@ it('saves an edited default output, removes only the failure connection, and res
     await expect.element(canvas.getByRole('button', { name, exact: true })).toBeVisible()
   }
   await fallback.fill('The contract could not be reviewed. Please try again.')
+  await panel.getByRole('button', { name: 'Output Variables', exact: true }).click()
   await panel.getByText('text', { exact: true }).first().hover()
   await panel.getByRole('button', { name: 'Edit text', exact: true }).click()
   await panel.getByRole('textbox', { name: 'Field name', exact: true }).fill('summary')
@@ -258,7 +413,7 @@ it('edits a boolean output fallback through its switch and saves the boolean val
       },
     }),
   })
-  await panel.getByRole('button', { name: 'Fail Branch', exact: true }).click()
+  await panel.getByRole('button', { name: 'None', exact: true }).click()
   await page.getByRole('menuitemradio', { name: /^Default Value/ }).click()
   const approved = panel.getByRole('switch', { name: 'approved', exact: true })
   await expect.element(approved).not.toBeChecked()

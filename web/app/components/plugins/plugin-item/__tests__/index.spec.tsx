@@ -1,16 +1,10 @@
 import type { ReactElement, ReactNode } from 'react'
 import type { PluginDeclaration, PluginDetail } from '../../types'
-import { useQuery } from '@tanstack/react-query'
-import { screen, waitFor, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { consoleQuery } from '@/service/console'
-import { useInstalledPluginList } from '@/service/use-plugins'
-import { createCatalogModelFixture, createModelCatalogFixture } from '@/test/console/model-provider'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
-import { createPluginEntity } from '@/test/fixtures/plugin'
 import { PluginPageContext } from '../../plugin-page/context'
 import { PluginCategoryEnum, PluginSource } from '../../types'
 import PluginItem from '../index'
@@ -74,27 +68,6 @@ const render = (ui: ReactElement) => {
   return { ...rendered, rerender: (element: ReactElement) => rendered.rerender(wrap(element)) }
 }
 
-const requests = vi.hoisted(() => ({
-  categoryList: vi.fn(),
-  models: vi.fn(),
-  uninstall: vi.fn(),
-}))
-vi.mock('@/service/console', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
-  return {
-    ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'workspaces.current.plugin.byCategory.list.get': requests.categoryList,
-      'workspaces.current.models.modelTypes.byModelType.get': requests.models,
-    }),
-  }
-})
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  uninstallPlugin: requests.uninstall,
-}))
-
 const createPluginDeclaration = (
   overrides: Partial<PluginDeclaration> = {},
 ): PluginDeclaration => ({
@@ -150,82 +123,61 @@ const createPluginDetail = (overrides: Partial<PluginDetail> = {}): PluginDetail
   ...overrides,
 })
 
-let installedPlugins: ReturnType<typeof createPluginEntity>[] = []
-let modelCatalog: ReturnType<typeof createModelCatalogFixture>[] = []
-
-function InstalledPluginList({ category }: { category: PluginCategoryEnum }) {
-  const { data } = useInstalledPluginList({ category, staleTime: 0 })
-  const plugins = data?.plugins ?? []
-
-  return (
-    <output aria-label="installed plugin ids">
-      {plugins.map((plugin) => plugin.plugin_id).join(',') || 'none'}
-    </output>
-  )
-}
-
-function ModelCatalog() {
-  const { data = [] } = useQuery(
-    consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
-      input: { params: { model_type: ModelTypeEnum.textGeneration } },
-      select: (response) =>
-        response.data.flatMap((provider) => provider.models.map((model) => model.model)),
-    }),
-  )
-
-  return <output aria-label="model ids">{data.join(',') || 'none'}</output>
-}
-
 beforeEach(() => {
   vi.clearAllMocks()
-  installedPlugins = []
-  modelCatalog = []
-  requests.categoryList.mockImplementation(async () => ({
-    plugins: installedPlugins,
-    builtin_tools: [],
-    has_more: false,
-  }))
-  requests.models.mockImplementation(async () => ({ data: modelCatalog }))
-  requests.uninstall.mockResolvedValue({ success: true })
   mockTheme.mockReturnValue('light')
   mockEnableMarketplace.mockReturnValue(true)
   mockLangGeniusVersionInfo.mockReturnValue(createLangGeniusVersionInfo('1.0.0'))
 })
 
 describe('Installed plugin card', () => {
+  const renderPluginForSource = (source: PluginSource, label: string, version: string) => {
+    render(
+      <PluginItem
+        plugin={createPluginDetail({
+          source,
+          version: '2.0.0',
+          meta: { repo: 'owner/repo', version: '1.5.0', package: 'pkg.difypkg' },
+        })}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Test Plugin' })).toBeInTheDocument()
+    expect(screen.getByText('Test plugin description')).toBeInTheDocument()
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.getByText(version)).toBeInTheDocument()
+  }
+
   it.each([
-    { source: PluginSource.github, label: 'GitHub', version: '1.5.0', author: true },
-    { source: PluginSource.marketplace, label: 'marketplace', version: '2.0.0', author: true },
-    { source: PluginSource.local, label: 'Local Plugin', version: '2.0.0', author: false },
-    { source: PluginSource.debugging, label: 'Debugging Plugin', version: '2.0.0', author: false },
+    {
+      source: PluginSource.github,
+      label: 'GitHub',
+      version: '1.5.0',
+      href: 'https://github.com/owner/repo',
+    },
+    {
+      source: PluginSource.marketplace,
+      label: 'marketplace',
+      version: '2.0.0',
+      href: expect.stringContaining('/plugins/test-author/test-plugin'),
+    },
   ])(
-    'shows the source and correct installed version for $source plugins',
-    ({ source, label, version, author }) => {
-      render(
-        <PluginItem
-          plugin={createPluginDetail({
-            source,
-            version: '2.0.0',
-            meta: { repo: 'owner/repo', version: '1.5.0', package: 'pkg.difypkg' },
-          })}
-        />,
-      )
-      expect(screen.getByRole('button', { name: 'Test Plugin' })).toBeInTheDocument()
-      expect(screen.getByText('Test plugin description')).toBeInTheDocument()
-      expect(screen.getByText(label)).toBeInTheDocument()
-      expect(screen.getByText(version)).toBeInTheDocument()
-      expect(!!screen.queryByText('test-author')).toBe(author)
-      if (source === PluginSource.github)
-        expect(screen.getByRole('link', { name: /GitHub/ })).toHaveAttribute(
-          'href',
-          'https://github.com/owner/repo',
-        )
-      else if (source === PluginSource.marketplace)
-        expect(screen.getByRole('link', { name: /marketplace/ })).toHaveAttribute(
-          'href',
-          expect.stringContaining('/plugins/test-author/test-plugin'),
-        )
-      else expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    'shows the source, author, link, and installed version for $source plugins',
+    ({ source, label, version, href }) => {
+      renderPluginForSource(source, label, version)
+      expect(screen.getByText('test-author')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: new RegExp(label) })).toHaveAttribute('href', href)
+    },
+  )
+
+  it.each([
+    { source: PluginSource.local, label: 'Local Plugin' },
+    { source: PluginSource.debugging, label: 'Debugging Plugin' },
+  ])(
+    'shows the source and installed version without author or link for $source plugins',
+    ({ source, label }) => {
+      renderPluginForSource(source, label, '2.0.0')
+      expect(screen.queryByText('test-author')).not.toBeInTheDocument()
+      expect(screen.queryByRole('link')).not.toBeInTheDocument()
     },
   )
 
@@ -278,13 +230,15 @@ describe('Installed plugin card', () => {
         />,
       )
       expect(!!screen.queryByText('plugin.deprecated')).toBe(expected)
-      if (!enabled)
-        expect(screen.queryByRole('link', { name: /marketplace/ })).not.toBeInTheDocument()
+      expect(!!screen.queryByRole('link', { name: /marketplace/ })).toBe(
+        source === PluginSource.marketplace && enabled,
+      )
     },
   )
 
   it('selects the plugin from the card and keeps its actions separate', async () => {
     const user = userEvent.setup()
+    const onDelete = vi.fn()
     render(
       <>
         <section aria-label="Other plugin card">
@@ -300,7 +254,7 @@ describe('Installed plugin card', () => {
           />
         </section>
         <section aria-label="Test plugin card">
-          <PluginItem plugin={createPluginDetail()} />
+          <PluginItem plugin={createPluginDetail()} onDelete={onDelete} />
         </section>
       </>,
     )
@@ -318,76 +272,9 @@ describe('Installed plugin card', () => {
     expect(card).not.toContainElement(action)
     expect(card).not.toContainElement(testPlugin.getByRole('link', { name: /marketplace/ }))
     await user.click(action)
-    expect(screen.getByRole('alertdialog', { name: 'plugin.action.delete' })).toHaveTextContent(
-      'test-plugin',
-    )
-    await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
+    expect(onDelete).toHaveBeenCalledOnce()
     expect(screen.getByRole('status', { name: 'selected plugin' })).toHaveTextContent(
       'plugin:plugin-2',
-    )
-  })
-
-  it('refreshes the visible plugin category after a real uninstall succeeds', async () => {
-    const user = userEvent.setup()
-    const installedModelPlugin = createPluginEntity({
-      id: 'new-installation',
-      installation_id: 'new-installation',
-      plugin_id: 'plugin-1',
-    })
-    installedModelPlugin.declaration.author = 'test-author'
-    installedModelPlugin.declaration.name = 'test-plugin'
-    installedModelPlugin.declaration.category = PluginCategoryEnum.model
-    installedModelPlugin.declaration.label = { en_US: 'Test Plugin' }
-    installedModelPlugin.declaration.description = { en_US: 'Test plugin description' }
-    installedPlugins = [installedModelPlugin]
-    modelCatalog = [
-      createModelCatalogFixture({
-        models: [createCatalogModelFixture({ model: 'catalog-model' })],
-      }),
-    ]
-    requests.uninstall.mockImplementation(async () => {
-      installedPlugins = []
-      modelCatalog = []
-      return { success: true }
-    })
-
-    const renderCard = (plugin: PluginDetail) => (
-      <>
-        <PluginItem plugin={plugin} />
-        <InstalledPluginList category={PluginCategoryEnum.model} />
-        <ModelCatalog />
-      </>
-    )
-
-    const { rerender } = render(renderCard(createPluginDetail()))
-    await waitFor(() =>
-      expect(screen.getByRole('status', { name: 'installed plugin ids' })).toHaveTextContent(
-        'plugin-1',
-      ),
-    )
-    await waitFor(() =>
-      expect(screen.getByRole('status', { name: 'model ids' })).toHaveTextContent('catalog-model'),
-    )
-    rerender(
-      renderCard(
-        createPluginDetail({
-          installation_id: 'new-installation',
-          declaration: createPluginDeclaration({ category: PluginCategoryEnum.model }),
-        }),
-      ),
-    )
-
-    await user.click(screen.getByRole('button', { name: 'plugin.action.delete' }))
-    await user.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    expect(requests.uninstall).toHaveBeenCalledExactlyOnceWith('new-installation')
-    await waitFor(() =>
-      expect(screen.getByRole('status', { name: 'installed plugin ids' })).toHaveTextContent(
-        'none',
-      ),
-    )
-    await waitFor(() =>
-      expect(screen.getByRole('status', { name: 'model ids' })).toHaveTextContent('none'),
     )
   })
 
@@ -436,10 +323,7 @@ describe('Installed plugin card', () => {
         })}
       />,
     )
-    expect(screen.getByRole('presentation')).toHaveAttribute(
-      'src',
-      expect.stringContaining(expected),
-    )
+    expect(screen.getByAltText('')).toHaveAttribute('src', expect.stringContaining(expected))
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
   })
 })

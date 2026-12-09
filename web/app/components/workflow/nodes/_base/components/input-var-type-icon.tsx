@@ -1,42 +1,46 @@
 'use client'
-import type { FC } from 'react'
-import {
-  RiAlignLeft,
-  RiBracesLine,
-  RiCheckboxLine,
-  RiCheckboxMultipleLine,
-  RiFileCopy2Line,
-  RiFileList2Line,
-  RiHashtag,
-  RiTextSnippet,
-} from '@remixicon/react'
-import * as React from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
+import { cva } from 'class-variance-authority'
+import { memo } from 'react'
 import { InputVarType } from '../../../types'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   type: InputVarType
-}>
+}
 
-const getIcon = (type: InputVarType) => {
+const INPUT_VAR_TYPE_ICON_VARIANTS = {
+  [InputVarType.textInput]: 'i-ri-text-snippet',
+  [InputVarType.paragraph]: 'i-ri-align-left',
+  [InputVarType.select]: 'i-ri-checkbox-multiple-line',
+  [InputVarType.number]: 'i-ri-hashtag',
+  [InputVarType.checkbox]: 'i-ri-checkbox-line',
+  [InputVarType.jsonObject]: 'i-ri-braces-line',
+  [InputVarType.singleFile]: 'i-ri-file-list-2-line',
+  [InputVarType.multiFiles]: 'i-ri-file-copy-2-line',
+} satisfies Partial<Record<InputVarType, `i-ri-${string}`>>
+
+type SupportedInputVarType = keyof typeof INPUT_VAR_TYPE_ICON_VARIANTS
+
+const inputVarTypeIconVariants = cva('', {
+  variants: {
+    type: INPUT_VAR_TYPE_ICON_VARIANTS,
+  },
+  defaultVariants: {
+    type: InputVarType.textInput,
+  },
+})
+
+const isSupportedInputVarType = (type: InputVarType): type is SupportedInputVarType =>
+  type in INPUT_VAR_TYPE_ICON_VARIANTS
+
+const InputVarTypeIcon = ({ className, type }: Props) => {
+  const resolvedType = isSupportedInputVarType(type) ? type : InputVarType.textInput
   return (
-    (
-      {
-        [InputVarType.textInput]: RiTextSnippet,
-        [InputVarType.paragraph]: RiAlignLeft,
-        [InputVarType.select]: RiCheckboxMultipleLine,
-        [InputVarType.number]: RiHashtag,
-        [InputVarType.checkbox]: RiCheckboxLine,
-        [InputVarType.jsonObject]: RiBracesLine,
-        [InputVarType.singleFile]: RiFileList2Line,
-        [InputVarType.multiFiles]: RiFileCopy2Line,
-      } as any
-    )[type] || RiTextSnippet
+    <span
+      aria-hidden="true"
+      className={cn(inputVarTypeIconVariants({ type: resolvedType }), className)}
+    />
   )
 }
-
-const InputVarTypeIcon: FC<Props> = ({ className, type }) => {
-  const Icon = getIcon(type)
-  return <Icon className={className} />
-}
-export default React.memo(InputVarTypeIcon)
+export default memo(InputVarTypeIcon)

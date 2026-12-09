@@ -9,11 +9,6 @@ let theme: ResolvedTheme = 'light'
 vi.mock('@/features/theme/hooks', () => ({
   useResolvedTheme: () => theme,
 }))
-vi.mock('@/app/components/workflow/block-icon', () => ({
-  default: ({ toolIcon }: { toolIcon?: string }) => (
-    <img alt={toolIcon ? 'Plugin trigger icon' : 'Default plugin trigger icon'} src={toolIcon} />
-  ),
-}))
 
 describe('TriggerByDisplay', () => {
   beforeEach(() => {
@@ -47,16 +42,13 @@ describe('TriggerByDisplay', () => {
 
   it('uses the theme-specific plugin icon when available', () => {
     theme = 'dark'
-    render(
+    const { container } = render(
       <TriggerByDisplay
         triggeredFrom={WorkflowRunTriggeredFrom.PLUGIN}
         triggerMetadata={{ icon: 'light.svg', icon_dark: 'dark.svg' }}
       />,
     )
 
-    expect(screen.getByRole('img', { name: 'Plugin trigger icon' })).toHaveAttribute(
-      'src',
-      'dark.svg',
-    )
+    expect(container.querySelector('img')).toHaveAttribute('src', 'dark.svg')
   })
 })

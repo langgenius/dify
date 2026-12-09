@@ -1,11 +1,11 @@
 'use client'
+import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import { usePathname } from '@/next/navigation'
 import s from './index.module.css'
 
 type HeaderWrapperProps = {
-  children: React.ReactNode
+  children: ReactNode
 }
 
 const HeaderWrapper = ({ children }: HeaderWrapperProps) => {

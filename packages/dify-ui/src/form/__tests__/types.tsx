@@ -84,7 +84,7 @@ export function formTypeContracts(formRef: React.Ref<HTMLFormElement>) {
     <Form
       onFormSubmit={(_values, details) => {
         // @ts-expect-error FormSubmitEventDetails is a generic event without cancel().
-        details.cancel()
+        void details.cancel
       }}
     />
   )

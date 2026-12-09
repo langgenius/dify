@@ -249,6 +249,38 @@ it('renames the output, fallback and downstream reference together', async () =>
   await act(async () => vi.advanceTimersByTimeAsync(501))
 })
 
+it('keeps references, fallback and inspected value when an old output name is still in use', async () => {
+  vi.useFakeTimers()
+  const payload = createPayload({
+    outputs: { primary: createPayload().outputs.primary! },
+    error_strategy: ErrorHandleTypeEnum.defaultValue,
+    default_value: [fallbacks[0]!],
+  })
+  const { result, store } = setup(payload, 'primary', ['primary', 'primary'])
+
+  act(() =>
+    result.current.handleVarsChange(
+      { ...payload.outputs, renamed: payload.outputs.primary! },
+      1,
+      'renamed',
+    ),
+  )
+
+  expect(result.current.outputKeyOrders).toEqual(['primary', 'renamed'])
+  expect(result.current.inputs.default_value).toEqual([
+    fallbacks[0],
+    { key: 'renamed', type: VarType.string, value: '' },
+  ])
+  expect(
+    result.current.flow
+      .getState()
+      .getNodes()
+      .find((node) => node.id === 'consumer')?.data.variables,
+  ).toEqual([{ variable: 'input', value_selector: ['code-node', 'primary'] }])
+  await act(async () => vi.advanceTimersByTimeAsync(501))
+  expect(store.getState().nodesWithInspectVars[0]?.vars[0]?.name).toBe('primary')
+})
+
 it('resets only the changed output fallback and stale inspected value', async () => {
   const { result, store } = setup(
     createPayload({ error_strategy: ErrorHandleTypeEnum.defaultValue, default_value: fallbacks }),
