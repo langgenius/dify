@@ -10,16 +10,26 @@ from dify_trace_sdk.events import TraceCorrelation, TraceEvent
 from flask import Flask
 from pydantic import ValidationError
 from pytest_mock import MockerFixture
+from sqlalchemy import inspect
 from sqlalchemy.orm import Session, sessionmaker
 
 import core.app.app_config.easy_ui_based_app.model_config.converter as model_config_converter_module
 import core.app.apps.completion.app_generator as module
 import core.plugin.impl.base as plugin_client_module
-from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom, ModelConfigEntity, PromptTemplateEntity
+from core.app.app_config.entities import (
+    EasyUIBasedAppConfig,
+    EasyUIBasedAppModelConfigFrom,
+    ModelConfigEntity,
+    PromptTemplateEntity,
+)
 from core.app.apps.completion.app_config_manager import CompletionAppConfig
 from core.app.apps.completion.app_generator import CompletionAppGenerator
 from core.app.apps.exc import GenerateTaskStoppedError
-from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import (
+    CompletionAppGenerateEntity,
+    InvokeFrom,
+    ModelConfigWithCredentialsEntity,
+)
 from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
 from core.entities.provider_entities import (
     CustomConfiguration,
@@ -39,7 +49,7 @@ from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, 
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from models import Account, UploadFile
-from models.enums import ConversationFromSource, CreatorUserRole
+from models.enums import ConversationFromSource, CreatorUserRole, PromptType
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, AppModelConfig, Conversation, Message
 from models.provider import ProviderType
@@ -48,6 +58,10 @@ from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 TABLES = (AppModelConfig, Conversation, Message)
+
+
+class _StopAfterModelResolutionError(Exception):
+    """Ends ``generate`` at model resolution, the step the connection-release tests observe."""
 
 
 class _TraceRecorder:
@@ -236,6 +250,45 @@ def _persist_message(
 
 @pytest.mark.parametrize("sqlite_session", [TABLES], indirect=True)
 class TestCompletionAppGenerator:
+    def test_generate_releases_the_callers_connection_before_resolving_the_model(
+        self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Model resolution opens sessions of its own, so the handler session must be idle by then."""
+        app_model = _build_app_model()
+        app_model.app_model_config_id = "cfg-release"
+        app_model_config = AppModelConfig(
+            app_id=app_model.id,
+            provider="openai",
+            model_id="gpt-4",
+            model=json.dumps({"provider": "openai", "name": "gpt-4", "mode": "completion", "completion_params": {}}),
+            pre_prompt="Answer briefly.",
+            prompt_type=PromptType.SIMPLE,
+        )
+        app_model_config.id = "cfg-release"
+        sqlite_session.add_all([app_model, app_model_config])
+        sqlite_session.commit()
+        in_transaction_during_model_resolution: list[bool] = []
+
+        def resolve_model(_app_config: EasyUIBasedAppConfig) -> ModelConfigWithCredentialsEntity:
+            in_transaction_during_model_resolution.append(sqlite_session.in_transaction())
+            raise _StopAfterModelResolutionError
+
+        monkeypatch.setattr("core.app.apps.completion.app_generator.ModelConfigConverter.convert", resolve_model)
+
+        with pytest.raises(_StopAfterModelResolutionError):
+            CompletionAppGenerator(knowledge_retrieval=make_knowledge_retriever()).generate(
+                app_model,
+                _build_user(),
+                {"query": "hi", "inputs": {}},
+                InvokeFrom.SERVICE_API,
+                streaming=True,
+                session=sqlite_session,
+            )
+
+        assert in_transaction_during_model_resolution == [False]
+        assert not inspect(app_model).expired_attributes
+        assert not inspect(app_model_config).expired_attributes
+
     def test_generate_invalid_query_type(self, generator: CompletionAppGenerator, sqlite_session: Session) -> None:
         with pytest.raises(ValueError, match="query must be a string"):
             generator.generate(
