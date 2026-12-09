@@ -7,7 +7,8 @@ import type {
 import type { AnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
 import { v4 as uuid4 } from 'uuid'
 import { getAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
-import { getIsAmplitudeInitialized } from './init'
+import { AMPLITUDE_API_KEY } from '@/config'
+import { getIsAmplitudeInitialized, subscribeAmplitudeInitialization } from './init'
 import {
   ATTRIBUTION_KEYS,
   clearRegistrationFlushRetry,
@@ -23,6 +24,7 @@ import { flushEvents, trackEvent } from './utils'
 
 const REGISTRATION_MARKER_VERSION = 2
 const REGISTRATION_MARKER_TTL_MS = 24 * 60 * 60 * 1000
+const END_USER_HANDOFF_TIMEOUT_MS = 500
 // Browser clocks may be corrected between registration and delivery. Permit a small
 // correction, but reject timestamps far enough ahead to corrupt Amplitude ordering.
 const REGISTRATION_FUTURE_CLOCK_SKEW_ALLOWANCE_MS = 5 * 60 * 1000
@@ -236,6 +238,8 @@ const runRegistrationFlush = async (generation: number) => {
           ...(pending.entryMode === 'end_user' && {
             user_id: undefined,
             device_id: pending.registrationId,
+            // Mark this event out of session so Console Session Replay cannot enrich it.
+            session_id: -1,
           }),
         },
       )
@@ -284,4 +288,26 @@ export function flushRegistrationSuccess() {
   })
   activeFlush = { generation, promise }
   return promise
+}
+
+export function flushEndUserRegistrationBeforeHandoff(): Promise<void> {
+  if (!AMPLITUDE_API_KEY || getAnalyticsConsent() !== 'granted') return Promise.resolve()
+
+  return new Promise((resolve) => {
+    const timer = setTimeout(finish, END_USER_HANDOFF_TIMEOUT_MS)
+    const unsubscribe = subscribeAmplitudeInitialization(sendRegistration)
+
+    function finish() {
+      clearTimeout(timer)
+      unsubscribe()
+      resolve()
+    }
+
+    function sendRegistration() {
+      unsubscribe()
+      void flushRegistrationSuccess().then(finish, finish)
+    }
+
+    if (getIsAmplitudeInitialized()) sendRegistration()
+  })
 }

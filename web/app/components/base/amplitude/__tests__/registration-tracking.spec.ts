@@ -227,6 +227,7 @@ describe('registration tracking', () => {
             time: occurredAt,
             device_id: registrationId,
             user_id: undefined,
+            session_id: -1,
           },
         )
         expect(mockFlushEvents).toHaveBeenCalledOnce()

@@ -3,7 +3,6 @@ import type { GetSystemFeaturesResponse } from '@dify/contracts/api/console/syst
 import type { DeepPartial } from '@/test/console/system-features'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { setAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
 import { toast } from '@/app/notifications'
 import {
   getAnonymousWebAppPassport,
@@ -24,11 +23,6 @@ const mocks = vi.hoisted(() => ({
   redirect: vi.fn(),
   basePath: '/portal',
 }))
-const tracking = vi.hoisted(() => ({
-  sendGAEvent: vi.fn(),
-  rememberRegistrationSuccess: vi.fn(),
-  flushRegistrationSuccess: vi.fn<() => Promise<void>>(),
-}))
 
 vi.mock('@/utils/var', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/utils/var')>()),
@@ -37,17 +31,6 @@ vi.mock('@/utils/var', async (importOriginal) => ({
   },
 }))
 vi.mock('@/utils/login-redirect.client', () => ({ replaceLoginRedirect: mocks.redirect }))
-// boundary: isolates the analytics transport from the login handoff.
-vi.mock('@/utils/gtag', () => ({ sendGAEvent: tracking.sendGAEvent }))
-// boundary: isolates durable analytics persistence from the login handoff.
-vi.mock(
-  import('@/app/components/base/amplitude/registration-tracking'),
-  async (importOriginal) => ({
-    ...(await importOriginal()),
-    rememberRegistrationSuccess: tracking.rememberRegistrationSuccess,
-    flushRegistrationSuccess: tracking.flushRegistrationSuccess,
-  }),
-)
 // boundary: keeps real login requests independent of analytics.
 vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
 // boundary: selects a fixed locale for the sign-in form.
@@ -133,10 +116,6 @@ beforeEach(() => {
   requests = []
   authenticated = false
   window.localStorage.clear()
-  window.sessionStorage.removeItem('oauth_registration_ga_sent')
-  setAnalyticsConsent('granted')
-  tracking.rememberRegistrationSuccess.mockReturnValue(true)
-  tracking.flushRegistrationSuccess.mockResolvedValue(undefined)
   loginStatus.mockReset().mockImplementation((query) => ({
     logged_in: authenticated,
     redirect_url: authenticated ? (query?.redirect_url ?? null) : null,
@@ -145,8 +124,6 @@ beforeEach(() => {
 
 afterEach(() => {
   window.localStorage.clear()
-  window.sessionStorage.removeItem('oauth_registration_ga_sent')
-  setAnalyticsConsent('unknown')
 })
 
 it.each(['Console path', 'absolute Webapp URL'])(
@@ -277,38 +254,6 @@ it('preserves the My Apps challenge across password login and returns the one-us
   expect(callback.searchParams.get('search')).toBe('hello world')
   expect(callback.searchParams.get('login_code')).toBe('one-use-portal-code')
   expect(getWebAppAccessToken()).toBe('legacy-bearer')
-})
-
-async function resumeOAuthSignIn(newAccount: boolean) {
-  authenticated = true
-  mocks.searchParams.set('oauth_new_user', String(newAccount))
-  window.history.replaceState(null, '', `/signin?${mocks.searchParams}`)
-  await showSignin()
-  await expect.poll(() => mocks.redirect.mock.calls[0]?.[0].href).toBe(accountDestinationHref())
-  expect(window.location.search).not.toContain('oauth_new_user')
-}
-
-it('records a new End User registration without waiting for analytics delivery before the handoff', async () => {
-  tracking.flushRegistrationSuccess.mockReturnValue(new Promise(() => {}))
-
-  await resumeOAuthSignIn(true)
-  expect(tracking.sendGAEvent).toHaveBeenCalledExactlyOnceWith('user_registration_success', {
-    method: 'oauth',
-    entry_mode: 'end_user',
-  })
-  expect(tracking.rememberRegistrationSuccess).toHaveBeenCalledExactlyOnceWith({
-    method: 'oauth',
-    entryMode: 'end_user',
-    utmInfo: null,
-  })
-  expect(tracking.flushRegistrationSuccess).toHaveBeenCalledOnce()
-})
-
-it('does not track a returning OAuth user before the personal handoff', async () => {
-  await resumeOAuthSignIn(false)
-  expect(tracking.sendGAEvent).not.toHaveBeenCalled()
-  expect(tracking.rememberRegistrationSuccess).not.toHaveBeenCalled()
-  expect(tracking.flushRegistrationSuccess).not.toHaveBeenCalled()
 })
 
 it('preserves personal mode and the complete return URL across OAuth', async () => {
