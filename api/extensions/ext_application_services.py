@@ -196,6 +196,7 @@ from services.conversation_variable_command_service import ConversationVariableC
 from services.conversation_variable_query import ConversationVariableQuery
 from services.credentials.query import CredentialQuery
 from services.data_source.auth.provider_gateway import DatasourceCredentialManagementAccess
+from services.dataset_model_usage_query_service import DatasetModelUsageQuery
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.execution import ConnectionExecutionService
@@ -452,6 +453,7 @@ class ApplicationServices:
     conversation_variable_commands: ConversationVariableCommandService
     app_statistics: AppStatisticQuery
     model_usage: ModelUsageQuery
+    knowledge_model_usage: DatasetModelUsageQuery
     app_tracing_configs: AppTracingConfigService
     agent_tracing_configs: AgentTracingConfigService
     billing_portal: BillingPortalService
@@ -972,6 +974,7 @@ def build_application_services(
             sources=ModelUsageQueryRepository(session_factory=database_client),
             visibility=apps.console,
         ),
+        knowledge_model_usage=knowledge.dataset_model_usage,
         credential_queries=credential_queries,
         agent_tools=AgentToolInnerService(knowledge_retrieval=knowledge.retrieval),
         plugin_apps=PluginAppInvocationService(

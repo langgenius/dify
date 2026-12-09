@@ -473,6 +473,18 @@ export type HumanInputTestChannelsResponse = {
   channels: Array<DebugChannel>
 }
 
+export type KnowledgeModelUsageListResponse = {
+  data: Array<KnowledgeModelUsageSummaryResponse>
+}
+
+export type KnowledgeModelUsageReferenceListResponse = {
+  data: Array<KnowledgeModelUsageReferenceResponse>
+  has_more: boolean
+  limit: number
+  page: number
+  total: number
+}
+
 export type WorkspaceMemberListResponse = {
   accounts: Array<AccountWithRoleResponse>
   pending_total?: number | null
@@ -2284,6 +2296,25 @@ export type DebugChannel =
   | 'slack'
   | 'we_com'
 
+export type KnowledgeModelUsageSummaryResponse = {
+  dataset_count: number
+  model: string
+  model_type: DatasetModelType
+  provider: string
+}
+
+export type KnowledgeModelUsageReferenceResponse = {
+  dataset_id: string
+  dataset_name: string
+  icon?: string | null
+  icon_background?: string | null
+  icon_type?: string | null
+  icon_url?: string | null
+  model: string
+  model_type: DatasetModelType
+  provider: string
+}
+
 export type MemberInviteSuccessResponse = {
   email: string
   status: 'success'
@@ -3267,6 +3298,8 @@ export type HumanInputNodeData = {
   user_actions?: Array<UserActionConfig>
   version?: string
 }
+
+export type DatasetModelType = 'llm' | 'rerank' | 'text-embedding'
 
 export type ConfigurateMethod = 'customizable-model' | 'predefined-model'
 
@@ -6093,6 +6126,58 @@ export type GetWorkspacesCurrentHumanInputV2TestChannelsResponses = {
 
 export type GetWorkspacesCurrentHumanInputV2TestChannelsResponse =
   GetWorkspacesCurrentHumanInputV2TestChannelsResponses[keyof GetWorkspacesCurrentHumanInputV2TestChannelsResponses]
+
+export type GetWorkspacesCurrentKnowledgeModelUsagesData = {
+  body?: never
+  path?: never
+  query?: {
+    model?: string
+    model_type?: 'llm' | 'rerank' | 'text-embedding'
+    provider?: string
+  }
+  url: '/workspaces/current/knowledge-model-usages'
+}
+
+export type GetWorkspacesCurrentKnowledgeModelUsagesErrors = {
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentKnowledgeModelUsagesError =
+  GetWorkspacesCurrentKnowledgeModelUsagesErrors[keyof GetWorkspacesCurrentKnowledgeModelUsagesErrors]
+
+export type GetWorkspacesCurrentKnowledgeModelUsagesResponses = {
+  200: KnowledgeModelUsageListResponse
+}
+
+export type GetWorkspacesCurrentKnowledgeModelUsagesResponse =
+  GetWorkspacesCurrentKnowledgeModelUsagesResponses[keyof GetWorkspacesCurrentKnowledgeModelUsagesResponses]
+
+export type GetWorkspacesCurrentKnowledgeModelUsagesReferencesData = {
+  body?: never
+  path?: never
+  query?: {
+    limit?: number
+    model?: string
+    model_type?: 'llm' | 'rerank' | 'text-embedding'
+    page?: number
+    provider?: string
+  }
+  url: '/workspaces/current/knowledge-model-usages/references'
+}
+
+export type GetWorkspacesCurrentKnowledgeModelUsagesReferencesErrors = {
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentKnowledgeModelUsagesReferencesError =
+  GetWorkspacesCurrentKnowledgeModelUsagesReferencesErrors[keyof GetWorkspacesCurrentKnowledgeModelUsagesReferencesErrors]
+
+export type GetWorkspacesCurrentKnowledgeModelUsagesReferencesResponses = {
+  200: KnowledgeModelUsageReferenceListResponse
+}
+
+export type GetWorkspacesCurrentKnowledgeModelUsagesReferencesResponse =
+  GetWorkspacesCurrentKnowledgeModelUsagesReferencesResponses[keyof GetWorkspacesCurrentKnowledgeModelUsagesReferencesResponses]
 
 export type GetWorkspacesCurrentMembersData = {
   body?: never

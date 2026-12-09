@@ -1,6 +1,7 @@
 """Relational creation guarantees owned by the dataset repository."""
 
 import json
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from queue import Queue
@@ -31,7 +32,12 @@ from services.knowledge.datasets.contracts import (
     DatasetVisibility,
     RagPipelineDatasetCreateMutation,
 )
-from services.knowledge.entities.datasets import DatasetCleanupRecord, DatasetDetailRecord, DatasetPage
+from services.knowledge.entities.datasets import (
+    DatasetCleanupRecord,
+    DatasetDetailRecord,
+    DatasetModelConfigurationRecord,
+    DatasetPage,
+)
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.rag_pipeline.dsl.adapters import KnowledgeConfigurationSettingsReader
 from services.rag_pipeline.dsl.contracts import PipelineImportWrite, PipelineImportWritten
@@ -90,6 +96,15 @@ class _CreatorAccessFailureOperations:
     ) -> DatasetPage:
         del context, query, resource_ids
         return _unexpected_dependency_call("workspace dataset listing")
+
+    def list_dataset_model_configurations(
+        self,
+        context: RequestContext,
+        accessible_ids: list[str] | None,
+        include_own: bool,
+    ) -> Sequence[DatasetModelConfigurationRecord]:
+        del context, accessible_ids, include_own
+        return _unexpected_dependency_call("dataset model configuration listing")
 
     def embedding_models(self, workspace_id: str) -> set[str]:
         del workspace_id

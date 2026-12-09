@@ -2,7 +2,7 @@ import { buildIntegrationPath } from '@/app/components/integrations/routes'
 
 type MainNavRouteVisibility = (options: MainNavRouteVisibilityOptions) => boolean
 
-const DATASET_COLLECTION_ROUTES = new Set(['create', 'create-from-pipeline', 'connect'])
+const DATASET_COLLECTION_ROUTES = new Set(['create', 'create-from-pipeline', 'connect', 'model-usage'])
 
 export type MainNavRouteConfig = {
   key: string

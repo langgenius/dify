@@ -56,12 +56,17 @@ describe('freshness policies', () => {
     expect(options).toMatchObject({ refetchOnMount: 'always' })
   })
 
-  it('revalidates the app model usage inventory whenever it opens', () => {
+  it('revalidates the model usage inventories whenever they open', () => {
     expect(
       consoleQuery.workspaces.current.modelUsages.get.queryOptions({ input: { query: {} } }),
     ).toMatchObject({ staleTime: 0 })
     expect(
-      consoleQuery.workspaces.current.modelUsages.references.get.queryOptions({
+      consoleQuery.workspaces.current.knowledgeModelUsages.get.queryOptions({
+        input: { query: {} },
+      }),
+    ).toMatchObject({ staleTime: 0 })
+    expect(
+      consoleQuery.workspaces.current.knowledgeModelUsages.references.get.queryOptions({
         input: { query: {} },
       }),
     ).toMatchObject({ staleTime: 0 })

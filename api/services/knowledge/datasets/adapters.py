@@ -1,7 +1,7 @@
 """Session-owning dataset administration adapters."""
 
 import datetime
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from sqlalchemy import select
@@ -23,6 +23,7 @@ from repositories.knowledge.dataset_read_repository import (
     list_dataset_permission_member_ids,
     list_dataset_queries,
     list_related_apps,
+    list_visible_dataset_model_configurations,
     list_visible_datasets,
     list_visible_datasets_by_ids,
 )
@@ -46,7 +47,11 @@ from services.knowledge.datasets.contracts import (
     DatasetListFilter,
     DatasetVisibility,
 )
-from services.knowledge.entities.datasets import DatasetDetailRecord, DatasetPage
+from services.knowledge.entities.datasets import (
+    DatasetDetailRecord,
+    DatasetModelConfigurationRecord,
+    DatasetPage,
+)
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.product_dto import KnowledgeFSUpgradeModelChoice
@@ -73,6 +78,36 @@ def _upgrade_model_choice(provider: object, model: object) -> KnowledgeFSUpgrade
     if not isinstance(provider, str) or not provider or not isinstance(model, str) or not model:
         return None
     return KnowledgeFSUpgradeModelChoice(provider=provider, model=model)
+
+
+def _dataset_model_configuration(dataset: Dataset) -> DatasetModelConfigurationRecord:
+    """Project one dataset row onto the columns the model inventory reads.
+
+    Postcondition: the stored JSON payloads become mappings, and ``None`` or a
+    non-mapping value becomes an empty mapping, so the inventory never sees an
+    unexpected shape.
+    """
+
+    retrieval_model = dataset.retrieval_model if isinstance(dataset.retrieval_model, Mapping) else {}
+    summary_index_setting = dataset.summary_index_setting if isinstance(dataset.summary_index_setting, Mapping) else {}
+    icon_info = dataset.icon_info if isinstance(dataset.icon_info, Mapping) else {}
+    return DatasetModelConfigurationRecord(
+        id=str(dataset.id),
+        name=str(dataset.name),
+        provider=str(dataset.provider or ""),
+        indexing_technique=_optional_text(dataset.indexing_technique),
+        embedding_model=_optional_text(dataset.embedding_model),
+        embedding_model_provider=_optional_text(dataset.embedding_model_provider),
+        retrieval_model=retrieval_model,
+        summary_index_setting=summary_index_setting,
+        icon_info=icon_info,
+    )
+
+
+def _optional_text(value: object) -> str | None:
+    """Return a stored column as text, or ``None`` when it is not set."""
+
+    return None if value is None else str(value)
 
 
 def _status(document: Document, counts: tuple[int, int] | None = None) -> dict[str, Any]:
@@ -191,6 +226,44 @@ class SQLAlchemyDatasetOperations:
         affect it.
         """
         return self._list_datasets(context, query, resource_ids, False, account_visibility=False)
+
+    def list_dataset_model_configurations(
+        self,
+        context: RequestContext,
+        accessible_ids: list[str] | None,
+        include_own: bool,
+    ) -> Sequence[DatasetModelConfigurationRecord]:
+        """Return the model-bearing columns of every visible dataset.
+
+        Precondition: ``accessible_ids`` and ``include_own`` are the account
+        actor's resolved RBAC scope, as returned by
+        ``DatasetVisibility.list_scope`` for the same context.
+        Postcondition: the result covers exactly the datasets the paginated list
+        would show the account actor across all pages, with no limit applied.
+        Fails with ``DatasetAccessDeniedError`` when the actor is not a member of
+        the active workspace.
+        """
+
+        with self._sessions() as session:
+            actor_role = get_dataset_list_actor_role(
+                session,
+                tenant_id=context.active_workspace_id,
+                actor_id=context.account_id,
+            )
+            if actor_role is None:
+                raise DatasetAccessDeniedError()
+            datasets = list_visible_dataset_model_configurations(
+                session,
+                tenant_id=context.active_workspace_id,
+                actor_id=context.account_id,
+                actor_role=actor_role,
+                rbac_enabled=dify_config.RBAC_ENABLED,
+                include_all=False,
+                accessible_dataset_ids=accessible_ids,
+                include_own_datasets=include_own,
+                account_visibility=True,
+            )
+        return tuple(_dataset_model_configuration(dataset) for dataset in datasets)
 
     def _list_datasets(
         self,

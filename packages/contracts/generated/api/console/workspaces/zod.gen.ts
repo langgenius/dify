@@ -3680,6 +3680,59 @@ export const zGetLatestImSyncRunResponse = z.object({
 })
 
 /**
+ * DatasetModelType
+ *
+ * The model runtime a knowledge-base reference belongs to.
+ *
+ * ``LLM`` is the summary-index model today; no other knowledge-base setting
+ * selects an LLM, so the runtime identifies why the model is used.
+ */
+export const zDatasetModelType = z.enum(['llm', 'rerank', 'text-embedding'])
+
+/**
+ * KnowledgeModelUsageSummaryResponse
+ */
+export const zKnowledgeModelUsageSummaryResponse = z.object({
+  dataset_count: z.int(),
+  model: z.string(),
+  model_type: zDatasetModelType,
+  provider: z.string(),
+})
+
+/**
+ * KnowledgeModelUsageListResponse
+ */
+export const zKnowledgeModelUsageListResponse = z.object({
+  data: z.array(zKnowledgeModelUsageSummaryResponse),
+})
+
+/**
+ * KnowledgeModelUsageReferenceResponse
+ */
+export const zKnowledgeModelUsageReferenceResponse = z.object({
+  dataset_id: z.string(),
+  dataset_name: z.string(),
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: z.string().nullish(),
+  icon_url: z.string().nullish(),
+  model: z.string(),
+  model_type: zDatasetModelType,
+  provider: z.string(),
+})
+
+/**
+ * KnowledgeModelUsageReferenceListResponse
+ */
+export const zKnowledgeModelUsageReferenceListResponse = z.object({
+  data: z.array(zKnowledgeModelUsageReferenceResponse),
+  has_more: z.boolean(),
+  limit: z.int(),
+  page: z.int(),
+  total: z.int(),
+})
+
+/**
  * ConfigurateMethod
  *
  * Enum class for configurate method of provider model.
@@ -7337,6 +7390,31 @@ export const zGetWorkspacesCurrentHumanInputV2OrganizationCandidatesResponse =
  * Success
  */
 export const zGetWorkspacesCurrentHumanInputV2TestChannelsResponse = zHumanInputTestChannelsResponse
+
+export const zGetWorkspacesCurrentKnowledgeModelUsagesQuery = z.object({
+  model: z.string().optional(),
+  model_type: z.enum(['llm', 'rerank', 'text-embedding']).optional(),
+  provider: z.string().optional(),
+})
+
+/**
+ * Knowledge-base model usages retrieved successfully
+ */
+export const zGetWorkspacesCurrentKnowledgeModelUsagesResponse = zKnowledgeModelUsageListResponse
+
+export const zGetWorkspacesCurrentKnowledgeModelUsagesReferencesQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(20),
+  model: z.string().optional(),
+  model_type: z.enum(['llm', 'rerank', 'text-embedding']).optional(),
+  page: z.int().gte(1).optional().default(1),
+  provider: z.string().optional(),
+})
+
+/**
+ * Knowledge-base model usage references retrieved successfully
+ */
+export const zGetWorkspacesCurrentKnowledgeModelUsagesReferencesResponse =
+  zKnowledgeModelUsageReferenceListResponse
 
 export const zGetWorkspacesCurrentMembersQuery = z.object({
   keyword: z.string().max(255).optional(),

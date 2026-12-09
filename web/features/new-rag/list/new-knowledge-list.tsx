@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { CreatorFilter } from '@/app/components/datasets/creator-filter'
 import { creatorIdsParser } from '@/app/components/datasets/creator-filter-query'
+import { KnowledgeModelUsageEntryLink } from '@/app/components/datasets/model-usage/entry-link'
 import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
@@ -277,6 +278,7 @@ export function NewKnowledgeList() {
           />
         </div>
         <div className="flex items-center gap-2">
+          <KnowledgeModelUsageEntryLink />
           {canCreate && (
             <Link
               href="/datasets/new/create"

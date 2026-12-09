@@ -616,8 +616,8 @@ describe('MainNav', () => {
     )
   })
 
-  it.each(['/datasets/create', '/datasets/create-from-pipeline', '/datasets/connect'])(
-    'keeps global navigation on dataset creation route %s',
+  it.each(['/datasets/create', '/datasets/create-from-pipeline', '/datasets/connect', '/datasets/model-usage'])(
+    'keeps global navigation on dataset collection route %s',
     (pathname) => {
       mockPathname = pathname
 
