@@ -37,7 +37,6 @@ function SessionContent({ children }: PropsWithChildren) {
         appInfo: null,
         appParams: null,
         appMeta: null,
-        userCanAccessApp: false,
       })
       setReady(true)
     })

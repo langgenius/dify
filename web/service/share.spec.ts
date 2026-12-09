@@ -19,7 +19,6 @@ vi.mock('./webapp-auth', () => ({
 const {
   AppSourceType,
   fetchAccessToken,
-  getUserCanAccess,
   stopChatMessageResponding,
   stopWorkflowMessage,
   pinConversation,
@@ -132,30 +131,6 @@ describe('fetchAccessToken', () => {
     })
 
     expect(request).toHaveBeenCalledTimes(2)
-  })
-})
-
-describe('getUserCanAccess', () => {
-  beforeEach(() => {
-    request.mockReset()
-    window.history.replaceState({}, '', '/chat/shared-app')
-  })
-
-  afterEach(() => window.history.replaceState({}, '', '/'))
-
-  it.each([true, false])('preserves the installed app permission result (%s)', async (allowed) => {
-    request.mockResolvedValueOnce(Response.json({ result: allowed }))
-    await expect(getUserCanAccess('app & special', true)).resolves.toEqual({ result: allowed })
-    const url = new URL(request.mock.calls[0]![0])
-    expect(url.pathname).toBe('/console/api/enterprise/webapp/permission')
-    expect(url.searchParams.get('appId')).toBe('app & special')
-    expect(request.mock.calls[0]?.[2]?.request?.method).toBe('GET')
-  })
-
-  it('keeps public app access checks on the public transport', async () => {
-    request.mockResolvedValueOnce(Response.json({ result: false }))
-    await expect(getUserCanAccess('shared-app', false)).resolves.toEqual({ result: false })
-    expect(publicRequestCalls()).toEqual([['/webapp/permission?appId=shared-app', 'GET']])
   })
 })
 

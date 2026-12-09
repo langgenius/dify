@@ -356,11 +356,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/access-point/built-in-access-points/web-app-card.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/app/annotation/add-annotation-modal/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -5700,11 +5695,6 @@
   },
   "web/features/agent-v2/agent-detail/__tests__/navigation.spec.tsx": {
     "react/button-has-type": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/agent-detail/access/components/web-app-access-card.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
