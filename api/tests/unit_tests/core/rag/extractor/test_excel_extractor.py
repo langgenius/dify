@@ -62,7 +62,9 @@ def _pin_image_bytes(workbook: Workbook, image_data: bytes, monkeypatch: pytest.
     extractor uses for de-duplication and hide a real difference.
     """
     for worksheet in workbook.worksheets:
-        for image in getattr(worksheet, "_images", ()):
+        # openpyxl keeps the images it parsed on a private worksheet slot.
+        images = getattr(worksheet, "_images", ())  # guard-ignore: no-new-getattr -- openpyxl slot
+        for image in images:
             monkeypatch.setattr(image, "_data", lambda: image_data)
 
 
