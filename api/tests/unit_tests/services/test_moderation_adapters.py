@@ -463,6 +463,134 @@ def test_platform_moderates_workflow_body_inside_rendered_prompt(template: str, 
 
 
 @pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        pytest.param(
+            '{"I will hurt you tomorrow": 1}',
+            ["I will hurt you tomorrow"],
+            id="prose-key-with-non-string-value",
+        ),
+        pytest.param(
+            '{"I will hurt you tomorrow": "https://example.org"}',
+            ["I will hurt you tomorrow"],
+            id="prose-key-with-url-value",
+        ),
+        pytest.param(
+            '{"msg": "https://我要伤害你"}',
+            ["https://我要伤害你"],
+            id="non-ascii-url-value",
+        ),
+    ],
+)
+def test_platform_moderates_prose_in_json_keys_and_non_ascii_urls(payload: str, expected: list[str]) -> None:
+    checked: list[str] = []
+
+    def check(segments: Iterable[str], phase: ModerationPhase) -> None:
+        assert phase == "input"
+        checked.extend(segments)
+
+    guard = LLMModerationGuard(
+        tenant_id="tenant-1",
+        check=check,
+        check_input=True,
+        check_output=False,
+        platform=True,
+        non_stream_segment_size=2000,
+        stream_segment_size=300,
+    )
+    guard.check_inputs([UserPromptMessage(content=payload)])
+
+    assert checked == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(
+            'Date [2026-12-09]: {"title":"Library reopens."}',
+            ["Date [2026-12-09]:\nLibrary reopens."],
+            id="date-before-inline-json",
+        ),
+        pytest.param(
+            'Summarize {"title":"Library reopens."} [2026-12-09]',
+            ["Summarize\nLibrary reopens.\n[2026-12-09]"],
+            id="date-after-inline-json",
+        ),
+        pytest.param(
+            'Select [1-5] items from {"title":"Library reopens."}',
+            ["Select [1-5] items from\nLibrary reopens."],
+            id="range-before-inline-json",
+        ),
+        pytest.param(
+            'See [1st link](https://a.com) and {"title":"Library reopens."}',
+            ["See [1st link](https://a.com) and\nLibrary reopens."],
+            id="markdown-link-before-inline-json",
+        ),
+    ],
+)
+def test_platform_keeps_inline_json_when_bracketed_prose_precedes_it(text: str, expected: list[str]) -> None:
+    checked: list[str] = []
+
+    def check(segments: Iterable[str], phase: ModerationPhase) -> None:
+        assert phase == "input"
+        checked.extend(segments)
+
+    guard = LLMModerationGuard(
+        tenant_id="tenant-1",
+        check=check,
+        check_input=True,
+        check_output=False,
+        platform=True,
+        non_stream_segment_size=2000,
+        stream_segment_size=300,
+    )
+    guard.check_inputs([UserPromptMessage(content=text)])
+
+    assert checked == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(
+            '请总结以下新闻：{"title":"Library reopens."}',
+            ["请总结以下新闻：\nLibrary reopens."],
+            id="full-width-colon-before-inline-json",
+        ),
+        pytest.param(
+            '<data>{"title":"Library reopens."}</data>',
+            ["<data>\nLibrary reopens.\n</data>"],
+            id="xml-wrapped-inline-json",
+        ),
+        pytest.param(
+            '<data> {"title":"Library reopens."}</data>',
+            ["<data>\nLibrary reopens.\n</data>"],
+            id="spaced-xml-wrapped-inline-json",
+        ),
+    ],
+)
+def test_platform_extracts_inline_json_after_full_width_colon_and_xml_tags(text: str, expected: list[str]) -> None:
+    checked: list[str] = []
+
+    def check(segments: Iterable[str], phase: ModerationPhase) -> None:
+        assert phase == "input"
+        checked.extend(segments)
+
+    guard = LLMModerationGuard(
+        tenant_id="tenant-1",
+        check=check,
+        check_input=True,
+        check_output=False,
+        platform=True,
+        non_stream_segment_size=2000,
+        stream_segment_size=300,
+    )
+    guard.check_inputs([UserPromptMessage(content=text)])
+
+    assert checked == expected
+
+
+@pytest.mark.parametrize(
     ("body", "size", "expected"),
     [
         pytest.param(

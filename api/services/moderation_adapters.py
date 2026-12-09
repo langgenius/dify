@@ -204,8 +204,12 @@ def prompt_text(prompt_messages: Sequence[PromptMessage]) -> str:
 
 
 def _is_json_payload_metadata(text: str) -> bool:
-    """Identify standalone URLs and recognizable base64 payloads among JSON string values."""
-    if re.fullmatch(r"(?i:(?:https?|ftp)://)\S+|(?i:data:[^,\s]*;base64,)[A-Za-z0-9+/]+={0,2}", text):
+    """Identify standalone URLs and recognizable base64 payloads among JSON string values.
+
+    URLs are matched with ASCII URI characters only so non-ASCII prose that
+    happens to follow a scheme is still inspected.
+    """
+    if re.fullmatch(r"(?i:(?:https?|ftp)://)[\x21-\x7e]+|(?i:data:[^,\s]*;base64,)[A-Za-z0-9+/]+={0,2}", text):
         return True
     # Short or alphanumeric-only strings are ambiguous without an explicit encoding marker.
     return (
@@ -218,7 +222,7 @@ def _is_json_payload_metadata(text: str) -> bool:
 
 _JSON_CONTAINER_START = re.compile(
     r"""
-    (?:(?<!\S)|(?<=:))
+    (?:(?<!\S)|(?<=[:：>]))
     (?:
         \{ (?=\s*["}])
         | \[ (?=\s*(?:["{\[\]0-9-]|true\b|false\b|null\b))
@@ -237,8 +241,26 @@ def _reject_non_json_constant(constant: str) -> Never:
     raise ValueError(f"Invalid JSON constant: {constant}")
 
 
+_JSON_SCHEMA_KEY = re.compile(r"[A-Za-z0-9_.$:@-]{1,64}")
+
+
+def _json_object_values(pairs: list[tuple[str, object]]) -> list[object]:
+    """Flatten an object into decoded values while retaining prose-like keys.
+
+    Schema identifiers are metadata, but JSON keys can carry user-visible text.
+    Keys containing whitespace, longer than 64 characters, or non-ASCII text are
+    moderated alongside values so prompt text cannot hide in a key.
+    """
+    values: list[object] = []
+    for key, value in pairs:
+        if _JSON_SCHEMA_KEY.fullmatch(key) is None:
+            values.append(key)
+        values.append(value)
+    return values
+
+
 _JSON_INPUT_DECODER = json.JSONDecoder(
-    object_pairs_hook=lambda pairs: [value for _, value in pairs],
+    object_pairs_hook=_json_object_values,
     parse_constant=_reject_non_json_constant,
 )
 
@@ -283,8 +305,15 @@ def _json_input_text(text: str) -> str | None:
             return None
         try:
             root, end = _JSON_INPUT_DECODER.raw_decode(text, start)
-        except (ValueError, RecursionError):
+        except RecursionError:
             return None
+        except ValueError:
+            if bare_json or text[start] != "[":
+                return None
+            # Bracketed prose such as a date, range, or markdown link is not a
+            # container; resume after it instead of discarding earlier JSON.
+            search_from = start + 1
+            continue
         prose = _json_value_text(root)
         if prose is None:
             return None
@@ -307,7 +336,7 @@ def _json_input_text(text: str) -> str | None:
                     return None
                 prefix = prefix[: opening_fence.start()]
                 end = closing_fence.end()
-            elif end < len(text) and not (text[end].isspace() or text[end] in ".,;:!?。！？、，；："):
+            elif end < len(text) and not (text[end].isspace() or text[end] in ".,;:!?。！？、，；：<"):
                 return None
             parts.extend((prefix.strip(), prose))
             search_from = copied_until = end
