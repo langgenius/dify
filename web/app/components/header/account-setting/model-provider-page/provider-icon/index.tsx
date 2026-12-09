@@ -1,5 +1,4 @@
 import type { ModelProviderSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import PluginIdentityIcon from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import { renderI18nObject } from '@/i18n/metadata'
@@ -12,7 +11,7 @@ type ProviderIconProps = {
   >
   className?: string
 }
-const ProviderIcon: FC<ProviderIconProps> = ({ provider, className }) => {
+const ProviderIcon = ({ provider, className }: ProviderIconProps) => {
   const language = useLanguage()
   const label = renderI18nObject(provider.label, language)
   const lightIconUrl = provider.icon_small ? renderI18nObject(provider.icon_small, language) : ''

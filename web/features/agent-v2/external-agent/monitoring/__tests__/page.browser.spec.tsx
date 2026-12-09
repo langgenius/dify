@@ -68,6 +68,17 @@ async function setup(
   await expect.element(page.getByRole('heading', { name: 'Monitoring', exact: true })).toBeVisible()
   return router
 }
+
+it('links directly to External Agent metrics', async () => {
+  await setup()
+  await expect
+    .element(page.getByRole('link', { name: /^Learn more/ }))
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/en/self-host/use-dify/monitor/analysis#external-agents',
+    )
+})
+
 function metric(name: RegExp) {
   return page.getByRole('article', { name })
 }

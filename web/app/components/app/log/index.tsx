@@ -1,14 +1,12 @@
 'use client'
 
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
 import type { QueryParam } from './log-filters'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { useDebounceFn } from 'ahooks'
 import { useAtomValue } from 'jotai'
 import { parseAsInteger, useQueryState } from 'nuqs'
-import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Pagination,
@@ -42,7 +40,7 @@ type ILogsProps = {
   appDetail: AppDetailWithSite
 }
 
-const Logs: FC<ILogsProps> = ({ appDetail }) => {
+const Logs = ({ appDetail }: ILogsProps) => {
   const { t, ready } = useTranslation(['appLog', 'common'], { useSuspense: false })
   useLogExportDownloadErrorNotice()
   const docLink = useDocLink()
@@ -59,13 +57,11 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
   const [appliedQueryParams, setAppliedQueryParams] = useState(queryParams)
   const [limit, setLimit] = useState(cachedState?.limit ?? APP_PAGE_LIMIT)
 
-  const { run: applyQueryParams } = useDebounceFn(
-    (next: QueryParam) => {
-      setAppliedQueryParams(next)
-      if (pageParam !== null) void setPageParam(null)
-    },
-    { wait: 500 },
-  )
+  const pageParamRef = useRef(pageParam)
+  useEffect(() => {
+    pageParamRef.current = pageParam
+  }, [pageParam])
+  const applyQueryParamsTimeout = useTimeout()
 
   const effectiveQueryParams = {
     ...queryParams,
@@ -144,7 +140,10 @@ const Logs: FC<ILogsProps> = ({ appDetail }) => {
   const handleQueryParamsChange = (next: QueryParam) => {
     captureSnapshotIfUnfiltered(Boolean(next.identities?.length))
     setQueryParams(next)
-    applyQueryParams(next)
+    applyQueryParamsTimeout.start(500, () => {
+      setAppliedQueryParams(next)
+      if (pageParamRef.current !== null) void setPageParam(null)
+    })
   }
 
   if (!ready) return null

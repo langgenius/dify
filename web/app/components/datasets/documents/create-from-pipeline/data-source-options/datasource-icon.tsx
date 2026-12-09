@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 import { PluginIdentityArtwork } from '@/app/components/plugins/marketplace/plugin-identity-icon'
@@ -15,7 +14,7 @@ const ICON_CONTAINER_CLASSNAME_SIZE_MAP: Record<string, string> = {
   md: 'w-6 h-6 rounded-lg',
 }
 
-const DatasourceIcon: FC<DatasourceIconProps> = ({ size = 'sm', className, iconUrl }) => {
+const DatasourceIcon = ({ size = 'sm', className, iconUrl }: DatasourceIconProps) => {
   return (
     <div
       className={cn(

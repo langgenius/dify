@@ -1,11 +1,10 @@
-import type { FC } from 'react'
 import type { CommonNodeType } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
 import { useStore } from 'reactflow'
 import { scrollToWorkflowNode } from '../utils/node-navigation'
 
-const ScrollToSelectedNodeButton: FC = () => {
+const ScrollToSelectedNodeButton = () => {
   const { t } = useTranslation(['workflow'])
   const selectedNodeId = useStore((state) => {
     for (const node of state.nodeInternals.values()) {

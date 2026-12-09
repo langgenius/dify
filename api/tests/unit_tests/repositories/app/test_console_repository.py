@@ -31,6 +31,7 @@ from services.entities.app_entities import (
     UpdateAppParams,
 )
 from tests.helpers.end_user_api_key import make_harness
+from tests.helpers.unit.model_factories import make_workflow
 
 WORKSPACE = str(uuid4())
 ACTOR = str(uuid4())
@@ -372,6 +373,47 @@ def test_openapi_visible_app_list_only_includes_apps_with_api_enabled(
     assert page.total == 1
 
 
+@pytest.mark.parametrize("params_type", [AppListParams, StarredAppListParams])
+def test_publish_status_filters_versioned_apps_by_existing_snapshot(
+    repository: ConsoleAppRepository, sqlite_session: Session, params_type: type[AppListParams | StarredAppListParams]
+) -> None:
+    published = persist_app(sqlite_session, mode=AppMode.WORKFLOW, name="Published")
+    draft_only = persist_app(sqlite_session, mode=AppMode.WORKFLOW, name="Draft only")
+    missing_snapshot = persist_app(sqlite_session, mode=AppMode.ADVANCED_CHAT, workflow_id=str(uuid4()))
+    chat = persist_app(sqlite_session, mode=AppMode.CHAT, name="Chat")
+    channel = persist_app(sqlite_session, mode=AppMode.CHANNEL, name="Channel")
+    for app in (published, draft_only, missing_snapshot, chat, channel):
+        repository.star_app(app=app, account_id=ACTOR, session=sqlite_session)
+    workflow = Workflow(
+        id=str(uuid4()),
+        tenant_id=WORKSPACE,
+        app_id=published.id,
+        type=WorkflowType.WORKFLOW,
+        version="2026-11-06 00:00:00",
+        graph=json.dumps({"nodes": [], "edges": []}),
+        _features="{}",
+        created_by=ACTOR,
+    )
+    sqlite_session.add(workflow)
+    published.workflow_id = workflow.id
+    sqlite_session.commit()
+
+    published_page = repository.list_apps(CONTEXT, params_type(published=True))
+    draft_page = repository.list_apps(CONTEXT, params_type(published=False))
+
+    assert [app.id for app in published_page.data] == [published.id]
+    assert {app.id for app in draft_page.data} == {draft_only.id, missing_snapshot.id}
+    assert published_page.total == 1
+    assert draft_page.total == 2
+
+    channel_page = repository.list_apps(CONTEXT, params_type(mode="channel"))
+    assert [app.id for app in channel_page.data] == [channel.id]
+    for status in (True, False):
+        filtered_channel_page = repository.list_apps(CONTEXT, params_type(mode="channel", published=status))
+        assert filtered_channel_page.data == []
+        assert filtered_channel_page.total == 0
+
+
 def test_trace_settings_default(repository: ConsoleAppRepository, sqlite_session: Session) -> None:
     app = persist_app(sqlite_session)
     assert repository.get_trace(CONTEXT, app.id) == AppTraceSettings()
@@ -452,3 +494,66 @@ def test_app_list_includes_maintained_apps_outside_whitelist(
     expected = {own.id} if empty_whitelist else {own.id, allowed.id}
     assert {app.id for app in page.data} == expected
     assert page.total == len(expected)
+
+
+def _persist_draft(session: Session, app: App) -> str:
+    workflow = make_workflow(tenant_id=app.tenant_id, app_id=app.id)
+    session.add(workflow)
+    session.commit()
+    return workflow.id
+
+
+@pytest.mark.parametrize("mode", [AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
+def test_draft_owner_is_a_chatflow_or_workflow_app_with_its_draft_workflow(
+    repository: ConsoleAppRepository, sqlite_session: Session, mode: AppMode
+) -> None:
+    app = persist_app(sqlite_session, mode=mode)
+    without_draft = persist_app(sqlite_session, mode=mode)
+    workflow_id = _persist_draft(sqlite_session, app)
+
+    repository.require_draft_owner(workspace_id=WORKSPACE, owner_id=app.id)
+    assert repository.find_draft_workflow_id(workspace_id=WORKSPACE, owner_id=app.id) == workflow_id
+    assert repository.find_draft_workflow_id(workspace_id=WORKSPACE, owner_id=without_draft.id) is None
+
+
+def test_draft_owner_and_definition_lookups_report_a_missing_app(
+    repository: ConsoleAppRepository, sqlite_session: Session
+) -> None:
+    foreign = persist_app(sqlite_session, mode=AppMode.ADVANCED_CHAT, tenant_id=str(uuid4()))
+
+    with pytest.raises(ConsoleAppNotFoundError, match=r"^App not found\.$"):
+        repository.require_draft_owner(workspace_id=WORKSPACE, owner_id=foreign.id)
+    with pytest.raises(ConsoleAppNotFoundError, match=r"^App not found\.$"):
+        repository.find_draft_workflow_id(workspace_id=WORKSPACE, owner_id=foreign.id)
+    with pytest.raises(ConsoleAppNotFoundError, match=r"^App not found\.$"):
+        repository.find_conversation_variable_app(workspace_id=WORKSPACE, app_id=foreign.id)
+    with pytest.raises(ConsoleAppNotFoundError, match=r"^App not found\.$"):
+        repository.find_environment_variable_app(workspace_id=WORKSPACE, app_id=str(uuid4()))
+
+
+def test_an_app_without_a_workflow_draft_owns_no_draft_variables_or_definitions(
+    repository: ConsoleAppRepository, sqlite_session: Session
+) -> None:
+    chat = persist_app(sqlite_session, mode=AppMode.CHAT)
+
+    with pytest.raises(ConsoleAppNotFoundError, match="App mode is not in the supported list"):
+        repository.require_draft_owner(workspace_id=WORKSPACE, owner_id=chat.id)
+    with pytest.raises(ConsoleAppNotFoundError, match="App mode is not in the supported list"):
+        repository.find_draft_workflow_id(workspace_id=WORKSPACE, owner_id=chat.id)
+    with pytest.raises(ConsoleAppNotFoundError, match="App mode is not in the supported list"):
+        repository.find_environment_variable_app(workspace_id=WORKSPACE, app_id=chat.id)
+    with pytest.raises(ConsoleAppNotFoundError, match="App mode is not in the supported list"):
+        repository.find_conversation_variable_app(workspace_id=WORKSPACE, app_id=chat.id)
+
+
+def test_only_chatflows_hold_conversation_variables_while_workflows_also_hold_environment_variables(
+    repository: ConsoleAppRepository, sqlite_session: Session
+) -> None:
+    chatflow = persist_app(sqlite_session, mode=AppMode.ADVANCED_CHAT)
+    workflow = persist_app(sqlite_session, mode=AppMode.WORKFLOW)
+
+    assert repository.find_conversation_variable_app(workspace_id=WORKSPACE, app_id=chatflow.id) == chatflow.id
+    assert repository.find_environment_variable_app(workspace_id=WORKSPACE, app_id=chatflow.id) == chatflow.id
+    assert repository.find_environment_variable_app(workspace_id=WORKSPACE, app_id=workflow.id) == workflow.id
+    with pytest.raises(ConsoleAppNotFoundError, match=r"App mode is not in the supported list: \{'advanced-chat'\}"):
+        repository.find_conversation_variable_app(workspace_id=WORKSPACE, app_id=workflow.id)

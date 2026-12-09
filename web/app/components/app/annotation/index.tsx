@@ -7,11 +7,9 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { RiEqualizer2Line } from '@remixicon/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
-import * as React from 'react'
-import { useState } from 'react'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigParamModal from '@/app/components/base/features/new-feature-panel/annotation-reply/config-param-modal'
 import {
@@ -62,7 +60,7 @@ function Annotation({ appDetail }: AnnotationProps) {
   const [currPage, setCurrPage] = useState(0)
   const [limit, setLimit] = useState(APP_PAGE_LIMIT)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const debouncedQueryParams = useDebounce(queryParams, { wait: 500 })
+  const debouncedQueryParams = useDebouncedValue(queryParams, 500)
 
   const annotationSettingInput = { params: { app_id: appDetail.id } }
   const { data: annotationConfig } = useQuery(
@@ -226,9 +224,9 @@ function Annotation({ appDetail }: AnnotationProps) {
                         })}
                         onClick={() => setIsShowEdit(true)}
                       >
-                        <RiEqualizer2Line
+                        <span
                           aria-hidden="true"
-                          className="size-4 text-text-tertiary"
+                          className="i-ri-equalizer-2-line size-4 text-text-tertiary"
                         />
                       </IconButton>
                     </div>
@@ -321,4 +319,4 @@ function Annotation({ appDetail }: AnnotationProps) {
     </div>
   )
 }
-export default React.memo(Annotation)
+export default memo(Annotation)

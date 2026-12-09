@@ -293,6 +293,8 @@
   "structOutput.structuredTip": "المخرجات الهيكلية هي ميزة تضمن أن يولد النموذج دائمًا استجابات تلتزم بـ JSON Schema الذي قدمته",
   "studio.allApps": "كل التطبيقات",
   "studio.filters.creators": "المنشئون",
+  "studio.filters.publishStatus": "حالة النشر",
+  "studio.filters.publishStatusScope": "للسير العمل ومخططات المحادثة فقط",
   "studio.filters.reset": "إعادة تعيين",
   "studio.filters.searchCreators": "بحث عن المبدع...",
   "studio.filters.types": "أنواع",
@@ -437,6 +439,6 @@
   "types.all": "الكل",
   "types.chatbot": "روبوت دردشة",
   "types.completion": "إكمال",
-  "types.evaluationWorkflow": "سير عمل التقييم",
+  "types.evaluationWorkflow": "مقيّم مخصص",
   "types.workflow": "سير العمل (Workflow)"
 }

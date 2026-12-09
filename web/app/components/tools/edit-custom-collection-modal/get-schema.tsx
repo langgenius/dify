@@ -1,22 +1,20 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
-import { importSchemaFromURL } from '@/service/tools'
+import { consoleClient } from '@/service/console'
 import examples from './examples'
 
-type Props = Readonly<{
+type Props = {
   onChange: (value: string) => void
-}>
+}
 
-const GetSchema: FC<Props> = ({ onChange }) => {
+const GetSchema = ({ onChange }: Props) => {
   const { t } = useTranslation(['common', 'tools'])
   const [showImportFromUrl, setShowImportFromUrl] = useState(false)
   const [importUrl, setImportUrl] = useState('')
@@ -29,7 +27,9 @@ const GetSchema: FC<Props> = ({ onChange }) => {
     }
     setIsParsing(true)
     try {
-      const { schema } = await importSchemaFromURL(importUrl)
+      const { schema } = await consoleClient.workspaces.current.toolProvider.api.remote.get({
+        query: { url: importUrl },
+      })
       setImportUrl('')
       onChange(schema)
     } catch (error) {
@@ -110,4 +110,4 @@ const GetSchema: FC<Props> = ({ onChange }) => {
     </div>
   )
 }
-export default React.memo(GetSchema)
+export default memo(GetSchema)

@@ -1,5 +1,4 @@
 import { render, screen } from '@testing-library/react'
-import * as React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import ErrorBoundary from '../error-boundary'
 
@@ -17,7 +16,7 @@ describe('ErrorBoundary', () => {
   it('catches errors thrown in children, shows fallback UI and logs the error', () => {
     const testError = new Error('Test render error')
 
-    const Thrower: React.FC = () => {
+    const Thrower = () => {
       throw testError
     }
 

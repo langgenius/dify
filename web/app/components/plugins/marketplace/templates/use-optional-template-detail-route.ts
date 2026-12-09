@@ -1,7 +1,7 @@
 'use client'
 
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
-import { createContext, useContext } from 'react'
+import { createContext, use } from 'react'
 
 export type TemplateDetailRouteValue = {
   close: () => void
@@ -12,5 +12,5 @@ export type TemplateDetailRouteValue = {
 export const TemplateDetailRouteContext = createContext<TemplateDetailRouteValue | null>(null)
 
 export function useOptionalTemplateDetailRoute() {
-  return useContext(TemplateDetailRouteContext)
+  return use(TemplateDetailRouteContext)
 }

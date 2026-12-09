@@ -74,14 +74,14 @@ Run only the Web JSX accessibility rules for selected files or directories with
 `lint:a11y`. Quote paths that contain shell metacharacters such as parentheses:
 
 ```sh
-vp run dify-web#lint:a11y 'app/(commonLayout)/app/(appDetailLayout)/layout.tsx'
+vp run dify-web#lint:a11y 'app/(console)/app/[appId]/layout.tsx'
 ```
 
 Use dependency mode to resolve an entry file's transitive local imports, including path aliases,
 re-exports, and dynamic imports, and then lint the resulting JSX and TSX files:
 
 ```sh
-vp run dify-web#lint:a11y --deps 'app/(commonLayout)/app/(appDetailLayout)/layout.tsx'
+vp run dify-web#lint:a11y --deps 'app/(console)/app/[appId]/layout.tsx'
 ```
 
 This is a local page-scoped diagnostic. The repository-wide accessibility rule baseline remains owned by `packages/tooling/lint/a11y.ts` (re-exported via `packages/tooling/lint.config.ts`) and enforced by `vp check`.
@@ -206,6 +206,9 @@ Web uses native Oxlint rules to discourage deprecated APIs and new handwritten r
 - `no-restricted-imports` rejects new value imports from common HTTP packages
   (including Ky, Axios, Undici and Node http/https). Type-only imports remain allowed.
   Existing legacy-service and localStorage import/access restrictions remain active.
+  Retired wrapper modules (`@/service/datasets`, `@/service/tools`, `@/service/plugins`)
+  are also restricted so they are not reintroduced; use `consoleQuery`, `consoleClient`,
+  or `marketplaceQuery`.
 - `no-restricted-properties` also rejects any `randomUUID` property access, such as
   `crypto.randomUUID()` or `globalThis.crypto?.randomUUID?.()`. Browsers expose it only
   in secure contexts, so it is undefined on self-hosted consoles opened over plain HTTP.
@@ -250,11 +253,32 @@ the translation calls.
   inferred from `DataTag` or `queryFn` / `mutationFn`. Batch prefix operations such as
   `setQueriesData` and `getQueriesData` are excluded because partial prefix keys do not
   carry a single `DataTag`.
-- `dify/no-mutation-policy-bypass` forbids spreading `*.mutationOptions()` into
-  `useMutation` and overwriting `onMutate`, `onSuccess`, `onError`, or `onSettled`, as
-  well as calling a policy callback manually. Pass caller callbacks directly to
-  `mutationOptions({ onSuccess })` so `createPolicyQueryUtils` runs both the shared cache
-  policy and caller side effects.
+- `dify/no-mutation-policy-bypass` forbids spreading `*.mutationOptions()` (or a
+  `*MutationOptions()` helper that wraps it) into an object literal and overwriting
+  `onMutate`, `onSuccess`, `onError`, or `onSettled`, as well as calling a policy callback
+  manually. Pass caller callbacks directly to `mutationOptions({ onSuccess })` so
+  `createPolicyQueryUtils` runs both the shared cache policy and caller side effects. It
+  also reports a `mutationFn` that calls a `consoleClient` write (`.post`, `.put`,
+  `.patch`, `.delete`) directly: such a mutation has no oRPC `mutationKey`, skips
+  `web/service/console/policies/`, and is invisible to
+  `web/service/console/mutation-invalidation.ts`. Use `consoleQuery.*.mutationOptions()`.
+  A custom `mutationFn` is allowed where the generated key and policy still surround it:
+  inside `consoleQuery.<path>.mutationOptions({ mutationFn })`, or beside a spread such as
+  `{ ...consoleQuery.<path>.mutationOptions(), mutationFn }` that no later property or
+  spread strips of its `mutationKey` or callbacks. Every write in that `mutationFn` must be
+  the same procedure, `consoleClient.<path>`; a write to another procedure is reported.
+  A mutation that genuinely orchestrates several writes may opt out with a documented
+  inline disable directive; existing occurrences are baselined in `oxlint-suppressions.json`.
+- `dify/no-manual-query-key-concat` forbids `queryKey` arrays that spread a generated
+  `consoleQuery`, `webAppQuery`, or `marketplaceQuery` key (`.key()`, `.queryKey()`,
+  `.infiniteKey()`) and append segments by hand. Pass `input` (and `context` for WebApp
+  scopes) to `queryOptions()` / `infiniteOptions()` so the generated key, its `DataTag`,
+  and prefix invalidation stay intact. It cannot be disabled inline.
+- `dify/prefer-keep-previous-data-for-key` forbids bare `placeholderData: keepPreviousData`
+  when the same options (or a spread `queryOptions()` / `infiniteOptions()` call) pass
+  `input.params` with an entity ID (`id` or `*_id`). Use `keepPreviousDataForKey` from
+  `@/service/query-placeholder` so rows from the previous entity are not shown after a
+  switch. Workspace-wide lists without an entity path param are unaffected.
 - `dify/prefer-invalidate-query-keys` applies across `web/` (excluding tests, mocks,
   `web/service/query-invalidation.ts`, and
   `web/service/console/mutation-invalidation.ts`). It forbids direct

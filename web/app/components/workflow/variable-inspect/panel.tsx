@@ -1,9 +1,7 @@
-import type { FC } from 'react'
 import type { NodeProps } from '../types'
 import type { VarInInspect } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiCloseLine } from '@remixicon/react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
@@ -28,7 +26,7 @@ export type currentVarType = {
   nodeData: NodeProps['data']
 }
 
-const Panel: FC = () => {
+const Panel = () => {
   const { t } = useTranslation(['common', 'workflowDebug'])
 
   const setShowVariableInspectPanel = useStore((s) => s.setShowVariableInspectPanel)
@@ -182,7 +180,7 @@ const Panel: FC = () => {
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             onClick={() => setShowVariableInspectPanel(false)}
           >
-            <RiCloseLine aria-hidden className="size-4" />
+            <span aria-hidden="true" className="i-ri-close-line size-4" />
           </IconButton>
         </div>
         <div className="grow p-2">
@@ -203,7 +201,7 @@ const Panel: FC = () => {
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
             onClick={() => setShowVariableInspectPanel(false)}
           >
-            <RiCloseLine aria-hidden className="size-4" />
+            <span aria-hidden="true" className="i-ri-close-line size-4" />
           </IconButton>
         </div>
         <div className="grow p-2">

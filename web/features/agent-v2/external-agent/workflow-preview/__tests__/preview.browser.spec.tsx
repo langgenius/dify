@@ -1,4 +1,5 @@
 import { page, userEvent } from 'vite-plus/test/browser'
+import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 import { apiError } from '@/test/fake-api'
 import {
   createExternalAgentWorkflowGraph,
@@ -97,6 +98,53 @@ it('shows the external badge and updates the canvas agent through the change pic
   await closeAndReopen(changedPanel, 'Document Review Agent')
 })
 
+it('links from the external Agent header and configuration guidance', async () => {
+  const { panel } = await setup({
+    locale: 'zh-Hans',
+    graph: createExternalAgentWorkflowGraph({
+      nodeData: { error_strategy: ErrorHandleTypeEnum.failBranch },
+    }),
+  })
+  await expect
+    .element(panel.getByRole('link', { name: 'View Docs', exact: true }))
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/zh/self-host/use-dify/nodes/agent#external-agents',
+    )
+
+  await panel.getByRole('button', { name: 'Agent task', exact: true }).click()
+  await expect
+    .element(page.getByRole('link', { name: /External agent task guide/ }))
+    .toHaveAttribute('href', 'https://docs.dify.ai/zh/self-host/use-dify/nodes/agent#external-task')
+
+  await panel.getByRole('button', { name: 'External agent wait limit', exact: true }).click()
+  const waitLimitHelp = page.getByRole('dialog', { name: 'External agent wait limit', exact: true })
+  await expect
+    .element(waitLimitHelp.getByRole('link', { name: /Learn more/ }))
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/zh/self-host/use-dify/nodes/agent#external-time-limits',
+    )
+  await userEvent.keyboard('{Escape}')
+  await expect.element(waitLimitHelp).not.toBeInTheDocument()
+
+  await expect
+    .element(panel.getByText('Go to the canvas to customize the fail branch logic.'))
+    .toBeVisible()
+  await expect.element(panel.getByRole('link', { name: /Learn more/i })).not.toBeInTheDocument()
+  await panel.getByRole('button', { name: 'Fail Branch', exact: true }).click()
+  await page.getByRole('menuitemradio', { name: /^None/ }).click()
+  await expect.element(panel.getByRole('button', { name: 'None', exact: true })).toBeVisible()
+  await panel.getByRole('button', { name: 'Error Handling', exact: true }).last().click()
+  const errorHelp = page.getByRole('dialog', { name: 'Error Handling', exact: true })
+  await expect
+    .element(errorHelp.getByRole('link', { name: /Learn more/ }))
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/zh/self-host/use-dify/build/predefined-error-handling-logic',
+    )
+})
+
 it('keeps the current binding and author edits when rebind conflicts after saving the latest draft', async () => {
   const { panel, canvas } = await setup()
   const task = panel.getByRole('textbox', { name: 'Agent task', exact: true })
@@ -155,8 +203,10 @@ it('starts with an empty task and retains edits when closing and reopening the n
     .toBeVisible()
 })
 
-it('retains the wait limit and error strategy through panel reopening', async () => {
+it('defaults to None and retains edited error handling and wait limit settings', async () => {
   const { panel } = await setup()
+  const errorHandling = panel.getByRole('button', { name: 'None', exact: true })
+  await expect.element(errorHandling).toBeVisible()
   const enabled = panel.getByRole('switch', { name: 'External agent wait limit', exact: true })
   const minutes = panel.getByRole('textbox', { name: 'Wait limit', exact: true })
   await expect.element(enabled).toBeChecked()
@@ -170,15 +220,15 @@ it('retains the wait limit and error strategy through panel reopening', async ()
   await expect.element(enabled).not.toBeChecked()
   await enabled.click()
   await expect.element(minutes).toHaveValue('25')
-  const errorHandling = panel.getByRole('button', { name: 'Fail Branch', exact: true })
-  await expect.element(errorHandling).toBeVisible()
   await errorHandling.click()
-  await page.getByRole('menuitemradio', { name: /^None/ }).click()
+  await page.getByRole('menuitemradio', { name: /^Fail Branch/ }).click()
   const reopened = await closeAndReopen(panel)
   await expect
     .element(reopened.getByRole('textbox', { name: 'Wait limit', exact: true }))
     .toHaveValue('25')
-  await expect.element(reopened.getByRole('button', { name: 'None', exact: true })).toBeVisible()
+  await expect
+    .element(reopened.getByRole('button', { name: 'Fail Branch', exact: true }))
+    .toBeVisible()
   await expect
     .element(reopened.getByRole('combobox', { name: 'On timeout', exact: true }))
     .toMatchTextContent('End waiting')

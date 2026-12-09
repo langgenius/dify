@@ -1,4 +1,4 @@
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { Theme } from '../embedded-chatbot/theme/theme'
 import type { ChatItem } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -24,14 +24,14 @@ type QuestionProps = {
   hideAvatar?: boolean
 }
 
-const Question: FC<QuestionProps> = ({
+const Question = ({
   item,
   questionIcon,
   theme,
   enableEdit = true,
   switchSibling,
   hideAvatar,
-}) => {
+}: QuestionProps) => {
   const { t } = useTranslation(['common'])
 
   const { content, message_files } = item

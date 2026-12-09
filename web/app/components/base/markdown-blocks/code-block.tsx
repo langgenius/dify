@@ -1,7 +1,7 @@
 import type { EChartsOption, EChartsType } from 'echarts'
 import type EChartsReact from 'echarts-for-react'
 import type { EChartsReactProps } from 'echarts-for-react'
-import type { JSX } from 'react'
+import type { ReactElement } from 'react'
 import type { CodeTheme } from './code-highlight'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Toggle } from '@langgenius/dify-ui/toggle'
@@ -85,7 +85,7 @@ const HighlightedCodeBlock = memo(
     code: string
     language: string
     theme: CodeTheme
-    initial?: JSX.Element
+    initial?: ReactElement
   }) => {
     const [nodes, setNodes] = useState(initial)
 
