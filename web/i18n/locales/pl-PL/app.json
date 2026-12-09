@@ -437,6 +437,6 @@
   "types.all": "Wszystkie",
   "types.chatbot": "Chatbot",
   "types.completion": "Zakończenie",
-  "types.evaluationWorkflow": "Przepływ oceny",
+  "types.evaluationWorkflow": "Niestandardowy ewaluator",
   "types.workflow": "Przepływ pracy"
 }

@@ -155,7 +155,7 @@ def test_preview_lists_online_documents_with_stable_import_identity(
     ):
         response = service.preview(
             tenant_id="tenant-1",
-            account=_account(),
+            account_id=_account().id,
             payload=_payload("online_document"),
         )
 
@@ -210,7 +210,7 @@ def test_preview_preserves_github_tree_branch_and_cursor(
     ):
         response = service.preview(
             tenant_id="tenant-1",
-            account=_account(),
+            account_id=_account().id,
             payload=payload,
         )
 
@@ -259,7 +259,7 @@ def test_preview_browses_online_drive_and_preserves_pagination(sqlite_session_fa
     ):
         response = service.preview(
             tenant_id="tenant-1",
-            account=_account(),
+            account_id=_account().id,
             payload=payload,
         )
 
@@ -307,19 +307,22 @@ def test_preview_crawls_a_website_with_exact_declared_parameters(sqlite_session_
     ):
         response = service.preview(
             tenant_id="tenant-1",
-            account=account,
+            account_id=account.id,
             payload=payload,
         )
 
     assert response.kind == "website_crawl"
     assert response.pages[0].source_url == "https://example.com/result"
-    get_credentials.assert_called_once_with(
-        tenant_id="tenant-1",
-        provider="provider",
-        plugin_id="langgenius/provider",
-        credential_id=CREDENTIAL_ID,
-        current_user=account,
-    )
+    get_credentials.assert_called_once()
+    lookup = dict(get_credentials.call_args.kwargs)
+    # The lookup acts for the member; it reads only the member's id.
+    assert lookup.pop("current_user").id == account.id
+    assert lookup == {
+        "tenant_id": "tenant-1",
+        "provider": "provider",
+        "plugin_id": "langgenius/provider",
+        "credential_id": CREDENTIAL_ID,
+    }
     assert runtime.website_crawl_calls == [
         {
             "user_id": "account-1",
@@ -351,7 +354,7 @@ def test_preview_stops_consuming_website_results_after_cancellation(
     ):
         service.preview(
             tenant_id="tenant-1",
-            account=_account(),
+            account_id=_account().id,
             payload=_payload("website_crawl"),
             is_canceled=is_canceled,
         )
@@ -383,7 +386,7 @@ def test_preview_exposes_an_empty_drive_bucket_as_a_browsable_container(
     ):
         response = service.preview(
             tenant_id="tenant-1",
-            account=_account(),
+            account_id=_account().id,
             payload=_payload("online_drive"),
         )
 
@@ -403,7 +406,7 @@ def test_preview_rejects_a_credential_hidden_from_the_account(sqlite_session_fac
     ):
         service.preview(
             tenant_id="tenant-1",
-            account=_account(),
+            account_id=_account().id,
             payload=_payload("online_document"),
         )
 
