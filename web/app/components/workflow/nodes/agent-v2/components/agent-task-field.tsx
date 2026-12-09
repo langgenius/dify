@@ -112,7 +112,7 @@ export function AgentTaskField({
   const external = variant === 'external'
 
   const { t } = useTranslation(['workflow', 'workflowAgent'])
-  const docLink = useDocLink()
+  const docLink = useDocLink(external ? { product: 'self-host' } : undefined)
   const getVarType = useWorkflowVariableType()
   const { availableVars, availableNodesWithParent } = useAvailableVarList(id)
   const [isFocus, setIsFocus] = useState(false)
@@ -186,15 +186,19 @@ export function AgentTaskField({
         <Infotip>
           <InfotipTrigger aria-labelledby={taskLabelId} />
           <InfotipContent aria-labelledby={taskLabelId}>
-            {t(($) => $[`${i18nPrefix}.task.tooltip`], { ns: 'workflowAgent' })}
-            {!external && (
-              <>
-                {' '}
-                <TextLink href={docLink('/use-dify/nodes/agent#give-it-a-task')} target="_blank">
-                  {t(($) => $[`${i18nPrefix}.task.learnMore`], { ns: 'workflowAgent' })}
-                </TextLink>
-              </>
-            )}
+            {t(($) => $[`${i18nPrefix}.task.tooltip`], { ns: 'workflowAgent' })}{' '}
+            <TextLink
+              href={docLink(
+                external
+                  ? '/use-dify/nodes/agent#external-task'
+                  : '/use-dify/nodes/agent#give-it-a-task',
+              )}
+              target="_blank"
+            >
+              {external
+                ? t(($) => $['nodes.agent.task.externalGuide'], { ns: 'workflowAgent' })
+                : t(($) => $[`${i18nPrefix}.task.learnMore`], { ns: 'workflowAgent' })}
+            </TextLink>
           </InfotipContent>
         </Infotip>
       </div>

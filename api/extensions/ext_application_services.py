@@ -37,6 +37,7 @@ from extensions.application_services.agent import (
     build_agent_version_service,
     build_workflow_composer,
 )
+from extensions.application_services.agent_retirement import build_workflow_agent_retirement_service
 from extensions.application_services.app import AppServices, build_app_api_key_service, build_app_services
 from extensions.application_services.consumer import build_consumer_service
 from extensions.application_services.data_sources import (
@@ -60,6 +61,7 @@ from extensions.application_services.knowledge import (
     build_dataset_api_key_service,
     build_knowledge_services,
 )
+from extensions.application_services.knowledge_fs import KnowledgeFSServices, build_knowledge_fs_services
 from extensions.application_services.moderation import build_moderation_service
 from extensions.application_services.personal_access_token import build_personal_access_token_service
 from extensions.application_services.rbac import RBACServices, build_rbac_services
@@ -84,6 +86,7 @@ from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
+from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
 from repositories.annotation_import_job_repository import RedisAnnotationImportJobRepository
 from repositories.annotation_reply_job_repository import RedisAnnotationReplyJobRepository
 from repositories.annotation_repository import AnnotationRepository
@@ -149,6 +152,7 @@ from services.agent.app_composer import redact_published_agent_composer
 from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.observability_contracts import AgentLogExportFilters, AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
+from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.roster_package import RosterAgentPackageExporter
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
@@ -411,6 +415,7 @@ class ApplicationServices:
     rbac: RBACServices
     agent_apps: AgentAppServices
     agent_resource_collection: AgentResourceCollectionService
+    workflow_agent_retirement: WorkflowAgentRetirementService
     agent_tools: AgentToolInnerService
     plugin_apps: PluginAppInvocationService
     plugin_nodes: PluginNodeInvocationService
@@ -457,6 +462,7 @@ class ApplicationServices:
     log_export_email_repository: LogExportEmailRepository
     data_sources: DataSourceServices
     knowledge: KnowledgeServices
+    knowledge_fs: KnowledgeFSServices
     app_scoped_end_users: AppScopedEndUserServices
     webapp_access: WebAppAccessQueryService
     web_authentication: WebAuthenticationService
@@ -722,6 +728,8 @@ def build_application_services(
     tag_repository = TagRepository(session_factory=database_client)
     tags = TagApplicationService(tags=tag_repository)
     file_service = build_file_service(session_factory=database_client)
+    agent_resource_store = AgentResourceCollectionRepository(session_factory=database_client)
+    workflow_agent_retirement = build_workflow_agent_retirement_service(store=agent_resource_store)
     knowledge = build_knowledge_services(
         database_client=database_client,
         files=file_service,
@@ -737,6 +745,7 @@ def build_application_services(
         rbac_members=rbac.members,
         workspaces=workspace_repository,
         subscription_limits=FeatureService.has_knowledge_subscription_limits(deployment_edition=deployment_edition),
+        retire_workflow_agents=workflow_agent_retirement.retire_unowned,
     )
     app_generation = AppGenerateService(knowledge_retrieval=knowledge.retrieval)
     app_scoped_end_user_repository = AppScopedEndUserRepo(session_factory=database_client)
@@ -901,7 +910,9 @@ def build_application_services(
     external_agents = build_external_agent_services(
         sessions=database_client, workspaces=workspace_repository, rbac=rbac, tracing=tracing, files=file_service
     )
-    workflow_composer_store, workflow_composer = build_workflow_composer(database_client=database_client)
+    workflow_composer_store, workflow_composer = build_workflow_composer(
+        database_client=database_client, retirement=workflow_agent_retirement
+    )
 
     return ApplicationServices(
         consumer=build_consumer_service(
@@ -1013,7 +1024,8 @@ def build_application_services(
             app_generation=app_generation,
             config_files=file_grant_repository,
         ),
-        agent_resource_collection=build_agent_resource_collection_service(database_client=database_client),
+        agent_resource_collection=build_agent_resource_collection_service(store=agent_resource_store),
+        workflow_agent_retirement=workflow_agent_retirement,
         agent_versions=build_agent_version_service(database_client=database_client),
         agent_invite_options=build_agent_invite_options_service(
             store=agent_roster_repository, rbac_members=rbac.members
@@ -1079,6 +1091,7 @@ def build_application_services(
         ),
         data_sources=data_sources,
         knowledge=knowledge,
+        knowledge_fs=build_knowledge_fs_services(database_client=database_client, files=file_service),
         app_scoped_end_users=app_scoped_end_users,
         webapp_access=webapp_access,
         web_authentication=WebAuthenticationService(

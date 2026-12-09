@@ -9,7 +9,7 @@ import { deploymentEditionAtom } from '@/features/system-features/state'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getBillingErrorMessage } from '../billing-error'
-import PlanComp, { PlanLoading } from '../plan'
+import { PlanComp, PlanLoading } from '../plan'
 
 const Billing = () => {
   const { t } = useTranslation(['billing'])

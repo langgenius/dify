@@ -29,7 +29,6 @@ from repositories.knowledge.rag_pipeline_repository import (
     SQLAlchemyPipelineDslRepository,
 )
 from repositories.workflow.factory import WorkflowRepositoryFactory
-from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.app_task_service import AppTaskControlService
 from services.credentials.query import CredentialQuery
 from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway
@@ -67,7 +66,7 @@ from services.rag_pipeline.rag_pipeline import RagPipelineService
 from services.rag_pipeline.rag_pipeline_manage_service import RagPipelineManageService
 from services.rag_pipeline.rag_pipeline_transform_service import RagPipelineTransformService
 from services.rag_pipeline.runs import PipelineRuns
-from services.rag_pipeline.workflows import PipelineWorkflows
+from services.rag_pipeline.workflows import PipelineWorkflows, RetireWorkflowAgents
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 
 
@@ -117,6 +116,7 @@ def build_knowledge_pipeline_services(
     permission_keys: Callable[[RequestContext, str], list[str]],
     credential_queries: CredentialQuery,
     upload_file: PipelineFileUpload,
+    retire_workflow_agents: RetireWorkflowAgents,
 ) -> KnowledgePipelineServices:
     """Share workflow storage and execution across console and dataset API use cases."""
     credentials = SQLAlchemyDatasourceCredentialRepository(session_factory=sessions)
@@ -195,7 +195,7 @@ def build_knowledge_pipeline_services(
             datasets,
             access,
             models,
-            WorkflowAgentRetirementService.retire_unowned,
+            retire_workflow_agents,
         ),
         runs=PipelineRuns(
             engine,
