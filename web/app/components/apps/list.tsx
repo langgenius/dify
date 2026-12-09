@@ -4,6 +4,7 @@ import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore
 import type { AppListCreationDialog } from './app-list-creation-modals'
 import type { AppListQuery } from './queries'
 import type { AppListUrlQuery } from './query-params'
+import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop } from '@langgenius/dify-ui/file-drop'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
@@ -11,6 +12,7 @@ import dynamic from 'next/dynamic'
 import { throttle, useQueryStates } from 'nuqs'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { pageFileDropClassName } from '@/app/components/base/page-file-drop'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { useDifyBuilderAvailability } from '@/features/dify-builder/use-enabled'
@@ -184,10 +186,11 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
                 }),
           )
         }}
-        className="group/dsl-drop relative flex h-0 min-h-0 shrink-0 grow flex-col bg-background-body"
+        className={cn(
+          pageFileDropClassName,
+          'group/dsl-drop flex h-0 min-h-0 shrink-0 grow flex-col bg-background-body',
+        )}
       >
-        <div className="pointer-events-none absolute inset-0 z-50 m-0.5 hidden rounded-2xl border-2 border-dashed border-components-dropzone-border-accent bg-[rgba(21,90,239,0.14)] p-2 group-data-dragging/dsl-drop:block"></div>
-
         <div
           ref={scrollViewportRef}
           role="region"
