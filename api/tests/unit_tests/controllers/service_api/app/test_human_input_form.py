@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sys
 from datetime import UTC, datetime
 from inspect import unwrap
 from types import SimpleNamespace
@@ -15,7 +14,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import NotFound
 
 from controllers.common.human_input import HumanInputFormSubmitPayload
-from controllers.service_api.app.human_input_form import WorkflowHumanInputFormApi
+from controllers.service_api.app.human_input_form import (
+    HumanInputFormDefinitionResponse,
+    WorkflowHumanInputFormApi,
+)
 from core.workflow.human_input_adapter import DeliveryMethodType
 from core.workflow.nodes.human_input.entities import FormDefinition, ParagraphInputConfig, UserActionConfig
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
@@ -49,16 +51,8 @@ def _end_user() -> EndUser:
     )
 
 
-def _configure_service(
-    monkeypatch: pytest.MonkeyPatch,
-    service_mock: Mock,
-) -> None:
-    workflow_module = sys.modules["controllers.service_api.app.human_input_form"]
-    monkeypatch.setattr(workflow_module, "ServiceAPIHumanInputService", lambda _session_maker: service_mock)
-
-
 class TestWorkflowHumanInputFormApi:
-    def test_get_success(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_get_success(self, app: Flask) -> None:
         definition = SimpleNamespace(
             model_dump=lambda **_kwargs: {
                 "rendered_content": "Rendered form content",
@@ -79,9 +73,7 @@ class TestWorkflowHumanInputFormApi:
         service_mock.resolve_form_inputs.return_value = [
             SimpleNamespace(model_dump=lambda **_kwargs: {"output_variable_name": "name"})
         ]
-        _configure_service(monkeypatch, service_mock)
-
-        api = WorkflowHumanInputFormApi()
+        api = WorkflowHumanInputFormApi(service=service_mock)
         handler = unwrap(api.get)
         app_model = _app()
 
@@ -100,7 +92,7 @@ class TestWorkflowHumanInputFormApi:
         service_mock.resolve_form_inputs.assert_called_once_with(form)
         service_mock.ensure_form_active.assert_called_once_with(form)
 
-    def test_get_resolves_runtime_select_values(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_get_resolves_runtime_select_values(self, app: Flask) -> None:
         definition = SimpleNamespace(
             model_dump=lambda **_kwargs: {
                 "rendered_content": "Rendered form content",
@@ -130,9 +122,7 @@ class TestWorkflowHumanInputFormApi:
         service_mock = Mock()
         service_mock.get_form_by_token.return_value = form
         service_mock.resolve_form_inputs.return_value = [resolved_input]
-        _configure_service(monkeypatch, service_mock)
-
-        api = WorkflowHumanInputFormApi()
+        api = WorkflowHumanInputFormApi(service=service_mock)
         handler = unwrap(api.get)
         app_model = _app()
 
@@ -143,7 +133,7 @@ class TestWorkflowHumanInputFormApi:
         assert payload["inputs"][0]["option_source"]["value"] == ["approve", "reject"]
         service_mock.resolve_form_inputs.assert_called_once_with(form)
 
-    def test_get_form_not_in_app(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_get_form_not_in_app(self, app: Flask) -> None:
         form = SimpleNamespace(
             app_id="another-app",
             tenant_id="tenant-1",
@@ -151,9 +141,7 @@ class TestWorkflowHumanInputFormApi:
         )
         service_mock = Mock()
         service_mock.get_form_by_token.return_value = form
-        _configure_service(monkeypatch, service_mock)
-
-        api = WorkflowHumanInputFormApi()
+        api = WorkflowHumanInputFormApi(service=service_mock)
         handler = unwrap(api.get)
         app_model = _app()
 
@@ -173,7 +161,6 @@ class TestWorkflowHumanInputFormApi:
     def test_get_rejects_non_service_api_recipient_types(
         self,
         app: Flask,
-        monkeypatch: pytest.MonkeyPatch,
         recipient_type: RecipientType,
     ) -> None:
         form = SimpleNamespace(
@@ -184,9 +171,7 @@ class TestWorkflowHumanInputFormApi:
         )
         service_mock = Mock()
         service_mock.get_form_by_token.return_value = form
-        _configure_service(monkeypatch, service_mock)
-
-        api = WorkflowHumanInputFormApi()
+        api = WorkflowHumanInputFormApi(service=service_mock)
         handler = unwrap(api.get)
         app_model = _app()
 
@@ -196,7 +181,7 @@ class TestWorkflowHumanInputFormApi:
 
         service_mock.ensure_form_active.assert_not_called()
 
-    def test_post_success(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_post_success(self, app: Flask) -> None:
         form = SimpleNamespace(
             app_id="app-1",
             tenant_id="tenant-1",
@@ -204,9 +189,7 @@ class TestWorkflowHumanInputFormApi:
         )
         service_mock = Mock()
         service_mock.get_form_by_token.return_value = form
-        _configure_service(monkeypatch, service_mock)
-
-        api = WorkflowHumanInputFormApi()
+        api = WorkflowHumanInputFormApi(service=service_mock)
         handler = unwrap(api.post)
         app_model = _app()
         end_user = _end_user()
@@ -229,7 +212,7 @@ class TestWorkflowHumanInputFormApi:
             submission_end_user_id="end-user-1",
         )
 
-    def test_post_accepts_select_file_and_file_list_inputs(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_post_accepts_select_file_and_file_list_inputs(self, app: Flask) -> None:
         form = SimpleNamespace(
             app_id="app-1",
             tenant_id="tenant-1",
@@ -237,9 +220,7 @@ class TestWorkflowHumanInputFormApi:
         )
         service_mock = Mock()
         service_mock.get_form_by_token.return_value = form
-        _configure_service(monkeypatch, service_mock)
-
-        api = WorkflowHumanInputFormApi()
+        api = WorkflowHumanInputFormApi(service=service_mock)
         handler = unwrap(api.post)
         app_model = _app()
         end_user = _end_user()
@@ -305,7 +286,6 @@ class TestWorkflowHumanInputFormApi:
     def test_post_rejects_non_service_api_recipient_types(
         self,
         app: Flask,
-        monkeypatch: pytest.MonkeyPatch,
         recipient_type: RecipientType,
     ) -> None:
         form = SimpleNamespace(
@@ -315,9 +295,7 @@ class TestWorkflowHumanInputFormApi:
         )
         service_mock = Mock()
         service_mock.get_form_by_token.return_value = form
-        _configure_service(monkeypatch, service_mock)
-
-        api = WorkflowHumanInputFormApi()
+        api = WorkflowHumanInputFormApi(service=service_mock)
         handler = unwrap(api.post)
         app_model = _app()
         end_user = _end_user()
@@ -404,11 +382,11 @@ def test_get_reads_real_form_via_session_factory(
     with app.test_request_context("/form/human_input/service-api-get-token", method="GET"):
         response = handler(api, app_model=app_model, form_token="service-api-get-token")
 
-    payload = json.loads(response.get_data(as_text=True))
-    assert payload["form_content"] == "Please review {{#$output.note#}}"
-    assert payload["resolved_default_values"] == {"note": "ready"}
-    assert [action["id"] for action in payload["user_actions"]] == ["approve"]
-    assert payload["expiration_time"] == int(expiration.replace(tzinfo=None).timestamp())
+    parsed = HumanInputFormDefinitionResponse.model_validate_json(response.get_data(as_text=True))
+    assert parsed.form_content == "Please review {{#$output.note#}}"
+    assert parsed.resolved_default_values == {"note": "ready"}
+    assert [action.id for action in parsed.user_actions] == ["approve"]
+    assert parsed.expiration_time == int(expiration.replace(tzinfo=None).timestamp())
 
 
 def test_post_submits_real_form_via_session_factory(

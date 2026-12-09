@@ -36,7 +36,9 @@ from core.app.entities.queue_entities import QueueWorkflowPausedEvent
 from core.app.entities.task_entities import (
     AdvancedChatPausedBlockingResponse,
     HumanInputRequiredResponse,
+    StreamEvent,
     WorkflowAppPausedBlockingResponse,
+    WorkflowFinishStreamResponse,
     WorkflowPauseStreamResponse,
 )
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
@@ -1064,10 +1066,10 @@ class TestWorkflowEventsApi:
         assert response.mimetype == "text/event-stream"
         body = response.get_data(as_text=True).strip()
         assert body.startswith("data: ")
-        payload = json.loads(body.removeprefix("data: "))
-        assert payload["event"] == "workflow_finished"
-        assert payload["workflow_run_id"] == "run-1"
-        assert payload["data"]["outputs"] == {"answer": "done"}
+        parsed = WorkflowFinishStreamResponse.model_validate_json(body.removeprefix("data: "))
+        assert parsed.event == StreamEvent.WORKFLOW_FINISHED
+        assert parsed.workflow_run_id == "run-1"
+        assert parsed.data.outputs == {"answer": "done"}
 
     def test_missing_run_raises_not_found_via_session_factory(self, app: Flask) -> None:
         api = WorkflowEventsApi()
