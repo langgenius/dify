@@ -334,12 +334,12 @@ function LogExportResultTracker({
             </div>
           ))}
           {(start > 0 || more > 0 || hasNextPage) && (
-            <div className="pointer-events-auto flex items-center justify-end gap-1">
+            <div className="pointer-events-auto flex items-center justify-end gap-1 rounded-lg bg-components-panel-bg-blur p-0.5 backdrop-blur-[5px]">
               {start > 0 && (
                 <Button
                   variant="ghost"
                   size="small"
-                  className="px-1.5 font-normal text-text-tertiary hover:text-text-secondary"
+                  className="px-1.5 font-normal text-text-tertiary not-data-disabled:hover:text-text-secondary"
                   onClick={() => setFirst(0)}
                 >
                   {t(($) => $['operation.back'], { ns: 'common' })}
@@ -350,7 +350,7 @@ function LogExportResultTracker({
                   variant="ghost"
                   size="small"
                   loading={query.isFetchingNextPage}
-                  className="px-1.5 font-normal text-text-tertiary hover:text-text-secondary"
+                  className="px-1.5 font-normal text-text-tertiary not-data-disabled:hover:text-text-secondary"
                   onClick={() => void viewMore()}
                 >
                   {hasNextPage
