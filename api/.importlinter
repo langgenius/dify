@@ -2597,6 +2597,196 @@ forbidden_modules =
     werkzeug
 allow_indirect_imports = True
 
+[importlinter:contract:knowledge-fs-application-boundary]
+name = KnowledgeFS use cases, rules and contracts are framework, persistence and wire-format neutral
+type = forbidden
+source_modules =
+    services.knowledge_fs.agent_access.contracts
+    services.knowledge_fs.app_bindings.contracts
+    services.knowledge_fs.app_bindings.errors
+    services.knowledge_fs.capability_keys.contracts
+    services.knowledge_fs.capability_keys.errors
+    services.knowledge_fs.document_detail.application
+    services.knowledge_fs.document_detail.contracts
+    services.knowledge_fs.document_detail.errors
+    services.knowledge_fs.documents.application
+    services.knowledge_fs.documents.contracts
+    services.knowledge_fs.documents.errors
+    services.knowledge_fs.operations
+    services.knowledge_fs.quality.application
+    services.knowledge_fs.quality.contracts
+    services.knowledge_fs.query_image_previews.contracts
+    services.knowledge_fs.retrieval.application
+    services.knowledge_fs.retrieval.contracts
+    services.knowledge_fs.retrieval.errors
+    services.knowledge_fs.source_imports.application
+    services.knowledge_fs.source_imports.contracts
+    services.knowledge_fs.source_imports.errors
+    services.knowledge_fs.source_previews.application
+    services.knowledge_fs.source_previews.contracts
+    services.knowledge_fs.source_previews.errors
+    services.knowledge_fs.sources.application
+    services.knowledge_fs.sources.contracts
+    services.knowledge_fs.sources.errors
+    services.knowledge_fs.space_access.contracts
+    services.knowledge_fs.space_members.contracts
+    services.knowledge_fs.space_members.errors
+    services.knowledge_fs.space_overview.application
+    services.knowledge_fs.space_overview.contracts
+    services.knowledge_fs.space_settings.application
+    services.knowledge_fs.space_settings.change_rule
+    services.knowledge_fs.space_settings.contracts
+    services.knowledge_fs.space_settings.errors
+    services.knowledge_fs.spaces.application
+    services.knowledge_fs.spaces.contracts
+    services.knowledge_fs.spaces.errors
+    services.knowledge_fs.tidy.application
+    services.knowledge_fs.tidy.contracts
+    services.knowledge_fs.uploads.application
+    services.knowledge_fs.uploads.contracts
+    services.knowledge_fs.uploads.errors
+forbidden_modules =
+    celery
+    configs
+    controllers
+    extensions
+    flask
+    models
+    pydantic
+    redis
+    repositories
+    services.file_scan
+    services.file_service
+    services.knowledge_agent
+    services.knowledge_fs.agent_access.adapters
+    services.knowledge_fs.app_binding_management
+    services.knowledge_fs.app_bindings.adapters
+    services.knowledge_fs.capability_keys.adapters
+    services.knowledge_fs.control_plane_service
+    services.knowledge_fs.control_space_commands
+    services.knowledge_fs.data_facade
+    services.knowledge_fs.document_detail.adapters
+    services.knowledge_fs.documents.adapters
+    services.knowledge_fs.download_service
+    services.knowledge_fs.object_storage
+    services.knowledge_fs.operation_specs
+    services.knowledge_fs.product_dto
+    services.knowledge_fs.product_operations
+    services.knowledge_fs.product_remote
+    services.knowledge_fs.product_service
+    services.knowledge_fs.quality.adapters
+    services.knowledge_fs.query_image_previews.adapters
+    services.knowledge_fs.query_images
+    services.knowledge_fs.remote_calls
+    services.knowledge_fs.retrieval.adapters
+    services.knowledge_fs.source_imports.adapters
+    services.knowledge_fs.source_previews.adapters
+    services.knowledge_fs.sources.adapters
+    services.knowledge_fs.space_access.adapters
+    services.knowledge_fs.space_members.adapters
+    services.knowledge_fs.space_overview.adapters
+    services.knowledge_fs.space_settings.adapters
+    services.knowledge_fs.space_settings.public_failures
+    services.knowledge_fs.space_tag_service
+    services.knowledge_fs.spaces.adapters
+    services.knowledge_fs.tidy.adapters
+    services.knowledge_fs.uploads.adapters
+    services.knowledge_fs_capability
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:console-knowledge-fs-controller-boundary]
+name = Console KnowledgeFS handlers reach KnowledgeFS only through slice contracts and the composition root
+type = forbidden
+source_modules =
+    controllers.console.knowledge_fs.agent_access
+    controllers.console.knowledge_fs.app_bindings
+    controllers.console.knowledge_fs.capability_keys
+    controllers.console.knowledge_fs.document_detail
+    controllers.console.knowledge_fs.documents
+    controllers.console.knowledge_fs.quality
+    controllers.console.knowledge_fs.request_checks
+    controllers.console.knowledge_fs.retrieval
+    controllers.console.knowledge_fs.source_imports
+    controllers.console.knowledge_fs.source_previews
+    controllers.console.knowledge_fs.sources
+    controllers.console.knowledge_fs.space_members
+    controllers.console.knowledge_fs.space_overview
+    controllers.console.knowledge_fs.space_settings
+    controllers.console.knowledge_fs.spaces
+    controllers.console.knowledge_fs.tidy
+    controllers.console.knowledge_fs.uploads
+forbidden_modules =
+    core.db
+    domain
+    extensions.ext_database
+    extensions.ext_redis
+    extensions.ext_storage
+    models
+    repositories
+    services.file_scan
+    services.knowledge_agent.access_service
+    services.knowledge_agent.authorization
+    services.knowledge_agent.grants
+    services.knowledge_fs.agent_access.adapters
+    services.knowledge_fs.app_binding_management
+    services.knowledge_fs.app_bindings.adapters
+    services.knowledge_fs.capability_keys.adapters
+    services.knowledge_fs.control_plane_service
+    services.knowledge_fs.control_space_commands
+    services.knowledge_fs.data_facade
+    services.knowledge_fs.document_detail.adapters
+    services.knowledge_fs.document_detail.application
+    services.knowledge_fs.documents.adapters
+    services.knowledge_fs.documents.application
+    services.knowledge_fs.download_service
+    services.knowledge_fs.object_storage
+    services.knowledge_fs.product_service
+    services.knowledge_fs.quality.adapters
+    services.knowledge_fs.quality.application
+    services.knowledge_fs.query_image_previews.adapters
+    services.knowledge_fs.query_images
+    services.knowledge_fs.remote_calls
+    services.knowledge_fs.retrieval.adapters
+    services.knowledge_fs.retrieval.application
+    services.knowledge_fs.runtime
+    services.knowledge_fs.source_imports.adapters
+    services.knowledge_fs.source_imports.application
+    services.knowledge_fs.source_previews.adapters
+    services.knowledge_fs.source_previews.application
+    services.knowledge_fs.sources.adapters
+    services.knowledge_fs.sources.application
+    services.knowledge_fs.space_access
+    services.knowledge_fs.space_members.adapters
+    services.knowledge_fs.space_overview.adapters
+    services.knowledge_fs.space_overview.application
+    services.knowledge_fs.space_settings.adapters
+    services.knowledge_fs.space_settings.application
+    services.knowledge_fs.space_settings.change_rule
+    services.knowledge_fs.space_tag_service
+    services.knowledge_fs.spaces.adapters
+    services.knowledge_fs.spaces.application
+    services.knowledge_fs.tidy.adapters
+    services.knowledge_fs.tidy.application
+    services.knowledge_fs.uploads.adapters
+    services.knowledge_fs.uploads.application
+    services.knowledge_fs_capability
+    sqlalchemy
+    werkzeug
+# The composition root (extensions.ext_application_services) wires the adapters,
+# so only direct imports are checked here.
+allow_indirect_imports = True
+
+[importlinter:contract:console-knowledge-fs-space-overview-product-dto-boundary]
+name = Console space overview handlers read no KnowledgeFS product DTOs
+type = forbidden
+source_modules =
+    controllers.console.knowledge_fs.space_overview
+forbidden_modules =
+    services.knowledge_fs.product_dto
+allow_indirect_imports = True
+
 [importlinter:contract:draft-variable-service-boundary]
 name = Draft-variable service, contracts and errors are framework and persistence neutral
 type = forbidden

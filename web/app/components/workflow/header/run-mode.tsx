@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { ShortcutKbd } from '@/app/components/workflow/shortcuts/shortcut-kbd'
-import { useStore } from '@/app/components/workflow/store/workflow'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
@@ -39,19 +39,24 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
     handleWorkflowRunAllTriggersInWorkflow,
   } = useWorkflowStartRun()
   const { handleStopRun } = useWorkflowRun()
+  const workflowStore = useWorkflowStore()
   const { hasValidationErrors, warningNodes } = useWorkflowRunValidation()
-  const workflowRunningData = useStore((s) => s.workflowRunningData)
+  const isWorkflowActive = useStore((s) => {
+    const run = s.workflowRunningData
+    if (!run) return false
+
+    const { status, external_wait } = run.result
+    return (
+      status === WorkflowRunningStatus.Running ||
+      (status === WorkflowRunningStatus.Paused && Boolean(run.task_id && external_wait))
+    )
+  })
   const isListening = useStore((s) => s.isListening)
   const canRun = useHooksStore((s) => s.accessControl.canRun)
   const isRunUnavailable = disabled || !canRun
   const isRunDisabled = isRunUnavailable || hasValidationErrors
 
-  const status = workflowRunningData?.result.status
-  const isWaitingForExternalAgent =
-    status === WorkflowRunningStatus.Paused &&
-    Boolean(workflowRunningData?.task_id && workflowRunningData.result.external_wait)
-  const isRunning =
-    status === WorkflowRunningStatus.Running || isListening || isWaitingForExternalAgent
+  const isRunning = isWorkflowActive || isListening
 
   const dynamicOptions = useDynamicTestRunOptions()
   const testRunMenuRef = useRef<TestRunMenuRef>(null)
@@ -81,8 +86,8 @@ const RunMode = ({ text, disabled = false }: RunModeProps) => {
   )
 
   const handleStop = useCallback(() => {
-    handleStopRun(workflowRunningData?.task_id || '')
-  }, [handleStopRun, workflowRunningData?.task_id])
+    handleStopRun(workflowStore.getState().workflowRunningData?.task_id || '')
+  }, [handleStopRun, workflowStore])
 
   const handleTriggerSelect = useCallback(
     (option: TriggerOption) => {

@@ -15,12 +15,6 @@ vi.mock('@/service/base', () => ({
   request: vi.fn(() => new Promise(() => {})),
 }))
 vi.mock('../upgrade-btn', () => ({ default: () => null }))
-vi.mock('../hooks/use-education-discount', () => ({
-  useEducationDiscount: () => ({
-    handleEducationDiscount: vi.fn(),
-    isEducationDiscountLoading: false,
-  }),
-}))
 
 it('reveals the plan and all usage together when both billing queries have data', async () => {
   const queryClient = createConsoleQueryClient()

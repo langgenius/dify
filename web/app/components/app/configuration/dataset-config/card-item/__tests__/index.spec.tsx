@@ -7,7 +7,6 @@ import userEvent from '@testing-library/user-event'
 import { ChunkingMode, DataSourceType } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
-import { updateDatasetSetting } from '@/service/datasets'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
@@ -15,10 +14,17 @@ import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { RETRIEVE_METHOD } from '@/types/app'
 import Item from '../index'
 
-vi.mock('@/service/datasets', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/datasets')>()),
-  updateDatasetSetting: vi.fn(),
-}))
+const updateDatasetSetting = vi.fn()
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.byDatasetId.patch': (input) => updateDatasetSetting(input),
+    }),
+  }
+})
 
 const render = createNuqsTestRenderer(renderWithConsoleQuery)
 
@@ -124,7 +130,7 @@ const renderItem = (
 
 describe('dataset-config/card-item', () => {
   beforeEach(() => {
-    vi.mocked(updateDatasetSetting).mockResolvedValue(createDataset())
+    updateDatasetSetting.mockResolvedValue(createDataset())
   })
 
   it('should render dataset details with indexing and external badges', () => {
@@ -175,7 +181,7 @@ describe('dataset-config/card-item', () => {
     await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
 
     expect(updateDatasetSetting).toHaveBeenCalledWith({
-      datasetId: dataset.id,
+      params: { dataset_id: dataset.id },
       body: expect.objectContaining({
         name: dataset.name,
         retrieval_model: expect.objectContaining({

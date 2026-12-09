@@ -160,6 +160,11 @@
       "count": 1
     }
   },
+  "web/app/(auth)/install/installForm.tsx": {
+    "dify/no-mutation-policy-bypass": {
+      "count": 1
+    }
+  },
   "web/app/(auth)/reset-password/check-code/page.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -1658,11 +1663,6 @@
       "count": 1
     }
   },
-  "web/app/components/billing/plan/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/billing/pricing/__tests__/dialog.spec.tsx": {
     "eslint-react/use-state": {
       "count": 2
@@ -1677,11 +1677,6 @@
   "web/app/components/billing/pricing/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/billing/pricing/plans/cloud-plan-item/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 3
     }
   },
   "web/app/components/billing/upgrade-btn/index.tsx": {
@@ -2230,6 +2225,11 @@
       "count": 1
     }
   },
+  "web/app/components/datasets/external-api/external-api-modal/use-save-external-api.ts": {
+    "dify/no-mutation-policy-bypass": {
+      "count": 1
+    }
+  },
   "web/app/components/datasets/external-api/external-api-panel/delete-external-api-dialog.tsx": {
     "react/refs": {
       "count": 1
@@ -2280,6 +2280,9 @@
     }
   },
   "web/app/components/datasets/hit-testing/index.tsx": {
+    "dify/no-mutation-policy-bypass": {
+      "count": 2
+    },
     "dify/prefer-react-component": {
       "count": 2
     },
@@ -2381,6 +2384,11 @@
   },
   "web/app/components/end-user/connections/provider-connections/remove-connection-dialog.tsx": {
     "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
+  "web/app/components/end-user/connections/use-connection-provider.ts": {
+    "dify/no-manual-query-key-concat": {
       "count": 1
     }
   },
@@ -2813,9 +2821,6 @@
     }
   },
   "web/app/components/integrations/tool-provider-list.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 3
     }
@@ -3338,14 +3343,6 @@
       "count": 3
     }
   },
-  "web/app/components/plugins/plugin-page/plugins-panel.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/reference-setting-modal/auto-update-setting/__tests__/tool-picker.spec.tsx": {
     "react/button-has-type": {
       "count": 1
@@ -3566,7 +3563,15 @@
     }
   },
   "web/app/components/share/connections/use-connection-actions.ts": {
+    "dify/no-manual-query-key-concat": {
+      "count": 1
+    },
     "react/exhaustive-effect-dependencies": {
+      "count": 1
+    }
+  },
+  "web/app/components/share/connections/use-connection-preflight.ts": {
+    "dify/no-manual-query-key-concat": {
       "count": 1
     }
   },
@@ -3803,11 +3808,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow-app/components/workflow-header/features-trigger.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow-app/hooks/__tests__/use-DSL.spec.ts": {
@@ -4250,14 +4250,6 @@
   "web/app/components/workflow/hooks/use-workflow-variables.ts": {
     "typescript/no-explicit-any": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/hooks/use-workflow.ts": {
-    "react/immutability": {
-      "count": 2
-    },
-    "react/memo-dependencies": {
-      "count": 2
     }
   },
   "web/app/components/workflow/index.tsx": {
@@ -5690,7 +5682,7 @@
       "count": 2
     },
     "typescript/no-misused-promises": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/education/expire-notice/modal.tsx": {
@@ -5747,6 +5739,11 @@
     },
     "react/refs": {
       "count": 2
+    }
+  },
+  "web/features/agent-v2/agent-editor/configuration/files/upload-dialog.tsx": {
+    "dify/no-mutation-policy-bypass": {
+      "count": 1
     }
   },
   "web/features/agent-v2/agent-editor/configuration/index.tsx": {
@@ -5848,16 +5845,6 @@
   },
   "web/features/agent-v2/external-agent/overview/agent-skills.tsx": {
     "react/no-array-index-key": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/external-agent/overview/edit-connection.tsx": {
-    "react/refs": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/external-agent/overview/test-run/use-test-run.ts": {
-    "react/exhaustive-effect-dependencies": {
       "count": 1
     }
   },
@@ -6178,6 +6165,11 @@
       "count": 1
     }
   },
+  "web/features/new-rag/documents/detail/metadata/card.tsx": {
+    "dify/no-mutation-policy-bypass": {
+      "count": 1
+    }
+  },
   "web/features/new-rag/documents/detail/tasks/drawer.tsx": {
     "react/refs": {
       "count": 5
@@ -6456,6 +6448,11 @@
       "count": 1
     }
   },
+  "web/features/tag-management/tag-bindings.ts": {
+    "dify/no-mutation-policy-bypass": {
+      "count": 1
+    }
+  },
   "web/features/tag-management/tag-filter.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -6527,6 +6524,11 @@
   "web/service/use-plugins.ts": {
     "typescript/no-floating-promises": {
       "count": 1
+    }
+  },
+  "web/service/workflow-queries.ts": {
+    "dify/no-mutation-policy-bypass": {
+      "count": 6
     }
   },
   "web/types/assets.d.ts": {
