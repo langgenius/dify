@@ -61,7 +61,7 @@ def upgrade():
         sa.Column("resource", sa.String(length=255), nullable=False),
         sa.Column("kind", sa.String(length=16), nullable=False),
         sa.Column("name", sa.String(length=255), nullable=False),
-        sa.Column("scope", sa.String(length=64), nullable=False),
+        sa.Column("scope", sa.String(length=255), nullable=False),
         sa.Column("client_ref", models.types.StringUUID(), nullable=True),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),

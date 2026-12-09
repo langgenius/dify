@@ -180,7 +180,7 @@ class OAuthGrant(TypeBase):
     resource: Mapped[str] = mapped_column(sa.String(255), nullable=False)
     kind: Mapped[str] = mapped_column(sa.String(16), nullable=False)
     name: Mapped[str] = mapped_column(sa.String(255), nullable=False)
-    scope: Mapped[str] = mapped_column(sa.String(64), nullable=False)
+    scope: Mapped[str] = mapped_column(sa.String(255), nullable=False)
     client_ref: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
     expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True, default=None)
     revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True, default=None)
