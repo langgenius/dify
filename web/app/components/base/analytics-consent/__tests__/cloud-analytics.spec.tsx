@@ -47,6 +47,7 @@ vi.mock('../cloud-analytics-layout-boundary', () => ({
     cookieYesSiteKey: string
     nonce?: string
     webAppOnly?: boolean
+    isEmbedded?: boolean
   }) => {
     mockBoundary(props)
     return null
@@ -100,14 +101,39 @@ describe('CloudAnalytics', () => {
       cookieYesSiteKey: 'site-key',
       nonce: 'test-nonce',
       webAppOnly: false,
+      isEmbedded: false,
     })
   })
 
   it('limits the configured Web App host to consumer analytics', async () => {
     mockHeadersGet.mockImplementation((name: string) => (name === 'host' ? 'udify.app' : null))
     await renderCloudAnalytics()
-    expect(mockBoundary).toHaveBeenCalledWith({ cookieYesSiteKey: 'site-key', webAppOnly: true })
+    expect(mockBoundary).toHaveBeenCalledWith({
+      cookieYesSiteKey: 'site-key',
+      webAppOnly: true,
+      isEmbedded: false,
+    })
   })
+
+  it.each(['iframe', 'frame'])(
+    'passes the %s document context to the layout boundary',
+    async (destination) => {
+      mockHeadersGet.mockImplementation((name: string) => {
+        const values: Record<string, string> = {
+          host: 'udify.app',
+          'sec-fetch-dest': destination,
+        }
+        return values[name] ?? null
+      })
+
+      await renderCloudAnalytics()
+      expect(mockBoundary).toHaveBeenCalledWith({
+        cookieYesSiteKey: 'site-key',
+        webAppOnly: true,
+        isEmbedded: true,
+      })
+    },
+  )
 
   it('does not render on a different host', async () => {
     mockHeadersGet.mockImplementation((name: string) => {

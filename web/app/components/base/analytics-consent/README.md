@@ -2,8 +2,8 @@
 
 This module owns CookieYes consent state and the Dify Cloud analytics boundary.
 
-- `request-boundary.ts` allows Cloud production analytics on the configured Console and Web App hosts. The Web App host is scoped to consumer routes.
-- `cloud-analytics-layout-boundary.tsx` uses the active Next.js route group to select the console or WebApp analytics scripts and runtime without maintaining URL path exclusions. Google Analytics is mounted only for the console branch.
+- `request-boundary.ts` allows Cloud production analytics on the configured Console and Web App hosts. The configured CookieYes site key needs to cover each host where consent is collected.
+- `cloud-analytics-layout-boundary.tsx` uses the active route segments to mount consumer analytics on Personal Apps and the standalone Chat, Agent, Completion, Workflow, and environment app routes. The embedded chatbot and Web App authentication routes skip consumer analytics, as do framed requests to eligible consumer routes. Consumer CookieYes loads after hydration so it also works when users navigate from sign-in. Google Analytics is mounted only for the Console branch.
 - `cookieyes-consent-bridge.tsx` is the only CookieYes-to-application state adapter.
 - `consent-store.ts` owns the client consent snapshot; analytics consumers must gate SDK activation or event emission on that snapshot.
 - `cloud-analytics.tsx` gates analytics scripts and runtime mounting by deployment, environment, and host.

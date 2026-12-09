@@ -24,12 +24,14 @@ export async function CloudAnalytics() {
   if (!scope) return <AnalyticsDisabled />
 
   const nonce = requestHeaders.get('x-nonce') ?? undefined
+  const fetchDestination = requestHeaders.get('sec-fetch-dest')
 
   return (
     <CloudAnalyticsLayoutBoundary
       cookieYesSiteKey={COOKIEYES_SITE_KEY}
       nonce={nonce}
       webAppOnly={scope === 'webapp'}
+      isEmbedded={fetchDestination === 'iframe' || fetchDestination === 'frame'}
     />
   )
 }
