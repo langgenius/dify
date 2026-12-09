@@ -29,7 +29,14 @@ from core.tools.tool_manager import ToolManager
 from core.tools.utils.message_transformer import ToolFileMessageTransformer
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.entities.agent_tool_inner import AgentToolInvokeRequest
-from services.errors.agent_tool_inner import AgentToolInnerServiceError
+from services.errors.agent_inner import (
+    AgentInnerAppNotFoundError,
+    AgentToolCredentialInvalidError,
+    AgentToolDeclarationNotFoundError,
+    AgentToolInvocationFailedError,
+    AgentToolParametersInvalidError,
+    AgentToolUnexpectedError,
+)
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow_run_agg import WorkflowRunAgg
 
@@ -115,50 +122,23 @@ class AgentToolRuntimeGateway:
         except CredentialRefreshUnavailableError:
             raise
         except ToolProviderNotFoundError as exc:
-            raise AgentToolInnerServiceError(
-                error_code="agent_tool_declaration_not_found",
-                description=str(exc),
-                status_code=404,
-            ) from exc
+            raise AgentToolDeclarationNotFoundError(str(exc)) from exc
         except ToolProviderCredentialValidationError as exc:
-            raise AgentToolInnerServiceError(
-                error_code="agent_tool_credential_invalid",
-                description=str(exc),
-                status_code=422,
-            ) from exc
+            raise AgentToolCredentialInvalidError(str(exc)) from exc
         except ToolParameterValidationError as exc:
-            raise AgentToolInnerServiceError(
-                error_code="tool_parameters_invalid",
-                description=str(exc),
-                status_code=422,
-            ) from exc
+            raise AgentToolParametersInvalidError(str(exc)) from exc
         except (ToolInvokeError, ToolNotFoundError, ToolNotSupportedError) as exc:
-            raise AgentToolInnerServiceError(
-                error_code="agent_tool_invoke_failed",
-                description=str(exc),
-                status_code=422,
-            ) from exc
+            raise AgentToolInvocationFailedError(str(exc)) from exc
         except ValueError as exc:
             raise _map_value_error(exc) from exc
         except Exception as exc:
-            raise AgentToolInnerServiceError(
-                error_code="agent_tool_invoke_unexpected_error",
-                description=str(exc),
-                status_code=500,
-            ) from exc
+            raise AgentToolUnexpectedError(str(exc)) from exc
         return transformed_messages
 
 
-def _map_value_error(error: ValueError) -> AgentToolInnerServiceError:
+def _map_value_error(error: ValueError) -> AgentInnerAppNotFoundError | AgentToolInvocationFailedError:
+    """Preserve the legacy runtime's specific missing-App classification and message."""
     description = str(error)
     if description == "app not found":
-        return AgentToolInnerServiceError(
-            error_code="app_not_found",
-            description="App not found.",
-            status_code=404,
-        )
-    return AgentToolInnerServiceError(
-        error_code="agent_tool_invoke_failed",
-        description=description,
-        status_code=422,
-    )
+        return AgentInnerAppNotFoundError("App not found.")
+    return AgentToolInvocationFailedError(description)

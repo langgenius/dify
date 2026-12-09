@@ -38,6 +38,13 @@ from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.credentials.tool_runtime import RefreshedToolCredential, ToolCredentialRefreshError
 from services.credentials.tool_runtime_adapters import ProviderToolCredentialRuntime
 from services.entities.agent_tool_inner import AgentToolInvokeRequest
+from services.errors.agent_inner import (
+    AgentToolCredentialInvalidError,
+    AgentToolDeclarationNotFoundError,
+    AgentToolInvocationFailedError,
+    AgentToolParametersInvalidError,
+    AgentToolUnexpectedError,
+)
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_app
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
@@ -94,6 +101,7 @@ class _ToolExecution:
         self.pool = pool
         self.calls: list[AgentToolInvokeRequest] = []
         self.finished = 0
+        self.error: Exception | None = None
         self.messages = [
             ToolInvokeMessage(type=ToolInvokeMessage.MessageType.TEXT, message=ToolInvokeMessage.TextMessage(text="ok"))
         ]
@@ -104,6 +112,8 @@ class _ToolExecution:
         assert self.pool.checkedout() == 0
         self.calls.append(request)
         try:
+            if self.error is not None:
+                raise self.error
             yield self.messages
         finally:
             self.finished += 1
@@ -208,6 +218,30 @@ def test_post_preserves_service_error_status_code_and_description(
     assert response.status_code == status
     assert response.get_json() == {"code": code, "message": message, "status": status}
     assert not harness.execution.calls
+
+
+@pytest.mark.parametrize(
+    ("error_type", "status", "code"),
+    [
+        (AgentToolDeclarationNotFoundError, HTTPStatus.NOT_FOUND, "agent_tool_declaration_not_found"),
+        (AgentToolCredentialInvalidError, HTTPStatus.UNPROCESSABLE_ENTITY, "agent_tool_credential_invalid"),
+        (AgentToolParametersInvalidError, HTTPStatus.UNPROCESSABLE_ENTITY, "tool_parameters_invalid"),
+        (AgentToolInvocationFailedError, HTTPStatus.UNPROCESSABLE_ENTITY, "agent_tool_invoke_failed"),
+        (AgentToolUnexpectedError, HTTPStatus.INTERNAL_SERVER_ERROR, "agent_tool_invoke_unexpected_error"),
+    ],
+)
+def test_post_maps_tool_domain_errors_to_existing_http_contract(
+    harness: _Harness, error_type: type[Exception], status: HTTPStatus, code: str
+) -> None:
+    payload = _payload()
+    harness.execution.error = error_type("Tool failure detail")
+
+    response = harness.client.post(_ROUTE, json=payload, headers=_headers())
+
+    assert response.status_code == status
+    assert response.get_json() == {"code": code, "message": "Tool failure detail", "status": status}
+    assert harness.execution.calls == [AgentToolInvokeRequest.model_validate(payload)]
+    assert harness.execution.finished == 1
 
 
 @pytest.mark.parametrize("credential_id", [None, "1a1db43c-e9d8-4ef2-af8f-38b25424a4ad"])

@@ -5,21 +5,15 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Protocol
 
+from services.errors.agent_inner import (
+    AgentFileDownloadUnavailableError,
+    AgentFileTenantNotFoundError,
+    AgentFileUploadOwnerNotFoundError,
+)
+
 if TYPE_CHECKING:
     from services.file_request_service import DownloadFileRequestResult
     from services.plugin_file_upload_service import PluginUploadUserFrom
-
-
-class AgentFileTenantNotFoundError(Exception):
-    """The requested tenant is unavailable."""
-
-
-class AgentFileUploadOwnerNotFoundError(Exception):
-    """The upload owner cannot be resolved or the URI cannot be signed."""
-
-
-class AgentFileDownloadUnavailableError(Exception):
-    """The requested file cannot be resolved into an accessible download URI."""
 
 
 class _SignUpload(Protocol):

@@ -19,7 +19,7 @@ from core.tools.entities.tool_entities import ToolInvokeMessage
 from core.workflow.file_reference import build_file_reference, is_canonical_file_reference
 from graphon.file import File, FileTransferMethod
 from services.entities.agent_tool_inner import AgentToolInvokeRequest, AgentToolInvokeResponse
-from services.errors.agent_tool_inner import AgentToolInnerServiceError
+from services.errors.agent_inner import AgentInnerAppNotFoundError, AgentInnerAppTenantMismatchError
 
 if TYPE_CHECKING:
     from services.app_definition_query_service import AppRuntimeIdentity
@@ -67,17 +67,9 @@ class AgentToolInnerService:
         """
         app = self._get_app_identity(request.caller.app_id)
         if app is None:
-            raise AgentToolInnerServiceError(
-                error_code="app_not_found",
-                description="App not found.",
-                status_code=404,
-            )
+            raise AgentInnerAppNotFoundError("App not found.")
         if app.tenant_id != request.caller.tenant_id:
-            raise AgentToolInnerServiceError(
-                error_code="app_tenant_mismatch",
-                description="App does not belong to the caller tenant.",
-                status_code=403,
-            )
+            raise AgentInnerAppTenantMismatchError("App does not belong to the caller tenant.")
 
         with self._execute_tool(request) as transformed_messages:
             return AgentToolInvokeResponse(

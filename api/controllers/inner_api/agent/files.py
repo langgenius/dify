@@ -12,30 +12,23 @@ from configs import dify_config
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console.wraps import setup_required
 from controllers.inner_api import inner_api_ns
+from controllers.inner_api.agent.errors import (
+    AgentFileNotAccessibleHttpError,
+    AgentFileTenantNotFoundHttpError,
+    AgentFileUploadOwnerNotFoundHttpError,
+    InvalidAgentRequestError,
+)
 from controllers.inner_api.wraps import agent_inner_api_only
 from core.plugin.entities.request import RequestDownloadFileMapping, RequestRequestUploadFile
 from core.tools.signature import bind_file_uri
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
-from libs.exception import BaseHTTPException
 from libs.helper import dump_response
-from services.agent.file_request_service import (
+from services.errors.agent_inner import (
     AgentFileDownloadUnavailableError,
     AgentFileTenantNotFoundError,
     AgentFileUploadOwnerNotFoundError,
 )
-
-
-class AgentFileRequestHttpError(BaseHTTPException):
-    error_code = "agent_file_request_failed"
-    description = "Agent file request failed."
-    code = HTTPStatus.INTERNAL_SERVER_ERROR
-
-    def __init__(self, *, error_code: str, description: str, status_code: int) -> None:
-        self.error_code = error_code
-        self.description = description
-        self.code = status_code
-        super().__init__(description)
 
 
 class AgentFileUploadRequestPayload(RequestRequestUploadFile):
@@ -103,11 +96,7 @@ class AgentFileUploadRequestApi(Resource):
         try:
             payload = AgentFileUploadRequestPayload.model_validate(inner_api_ns.payload or {})
         except ValidationError as exc:
-            raise AgentFileRequestHttpError(
-                error_code="invalid_request",
-                description=str(exc),
-                status_code=HTTPStatus.BAD_REQUEST,
-            ) from exc
+            raise InvalidAgentRequestError(description=str(exc)) from exc
 
         try:
             upload_uri = application_services().agent_file_requests.request_upload(
@@ -120,17 +109,9 @@ class AgentFileUploadRequestApi(Resource):
                 max_size=payload.max_size,
             )
         except AgentFileTenantNotFoundError as exc:
-            raise AgentFileRequestHttpError(
-                error_code="tenant_not_found",
-                description=str(exc),
-                status_code=HTTPStatus.NOT_FOUND,
-            ) from exc
+            raise AgentFileTenantNotFoundHttpError(description=str(exc)) from exc
         except AgentFileUploadOwnerNotFoundError as exc:
-            raise AgentFileRequestHttpError(
-                error_code="user_not_found",
-                description=str(exc),
-                status_code=HTTPStatus.NOT_FOUND,
-            ) from exc
+            raise AgentFileUploadOwnerNotFoundHttpError(description=str(exc)) from exc
 
         return dump_response(AgentFileUploadRequestResponse, {"upload_uri": upload_uri})
 
@@ -152,11 +133,7 @@ class AgentFileDownloadRequestApi(Resource):
         try:
             payload = AgentFileDownloadRequestPayload.model_validate(inner_api_ns.payload or {})
         except ValidationError as exc:
-            raise AgentFileRequestHttpError(
-                error_code="invalid_request",
-                description=str(exc),
-                status_code=HTTPStatus.BAD_REQUEST,
-            ) from exc
+            raise InvalidAgentRequestError(description=str(exc)) from exc
 
         try:
             result = application_services().agent_file_requests.request_download(
@@ -167,17 +144,9 @@ class AgentFileDownloadRequestApi(Resource):
                 file_mapping=payload.file.model_dump(mode="python", exclude_none=True),
             )
         except AgentFileTenantNotFoundError as exc:
-            raise AgentFileRequestHttpError(
-                error_code="tenant_not_found",
-                description=str(exc),
-                status_code=HTTPStatus.NOT_FOUND,
-            ) from exc
+            raise AgentFileTenantNotFoundHttpError(description=str(exc)) from exc
         except AgentFileDownloadUnavailableError as exc:
-            raise AgentFileRequestHttpError(
-                error_code="file_not_accessible",
-                description=str(exc),
-                status_code=HTTPStatus.NOT_FOUND,
-            ) from exc
+            raise AgentFileNotAccessibleHttpError(description=str(exc)) from exc
 
         download_uri = result.download_uri
         if payload.for_frontend:

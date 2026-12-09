@@ -21,7 +21,8 @@ from graphon.model_runtime.entities.message_entities import (
     PromptMessageContentUnionTypes,
 )
 from graphon.model_runtime.entities.model_entities import ModelType
-from services.entities.agent_llm_inner import AgentLLMInnerServiceError, AgentLLMInvokeRequest
+from services.entities.agent_llm_inner import AgentLLMInvokeRequest
+from services.errors.agent_inner import AgentLLMModelNotFoundError
 
 _PROMPT_CONTENT_ADAPTER = TypeAdapter(PromptMessageContentUnionTypes)
 
@@ -47,11 +48,7 @@ def resolve_agent_llm_model(request: AgentLLMInvokeRequest) -> ModelInstance:
     provider_configuration = model_instance.provider_model_bundle.configuration
     provider_model = provider_configuration.get_provider_model(model_type=ModelType.LLM, model=target.model)
     if provider_model is None:
-        raise AgentLLMInnerServiceError(
-            "model_not_found",
-            f"Model {target.model} does not exist for provider {target.provider}.",
-            status_code=404,
-        )
+        raise AgentLLMModelNotFoundError(f"Model {target.model} does not exist for provider {target.provider}.")
     # The cached model status can lag behind the authoritative reservation.
     # Preserve other provider errors, but let quota reservation produce 429.
     if provider_model.status != ModelStatus.QUOTA_EXCEEDED:

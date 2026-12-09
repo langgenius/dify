@@ -1683,6 +1683,7 @@ forbidden_modules =
     extensions.ext_database
     models
     repositories
+    services.agent.file_request_service
     services.file_request_service
     sqlalchemy
 allow_indirect_imports = True

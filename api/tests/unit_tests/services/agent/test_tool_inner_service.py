@@ -28,7 +28,15 @@ from models.model import App, AppMode
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from services.agent.tool_inner_service import AgentToolInnerService
 from services.entities.agent_tool_inner import AgentToolInvokeRequest
-from services.errors.agent_tool_inner import AgentToolInnerServiceError
+from services.errors.agent_inner import (
+    AgentInnerAppNotFoundError,
+    AgentInnerAppTenantMismatchError,
+    AgentToolCredentialInvalidError,
+    AgentToolDeclarationNotFoundError,
+    AgentToolInvocationFailedError,
+    AgentToolParametersInvalidError,
+    AgentToolUnexpectedError,
+)
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
@@ -376,23 +384,19 @@ def test_invoke_uses_agent_tool_runtime_and_returns_observation(
 
 
 def test_invoke_raises_app_not_found_when_session_has_no_app(sqlite_session: Session) -> None:
-    with pytest.raises(AgentToolInnerServiceError) as exc_info:
+    with pytest.raises(AgentInnerAppNotFoundError) as exc_info:
         _service(sqlite_session).invoke(_request())
 
-    assert exc_info.value.error_code == "app_not_found"
-    assert exc_info.value.status_code == 404
-    assert exc_info.value.description == "App not found."
+    assert str(exc_info.value) == "App not found."
 
 
 def test_invoke_raises_app_tenant_mismatch_when_app_belongs_to_other_tenant(sqlite_session: Session) -> None:
     _persist_app(sqlite_session, tenant_id="tenant-2")
 
-    with pytest.raises(AgentToolInnerServiceError) as exc_info:
+    with pytest.raises(AgentInnerAppTenantMismatchError) as exc_info:
         _service(sqlite_session).invoke(_request())
 
-    assert exc_info.value.error_code == "app_tenant_mismatch"
-    assert exc_info.value.status_code == 403
-    assert exc_info.value.description == "App does not belong to the caller tenant."
+    assert str(exc_info.value) == "App does not belong to the caller tenant."
 
 
 def test_invoke_maps_tool_runtime_app_not_found_value_error_to_specific_error_code(sqlite_session: Session) -> None:
@@ -413,12 +417,10 @@ def test_invoke_maps_tool_runtime_app_not_found_value_error_to_specific_error_co
             "services.agent.tool_runtime_gateway.ToolEngine.generic_invoke", side_effect=fail_after_intermediate_commit
         ),
     ):
-        with pytest.raises(AgentToolInnerServiceError) as exc_info:
+        with pytest.raises(AgentInnerAppNotFoundError) as exc_info:
             _service(sqlite_session).invoke(_request())
 
-    assert exc_info.value.error_code == "app_not_found"
-    assert exc_info.value.status_code == 404
-    assert exc_info.value.description == "App not found."
+    assert str(exc_info.value) == "App not found."
     sqlite_session.refresh(app)
     assert app.name == "intermediate tool commit"
 
@@ -434,30 +436,30 @@ def test_invoke_maps_tool_invoke_error_without_private_tool_engine_helper(sqlite
             side_effect=ToolInvokeError("workflow crashed"),
         ),
     ):
-        with pytest.raises(AgentToolInnerServiceError) as exc_info:
+        with pytest.raises(AgentToolInvocationFailedError) as exc_info:
             _service(sqlite_session).invoke(_request())
 
-    assert exc_info.value.error_code == "agent_tool_invoke_failed"
+    assert str(exc_info.value) == "workflow crashed"
 
 
 @pytest.mark.parametrize(
-    ("error", "expected_code", "expected_status"),
+    ("error", "expected_error"),
     [
-        (ToolProviderNotFoundError("provider gone"), "agent_tool_declaration_not_found", 404),
-        (ToolProviderCredentialValidationError("credential invalid"), "agent_tool_credential_invalid", 422),
-        (ToolParameterValidationError("query is required"), "tool_parameters_invalid", 422),
-        (ValueError("invalid tool request"), "agent_tool_invoke_failed", 422),
-        (RuntimeError("unexpected runtime failure"), "agent_tool_invoke_unexpected_error", 500),
+        (ToolProviderNotFoundError("provider gone"), AgentToolDeclarationNotFoundError),
+        (ToolProviderCredentialValidationError("credential invalid"), AgentToolCredentialInvalidError),
+        (ToolParameterValidationError("query is required"), AgentToolParametersInvalidError),
+        (ValueError("invalid tool request"), AgentToolInvocationFailedError),
+        (RuntimeError("unexpected runtime failure"), AgentToolUnexpectedError),
     ],
 )
-def test_invoke_maps_runtime_lookup_errors_to_service_error_codes(
-    sqlite_session: Session, error: Exception, expected_code: str, expected_status: int
+def test_invoke_maps_runtime_lookup_errors_to_domain_errors(
+    sqlite_session: Session, error: Exception, expected_error: type[Exception]
 ) -> None:
     _persist_app(sqlite_session)
 
     with patch("services.agent.tool_runtime_gateway.ToolManager.get_agent_tool_runtime", side_effect=error):
-        with pytest.raises(AgentToolInnerServiceError) as exc_info:
+        with pytest.raises(expected_error) as exc_info:
             _service(sqlite_session).invoke(_request())
 
-    assert exc_info.value.error_code == expected_code
-    assert exc_info.value.status_code == expected_status
+    assert str(exc_info.value) == str(error)
+    assert exc_info.value.__cause__ is error

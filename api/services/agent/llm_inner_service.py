@@ -12,7 +12,8 @@ from core.app.entities.app_invoke_entities import get_credit_usage_app_type
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from graphon.model_runtime.entities.llm_entities import LLMResultChunk
 from graphon.model_runtime.entities.message_entities import PromptMessage
-from services.entities.agent_llm_inner import AgentLLMInnerServiceError, AgentLLMInvokeRequest
+from services.entities.agent_llm_inner import AgentLLMInvokeRequest
+from services.errors.agent_inner import AgentInnerAppNotFoundError, AgentInnerAppTenantMismatchError
 
 if TYPE_CHECKING:
     from core.model_manager import ModelInstance
@@ -62,17 +63,9 @@ class AgentLLMInnerService:
         caller = request.caller
         app = self._get_app_identity(caller.app_id)
         if app is None:
-            raise AgentLLMInnerServiceError(
-                "app_not_found",
-                "App not found.",
-                status_code=404,
-            )
+            raise AgentInnerAppNotFoundError("App not found.")
         if app.tenant_id != caller.tenant_id:
-            raise AgentLLMInnerServiceError(
-                "app_tenant_mismatch",
-                "App does not belong to the caller tenant.",
-                status_code=403,
-            )
+            raise AgentInnerAppTenantMismatchError("App does not belong to the caller tenant.")
         model_instance = self._resolve_model(request)
 
         return PreparedAgentLLMInvocation(

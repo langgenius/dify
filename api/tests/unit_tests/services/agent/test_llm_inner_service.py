@@ -44,11 +44,11 @@ from services.agent.llm_inner_service import (
 )
 from services.billing_client import billing
 from services.entities.agent_llm_inner import (
-    AgentLLMInnerServiceError,
     AgentLLMInvokeCaller,
     AgentLLMInvokeRequest,
     AgentLLMInvokeTarget,
 )
+from services.errors.agent_inner import AgentInnerAppNotFoundError, AgentInnerAppTenantMismatchError
 from tests.helpers.unit.core.model_fixtures import make_model_config, make_model_instance
 
 
@@ -562,11 +562,8 @@ def test_prepare_rejects_missing_app(sqlite_session_factory: sessionmaker[Sessio
     request = _request()
     service = _service(sqlite_session_factory)
 
-    with pytest.raises(AgentLLMInnerServiceError) as exc_info:
+    with pytest.raises(AgentInnerAppNotFoundError, match=r"^App not found\.$"):
         service.prepare(request)
-
-    assert exc_info.value.error_code == "app_not_found"
-    assert exc_info.value.status_code == 404
 
 
 def test_prepare_rejects_cross_tenant_app(
@@ -577,11 +574,8 @@ def test_prepare_rejects_cross_tenant_app(
     _persist_app(sqlite_session, request=request, tenant_id=str(uuid4()))
     service = _service(sqlite_session_factory)
 
-    with pytest.raises(AgentLLMInnerServiceError) as exc_info:
+    with pytest.raises(AgentInnerAppTenantMismatchError, match=r"^App does not belong to the caller tenant\.$"):
         service.prepare(request)
-
-    assert exc_info.value.error_code == "app_tenant_mismatch"
-    assert exc_info.value.status_code == 403
 
 
 def test_prepare_defers_cached_quota_status_to_authoritative_reservation(
