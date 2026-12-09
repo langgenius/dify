@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import queue
 import types
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Sequence
 from typing import override
 
 import httpx
@@ -127,6 +127,10 @@ class FakeTopic:
 
     def publish(self, payload: bytes) -> None:
         self._queue.put(payload)
+
+    def publish_many(self, payloads: Sequence[bytes]) -> None:
+        for payload in payloads:
+            self._queue.put(payload)
 
     @property
     def subscribed(self) -> bool:
