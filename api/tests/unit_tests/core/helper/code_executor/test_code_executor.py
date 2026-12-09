@@ -124,6 +124,19 @@ def test_execute_code_raises_when_response_json_is_invalid(
         )
 
 
+@pytest.mark.parametrize("payload", [None, [], "error"])
+def test_execute_code_raises_when_response_json_is_not_dict(
+    sandbox_client: Callable[[httpx.Response | Exception], list[httpx.Request]],
+    payload: None | list[object] | str,
+) -> None:
+    sandbox_client(httpx.Response(200, json=payload))
+
+    with pytest.raises(code_executor_module.CodeExecutionError, match="Failed to parse response"):
+        code_executor_module.CodeExecutor.execute_code(
+            code_executor_module.CodeLanguage.PYTHON3, preload="", code="print(1)"
+        )
+
+
 def test_execute_code_raises_when_sandbox_returns_error_code(
     sandbox_client: Callable[[httpx.Response | Exception], list[httpx.Request]],
 ) -> None:
