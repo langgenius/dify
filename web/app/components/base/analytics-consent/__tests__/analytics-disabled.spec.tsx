@@ -1,9 +1,9 @@
 import { render, waitFor } from '@testing-library/react'
-import { REGISTRATION_SUCCESS_STORAGE_KEY } from '../../amplitude/registration-session-state'
+import { REGISTRATION_SUCCESS_STORAGE_KEY } from '@/app/components/base/amplitude/registration-session-state'
 import {
   coordinateRegistrationConsent,
   rememberRegistrationSuccess,
-} from '../../amplitude/registration-tracking'
+} from '@/app/components/base/amplitude/registration-tracking'
 import { AnalyticsDisabled } from '../analytics-disabled'
 import { getAnalyticsConsent, setAnalyticsConsent } from '../consent-store'
 

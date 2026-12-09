@@ -101,7 +101,7 @@ const createDevProxyRuntime = (initialConfig: DevProxyConfig, cliOptions: DevPro
     console.log(`[dev-proxy] restarted on http://${runtime.host}:${runtime.port} after ${reason}`)
   }
 
-  const enqueueReload = (loadConfig: () => Promise<unknown> | unknown, reason: string) => {
+  const enqueueReload = (loadConfig: () => unknown, reason: string) => {
     reloadTask = reloadTask.then(async () => {
       try {
         await reload(await loadConfig(), reason)

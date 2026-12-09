@@ -26,6 +26,6 @@ Read this document when a change involves application hotkeys, focus, dialogs, m
 - Anything read while a surface closes, such as the return-focus target, must come from an owner that outlives the close. The element that opened the surface may unmount with its data, and a per-call mutation callback is dropped when its component unmounts.
 - Prefer primitive-owned open state unless another owner must observe or coordinate it. Analytics callbacks and local cleanup alone do not require a controlled root.
 
-[overlay contract]: ../../../../packages/dify-ui/docs/overlays.md
+[overlay contract]: ../../../../packages/dify-ui-docs/content/guides/overlays/index.mdx
 [Keyboard commands]: ../../../../web/docs/hotkeys.md
 [state ownership]: state.md

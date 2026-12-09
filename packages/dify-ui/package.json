@@ -1,275 +1,198 @@
 {
   "name": "@langgenius/dify-ui",
-  "version": "0.0.1",
-  "private": true,
+  "version": "0.2.0",
+  "description": "Dify design system primitives, design tokens and Tailwind CSS v4 styles, built on Base UI.",
+  "keywords": [
+    "base-ui",
+    "components",
+    "design-system",
+    "dify",
+    "react",
+    "tailwindcss"
+  ],
+  "homepage": "https://ui.langgenius.app",
+  "bugs": {
+    "url": "https://github.com/langgenius/dify/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/langgenius/dify.git",
+    "directory": "packages/dify-ui"
+  },
+  "files": [
+    "CHANGELOG.md",
+    "dist",
+    "docs"
+  ],
   "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
   "exports": {
-    "./styles.css": "./src/styles/styles.css",
-    "./cn": {
-      "types": "./src/cn.ts",
-      "import": "./src/cn.ts"
+    "./alert": "./src/alert/index.tsx",
+    "./alert-dialog": "./src/alert-dialog/index.tsx",
+    "./autocomplete": "./src/autocomplete/index.tsx",
+    "./avatar": "./src/avatar/index.tsx",
+    "./badge": "./src/badge/index.tsx",
+    "./breadcrumb": "./src/breadcrumb/index.tsx",
+    "./button": "./src/button/index.tsx",
+    "./checkbox": "./src/checkbox/index.tsx",
+    "./checkbox-group": "./src/checkbox-group/index.tsx",
+    "./cn": "./src/cn.ts",
+    "./coachmark": "./src/coachmark/index.tsx",
+    "./collapsible": "./src/collapsible/index.tsx",
+    "./combobox": "./src/combobox/index.tsx",
+    "./context-menu": "./src/context-menu/index.tsx",
+    "./date-picker": "./src/date-time/date-picker/index.tsx",
+    "./date-time-picker": "./src/date-time/date-time-picker/index.tsx",
+    "./dialog": "./src/dialog/index.tsx",
+    "./direction-provider": "./src/direction-provider/index.tsx",
+    "./drawer": "./src/drawer/index.tsx",
+    "./field": "./src/field/index.tsx",
+    "./fieldset": "./src/fieldset/index.tsx",
+    "./file-drop": "./src/file-drop/index.tsx",
+    "./file-tree": "./src/file-tree/index.tsx",
+    "./form": "./src/form/index.tsx",
+    "./icon-button": "./src/icon-button/index.tsx",
+    "./infotip": "./src/infotip/index.tsx",
+    "./input": "./src/input/index.tsx",
+    "./input-group": "./src/input-group/index.tsx",
+    "./kbd": "./src/kbd/index.tsx",
+    "./menu": "./src/menu/index.tsx",
+    "./merge-props": "./src/merge-props.ts",
+    "./meter": "./src/meter/index.tsx",
+    "./number-field": "./src/number-field/index.tsx",
+    "./pagination": "./src/pagination/index.tsx",
+    "./password-field": "./src/password-field/index.tsx",
+    "./popover": "./src/popover/index.tsx",
+    "./preview-card": "./src/preview-card/index.tsx",
+    "./progress": "./src/progress/index.tsx",
+    "./radio-group": "./src/radio-group/index.tsx",
+    "./scroll-area": "./src/scroll-area/index.tsx",
+    "./segmented-control": "./src/segmented-control/index.tsx",
+    "./select": "./src/select/index.tsx",
+    "./separator": "./src/separator/index.tsx",
+    "./slider": "./src/slider/index.tsx",
+    "./spinner": "./src/spinner/index.tsx",
+    "./status-dot": "./src/status-dot/index.tsx",
+    "./switch": "./src/switch/index.tsx",
+    "./tabs": "./src/tabs/index.tsx",
+    "./textarea": "./src/textarea/index.tsx",
+    "./time-picker": "./src/date-time/time-picker/index.tsx",
+    "./toast": "./src/toast/index.tsx",
+    "./toggle": "./src/toggle/index.tsx",
+    "./tooltip": "./src/tooltip/index.tsx",
+    "./use-media-query": "./src/use-media-query.ts",
+    "./use-merged-refs": "./src/use-merged-refs.ts",
+    "./use-ref-with-init": "./src/use-ref-with-init.ts",
+    "./use-render": "./src/use-render.ts",
+    "./use-timeout": "./src/use-timeout.ts",
+    "./package.json": "./package.json",
+    "./styles.css": "./src/styles/styles.css"
+  },
+  "publishConfig": {
+    "exports": {
+      "./alert": "./dist/alert/index.js",
+      "./alert-dialog": "./dist/alert-dialog/index.js",
+      "./autocomplete": "./dist/autocomplete/index.js",
+      "./avatar": "./dist/avatar/index.js",
+      "./badge": "./dist/badge/index.js",
+      "./breadcrumb": "./dist/breadcrumb/index.js",
+      "./button": "./dist/button/index.js",
+      "./checkbox": "./dist/checkbox/index.js",
+      "./checkbox-group": "./dist/checkbox-group/index.js",
+      "./cn": "./dist/cn/index.js",
+      "./coachmark": "./dist/coachmark/index.js",
+      "./collapsible": "./dist/collapsible/index.js",
+      "./combobox": "./dist/combobox/index.js",
+      "./context-menu": "./dist/context-menu/index.js",
+      "./date-picker": "./dist/date-picker/index.js",
+      "./date-time-picker": "./dist/date-time-picker/index.js",
+      "./dialog": "./dist/dialog/index.js",
+      "./direction-provider": "./dist/direction-provider/index.js",
+      "./drawer": "./dist/drawer/index.js",
+      "./field": "./dist/field/index.js",
+      "./fieldset": "./dist/fieldset/index.js",
+      "./file-drop": "./dist/file-drop/index.js",
+      "./file-tree": "./dist/file-tree/index.js",
+      "./form": "./dist/form/index.js",
+      "./icon-button": "./dist/icon-button/index.js",
+      "./infotip": "./dist/infotip/index.js",
+      "./input": "./dist/input/index.js",
+      "./input-group": "./dist/input-group/index.js",
+      "./kbd": "./dist/kbd/index.js",
+      "./menu": "./dist/menu/index.js",
+      "./merge-props": "./dist/merge-props/index.js",
+      "./meter": "./dist/meter/index.js",
+      "./number-field": "./dist/number-field/index.js",
+      "./pagination": "./dist/pagination/index.js",
+      "./password-field": "./dist/password-field/index.js",
+      "./popover": "./dist/popover/index.js",
+      "./preview-card": "./dist/preview-card/index.js",
+      "./progress": "./dist/progress/index.js",
+      "./radio-group": "./dist/radio-group/index.js",
+      "./scroll-area": "./dist/scroll-area/index.js",
+      "./segmented-control": "./dist/segmented-control/index.js",
+      "./select": "./dist/select/index.js",
+      "./separator": "./dist/separator/index.js",
+      "./slider": "./dist/slider/index.js",
+      "./spinner": "./dist/spinner/index.js",
+      "./status-dot": "./dist/status-dot/index.js",
+      "./switch": "./dist/switch/index.js",
+      "./tabs": "./dist/tabs/index.js",
+      "./textarea": "./dist/textarea/index.js",
+      "./time-picker": "./dist/time-picker/index.js",
+      "./toast": "./dist/toast/index.js",
+      "./toggle": "./dist/toggle/index.js",
+      "./tooltip": "./dist/tooltip/index.js",
+      "./use-media-query": "./dist/use-media-query/index.js",
+      "./use-merged-refs": "./dist/use-merged-refs/index.js",
+      "./use-ref-with-init": "./dist/use-ref-with-init/index.js",
+      "./use-render": "./dist/use-render/index.js",
+      "./use-timeout": "./dist/use-timeout/index.js",
+      "./package.json": "./package.json",
+      "./styles.css": "./dist/styles/styles.css"
     },
-    "./use-merged-refs": {
-      "types": "./src/use-merged-refs.ts",
-      "import": "./src/use-merged-refs.ts"
-    },
-    "./use-ref-with-init": {
-      "types": "./src/use-ref-with-init.ts",
-      "import": "./src/use-ref-with-init.ts"
-    },
-    "./use-media-query": {
-      "types": "./src/use-media-query.ts",
-      "import": "./src/use-media-query.ts"
-    },
-    "./use-render": {
-      "types": "./src/use-render.ts",
-      "import": "./src/use-render.ts"
-    },
-    "./merge-props": {
-      "types": "./src/merge-props.ts",
-      "import": "./src/merge-props.ts"
-    },
-    "./alert": {
-      "types": "./src/alert/index.tsx",
-      "import": "./src/alert/index.tsx"
-    },
-    "./alert-dialog": {
-      "types": "./src/alert-dialog/index.tsx",
-      "import": "./src/alert-dialog/index.tsx"
-    },
-    "./autocomplete": {
-      "types": "./src/autocomplete/index.tsx",
-      "import": "./src/autocomplete/index.tsx"
-    },
-    "./avatar": {
-      "types": "./src/avatar/index.tsx",
-      "import": "./src/avatar/index.tsx"
-    },
-    "./breadcrumb": {
-      "types": "./src/breadcrumb/index.tsx",
-      "import": "./src/breadcrumb/index.tsx"
-    },
-    "./button": {
-      "types": "./src/button/index.tsx",
-      "import": "./src/button/index.tsx"
-    },
-    "./icon-button": {
-      "types": "./src/icon-button/index.tsx",
-      "import": "./src/icon-button/index.tsx"
-    },
-    "./toggle": {
-      "types": "./src/toggle/index.tsx",
-      "import": "./src/toggle/index.tsx"
-    },
-    "./checkbox": {
-      "types": "./src/checkbox/index.tsx",
-      "import": "./src/checkbox/index.tsx"
-    },
-    "./checkbox-group": {
-      "types": "./src/checkbox-group/index.tsx",
-      "import": "./src/checkbox-group/index.tsx"
-    },
-    "./combobox": {
-      "types": "./src/combobox/index.tsx",
-      "import": "./src/combobox/index.tsx"
-    },
-    "./coachmark": {
-      "types": "./src/coachmark/index.tsx",
-      "import": "./src/coachmark/index.tsx"
-    },
-    "./collapsible": {
-      "types": "./src/collapsible/index.tsx",
-      "import": "./src/collapsible/index.tsx"
-    },
-    "./context-menu": {
-      "types": "./src/context-menu/index.tsx",
-      "import": "./src/context-menu/index.tsx"
-    },
-    "./dialog": {
-      "types": "./src/dialog/index.tsx",
-      "import": "./src/dialog/index.tsx"
-    },
-    "./date-picker": {
-      "types": "./src/date-time/date-picker/index.tsx",
-      "import": "./src/date-time/date-picker/index.tsx"
-    },
-    "./date-time-picker": {
-      "types": "./src/date-time/date-time-picker/index.tsx",
-      "import": "./src/date-time/date-time-picker/index.tsx"
-    },
-    "./drawer": {
-      "types": "./src/drawer/index.tsx",
-      "import": "./src/drawer/index.tsx"
-    },
-    "./menu": {
-      "types": "./src/menu/index.tsx",
-      "import": "./src/menu/index.tsx"
-    },
-    "./field": {
-      "types": "./src/field/index.tsx",
-      "import": "./src/field/index.tsx"
-    },
-    "./fieldset": {
-      "types": "./src/fieldset/index.tsx",
-      "import": "./src/fieldset/index.tsx"
-    },
-    "./file-tree": {
-      "types": "./src/file-tree/index.tsx",
-      "import": "./src/file-tree/index.tsx"
-    },
-    "./form": {
-      "types": "./src/form/index.tsx",
-      "import": "./src/form/index.tsx"
-    },
-    "./input": {
-      "types": "./src/input/index.tsx",
-      "import": "./src/input/index.tsx"
-    },
-    "./input-group": {
-      "types": "./src/input-group/index.tsx",
-      "import": "./src/input-group/index.tsx"
-    },
-    "./kbd": {
-      "types": "./src/kbd/index.tsx",
-      "import": "./src/kbd/index.tsx"
-    },
-    "./meter": {
-      "types": "./src/meter/index.tsx",
-      "import": "./src/meter/index.tsx"
-    },
-    "./progress": {
-      "types": "./src/progress/index.tsx",
-      "import": "./src/progress/index.tsx"
-    },
-    "./number-field": {
-      "types": "./src/number-field/index.tsx",
-      "import": "./src/number-field/index.tsx"
-    },
-    "./pagination": {
-      "types": "./src/pagination/index.tsx",
-      "import": "./src/pagination/index.tsx"
-    },
-    "./radio-group": {
-      "types": "./src/radio-group/index.tsx",
-      "import": "./src/radio-group/index.tsx"
-    },
-    "./password-field": {
-      "types": "./src/password-field/index.tsx",
-      "import": "./src/password-field/index.tsx"
-    },
-    "./popover": {
-      "types": "./src/popover/index.tsx",
-      "import": "./src/popover/index.tsx"
-    },
-    "./preview-card": {
-      "types": "./src/preview-card/index.tsx",
-      "import": "./src/preview-card/index.tsx"
-    },
-    "./scroll-area": {
-      "types": "./src/scroll-area/index.tsx",
-      "import": "./src/scroll-area/index.tsx"
-    },
-    "./select": {
-      "types": "./src/select/index.tsx",
-      "import": "./src/select/index.tsx"
-    },
-    "./status-dot": {
-      "types": "./src/status-dot/index.tsx",
-      "import": "./src/status-dot/index.tsx"
-    },
-    "./slider": {
-      "types": "./src/slider/index.tsx",
-      "import": "./src/slider/index.tsx"
-    },
-    "./switch": {
-      "types": "./src/switch/index.tsx",
-      "import": "./src/switch/index.tsx"
-    },
-    "./segmented-control": {
-      "types": "./src/segmented-control/index.tsx",
-      "import": "./src/segmented-control/index.tsx"
-    },
-    "./tabs": {
-      "types": "./src/tabs/index.tsx",
-      "import": "./src/tabs/index.tsx"
-    },
-    "./textarea": {
-      "types": "./src/textarea/index.tsx",
-      "import": "./src/textarea/index.tsx"
-    },
-    "./time-picker": {
-      "types": "./src/date-time/time-picker/index.tsx",
-      "import": "./src/date-time/time-picker/index.tsx"
-    },
-    "./toast": {
-      "types": "./src/toast/index.tsx",
-      "import": "./src/toast/index.tsx"
-    },
-    "./tooltip": {
-      "types": "./src/tooltip/index.tsx",
-      "import": "./src/tooltip/index.tsx"
-    },
-    "./spinner": {
-      "types": "./src/spinner/index.tsx",
-      "import": "./src/spinner/index.tsx"
-    },
-    "./separator": {
-      "types": "./src/separator/index.tsx",
-      "import": "./src/separator/index.tsx"
-    },
-    "./infotip": {
-      "types": "./src/infotip/index.tsx",
-      "import": "./src/infotip/index.tsx"
-    },
-    "./direction-provider": {
-      "types": "./src/direction-provider/index.tsx",
-      "import": "./src/direction-provider/index.tsx"
-    }
+    "access": "public"
   },
   "scripts": {
-    "storybook": "storybook dev -p 6006",
-    "storybook:build": "storybook build",
+    "gen:icons": "node ./scripts/generate-icons.ts && vp fmt src/styles/icons.css",
+    "pack:docs": "vp run @langgenius/dify-ui-docs#build && vp run @langgenius/dify-ui-docs#export:package-docs",
+    "prepack": "vp run pack:docs && vp pack",
     "test": "vp test --project unit",
-    "test:storybook": "vp test --project storybook --run",
-    "test:storybook:dark": "vp test --project storybook-dark --run",
     "test:visual": "vp test run --project visual --passWithNoTests",
     "test:visual:update": "vp test run --project visual --update --passWithNoTests",
     "test:watch": "vp test --project unit --watch",
     "type-check": "tsrs --noEmit"
   },
   "dependencies": {
-    "@base-ui/utils": "catalog:",
-    "@date-fns/tz": "catalog:",
-    "@daypicker/react": "catalog:",
-    "cn": "catalog:",
-    "date-fns": "catalog:"
+    "@base-ui/utils": "catalog:public-dify-ui",
+    "@date-fns/tz": "catalog:public-dify-ui",
+    "@daypicker/react": "catalog:public-dify-ui",
+    "class-variance-authority": "catalog:public-dify-ui",
+    "cn": "catalog:public-dify-ui",
+    "date-fns": "catalog:public-dify-ui"
   },
   "devDependencies": {
+    "@arethetypeswrong/core": "catalog:",
     "@base-ui/react": "catalog:",
-    "@chromatic-com/storybook": "catalog:",
     "@dify/tsconfig": "workspace:*",
     "@egoist/tailwindcss-icons": "catalog:",
     "@fontsource-variable/inter": "catalog:",
     "@iconify-json/ri": "catalog:",
-    "@storybook/addon-a11y": "catalog:",
-    "@storybook/addon-docs": "catalog:",
-    "@storybook/addon-links": "catalog:",
-    "@storybook/addon-themes": "catalog:",
-    "@storybook/addon-vitest": "catalog:",
-    "@storybook/react-vite": "catalog:",
+    "@iconify/utils": "catalog:",
     "@tailwindcss/vite": "catalog:",
-    "@tanstack/react-hotkeys": "catalog:",
-    "@tanstack/react-virtual": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "@vitest/browser-playwright": "catalog:",
     "@vitest/coverage-v8": "catalog:",
-    "class-variance-authority": "catalog:",
+    "axe-core": "catalog:",
     "playwright": "catalog:",
+    "publint": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "storybook": "catalog:",
     "tailwindcss": "catalog:",
     "tsrs": "catalog:",
     "typescript": "catalog:",
@@ -279,10 +202,15 @@
     "vitest-browser-react": "catalog:"
   },
   "peerDependencies": {
-    "@base-ui/react": "catalog:",
-    "class-variance-authority": "catalog:",
-    "react": "catalog:",
-    "react-dom": "catalog:",
-    "tailwindcss": "catalog:"
+    "@base-ui/react": "catalog:public-dify-ui",
+    "@types/react": "catalog:public-dify-ui",
+    "react": "catalog:public-dify-ui",
+    "react-dom": "catalog:public-dify-ui",
+    "tailwindcss": "catalog:public-dify-ui"
+  },
+  "peerDependenciesMeta": {
+    "@types/react": {
+      "optional": true
+    }
   }
 }

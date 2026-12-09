@@ -1,24 +1,23 @@
 'use client'
-import type { FC } from 'react'
+import type { JSX, MouseEvent as ReactMouseEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useDebounceFn } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { memo, useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getKeyboardResizeValue } from '@/app/components/base/resize-handle/keyboard'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   height: number
   minHeight: number
   onHeightChange: (height: number) => void
-  children: React.JSX.Element
-  footer?: React.JSX.Element
+  children: JSX.Element
+  footer?: JSX.Element
   hideResize?: boolean
-}>
+}
 
-const PromptEditorHeightResizeWrap: FC<Props> = ({
+const PromptEditorHeightResizeWrap = ({
   className,
   height,
   minHeight,
@@ -26,7 +25,7 @@ const PromptEditorHeightResizeWrap: FC<Props> = ({
   children,
   footer,
   hideResize,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common'])
   const editorId = useId()
   const resizeDescriptionId = useId()
@@ -39,7 +38,7 @@ const PromptEditorHeightResizeWrap: FC<Props> = ({
   const [oldHeight, setOldHeight] = useState(height)
 
   const handleStartResize = useCallback(
-    (e: React.MouseEvent<HTMLElement>) => {
+    (e: ReactMouseEvent<HTMLElement>) => {
       didDragRef.current = false
       setClientY(e.clientY)
       setIsResizing(true)
@@ -50,46 +49,41 @@ const PromptEditorHeightResizeWrap: FC<Props> = ({
     [height],
   )
 
-  const handleStopResize = useCallback(() => {
+  const resizeTimeout = useTimeout()
+
+  const handleStopResize = useEffectEvent(() => {
+    resizeTimeout.clear()
     setIsResizing(false)
     document.body.style.userSelect = prevUserSelectStyle
-  }, [prevUserSelectStyle])
+  })
 
-  const { run: didHandleResize } = useDebounceFn(
-    (e) => {
-      if (!isResizing) return
+  const applyResize = useEffectEvent((eventClientY: number) => {
+    if (!isResizing) return
 
-      const offset = e.clientY - clientY
-      let newHeight = oldHeight + offset
-      if (newHeight < minHeight) newHeight = minHeight
-      onHeightChange(newHeight)
-    },
-    {
-      wait: 0,
-    },
-  )
-
-  const handleResize = useCallback(
-    (event: MouseEvent) => {
-      if (isResizing && event.clientY !== clientY) didDragRef.current = true
-      didHandleResize(event)
-    },
-    [didHandleResize, isResizing, clientY],
-  )
+    const offset = eventClientY - clientY
+    let newHeight = oldHeight + offset
+    if (newHeight < minHeight) newHeight = minHeight
+    onHeightChange(newHeight)
+  })
 
   useEffect(() => {
-    document.addEventListener('mousemove', handleResize)
-    return () => {
-      document.removeEventListener('mousemove', handleResize)
+    if (!isResizing) return
+
+    const handleResize = (event: MouseEvent) => {
+      if (event.clientY !== clientY) didDragRef.current = true
+      const eventClientY = event.clientY
+      resizeTimeout.start(0, () => {
+        applyResize(eventClientY)
+      })
     }
-  }, [handleResize])
 
-  useEffect(() => {
+    document.addEventListener('mousemove', handleResize)
     document.addEventListener('mouseup', handleStopResize)
     return () => {
+      document.removeEventListener('mousemove', handleResize)
       document.removeEventListener('mouseup', handleStopResize)
     }
-  }, [handleStopResize])
+  }, [isResizing, clientY, resizeTimeout])
 
   return (
     <div className="relative">
@@ -143,4 +137,4 @@ const PromptEditorHeightResizeWrap: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(PromptEditorHeightResizeWrap)
+export default memo(PromptEditorHeightResizeWrap)

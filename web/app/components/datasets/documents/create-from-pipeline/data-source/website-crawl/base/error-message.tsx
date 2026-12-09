@@ -1,5 +1,5 @@
 import { Alert, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
-import * as React from 'react'
+import { memo } from 'react'
 
 type ErrorMessageProps = {
   className?: string
@@ -15,4 +15,4 @@ const ErrorMessage = ({ className, title, errorMsg }: ErrorMessageProps) => {
     </Alert>
   )
 }
-export default React.memo(ErrorMessage)
+export default memo(ErrorMessage)

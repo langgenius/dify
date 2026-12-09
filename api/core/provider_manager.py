@@ -329,6 +329,29 @@ class _LoadBalancingModelConfigCacheEntry:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class ProviderCatalogRecords:
+    """Provider catalogue rows of one workspace, grouped by provider name.
+
+    Preconditions:
+        Every mapping groups records written for the same workspace, keyed by the provider
+        name those records carry. providers is keyed by the canonical ModelProviderID string
+        form, the other mappings by the short provider name. load_balancing_configs holds the
+        entitled rows only, so a workspace without the entitlement passes an empty mapping.
+    Postconditions:
+        Assembling configurations from a value of this type reads no database, so a caller
+        that already holds the rows can rebuild the same catalogue without touching a session.
+    """
+
+    providers: dict[str, list[Provider]]
+    provider_models: dict[str, list[_ProviderModelCacheEntry]]
+    preferred_model_providers: dict[str, _TenantPreferredModelProviderCacheEntry]
+    provider_model_settings: dict[str, list[_ProviderModelSettingCacheEntry]]
+    load_balancing_configs: dict[str, list[_LoadBalancingModelConfigCacheEntry]]
+    provider_model_credentials: dict[str, list[_ProviderModelCredentialCacheEntry]]
+    provider_credentials: dict[str, list[_ProviderCredentialCacheEntry]]
+
+
 class _ProviderConfigurationSourceCache:
     """Redis-backed cache for tenant provider DB cache entries.
 
@@ -681,7 +704,35 @@ class ProviderManager:
         """Invalidate cross-process provider configuration source cache for a tenant."""
         _ProviderConfigurationSourceCache.invalidate_tenant(tenant_id, sources=sources)
 
-    def get_configurations(self, tenant_id: str) -> ProviderConfigurations:
+    def _load_provider_catalog_records(self, tenant_id: str, billing: ProviderCatalogBilling) -> ProviderCatalogRecords:
+        """Read every provider catalogue row of the workspace with this manager's session maker.
+
+        Postconditions:
+            The returned records hold no row of another workspace, and loading them leaves
+            no session open. Load balancing rows are read only for a workspace entitled to
+            them, so a workspace without the entitlement pays no extra read.
+        """
+        provider_model_settings = self._get_all_provider_model_settings(tenant_id)
+        load_balancing_configs = (
+            self._get_all_provider_load_balancing_configs(billing)
+            if any(
+                setting.load_balancing_enabled for settings in provider_model_settings.values() for setting in settings
+            )
+            else {}
+        )
+        return ProviderCatalogRecords(
+            providers=self._get_all_providers(tenant_id),
+            provider_models=self._get_all_provider_models(tenant_id),
+            preferred_model_providers=self._get_all_preferred_model_providers(tenant_id),
+            provider_model_settings=provider_model_settings,
+            load_balancing_configs=load_balancing_configs,
+            provider_model_credentials=self._get_all_provider_model_credentials(tenant_id),
+            provider_credentials=self._get_all_provider_credentials(tenant_id),
+        )
+
+    def get_configurations(
+        self, tenant_id: str, *, records: ProviderCatalogRecords | None = None
+    ) -> ProviderConfigurations:
         """
         Get model provider configurations.
 
@@ -716,14 +767,19 @@ class ProviderManager:
         - Switch selection priority
 
         :param tenant_id:
+        :param records: provider catalogue rows the caller already read; None reads them
+            through this manager's session maker.
         :return:
         """
         cached_configurations = self._configurations_cache.get(tenant_id)
         if cached_configurations is not None:
             return cached_configurations
 
-        # Get all provider records of the workspace
-        provider_name_to_provider_records_dict = self._get_all_providers(tenant_id)
+        billing = ProviderCatalogBilling(tenant_id)
+        catalog = self._load_provider_catalog_records(tenant_id, billing) if records is None else records
+
+        # Use the provider records of the workspace
+        provider_name_to_provider_records_dict = catalog.providers
 
         # append providers with langgenius/openai/openai
         provider_name_list = list(provider_name_to_provider_records_dict.keys())
@@ -734,8 +790,8 @@ class ProviderManager:
                     provider_name
                 ]
 
-        # Get all provider model records of the workspace
-        provider_name_to_provider_model_records_dict = self._get_all_provider_models(tenant_id)
+        # Use the provider model records of the workspace
+        provider_name_to_provider_model_records_dict = catalog.provider_models
         for provider_name in list(provider_name_to_provider_model_records_dict.keys()):
             provider_id = ModelProviderID(provider_name)
             if str(provider_id) not in provider_name_to_provider_model_records_dict:
@@ -747,8 +803,8 @@ class ProviderManager:
         model_provider_factory = ModelProviderFactory(runtime=self._model_runtime)
         provider_entities = model_provider_factory.get_providers()
 
-        # Get All preferred provider types of the workspace
-        provider_name_to_preferred_model_provider_records_dict = self._get_all_preferred_model_providers(tenant_id)
+        # Use the preferred provider types of the workspace
+        provider_name_to_preferred_model_provider_records_dict = catalog.preferred_model_providers
         # Ensure that both the original provider name and its ModelProviderID string representation
         # are present in the dictionary to handle cases where either form might be used
         for provider_name in list(provider_name_to_preferred_model_provider_records_dict.keys()):
@@ -759,25 +815,17 @@ class ProviderManager:
                     provider_name_to_preferred_model_provider_records_dict[provider_name]
                 )
 
-        # Get All provider model settings
-        provider_name_to_provider_model_settings_dict = self._get_all_provider_model_settings(tenant_id)
+        # Use the provider model settings
+        provider_name_to_provider_model_settings_dict = catalog.provider_model_settings
 
-        billing = ProviderCatalogBilling(tenant_id)
-        provider_name_to_provider_load_balancing_model_configs_dict = (
-            self._get_all_provider_load_balancing_configs(billing)
-            if any(
-                setting.load_balancing_enabled
-                for settings in provider_name_to_provider_model_settings_dict.values()
-                for setting in settings
-            )
-            else {}
-        )
+        # Use the load balancing rows of the workspace
+        provider_name_to_provider_load_balancing_model_configs_dict = catalog.load_balancing_configs
 
-        # Get All provider model credentials
-        provider_name_to_provider_model_credentials_dict = self._get_all_provider_model_credentials(tenant_id)
+        # Use the provider model credentials
+        provider_name_to_provider_model_credentials_dict = catalog.provider_model_credentials
 
-        # Get All provider credentials
-        provider_name_to_provider_credentials_dict = self._get_all_provider_credentials(tenant_id)
+        # Use the provider credentials
+        provider_name_to_provider_credentials_dict = catalog.provider_credentials
 
         provider_configurations = ProviderConfigurations(tenant_id=tenant_id)
 

@@ -11,6 +11,7 @@ from extensions.ext_database import db
 from models.model import App, AppMode
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow, WorkflowType
+from services.feature_service import WorkflowPublishEntitlement
 from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError, first_end_user_tool_node
 from services.workflow_service import WorkflowService
@@ -251,9 +252,9 @@ def test_publish_checks_tool_after_external_validation(
     def validate_before_tool_lock(*_args: object, **_kwargs: object) -> None:
         assert not tool_locks
 
-    def plan_before_tool_lock(*_args: object, **_kwargs: object) -> CloudPlan:
+    def entitlement_before_tool_lock(*_args: object, **_kwargs: object) -> WorkflowPublishEntitlement:
         assert not tool_locks
-        return CloudPlan.PROFESSIONAL
+        return WorkflowPublishEntitlement(plan=CloudPlan.PROFESSIONAL, workflow_max_tree_depth=100)
 
     event.listen(sqlite_session, "do_orm_execute", record_lock)
     try:
@@ -262,8 +263,9 @@ def test_publish_checks_tool_after_external_validation(
             patch.object(service, "_validate_workflow_credentials", side_effect=validate_before_tool_lock) as policy,
             patch("services.workflow_service.SystemFeatureService.is_plugin_manager_enabled", return_value=True),
             patch(
-                "services.workflow_service.FeatureService.get_workspace_plan", side_effect=plan_before_tool_lock
-            ) as plan,
+                "services.workflow_service.FeatureService.get_workflow_publish_entitlement",
+                side_effect=entitlement_before_tool_lock,
+            ) as entitlement,
             patch("services.workflow_service.app_published_workflow_was_updated") as published,
         ):
             if existing_tool:
@@ -275,7 +277,7 @@ def test_publish_checks_tool_after_external_validation(
                 assert result.version != Workflow.VERSION_DRAFT
             auth.assert_called_once()
             policy.assert_called_once()
-            plan.assert_called_once_with(app.tenant_id)
+            entitlement.assert_called_once_with(app.tenant_id)
             assert tool_locks == [App, WorkflowToolProvider]
     finally:
         event.remove(sqlite_session, "do_orm_execute", record_lock)

@@ -7,13 +7,13 @@ import { cache } from 'react'
 import { API_PREFIX, CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from '@/config'
 import { SERVER_CONSOLE_API_PREFIX } from '@/config/server'
 import { cookies, headers } from '@/next/headers'
+import { reportClientError } from '@/service/client-error'
 import {
   getBootstrapRedirectPath,
   httpErrorFromResponse,
   isHttpErrorStatus,
   isUnauthorizedError,
 } from '@/service/http-error'
-import { reportClientError } from '../client-error'
 import { createConsoleContractLink } from './contract-loader'
 import { validateDefinedErrors } from './defined-errors'
 import { normalizeConsoleOpenAPIURL } from './openapi-url'
@@ -67,9 +67,14 @@ export const getServerConsoleRequestHeaders = async () => {
   return requestHeaders
 }
 
-function isExpectedServerControlFlowError(error: unknown): boolean {
+function isExpectedServerControlFlowError(
+  error: unknown,
+  { expectedErrorStatuses }: ConsoleClientContext,
+): boolean {
   if (isUnauthorizedError(error)) return true
-  return error instanceof ORPCError && getBootstrapRedirectPath(error.code) !== undefined
+  if (!(error instanceof ORPCError)) return false
+  if (expectedErrorStatuses?.includes(error.status)) return true
+  return getBootstrapRedirectPath(error.code) !== undefined
 }
 
 function createServerConsoleOpenAPILink(
@@ -85,6 +90,7 @@ function createServerConsoleOpenAPILink(
       const normalizedURL = normalizeConsoleOpenAPIURL(request.url)
       const normalizedRequest =
         normalizedURL === request.url ? request : new Request(normalizedURL, request)
+      // oxlint-disable-next-line no-restricted-properties -- Server Console OpenAPILink transport executes the underlying fetch for normalized server requests.
       const response = await globalThis.fetch(normalizedRequest, {
         ...init,
         cache: 'no-store',
@@ -95,8 +101,8 @@ function createServerConsoleOpenAPILink(
     },
     interceptors: [
       validateDefinedErrors(contract),
-      onError((error) => {
-        if (!isExpectedServerControlFlowError(error)) reportClientError(error)
+      onError((error, { context }) => {
+        if (!isExpectedServerControlFlowError(error, context)) reportClientError(error)
       }),
     ],
   })

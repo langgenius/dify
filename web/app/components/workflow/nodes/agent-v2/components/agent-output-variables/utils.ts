@@ -3,7 +3,6 @@ import type {
   DeclaredOutputType,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { TFunction } from 'i18next'
-import { AGENT_V2_RESERVED_OUTPUT_NAMES } from '../../output-variables'
 
 export type DeclaredOutputChildConfig = NonNullable<DeclaredOutputConfig['children']>[number]
 
@@ -43,9 +42,11 @@ export type EditingState = {
 export type AgentOutputVariablesProps = {
   outputs: DeclaredOutputConfig[]
   onChange: (outputs: DeclaredOutputConfig[]) => void
+  isOutputDefaultValid?: (output: DeclaredOutputConfig) => boolean
   collapsed?: boolean
   onCollapse?: (collapsed: boolean) => void
-  compact?: boolean
+  disabled?: boolean
+  showHelp?: boolean
   reservedOutputNames?: ReadonlySet<string>
 }
 
@@ -246,7 +247,10 @@ export function deleteOutputChildAtPath(output: DeclaredOutputConfig, childPath:
   )
 }
 
-export function getDefaultValueErrorKey(draft: OutputDraft) {
+export function getDefaultValueErrorKey(
+  draft: OutputDraft,
+  isOutputDefaultValid?: AgentOutputVariablesProps['isOutputDefaultValid'],
+) {
   const trimmed = draft.defaultValue.trim()
   if (!trimmed) return null
 
@@ -277,11 +281,10 @@ export function getDefaultValueErrorKey(draft: OutputDraft) {
     }
   }
 
-  return null
-}
+  if (isOutputDefaultValid && !isOutputDefaultValid(createOutputFromDraft(draft)))
+    return 'nodes.agent.outputVars.defaultValueTypeMismatch'
 
-export function isDefaultOutput(output: DeclaredOutputConfig) {
-  return AGENT_V2_RESERVED_OUTPUT_NAMES.has(output.name)
+  return null
 }
 
 export function getOutputDescription(output: EditableOutputConfig, t: TFunction<['workflow']>) {

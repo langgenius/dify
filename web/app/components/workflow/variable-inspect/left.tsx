@@ -7,13 +7,13 @@ import { useTranslation } from 'react-i18next'
 import { VarInInspectType } from '@/types/workflow'
 import useCurrentVars from '../hooks/use-inspect-vars-crud'
 import { useNodesInteractions } from '../hooks/use-nodes-interactions'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import Group from './group'
 
-type Props = Readonly<{
+type Props = {
   currentNodeVar?: currentVarType
   handleVarSelect: (state: any) => void
-}>
+}
 
 const Left = ({ currentNodeVar, handleVarSelect }: Props) => {
   const { t } = useTranslation(['workflowDebug'])

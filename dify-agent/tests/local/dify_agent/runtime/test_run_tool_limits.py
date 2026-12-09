@@ -118,6 +118,13 @@ def native_model(*, fail_after_tool: bool = False, calls: int = 2) -> FunctionMo
     return FunctionModel(stream_function=stream)
 
 
+def advance_loop_time(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
+    """Make the run deadline and its admission callback due on the next loop turn."""
+    loop = asyncio.get_running_loop()
+    monotonic = loop.time
+    monkeypatch.setattr(loop, "time", lambda: monotonic() + seconds)
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("outcome", ["succeeded", "failed", "timeout"])
 async def test_native_terminal_snapshot_charges_dispatch_without_live_redis_quota(monkeypatch, outcome):
@@ -126,6 +133,7 @@ async def test_native_terminal_snapshot_charges_dispatch_without_live_redis_quot
     async def transport(incoming):
         dispatched.append(incoming)
         if outcome == "timeout":
+            advance_loop_time(monkeypatch, runner.run_timeout_seconds)
             await asyncio.Event().wait()
         return httpx.Response(200, json={"observation": "result", "messages": [], "metadata": {}})
 
@@ -140,7 +148,7 @@ async def test_native_terminal_snapshot_charges_dispatch_without_live_redis_quot
             request=request(limited_tools()),
             run_id=record.run_id,
             services=Services(client, client),
-            run_timeout_seconds=0.02 if outcome == "timeout" else 5,
+            run_timeout_seconds=5,
         )
         if outcome == "succeeded":
             await runner.run()
@@ -235,7 +243,7 @@ async def test_owner_closes_admission_before_cancel_cleanup_and_persists_unconfi
             store=store,
             services=Services(client, client),
             shutdown_grace_seconds=0,
-            run_timeout_seconds=0.03 if stop == "timeout" else 5,
+            run_timeout_seconds=5,
         )
         incoming = request(limited_tools(3)).model_copy(update={"idempotency_key": "same-request"})
         record = await scheduler.create_run(incoming)
@@ -253,6 +261,7 @@ async def test_owner_closes_admission_before_cancel_cleanup_and_persists_unconfi
             assert await redis.client_unblock(int(observers[0]["id"]), error=True)
             shutdown = None
         elif stop == "timeout":
+            advance_loop_time(monkeypatch, scheduler.run_timeout_seconds)
             shutdown = None
         elif stop == "cancel":
             await scheduler.cancel_run(record.run_id, CancelRunRequest(reason="user_stop"))

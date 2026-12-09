@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { ResourceVarInputs } from '../types'
 import type { FormInputSchema } from './form-input-item.helpers'
 import type { FormOption } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -26,7 +25,6 @@ import ModelParameterModal from '@/app/components/plugins/plugin-detail-panel/mo
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { ToolDatePicker } from '@/app/components/tools/parameters/tool-date-picker'
 import { ToolDateRangePicker } from '@/app/components/tools/parameters/tool-date-range-picker'
-import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
 import MixedVariableTextInput from '@/app/components/workflow/nodes/tool/components/mixed-variable-text-input'
 import { VarType } from '@/app/components/workflow/types'
@@ -48,8 +46,9 @@ import {
 } from './form-input-item.helpers'
 import { JsonEditorField, MultiSelectField } from './form-input-item.sections'
 import FormInputTypeSwitch from './form-input-type-switch'
+import VarReferencePicker from './variable/var-reference-picker'
 
-type Props = Readonly<{
+type Props = {
   readOnly: boolean
   labelId?: string
   nodeId: string
@@ -64,7 +63,7 @@ type Props = Readonly<{
   providerType?: 'tool' | 'trigger'
   staticSchema?: boolean
   disableVariableInsertion?: boolean
-}>
+}
 
 type FormInputValue =
   | string
@@ -75,7 +74,7 @@ type FormInputValue =
   | null
   | undefined
 
-const FormInputItem: FC<Props> = ({
+const FormInputItem = ({
   readOnly,
   labelId,
   nodeId,
@@ -90,7 +89,7 @@ const FormInputItem: FC<Props> = ({
   providerType,
   staticSchema = false,
   disableVariableInsertion = false,
-}) => {
+}: Props) => {
   const language = useLanguage()
   const [toolsOptions, setToolsOptions] = useState<FormOption[] | null>(null)
   const [isLoadingToolsOptions, setIsLoadingToolsOptions] = useState(false)
@@ -173,14 +172,17 @@ const FormInputItem: FC<Props> = ({
       ? isTriggerOptionsLoading || isLoadingToolsOptions
       : isLoadingToolsOptions
 
+  const hasCurrentTool = Boolean(currentTool)
+  const hasCurrentProvider = Boolean(currentProvider)
+
   // Fetch dynamic options for tools only (triggers use hook directly)
   useEffect(() => {
     const fetchPanelDynamicOptions = async () => {
       if (
         !staticSchema &&
         isDynamicSelect &&
-        currentTool &&
-        currentProvider &&
+        hasCurrentTool &&
+        hasCurrentProvider &&
         providerType === PluginCategoryEnum.tool
       ) {
         setIsLoadingToolsOptions(true)
@@ -200,6 +202,8 @@ const FormInputItem: FC<Props> = ({
   }, [
     staticSchema,
     isDynamicSelect,
+    hasCurrentTool,
+    hasCurrentProvider,
     currentTool?.name,
     currentProvider?.name,
     variable,

@@ -1,7 +1,78 @@
 import type { RouterUtils } from '@orpc/tanstack-query'
-import type { QueryClient, QueryKey } from '@tanstack/react-query'
+import type { MutationFunctionContext, QueryClient, QueryKey } from '@tanstack/react-query'
 import type { ConsoleClient } from '../index'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
+
+export function logExportMutationPolicies<Scope>(
+  latestKey: (params: Scope) => QueryKey,
+  statusKey: (params: Scope & { task_id: string }) => QueryKey,
+) {
+  type ExportInput = { params: Scope }
+  type TaskInput = { params: Scope & { task_id: string } }
+  const meta = { invalidate: false } as const
+
+  return {
+    post: {
+      mutationOptions: {
+        meta,
+        onSuccess: async (
+          _created: unknown,
+          { params }: ExportInput,
+          _result: unknown,
+          { client }: MutationFunctionContext,
+        ) => {
+          const key = latestKey(params)
+          await client.cancelQueries({ queryKey: key, exact: true })
+          return invalidateQueryKeys(client, [key], { exact: true, refetchType: 'none' })
+        },
+        onError: (
+          _error: unknown,
+          { params }: ExportInput,
+          _result: unknown,
+          { client }: MutationFunctionContext,
+        ) => {
+          return invalidateQueryKeys(client, [latestKey(params)])
+        },
+      },
+    },
+    byTaskId: {
+      cancel: {
+        post: {
+          mutationOptions: {
+            meta,
+            onSettled: async (
+              canceled: unknown,
+              _error: unknown,
+              { params }: TaskInput,
+              _result: unknown,
+              { client }: MutationFunctionContext,
+            ) => {
+              const taskKey = statusKey(params)
+              const latest = latestKey(params)
+              if (!canceled) return invalidateQueryKeys(client, [taskKey, latest])
+
+              await client.cancelQueries({ queryKey: taskKey, exact: true })
+              client.setQueryData(taskKey, canceled)
+              return invalidateQueryKeys(client, [latest])
+            },
+          },
+        },
+      },
+      put: {
+        mutationOptions: {
+          meta,
+          onSettled: (
+            _data: unknown,
+            _error: unknown,
+            { params }: TaskInput,
+            _result: unknown,
+            { client }: MutationFunctionContext,
+          ) => invalidateQueryKeys(client, [statusKey(params)]),
+        },
+      },
+    },
+  }
+}
 
 export async function refreshAgentTagCatalogs(
   query: RouterUtils<ConsoleClient>,

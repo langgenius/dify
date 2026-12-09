@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.enums import EndUserType
-from models.model import EndUser
+from models.model import AppMCPServer, EndUser
 from services.app_scoped_end_user_query_service import AppScopedEndUserQuery
 from services.app_scoped_end_user_service import AppScopedEndUserRepository
 from services.entities.app_scoped_end_user_entities import (
@@ -20,6 +20,29 @@ from services.entities.app_scoped_end_user_entities import (
 class AppScopedEndUserRepo(AppScopedEndUserQuery, AppScopedEndUserRepository[EndUser]):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
+
+    def get_or_create_forwarded_mcp_user(self, *, server_id: str, tenant_id: str, app_id: str, email: str) -> EndUser:
+        with self._session_factory(expire_on_commit=False) as session, session.begin():
+            # Serialize lookup and creation across requests, without locking application execution.
+            session.scalar(select(AppMCPServer.id).where(AppMCPServer.id == server_id).with_for_update())
+            end_user = session.scalar(
+                select(EndUser)
+                .where(
+                    EndUser.tenant_id == tenant_id,
+                    EndUser.app_id == app_id,
+                    EndUser.session_id == email,
+                    EndUser.type == EndUserType.MCP,
+                )
+                .limit(1)
+            )
+            if end_user is None:
+                end_user = EndUser(
+                    tenant_id=tenant_id, app_id=app_id, type=EndUserType.MCP, name=email, session_id=email
+                )
+                session.add(end_user)
+                session.flush()
+                session.refresh(end_user)
+            return end_user
 
     @override
     def find_by_id(self, *, tenant_id: str, app_id: str, end_user_id: str) -> AppScopedEndUserRecord | None:

@@ -11,14 +11,14 @@ import { useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import List from '@/app/components/plugins/marketplace/list'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
-import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
 import ProviderCard from '@/app/components/plugins/provider-card'
 import { useResolvedTheme } from '@/features/theme/hooks'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getCategoryMarketplaceId } from './category-marketplace'
+import { usePluginSettingsAccess } from './use-reference-setting'
 
 const MARKETPLACE_PAGE_SIZE = 30
 
@@ -116,18 +116,9 @@ const CategoryMarketplacePanel = ({
           <span className="system-sm-regular text-text-tertiary">
             {t(($) => $['modelProvider.discoverMore'], { ns: 'modelProvider' })}
           </span>
-          <Link
-            className="inline-flex items-center system-sm-medium text-text-accent"
-            href={marketplaceLink}
-            rel="noopener noreferrer"
-            target="_blank"
-          >
+          <TextLink className="system-sm-medium" href={marketplaceLink} target="_blank">
             {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-            <span
-              aria-hidden
-              className="i-ri-arrow-right-up-line size-4 [&:dir(rtl)]:-scale-x-100"
-            />
-          </Link>
+          </TextLink>
         </div>
       </div>
       {!collapsed && (

@@ -19,9 +19,9 @@ const BatchTestPanel = ({ resourceType, resourceId }: EvaluationResourceProps) =
     history: t(($) => $['batch.tabs.history']),
   }
   const resource = useEvaluationResource(resourceType, resourceId)
-  const idPrefix = useId()
-  const tabId = (tab: BatchTestTab) => `${idPrefix}-tab-${tab}`
-  const panelId = `${idPrefix}-panel`
+  const prefixId = useId()
+  const tabId = (tab: BatchTestTab) => `${prefixId}-tab-${tab}`
+  const panelId = `${prefixId}-panel`
   const setBatchTab = useEvaluationStore((state) => state.setBatchTab)
   const isRunnable = isEvaluationRunnable(resource)
   const hasBuiltinMetrics = resource.metrics.some((metric) => metric.kind === 'builtin')

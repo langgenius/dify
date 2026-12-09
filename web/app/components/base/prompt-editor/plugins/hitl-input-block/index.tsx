@@ -1,33 +1,17 @@
 import type { HITLInputBlockType } from '../../types'
-import type { HITLNodeProps } from './node'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
 import {
   $insertNodes,
   $nodesOfType,
   COMMAND_PRIORITY_EDITOR,
-  createCommand,
   SKIP_DOM_SELECTION_TAG,
 } from 'lexical'
 import { memo, useEffect } from 'react'
 import { CustomTextNode } from '../custom-text/node'
 import { UPDATE_WORKFLOW_NODES_MAP } from '../workflow-variable-block/commands'
-import { DELETE_HITL_INPUT_BLOCK_COMMAND } from './commands'
+import { DELETE_HITL_INPUT_BLOCK_COMMAND, INSERT_HITL_INPUT_BLOCK_COMMAND } from './commands'
 import { $createHITLInputNode, HITLInputNode } from './node'
-
-type InsertHITLInputBlockPayload = Pick<
-  HITLNodeProps,
-  | 'variableName'
-  | 'nodeId'
-  | 'formInputs'
-  | 'onFormInputsChange'
-  | 'onFormInputItemRename'
-  | 'onFormInputItemRemove'
->
-
-export const INSERT_HITL_INPUT_BLOCK_COMMAND = createCommand<InsertHITLInputBlockPayload>(
-  'INSERT_HITL_INPUT_BLOCK_COMMAND',
-)
 
 const HITLInputBlock = memo(
   ({
@@ -120,5 +104,3 @@ const HITLInputBlock = memo(
 HITLInputBlock.displayName = 'HITLInputBlock'
 
 export { HITLInputBlock }
-export { default as HITLInputBlockReplacementBlock } from './hitl-input-block-replacement-block'
-export { HITLInputNode } from './node'

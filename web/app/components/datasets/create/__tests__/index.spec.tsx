@@ -5,6 +5,7 @@ import type {
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
@@ -20,8 +21,9 @@ import DatasetUpdateForm from '../index'
 
 const api = vi.hoisted(() => ({
   replace: vi.fn(),
-  crawl: vi.fn<typeof import('@/service/datasets').createFirecrawlTask>(),
-  crawlStatus: vi.fn<typeof import('@/service/datasets').checkFirecrawlTaskStatus>(),
+  crawl: vi.fn<typeof import('@/service/console').consoleClient.website.crawl.post>(),
+  crawlStatus:
+    vi.fn<typeof import('@/service/console').consoleClient.website.crawl.status.byJobId.get>(),
   upload: vi.fn<typeof import('@/service/console').consoleClient.files.upload.post>(),
   sources:
     vi.fn<
@@ -40,11 +42,6 @@ vi.mock('@/next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/next/navigation')>()),
   useRouter: () => ({ replace: api.replace, push: vi.fn() }),
 }))
-vi.mock('@/service/datasets', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/datasets')>()),
-  createFirecrawlTask: api.crawl,
-  checkFirecrawlTaskStatus: api.crawlStatus,
-}))
 vi.mock('@tanstack/react-virtual')
 vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),
@@ -61,6 +58,8 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'files.upload.post': api.upload,
+      'website.crawl.post': api.crawl,
+      'website.crawl.status.byJobId.get': api.crawlStatus,
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'datasets.byDatasetId.batch.byBatch.indexingStatus.get': (input) => api.status(input),
@@ -162,10 +161,9 @@ function setup({
   const { wrapper: UrlProvider, onUrlUpdate } = createNuqsTestWrapper({ hasMemory: true })
   const view = renderWithConsoleQuery(
     <UrlProvider>
-      {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector contexts require their Provider rather than React 19 context rendering. */}
-      <DatasetDetailContext.Provider value={{ dataset }}>
+      <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
         <DatasetUpdateForm datasetId={dataset?.id} />
-      </DatasetDetailContext.Provider>
+      </ContextSelectorProvider>
     </UrlProvider>,
     {
       queryClient,
@@ -472,8 +470,11 @@ it('carries the selected crawl provider, job, pages and edited options into docu
   await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
   expect(screen.queryByText('datasetCreation.stepOne.pagePreview')).not.toBeInTheDocument()
   expect(api.crawl).toHaveBeenCalledWith({
-    url: 'https://example.com/handbook',
-    options: expect.objectContaining({ limit: 20 }),
+    body: {
+      url: 'https://example.com/handbook',
+      options: expect.objectContaining({ limit: 20 }),
+      provider: 'firecrawl',
+    },
   })
   await openConfiguration(user)
   await user.click(screen.getByRole('button', { name: 'datasetCreation.stepTwo.previousStep' }))

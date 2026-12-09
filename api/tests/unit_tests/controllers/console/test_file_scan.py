@@ -32,7 +32,7 @@ from services.file_scan import (
     ScanScope,
 )
 from services.file_scan.provider_service import FileScanProviderTypeView, FileScanProviderView
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_service import KnowledgeFSProductNotFoundError
 from tests.helpers.unit.config_override import apply_config_overrides
 

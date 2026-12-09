@@ -1,5 +1,7 @@
 import type { WorkflowRunNodeExecutionResponse } from '@dify/contracts/api/console/apps/types.gen'
 
+const uuidV7Pattern = /^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i
+
 function record(value: unknown): Record<string, unknown> | undefined {
   if (typeof value === 'string') {
     try {
@@ -23,6 +25,45 @@ export function getExternalAgentInvocationId(
     : typeof metadata === 'string' && metadata
       ? metadata
       : undefined
+}
+
+export type ExternalAgentCancellationDetails = {
+  externalTaskId?: string
+}
+
+export function getExternalAgentCancellationDetails(
+  execution: Pick<WorkflowRunNodeExecutionResponse, 'process_data' | 'execution_metadata'>,
+): ExternalAgentCancellationDetails | undefined {
+  const agentLog = record(record(execution.execution_metadata)?.agent_log)
+  const sent =
+    agentLog?.cancel_request_sent === true ||
+    record(execution.process_data)?.external_agent_cancellation_requested === true
+  if (!sent) return undefined
+  const taskId = agentLog?.external_task_id
+  return {
+    externalTaskId: typeof taskId === 'string' && taskId ? taskId : undefined,
+  }
+}
+
+export function isExternalAgentExecutionForBinding(
+  execution: Pick<WorkflowRunNodeExecutionResponse, 'created_at' | 'execution_metadata'>,
+  agentId: string | null | undefined,
+  bindingEpoch: string | null | undefined,
+): boolean {
+  if (
+    !agentId ||
+    !bindingEpoch ||
+    !uuidV7Pattern.test(bindingEpoch) ||
+    execution.created_at == null
+  )
+    return false
+
+  const agentLog = record(record(execution.execution_metadata)?.agent_log)
+  if (agentLog?.agent_id !== agentId) return false
+
+  // Last Run exposes whole seconds. An execution in the binding's second may predate it.
+  const bindingTimeMs = Number.parseInt(bindingEpoch.slice(0, 13).replace('-', ''), 16)
+  return execution.created_at > Math.floor(bindingTimeMs / 1000)
 }
 
 export function isExternalAgentWaiting(
