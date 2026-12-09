@@ -57,3 +57,7 @@ Grafana में Dify के PostgreSQL डेटाबेस को डेट�
 ### Sealos के साथ डिप्लॉय करें
 
 [Sealos App Store](https://sealos.io/products/app-store/dify/) के साथ एक क्लिक में Dify को डिप्लॉय करें।
+
+### Control Plane के साथ डिप्लॉय करें
+
+[Control Plane सेटअप गाइड](https://docs.controlplane.com/template-catalog/templates/dify) का पालन करके Dify को डिप्लॉय करें ([चार्ट का सोर्स कोड](https://github.com/controlplane-com/templates/tree/main/dify))।
