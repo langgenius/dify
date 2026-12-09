@@ -15,7 +15,11 @@ from configs.deploy import IMEventTransportMode
 from controllers.inner_api import api, bp
 from controllers.inner_api.human_input_v2 import contact, im_channel, im_sync
 from core.human_input_v2.entities import IMProvider
-from core.human_input_v2.im_integration.adapters.entities import CredentialTestSuccess
+from core.human_input_v2.im_integration.adapters.entities import (
+    CredentialTestFailure,
+    CredentialTestFailureKind,
+    CredentialTestSuccess,
+)
 from core.human_input_v2.im_integration.adapters.feishu_lark import FeishuIMProviderAdapter, _FeishuLarkDirectory
 from core.human_input_v2.shared import AccountId, ContactId, DirectoryScope, IMIdentityId, IMSyncRunId
 from libs.credential_cipher import BoundCredentialCipher, CredentialKeyUnavailableError
@@ -150,6 +154,23 @@ def test_channel_http_lifecycle_and_cas(api_context: _ApiContext) -> None:
     stale = client.patch(f"{_BASE}/channels/{channel_id}", headers=_HEADERS, json=edit)
     assert stale.status_code == 409
     assert stale.get_json()["code"] == "provider_configuration_updated"
+    stale_test = client.post(f"{_BASE}/channels/{channel_id}:test", headers=_HEADERS, json=edit)
+    assert stale_test.status_code == 409
+    assert stale_test.get_json()["code"] == "provider_configuration_updated"
+    stale_replacement = client.post(
+        f"{_BASE}/channels/{channel_id}:replace",
+        headers=_HEADERS,
+        json={"credentials": _CREDENTIALS, "expected_config_version": created["config_version"]},
+    )
+    assert stale_replacement.status_code == 409
+    assert stale_replacement.get_json()["code"] == "provider_configuration_updated"
+    stale_delete = client.delete(
+        f"{_BASE}/channels/{channel_id}",
+        headers=_HEADERS,
+        query_string={"expected_config_version": created["config_version"]},
+    )
+    assert stale_delete.status_code == 409
+    assert stale_delete.get_json()["code"] == "provider_configuration_updated"
     replacement = client.post(
         f"{_BASE}/channels/{channel_id}:replace",
         headers=_HEADERS,
@@ -460,8 +481,6 @@ def test_uninitialized_deployment_key_rejects_save_before_provider_io(
 def test_expected_provider_failures_are_status_results_only_for_tests(
     api_context: _ApiContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from core.human_input_v2.im_integration.adapters.entities import CredentialTestFailure, CredentialTestFailureKind
-
     client, _, dispatched = api_context
     failure = CredentialTestFailure(
         CredentialTestFailureKind.AUTHENTICATION_REJECTED,
@@ -475,6 +494,128 @@ def test_expected_provider_failures_are_status_results_only_for_tests(
     assert saved.status_code == 400
     assert "secret" not in tested.text + saved.text
     assert client.get(f"{_BASE}/channels", headers=_HEADERS).get_json() == {"channels": []}
+    assert dispatched == []
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix", "expected_status", "expected_code"),
+    [
+        ("PATCH", "", 409, "replacement_required"),
+        ("POST", ":test", 400, "bad_request"),
+    ],
+)
+def test_saved_channel_edits_require_the_existing_provider(
+    api_context: _ApiContext, method: str, suffix: str, expected_status: int, expected_code: str
+) -> None:
+    client, _, _ = api_context
+    created = _create(client)
+    path = f"{_BASE}/channels/{created['id']}"
+    response = client.open(
+        f"{path}{suffix}",
+        method=method,
+        headers=_HEADERS,
+        json={"credentials": {**_UNCHANGED, "provider": "lark"}, "expected_config_version": created["config_version"]},
+    )
+
+    assert response.status_code == expected_status
+    assert response.get_json()["code"] == expected_code
+    assert client.get(path, headers=_HEADERS).get_json()["summary"] == created
+
+
+@pytest.mark.parametrize(("method", "suffix"), [("GET", ""), ("PATCH", ""), ("POST", ":replace"), ("POST", ":test")])
+def test_saved_channel_operations_sanitize_unavailable_deployment_keys(
+    api_context: _ApiContext, monkeypatch: pytest.MonkeyPatch, method: str, suffix: str
+) -> None:
+    client, _, _ = api_context
+    created = _create(client)
+    path = f"{_BASE}/channels/{created['id']}"
+    payload = {
+        "credentials": _CREDENTIALS if suffix == ":replace" else _UNCHANGED,
+        "expected_config_version": created["config_version"],
+    }
+
+    def unavailable_key() -> Never:
+        raise CredentialKeyUnavailableError("private-key-reference")
+
+    with monkeypatch.context() as unavailable:
+        unavailable.setattr(im_channel, "build_deployment_im_channel_service", unavailable_key)
+        response = client.open(
+            f"{path}{suffix}", method=method, headers=_HEADERS, json=None if method == "GET" else payload
+        )
+
+    assert response.status_code == 503
+    assert response.get_json()["code"] == "credential_unavailable"
+    assert "private-key-reference" not in response.text
+    assert client.get(path, headers=_HEADERS).get_json()["summary"] == created
+
+
+@pytest.mark.parametrize(("method", "suffix"), [("PATCH", ""), ("POST", ":replace"), ("POST", ":test")])
+def test_saved_channel_provider_rejection_does_not_modify_configuration(
+    api_context: _ApiContext, monkeypatch: pytest.MonkeyPatch, method: str, suffix: str
+) -> None:
+    client, _, dispatched = api_context
+    created = _create(client)
+    path = f"{_BASE}/channels/{created['id']}"
+    failure = CredentialTestFailure(CredentialTestFailureKind.AUTHENTICATION_REJECTED, "private-provider-diagnostic")
+    monkeypatch.setattr(FeishuIMProviderAdapter, "test_credentials", lambda _: failure)
+
+    response = client.open(
+        f"{path}{suffix}",
+        method=method,
+        headers=_HEADERS,
+        json={
+            "credentials": _CREDENTIALS if suffix == ":replace" else _UNCHANGED,
+            "expected_config_version": created["config_version"],
+        },
+    )
+
+    if suffix == ":test":
+        assert response.status_code == 200
+        assert response.get_json()["status"] == "invalid_credentials"
+    else:
+        assert response.status_code == 400
+        assert response.get_json()["code"] == "bad_request"
+    assert "private-provider-diagnostic" not in response.text
+    assert client.get(path, headers=_HEADERS).get_json()["summary"] == created
+    assert dispatched == []
+
+
+def test_sync_rejects_a_stale_channel_without_queueing_a_run(
+    api_context: _ApiContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, sessions, dispatched = api_context
+    created = _create(client)
+    with sessions() as session:
+        stale_channel = DeploymentIMChannelReader(session).get()
+    assert stale_channel is not None
+    updated = client.patch(
+        f"{_BASE}/channels/{created['id']}",
+        headers=_HEADERS,
+        json={"credentials": _UNCHANGED, "expected_config_version": created["config_version"]},
+    )
+    assert updated.status_code == 200
+    assert updated.get_json()["summary"]["config_version"] != created["config_version"]
+
+    def unexpected_dispatch(_run_id: IMSyncRunId, _scope: DirectoryScope) -> Never:
+        pytest.fail("A stale Channel revision cannot dispatch a sync")
+
+    sync = IMSyncService(
+        sessions,
+        lambda _session, _scope: stale_channel,
+        unexpected_dispatch,
+        account_query=SQLAlchemyAccountRepository(sessions),
+    )
+    with monkeypatch.context() as stale:
+        stale.setattr(im_sync, "build_im_sync_service", lambda: sync)
+        response = client.post(
+            f"{_BASE}/sync-runs",
+            headers=_HEADERS,
+            json={"started_by_sys_user_id": "00000000-0000-0000-0000-000000000001"},
+        )
+
+    assert response.status_code == 409
+    assert response.get_json()["code"] == "im_sync_revision_changed"
+    assert client.get(f"{_BASE}/sync-runs/latest", headers=_HEADERS).get_json()["code"] == "im_sync_run_not_found"
     assert dispatched == []
 
 
