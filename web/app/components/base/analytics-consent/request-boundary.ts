@@ -1,7 +1,6 @@
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
 
 type CloudAnalyticsRequest = {
-  cookieYesSiteKey: string | undefined
   deploymentEdition: DeploymentEdition
   isProd: boolean
   requestHost: string | null
@@ -19,15 +18,13 @@ function getHost(url: string | undefined) {
 }
 
 export function getCloudAnalyticsScope({
-  cookieYesSiteKey,
   deploymentEdition,
   isProd,
   requestHost,
   webPrefix,
   appWebUrl,
 }: CloudAnalyticsRequest) {
-  if (deploymentEdition !== 'CLOUD' || !isProd || !cookieYesSiteKey?.trim() || !requestHost)
-    return undefined
+  if (deploymentEdition !== 'CLOUD' || !isProd || !requestHost) return undefined
 
   const currentHost = requestHost.split(',')[0]?.trim().toLowerCase()
   if (currentHost && currentHost === getHost(webPrefix)) return 'console'

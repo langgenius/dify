@@ -13,6 +13,10 @@ const coercedBoolean = z
   .refine((s) => s === 'true' || s === 'false' || s === '0' || s === '1')
   .transform((s) => s === 'true' || s === '1')
 const coercedNumber = z.coerce.number().int().positive()
+const cookieYesSiteKeySchema = z
+  .string()
+  .regex(/^[\w-]+$/)
+  .optional()
 
 /// Keep keys sorted except grouped feature-specific blocks.
 const clientSchema = {
@@ -60,12 +64,9 @@ const clientSchema = {
    */
   NEXT_PUBLIC_COOKIE_DOMAIN: z.string().optional(),
   /**
-   * CookieYes site key for the Dify Cloud consent banner.
+   * CookieYes site key for the Dify Cloud Console domain.
    */
-  NEXT_PUBLIC_COOKIEYES_SITE_KEY: z
-    .string()
-    .regex(/^[\w-]+$/)
-    .optional(),
+  NEXT_PUBLIC_COOKIEYES_SITE_KEY: cookieYesSiteKeySchema,
   /**
    * CSP https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP
    */
@@ -201,6 +202,8 @@ export const env = createEnv({
     WEBAPP_ACCESS_PREFLIGHT_PROXY_SECRET: z.string().optional(),
     /** Fixed internal Gateway access-mode URL. Unset preserves self-hosted routing. */
     WEBAPP_ACCESS_PREFLIGHT_URL: z.url().optional(),
+    /** CookieYes site key for the Dify Cloud Web App domain. */
+    WEBAPP_COOKIEYES_SITE_KEY: cookieYesSiteKeySchema,
     /**
      * The timeout for the cmd+k workflow generation in millisecond
      */

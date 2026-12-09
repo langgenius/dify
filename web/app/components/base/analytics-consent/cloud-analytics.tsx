@@ -1,4 +1,5 @@
 import { COOKIEYES_SITE_KEY, IS_PROD, WEB_PREFIX } from '@/config'
+import { env } from '@/env'
 import { getOptionalSystemFeatures } from '@/features/system-features/server'
 import { headers } from '@/next/headers'
 import { AnalyticsDisabled } from './analytics-disabled'
@@ -13,7 +14,6 @@ export async function CloudAnalytics() {
   const requestHeaders = await headers()
   const requestHost = requestHeaders.get('x-forwarded-host') || requestHeaders.get('host')
   const scope = getCloudAnalyticsScope({
-    cookieYesSiteKey: COOKIEYES_SITE_KEY,
     deploymentEdition: systemFeatures.deployment_edition,
     isProd: IS_PROD,
     requestHost,
@@ -23,14 +23,18 @@ export async function CloudAnalytics() {
 
   if (!scope) return <AnalyticsDisabled />
 
+  const webAppOnly = scope === 'webapp'
+  const cookieYesSiteKey = webAppOnly ? env.WEBAPP_COOKIEYES_SITE_KEY : COOKIEYES_SITE_KEY
+  if (!cookieYesSiteKey?.trim()) return <AnalyticsDisabled />
+
   const nonce = requestHeaders.get('x-nonce') ?? undefined
   const fetchDestination = requestHeaders.get('sec-fetch-dest')
 
   return (
     <CloudAnalyticsLayoutBoundary
-      cookieYesSiteKey={COOKIEYES_SITE_KEY}
+      cookieYesSiteKey={cookieYesSiteKey}
       nonce={nonce}
-      webAppOnly={scope === 'webapp'}
+      webAppOnly={webAppOnly}
       isEmbedded={fetchDestination === 'iframe' || fetchDestination === 'frame'}
     />
   )
