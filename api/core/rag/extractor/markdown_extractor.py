@@ -53,30 +53,22 @@ class MarkdownExtractor(BaseExtractor):
         markdown_tups: list[tuple[str | None, str]] = []
         lines = markdown_text.split("\n")
 
-        fence_ends: dict[int, int] = {}
         heading_lines: set[int] = set()
-        if "```" in markdown_text or "~~~" in markdown_text:
-            # Use block positions without normalizing or rendering the source lines.
-            parser = MarkdownIt("commonmark").disable(["normalize", "inline"])
-            for token in parser.parse(markdown_text):
-                if token.map is not None:
-                    start, end = token.map
-                    if token.type == "fence":
-                        fence_ends[start] = end
-                    elif token.type == "heading_open" and token.level == 0 and token.markup.startswith("#"):
-                        heading_lines.add(start)
+        parser = MarkdownIt("commonmark").disable(["normalize", "inline"])
+        for token in parser.parse(markdown_text):
+            if (
+                token.map is not None
+                and token.type == "heading_open"
+                and token.level == 0
+                and token.markup.startswith("#")
+            ):
+                heading_lines.add(token.map[0])
 
         current_header = None
         current_text = ""
-        fence_end = 0
 
         for line_number, line in enumerate(lines):
-            fence_end = fence_ends.get(line_number, fence_end)
-            if (
-                line_number >= fence_end
-                and (line.startswith("#") or (fence_ends and line_number in heading_lines))
-                and re.match(r"^ {0,3}#{1,6}\s", line)
-            ):
+            if line_number in heading_lines:
                 markdown_tups.append((current_header, current_text))
                 current_header = line
                 current_text = ""

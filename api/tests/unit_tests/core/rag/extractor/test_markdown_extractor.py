@@ -104,6 +104,71 @@ More text.
 
         assert tups == [(None, f"{markdown}\n")]
 
+    def test_markdown_to_tups_splits_three_space_heading_but_keeps_four_space_code(self) -> None:
+        markdown = "Intro\n\n   ## Details\n    ## Code\nMore text."
+
+        tups = MarkdownExtractor(file_path="dummy_path").markdown_to_tups(markdown)
+
+        assert tups == [(None, "Intro\n\n"), ("Details", "    ## Code\nMore text.\n")]
+
+    def test_markdown_to_tups_splits_after_unclosed_list_fence_dedent(self) -> None:
+        markdown = "Intro\n\n- ```sh\n  # shell comment\n\nDedented body.\n\n# Following heading\nEnd."
+
+        tups = MarkdownExtractor(file_path="dummy_path").markdown_to_tups(markdown)
+
+        assert len(tups) == 2
+        assert tups[0] == (None, "Intro\n\n- ```sh\n  # shell comment\n\nDedented body.\n\n")
+        assert tups[1] == ("Following heading", "End.\n")
+
+    def test_markdown_to_tups_splits_crlf_indented_heading_without_carriage_return(self) -> None:
+        markdown = "Intro\r\n\r\n   ## Details\r\nMore text."
+
+        tups = MarkdownExtractor(file_path="dummy_path").markdown_to_tups(markdown)
+
+        assert len(tups) == 2
+        assert tups[1][0] == "Details"
+        assert "\r" not in tups[1][0]
+        assert "More text." in tups[1][1]
+
+    def test_markdown_to_tups_only_splits_top_level_atx_headings(self) -> None:
+        markdown = """# Intro
+
+- ## List heading
+
+> # Quote heading
+
+Setext heading
+---
+
+```sh
+# Code heading
+# Still code"""
+
+        tups = MarkdownExtractor(file_path="dummy_path").markdown_to_tups(markdown)
+
+        assert [header for header, _ in tups if header is not None] == ["Intro"]
+        assert "## List heading" in tups[1][1]
+        assert "> # Quote heading" in tups[1][1]
+        assert "Setext heading\n---" in tups[1][1]
+        assert "# Code heading\n# Still code" in tups[1][1]
+
+    @pytest.mark.parametrize(
+        "list_block",
+        [
+            "1. ```sh\n   # shell comment\n   ```",
+            "- - ```sh\n      # shell comment\n      ```",
+        ],
+        ids=["ordered-list", "nested-list"],
+    )
+    def test_markdown_to_tups_keeps_list_fence_comment_and_splits_after_list(self, list_block: str) -> None:
+        markdown = f"Intro\n\n{list_block}\n\n# After list\nMore text."
+
+        tups = MarkdownExtractor(file_path="dummy_path").markdown_to_tups(markdown)
+
+        assert len(tups) == 2
+        assert "# shell comment" in tups[0][1]
+        assert tups[1] == ("After list", "More text.\n")
+
     def test_markdown_to_tups_does_not_open_backtick_fence_with_backtick_in_info(self) -> None:
         markdown = "# Intro\n```py`thon\n# Next\nafter"
 
