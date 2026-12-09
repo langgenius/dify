@@ -71,7 +71,10 @@ export function CallAgentRow({
         </span>
       ) : (
         role && (
-          <span className="max-w-1/2 truncate system-xs-regular text-text-tertiary" title={role}>
+          <span
+            className="max-w-1/2 truncate system-xs-regular text-text-tertiary group-hover:hidden"
+            title={role}
+          >
             {role}
           </span>
         )

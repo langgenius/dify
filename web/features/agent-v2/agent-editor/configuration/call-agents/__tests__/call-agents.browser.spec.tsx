@@ -29,6 +29,7 @@ const publishedAgent: CallTargetListItem = {
   name: 'Published research agent',
   version_id: '11111111-1111-4111-8111-111111111113',
 }
+const publishedAgentRole = 'Research'
 const externalAgent: CallTargetListItem = {
   target: { id: '22222222-2222-4222-8222-222222222222', kind: 'external' },
   name: 'Contract review agent',
@@ -47,7 +48,24 @@ const fake = setupFakeApi({
   console: {
     agent: {
       inviteOptions: {
-        get: () => ({ data: [], has_more: false, page: 1, limit: 20, total: 0 }),
+        get: () => ({
+          data: [
+            {
+              id: publishedAgent.target.id,
+              name: publishedAgent.name,
+              role: publishedAgentRole,
+              description: '',
+              agent_kind: 'dify_agent',
+              scope: 'roster',
+              source: 'workflow',
+              status: 'active',
+            },
+          ],
+          has_more: false,
+          page: 1,
+          limit: 20,
+          total: 1,
+        }),
       },
       byAgentId: {
         composer: {
@@ -144,6 +162,21 @@ it('resolves saved targets independently and passes the selected callable identi
   expect(onAdd).toHaveBeenCalledExactlyOnceWith(externalAgent.target)
   await expect.element(picker).not.toBeInTheDocument()
   await expect.element(disabledRow).toBeVisible()
+})
+
+it('hides the role of the hovered row and keeps disabled status visible', async () => {
+  await setup(candidates)
+  const publishedRow = page.getByRole('listitem').filter({ hasText: publishedAgent.name })
+  const role = publishedRow.getByText(publishedAgentRole, { exact: true })
+  const disabledRow = page.getByRole('listitem').filter({ hasText: disabledAgentName })
+
+  await expect.element(role).toBeVisible()
+  await publishedRow.hover()
+  await expect.element(role).not.toBeVisible()
+
+  await disabledRow.hover()
+  await expect.element(role).toBeVisible()
+  await expect.element(disabledRow.getByText('Disabled', { exact: true })).toBeVisible()
 })
 
 it('opens the connection dialog from the picker and restores its anchor when the dialog closes', async () => {
