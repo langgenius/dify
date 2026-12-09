@@ -39,7 +39,7 @@ def ensure_import_destination(destination: AppImportDestination | None, app_mode
     if destination is None or not isinstance(app_mode, str) or app_mode not in AppMode._value2member_map_:
         return
     if (app_mode == AppMode.AGENT) != (destination == AppImportDestination.ROSTER):
-        raise AppImportDestinationMismatchError(destination=destination, app_mode=app_mode)
+        raise AppImportDestinationMismatchError(destination=destination, app_mode=AppMode(app_mode))
 
 
 class AppImportParams(BaseModel):

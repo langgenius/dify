@@ -123,7 +123,7 @@ class AppImportApi(Resource):
         except RecommendedAppNotFoundError:
             raise RecommendedAppNotFoundHttpError() from None
         except AppImportDestinationMismatchError as exc:
-            raise AppImportDestinationMismatchHttpError(str(exc)) from exc
+            raise AppImportDestinationMismatchHttpError(destination=exc.destination, app_mode=exc.app_mode) from exc
         status_code = {ImportStatus.FAILED: HTTPStatus.BAD_REQUEST, ImportStatus.PENDING: HTTPStatus.ACCEPTED}.get(
             result.status, HTTPStatus.OK
         )
@@ -148,7 +148,7 @@ class AppImportConfirmApi(Resource):
         except DraftChangedError as exc:
             raise DraftWorkflowNotSync() from exc
         except AppImportDestinationMismatchError as exc:
-            raise AppImportDestinationMismatchHttpError(str(exc)) from exc
+            raise AppImportDestinationMismatchHttpError(destination=exc.destination, app_mode=exc.app_mode) from exc
         status_code = HTTPStatus.BAD_REQUEST if result.status == ImportStatus.FAILED else HTTPStatus.OK
         return result.model_dump(mode="json"), status_code
 

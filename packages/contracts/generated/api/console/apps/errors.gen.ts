@@ -10,14 +10,6 @@ const zErrorResponse = /* @__PURE__ */ (() =>
     status: z.int(),
   }))()
 
-const zAppImportDestinationMismatchError = /* @__PURE__ */ (() =>
-  zErrorResponse.and(
-    z.object({
-      code: z.literal('app_import_destination_mismatch'),
-      status: z.literal(400),
-    }),
-  ))()
-
 const zInvalidRosterAgentPackageError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -679,6 +671,35 @@ const zAgentNotPublishedError = /* @__PURE__ */ (() =>
     z.object({
       code: z.literal('agent_not_published'),
       status: z.literal(409),
+    }),
+  ))()
+
+const zAppMode = /* @__PURE__ */ (() =>
+  z.enum([
+    'advanced-chat',
+    'agent',
+    'agent-chat',
+    'channel',
+    'chat',
+    'completion',
+    'rag-pipeline',
+    'workflow',
+  ]))()
+
+const zAppImportDestination = /* @__PURE__ */ (() => z.enum(['roster', 'studio']))()
+
+const zAppImportDestinationMismatchDetails = /* @__PURE__ */ (() =>
+  z.object({
+    app_mode: zAppMode,
+    destination: zAppImportDestination,
+  }))()
+
+const zAppImportDestinationMismatchError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('app_import_destination_mismatch'),
+      details: zAppImportDestinationMismatchDetails.optional(),
+      status: z.literal(400),
     }),
   ))()
 

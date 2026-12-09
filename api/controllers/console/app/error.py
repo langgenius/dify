@@ -2,6 +2,8 @@ from http import HTTPStatus
 
 from fields.base import ResponseModel
 from libs.exception import BaseHTTPException
+from models.model import AppMode
+from services.entities.dsl_entities import AppImportDestination
 
 
 class AnnotationIdsRequiredError(BaseHTTPException):
@@ -183,10 +185,23 @@ class DraftWorkflowNotSync(BaseHTTPException):
     code = 409
 
 
+class AppImportDestinationMismatchDetails(ResponseModel):
+    destination: AppImportDestination
+    app_mode: AppMode
+
+
 class AppImportDestinationMismatchHttpError(BaseHTTPException):
     error_code = "app_import_destination_mismatch"
     description = "Agents import only into Agents, and other apps only into Studio."
     code = HTTPStatus.BAD_REQUEST
+    details_model = AppImportDestinationMismatchDetails
+
+    def __init__(self, *, destination: AppImportDestination, app_mode: AppMode) -> None:
+        super().__init__(f"An app of type {app_mode.value!r} cannot be imported into {destination.value}.")
+        assert self.data is not None
+        self.data["details"] = AppImportDestinationMismatchDetails(
+            destination=destination, app_mode=app_mode
+        ).model_dump(mode="json")
 
 
 class SecretVariableResetUnsupportedHTTPError(BaseHTTPException):

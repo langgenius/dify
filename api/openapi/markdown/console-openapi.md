@@ -25352,6 +25352,13 @@ Where the caller lists the imported app: Studio lists every app but Agents, the 
 | ---- | ---- | ----------- | -------- |
 | AppImportDestination | string | Where the caller lists the imported app: Studio lists every app but Agents, the roster lists only Agents. |  |
 
+#### AppImportDestinationMismatchDetails
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_mode | [AppMode](#appmode) |  | Yes |
+| destination | [AppImportDestination](#appimportdestination) |  | Yes |
+
 #### AppImportDestinationMismatchError
 
 Agents import only into Agents, and other apps only into Studio.

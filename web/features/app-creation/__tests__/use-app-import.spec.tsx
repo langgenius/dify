@@ -38,17 +38,20 @@ const renderScopedImport = (destination: 'studio' | 'roster') =>
     workspacePermissionKeys: ['app.create_and_management'],
     systemFeatures: { rbac_enabled: true },
   })
-const destinationMismatch = () =>
-  new ORPCError('app_import_destination_mismatch', {
+const destinationMismatch = (destination: 'studio' | 'roster', appMode: 'agent' | 'workflow') => {
+  const message = `An app of type '${appMode}' cannot be imported into ${destination}.`
+  return new ORPCError('app_import_destination_mismatch', {
     defined: true,
     status: 400,
-    message: "An app of type 'agent' cannot be imported into studio.",
+    message,
     data: {
       code: 'app_import_destination_mismatch',
       status: 400,
-      message: "An app of type 'agent' cannot be imported into studio.",
+      message,
+      details: { destination, app_mode: appMode },
     },
   })
+}
 const toastMocks = vi.hoisted(() => ({
   error: vi.fn(),
   success: vi.fn(),
@@ -173,12 +176,12 @@ describe('useAppImport', () => {
   )
 
   it.each([
-    { destination: 'studio', message: 'app.newApp.importBelongsInAgents' },
-    { destination: 'roster', message: 'app.newApp.importBelongsInStudio' },
+    { destination: 'studio', appMode: 'agent', message: 'app.newApp.importBelongsInAgents' },
+    { destination: 'roster', appMode: 'workflow', message: 'app.newApp.importBelongsInStudio' },
   ] as const)(
     'points a $destination import of the wrong app type to the other list',
-    async ({ destination, message }) => {
-      mockImportDSL.mockRejectedValue(destinationMismatch())
+    async ({ destination, appMode, message }) => {
+      mockImportDSL.mockRejectedValue(destinationMismatch(destination, appMode))
       const onAbandoned = vi.fn()
       const { result } = renderScopedImport(destination)
 
@@ -196,10 +199,10 @@ describe('useAppImport', () => {
     },
   )
 
-  it('points a confirmed import of the wrong app type to the other list', async () => {
+  it('names the list from the rejection details when a confirmed import is the wrong app type', async () => {
     mockImportDSL.mockResolvedValue(createImport())
-    mockImportDSLConfirm.mockRejectedValue(destinationMismatch())
-    const { result } = renderScopedImport('studio')
+    mockImportDSLConfirm.mockRejectedValue(destinationMismatch('studio', 'agent'))
+    const { result } = renderImport()
 
     await act(async () => {
       await result.current.startImport({

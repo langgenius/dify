@@ -1,9 +1,10 @@
 import type {
   AppImportDestination,
+  AppImportDestinationMismatchDetails,
   Import,
   PostAppsImportsData,
 } from '@dify/contracts/api/console/apps/types.gen'
-import { isDefinedError, ORPCError } from '@orpc/client'
+import { safe } from '@orpc/client'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { createElement, useState } from 'react'
@@ -54,30 +55,24 @@ const toImportBody = async (
   return { mode: 'yaml-content', yaml_content: await source.text(), ...scope }
 }
 
-const isDestinationMismatch = (error: unknown) =>
-  error instanceof ORPCError &&
-  isDefinedError(error) &&
-  error.code === 'app_import_destination_mismatch'
-
 export function useAppImport({ destination }: { destination?: AppImportDestination } = {}) {
   const { t } = useTranslation(['app'], { useSuspense: false })
   const { push } = useRouter()
   const queryClient = useQueryClient()
   const { handleCheckPluginDependencies } = usePluginDependencies()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const importRequest = useMutation(
-    consoleQuery.apps.imports.post.mutationOptions({ meta: { errorToast: false } }),
-  )
   const importMutation = useMutation({
     meta: { errorToast: false },
     mutationFn: async (source: AppImportSource) =>
-      importRequest.mutateAsync({ body: await toImportBody(source, destination) }),
+      safe(consoleQuery.apps.imports.post.call({ body: await toImportBody(source, destination) })),
   })
-  const confirmMutation = useMutation(
-    consoleQuery.apps.imports.byImportId.confirm.post.mutationOptions({
-      meta: { errorToast: false },
-    }),
-  )
+  const confirmMutation = useMutation({
+    meta: { errorToast: false },
+    mutationFn: (importId: string) =>
+      safe(
+        consoleQuery.apps.imports.byImportId.confirm.post.call({ params: { import_id: importId } }),
+      ),
+  })
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null)
 
   const notifyFailure = (description?: string | null) =>
@@ -88,16 +83,15 @@ export function useAppImport({ destination }: { destination?: AppImportDestinati
       },
     )
 
-  const notifyRequestFailure = (error: unknown) => {
-    if (!isDestinationMismatch(error)) {
-      notifyFailure(getErrorMessage(error))
-      return
+  const destinationMismatchMessage = (details?: AppImportDestinationMismatchDetails) => {
+    switch (details?.destination) {
+      case 'studio':
+        return t(($) => $['newApp.importBelongsInAgents'], { ns: 'app' })
+      case 'roster':
+        return t(($) => $['newApp.importBelongsInStudio'], { ns: 'app' })
+      default:
+        return undefined
     }
-    notifyFailure(
-      destination === 'roster'
-        ? t(($) => $['newApp.importBelongsInStudio'], { ns: 'app' })
-        : t(($) => $['newApp.importBelongsInAgents'], { ns: 'app' }),
-    )
   }
 
   const completeImport = async (response: Import, callbacks: AppImportCallbacks) => {
@@ -144,11 +138,21 @@ export function useAppImport({ destination }: { destination?: AppImportDestinati
   const startImport = async (source: AppImportSource, callbacks: AppImportCallbacks = {}) => {
     if (importMutation.isPending) return
 
-    let response: Import
+    let result: Awaited<ReturnType<typeof importMutation.mutateAsync>>
     try {
-      response = await importMutation.mutateAsync(source)
+      result = await importMutation.mutateAsync(source)
     } catch (error) {
-      notifyRequestFailure(error)
+      notifyFailure(getErrorMessage(error))
+      callbacks.onAbandoned?.()
+      return
+    }
+    const [error, response, isDefined] = result
+    if (error) {
+      notifyFailure(
+        isDefined && error.code === 'app_import_destination_mismatch'
+          ? destinationMismatchMessage(error.data.details)
+          : getErrorMessage(error),
+      )
       callbacks.onAbandoned?.()
       return
     }
@@ -180,11 +184,13 @@ export function useAppImport({ destination }: { destination?: AppImportDestinati
   const confirmPendingImport = async () => {
     if (!pendingImport?.open || confirmMutation.isPending) return
 
-    let response: Import
-    try {
-      response = await confirmMutation.mutateAsync({ params: { import_id: pendingImport.id } })
-    } catch (error) {
-      notifyRequestFailure(error)
+    const [error, response, isDefined] = await confirmMutation.mutateAsync(pendingImport.id)
+    if (error) {
+      notifyFailure(
+        isDefined && error.code === 'app_import_destination_mismatch'
+          ? destinationMismatchMessage(error.data.details)
+          : getErrorMessage(error),
+      )
       return
     }
 

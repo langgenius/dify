@@ -1,3 +1,12 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from models.model import AppMode
+    from services.entities.dsl_entities import AppImportDestination
+
+
 class AppDiscoveryNotFoundError(Exception):
     pass
 
@@ -33,8 +42,8 @@ class DraftChangedError(Exception):
 class AppImportDestinationMismatchError(Exception):
     """The imported app's type does not belong in the destination the caller imports into."""
 
-    def __init__(self, *, destination: str, app_mode: str) -> None:
-        super().__init__(f"An app of type {app_mode!r} cannot be imported into {destination}.")
+    def __init__(self, *, destination: AppImportDestination, app_mode: AppMode) -> None:
+        super().__init__(f"An app of type {app_mode.value!r} cannot be imported into {destination.value}.")
         self.destination = destination
         self.app_mode = app_mode
 

@@ -94,6 +94,7 @@ export type Import = {
 
 export type AppImportDestinationMismatchError = ErrorResponse & {
   code: 'app_import_destination_mismatch'
+  details?: AppImportDestinationMismatchDetails
   status: 400
 }
 
@@ -2023,6 +2024,11 @@ export type DslImportWarning = {
   }
   message: string
   path: string
+}
+
+export type AppImportDestinationMismatchDetails = {
+  app_mode: AppMode
+  destination: AppImportDestination
 }
 
 export type PluginDependency = {

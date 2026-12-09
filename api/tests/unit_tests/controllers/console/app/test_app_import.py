@@ -44,7 +44,14 @@ from services.app_dsl_service import AppDslService, PendingData
 from services.app_package_service import AppPackageService, PreparedAppPackage
 from services.billing_client import transport
 from services.enterprise.enterprise_service import EnterpriseService
-from services.entities.dsl_entities import AppImportPackage, AppImportParams, DslImportWarning, Import, ImportStatus
+from services.entities.dsl_entities import (
+    AppImportDestination,
+    AppImportPackage,
+    AppImportParams,
+    DslImportWarning,
+    Import,
+    ImportStatus,
+)
 from services.entities.feature_entities import FeatureModel, LimitationModel
 from services.errors.app import AppImportDestinationMismatchError, DraftChangedError
 from services.errors.base import NoPermissionError
@@ -282,7 +289,7 @@ class TestAppImportApiCases:
         app_query_services: ControllerTestServices, app: Flask, monkeypatch: pytest.MonkeyPatch, confirm: bool
     ) -> None:
         def mismatched(*_args: object, **_kwargs: object) -> Never:
-            raise AppImportDestinationMismatchError(destination="studio", app_mode="agent")
+            raise AppImportDestinationMismatchError(destination=AppImportDestination.STUDIO, app_mode=AppMode.AGENT)
 
         monkeypatch.setattr(app_query_services.apps.console, "confirm_import" if confirm else "import_app", mismatched)
         context = RequestContext("request", None, "actor", "workspace")
@@ -304,7 +311,12 @@ class TestAppImportApiCases:
             assert request.url_rule is not None
             assert violation(console_api, served) is None
 
-        assert (exc_info.value.code, exc_info.value.error_code) == (400, "app_import_destination_mismatch")
+        assert exc_info.value.data == {
+            "code": "app_import_destination_mismatch",
+            "message": "An app of type 'agent' cannot be imported into studio.",
+            "status": 400,
+            "details": {"destination": "studio", "app_mode": "agent"},
+        }
 
     @staticmethod
     def test_import_response_schema_hides_creation_marker() -> None:

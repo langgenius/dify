@@ -19,18 +19,6 @@ export const zErrorResponse = z.object({
 })
 
 /**
- * AppImportDestinationMismatchError
- *
- * Agents import only into Agents, and other apps only into Studio.
- */
-export const zAppImportDestinationMismatchError = zErrorResponse.and(
-  z.object({
-    code: z.literal('app_import_destination_mismatch'),
-    status: z.literal(400),
-  }),
-)
-
-/**
  * InvalidRosterAgentPackageError
  *
  * The Roster Agent package is invalid.
@@ -2029,6 +2017,27 @@ export const zAppImportResponse = z.object({
   status: zImportStatus,
   warnings: z.array(zDslImportWarning).optional(),
 })
+
+/**
+ * AppImportDestinationMismatchDetails
+ */
+export const zAppImportDestinationMismatchDetails = z.object({
+  app_mode: zAppMode,
+  destination: zAppImportDestination,
+})
+
+/**
+ * AppImportDestinationMismatchError
+ *
+ * Agents import only into Agents, and other apps only into Studio.
+ */
+export const zAppImportDestinationMismatchError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_import_destination_mismatch'),
+    details: zAppImportDestinationMismatchDetails.optional(),
+    status: z.literal(400),
+  }),
+)
 
 /**
  * RecentAppResponse
