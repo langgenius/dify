@@ -48,10 +48,11 @@ export function UsageInfo({
   const { t } = useTranslation(['billing'])
   const { usage, limit, resetInDays } = quota
 
-  const isBelowThreshold = !usageUnknown && storageMode && usage < storageThreshold
-  const isSandboxFull = !usageUnknown && storageMode && isSandboxPlan && usage >= storageThreshold
-  const storageHelp = !usageUnknown && storageMode ? storageTooltip : undefined
   const isUnlimited = limit === 'unlimited'
+  const isStorageThresholdShown = !usageUnknown && !isUnlimited && storageMode
+  const isBelowThreshold = isStorageThresholdShown && usage < storageThreshold
+  const isSandboxFull = isStorageThresholdShown && isSandboxPlan && usage >= storageThreshold
+  const storageHelp = isStorageThresholdShown ? storageTooltip : undefined
 
   const shownUsage = isSandboxFull ? storageThreshold : usage
   const shownTotal = isUnlimited
