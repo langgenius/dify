@@ -64,9 +64,10 @@ const clientSchema = {
    */
   NEXT_PUBLIC_COOKIE_DOMAIN: z.string().optional(),
   /**
-   * CookieYes site key for the Dify Cloud Console domain.
+   * CookieYes site keys for the Dify Cloud Console and Web App domains.
    */
   NEXT_PUBLIC_COOKIEYES_SITE_KEY: cookieYesSiteKeySchema,
+  NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY: cookieYesSiteKeySchema,
   /**
    * CSP https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP
    */
@@ -168,8 +169,6 @@ const clientSchema = {
    * Disable Upload Image as WebApp icon default is false
    */
   NEXT_PUBLIC_UPLOAD_IMAGE_AS_ICON: coercedBoolean.default(false),
-  /** CookieYes site key for the Dify Cloud Web App domain. */
-  NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY: cookieYesSiteKeySchema,
   NEXT_PUBLIC_WEB_PREFIX: z.url().optional(),
   /**
    * The timeout for the cmd+k workflow generation in millisecond
@@ -239,6 +238,9 @@ export const env = createEnv({
     NEXT_PUBLIC_COOKIEYES_SITE_KEY: isServer
       ? process.env.NEXT_PUBLIC_COOKIEYES_SITE_KEY
       : getRuntimeEnv('cookieyesSiteKey'),
+    NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY: isServer
+      ? process.env.NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY
+      : getRuntimeEnv('webappCookieyesSiteKey'),
     NEXT_PUBLIC_CSP_WHITELIST: isServer
       ? process.env.NEXT_PUBLIC_CSP_WHITELIST
       : getRuntimeEnv('cspWhitelist'),
@@ -335,9 +337,6 @@ export const env = createEnv({
     NEXT_PUBLIC_UPLOAD_IMAGE_AS_ICON: isServer
       ? process.env.NEXT_PUBLIC_UPLOAD_IMAGE_AS_ICON
       : getRuntimeEnv('uploadImageAsIcon'),
-    NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY: isServer
-      ? process.env.NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY
-      : getRuntimeEnv('webappCookieyesSiteKey'),
     NEXT_PUBLIC_WEB_PREFIX: isServer
       ? process.env.NEXT_PUBLIC_WEB_PREFIX
       : getRuntimeEnv('webPrefix'),

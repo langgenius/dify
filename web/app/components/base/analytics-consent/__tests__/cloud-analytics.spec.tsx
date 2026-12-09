@@ -8,7 +8,7 @@ const systemFeaturesQueryKey = consoleQueryKey('systemFeatures.get')
 
 type ConfigState = {
   cookieYesSiteKey: string
-  webAppCookieYesSiteKey: string | undefined
+  webAppCookieYesSiteKey: string
   isProd: boolean
   webPrefix: string | undefined
 }
@@ -38,13 +38,8 @@ vi.mock('@/config', () => ({
   get WEB_PREFIX() {
     return configState.webPrefix
   },
-}))
-
-vi.mock('@/env', () => ({
-  env: {
-    get NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY() {
-      return configState.webAppCookieYesSiteKey
-    },
+  get WEBAPP_COOKIEYES_SITE_KEY() {
+    return configState.webAppCookieYesSiteKey
   },
 }))
 
@@ -130,7 +125,7 @@ describe('CloudAnalytics', () => {
   })
 
   it('disables Web App analytics when only the Console site key is configured', async () => {
-    configState.webAppCookieYesSiteKey = undefined
+    configState.webAppCookieYesSiteKey = ''
     mockHeadersGet.mockImplementation((name: string) => (name === 'host' ? 'udify.app' : null))
 
     await renderCloudAnalytics()
