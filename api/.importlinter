@@ -2341,6 +2341,17 @@ forbidden_modules =
     werkzeug
 allow_indirect_imports = True
 
+[importlinter:contract:agent-observability-repository-boundary]
+name = Agent observability persistence depends on Agent contracts rather than service implementations
+type = forbidden
+source_modules =
+    repositories.agent.agent_observability_repository
+forbidden_modules =
+    services.agent
+allow_indirect_imports = True
+ignore_imports =
+    repositories.agent.agent_observability_repository -> services.agent.observability_contracts
+
 [importlinter:contract:agent-workspace-allocation-service-boundary]
 name = Agent Workspace allocation uses its store and allocator contracts
 type = forbidden
