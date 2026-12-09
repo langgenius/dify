@@ -1,8 +1,10 @@
 'use client'
 
-import type { ConfigurationPublishConfig } from './configuration-lifecycle/types'
+import type {
+  ConfigurationAppMode,
+  ConfigurationPublishConfig,
+} from './configuration-lifecycle/types'
 import type { ConfigurationViewModel } from './configuration-view-model'
-import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
 import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import type { Collection } from '@/app/components/tools/types'
 import type { Inputs, ModelConfig, PromptConfig, PromptVariable } from '@/models/debug'
@@ -12,7 +14,6 @@ import { produce } from 'immer'
 import { useQueryState } from 'nuqs'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import useAdvancedPromptConfig from '@/app/components/app/configuration/hooks/use-advanced-prompt-config'
 import {
   ModelFeatureEnum,
   ModelTypeEnum,
@@ -42,6 +43,7 @@ import { useFeatureConfiguration } from './configuration-lifecycle/use-feature-c
 import { useModelConfiguration } from './configuration-lifecycle/use-model-configuration-state'
 import { useMultipleModelDebug } from './configuration-lifecycle/use-multiple-model-debug'
 import { usePublishedConfigSync } from './configuration-lifecycle/use-published-config-sync'
+import useAdvancedPromptConfig from './use-advanced-prompt-config'
 
 export const useConfiguration = (): ConfigurationViewModel => {
   const { t } = useTranslation(['appDebug', 'common', 'modelProvider'])

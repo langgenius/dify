@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode } from 'react'
 import { render } from '@testing-library/react'
 import DebugConfigurationContext from '@/context/debug-configuration'
 import { ContextSelectorProvider } from '@/context/selector-provider'
-import { createDebugConfigurationFixture } from '@/test/fixtures/debug-configuration'
+import { createDebugConfigurationFixture } from './fixtures/debug-configuration'
 
 export function renderWithDebugConfiguration(
   ui: ReactElement,

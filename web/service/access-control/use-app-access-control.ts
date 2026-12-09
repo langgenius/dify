@@ -13,7 +13,7 @@ import {
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { SubjectType } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
-import { getUserCanAccess } from '../share'
+import { getUserCanAccess } from '@/service/share'
 
 const NAME_SPACE = 'access-control'
 

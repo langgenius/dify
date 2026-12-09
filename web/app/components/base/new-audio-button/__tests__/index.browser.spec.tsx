@@ -1,12 +1,12 @@
 import { page, userEvent } from 'vite-plus/test/browser'
-import { installFakeApi, route } from '@/test/fake-api'
 import {
   audioResponse,
   audioRoutes,
   createNativePlayer,
   destroyPlayer,
   renderAudio,
-} from '../../audio-btn/__tests__/audio-browser-test-env'
+} from '@/app/components/base/audio-btn/__tests__/audio-browser-test-env'
+import { installFakeApi, route } from '@/test/fake-api'
 import AudioBtn from '../index'
 
 const api = {

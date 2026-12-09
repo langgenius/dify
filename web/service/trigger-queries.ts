@@ -21,8 +21,8 @@ import { skipToken } from '@tanstack/react-query'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'
 import { CollectionType } from '@/app/components/tools/types'
 import { TriggerCredentialType } from '@/app/components/workflow/block-selector/types'
-import { consoleQuery } from '@/service/console'
-import { composeMutationOptions } from '@/service/mutation-policies'
+import { consoleQuery } from './console'
+import { composeMutationOptions } from './mutation-policies'
 import {
   getNumber,
   getObjectString,
@@ -31,7 +31,7 @@ import {
   normalizeTriggerCredentialSchema,
   normalizeTriggerEvent,
   normalizeTriggerParameterSchema,
-} from '@/service/plugin-normalizers'
+} from './plugin-normalizers'
 
 type GeneratedProviderConfig =
   import('@dify/contracts/api/console/workspaces/types.gen').ProviderConfig

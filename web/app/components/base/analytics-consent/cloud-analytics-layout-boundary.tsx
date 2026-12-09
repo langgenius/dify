@@ -1,8 +1,8 @@
 'use client'
 
+import { GoogleAnalyticsTagScripts, GoogleConsentDefaults } from '@/app/components/base/ga'
 import { useSelectedLayoutSegments } from '@/next/navigation'
 import Script from '@/next/script'
-import { GoogleAnalyticsTagScripts, GoogleConsentDefaults } from '../ga'
 import { ConsoleAnalyticsRuntime } from './console-analytics-runtime'
 import { WebAppAnalyticsRuntime } from './web-app-analytics-runtime'
 
