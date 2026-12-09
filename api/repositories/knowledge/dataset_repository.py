@@ -364,7 +364,7 @@ class SQLAlchemyDatasetRepository:
             )
 
     def get_hit_testing_dataset(self, dataset_ref: DatasetRef) -> HitTestingDatasetRecord:
-        """Return the retrieval configuration only for the referenced tenant-owned dataset."""
+        """Read retrieval and embedding settings for the referenced dataset or raise if it is outside the scope."""
 
         with self._session_factory() as session:
             dataset = _get_dataset(session, dataset_ref)
@@ -374,6 +374,8 @@ class SQLAlchemyDatasetRepository:
                 provider=str(dataset.provider),
                 retrieval_model=dict(dataset.retrieval_model) if dataset.retrieval_model else None,
                 indexing_technique=str(dataset.indexing_technique) if dataset.indexing_technique else None,
+                embedding_model_provider=dataset.embedding_model_provider,
+                embedding_model=dataset.embedding_model,
             )
 
     def record_hit_testing_query(self, actor_id: str, ref: DatasetRef, content: str) -> None:

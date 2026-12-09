@@ -71,3 +71,25 @@ class KeywordSettingDict(TypedDict):
 class WeightsDict(TypedDict):
     vector_setting: VectorSettingDict
     keyword_setting: KeywordSettingDict
+
+
+def resolve_saved_hybrid_weights(
+    weights: object, *, embedding_model_provider: str | None, embedding_model: str | None
+) -> dict[str, object] | None:
+    """Prepare raw Hybrid Search weights saved with the rerank-model flag off.
+
+    Callers supply the dataset's own embedding settings when available. Return None for weights without
+    both setting dictionaries. Fill empty embedding strings on a copy and leave field validation to the caller.
+    """
+    if not isinstance(weights, dict):
+        return None
+    vector_setting = weights.get("vector_setting")
+    if not isinstance(vector_setting, dict) or not isinstance(weights.get("keyword_setting"), dict):
+        return None
+
+    vector_setting = dict(vector_setting)
+    if vector_setting.get("embedding_provider_name") == "" and embedding_model_provider:
+        vector_setting["embedding_provider_name"] = embedding_model_provider
+    if vector_setting.get("embedding_model_name") == "" and embedding_model:
+        vector_setting["embedding_model_name"] = embedding_model
+    return {**weights, "vector_setting": vector_setting}

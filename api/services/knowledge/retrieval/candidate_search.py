@@ -36,7 +36,7 @@ from services.errors.knowledge_retrieval import (
 from services.knowledge.entities.external import ExternalRetrievalConfig
 from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.retrieval import KnowledgeRetrievalRequest
-from services.knowledge.entities.retrieval_settings import RerankingModelDict, WeightsDict
+from services.knowledge.entities.retrieval_settings import RerankingModelDict, WeightsDict, resolve_saved_hybrid_weights
 from services.knowledge.retrieval.multi_dataset_function_call_router import FunctionCallMultiDatasetRouter
 from services.knowledge.retrieval.multi_dataset_react_route import ReactMultiDatasetRouter
 from services.knowledge.retrieval.retrieval import ExternalDatasetRetriever, RetrievalDatasetSnapshot
@@ -151,8 +151,9 @@ class CandidateSearch:
         """Validate the effective internal retrieval configuration.
 
         Preconditions: the snapshot may contain a partial or legacy persisted mapping.
-        Postconditions: required active fields are normalized to ``DefaultRetrievalModelDict``; malformed settings
-        owned by disabled or unrelated features are ignored rather than changing historical retrieval behavior.
+        Postconditions: active fields are normalized to ``DefaultRetrievalModelDict`` or raise a validation error.
+        With the rerank-model flag off, internal hybrid search uses weights with both setting dictionaries and
+        takes empty embedding settings from the dataset. Inactive settings are ignored.
         """
         raw: dict[str, object] = {**default_retrieval_model, **(dataset.retrieval_model or {})}
         if raw.get("score_threshold_enabled") is not True:
@@ -160,10 +161,27 @@ class CandidateSearch:
 
         reranking_enabled = raw.get("reranking_enable") is True
         reranking_mode = raw.get("reranking_mode", RerankMode.RERANKING_MODEL)
+        weighted_hybrid = (
+            dataset.provider != "external"
+            and dataset.indexing_technique != IndexTechniqueType.ECONOMY
+            and raw["search_method"] == RetrievalMethod.HYBRID_SEARCH
+            and reranking_mode == RerankMode.WEIGHTED_SCORE
+        )
         if not reranking_enabled:
-            raw["reranking_mode"] = RerankMode.RERANKING_MODEL
+            saved_weights = (
+                resolve_saved_hybrid_weights(
+                    raw.get("weights"),
+                    embedding_model_provider=dataset.embedding_model_provider,
+                    embedding_model=dataset.embedding_model,
+                )
+                if weighted_hybrid
+                else None
+            )
+            raw["reranking_mode"] = (
+                RerankMode.WEIGHTED_SCORE if saved_weights is not None else RerankMode.RERANKING_MODEL
+            )
             raw["reranking_model"] = default_retrieval_model["reranking_model"]
-            raw["weights"] = None
+            raw["weights"] = saved_weights
         elif reranking_mode == RerankMode.RERANKING_MODEL:
             raw["weights"] = None
         elif reranking_mode == RerankMode.WEIGHTED_SCORE:

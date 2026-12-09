@@ -38,6 +38,7 @@ from services.knowledge.entities.retrieval_settings import (
     RerankingModelDict,
     WeightedScoreConfig,
     WeightsDict,
+    resolve_saved_hybrid_weights,
 )
 from services.knowledge.entities.segments import SegmentFileAccess
 from services.knowledge.hit_testing.application import ExternalHitTestingGateway
@@ -278,6 +279,7 @@ class DatasetHitTestingGateway:
                     request.attachment_ids,
                     provider_document_filter,
                     document_filter,
+                    dataset=dataset,
                 )
                 if has_metadata_matches
                 else []
@@ -491,12 +493,15 @@ class DatasetHitTestingGateway:
         attachment_ids: list[str] | None,
         document_filter: list[str] | None,
         allowed_document_filter: list[str] | None,
+        *,
+        dataset: HitTestingDatasetRecord,
     ) -> list[Document]:
         """Execute one internal retrieval using only effective configuration.
 
-        Preconditions: ``model`` is the selected request, dataset, or default configuration.
-        Postconditions: fields that affect this invocation are narrowed or validated before provider I/O; malformed
-        fields for disabled reranking or threshold features remain ignored as they were historically.
+        Preconditions: ``dataset`` is the owned dataset and ``model`` contains the effective search method.
+        Postconditions: with the rerank-model flag off, hybrid weighted scoring uses weights with both setting
+        dictionaries and takes empty embedding settings from the dataset. Only enabled model reranking supplies
+        a model. Active fields are validated before provider I/O and inactive fields are ignored.
         """
         raw_search_method = model.get("search_method", RetrievalMethod.SEMANTIC_SEARCH)
         if not isinstance(raw_search_method, str):
@@ -516,15 +521,26 @@ class DatasetHitTestingGateway:
         reranking_enabled = model.get("reranking_enable", False)
         if not isinstance(reranking_enabled, bool):
             raise ValueError("reranking_enable must be a boolean")
-        reranking_mode: str = "reranking_model"
-        if reranking_enabled:
-            raw_reranking_mode = model.get("reranking_mode", "reranking_model") or "reranking_model"
+        raw_reranking_mode = model.get("reranking_mode") or RerankMode.RERANKING_MODEL.value
+        raw_weights = model.get("weights")
+        if not reranking_enabled:
+            raw_weights = (
+                resolve_saved_hybrid_weights(
+                    raw_weights,
+                    embedding_model_provider=dataset.embedding_model_provider,
+                    embedding_model=dataset.embedding_model,
+                )
+                if retrieval_method == RetrievalMethod.HYBRID_SEARCH and raw_reranking_mode == RerankMode.WEIGHTED_SCORE
+                else None
+            )
+        reranking_mode: str = RerankMode.RERANKING_MODEL.value
+        if reranking_enabled or raw_weights is not None:
             if not isinstance(raw_reranking_mode, str):
                 raise ValueError("reranking_mode must be a string")
             reranking_mode = raw_reranking_mode
 
         model_reranking = reranking_enabled and reranking_mode == RerankMode.RERANKING_MODEL
-        weighted_reranking = reranking_enabled and reranking_mode == RerankMode.WEIGHTED_SCORE
+        weighted_reranking = reranking_mode == RerankMode.WEIGHTED_SCORE
 
         return RetrievalService.retrieve(
             retrieval_method=retrieval_method,
@@ -535,7 +551,7 @@ class DatasetHitTestingGateway:
             score_threshold=float(raw_threshold) if threshold_enabled else 0.0,
             reranking_model=_reranking_model(model.get("reranking_model")) if model_reranking else None,
             reranking_mode=reranking_mode,
-            weights=_weights(model.get("weights")) if weighted_reranking else None,
+            weights=_weights(raw_weights) if weighted_reranking else None,
             document_ids_filter=document_filter,
             allowed_document_ids_filter=allowed_document_filter,
         )
