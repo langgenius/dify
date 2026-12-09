@@ -3,7 +3,6 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from functools import partial
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 from uuid import UUID
 
 import pytest
@@ -52,6 +51,10 @@ from models.tools import ToolFile
 from models.workflow import Workflow
 from repositories.agent.agent_app_composer_queries import composer_identity, read_composer_state
 from repositories.agent.agent_app_repository import AgentAppRepository
+from repositories.agent.agent_debug_conversations import (
+    find_current_agent_preview_conversation,
+    stage_agent_preview_rotation,
+)
 from repositories.agent.agent_drafts import agent_soul_matches_active_config
 from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
 from repositories.agent.agent_roster_queries import load_reference_counts_by_agent_id, project_agent_draft_summary
@@ -60,7 +63,11 @@ from repositories.agent.agent_roster_repository import (
     load_active_config_is_published_by_agent_id,
     load_published_references_by_agent_id,
 )
-from repositories.agent.agent_runtime_app import create_workflow_only_agent, find_runtime_resolvable_agent
+from repositories.agent.agent_runtime_app import (
+    create_workflow_only_agent,
+    find_runtime_resolvable_agent,
+    get_or_create_agent_build_conversation,
+)
 from repositories.agent.agent_version_queries import visible_version_operations
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
 from repositories.app.console_repository import ConsoleAppRepository
@@ -72,12 +79,12 @@ from repositories.workflow_agent_composer_queries import (
     read_workflow_composer_state,
     stage_workflow_node_job,
 )
-from services.agent import roster_service
 from services.agent.app_composer import AgentAppComposer
 from services.agent.app_composer_store import AgentComposerSnapshotMissingError
 from services.agent.composer_service import AgentComposerService
 from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.composer_validator import ComposerConfigValidator
+from services.agent.console_runtime import AgentConsoleRuntime
 from services.agent.errors import (
     InvalidComposerConfigError,
 )
@@ -1642,7 +1649,8 @@ def test_roster_versions_and_detail(sqlite_session: Session) -> None:
     assert detail["revisions"][0]["created_at"] == int(revision_created_at.replace(tzinfo=None).timestamp())
 
 
-def test_agent_app_build_conversation_create_reuse_and_recreate(sqlite_session: Session):
+def test_agent_app_build_conversation_create_reuse_and_recreate(sqlite_session: Session) -> None:
+    """Reuse a live Build mapping; replace a deleted conversation in the caller transaction."""
     session = sqlite_session
     agent = Agent(
         id="agent-1",
@@ -1657,13 +1665,14 @@ def test_agent_app_build_conversation_create_reuse_and_recreate(sqlite_session: 
     )
     session.add(agent)
     session.commit()
-    service = AgentRosterService(session)
-
-    created_id = service.get_or_create_build_conversation(
+    created_id = get_or_create_agent_build_conversation(
+        session,
         tenant_id="tenant-1",
         agent_id="agent-1",
         account_id="account-1",
     )
+    assert created_id is not None
+    session.commit()
     created_conversation = session.get(Conversation, created_id)
     created_mapping = session.scalar(
         select(AgentDebugConversation).where(
@@ -1682,7 +1691,8 @@ def test_agent_app_build_conversation_create_reuse_and_recreate(sqlite_session: 
     assert created_mapping.account_id == "account-1"
     assert created_mapping.draft_type == AgentConfigDraftType.DEBUG_BUILD
 
-    reused_id = service.get_or_create_build_conversation(
+    reused_id = get_or_create_agent_build_conversation(
+        session,
         tenant_id="tenant-1",
         agent_id="agent-1",
         account_id="account-1",
@@ -1691,17 +1701,21 @@ def test_agent_app_build_conversation_create_reuse_and_recreate(sqlite_session: 
 
     created_conversation.is_deleted = True
     session.commit()
-    recreated_id = service.get_or_create_build_conversation(
+    recreated_id = get_or_create_agent_build_conversation(
+        session,
         tenant_id="tenant-1",
         agent_id="agent-1",
         account_id="account-1",
     )
+    assert recreated_id is not None
+    session.commit()
     assert recreated_id == created_mapping.conversation_id
     assert recreated_id != created_id
     assert session.get(Conversation, recreated_id) is not None
 
 
-def test_agent_app_debug_conversations_are_isolated_by_draft_type(sqlite_session: Session):
+def test_agent_app_debug_conversations_are_isolated_by_draft_type(sqlite_session: Session) -> None:
+    """Keep the Build and Preview mappings separate and read Preview only for its editor."""
     session = sqlite_session
     agent = Agent(
         id="agent-1",
@@ -1716,17 +1730,41 @@ def test_agent_app_debug_conversations_are_isolated_by_draft_type(sqlite_session
     )
     session.add(agent)
     session.commit()
-    service = AgentRosterService(session)
-
-    build_conversation_id = service.get_or_create_build_conversation(
+    build_conversation_id = get_or_create_agent_build_conversation(
+        session,
         tenant_id="tenant-1",
         agent_id="agent-1",
         account_id="account-1",
     )
-    preview_conversation_id = service.rotate_preview_conversation(
-        tenant_id="tenant-1",
-        agent_id="agent-1",
-        account_id="account-1",
+    assert build_conversation_id is not None
+    assert (
+        find_current_agent_preview_conversation(
+            session, tenant_id="tenant-1", agent_id="agent-1", account_id="account-1"
+        )
+        is None
+    )
+    preview_conversation_id, retired_binding_id = stage_agent_preview_rotation(
+        session, tenant_id="tenant-1", agent_id="agent-1", app_id="app-1", account_id="account-1"
+    )
+    assert retired_binding_id is None
+    session.commit()
+    assert (
+        find_current_agent_preview_conversation(
+            session, tenant_id="tenant-1", agent_id="agent-1", account_id="account-1"
+        )
+        == preview_conversation_id
+    )
+    assert (
+        find_current_agent_preview_conversation(
+            session, tenant_id="other-tenant", agent_id="agent-1", account_id="account-1"
+        )
+        is None
+    )
+    assert (
+        find_current_agent_preview_conversation(
+            session, tenant_id="tenant-1", agent_id="agent-1", account_id="other-account"
+        )
+        is None
     )
 
     mappings = list(session.scalars(select(AgentDebugConversation).where(AgentDebugConversation.agent_id == agent.id)))
@@ -1753,21 +1791,24 @@ def test_build_conversation_rejects_unavailable_agent(
     status: AgentStatus,
     app_id: str | None,
 ) -> None:
-    """Preserve the legacy 404 for missing or out-of-scope Agents and missing App ids."""
+    """An unavailable Agent cannot stage a Build conversation or a mapping."""
     agent = _agent(source=AgentSource.AGENT_APP, app_id=app_id)
     agent.status = status
     sqlite_session.add(agent)
     sqlite_session.commit()
 
-    with pytest.raises(roster_service.AgentNotFoundError):
-        AgentRosterService(sqlite_session).get_or_create_build_conversation(
-            tenant_id=tenant_id, agent_id=agent_id, account_id="account-1"
+    assert (
+        get_or_create_agent_build_conversation(
+            sqlite_session, tenant_id=tenant_id, agent_id=agent_id, account_id="account-1"
         )
-
+        is None
+    )
     assert sqlite_session.scalar(select(AgentDebugConversation.id)) is None
+    assert sqlite_session.scalar(select(Conversation.id)) is None
 
 
-def test_build_conversation_creates_runtime_app_for_workflow_agent(sqlite_session: Session):
+def test_build_conversation_creates_runtime_app_for_workflow_agent(sqlite_session: Session) -> None:
+    """Stage an inline Agent's hidden App and Build mapping in the same caller transaction."""
     session = sqlite_session
     workflow_agent = Agent(
         id="agent-3",
@@ -1785,9 +1826,11 @@ def test_build_conversation_creates_runtime_app_for_workflow_agent(sqlite_sessio
     session.add(workflow_agent)
     session.commit()
 
-    conversation_id = AgentRosterService(session).get_or_create_build_conversation(
-        tenant_id="tenant-1", agent_id=workflow_agent.id, account_id="account-1"
+    conversation_id = get_or_create_agent_build_conversation(
+        session, tenant_id="tenant-1", agent_id=workflow_agent.id, account_id="account-1"
     )
+    assert conversation_id is not None
+    session.commit()
 
     mapping = session.scalars(select(AgentDebugConversation)).one()
     assert mapping.draft_type == AgentConfigDraftType.DEBUG_BUILD
@@ -2201,23 +2244,8 @@ class TestAgentAppBackingAgent:
         # Caller (AppService.create_app) owns the commit — helper must not commit.
         assert transaction.is_active
 
-    def test_get_app_backing_agent_queries_active_agent_app_agent(self, sqlite_session: Session):
-        session = sqlite_session
-        agent = _agent(source=AgentSource.AGENT_APP, app_id="app-1")
-        session.add(agent)
-        session.commit()
-        service = AgentRosterService(session)
 
-        result = service.get_app_backing_agent(tenant_id="tenant-1", app_id="app-1")
-
-        assert result is agent
-
-    def test_get_app_backing_agent_returns_none_when_unbound(self, sqlite_session: Session):
-        session = sqlite_session
-        service = AgentRosterService(session)
-
-        assert service.get_app_backing_agent(tenant_id="tenant-1", app_id="app-x") is None
-
+class TestAgentPreviewRotation:
     @staticmethod
     def _seed_preview_binding(session: Session, *, app_id: str) -> tuple[AgentDebugConversation, str]:
         """Persist one editor's Preview and its active Conversation-owned Binding."""
@@ -2255,34 +2283,49 @@ class TestAgentAppBackingAgent:
         return mapping, binding.id
 
     def test_rotate_preview_conversation_retires_exact_binding(
-        self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+        self, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
-        """Retire the prior App's owner-scoped Binding and enqueue it after commit."""
+        """Retire the prior App's owner-scoped Binding, then publish collection before generation."""
         session = sqlite_session
         mapping, binding_id = self._seed_preview_binding(session, app_id="old-app")
-        service = AgentRosterService(session)
         events: list[str] = []
         event.listen(session, "after_commit", lambda _session: events.append("commit"))
-        monkeypatch.setattr(
-            roster_service,
-            "enqueue_agent_resource_collection",
-            MagicMock(side_effect=lambda **_kwargs: events.append("enqueue")),
+
+        def collect_resources(*, tenant_id: str, binding_ids: tuple[str, ...]) -> None:
+            assert tenant_id == "tenant-1"
+            assert binding_ids == (binding_id,)
+            events.append("enqueue")
+
+        def generate(**kwargs: object) -> dict[str, object]:
+            assert kwargs["session"] is session
+            events.append("generate")
+            return {"generated": True}
+
+        runtime = AgentConsoleRuntime(
+            session_factory=sqlite_session_factory,
+            preview_enabled=lambda: True,
+            generate=generate,
+            collect_resources=collect_resources,
+        )
+        response = runtime.generate_chat_for_app(
+            session=session,
+            app_model=_app(mode=AppMode.AGENT),
+            user=_account(),
+            args={},
+            draft_type=AgentConfigDraftType.DRAFT,
+            conversation_id=None,
+            blocking_requested=False,
         )
 
-        conversation_id = service.rotate_preview_conversation(
-            tenant_id="tenant-1",
-            agent_id="agent-1",
-            account_id="account-1",
-        )
-
+        assert response == {"generated": True}
         assert mapping.app_id == "app-1"
-        assert mapping.conversation_id == conversation_id
-        assert session.get_one(Conversation, conversation_id).app_id == "app-1"
+        assert mapping.conversation_id != "old-conversation"
+        assert session.get_one(Conversation, mapping.conversation_id).app_id == "app-1"
         assert session.get_one(AgentWorkspaceBinding, binding_id).status == AgentWorkingResourceStatus.RETIRED
-        assert events == ["commit", "enqueue"]
+        assert events == ["commit", "enqueue", "generate"]
 
     def test_preview_rotation_commit_failure_rolls_back_before_enqueue(
-        self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+        self, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
     ) -> None:
         """A failed commit rolls back both the conversation mapping and Binding retirement."""
         session = sqlite_session
@@ -2294,20 +2337,32 @@ class TestAgentAppBackingAgent:
         )
         collection_calls: list[tuple[str, tuple[str, ...]]] = []
 
-        def enqueue_collection(*, tenant_id: str, binding_ids: tuple[str, ...]) -> None:
+        def collect_resources(*, tenant_id: str, binding_ids: tuple[str, ...]) -> None:
             collection_calls.append((tenant_id, binding_ids))
 
-        monkeypatch.setattr(roster_service, "enqueue_agent_resource_collection", enqueue_collection)
+        def generate(**_kwargs: object) -> dict[str, object]:
+            pytest.fail("Generation must not start after a failed Preview commit")
 
+        runtime = AgentConsoleRuntime(
+            session_factory=sqlite_session_factory,
+            preview_enabled=lambda: True,
+            generate=generate,
+            collect_resources=collect_resources,
+        )
         with pytest.raises(RuntimeError, match="commit failed"):
-            AgentRosterService(session).rotate_preview_conversation(
-                tenant_id="tenant-1",
-                agent_id="agent-1",
-                account_id="account-1",
+            runtime.generate_chat_for_app(
+                session=session,
+                app_model=_app(mode=AppMode.AGENT),
+                user=_account(),
+                args={},
+                draft_type=AgentConfigDraftType.DRAFT,
+                conversation_id=None,
+                blocking_requested=False,
             )
 
         assert session.get_one(AgentDebugConversation, mapping.id).conversation_id == "old-conversation"
         assert session.get_one(AgentWorkspaceBinding, binding_id).status == AgentWorkingResourceStatus.ACTIVE
+        assert set(session.scalars(select(Conversation.id))) == {"old-conversation"}
         assert collection_calls == []
 
 

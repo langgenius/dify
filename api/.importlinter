@@ -1714,13 +1714,14 @@ forbidden_modules =
     werkzeug
 
 [importlinter:contract:console-agent-runtime-controller-boundary]
-name = Console Agent chat and audio handlers do not import repositories directly
+name = Console Agent chat and audio handlers do not import repositories or the legacy roster service directly
 type = forbidden
 source_modules =
     controllers.console.app.audio
     controllers.console.app.completion
 forbidden_modules =
     repositories
+    services.agent.roster_service
 # The files still host legacy App handlers. Agent routes reach the runtime
 # through the composition root, which imports concrete repositories.
 allow_indirect_imports = True
