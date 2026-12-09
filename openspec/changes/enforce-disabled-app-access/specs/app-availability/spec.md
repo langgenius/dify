@@ -1,0 +1,49 @@
+## ADDED Requirements
+
+### Requirement: Preserve management exits for unavailable Apps
+
+Quota-disabled Apps SHALL reject detail, preview, modification, copying, publication and new execution. Export and deletion SHALL remain available only under their existing authorization and format restrictions.
+
+#### Scenario: Export without opening the editor
+
+- **WHEN** an authorized editor exports a disabled App
+- **THEN** export succeeds, but copying the same App does not create another App
+
+#### Scenario: Management exceptions preserve authorization
+
+- **WHEN** a caller lacks the required role or resource permission, targets another workspace, or addresses a hidden Workflow-only runtime App
+- **THEN** neither export nor deletion grants access to the resource
+
+#### Scenario: Public visitor opens a disabled App
+
+- **WHEN** a visitor opens the WebApp or uses an existing public session
+- **THEN** the API returns the same `404 app_not_found` as a missing App, preserving the existing **App unavailable** screen without disclosing the reason
+
+#### Scenario: Reuse an integration credential after disablement
+
+- **WHEN** a caller uses a previously issued Service API key, OpenAPI token or MCP server code for a disabled resource
+- **THEN** the interface returns its existing unavailable-resource response without starting a run
+
+#### Scenario: Restore availability
+
+- **WHEN** an App becomes available again
+- **THEN** a new request can run only through an already enabled, published and authorized entry point; restoring availability does not start a run or enable an entry point
+
+### Requirement: Recheck availability before starting triggered work
+
+A disabled App SHALL receive no new trigger work or charges. Previously accepted work SHALL check the target again before starting.
+
+#### Scenario: Disable between dispatch and execution
+
+- **WHEN** a target becomes disabled after its trigger was accepted but before execution
+- **THEN** it does not run or advance its last run time, including on repeated delivery
+
+#### Scenario: Mixed subscription
+
+- **WHEN** the same plugin event targets a disabled App and an available App
+- **THEN** only the available target is dispatched and charged
+
+#### Scenario: An unavailable scheduled or webhook target
+
+- **WHEN** a schedule becomes due or a webhook arrives for a disabled App
+- **THEN** no execution is enqueued or charged, and the trigger configuration remains unchanged

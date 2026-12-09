@@ -28,7 +28,7 @@ from models.account import Account
 from models.enums import AppStatus
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowType
-from services.app_definition_query_service import ServiceApiEndUserAuthError
+from services.app_definition_query_service import AppExecutionUnavailableError, ServiceApiEndUserAuthError
 from services.app_generate_service import AppGenerateService
 from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError,
@@ -111,8 +111,10 @@ def _make_user() -> Account:
 
 class _RealSessionTest:
     @pytest.fixture(autouse=True)
-    def _bind_unbound_session(self, unbound_session: Session) -> None:
-        self.session = unbound_session
+    def _bind_available_app(self, sqlite_session: Session) -> None:
+        sqlite_session.add(_make_app(AppMode.CHAT))
+        sqlite_session.commit()
+        self.session = sqlite_session
         self.knowledge_retrieval = create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
 
 
@@ -240,6 +242,24 @@ class _FakeTimer:
 
 def _unexpected_timer(interval: float, function: Callable[[], bool]) -> _FakeTimer:
     raise AssertionError("streams must not create a fallback timer")
+
+
+def test_generate_rechecks_stale_app_before_guardrails_or_recency(
+    sqlite_session: Session, mocker: MockerFixture
+) -> None:
+    app = _make_app(AppMode.AGENT_CHAT)
+    sqlite_session.add(app)
+    sqlite_session.commit()
+    sqlite_session.expunge(app)
+    sqlite_session.get_one(App, app.id).status = AppStatus.DISABLED
+    sqlite_session.commit()
+    recency = mocker.Mock()
+    service = AppGenerateService(knowledge_retrieval=mocker.Mock(spec=KnowledgeRetriever), run_recency=recency)
+    start = mocker.patch.object(service, "_run_with_guardrails")
+    with pytest.raises(AppExecutionUnavailableError):
+        service.generate(app, _make_user(), {}, InvokeFrom.SERVICE_API, session=sqlite_session)
+    start.assert_not_called()
+    recency.record_app.assert_not_called()
 
 
 class TestAppGenerateServiceCases:

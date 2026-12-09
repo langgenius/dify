@@ -62,8 +62,8 @@ def test_list_paginates_agents_and_counts_published_and_draft_apps(harness: Harn
     assert set(by_id) == {first_id, second_id}
     assert by_id[first_id]["app_id"] == first_app
     detail = harness.client.get(f"/console/api/agent/{first_id}", headers=harness.headers)
-    assert detail.status_code == HTTPStatus.OK
-    assert detail.get_json()["app_id"] == first_app
+    assert detail.status_code == HTTPStatus.NOT_FOUND
+    assert harness.client.get(f"/console/api/agent/{second_id}", headers=harness.headers).status_code == HTTPStatus.OK
     assert by_id[second_id]["app_id"] == second_app
     assert by_id[first_id]["active_config_is_published"] is True
     assert by_id[second_id]["active_config_is_published"] is False

@@ -18,7 +18,8 @@ from core.workflow.nodes.trigger_schedule.exc import ScheduleExecutionError, Sch
 from enums import DeploymentEdition, QuotaType
 from libs.datetime_utils import ensure_naive_utc
 from models.account import Account, TenantAccountJoin, TenantAccountRole
-from models.enums import AppTriggerStatus, AppTriggerType
+from models.enums import AppStatus, AppTriggerStatus, AppTriggerType
+from models.model import App, AppMode
 from models.trigger import AppTrigger, WorkflowSchedulePlan
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
 from repositories.trigger.schedule_repository import TriggerScheduleRepository
@@ -92,6 +93,7 @@ def _plan(sessions: sessionmaker[Session], *, enabled: bool = True) -> WorkflowS
     with sessions.begin() as session:
         session.add_all(
             [
+                make_app(app_id=plan.app_id, tenant_id=plan.tenant_id, mode=AppMode.WORKFLOW),
                 plan,
                 AppTrigger(
                     tenant_id=plan.tenant_id,
@@ -337,6 +339,34 @@ def test_execution_failure_preserves_quota_and_status_policy(
     assert [path for path, _ in billing.requests] == (
         ["/quota/reserve"] if failure == "quota" else ["/quota/reserve", "/quota/release"]
     )
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_disabled_app_is_not_claimed_and_queued_tick_does_not_charge(
+    sqlite_session_factory: sessionmaker[Session],
+    repository: TriggerScheduleRepository,
+    billing: _Billing,
+    enabled: bool,
+) -> None:
+    plan = _plan(sqlite_session_factory, enabled=enabled)
+    with sqlite_session_factory.begin() as session:
+        session.get_one(App, plan.app_id).status = AppStatus.DISABLED
+    with repository.claim_due(now=_NOW, limit=1) as claimed:
+        assert not claimed.schedules
+    dispatch = _Dispatch()
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
+        _service(sqlite_session_factory, repository, dispatch).execute(plan.id)
+    assert dispatch.calls == []
+    assert billing.requests == []
+    with sqlite_session_factory.begin() as session:
+        assert session.scalar(select(AppTrigger.status)) == (
+            AppTriggerStatus.ENABLED if enabled else AppTriggerStatus.DISABLED
+        )
+        session.get_one(App, plan.app_id).status = AppStatus.NORMAL
+    with repository.claim_due(now=_NOW, limit=1) as claimed:
+        assert [schedule.id for schedule in claimed.schedules] == ([plan.id] if enabled else [])
+    if not enabled:
+        assert repository.get_for_execution(plan.id) is None
 
 
 def test_missing_schedule_or_membership_returns_precise_error(

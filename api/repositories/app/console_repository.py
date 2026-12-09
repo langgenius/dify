@@ -48,6 +48,7 @@ from models.model import App, AppMode, AppModelConfig, AppStar, EndUser, IconTyp
 from models.skill import AgentSkillBinding
 from models.workflow import Workflow
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from repositories.app.availability import agent_quota_disabled, available_app
 from repositories.app.response import app_record, app_summary
 from repositories.app_definition_query_repository import load_app_parameter_config
 from repositories.app_quota_repository import create_app_record
@@ -111,26 +112,32 @@ class StageTargetEvaluationCleanup(Protocol):
         ...
 
 
-def find_console_app(session: Session, *, workspace_id: str, app_id: str) -> App | None:
-    """Shared normal-app lookup, including the hidden workflow backing-app gate."""
+def find_console_app(session: Session, *, workspace_id: str, app_id: str, include_disabled: bool = False) -> App | None:
+    """Resolve an owned Console App; only export/deletion may include quota-disabled identities."""
     app = session.scalar(
         select(App)
         .where(
             App.id == app_id,
             App.tenant_id == workspace_id,
-            App.status == AppStatus.NORMAL,
+            App.status.in_((AppStatus.NORMAL, AppStatus.DISABLED)) if include_disabled else available_app(),
         )
         .limit(1)
     )
     if app is not None:
         binding = app.agent_app_binding_with_session(session=session, include_archived=True)
-        if binding is not None and binding.scope == AgentScope.WORKFLOW_ONLY:
+        if binding is not None and (
+            binding.scope == AgentScope.WORKFLOW_ONLY or binding.status == AgentStatus.ARCHIVED
+        ):
             return None
     return app
 
 
-def require_console_app(session: Session, context: RequestContext, app_id: str) -> App:
-    app = find_console_app(session, workspace_id=context.active_workspace_id, app_id=app_id)
+def require_console_app(
+    session: Session, context: RequestContext, app_id: str, *, include_disabled: bool = False
+) -> App:
+    app = find_console_app(
+        session, workspace_id=context.active_workspace_id, app_id=app_id, include_disabled=include_disabled
+    )
     if app is None:
         raise ConsoleAppNotFoundError("App not found")
     return app
@@ -392,6 +399,34 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
             state.removed_at = removed_at
             state.favorited_at = None
 
+    def require_available_target(self, workspace_id: str, *, app_id: str | None, agent_id: str | None) -> None:
+        """Reject an owned disabled target; preserve endpoint-specific checks for missing or foreign identities."""
+        with self._session_factory() as session:
+            if (
+                app_id is not None
+                and session.scalar(
+                    select(App.id).where(
+                        App.tenant_id == workspace_id,
+                        App.id == app_id,
+                        ~available_app(),
+                    )
+                )
+                is not None
+            ):
+                raise ConsoleAppNotFoundError("App not found")
+            if (
+                agent_id is not None
+                and session.scalar(
+                    select(Agent.id).where(
+                        Agent.tenant_id == workspace_id,
+                        Agent.id == agent_id,
+                        agent_quota_disabled(),
+                    )
+                )
+                is not None
+            ):
+                raise ConsoleAppNotFoundError("Agent not found")
+
     def get_agent_binding(self, workspace_id: str, app_id: str) -> AppAgentBinding | None:
         with self._session_factory() as session:
             app = session.scalar(select(App).where(App.id == app_id, App.tenant_id == workspace_id))
@@ -610,9 +645,9 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
                 self.unstar_app(app=app, account_id=context.account_id, session=session)
 
     @override
-    def get_reference(self, context: RequestContext, app_id: str) -> AppReference:
+    def get_reference(self, context: RequestContext, app_id: str, *, for_export: bool = False) -> AppReference:
         with self._session_factory() as session:
-            app = require_console_app(session, context, app_id)
+            app = require_console_app(session, context, app_id, include_disabled=for_export)
             return AppReference(
                 id=app.id, name=app.name, mode=app.mode, bound_agent_id=app.bound_agent_id_with_session(session=session)
             )
@@ -793,9 +828,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
         tenant_id: str,
     ) -> App | None:
         """Find a visible normal app within the admitted tenant."""
-        statement = apply_openapi_gate(
-            select(App).where(App.id == app_id, App.tenant_id == tenant_id, App.status == AppStatus.NORMAL)
-        )
+        statement = apply_openapi_gate(select(App).where(App.id == app_id, App.tenant_id == tenant_id, available_app()))
         return session.scalar(statement)
 
     @staticmethod

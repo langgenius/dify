@@ -53,7 +53,7 @@ from core.workflow.nodes.human_input.boundary import resolve_human_input_node_id
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import HumanInputNodeData, UserActionConfig
 from core.workflow.system_variables import SystemVariableKey, system_variable_selector
-from core.workflow.workflow_entry import WorkflowEntry
+from core.workflow.workflow_entry import WorkflowEntry, _require_workflow_tool_app
 from core.workflow.workflow_tool_container_handler import (
     WorkflowToolContainerHandler,
     WorkflowToolNestedContainerHandler,
@@ -138,8 +138,8 @@ from graphon.runtime.execution import ROOT_FRAME_ID
 from graphon.variables.segments import ArrayFileSegment
 from graphon.variables.types import SegmentType
 from models import Account, ToolFile, UploadFile, WorkflowRun
-from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
-from models.model import AppMode
+from models.enums import AppStatus, CreatorUserRole, WorkflowRunTriggeredFrom
+from models.model import App, AppMode
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom
 from services.file_adapters import build_file_service
 from services.file_service import UploadFileCreator
@@ -406,7 +406,7 @@ def _workflow_tool_container_container_handler(
         )
     )
     return (
-        WorkflowToolContainerHandler(frame_registry, sources=source_repository),
+        WorkflowToolContainerHandler(frame_registry, sources=source_repository, require_available_app=lambda *_: None),
         frame_registry,
         parent_state,
         request,
@@ -434,6 +434,40 @@ def _dispatch_next_node(
     for event in node.run():
         assert isinstance(event, _workflow_tool_container_NodeEvent)
         processor.dispatch(NodeEventTask(frame_id=frame.frame_id, event=event))
+
+
+def test_materialized_tool_rechecks_current_source_before_scheduling_a_child(sqlite_session: Session) -> None:
+    _, frames, state, request, sources = _workflow_tool_container_container_handler()
+    records: list[tuple[str, str]] = []
+    handler = WorkflowToolContainerHandler(
+        frames,
+        sources=sources,
+        require_available_app=_require_workflow_tool_app,
+        record_app_run=lambda tenant, app: records.append((tenant, app)),
+    )
+    app = App(
+        id="source-app",
+        tenant_id="tenant",
+        name="Tool",
+        mode=AppMode.WORKFLOW,
+        status=AppStatus.DISABLED,
+        enable_api=False,
+        enable_site=False,
+    )
+    sqlite_session.add(app)
+    sqlite_session.commit()
+    handler.handle_request(invocation_id="invocation", request=request)
+    task = state.ready_queue.get(timeout=0.01)
+    assert isinstance(task, ResumeTask)
+    assert isinstance(task.result, ContainerExecutionResult)
+    assert task.result.node_run_result.status == WorkflowNodeExecutionStatus.FAILED
+    assert task.result.node_run_result.error == "Workflow Tool source was not found"
+    assert [frame.frame_id for frame in frames.frames()] == [ROOT_FRAME_ID]
+    assert records == []
+    app.status = AppStatus.NORMAL
+    sqlite_session.commit()
+    handler.handle_request(invocation_id="invocation", request=request)
+    assert frames["invocation:workflow-tool"].graph is not None
 
 
 class TestWorkflowToolContainerCases:
@@ -701,7 +735,9 @@ class TestWorkflowToolContainerCases:
         runtime_state.put_container_frame(frame_state)
         frame_registry.remove(frame_id)
 
-        restored_handler = WorkflowToolContainerHandler(frame_registry, sources=source_repository)
+        restored_handler = WorkflowToolContainerHandler(
+            frame_registry, sources=source_repository, require_available_app=lambda *_: None
+        )
         restored_handler.restore_frame(frame_state)
         restored_handler.complete_frame_if_ready(frame_registry[frame_id])
 
@@ -765,6 +801,7 @@ class TestWorkflowToolContainerCases:
         workflow_tool_handler = WorkflowToolContainerHandler(
             frame_registry,
             sources=repository,
+            require_available_app=lambda *_: None,
             event_listener_factory=lambda *_: persisted.append,
             event_listeners=event_listeners,
         )
@@ -826,7 +863,10 @@ class TestWorkflowToolContainerCases:
         _, frames, _, request, repository = _workflow_tool_container_container_handler()
         persisted: list[_workflow_tool_container_NodeEvent] = []
         handler = WorkflowToolContainerHandler(
-            frames, sources=repository, event_listener_factory=lambda *_: persisted.append
+            frames,
+            sources=repository,
+            require_available_app=lambda *_: None,
+            event_listener_factory=lambda *_: persisted.append,
         )
         handler.handle_request(invocation_id="invocation", request=request)
         event = NodeRunSucceededEvent(
@@ -1001,6 +1041,7 @@ class TestWorkflowToolContainerCases:
                 partial(
                     WorkflowToolContainerHandler,
                     sources=repository,
+                    require_available_app=lambda *_: None,
                     event_listener_factory=lambda *_: persisted.append,
                 ),
             ),
@@ -1056,6 +1097,7 @@ class TestWorkflowToolContainerCases:
         handler_factory = partial(
             WorkflowToolContainerHandler,
             sources=source_repository,
+            require_available_app=lambda *_: None,
             hidden_event_listener=partial(
                 stop_on_human_input, channel=command_channel, should_stop=outcome == "stopped"
             ),
@@ -1170,6 +1212,7 @@ class TestWorkflowToolContainerCases:
         resumed_handler_factory = partial(
             WorkflowToolContainerHandler,
             sources=source_repository,
+            require_available_app=lambda *_: None,
             hidden_event_listener=partial(
                 stop_on_human_input, channel=resumed_channel, should_stop=outcome == "abort-on-resume"
             ),
@@ -1322,7 +1365,9 @@ class TestWorkflowToolObservabilityCases:
                 graph=_workflow_tool_observability_outer_graph(tool),
                 runtime_state=state,
                 workers=2,
-                container_handler_factories=(partial(WorkflowToolContainerHandler, sources=sources),),
+                container_handler_factories=(
+                    partial(WorkflowToolContainerHandler, sources=sources, require_available_app=lambda *_: None),
+                ),
             )
             engine.add_layer(HandoffLayer())
             engine.add_layer(ObservabilityLayer())
@@ -1545,6 +1590,7 @@ class TestWorkflowToolEventDeliveryCases:
                     partial(
                         WorkflowToolContainerHandler,
                         sources=repository,
+                        require_available_app=lambda *_: None,
                         event_listener_factory=lambda *_: persisted.append,
                     ),
                 ),
@@ -1586,7 +1632,10 @@ class TestWorkflowToolEventDeliveryCases:
         )
         persisted: list[_workflow_tool_event_delivery_NodeEvent] = []
         handler = WorkflowToolContainerHandler(
-            frames, sources=repository, event_listener_factory=lambda *_: persisted.append
+            frames,
+            sources=repository,
+            require_available_app=lambda *_: None,
+            event_listener_factory=lambda *_: persisted.append,
         )
         handler.handle_request(invocation_id="invocation", request=request)
         frame = frames["invocation:workflow-tool"]
@@ -1658,6 +1707,7 @@ class TestWorkflowToolEventDeliveryCases:
                     partial(
                         WorkflowToolContainerHandler,
                         sources=repository,
+                        require_available_app=lambda *_: None,
                         event_listener_factory=listener_factory,
                     ),
                 ),
@@ -1806,6 +1856,7 @@ class TestWorkflowToolEventDeliveryCases:
                 partial(
                     WorkflowToolContainerHandler,
                     sources=source_repository,
+                    require_available_app=lambda *_: None,
                     event_listener_factory=layer.create_workflow_tool_event_listener,
                 ),
             ),
@@ -2022,6 +2073,7 @@ class TestWorkflowToolFileAccessCases:
                 partial(
                     WorkflowToolContainerHandler,
                     sources=sources,
+                    require_available_app=lambda *_: None,
                     execution_context_factory=execution_context_layer.enter_context,
                 ),
             ),

@@ -19,7 +19,7 @@ from controllers.common.schema import (
 )
 from controllers.console import console_ns
 from controllers.console.agent.external_errors import ExternalAgentVerificationHTTPError
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import ConsoleTargetPolicy, console_account_admission
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -322,7 +322,7 @@ class ExternalAgentApi(Resource):
         return dump_response(ExternalAgentDetailResponse, result)
 
     @console_ns.response(204, "External asset deleted")
-    @console_account_admission()
+    @console_account_admission(target_policy=ConsoleTargetPolicy.EXPORT_OR_DELETE)
     def delete(self, context: RequestContext, agent_id: UUID):
         external_call(lambda: application_services().external_agents.assets.delete(context, str(agent_id)))
         return "", 204

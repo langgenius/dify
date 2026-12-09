@@ -9,8 +9,8 @@ from werkzeug.exceptions import Forbidden, NotFound
 from controllers.openapi.auth.context import Caller, Context, RouteContractError
 from extensions.ext_application_services import application_services
 from models.account import Account, AccountStatus, Tenant, TenantAccountRole, TenantStatus
-from models.enums import AppStatus
 from models.model import App, EndUser
+from repositories.app.availability import app_allows_use
 from services.app_service import AppService
 
 
@@ -89,7 +89,7 @@ def _fetch_app(ctx: Context) -> App:
     except ValueError as caught_error:
         raise NotFound("app not found") from caught_error
     app = AppService.get_app_by_id(app_id, ctx.session)
-    if not app or app.status != AppStatus.NORMAL:
+    if not app or not app_allows_use(ctx.session, app):
         raise NotFound("app not found")
     return app
 

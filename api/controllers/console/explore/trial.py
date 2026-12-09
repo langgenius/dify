@@ -77,7 +77,7 @@ from controllers.console.explore.error import (
 )
 from controllers.console.explore.trial_app_admission import get_trial_app, get_trial_app_for_stop
 from controllers.console.files import FILE_UPLOAD_PARAMS, upload_file_from_request_context
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import ConsoleTargetPolicy, console_account_admission
 from controllers.console.remote_files import RemoteFileUploadPayload, upload_remote_file
 from controllers.console.wraps import cloud_edition_billing_resource_check, model_validate
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
@@ -145,6 +145,8 @@ from services.trial_app_generation_service import (
 )
 
 logger = logging.getLogger(__name__)
+
+_trial_account_admission = console_account_admission(target_policy=ConsoleTargetPolicy.CATALOG_USE)
 
 
 class WorkflowRunRequest(BaseModel):
@@ -500,7 +502,7 @@ class TrialAppFileUploadApi(Resource):
     )
     @console_ns.doc(consumes=["multipart/form-data"], params=FILE_UPLOAD_PARAMS)
     @console_ns.response(HTTPStatus.CREATED, "File uploaded successfully", console_ns.models[FileResponse.__name__])
-    @console_account_admission()
+    @_trial_account_admission
     @get_trial_app
     @cloud_edition_billing_resource_check("documents")
     def post(self, request_context: RequestContext, trial_app: TrialAppRef) -> JsonResponseWithStatus:
@@ -532,7 +534,7 @@ class TrialAppRemoteFileUploadApi(Resource):
     @console_ns.response(
         HTTPStatus.CREATED, "File uploaded successfully", console_ns.models[FileWithSignedUrl.__name__]
     )
-    @console_account_admission()
+    @_trial_account_admission
     @get_trial_app
     @cloud_edition_billing_resource_check("documents")
     @model_validate(RemoteFileUploadPayload)
@@ -564,7 +566,7 @@ class TrialAppWorkflowRunApi(Resource):
     )
     @console_ns.expect(console_ns.models[WorkflowRunRequest.__name__])
     @console_ns.response(HTTPStatus.OK, "Success")
-    @console_account_admission()
+    @_trial_account_admission
     @get_trial_app
     @model_validate(WorkflowRunRequest)
     def post(self, req_data: WorkflowRunRequest, request_context: RequestContext, trial_app: TrialAppRef) -> Response:
@@ -608,7 +610,7 @@ class TrialAppWorkflowRunApi(Resource):
 class TrialAppWorkflowTaskStopApi(Resource):
     @error_responses(NotWorkflowAppError)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SimpleResultResponse.__name__])
-    @console_account_admission()
+    @_trial_account_admission
     @get_trial_app
     def post(self, request_context: RequestContext, trial_app: TrialAppRef, task_id: str) -> dict[str, object]:
         """
@@ -644,7 +646,7 @@ class TrialChatApi(Resource):
     )
     @console_ns.expect(console_ns.models[ChatRequest.__name__])
     @console_ns.response(HTTPStatus.OK, "Success")
-    @console_account_admission()
+    @_trial_account_admission
     @get_trial_app
     @model_validate(ChatRequest)
     def post(self, req_data: ChatRequest, request_context: RequestContext, trial_app: TrialAppRef) -> Response:
@@ -703,7 +705,7 @@ class TrialChatApi(Resource):
 class TrialChatTaskStopApi(Resource):
     @error_responses(NotChatAppError)
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
-    @console_account_admission()
+    @_trial_account_admission
     @get_trial_app_for_stop
     def post(self, request_context: RequestContext, trial_app: TrialAppRef, task_id: str):
         if trial_app.app_mode not in {"chat", "agent-chat", "agent", "advanced-chat"}:
@@ -743,7 +745,7 @@ class TrialMessageSuggestedQuestionApi(Resource):
         ProviderQuotaExceededError,
     )
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SuggestedQuestionsResponse.__name__])
-    @console_account_admission()
+    @_trial_account_admission
     @get_trial_app
     def get(self, request_context: RequestContext, trial_app: TrialAppRef, message_id: UUID) -> dict[str, object]:
         if trial_app.app_mode not in {"chat", "agent-chat", "agent", "advanced-chat"}:
@@ -848,7 +850,7 @@ class TrialChatAudioApi(Resource):
         },
     )
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AudioTranscriptResponse.__name__])
-    @console_account_admission()
+    @_trial_account_admission
     @get_trial_app
     def post(self, request_context: RequestContext, trial_app: TrialAppRef) -> dict[str, object]:
         # Let Flask handle multipart parsing errors before mapping audio operation failures.
@@ -889,7 +891,7 @@ class TrialChatTextApi(Resource):
         vendor={BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY: list(SUPPORTED_TTS_AUDIO_MIME_TYPES)},
     )
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AudioBinaryResponse.__name__])
-    @console_account_admission()
+    @_trial_account_admission
     @get_trial_app
     @model_validate(TextToSpeechRequest)
     @_trial_audio_errors
@@ -934,7 +936,7 @@ class TrialCompletionApi(Resource):
     )
     @console_ns.expect(console_ns.models[CompletionRequest.__name__])
     @console_ns.response(HTTPStatus.OK, "Success")
-    @console_account_admission()
+    @_trial_account_admission
     @get_trial_app
     @model_validate(CompletionRequest)
     def post(self, req_data: CompletionRequest, request_context: RequestContext, trial_app: TrialAppRef) -> Response:
@@ -1022,7 +1024,7 @@ class TrialAppParameterApi(Resource):
 class AppApi(Resource):
     @error_responses(AppNotFoundError, AppPreviewSiteUnavailableHttpError, AppUnavailableError)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[TrialAppDetailResponse.__name__])
-    @console_account_admission()
+    @_trial_account_admission
     @get_preview_app
     def get(self, app: AppPreviewRef, request_context: RequestContext) -> dict[str, object]:
         """Get app detail using the viewer's workspace for tool configuration."""

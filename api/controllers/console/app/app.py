@@ -27,7 +27,7 @@ from controllers.console.app.error import (
     UnsupportedTracingProviderError,
 )
 from controllers.console.app.response import app_detail_response
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import ConsoleTargetPolicy, console_account_admission
 from controllers.console.workspace.models import LoadBalancingPayload
 from controllers.console.wraps import (
     RBACPermission,
@@ -462,9 +462,10 @@ class AppApi(AppResource):
     @console_ns.response(HTTPStatus.NO_CONTENT, "App deleted successfully")
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
+        target_policy=ConsoleTargetPolicy.EXPORT_OR_DELETE,
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[
-            RBACCheck(RBACPermission.APP_DELETE, PlainApp()),
+            RBACCheck(RBACPermission.APP_DELETE, PlainApp(include_disabled=True)),
             RBACCheck(RBACPermission.AGENT_DELETE, AgentBehindApp()),
         ],
     )
@@ -515,9 +516,10 @@ class AppExportApi(AppResource):
     @console_ns.response(HTTPStatus.OK, "App exported successfully", console_ns.models[AppExportResponse.__name__])
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
+        target_policy=ConsoleTargetPolicy.EXPORT_OR_DELETE,
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[
-            RBACCheck(RBACPermission.APP_IMPORT_EXPORT_DSL, PlainApp()),
+            RBACCheck(RBACPermission.APP_IMPORT_EXPORT_DSL, PlainApp(include_disabled=True)),
             RBACCheck(RBACPermission.AGENT_IMPORT_EXPORT_DSL, AgentBehindApp()),
         ],
     )

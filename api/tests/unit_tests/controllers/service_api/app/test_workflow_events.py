@@ -499,6 +499,8 @@ class TestHitlServiceApi:
         user = _hitl_service_api_end_user(user_id="user-id", app_id="app-id", tenant_id="tenant-id")
 
         with sqlite_session_maker() as session:
+            session.add(app_model)
+            session.commit()
             result = AppGenerateService(knowledge_retrieval=make_knowledge_retriever()).generate(
                 session=session,
                 app_model=app_model,

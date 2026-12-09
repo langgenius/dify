@@ -23,6 +23,7 @@ from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig, IconType
 from repositories.agent.agent_debug_conversations import get_or_create_agent_debug_conversation
 from repositories.agent.agent_drafts import create_composer_snapshot
+from repositories.app.availability import agent_quota_disabled
 from repositories.app_quota_repository import (
     create_hidden_agent_runtime_app_record,
     create_roster_agent_record,
@@ -199,31 +200,32 @@ def get_or_create_agent_build_conversation(
     )
 
 
-def find_runtime_resolvable_agent(session: Session, *, tenant_id: str, agent_id: str) -> Agent | None:
+def find_runtime_resolvable_agent(
+    session: Session, *, tenant_id: str, agent_id: str, include_disabled: bool = False
+) -> Agent | None:
     """Load an Agent that is eligible to resolve to a runtime backing App.
 
-    Detail and authorization also resolve this identity. Quota disablement does
-    not sever the backing App relation or change the applicable permissions.
+    Identity-only callers may resolve a disabled owner for authorization. Execution
+    also excludes quota-disabled owners, without severing any backing App relation.
     """
 
-    return session.scalar(
-        select(Agent)
-        .where(
-            Agent.tenant_id == tenant_id,
-            Agent.id == agent_id,
-            Agent.status != AgentStatus.ARCHIVED,
-            or_(
-                and_(Agent.scope == AgentScope.ROSTER, Agent.source.in_(APP_BACKED_AGENT_SOURCES)),
-                and_(
-                    Agent.scope == AgentScope.WORKFLOW_ONLY,
-                    Agent.source.in_(WORKFLOW_ONLY_AGENT_SOURCES),
-                    Agent.workflow_id.is_not(None),
-                    Agent.workflow_node_id.is_not(None),
-                ),
+    stmt = select(Agent).where(
+        Agent.tenant_id == tenant_id,
+        Agent.id == agent_id,
+        Agent.status != AgentStatus.ARCHIVED,
+        or_(
+            and_(Agent.scope == AgentScope.ROSTER, Agent.source.in_(APP_BACKED_AGENT_SOURCES)),
+            and_(
+                Agent.scope == AgentScope.WORKFLOW_ONLY,
+                Agent.source.in_(WORKFLOW_ONLY_AGENT_SOURCES),
+                Agent.workflow_id.is_not(None),
+                Agent.workflow_node_id.is_not(None),
             ),
-        )
-        .limit(1)
+        ),
     )
+    if not include_disabled:
+        stmt = stmt.where(~agent_quota_disabled())
+    return session.scalar(stmt.limit(1))
 
 
 def find_runtime_app(session: Session, *, tenant_id: str, app_id: str) -> App | None:

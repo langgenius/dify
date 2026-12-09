@@ -20,6 +20,7 @@ from libs.passport import PassportService
 from libs.token import extract_webapp_cookie_token, extract_webapp_passport
 from models.model import App, EndUser
 from repositories.web_passport_repository import get_web_passport_identity
+from services.app_definition_query_service import AppExecutionUnavailableError
 from services.enterprise.enterprise_service import EnterpriseService, WebAppAccessMode, WebAppSettings
 from services.system_feature_service import SystemFeatureService
 from services.web_identity_service import WebIdentityError
@@ -39,7 +40,10 @@ def validate_jwt_token[**P, R](
                 user_id=end_user.id,
                 user_type=end_user.type or "end_user",
             )
-            return view(app_model, end_user, *args, **kwargs)
+            try:
+                return view(app_model, end_user, *args, **kwargs)
+            except AppExecutionUnavailableError as exc:
+                raise WebAppNotFoundError() from exc
 
         return decorated
 

@@ -11,6 +11,7 @@ from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
 from libs.helper import escape_like_pattern
 from models.model import App, AppMode, AppModelConfig, InstalledApp
 from models.workflow import Workflow
+from repositories.app.availability import available_app
 from services.entities.app_list_entities import AppListSortBy
 from services.installed_app_access_service import InstalledAppAccessStore, InstalledAppNotFoundError, InstalledAppRef
 from services.installed_app_generation_service import InstalledAppUsageRecorder
@@ -133,11 +134,16 @@ class SQLAlchemyInstalledAppRepository(InstalledAppAccessStore, InstalledAppUsag
             # An installed public app can belong to another workspace. Admission
             # preserves the existence check; publication policy belongs to its callers.
             app = session.execute(
-                select(App.id, App.tenant_id, App.mode).where(App.id == installed_app.app_id).limit(1)
+                select(App.id, App.tenant_id, App.mode, available_app().label("available"))
+                .where(App.id == installed_app.app_id)
+                .limit(1)
             ).first()
             if app is None:
                 session.delete(installed_app)
                 session.commit()
+                return None
+            if not app.available:
+                # A temporary quota restriction does not uninstall the App.
                 return None
 
             return InstalledAppRef(

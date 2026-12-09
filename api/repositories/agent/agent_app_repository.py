@@ -470,9 +470,13 @@ class AgentAppRepository:
         return sorted({str(app_id) for app_id in app_ids if app_id})
 
     def delete_agent(self, context: RequestContext, agent_id: str) -> AppDeletion:
-        """Resolve and delete an active roster Agent App in one transaction."""
+        """Delete an owned, non-archived Roster Agent App even if its quota status is disabled."""
         with self._session_factory.begin() as session:
-            app = self._resolve_roster_app(session, tenant_id=context.active_workspace_id, agent_id=agent_id)
+            app = get_roster_agent_app(
+                session, tenant_id=context.active_workspace_id, agent_id=agent_id, include_disabled=True
+            )
+            if app is None:
+                raise AgentAppNotFoundError
             ResourceAccessTokenCleanupRepository(session=session).delete_resource_relations(
                 tenant_id=context.active_workspace_id,
                 resource_type=ResourceAccessTokenResourceType.APP,

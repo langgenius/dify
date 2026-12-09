@@ -15,6 +15,7 @@ from models.agent import (
     AgentScope,
     AgentSource,
 )
+from models.enums import AppStatus
 from models.model import AccountTrialAppRecord, App, AppMode, TrialApp
 from repositories.trial_app_repository import TrialAppRepository
 from services.trial_app_access_service import (
@@ -122,6 +123,22 @@ def test_resolve_requires_both_trial_listing_and_app(
     assert repository.resolve(app_id=_APP_ID, account_id=_ACCOUNT_ID) is None
     with pytest.raises(TrialAppUnavailableError, match=_APP_ID):
         TrialAppAccessService(apps=repository).get_access(app_id=_APP_ID, account_id=_ACCOUNT_ID)
+
+
+def test_disabled_trial_is_denied_by_its_actual_owner_without_changing_usage(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        _add_app(session)
+        _add_trial(session)
+        session.get_one(App, _APP_ID).status = AppStatus.DISABLED
+    service = TrialAppAccessService(apps=TrialAppRepository(sqlite_session_factory))
+    with pytest.raises(TrialAppUnavailableError):
+        service.get_access(app_id=_APP_ID, account_id=_ACCOUNT_ID)
+    with sqlite_session_factory.begin() as session:
+        assert session.scalar(select(AccountTrialAppRecord.id)) is None
+        session.get_one(App, _APP_ID).status = AppStatus.NORMAL
+    assert service.get_access(app_id=_APP_ID, account_id=_ACCOUNT_ID).tenant_id == _OWNER_TENANT_ID
 
 
 def test_resolve_does_not_use_other_account_or_app_usage(sqlite_session_factory: sessionmaker[Session]) -> None:

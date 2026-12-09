@@ -86,7 +86,7 @@ class ExternalAssetRepository:
     ) -> tuple[Agent, ExternalAgentHead]:
         stmt = cls._statement(tenant_id).where(Agent.id == agent_id)
         if not allow_deleted:
-            stmt = stmt.where(Agent.status != AgentStatus.ARCHIVED, ExternalAgentHead.deleted_at.is_(None))
+            stmt = stmt.where(Agent.status == AgentStatus.ACTIVE, ExternalAgentHead.deleted_at.is_(None))
         if lock:
             stmt = stmt.with_for_update()
         row = session.execute(stmt).one_or_none()

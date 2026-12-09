@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import pytest
 from celery import current_app
+from pytest_mock import MockerFixture
 from redis.exceptions import RedisError
 from sqlalchemy import Table
 from sqlalchemy.exc import SQLAlchemyError
@@ -20,7 +21,7 @@ from sqlalchemy.orm import Session
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from models.account import Account, TenantAccountJoin, TenantAccountRole
-from models.enums import AppTriggerType, WorkflowRunTriggeredFrom, WorkflowTriggerStatus
+from models.enums import AppStatus, AppTriggerType, WorkflowRunTriggeredFrom, WorkflowTriggerStatus
 from models.model import App, AppMode, EndUser, Tenant
 from models.trigger import WorkflowTriggerLog
 from models.workflow import Workflow, WorkflowPause, WorkflowRun, WorkflowType
@@ -811,6 +812,37 @@ def test_canonical_resume_owner_is_noop_when_pause_is_missing(
     )
 
     assert queried_run_ids == ["missing-pause-run"]
+
+
+def test_disabled_after_enqueue_never_starts_or_replays_after_restoration(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+) -> None:
+    app = _app()
+    trigger = _trigger_log()
+    trigger.status = WorkflowTriggerStatus.QUEUED
+    sqlite_session.add_all([app, _workflow(), make_end_user(app_id=app.id), trigger, make_tenant()])
+    sqlite_session.commit()
+    app.status = AppStatus.DISABLED
+    sqlite_session.commit()
+    _bind_task_session(monkeypatch, sqlite_session)
+    recency = mocker.Mock(spec=AppRunRecencyRecorder)
+    generator = mocker.patch.object(async_workflow_tasks, "WorkflowAppGenerator")
+    data = WorkflowTaskData(workflow_trigger_log_id=trigger.id)
+    async_workflow_tasks._execute_workflow_common(
+        data, knowledge_retrieval=_UNUSED_KNOWLEDGE_RETRIEVER, run_recency=recency
+    )
+    assert trigger.status == WorkflowTriggerStatus.FAILED
+    finished_at = trigger.finished_at
+    assert finished_at is not None
+    app.status = AppStatus.NORMAL
+    sqlite_session.commit()
+    async_workflow_tasks._execute_workflow_common(
+        data, knowledge_retrieval=_UNUSED_KNOWLEDGE_RETRIEVER, run_recency=recency
+    )
+    assert trigger.finished_at == finished_at
+    assert app.last_run_at is None
+    generator.assert_not_called()
+    recency.record_app.assert_not_called()
 
 
 def test_membership_removed_after_enqueue_fails_before_generation(

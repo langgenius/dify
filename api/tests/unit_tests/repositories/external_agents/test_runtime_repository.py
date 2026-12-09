@@ -17,7 +17,15 @@ from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.graph import Graph
 from graphon.runtime import RuntimeState
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
-from models.agent import Agent, AgentKind, AgentScope, AgentSource, WorkflowAgentBindingType, WorkflowAgentNodeBinding
+from models.agent import (
+    Agent,
+    AgentKind,
+    AgentScope,
+    AgentSource,
+    AgentStatus,
+    WorkflowAgentBindingType,
+    WorkflowAgentNodeBinding,
+)
 from models.base import TypeBase
 from models.enums import ConversationFromSource, CreatorUserRole, WorkflowRunTriggeredFrom
 from models.external_agent import (
@@ -234,6 +242,31 @@ def test_permit_freezes_latest_revision_once_and_queue_does_not_start_node_wait(
         stored(session, ExternalAgentHead, agent).active_connection_revision_id = uid()
     assert repo.acquire_dispatch(scope, value.id, now=NOW + timedelta(minutes=4)) is None
     assert repo.get(scope, value.id).connection_revision_id == revision
+
+
+@pytest.mark.parametrize("when", ["before-create", "before-permit", "before-send"])
+def test_quota_disabled_external_agent_cannot_start_even_an_overview_test(domain: Domain, when: str) -> None:
+    repo, sessions, scope, agent, _ = domain
+    with sessions() as session:
+        original_enabled = stored(session, ExternalAgentHead, agent).enabled
+    intent = repo.create(scope, draft(agent), now=NOW) if when != "before-create" else None
+    permit = present(repo.acquire_dispatch(scope, intent.id, now=NOW)) if intent and when == "before-send" else None
+    with sessions.begin() as session:
+        stored(session, Agent, agent).status = AgentStatus.DISABLED
+
+    def attempt() -> None:
+        if permit is not None:
+            repo.begin_send(scope, permit, now=NOW)
+        elif intent is not None:
+            repo.acquire_dispatch(scope, intent.id, now=NOW)
+        else:
+            repo.create(scope, draft(agent), now=NOW)
+
+    with pytest.raises(RuntimeError, match="unavailable"):
+        attempt()
+    with sessions() as session:
+        assert stored(session, ExternalAgentHead, agent).enabled == original_enabled
+        assert all(row.dispatched_at is None for row in session.scalars(select(ExternalAgentInvocation)))
 
 
 def test_queued_overview_keeps_original_saved_configuration_after_edit(domain: Domain) -> None:

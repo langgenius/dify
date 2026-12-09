@@ -21,7 +21,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
-from models.agent import Agent, AgentKind, WorkflowAgentNodeBinding
+from models.agent import Agent, AgentKind, AgentStatus, WorkflowAgentNodeBinding
+from models.enums import AppStatus
 from models.external_agent import (
     ExternalAgentCommand,
     ExternalAgentConnectionRevision,
@@ -158,6 +159,32 @@ class ExternalRuntimeRepository:
             )
             if user is None or scope.origin != "production":
                 raise RuntimeError("permission_denied", "The end-user execution owner is invalid.")
+
+    @staticmethod
+    def _require_dispatch_targets(session: Session, scope: RuntimeScope, agent_id: str) -> None:
+        """Admit a new send only for live targets. Reconciliation of an existing send remains independent."""
+        if (
+            scope.app_id is not None
+            and session.scalar(
+                select(App.id).where(
+                    App.id == scope.app_id, App.tenant_id == scope.tenant_id, App.status == AppStatus.NORMAL
+                )
+            )
+            is None
+        ):
+            raise RuntimeError("execution_unavailable", "The owning App is unavailable.")
+        if (
+            session.scalar(
+                select(Agent.id).where(
+                    Agent.tenant_id == scope.tenant_id,
+                    Agent.id == agent_id,
+                    Agent.agent_kind == AgentKind.EXTERNAL_A2A,
+                    Agent.status == AgentStatus.ACTIVE,
+                )
+            )
+            is None
+        ):
+            raise RuntimeError("agent_not_found", "The external Agent is unavailable.")
 
     @staticmethod
     def _identity(
@@ -580,15 +607,7 @@ class ExternalRuntimeRepository:
             ):
                 raise RuntimeConflictError()
             return current
-        agent = session.scalar(
-            select(Agent).where(
-                Agent.id == draft.agent_id,
-                Agent.tenant_id == scope.tenant_id,
-                Agent.agent_kind == AgentKind.EXTERNAL_A2A,
-            )
-        )
-        if agent is None:
-            raise RuntimeError("agent_not_found", "The external Agent is unavailable.")
+        self._require_dispatch_targets(session, scope, draft.agent_id)
         deadline = self._budget(session, scope, draft.identity, now)
         if draft.logical_deadline is not None:
             deadline = min(deadline, draft.logical_deadline)
@@ -696,6 +715,7 @@ class ExternalRuntimeRepository:
                 previous = self._record(row)
                 if previous.submission_state != SubmissionState.PREPARED:
                     return None
+                self._require_dispatch_targets(session, scope, previous.agent_id)
                 caller = self._identity(session, scope, previous.identity, dispatch=True)
                 if scope.origin == "overview_test":
                     self._test_gate(
@@ -791,6 +811,7 @@ class ExternalRuntimeRepository:
                     raise RuntimeError("execution_unavailable", "The owning execution has stopped.")
             if now >= min(value.logical_deadline, value.wait_deadline or value.logical_deadline):
                 raise RuntimeError("deadline_exceeded", "The external I/O budget was exhausted before sending.")
+            self._require_dispatch_targets(session, scope, value.agent_id)
             updated = replace(value, version=value.version + 1, started_at=now, dispatched_at=now)
             self._write(row, updated)
             return updated

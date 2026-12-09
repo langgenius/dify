@@ -14,9 +14,11 @@ from core.app.apps.agent_app.errors import AgentAppGeneratorError, AgentAppNotPu
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.agent import AgentConfigSnapshot
 from models.agent_config_entities import AgentSoulConfig
+from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig, Site, load_annotation_reply_config
 from models.tools import ApiToolProvider
 from models.workflow import Workflow
+from repositories.app.availability import available_agent_binding
 from services.app_definition_query_service import (
     AppDefinitionQuery,
     AppDefinitionSummary,
@@ -162,7 +164,9 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
 
     def get_trigger_workflow(self, *, tenant_id: str, app_id: str, workflow_id: str | None) -> TriggerWorkflowSnapshot:
         with self._session_factory() as session:
-            app = session.scalar(select(App).where(App.id == app_id, App.tenant_id == tenant_id))
+            app = session.scalar(
+                select(App).where(App.id == app_id, App.tenant_id == tenant_id, App.status == AppStatus.NORMAL)
+            )
             if app is None:
                 raise WorkflowNotFoundError(f"App not found: {app_id}")
             selected_id = workflow_id or app.workflow_id
@@ -198,6 +202,7 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
                 .where(
                     App.id.in_(app_ids),
                     App.tenant_id == tenant_id,
+                    App.status == AppStatus.NORMAL,
                     Workflow.app_id == App.id,
                     Workflow.tenant_id == App.tenant_id,
                     Workflow.version != Workflow.VERSION_DRAFT,
@@ -224,7 +229,7 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
                 # error instead of failing enum deserialization before policy runs.
                 select(App.id, App.tenant_id, App.mode, sql_cast(App.status, String), App.enable_api, Tenant.status)
                 .outerjoin(Tenant, Tenant.id == App.tenant_id)
-                .where(App.id == app_id)
+                .where(App.id == app_id, available_agent_binding())
             )
             if tenant_id is not None:
                 statement = statement.where(App.tenant_id == tenant_id)

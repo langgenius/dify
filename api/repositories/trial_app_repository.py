@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentConfigSnapshot, AgentScope, AgentStatus
 from models.model import AccountTrialAppRecord, App, AppMode, TrialApp
+from repositories.app.availability import available_app
 from services.recommended_app_query_service import TrialAppQuery
 from services.trial_app_access_service import TrialAppAccessQuery, TrialAppAccessSnapshot, TrialAppRef
 from services.trial_app_usage import TrialAppUsageRecorder
@@ -74,7 +75,7 @@ class TrialAppRepository(TrialAppQuery, TrialAppAccessQuery, TrialAppUsageRecord
                         AccountTrialAppRecord.account_id == account_id,
                     ),
                 )
-                .where(TrialApp.app_id == app_id)
+                .where(TrialApp.app_id == app_id, available_app())
             ).one_or_none()
             if row is None:
                 return None

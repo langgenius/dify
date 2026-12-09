@@ -31,8 +31,9 @@ from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
-from models.agent import Agent, AgentConfigSnapshot, AgentStatus
+from models.agent import Agent, AgentConfigSnapshot, AgentScope, AgentSource, AgentStatus
 from models.agent_config_entities import AgentSoulConfig
+from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig, IconType, InstalledApp, Site
 from models.provider import TenantDefaultModel
 from models.provider_ids import GenericProviderID
@@ -123,8 +124,8 @@ class Apps:
         self.calls.append(("create", context, params))
         return RECORD
 
-    def get_reference(self, context: RequestContext, app_id: str) -> AppReference:
-        self.calls.append(("get_reference", context, app_id))
+    def get_reference(self, context: RequestContext, app_id: str, *, for_export: bool = False) -> AppReference:
+        self.calls.append(("export_reference" if for_export else "get_reference", context, app_id))
         return self.source
 
     def get_trace(self, context: RequestContext, app_id: str) -> AppTraceSettings:
@@ -254,20 +255,22 @@ class Transfers:
         self.calls.append(("copy", context, params))
         return Import(id="import", status=self.status, app_id=self.copied_id)
 
-    def export_dsl(self, context: RequestContext, app_id: str, options: AppExportOptions) -> str:
-        self.calls.append(("dsl", context, app_id, options))
+    def export_dsl(
+        self, context: RequestContext, app_id: str, options: AppExportOptions, *, include_disabled: bool = False
+    ) -> str:
+        self.calls.append(("dsl", context, app_id, options, include_disabled))
         return "app: example"
 
     def export_app_package(
-        self, context: RequestContext, app_id: str, options: AppExportOptions
+        self, context: RequestContext, app_id: str, options: AppExportOptions, *, include_disabled: bool = False
     ) -> RosterAgentPackageExport:
-        self.calls.append(("package", context, app_id, options))
+        self.calls.append(("package", context, app_id, options, include_disabled))
         return RosterAgentPackageExport(archive=BytesIO(b"package"), filename="example.ifpkg", size=7)
 
     def export_agent_package(
-        self, *, workspace_id: str, agent_id: str, version_id: UUID | None
+        self, *, workspace_id: str, agent_id: str, version_id: UUID | None, include_disabled: bool = False
     ) -> RosterAgentPackageExport:
-        self.calls.append(("agent", workspace_id, agent_id, version_id))
+        self.calls.append(("agent", workspace_id, agent_id, version_id, include_disabled))
         return RosterAgentPackageExport(archive=BytesIO(b"agent"), filename="agent.ifpkg", size=5)
 
 
@@ -397,7 +400,7 @@ def test_copy_success_requires_materialized_app_and_enriches_permissions(ports: 
     assert access.calls == [("inherit", "app", "app"), ("created_permissions", CONTEXT, "app")]
     assert apps.calls == [("get", CONTEXT, "app")]
     assert transfers.calls == [
-        ("dsl", CONTEXT, "app", AppExportOptions(include_secret=True, preserve_agent_bindings=True)),
+        ("dsl", CONTEXT, "app", AppExportOptions(include_secret=True, preserve_agent_bindings=True), False),
         (
             "copy",
             CONTEXT,
@@ -413,15 +416,16 @@ def test_export_routes_yaml_ordinary_package_and_agent_package(ports: Ports) -> 
     service, apps, _, transfers, _ = ports
     options = AppExportOptions(format="yaml", include_secret=True, workflow_id="workflow")
     assert service.export(CONTEXT, "app", options) == "app: example"
-    assert transfers.calls[-1] == ("dsl", CONTEXT, "app", options)
+    assert apps.calls == [("export_reference", CONTEXT, "app")]
+    assert transfers.calls[-1] == ("dsl", CONTEXT, "app", options, True)
     archive = service.export(CONTEXT, "app", AppExportOptions())
-    assert transfers.calls[-1] == ("package", CONTEXT, "app", AppExportOptions())
+    assert transfers.calls[-1] == ("package", CONTEXT, "app", AppExportOptions(), True)
     assert isinstance(archive, RosterAgentPackageExport)
     archive.close()
     apps.source = replace(apps.source, mode="agent", bound_agent_id="agent")
     version = uuid4()
     archive = service.export(CONTEXT, "app", AppExportOptions(version_id=version))
-    assert transfers.calls[-1] == ("agent", "workspace", "agent", version)
+    assert transfers.calls[-1] == ("agent", "workspace", "agent", version, True)
     assert isinstance(archive, RosterAgentPackageExport)
     archive.close()
 
@@ -448,10 +452,12 @@ def test_publish_orders_package_upload_authorization_and_redirect_without_secret
     apps.source = replace(apps.source, mode=mode, bound_agent_id="agent" if mode == "agent" else None)
     assert service.publish(CONTEXT, "app") == "https://creators.example.com"
     if mode == "agent":
-        assert transfers.calls == [("agent", "workspace", "agent", None)]
+        assert transfers.calls == [("agent", "workspace", "agent", None, False)]
         filename, payload = "agent.ifpkg", b"agent"
     else:
-        assert transfers.calls == [("package", CONTEXT, "app", AppExportOptions(format="ifpkg", include_secret=False))]
+        assert transfers.calls == [
+            ("package", CONTEXT, "app", AppExportOptions(format="ifpkg", include_secret=False), False)
+        ]
         filename, payload = "example.ifpkg", b"package"
     assert creators.calls == [("upload", filename, payload), ("authorize", "actor"), ("redirect", "claim", "code")]
     assert len(creators.uploads) == 1
@@ -1303,6 +1309,88 @@ def _call_ranker_from_summarizer(
         assert summarizer is not None
         summarizer.graph = json.dumps({"nodes": [_tool_node(ranker_provider_id, "rank")], "edges": list[object]()})
     return ranker_provider_id
+
+
+@pytest.mark.parametrize("agent", [False, True], ids=["workflow", "roster-agent"])
+def test_disabled_resource_retains_only_scoped_export_and_deletion(
+    app_services: AppServices, workspaces: Workspaces, sqlite_session_factory: sessionmaker[Session], agent: bool
+) -> None:
+    context = workspaces.source
+    lifecycle = AppLifecycleGateway(
+        session_factory=sqlite_session_factory,
+        stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+    )
+    app_id = workspaces.caller_app_id
+    if agent:
+        created = lifecycle.create(
+            context,
+            CreateAppParams(name="Roster", mode="agent"),
+            AppCreationSettings({"enable_site": False, "enable_api": False}, None),
+        )
+        app_id = created.id
+    with sqlite_session_factory.begin() as session:
+        if agent:
+            binding = session.scalars(select(Agent).where(Agent.app_id == app_id)).one()
+            binding.status = AgentStatus.DISABLED
+            assert session.get_one(App, app_id).status == AppStatus.NORMAL
+        else:
+            session.get_one(App, app_id).status = AppStatus.DISABLED
+    console = app_services.console
+    for operation in (
+        lambda: console.get(context, app_id),
+        lambda: console.copy(context, app_id, CopyAppParams()),
+        lambda: console.publish(context, app_id),
+        lambda: console.export(workspaces.target, app_id, AppExportOptions()),
+        lambda: lifecycle.delete(workspaces.target, app_id),
+    ):
+        with pytest.raises(ConsoleAppNotFoundError):
+            operation()
+    dsl = console.export(context, app_id, AppExportOptions(format="yaml"))
+    assert isinstance(dsl, str)
+    assert yaml.safe_load(dsl)["app"]["mode"] == ("agent" if agent else "workflow")
+    archive = console.export(context, app_id, AppExportOptions())
+    assert not isinstance(archive, str)
+    with archive, ZipFile(archive.archive) as package:
+        assert "manifest.yaml" in package.namelist()
+    lifecycle.delete(context, app_id)
+    with sqlite_session_factory() as session:
+        assert session.get(App, app_id) is None
+        if agent:
+            assert session.scalars(select(Agent.status).where(Agent.app_id == app_id)).one() == AgentStatus.ARCHIVED
+
+
+def test_management_exits_do_not_expose_a_hidden_runtime_app(
+    app_services: AppServices, workspaces: Workspaces, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    context = workspaces.source
+    with sqlite_session_factory.begin() as session:
+        hidden = App(
+            tenant_id=context.active_workspace_id,
+            name="Hidden",
+            mode=AppMode.AGENT,
+            enable_api=False,
+            enable_site=False,
+        )
+        session.add(hidden)
+        session.flush()
+        hidden_id = hidden.id
+        session.get_one(App, workspaces.caller_app_id).status = AppStatus.DISABLED
+        session.add(
+            Agent(
+                tenant_id=context.active_workspace_id,
+                name="Inline",
+                source=AgentSource.WORKFLOW,
+                scope=AgentScope.WORKFLOW_ONLY,
+                app_id=workspaces.caller_app_id,
+                backing_app_id=hidden_id,
+            )
+        )
+    with pytest.raises(ConsoleAppNotFoundError):
+        app_services.console.export(context, hidden_id, AppExportOptions())
+    with pytest.raises(ConsoleAppNotFoundError):
+        app_services.console.delete(context, hidden_id)
+    with sqlite_session_factory() as session:
+        assert session.get(App, hidden_id) is not None
 
 
 def test_export_bundles_the_pinned_workflow_and_its_tool_definition(

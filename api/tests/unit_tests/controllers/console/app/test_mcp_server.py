@@ -59,6 +59,7 @@ def admission(method: Callable[..., object]) -> Callable[..., object]:
     return unwrap(method, stop=lambda view: "inject_request_context" in view.__code__.co_qualname)
 
 
+@pytest.mark.usefixtures("app_query_services")
 class TestMcpServerAdmissionCases:
     @staticmethod
     @pytest.mark.parametrize("method", MUTATIONS)

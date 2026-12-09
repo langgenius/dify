@@ -51,6 +51,7 @@ def _service(recorder: _SpyRecorder) -> AppGenerateService:
     return AppGenerateService(
         knowledge_retrieval=create_autospec(KnowledgeRetriever, instance=True, spec_set=True),
         run_recency=recorder,
+        app_available=lambda _tenant_id, _app_id: True,
     )
 
 

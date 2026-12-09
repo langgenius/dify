@@ -24,6 +24,7 @@ from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.agent_roster_queries import find_agent_draft
 from repositories.agent.agent_runtime_app import create_workflow_only_agent, get_or_create_agent_build_conversation
 from repositories.agent.agent_skill_bindings import copy_agent_bindings
+from repositories.app.availability import agent_quota_disabled
 from repositories.app.console_repository import find_console_app
 from services.agent.app_composer_store import AgentComposerAgentMissingError, AgentComposerSnapshotMissingError
 from services.agent.workflow_composer_store import (
@@ -262,7 +263,8 @@ def find_workflow_composer_agent(
     agent_kind: AgentKind | None = None,
     for_update: bool = False,
 ) -> Agent | None:
-    """Load the tenant's Agent, or return None when the ID is absent or unavailable.
+    """Load the tenant's Agent, or return None for a missing ID. A disabled owner raises
+    AgentComposerAgentMissingError rather than being treated as an unbound node.
 
     Native Composer mutations pass a kind to exclude external Agents.
     Before a write the caller may lock and refresh the Agent without flushing
@@ -270,12 +272,18 @@ def find_workflow_composer_agent(
     """
     if not agent_id:
         return None
-    stmt = select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id)
+    stmt = select(Agent, agent_quota_disabled()).where(Agent.tenant_id == tenant_id, Agent.id == agent_id)
     if agent_kind is not None:
         stmt = stmt.where(Agent.agent_kind == agent_kind)
     if for_update:
         stmt = stmt.with_for_update().execution_options(populate_existing=True, autoflush=False)
-    return session.scalar(stmt.limit(1))
+    row = session.execute(stmt.limit(1)).one_or_none()
+    if row is None:
+        return None
+    agent, disabled = row
+    if disabled:
+        raise AgentComposerAgentMissingError
+    return agent
 
 
 def read_workflow_composer_state(

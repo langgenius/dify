@@ -1,6 +1,7 @@
 """Flask adapter for Console API admission."""
 
 from collections.abc import Callable, Sequence
+from enum import StrEnum, auto
 from functools import wraps
 from http import HTTPStatus
 from typing import Concatenate
@@ -11,6 +12,7 @@ from werkzeug.exceptions import Forbidden, Unauthorized
 from configs import dify_config
 from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACCheck, enforce_rbac_checks
 from controllers.console.admin import admin_required
+from controllers.console.app.error import AppNotFoundError
 from controllers.console.workspace.error import AccountNotInitializedError
 from controllers.console.wraps import (
     account_initialization_required,
@@ -24,6 +26,7 @@ from controllers.console.wraps import (
 from core.logging.context import get_request_id, get_trace_id
 from enums import DeploymentEdition
 from enums.account import TenantAccountRole
+from extensions.ext_application_services import application_services
 from extensions.ext_login import ACCOUNT_ONLY_ADMISSION_ATTR
 from libs.login import (
     current_account_with_tenant,
@@ -34,6 +37,8 @@ from libs.oauth_bearer import bearer_feature_required
 from libs.token import extract_console_cookie_token, is_admin_api_key_request
 from machinery.context import AccountRequestContext, RequestContext
 from models.account import AccountStatus
+from services.agent.errors import AgentNotFoundError
+from services.app.console_service import ConsoleAppNotFoundError
 from services.system_feature_service import SystemFeatureService
 
 
@@ -100,6 +105,14 @@ def console_email_registration_admission[T, **P, R](
     return setup_required(check_registration_features)
 
 
+class ConsoleTargetPolicy(StrEnum):
+    """Workspace use checks the named target. Catalog use admits the actual owner in its own query."""
+
+    WORKSPACE_USE = auto()
+    CATALOG_USE = auto()
+    EXPORT_OR_DELETE = auto()
+
+
 def console_account_admission[T, **P, R](
     *,
     editions: frozenset[DeploymentEdition] | None = None,
@@ -113,6 +126,7 @@ def console_account_admission[T, **P, R](
     allowed_roles: frozenset[TenantAccountRole] | None = None,
     rbac_checks: Sequence[RBACCheck] | None = None,
     require_active_workspace: bool = True,
+    target_policy: ConsoleTargetPolicy = ConsoleTargetPolicy.WORKSPACE_USE,
 ) -> Callable[
     [Callable[Concatenate[T, RequestContext, P], R]],
     Callable[Concatenate[T, P], R | Response],
@@ -121,7 +135,10 @@ def console_account_admission[T, **P, R](
 
     Checks run in a fixed order: setup, login/CSRF, optional account
     initialization, edition, license, feature and billing/rate-limit checks, role/RBAC
-    checks, then context construction.
+    checks, then context construction. Named App/Agent targets are checked after
+    authorization. Catalog handlers check the actual owning workspace in trial/preview admission.
+    Only management export and deletion may admit a disabled target;
+    that exception never changes identity, role, or resource permission checks.
 
     With ``require_active_workspace=False`` an account without a current workspace is admitted
     with an empty ``active_workspace_id``; role and RBAC checks cannot be combined with it.
@@ -161,6 +178,18 @@ def console_account_admission[T, **P, R](
                 request_id=get_request_id(),
                 trace_id=get_trace_id() or request.headers.get("X-Trace-Id"),
             )
+            app_id, agent_id = kwargs.get("app_id"), kwargs.get("agent_id")
+            if target_policy == ConsoleTargetPolicy.WORKSPACE_USE and (app_id is not None or agent_id is not None):
+                try:
+                    application_services().apps.console.require_available_target(
+                        request_context,
+                        app_id=str(app_id) if app_id is not None else None,
+                        agent_id=str(agent_id) if agent_id is not None else None,
+                    )
+                except ConsoleAppNotFoundError as exc:
+                    if agent_id is not None:
+                        raise AgentNotFoundError from exc
+                    raise AppNotFoundError from exc
             return view(self, request_context, *args, **kwargs)
 
         if rbac_checks is not None:

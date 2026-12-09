@@ -19,6 +19,7 @@ from models.agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
+from repositories.app.availability import agent_quota_disabled
 
 
 class WorkflowAgentBindingError(Exception):
@@ -91,6 +92,7 @@ class WorkflowAgentBindingResolver:
             agent_stmt = select(Agent).where(
                 Agent.tenant_id == tenant_id,
                 Agent.id == binding.agent_id,
+                ~agent_quota_disabled(),
             )
             if binding.binding_type == WorkflowAgentBindingType.ROSTER_AGENT:
                 agent_stmt = agent_stmt.where(

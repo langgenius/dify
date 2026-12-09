@@ -59,8 +59,12 @@ class RosterAgentPackageExporter:
         self._storage = storage_backend
         self._dependency_provider = dependency_provider or DependenciesAnalysisService.generate_dependencies
 
-    def export(self, *, tenant_id: str, agent_id: str, version_id: UUID | None) -> RosterAgentPackageExport:
-        app, resources = self.collect(tenant_id=tenant_id, agent_id=agent_id, version_id=version_id)
+    def export(
+        self, *, tenant_id: str, agent_id: str, version_id: UUID | None, include_disabled: bool = False
+    ) -> RosterAgentPackageExport:
+        app, resources = self.collect(
+            tenant_id=tenant_id, agent_id=agent_id, version_id=version_id, include_disabled=include_disabled
+        )
         return self._build_archive(app=app, resources=resources)
 
     def export_yaml(self, *, tenant_id: str, agent_id: str, version_id: UUID) -> str:
@@ -70,20 +74,26 @@ class RosterAgentPackageExporter:
             return AppDslService.export_dsl(app_model=app_model, session=session, version_id=version_id)
 
     @staticmethod
-    def _load_source(*, session: Session, tenant_id: str, agent_id: str) -> tuple[Agent, App]:
+    def _load_source(
+        *, session: Session, tenant_id: str, agent_id: str, include_disabled: bool = False
+    ) -> tuple[Agent, App]:
         """Resolve the admitted Roster Agent and its package App in the export session."""
-        source = find_roster_package_source(session, tenant_id=tenant_id, agent_id=agent_id)
+        source = find_roster_package_source(
+            session, tenant_id=tenant_id, agent_id=agent_id, include_disabled=include_disabled
+        )
         if source is None:
             raise AgentNotFoundError()
         return source
 
     def collect(
-        self, *, tenant_id: str, agent_id: str, version_id: UUID | None
+        self, *, tenant_id: str, agent_id: str, version_id: UUID | None, include_disabled: bool = False
     ) -> tuple[AgentAppDsl, AgentPackageResourceExporter]:
         """Collect configuration and resource references without serializing a package."""
         resources = AgentPackageResourceExporter(storage_backend=self._storage)
         with session_factory.create_session() as session:
-            agent, app_model = self._load_source(session=session, tenant_id=tenant_id, agent_id=agent_id)
+            agent, app_model = self._load_source(
+                session=session, tenant_id=tenant_id, agent_id=agent_id, include_disabled=include_disabled
+            )
 
             draft = None
             snapshot_id = agent.active_config_snapshot_id

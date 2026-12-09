@@ -41,7 +41,7 @@ from controllers.console.app.app import (
 )
 from controllers.console.app.response import app_detail_response
 from controllers.console.error import ApiKeyLimitExceededHTTPError
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import ConsoleTargetPolicy, console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
     model_validate,
@@ -545,6 +545,7 @@ class AgentAppApi(Resource):
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
+        target_policy=ConsoleTargetPolicy.EXPORT_OR_DELETE,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_DELETE, AgentId())],
     )
     def delete(self, request_context: RequestContext, agent_id: UUID) -> tuple[str, int]:

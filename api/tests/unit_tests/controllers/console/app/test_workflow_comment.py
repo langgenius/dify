@@ -54,6 +54,8 @@ from services.app.workflow_comment_service import (
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account
 
+pytestmark = pytest.mark.usefixtures("app_query_services")
+
 WORKSPACE_ID = "tenant-123"
 APP_ID = UUID("11111111-1111-1111-1111-111111111111")
 JAN_1_2024_NOON = datetime(2024, 1, 1, 12, 0, 0)

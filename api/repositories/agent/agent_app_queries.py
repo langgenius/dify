@@ -20,8 +20,10 @@ from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.agent_roster_queries import find_agent_draft
 
 
-def find_roster_package_source(session: Session, *, tenant_id: str, agent_id: str) -> tuple[Agent, App] | None:
-    """Load the tenant's active app-backed roster Agent and matching normal App for export.
+def find_roster_package_source(
+    session: Session, *, tenant_id: str, agent_id: str, include_disabled: bool = False
+) -> tuple[Agent, App] | None:
+    """Load the tenant's non-archived app-backed roster Agent and matching normal App for export.
 
     A distinct backing App identifies an incompatible package source. Return
     None for an unavailable source. The caller owns the loaded rows and session.
@@ -34,7 +36,7 @@ def find_roster_package_source(session: Session, *, tenant_id: str, agent_id: st
             Agent.tenant_id == tenant_id,
             Agent.scope == AgentScope.ROSTER,
             Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-            Agent.status == AgentStatus.ACTIVE,
+            Agent.status != AgentStatus.ARCHIVED if include_disabled else Agent.status == AgentStatus.ACTIVE,
             or_(Agent.backing_app_id == Agent.app_id, Agent.backing_app_id.is_(None)),
             App.mode == AppMode.AGENT,
             App.status == AppStatus.NORMAL,
@@ -64,31 +66,23 @@ def get_app_backing_agent(
     return session.scalar(stmt)
 
 
-def get_roster_agent_app(session: Session, *, tenant_id: str, agent_id: str) -> App | None:
-    """Return the normal Agent App for a non-archived app-backed roster Agent, or None.
+def get_roster_agent_app(
+    session: Session, *, tenant_id: str, agent_id: str, include_disabled: bool = False
+) -> App | None:
+    """Return an active app-backed Roster Agent's normal App; deletion may include a disabled owner.
 
     Both records must belong to the given tenant. The caller owns the Session
     and its transaction; this query never creates or changes either record.
     """
-    agent = session.scalar(
-        select(Agent)
+    return session.scalar(
+        select(App)
+        .join(Agent, (Agent.app_id == App.id) & (Agent.tenant_id == App.tenant_id))
         .where(
             Agent.tenant_id == tenant_id,
             Agent.id == agent_id,
             Agent.scope == AgentScope.ROSTER,
             Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-            Agent.app_id.is_not(None),
-            Agent.status != AgentStatus.ARCHIVED,
-        )
-        .limit(1)
-    )
-    if agent is None or agent.app_id is None:
-        return None
-    return session.scalar(
-        select(App)
-        .where(
-            App.tenant_id == tenant_id,
-            App.id == agent.app_id,
+            Agent.status != AgentStatus.ARCHIVED if include_disabled else Agent.status == AgentStatus.ACTIVE,
             App.mode == AppMode.AGENT,
             App.status == AppStatus.NORMAL,
         )

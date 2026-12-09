@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from core.memory.token_buffer_memory import PreparedHistory, TokenBufferMemory
 from models import Account, App, AppModelConfig, Conversation, EndUser, Message, MessageFile
-from models.enums import FeedbackFromSource, FeedbackRating
+from models.enums import AppStatus, FeedbackFromSource, FeedbackRating
 from models.model import AppMode, InstalledApp, MessageFeedback, load_annotation_reply_config
 from repositories.conversation_access import (
     conversation_actor_scope,
@@ -487,8 +487,8 @@ class MessageRepository:
     ) -> MoreLikeThisSource:
         with self._session_factory() as session:
             app = self._get_app(session, app_id=app_id, tenant_id=app_owner_tenant_id)
-            if app is None:
-                raise AppDefinitionUnavailableError(f"App {app_id} no longer exists in workspace {app_owner_tenant_id}")
+            if app is None or app.status != AppStatus.NORMAL:
+                raise AppDefinitionUnavailableError("App unavailable")
             if app.mode != AppMode.COMPLETION:
                 raise MoreLikeThisNotCompletionError(f"App {app_id} is not a completion app")
 
@@ -564,6 +564,7 @@ class MessageRepository:
                     App.id == app_id,
                     App.tenant_id == app_owner_tenant_id,
                     App.mode == AppMode.COMPLETION,
+                    App.status == AppStatus.NORMAL,
                     AppModelConfig.id == model_config_id,
                 )
             )

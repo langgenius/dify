@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from machinery.context import RequestContext
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
+from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig
 from repositories.agent.agent_app_repository import AgentAppRepository
 from services.agent.agent_app_contracts import AgentAppNotFoundError
@@ -90,6 +91,18 @@ def test_runtime_app_creation_commits_all_records_and_reuses_them(
         assert not app.enable_api
         assert not app.enable_site
         assert agent.scope == AgentScope.WORKFLOW_ONLY
+
+
+@pytest.mark.usefixtures("_inline_agent")
+def test_disabled_workflow_cannot_materialize_inline_runtime(sqlite_session_factory: sessionmaker[Session]) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            make_app(app_id="workflow-app", tenant_id="tenant-1", mode=AppMode.WORKFLOW, status=AppStatus.DISABLED)
+        )
+    with pytest.raises(AgentAppNotFoundError):
+        resolve_runtime_app(sqlite_session_factory, "repository")
+    with sqlite_session_factory() as session:
+        assert session.get_one(Agent, "inline-agent").backing_app_id is None
 
 
 @pytest.fixture(params=["config-insert", "commit"])

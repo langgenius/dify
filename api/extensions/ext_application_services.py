@@ -83,6 +83,7 @@ from repositories.annotation_import_job_repository import RedisAnnotationImportJ
 from repositories.annotation_reply_job_repository import RedisAnnotationReplyJobRepository
 from repositories.annotation_repository import AnnotationRepository
 from repositories.api_based_extension_repository import APIBasedExtensionRepository
+from repositories.app.availability import is_app_available
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.mcp_server_repository import AppMCPServerRepository
 from repositories.app.site_command_repository import AppSiteCommandRepository
@@ -668,7 +669,11 @@ def build_application_services(
         workspaces=workspace_repository,
         subscription_limits=FeatureService.has_knowledge_subscription_limits(deployment_edition=deployment_edition),
     )
-    app_generation = AppGenerateService(knowledge_retrieval=knowledge.retrieval, run_recency=apps.run_recency)
+    app_generation = AppGenerateService(
+        knowledge_retrieval=knowledge.retrieval,
+        run_recency=apps.run_recency,
+        app_available=lambda tenant_id, app_id: is_app_available(tenant_id, app_id, sessions=database_client),
+    )
     app_scoped_end_user_repository = AppScopedEndUserRepo(session_factory=database_client)
     app_scoped_end_users = AppScopedEndUserServices(
         commands=AppScopedEndUserService(end_users=app_scoped_end_user_repository),
