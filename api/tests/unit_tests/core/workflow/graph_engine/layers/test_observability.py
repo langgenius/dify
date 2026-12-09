@@ -310,3 +310,88 @@ class TestObservabilityLayerDisabledMode:
 
         spans = memory_span_exporter.get_finished_spans()
         assert len(spans) == 0
+
+
+def test_safe_json_dumps_masks_sensitive_segments_and_mapping_proxies() -> None:
+    import json
+    from types import MappingProxyType
+
+    from dify_graph.variables import SecretVariable, SegmentGroup, StringSegment
+    from extensions.otel.parser.base import safe_json_dumps
+
+    raw_secret = "synthetic-test-value"
+    secret_variable = SecretVariable(name="api_key", value=raw_secret)
+    secret_group = SegmentGroup(value=[StringSegment(value="Bearer "), secret_variable])
+
+    class _FallbackObj:
+        def __str__(self) -> str:
+            return "fallback-repr"
+
+    payload = MappingProxyType(
+        {
+            "variable": secret_variable,
+            "group": secret_group,
+            "nested": MappingProxyType({"token": secret_variable}),
+            "plain": StringSegment(value="hello"),
+            "fallback": _FallbackObj(),
+        }
+    )
+
+    serialized = safe_json_dumps(payload)
+
+    assert raw_secret not in serialized
+    assert json.loads(serialized) == {
+        "variable": secret_variable.log,
+        "group": f"Bearer {secret_variable.log}",
+        "nested": {"token": secret_variable.log},
+        "plain": "hello",
+        "fallback": "fallback-repr",
+    }
+
+
+@patch("core.app.workflow.layers.observability.dify_config.ENABLE_OTEL", True)
+@pytest.mark.usefixtures("mock_is_instrument_flag_enabled_false", "tracer_provider_with_memory_exporter")
+def test_otel_parsers_mask_sensitive_segments(
+    memory_span_exporter,
+    mock_start_node,
+    mock_retrieval_node,
+    mock_result_event,
+) -> None:
+    import json
+
+    from dify_graph.node_events.base import NodeRunResult
+    from dify_graph.variables import SecretVariable, SegmentGroup, StringSegment
+
+    raw_secret = "synthetic-test-value"
+    secret = SecretVariable(name="token", value=raw_secret)
+    group = SegmentGroup(value=[StringSegment(value="Bearer "), secret])
+
+    layer = ObservabilityLayer()
+    layer.on_graph_start()
+
+    mock_result_event.node_run_result = NodeRunResult(
+        inputs={"auth": group},
+        outputs={"token": secret},
+        process_data={},
+        metadata={},
+    )
+    layer.on_node_run_start(mock_start_node)
+    layer.on_node_run_end(mock_start_node, None, mock_result_event)
+
+    mock_result_event.node_run_result = NodeRunResult(
+        inputs={"query": secret},
+        outputs={},
+        process_data={},
+        metadata={},
+    )
+    layer.on_node_run_start(mock_retrieval_node)
+    layer.on_node_run_end(mock_retrieval_node, None, mock_result_event)
+
+    start_span, retrieval_span = memory_span_exporter.get_finished_spans()
+    assert json.loads(str(start_span.attributes["input.value"])) == {"auth": f"Bearer {secret.log}"}
+    assert json.loads(str(start_span.attributes["output.value"])) == {"token": secret.log}
+    assert retrieval_span.attributes["retrieval.query"] == secret.log
+    assert json.loads(str(retrieval_span.attributes["input.value"])) == {"query": secret.log}
+    for span in (start_span, retrieval_span):
+        for attr_value in span.attributes.values():
+            assert raw_secret not in str(attr_value)

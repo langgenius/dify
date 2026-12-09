@@ -50,7 +50,6 @@ from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.tool_manager import ToolManager
 from core.trigger.constants import TRIGGER_PLUGIN_NODE_TYPE
 from core.trigger.trigger_manager import TriggerManager
-from core.workflow.workflow_entry import WorkflowEntry
 from dify_graph.entities.pause_reason import HumanInputRequired
 from dify_graph.entities.workflow_start_reason import WorkflowStartReason
 from dify_graph.enums import (
@@ -64,7 +63,7 @@ from dify_graph.file import FILE_MODEL_IDENTITY, File
 from dify_graph.runtime import GraphRuntimeState
 from dify_graph.system_variable import SystemVariable
 from dify_graph.variables.segments import ArrayFileSegment, FileSegment, Segment
-from dify_graph.workflow_type_encoder import WorkflowRuntimeTypeConverter
+from dify_graph.workflow_type_encoder import WorkflowResponseTypeConverter
 from extensions.ext_database import db
 from libs.datetime_utils import naive_utc_now
 from models import Account, EndUser
@@ -141,7 +140,7 @@ class WorkflowResponseConverter:
                 # reusable without pinning new runs to a prior conversation.
                 continue
             inputs[f"sys.{field_name}"] = value
-        handled = WorkflowEntry.handle_special_values(inputs)
+        handled = WorkflowResponseTypeConverter().to_json_encodable(inputs)
         return dict(handled or {})
 
     def _ensure_workflow_run_id(self, workflow_run_id: str | None = None) -> str:
@@ -202,7 +201,7 @@ class WorkflowResponseConverter:
         if not mapping:
             return {}, False
 
-        normalized = WorkflowEntry.handle_special_values(dict(mapping))
+        normalized = WorkflowResponseTypeConverter().to_json_encodable(dict(mapping))
         if normalized is None:
             return None, False
 
@@ -213,8 +212,8 @@ class WorkflowResponseConverter:
     def _encode_outputs(outputs: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
         if outputs is None:
             return None
-        converter = WorkflowRuntimeTypeConverter()
-        return converter.to_json_encodable(outputs)
+        converter = WorkflowResponseTypeConverter()
+        return converter.to_json_encodable(dict(outputs))
 
     def workflow_start_to_stream_response(
         self,
@@ -261,7 +260,7 @@ class WorkflowResponseConverter:
         elapsed_time = (finished_at - started_at).total_seconds()
 
         outputs_mapping = graph_runtime_state.outputs or {}
-        encoded_outputs = WorkflowRuntimeTypeConverter().to_json_encodable(outputs_mapping)
+        encoded_outputs = WorkflowResponseTypeConverter().to_json_encodable(outputs_mapping)
 
         created_by: CreatedByDict | dict[str, object] = {}
         user = self._user
@@ -522,8 +521,7 @@ class WorkflowResponseConverter:
 
         inputs, inputs_truncated = self._truncate_mapping(event.inputs)
         process_data, process_data_truncated = self._truncate_mapping(event.process_data)
-        encoded_outputs = self._encode_outputs(event.outputs)
-        outputs, outputs_truncated = self._truncate_mapping(encoded_outputs)
+        outputs, outputs_truncated = self._truncate_mapping(event.outputs)
         metadata = self._merge_metadata(event.execution_metadata, snapshot)
 
         if isinstance(event, QueueNodeSucceededEvent):
@@ -581,8 +579,7 @@ class WorkflowResponseConverter:
 
         inputs, inputs_truncated = self._truncate_mapping(event.inputs)
         process_data, process_data_truncated = self._truncate_mapping(event.process_data)
-        encoded_outputs = self._encode_outputs(event.outputs)
-        outputs, outputs_truncated = self._truncate_mapping(encoded_outputs)
+        outputs, outputs_truncated = self._truncate_mapping(event.outputs)
         metadata = self._merge_metadata(event.execution_metadata, snapshot)
 
         return NodeRetryStreamResponse(
@@ -620,7 +617,7 @@ class WorkflowResponseConverter:
         workflow_execution_id: str,
         event: QueueIterationStartEvent,
     ) -> IterationNodeStartStreamResponse:
-        new_inputs, truncated = self._truncator.truncate_variable_mapping(event.inputs or {})
+        new_inputs, truncated = self._truncate_mapping(event.inputs or {})
         return IterationNodeStartStreamResponse(
             task_id=task_id,
             workflow_run_id=workflow_execution_id,
@@ -631,7 +628,7 @@ class WorkflowResponseConverter:
                 title=event.node_title,
                 created_at=int(time.time()),
                 extras={},
-                inputs=new_inputs,
+                inputs=new_inputs or {},
                 inputs_truncated=truncated,
                 metadata=event.metadata or {},
             ),
@@ -665,12 +662,8 @@ class WorkflowResponseConverter:
         workflow_execution_id: str,
         event: QueueIterationCompletedEvent,
     ) -> IterationNodeCompletedStreamResponse:
-        json_converter = WorkflowRuntimeTypeConverter()
-
-        new_inputs, inputs_truncated = self._truncator.truncate_variable_mapping(event.inputs or {})
-        new_outputs, outputs_truncated = self._truncator.truncate_variable_mapping(
-            json_converter.to_json_encodable(event.outputs) or {}
-        )
+        new_inputs, inputs_truncated = self._truncate_mapping(event.inputs or {})
+        new_outputs, outputs_truncated = self._truncate_mapping(event.outputs or {})
         return IterationNodeCompletedStreamResponse(
             task_id=task_id,
             workflow_run_id=workflow_execution_id,
@@ -679,11 +672,11 @@ class WorkflowResponseConverter:
                 node_id=event.node_id,
                 node_type=event.node_type,
                 title=event.node_title,
-                outputs=new_outputs,
+                outputs=new_outputs or {},
                 outputs_truncated=outputs_truncated,
                 created_at=int(time.time()),
                 extras={},
-                inputs=new_inputs,
+                inputs=new_inputs or {},
                 inputs_truncated=inputs_truncated,
                 status=WorkflowNodeExecutionStatus.SUCCEEDED
                 if event.error is None
@@ -700,7 +693,7 @@ class WorkflowResponseConverter:
     def workflow_loop_start_to_stream_response(
         self, *, task_id: str, workflow_execution_id: str, event: QueueLoopStartEvent
     ) -> LoopNodeStartStreamResponse:
-        new_inputs, truncated = self._truncator.truncate_variable_mapping(event.inputs or {})
+        new_inputs, truncated = self._truncate_mapping(event.inputs or {})
         return LoopNodeStartStreamResponse(
             task_id=task_id,
             workflow_run_id=workflow_execution_id,
@@ -711,7 +704,7 @@ class WorkflowResponseConverter:
                 title=event.node_title,
                 created_at=int(time.time()),
                 extras={},
-                inputs=new_inputs,
+                inputs=new_inputs or {},
                 inputs_truncated=truncated,
                 metadata=event.metadata or {},
             ),
@@ -748,11 +741,8 @@ class WorkflowResponseConverter:
         workflow_execution_id: str,
         event: QueueLoopCompletedEvent,
     ) -> LoopNodeCompletedStreamResponse:
-        json_converter = WorkflowRuntimeTypeConverter()
-        new_inputs, inputs_truncated = self._truncator.truncate_variable_mapping(event.inputs or {})
-        new_outputs, outputs_truncated = self._truncator.truncate_variable_mapping(
-            json_converter.to_json_encodable(event.outputs) or {}
-        )
+        new_inputs, inputs_truncated = self._truncate_mapping(event.inputs or {})
+        new_outputs, outputs_truncated = self._truncate_mapping(event.outputs or {})
         return LoopNodeCompletedStreamResponse(
             task_id=task_id,
             workflow_run_id=workflow_execution_id,
@@ -761,11 +751,11 @@ class WorkflowResponseConverter:
                 node_id=event.node_id,
                 node_type=event.node_type,
                 title=event.node_title,
-                outputs=new_outputs,
+                outputs=new_outputs or {},
                 outputs_truncated=outputs_truncated,
                 created_at=int(time.time()),
                 extras={},
-                inputs=new_inputs,
+                inputs=new_inputs or {},
                 inputs_truncated=inputs_truncated,
                 status=WorkflowNodeExecutionStatus.SUCCEEDED
                 if event.error is None

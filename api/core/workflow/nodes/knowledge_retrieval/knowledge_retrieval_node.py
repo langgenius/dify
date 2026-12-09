@@ -26,6 +26,7 @@ from dify_graph.nodes.base.node import Node
 from dify_graph.variables import (
     ArrayFileSegment,
     FileSegment,
+    SecretVariable,
     StringSegment,
 )
 from dify_graph.variables.segments import ArrayObjectSegment
@@ -91,7 +92,8 @@ class KnowledgeRetrievalNode(LLMUsageTrackingMixin, Node[KnowledgeRetrievalNodeD
         # extract variables
         if self._node_data.query_variable_selector:
             variable = self.graph_runtime_state.variable_pool.get(self._node_data.query_variable_selector)
-            if not isinstance(variable, StringSegment):
+            # SecretVariable inherits StringSegment on 1.13. Reject it before reading the query.
+            if not isinstance(variable, StringSegment) or isinstance(variable, SecretVariable):
                 return NodeRunResult(
                     status=WorkflowNodeExecutionStatus.FAILED,
                     inputs={},

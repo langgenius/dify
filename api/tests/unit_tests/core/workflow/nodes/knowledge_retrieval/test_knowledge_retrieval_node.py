@@ -20,7 +20,7 @@ from dify_graph.enums import WorkflowNodeExecutionStatus
 from dify_graph.model_runtime.entities.llm_entities import LLMUsage
 from dify_graph.runtime import GraphRuntimeState, VariablePool
 from dify_graph.system_variable import SystemVariable
-from dify_graph.variables import StringSegment
+from dify_graph.variables import SecretVariable, StringSegment
 from tests.workflow_test_utils import build_test_graph_init_params
 
 
@@ -252,19 +252,22 @@ class TestKnowledgeRetrievalNode:
         assert "result" in result.outputs
         assert mock_rag_retrieval.knowledge_retrieval.called
 
+    @pytest.mark.parametrize(
+        "query", [[1, 2, 3], SecretVariable(name="token", value="synthetic-test-value")], ids=["list", "secret"]
+    )
     def test_run_with_invalid_query_variable_type(
         self,
         mock_graph_init_params,
         mock_graph_runtime_state,
         mock_rag_retrieval,
         sample_node_data,
+        query,
     ):
-        """Test _run fails when query variable is not StringSegment."""
+        """Reject non-text and secret inputs before calling retrieval."""
         # Arrange
         query_selector = ["start", "query"]
 
-        # Add non-string variable to variable pool
-        mock_graph_runtime_state.variable_pool.add(query_selector, [1, 2, 3])
+        mock_graph_runtime_state.variable_pool.add(query_selector, query)
         sample_node_data.query_variable_selector = query_selector
 
         node_id = str(uuid.uuid4())
@@ -286,6 +289,8 @@ class TestKnowledgeRetrievalNode:
         # Assert
         assert result.status == WorkflowNodeExecutionStatus.FAILED
         assert "Query variable is not string type" in result.error
+        assert not result.inputs
+        mock_rag_retrieval.knowledge_retrieval.assert_not_called()
 
     def test_run_with_invalid_attachment_variable_type(
         self,
