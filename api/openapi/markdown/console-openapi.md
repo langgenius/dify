@@ -11681,7 +11681,7 @@ Set the malware scan policy of an Agent Knowledge Base
 | cursor | query |  | No | string |
 | limit | query |  | No | integer, <br>**Default:** 50 |
 | query | query |  | No | string |
-| status | query |  | No | string, <br>**Available values:** "disabled", "failed", "processing", "queued", "ready" |
+| status | query | The status the console filters the document list by. | No | string, <br>**Available values:** "disabled", "failed", "processing", "queued", "ready" |
 | control_space_id | path |  | Yes | string |
 
 #### Responses
@@ -12065,7 +12065,7 @@ Set the malware scan policy of an Agent Knowledge Base
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| window | query |  | No | string, <br>**Available values:** "24h", "30d", "7d", <br>**Default:** 24h |
+| window | query | How far back the overview counts. | No | string, <br>**Available values:** "24h", "30d", "7d", <br>**Default:** 24h |
 | control_space_id | path |  | Yes | string |
 
 #### Responses
@@ -12084,7 +12084,7 @@ Set the malware scan policy of an Agent Knowledge Base
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| window | query |  | No | string, <br>**Available values:** "24h", "30d", "7d", <br>**Default:** 24h |
+| window | query | How far back the overview counts. | No | string, <br>**Available values:** "24h", "30d", "7d", <br>**Default:** 24h |
 | control_space_id | path |  | Yes | string |
 
 #### Responses
@@ -12234,7 +12234,7 @@ Set the malware scan policy of an Agent Knowledge Base
 | ---- | ---------- | ----------- | -------- | ------ |
 | cursor | query |  | No | string |
 | limit | query |  | No | integer, <br>**Default:** 20 |
-| mode | query |  | No | string, <br>**Available values:** "deep", "fast", "research" |
+| mode | query | How deep a retrieval run searches a knowledge base. | No | string, <br>**Available values:** "deep", "fast", "research" |
 | state | query |  | No | string, <br>**Available values:** "canceled", "failed", "passed", "queued", "running" |
 | control_space_id | path |  | Yes | string |
 
@@ -12813,7 +12813,7 @@ Set the malware scan policy of an Agent Knowledge Base
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | Idempotency-Key | header | Stable key used to make the mutation safe to retry | Yes | string |
-| documents | query |  | No | string, <br>**Available values:** "cascade", "keep", <br>**Default:** cascade |
+| documents | query | Whether deleting a source deletes its documents too. | No | string, <br>**Available values:** "cascade", "keep", <br>**Default:** cascade |
 | control_space_id | path |  | Yes | string |
 | source_id | path |  | Yes | string |
 
@@ -13377,7 +13377,7 @@ Unknown query parameters and malformed cursors are answered 400.
 | ---- | ---------- | ----------- | -------- | ------ |
 | cursor | query |  | No | string |
 | limit | query |  | No | integer, <br>**Default:** 50 |
-| source | query |  | No | string, <br>**Available values:** "agent", "mcp", "retrieval_test", "service_api", "workflow" |
+| source | query | Where a recorded retrieval run was asked from. | No | string, <br>**Available values:** "agent", "mcp", "retrieval_test", "service_api", "workflow" |
 | control_space_id | path |  | Yes | string |
 
 #### Responses
@@ -14102,6 +14102,7 @@ Update account-level Step-by-step Tour state
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 204 | Pipeline template deleted |  |
+| 404 | Customized pipeline template not found | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [PATCH] /rag/pipeline/customized/templates/{template_id}
@@ -14122,6 +14123,7 @@ Update account-level Step-by-step Tour state
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 204 | Pipeline template updated |  |
+| 404 | Customized pipeline template not found | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /rag/pipeline/customized/templates/{template_id}
@@ -14151,6 +14153,7 @@ Update account-level Step-by-step Tour state
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 201 | RAG pipeline dataset import started | **application/json**: [RagPipelineImportResponse](#ragpipelineimportresponse)<br> |
+| 400 | Invalid template | **application/json**: [RagPipelineImportResponse](#ragpipelineimportresponse)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /rag/pipeline/empty-dataset
@@ -14236,7 +14239,7 @@ Update account-level Step-by-step Tour state
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| pipeline_id | path |  | Yes | string |
+| pipeline_id | path |  | Yes | string (uuid) |
 
 #### Responses
 
@@ -14273,6 +14276,7 @@ Update account-level Step-by-step Tour state
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [RagPipelineTransformResponse](#ragpipelinetransformresponse)<br> |
 | 404 | Dataset or pipeline not found | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [DatasetConcurrentUpdateError](#datasetconcurrentupdateerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /rag/pipelines/{pipeline_id}/customized/publish
@@ -14294,6 +14298,7 @@ Update account-level Step-by-step Tour state
 | ---- | ----------- | ------ |
 | 204 | Pipeline template published |  |
 | 404 | Pipeline, workflow, or dataset not found | **application/json**: [PipelineNotFoundError](#pipelinenotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [DatasetConcurrentUpdateError](#datasetconcurrentupdateerror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [GET] /rag/pipelines/{pipeline_id}/exports
@@ -14302,7 +14307,7 @@ Update account-level Step-by-step Tour state
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | include_secret | query | Whether to include secret values in the exported DSL | No | string, <br>**Default:** false |
-| pipeline_id | path |  | Yes | string |
+| pipeline_id | path |  | Yes | string (uuid) |
 
 #### Responses
 
@@ -15005,7 +15010,7 @@ a file-list variable takes a list of them.
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | pipeline_id | path |  | Yes | string (uuid) |
-| workflow_id | path |  | Yes | string |
+| workflow_id | path |  | Yes | string (uuid) |
 
 #### Responses
 
@@ -15023,7 +15028,7 @@ a file-list variable takes a list of them.
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | pipeline_id | path |  | Yes | string (uuid) |
-| workflow_id | path |  | Yes | string |
+| workflow_id | path |  | Yes | string (uuid) |
 
 #### Request Body
 
@@ -15047,7 +15052,7 @@ a file-list variable takes a list of them.
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
 | pipeline_id | path |  | Yes | string (uuid) |
-| workflow_id | path |  | Yes | string |
+| workflow_id | path |  | Yes | string (uuid) |
 
 #### Responses
 
@@ -33611,6 +33616,30 @@ JSON serialization preserves its public economy or high_quality value.
 | embedding | integer |  | No |
 | retrieval | integer |  | No |
 
+#### KnowledgeFSActivityAction
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSActivityAction | string |  |  |
+
+#### KnowledgeFSActivityActorType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSActivityActorType | string |  |  |
+
+#### KnowledgeFSActivityResourceType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSActivityResourceType | string |  |  |
+
+#### KnowledgeFSActivityResult
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSActivityResult | string |  |  |
+
 #### KnowledgeFSAdmittedQueryRequest
 
 | Name | Type | Description | Required |
@@ -33631,7 +33660,7 @@ JSON serialization preserves its public economy or high_quality value.
 | evidence_bundle_id | string |  | No |
 | id | string |  | Yes |
 | knowledge_space_id | string |  | Yes |
-| mode | string, <br>**Available values:** "auto", "deep", "fast", "research" | *Enum:* `"auto"`, `"deep"`, `"fast"`, `"research"` | Yes |
+| mode | [KnowledgeFSTraceMode](#knowledgefstracemode) |  | Yes |
 | query | string |  | Yes |
 | query_images | [ [KnowledgeFSQueryImageResponse](#knowledgefsqueryimageresponse) ] |  | No |
 | source | [KnowledgeFSTraceSource](#knowledgefstracesource) |  | No |
@@ -33645,7 +33674,7 @@ JSON serialization preserves its public economy or high_quality value.
 | metadata | object |  | Yes |
 | name | string |  | Yes |
 | started_at | dateTime |  | Yes |
-| status | string, <br>**Available values:** "error", "ok", "skipped" | *Enum:* `"error"`, `"ok"`, `"skipped"` | Yes |
+| status | [KnowledgeFSTraceStepStatus](#knowledgefstracestepstatus) |  | Yes |
 
 #### KnowledgeFSAppBindingListResponse
 
@@ -33678,9 +33707,11 @@ JSON serialization preserves its public economy or high_quality value.
 
 #### KnowledgeFSAppSpaceJoinType
 
+Which kind of app reads the knowledge base.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSAppSpaceJoinType | string |  |  |
+| KnowledgeFSAppSpaceJoinType | string | Which kind of app reads the knowledge base. |  |
 
 #### KnowledgeFSAsyncCrawlPreviewImportPayload
 
@@ -33721,6 +33752,36 @@ JSON serialization preserves its public economy or high_quality value.
 | sourceUrls | [ string ] |  | Yes |
 | syncPolicy | [KnowledgeFSDeferredSyncPolicyPayload](#knowledgefsdeferredsyncpolicypayload) |  | Yes |
 
+#### KnowledgeFSAttentionActionKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSAttentionActionKind | string |  |  |
+
+#### KnowledgeFSAttentionResourceType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSAttentionResourceType | string |  |  |
+
+#### KnowledgeFSAttentionRule
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSAttentionRule | string |  |  |
+
+#### KnowledgeFSAttentionSeverity
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSAttentionSeverity | string |  |  |
+
+#### KnowledgeFSAttentionStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSAttentionStatus | string |  |  |
+
 #### KnowledgeFSBackgroundTaskFailureResponse
 
 | Name | Type | Description | Required |
@@ -33731,6 +33792,14 @@ JSON serialization preserves its public economy or high_quality value.
 | error_message | string |  | Yes |
 | failure | [KnowledgeFSPublicFailureResponse](#knowledgefspublicfailureresponse) |  | Yes |
 | job_id | string |  | No |
+
+#### KnowledgeFSBackgroundTaskKind
+
+What a background task acts on: one document, many documents, or a source.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSBackgroundTaskKind | string | What a background task acts on: one document, many documents, or a source. |  |
 
 #### KnowledgeFSBackgroundTaskListQuery
 
@@ -33746,6 +33815,12 @@ JSON serialization preserves its public economy or high_quality value.
 | ---- | ---- | ----------- | -------- |
 | data | [ [KnowledgeFSBackgroundTaskResponse](#knowledgefsbackgroundtaskresponse) ] |  | Yes |
 | next_cursor | string |  | No |
+
+#### KnowledgeFSBackgroundTaskOperation
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSBackgroundTaskOperation | string |  |  |
 
 #### KnowledgeFSBackgroundTaskResponse
 
@@ -33764,7 +33839,7 @@ JSON serialization preserves its public economy or high_quality value.
 | failures | [ [KnowledgeFSBackgroundTaskFailureResponse](#knowledgefsbackgroundtaskfailureresponse) ] |  | No |
 | id | string |  | Yes |
 | knowledge_space_id | string |  | Yes |
-| operation | string, <br>**Available values:** "document_delete", "document_processing", "document_reindex", "document_upload", "source_bulk", "source_crawl_import", "source_crawl_preview", "source_online_document_import", "source_online_drive_import", "source_sync" | *Enum:* `"document_delete"`, `"document_processing"`, `"document_reindex"`, `"document_upload"`, `"source_bulk"`, `"source_crawl_import"`, `"source_crawl_preview"`, `"source_online_document_import"`, `"source_online_drive_import"`, `"source_sync"` | Yes |
+| operation | [KnowledgeFSBackgroundTaskOperation](#knowledgefsbackgroundtaskoperation) |  | Yes |
 | progress_completed | integer |  | Yes |
 | progress_failed | integer |  | Yes |
 | progress_percent | integer |  | Yes |
@@ -33772,9 +33847,15 @@ JSON serialization preserves its public economy or high_quality value.
 | semantic_enrichment | [KnowledgeFSSemanticEnrichmentResponse](#knowledgefssemanticenrichmentresponse) |  | No |
 | source_id | string |  | No |
 | source_title | string |  | No |
-| state | string, <br>**Available values:** "canceled", "completed", "failed", "queued", "running" | *Enum:* `"canceled"`, `"completed"`, `"failed"`, `"queued"`, `"running"` | Yes |
-| task_kind | string, <br>**Available values:** "document", "document_bulk", "source" | *Enum:* `"document"`, `"document_bulk"`, `"source"` | Yes |
+| state | [KnowledgeFSBackgroundTaskState](#knowledgefsbackgroundtaskstate) |  | Yes |
+| task_kind | [KnowledgeFSBackgroundTaskKind](#knowledgefsbackgroundtaskkind) |  | Yes |
 | updated_at | dateTime |  | Yes |
+
+#### KnowledgeFSBackgroundTaskState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSBackgroundTaskState | string |  |  |
 
 #### KnowledgeFSBadCaseCreatePayload
 
@@ -33801,9 +33882,15 @@ JSON serialization preserves its public economy or high_quality value.
 | reason | string |  | Yes |
 | replay_run_id | string |  | No |
 | revision | integer |  | Yes |
-| status | string, <br>**Available values:** "dismissed", "fixed", "open", "replaying" | *Enum:* `"dismissed"`, `"fixed"`, `"open"`, `"replaying"` | Yes |
+| status | [KnowledgeFSBadCaseStatus](#knowledgefsbadcasestatus) |  | Yes |
 | tags | [ string ] |  | Yes |
 | updated_at | dateTime |  | Yes |
+
+#### KnowledgeFSBadCaseStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSBadCaseStatus | string |  |  |
 
 #### KnowledgeFSBadCaseTraceReferenceResponse
 
@@ -33818,7 +33905,7 @@ JSON serialization preserves its public economy or high_quality value.
 | expected_revision | integer |  | Yes |
 | reason | string |  | No |
 | replay_run_id | string |  | No |
-| status | string, <br>**Available values:** "dismissed", "fixed", "open", "replaying" | *Enum:* `"dismissed"`, `"fixed"`, `"open"`, `"replaying"` | Yes |
+| status | [KnowledgeFSBadCaseStatus](#knowledgefsbadcasestatus) |  | Yes |
 | tags | [ string ] |  | No |
 
 #### KnowledgeFSBulkDeletionAcceptedItemResponse
@@ -33847,15 +33934,23 @@ JSON serialization preserves its public economy or high_quality value.
 | document_id | string |  | Yes |
 | error | [KnowledgeFSDurableDeletionErrorResponse](#knowledgefsdurabledeletionerrorresponse) |  | No |
 | job | [KnowledgeFSDurableDeletionJobResponse](#knowledgefsdurabledeletionjobresponse) |  | No |
-| status | string, <br>**Available values:** "accepted", "pending", "rejected" | *Enum:* `"accepted"`, `"pending"`, `"rejected"` | Yes |
+| status | [KnowledgeFSBulkDeletionStatus](#knowledgefsbulkdeletionstatus) |  | Yes |
 | status_url | string |  | No |
+
+#### KnowledgeFSBulkDeletionStatus
+
+What became of one document of a bulk deletion.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSBulkDeletionStatus | string | What became of one document of a bulk deletion. |  |
 
 #### KnowledgeFSBulkDocumentAvailabilityFailureResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | document_id | string |  | Yes |
-| status | string, <br>**Available values:** "conflict", "not_found" | *Enum:* `"conflict"`, `"not_found"` | Yes |
+| status | [KnowledgeFSDocumentAvailabilityFailureStatus](#knowledgefsdocumentavailabilityfailurestatus) |  | Yes |
 
 #### KnowledgeFSBulkDocumentAvailabilityItem
 
@@ -33914,10 +34009,22 @@ JSON serialization preserves its public economy or high_quality value.
 | failures | [ [KnowledgeFSBulkJobFailureResponse](#knowledgefsbulkjobfailureresponse) ] |  | No |
 | id | string |  | Yes |
 | knowledge_space_id | string |  | Yes |
-| status | string, <br>**Available values:** "canceled", "completed", "failed", "running" | *Enum:* `"canceled"`, `"completed"`, `"failed"`, `"running"` | Yes |
+| status | [KnowledgeFSBulkJobStatus](#knowledgefsbulkjobstatus) |  | Yes |
 | total_items | integer |  | Yes |
-| type | string, <br>**Available values:** "document_delete", "document_reindex", "document_upload" | *Enum:* `"document_delete"`, `"document_reindex"`, `"document_upload"` | Yes |
+| type | [KnowledgeFSBulkJobType](#knowledgefsbulkjobtype) |  | Yes |
 | updated_at | dateTime |  | Yes |
+
+#### KnowledgeFSBulkJobStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSBulkJobStatus | string |  |  |
+
+#### KnowledgeFSBulkJobType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSBulkJobType | string |  |  |
 
 #### KnowledgeFSBulkLogicalDocumentDeleteItemPayload
 
@@ -33932,23 +34039,43 @@ JSON serialization preserves its public economy or high_quality value.
 | ---- | ---- | ----------- | -------- |
 | documents | [ [KnowledgeFSBulkLogicalDocumentDeleteItemPayload](#knowledgefsbulklogicaldocumentdeleteitempayload) ] |  | Yes |
 
-#### KnowledgeFSControlSpacePermissionRole
+#### KnowledgeFSCompilationStage
+
+The last stage a compilation job reached.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSControlSpacePermissionRole | string |  |  |
+| KnowledgeFSCompilationStage | string | The last stage a compilation job reached. |  |
+
+#### KnowledgeFSConfigurationState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSConfigurationState | string |  |  |
+
+#### KnowledgeFSControlSpacePermissionRole
+
+A member's role on one knowledge base.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSControlSpacePermissionRole | string | A member's role on one knowledge base. |  |
 
 #### KnowledgeFSControlSpaceState
 
+Where Dify's record of a knowledge base stands; only ``active`` ones are bound to KnowledgeFS.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSControlSpaceState | string |  |  |
+| KnowledgeFSControlSpaceState | string | Where Dify's record of a knowledge base stands; only ``active`` ones are bound to KnowledgeFS. |  |
 
 #### KnowledgeFSControlSpaceVisibility
 
+Who in the workspace sees a knowledge base besides its owner.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSControlSpaceVisibility | string |  |  |
+| KnowledgeFSControlSpaceVisibility | string | Who in the workspace sees a knowledge base besides its owner. |  |
 
 #### KnowledgeFSCrawlImportPagePayload
 
@@ -34023,6 +34150,22 @@ JSON serialization preserves its public economy or high_quality value.
 | enabled | boolean |  | Yes |
 | mode | string, <br>**Available values:** "custom", "interval", "manual" | *Enum:* `"custom"`, `"interval"`, `"manual"` | Yes |
 
+#### KnowledgeFSDeletionMode
+
+Whether deleting a source deletes its documents too.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSDeletionMode | string | Whether deleting a source deletes its documents too. |  |
+
+#### KnowledgeFSDocumentAvailabilityFailureStatus
+
+Why one document of a bulk availability change was left unchanged.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSDocumentAvailabilityFailureStatus | string | Why one document of a bulk availability change was left unchanged. |  |
+
 #### KnowledgeFSDocumentAvailabilityPayload
 
 | Name | Type | Description | Required |
@@ -34035,6 +34178,14 @@ JSON serialization preserves its public economy or high_quality value.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | document_ids | [ string ] |  | Yes |
+
+#### KnowledgeFSDocumentChunkKind
+
+What a chunk holds.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSDocumentChunkKind | string | What a chunk holds. |  |
 
 #### KnowledgeFSDocumentChunkListQuery
 
@@ -34061,7 +34212,7 @@ JSON serialization preserves its public economy or high_quality value.
 | enabled | boolean |  | Yes |
 | end_offset | integer |  | No |
 | id | string |  | Yes |
-| kind | string, <br>**Available values:** "chunk", "image", "section", "summary", "table", <br>**Default:** chunk | *Enum:* `"chunk"`, `"image"`, `"section"`, `"summary"`, `"table"` | No |
+| kind | [KnowledgeFSDocumentChunkKind](#knowledgefsdocumentchunkkind) |  | No |
 | knowledge_space_id | string |  | Yes |
 | ordinal | integer |  | Yes |
 | parent_chunk_id | string |  | No |
@@ -34089,7 +34240,7 @@ JSON serialization preserves its public economy or high_quality value.
 | knowledge_space_id | string |  | Yes |
 | max_execution_attempts | integer |  | No |
 | run_state | string |  | No |
-| stage | string, <br>**Available values:** "canceled", "failed", "nodes_generated", "outline_built", "parsed", "projection_built", "published", "queued", "smoke_eval_passed" | *Enum:* `"canceled"`, `"failed"`, `"nodes_generated"`, `"outline_built"`, `"parsed"`, `"projection_built"`, `"published"`, `"queued"`, `"smoke_eval_passed"` | Yes |
+| stage | [KnowledgeFSCompilationStage](#knowledgefscompilationstage) |  | Yes |
 | updated_at | number |  | Yes |
 | version | integer |  | Yes |
 
@@ -34135,7 +34286,7 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | caption | string |  | No |
 | end_offset | integer |  | No |
 | id | string |  | Yes |
-| modality | string, <br>**Available values:** "code", "image", "page", "table" | *Enum:* `"code"`, `"image"`, `"page"`, `"table"` | Yes |
+| modality | [KnowledgeFSMultimodalModality](#knowledgefsmultimodalmodality) |  | Yes |
 | ocr_text | string |  | No |
 | page_number | integer |  | No |
 | parse_element_id | string |  | Yes |
@@ -34211,7 +34362,7 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | compilation_job | object |  | No |
 | document_id | string |  | No |
 | error | string |  | No |
-| status | string, <br>**Available values:** "disabled", "failed", "not_found", "pending", "queued" | *Enum:* `"disabled"`, `"failed"`, `"not_found"`, `"pending"`, `"queued"` | Yes |
+| status | [KnowledgeFSDocumentReindexStatus](#knowledgefsdocumentreindexstatus) |  | Yes |
 | status_url | string |  | No |
 
 #### KnowledgeFSDocumentReindexPayload
@@ -34228,6 +34379,14 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | bulk_job_id | string |  | Yes |
 | items | [ [KnowledgeFSDocumentReindexItemResponse](#knowledgefsdocumentreindexitemresponse) ] |  | Yes |
 | total | integer |  | Yes |
+
+#### KnowledgeFSDocumentReindexStatus
+
+What became of one document of a reindex request.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSDocumentReindexStatus | string | What became of one document of a reindex request. |  |
 
 #### KnowledgeFSDocumentResponse
 
@@ -34268,7 +34427,15 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | mime_type | string |  | Yes |
 | revision | integer |  | Yes |
 | size_bytes | integer |  | Yes |
-| state | string, <br>**Available values:** "active", "candidate", "failed", "superseded" | *Enum:* `"active"`, `"candidate"`, `"failed"`, `"superseded"` | Yes |
+| state | [KnowledgeFSDocumentRevisionState](#knowledgefsdocumentrevisionstate) |  | Yes |
+
+#### KnowledgeFSDocumentRevisionState
+
+Where one uploaded version of a document stands: only the ``active`` one is searched.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSDocumentRevisionState | string | Where one uploaded version of a document stands: only the ``active`` one is searched. |  |
 
 #### KnowledgeFSDocumentStagedUploadAcceptedResponse
 
@@ -34401,13 +34568,13 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | question_id | string |  | Yes |
 | row_index | integer |  | Yes |
 | similarity | number |  | No |
-| status | string, <br>**Available values:** "active", "draft" | *Enum:* `"active"`, `"draft"` | Yes |
+| status | [KnowledgeFSGoldenQuestionImportStatus](#knowledgefsgoldenquestionimportstatus) |  | Yes |
 
 #### KnowledgeFSGoldenQuestionBulkImportPayload
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| match_policy | string, <br>**Available values:** "all", "any", <br>**Default:** all | *Enum:* `"all"`, `"any"` | No |
+| match_policy | [KnowledgeFSGoldenQuestionMatchPolicy](#knowledgefsgoldenquestionmatchpolicy) |  | No |
 | minimum_similarity | number, <br>**Default:** 0.7 |  | No |
 | rows | [ [KnowledgeFSGoldenQuestionBulkImportRowPayload](#knowledgefsgoldenquestionbulkimportrowpayload) ] |  | Yes |
 
@@ -34456,12 +34623,26 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | evidence | string |  | Yes |
 | matched | boolean |  | Yes |
 
+#### KnowledgeFSGoldenQuestionImportStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSGoldenQuestionImportStatus | string |  |  |
+
 #### KnowledgeFSGoldenQuestionListResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | data | [ [KnowledgeFSGoldenQuestionResponse](#knowledgefsgoldenquestionresponse) ] |  | Yes |
 | next_cursor | string |  | No |
+
+#### KnowledgeFSGoldenQuestionMatchPolicy
+
+Whether a replay passes on ``all`` expected evidence or on ``any`` of it.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSGoldenQuestionMatchPolicy | string | Whether a replay passes on ``all`` expected evidence or on ``any`` of it. |  |
 
 #### KnowledgeFSGoldenQuestionPayload
 
@@ -34470,7 +34651,7 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | annotation | string |  | No |
 | evidence_text | string |  | No |
 | expected_evidence_ids | [ string ] |  | No |
-| match_policy | string, <br>**Available values:** "all", "any", <br>**Default:** all | *Enum:* `"all"`, `"any"` | No |
+| match_policy | [KnowledgeFSGoldenQuestionMatchPolicy](#knowledgefsgoldenquestionmatchpolicy) |  | No |
 | question | string |  | Yes |
 | source_bad_case_id | string |  | No |
 | tags | [ string ] |  | No |
@@ -34484,12 +34665,24 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | evidence_text | string |  | No |
 | expected_evidence_ids | [ string ] |  | No |
 | id | string |  | Yes |
-| match_policy | string, <br>**Available values:** "all", "any", <br>**Default:** all | *Enum:* `"all"`, `"any"` | No |
+| match_policy | [KnowledgeFSGoldenQuestionMatchPolicy](#knowledgefsgoldenquestionmatchpolicy) |  | No |
 | question | string |  | Yes |
-| status | string, <br>**Available values:** "active", "draft", "paused", "stale" | *Enum:* `"active"`, `"draft"`, `"paused"`, `"stale"` | Yes |
-| status_reason | string, <br>**Available values:** "source-deleted", "source-disabled" |  | No |
+| status | [KnowledgeFSGoldenQuestionStatus](#knowledgefsgoldenquestionstatus) |  | Yes |
+| status_reason | [KnowledgeFSGoldenQuestionStatusReason](#knowledgefsgoldenquestionstatusreason) |  | No |
 | tags | [ string ] |  | Yes |
 | updated_at | dateTime |  | Yes |
+
+#### KnowledgeFSGoldenQuestionStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSGoldenQuestionStatus | string |  |  |
+
+#### KnowledgeFSGoldenQuestionStatusReason
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSGoldenQuestionStatusReason | string |  |  |
 
 #### KnowledgeFSInitialOnlineDocumentSourcePayload
 
@@ -34691,10 +34884,18 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | provider_item_id | string |  | No |
 | row_version | integer |  | Yes |
 | source_id | string |  | No |
-| status | string, <br>**Available values:** "deleting", "failed", "pending", "ready" | *Enum:* `"deleting"`, `"failed"`, `"pending"`, `"ready"` | Yes |
+| status | [KnowledgeFSLogicalDocumentStatus](#knowledgefslogicaldocumentstatus) |  | Yes |
 | title | string |  | Yes |
 | updated_at | dateTime |  | Yes |
 | user_metadata | object |  | Yes |
+
+#### KnowledgeFSLogicalDocumentStatus
+
+Where a logical document stands.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSLogicalDocumentStatus | string | Where a logical document stands. |  |
 
 #### KnowledgeFSMemberBindingPayload
 
@@ -34714,7 +34915,7 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | name | string |  | Yes |
-| type | string, <br>**Available values:** "number", "string", "time" | *Enum:* `"number"`, `"string"`, `"time"` | Yes |
+| type | [KnowledgeFSMetadataFieldType](#knowledgefsmetadatafieldtype) |  | Yes |
 
 #### KnowledgeFSMetadataFieldDeleteQuery
 
@@ -34751,8 +34952,14 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | id | string |  | Yes |
 | name | string |  | Yes |
 | row_version | integer |  | Yes |
-| type | string, <br>**Available values:** "number", "string", "time" | *Enum:* `"number"`, `"string"`, `"time"` | Yes |
+| type | [KnowledgeFSMetadataFieldType](#knowledgefsmetadatafieldtype) |  | Yes |
 | updated_at | dateTime |  | Yes |
+
+#### KnowledgeFSMetadataFieldType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSMetadataFieldType | string |  |  |
 
 #### KnowledgeFSMetadataFieldUpdatePayload
 
@@ -34768,6 +34975,14 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | model | string |  | Yes |
 | plugin_id | string |  | Yes |
 | provider | string |  | Yes |
+
+#### KnowledgeFSMultimodalModality
+
+What kind of non-text content a manifest item is.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSMultimodalModality | string | What kind of non-text content a manifest item is. |  |
 
 #### KnowledgeFSOnlineDocumentWorkflowImportItemPayload
 
@@ -34815,7 +35030,21 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | id | string |  | No |
-| type | string, <br>**Available values:** "member", "system" | *Enum:* `"member"`, `"system"` | Yes |
+| type | [KnowledgeFSActivityActorType](#knowledgefsactivityactortype) |  | Yes |
+
+#### KnowledgeFSOverviewActivityListQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| action | [KnowledgeFSActivityAction](#knowledgefsactivityaction) |  | No |
+| actor_id | string |  | No |
+| actor_type | [KnowledgeFSActivityActorType](#knowledgefsactivityactortype) |  | No |
+| cursor | string |  | No |
+| from_at | string |  | No |
+| limit | integer, <br>**Default:** 50 |  | No |
+| resource_type | [KnowledgeFSActivityResourceType](#knowledgefsactivityresourcetype) |  | No |
+| result | [KnowledgeFSActivityResult](#knowledgefsactivityresult) |  | No |
+| to_at | string |  | No |
 
 #### KnowledgeFSOverviewActivityListResponse
 
@@ -34829,27 +35058,27 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | id | string |  | No |
-| type | string, <br>**Available values:** "document", "knowledge-space", "permission", "profile", "publication", "query", "source", "worker" | *Enum:* `"document"`, `"knowledge-space"`, `"permission"`, `"profile"`, `"publication"`, `"query"`, `"source"`, `"worker"` | Yes |
+| type | [KnowledgeFSActivityResourceType](#knowledgefsactivityresourcetype) |  | Yes |
 
 #### KnowledgeFSOverviewActivityResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| action | string, <br>**Available values:** "document.failed", "document.published", "permission.updated", "profile.published", "query.completed", "query.failed", "query.requested", "settings.updated", "source.failed", "source.synced", "worker.failed" | *Enum:* `"document.failed"`, `"document.published"`, `"permission.updated"`, `"profile.published"`, `"query.completed"`, `"query.failed"`, `"query.requested"`, `"settings.updated"`, `"source.failed"`, `"source.synced"`, `"worker.failed"` | Yes |
+| action | [KnowledgeFSActivityAction](#knowledgefsactivityaction) |  | Yes |
 | actor | [KnowledgeFSOverviewActivityActorResponse](#knowledgefsoverviewactivityactorresponse) |  | Yes |
 | details | object |  | Yes |
 | id | string |  | Yes |
 | occurred_at | dateTime |  | Yes |
 | resource | [KnowledgeFSOverviewActivityResourceResponse](#knowledgefsoverviewactivityresourceresponse) |  | Yes |
-| result | string, <br>**Available values:** "canceled", "failure", "pending", "success" | *Enum:* `"canceled"`, `"failure"`, `"pending"`, `"success"` | Yes |
+| result | [KnowledgeFSActivityResult](#knowledgefsactivityresult) |  | Yes |
 
 #### KnowledgeFSOverviewAttentionActionResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| kind | string, <br>**Available values:** "open-resource", "review-models", "review-permissions" | *Enum:* `"open-resource"`, `"review-models"`, `"review-permissions"` | Yes |
+| kind | [KnowledgeFSAttentionActionKind](#knowledgefsattentionactionkind) |  | Yes |
 | resource_id | string |  | No |
-| resource_type | string, <br>**Available values:** "document", "failed-query", "knowledge-space", "source" | *Enum:* `"document"`, `"failed-query"`, `"knowledge-space"`, `"source"` | Yes |
+| resource_type | [KnowledgeFSAttentionResourceType](#knowledgefsattentionresourcetype) |  | Yes |
 
 #### KnowledgeFSOverviewAttentionEvidenceResponse
 
@@ -34858,6 +35087,13 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | code | string |  | Yes |
 | observed_at | dateTime |  | Yes |
 | value | number<br>string |  | No |
+
+#### KnowledgeFSOverviewAttentionListQuery
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| include_dismissed | boolean |  | No |
+| limit | integer, <br>**Default:** 50 |  | No |
 
 #### KnowledgeFSOverviewAttentionListResponse
 
@@ -34870,7 +35106,7 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | id | string |  | Yes |
-| type | string, <br>**Available values:** "document", "failed-query", "knowledge-space", "source" | *Enum:* `"document"`, `"failed-query"`, `"knowledge-space"`, `"source"` | Yes |
+| type | [KnowledgeFSAttentionResourceType](#knowledgefsattentionresourcetype) |  | Yes |
 
 #### KnowledgeFSOverviewAttentionResponse
 
@@ -34883,9 +35119,9 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | knowledge_space_id | string |  | Yes |
 | resource | [KnowledgeFSOverviewAttentionResourceResponse](#knowledgefsoverviewattentionresourceresponse) |  | Yes |
 | revision | integer |  | Yes |
-| rule_id | string, <br>**Available values:** "failed-document", "low-quality-query", "model-readiness", "permission-readiness", "stale-source" | *Enum:* `"failed-document"`, `"low-quality-query"`, `"model-readiness"`, `"permission-readiness"`, `"stale-source"` | Yes |
-| severity | string, <br>**Available values:** "critical", "info", "warning" | *Enum:* `"critical"`, `"info"`, `"warning"` | Yes |
-| status | string, <br>**Available values:** "active", "dismissed", "resolved" | *Enum:* `"active"`, `"dismissed"`, `"resolved"` | Yes |
+| rule_id | [KnowledgeFSAttentionRule](#knowledgefsattentionrule) |  | Yes |
+| severity | [KnowledgeFSAttentionSeverity](#knowledgefsattentionseverity) |  | Yes |
+| status | [KnowledgeFSAttentionStatus](#knowledgefsattentionstatus) |  | Yes |
 | title | string |  | Yes |
 | updated_at | dateTime |  | Yes |
 
@@ -34902,7 +35138,7 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | codes | [ string ] |  | Yes |
-| state | string, <br>**Available values:** "degraded", "healthy", "unavailable", "unknown" | *Enum:* `"degraded"`, `"healthy"`, `"unavailable"`, `"unknown"` | Yes |
+| state | [KnowledgeFSOverviewHealthState](#knowledgefsoverviewhealthstate) |  | Yes |
 
 #### KnowledgeFSOverviewHealthComponentsResponse
 
@@ -34922,7 +35158,13 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | components | [KnowledgeFSOverviewHealthComponentsResponse](#knowledgefsoverviewhealthcomponentsresponse) |  | Yes |
 | generated_at | dateTime |  | Yes |
 | knowledge_space_id | string |  | Yes |
-| state | string, <br>**Available values:** "degraded", "healthy", "unavailable", "unknown" | *Enum:* `"degraded"`, `"healthy"`, `"unavailable"`, `"unknown"` | Yes |
+| state | [KnowledgeFSOverviewHealthState](#knowledgefsoverviewhealthstate) |  | Yes |
+
+#### KnowledgeFSOverviewHealthState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSOverviewHealthState | string |  |  |
 
 #### KnowledgeFSOverviewIndexCoverageResponse
 
@@ -34982,7 +35224,7 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | previous | [KnowledgeFSOverviewQueryOutcomeCountsResponse](#knowledgefsoverviewqueryoutcomecountsresponse) |  | Yes |
 | previous_since | dateTime |  | Yes |
 | since | dateTime |  | Yes |
-| window | string, <br>**Available values:** "24h", "30d", "7d" | *Enum:* `"24h"`, `"30d"`, `"7d"` | Yes |
+| window | [KnowledgeFSOverviewWindow](#knowledgefsoverviewwindow) |  | Yes |
 
 #### KnowledgeFSOverviewRateComparisonResponse
 
@@ -35016,13 +35258,21 @@ Accepted staged or legacy multipart upload, preserving both response shapes.
 | queries | [KnowledgeFSOverviewCountComparisonResponse](#knowledgefsoverviewcountcomparisonresponse) |  | Yes |
 | source_count | integer |  | Yes |
 | stale_source_count | integer |  | Yes |
-| window | string, <br>**Available values:** "24h", "30d", "7d" | *Enum:* `"24h"`, `"30d"`, `"7d"` | Yes |
+| window | [KnowledgeFSOverviewWindow](#knowledgefsoverviewwindow) |  | Yes |
+
+#### KnowledgeFSOverviewWindow
+
+How far back the overview counts.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSOverviewWindow | string | How far back the overview counts. |  |
 
 #### KnowledgeFSOverviewWindowQuery
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| window | string, <br>**Available values:** "24h", "30d", "7d", <br>**Default:** 24h | *Enum:* `"24h"`, `"30d"`, `"7d"` | No |
+| window | [KnowledgeFSOverviewWindow](#knowledgefsoverviewwindow) |  | No |
 
 #### KnowledgeFSPermissionListResponse
 
@@ -35073,7 +35323,7 @@ granted when the caller holds the dataset permission it maps to (see
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| defaultMode | string, <br>**Available values:** "deep", "fast", "research" | *Enum:* `"deep"`, `"fast"`, `"research"` | Yes |
+| defaultMode | [KnowledgeFSRetrievalMode](#knowledgefsretrievalmode) |  | Yes |
 | reasoningModel | [KnowledgeFSProfileModelSelection](#knowledgefsprofilemodelselection) |  | Yes |
 | rerank | [KnowledgeFSProductRerankProfile](#knowledgefsproductrerankprofile) |  | Yes |
 | scoreThreshold | [KnowledgeFSProductScoreThreshold](#knowledgefsproductscorethreshold) |  | Yes |
@@ -35084,25 +35334,49 @@ granted when the caller holds the dataset permission it maps to (see
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | enabled | boolean |  | Yes |
-| stage | string, <br>**Available values:** "mode-final", "rerank", <br>**Default:** mode-final | *Enum:* `"mode-final"`, `"rerank"` | No |
+| stage | [KnowledgeFSScoreThresholdStage](#knowledgefsscorethresholdstage) |  | No |
 | value | number |  | No |
+
+#### KnowledgeFSProfileKind
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSProfileKind | string |  |  |
+
+#### KnowledgeFSProfileMigrationCheckpoint
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSProfileMigrationCheckpoint | string |  |  |
+
+#### KnowledgeFSProfileMigrationRebuildScope
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSProfileMigrationRebuildScope | string |  |  |
 
 #### KnowledgeFSProfileMigrationResponse
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | candidate_publication_fingerprint | string |  | No |
-| changed_kind | string, <br>**Available values:** "embedding", "retrieval" | *Enum:* `"embedding"`, `"retrieval"` | Yes |
-| checkpoint | string, <br>**Available values:** "activated", "candidate-built", "evaluated", "queued" | *Enum:* `"activated"`, `"candidate-built"`, `"evaluated"`, `"queued"` | Yes |
+| changed_kind | [KnowledgeFSProfileKind](#knowledgefsprofilekind) |  | Yes |
+| checkpoint | [KnowledgeFSProfileMigrationCheckpoint](#knowledgefsprofilemigrationcheckpoint) |  | Yes |
 | completed_at | string |  | No |
 | created_at | dateTime |  | Yes |
 | error_code | string |  | No |
 | evaluation_summary | object |  | No |
 | id | string |  | Yes |
 | knowledge_space_id | string |  | Yes |
-| rebuild_scope | string, <br>**Available values:** "clone-publication", "full-page-index-summary-outline", "full-vector-space" | *Enum:* `"clone-publication"`, `"full-page-index-summary-outline"`, `"full-vector-space"` | Yes |
-| run_state | string, <br>**Available values:** "canceled", "failed", "queued", "running", "succeeded" | *Enum:* `"canceled"`, `"failed"`, `"queued"`, `"running"`, `"succeeded"` | Yes |
+| rebuild_scope | [KnowledgeFSProfileMigrationRebuildScope](#knowledgefsprofilemigrationrebuildscope) |  | Yes |
+| run_state | [KnowledgeFSProfileMigrationRunState](#knowledgefsprofilemigrationrunstate) |  | Yes |
 | updated_at | dateTime |  | Yes |
+
+#### KnowledgeFSProfileMigrationRunState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSProfileMigrationRunState | string |  |  |
 
 #### KnowledgeFSProfileModelSelection
 
@@ -35124,19 +35398,6 @@ granted when the caller holds the dataset permission it maps to (see
 | retryPolicy | string, <br>**Available values:** "after_configuration", "automatic", "manual", "never" | *Enum:* `"after_configuration"`, `"automatic"`, `"manual"`, `"never"` | Yes |
 | stage | string |  | No |
 | traceId | string |  | No |
-
-#### KnowledgeFSQualityListQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| cursor | string |  | No |
-| limit | integer, <br>**Default:** 50 |  | No |
-
-#### KnowledgeFSQualityReplayDetailQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| evidence_item_id | string |  | No |
 
 #### KnowledgeFSQualityReplayEmbeddingProvenance
 
@@ -35174,11 +35435,11 @@ granted when the caller holds the dataset permission it maps to (see
 | ---- | ---- | ----------- | -------- |
 | golden_question_id | string |  | Yes |
 | id | string |  | Yes |
-| match_policy | string, <br>**Available values:** "all", "any" | *Enum:* `"all"`, `"any"` | Yes |
+| match_policy | [KnowledgeFSGoldenQuestionMatchPolicy](#knowledgefsgoldenquestionmatchpolicy) |  | Yes |
 | ordinal | integer |  | Yes |
 | question | string |  | Yes |
 | result | [KnowledgeFSQualityReplayItemResult](#knowledgefsqualityreplayitemresult) |  | No |
-| state | string, <br>**Available values:** "canceled", "failed", "passed", "queued", "running" | *Enum:* `"canceled"`, `"failed"`, `"passed"`, `"queued"`, `"running"` | Yes |
+| state | [KnowledgeFSQualityReplayState](#knowledgefsqualityreplaystate) |  | Yes |
 
 #### KnowledgeFSQualityReplayItemResult
 
@@ -35187,15 +35448,6 @@ granted when the caller holds the dataset permission it maps to (see
 | evidence_diff | [KnowledgeFSQualityReplayEvidenceDiff](#knowledgefsqualityreplayevidencediff) |  | Yes |
 | metrics | [KnowledgeFSQualityReplayMetrics](#knowledgefsqualityreplaymetrics) |  | Yes |
 | passed | boolean |  | Yes |
-
-#### KnowledgeFSQualityReplayListQuery
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| cursor | string |  | No |
-| limit | integer, <br>**Default:** 20 |  | No |
-| mode | string, <br>**Available values:** "deep", "fast", "research" |  | No |
-| state | string, <br>**Available values:** "canceled", "failed", "passed", "queued", "running" |  | No |
 
 #### KnowledgeFSQualityReplayListResponse
 
@@ -35224,7 +35476,7 @@ granted when the caller holds the dataset permission it maps to (see
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | golden_question_ids | [ string ] |  | No |
-| mode | string, <br>**Available values:** "deep", "fast", "research" |  | No |
+| mode | [KnowledgeFSRetrievalMode](#knowledgefsretrievalmode) |  | No |
 | selection | string |  | No |
 
 #### KnowledgeFSQualityReplayProjectionProvenance
@@ -35251,10 +35503,10 @@ granted when the caller holds the dataset permission it maps to (see
 | id | string |  | Yes |
 | items | [ [KnowledgeFSQualityReplayItem](#knowledgefsqualityreplayitem) ] |  | Yes |
 | knowledge_space_id | string |  | Yes |
-| mode | string, <br>**Available values:** "deep", "fast", "research" | *Enum:* `"deep"`, `"fast"`, `"research"` | Yes |
+| mode | [KnowledgeFSRetrievalMode](#knowledgefsretrievalmode) |  | Yes |
 | provenance | [KnowledgeFSQualityReplayProvenance](#knowledgefsqualityreplayprovenance) |  | Yes |
 | revision | integer |  | Yes |
-| state | string, <br>**Available values:** "canceled", "failed", "passed", "queued", "running" | *Enum:* `"canceled"`, `"failed"`, `"passed"`, `"queued"`, `"running"` | Yes |
+| state | [KnowledgeFSQualityReplayState](#knowledgefsqualityreplaystate) |  | Yes |
 | summary | [KnowledgeFSQualityReplaySummary](#knowledgefsqualityreplaysummary) |  | Yes |
 | updated_at | dateTime |  | Yes |
 
@@ -35265,6 +35517,12 @@ granted when the caller holds the dataset permission it maps to (see
 | profile_revision | integer |  | Yes |
 | reasoning_model | string |  | Yes |
 | rerank_model | string |  | No |
+
+#### KnowledgeFSQualityReplayState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSQualityReplayState | string |  |  |
 
 #### KnowledgeFSQualityReplaySummary
 
@@ -35352,9 +35610,21 @@ the file name and a short-lived signed preview URL for files the caller still ow
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| code | string, <br>**Available values:** "binding_missing", "incompatible", "missing", "unavailable", "validation_failed" | *Enum:* `"binding_missing"`, `"incompatible"`, `"missing"`, `"unavailable"`, `"validation_failed"` | Yes |
-| field | string, <br>**Available values:** "embedding", "publication", "reasoning", "rerank" | *Enum:* `"embedding"`, `"publication"`, `"reasoning"`, `"rerank"` | Yes |
+| code | [KnowledgeFSReadinessIssueCode](#knowledgefsreadinessissuecode) |  | Yes |
+| field | [KnowledgeFSReadinessIssueField](#knowledgefsreadinessissuefield) |  | Yes |
 | retryable | boolean |  | Yes |
+
+#### KnowledgeFSReadinessIssueCode
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSReadinessIssueCode | string |  |  |
+
+#### KnowledgeFSReadinessIssueField
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSReadinessIssueField | string |  |  |
 
 #### KnowledgeFSRerankIntent
 
@@ -35496,6 +35766,14 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | document_id | string |  | Yes |
 | revision | integer |  | Yes |
 
+#### KnowledgeFSRetrievalMode
+
+How deep a retrieval run searches a knowledge base.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSRetrievalMode | string | How deep a retrieval run searches a knowledge base. |  |
+
 #### KnowledgeFSRetrievalProfileIntent
 
 | Name | Type | Description | Required |
@@ -35510,7 +35788,7 @@ the file name and a short-lived signed preview URL for files the caller still ow
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| default_mode | string, <br>**Available values:** "deep", "fast", "research" | *Enum:* `"deep"`, `"fast"`, `"research"` | Yes |
+| default_mode | [KnowledgeFSRetrievalMode](#knowledgefsretrievalmode) |  | Yes |
 | reasoning_model | [KnowledgeFSEmbeddingSettingsResponse](#knowledgefsembeddingsettingsresponse) |  | Yes |
 | rerank | [KnowledgeFSProductRerankProfile](#knowledgefsproductrerankprofile) |  | Yes |
 | revision | integer |  | No |
@@ -35525,6 +35803,12 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | stage | string, <br>**Available values:** "mode-final", "rerank", <br>**Default:** mode-final | *Enum:* `"mode-final"`, `"rerank"` | No |
 | value | number |  | No |
 
+#### KnowledgeFSScoreThresholdStage
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSScoreThresholdStage | string |  |  |
+
 #### KnowledgeFSSemanticEnrichmentResponse
 
 | Name | Type | Description | Required |
@@ -35536,8 +35820,14 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | nodes_total | integer |  | No |
 | provider_calls | integer |  | No |
 | provider_calls_maximum | integer |  | No |
-| state | string, <br>**Available values:** "disabled", "failed", "not_scheduled", "pending", "ready", "running" | *Enum:* `"disabled"`, `"failed"`, `"not_scheduled"`, `"pending"`, `"ready"`, `"running"` | Yes |
+| state | [KnowledgeFSSemanticEnrichmentState](#knowledgefssemanticenrichmentstate) |  | Yes |
 | updated_at | string |  | No |
+
+#### KnowledgeFSSemanticEnrichmentState
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSemanticEnrichmentState | string |  |  |
 
 #### KnowledgeFSSettingsPayload
 
@@ -35554,7 +35844,7 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | active_profile_available | boolean |  | Yes |
 | active_profile_revisions | [KnowledgeFSActiveProfileRevisions](#knowledgefsactiveprofilerevisions) |  | Yes |
 | capabilities | [KnowledgeFSReadinessCapabilities](#knowledgefsreadinesscapabilities) |  | Yes |
-| configuration_state | string, <br>**Available values:** "active", "pending-validation", "setup-required", "validation-failed" | *Enum:* `"active"`, `"pending-validation"`, `"setup-required"`, `"validation-failed"` | Yes |
+| configuration_state | [KnowledgeFSConfigurationState](#knowledgefsconfigurationstate) |  | Yes |
 | embedding | [KnowledgeFSEmbeddingSettingsResponse](#knowledgefsembeddingsettingsresponse) |  | Yes |
 | issues | [ [KnowledgeFSReadinessIssue](#knowledgefsreadinessissue) ] |  | Yes |
 | retrieval | [KnowledgeFSRetrievalSettingsResponse](#knowledgefsretrievalsettingsresponse) |  | Yes |
@@ -35573,11 +35863,35 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | ---- | ---- | ----------- | -------- |
 | session | [KnowledgeFSUploadSessionResponse](#knowledgefsuploadsessionresponse) |  | Yes |
 
+#### KnowledgeFSSourceAuthKind
+
+How a source connection proves itself to its provider.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSourceAuthKind | string | How a source connection proves itself to its provider. |  |
+
+#### KnowledgeFSSourceCapability
+
+What kind of content a source provider can import.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSourceCapability | string | What kind of content a source provider can import. |  |
+
+#### KnowledgeFSSourceConnectionAuthKind
+
+The ways a connection created from the console may prove itself; OAuth connections are made elsewhere.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSourceConnectionAuthKind | string | The ways a connection created from the console may prove itself; OAuth connections are made elsewhere. |  |
+
 #### KnowledgeFSSourceConnectionCreatePayload
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| authKind | string, <br>**Available values:** "api-key", "endpoint" | *Enum:* `"api-key"`, `"endpoint"` | Yes |
+| authKind | [KnowledgeFSSourceConnectionAuthKind](#knowledgefssourceconnectionauthkind) |  | Yes |
 | configuration | object |  | No |
 | credentials | object |  | Yes |
 | name | string |  | Yes |
@@ -35607,7 +35921,7 @@ the file name and a short-lived signed preview URL for files the caller still ow
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| auth_kind | string, <br>**Available values:** "api-key", "endpoint", "oauth2" | *Enum:* `"api-key"`, `"endpoint"`, `"oauth2"` | Yes |
+| auth_kind | [KnowledgeFSSourceAuthKind](#knowledgefssourceauthkind) |  | Yes |
 | configuration | object |  | Yes |
 | created_at | dateTime |  | Yes |
 | error_code | string |  | No |
@@ -35617,9 +35931,15 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | name | string |  | Yes |
 | provider_id | string |  | Yes |
 | scopes | [ string ] |  | Yes |
-| status | string, <br>**Available values:** "active", "error", "expired", "provisioning", "revoked" | *Enum:* `"active"`, `"error"`, `"expired"`, `"provisioning"`, `"revoked"` | Yes |
+| status | [KnowledgeFSSourceConnectionStatus](#knowledgefssourceconnectionstatus) |  | Yes |
 | updated_at | dateTime |  | Yes |
 | version | integer |  | Yes |
+
+#### KnowledgeFSSourceConnectionStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSourceConnectionStatus | string |  |  |
 
 #### KnowledgeFSSourceCrawlResponse
 
@@ -35643,8 +35963,8 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | metadata | object |  | No |
 | name | string |  | Yes |
 | permissionScope | [ string ] |  | No |
-| status | string, <br>**Available values:** "active", "disabled", "error", "syncing" |  | No |
-| type | string, <br>**Available values:** "connector", "object-storage", "upload", "web" | *Enum:* `"connector"`, `"object-storage"`, `"upload"`, `"web"` | Yes |
+| status | [KnowledgeFSSourceStatus](#knowledgefssourcestatus) |  | No |
+| type | [KnowledgeFSSourceType](#knowledgefssourcetype) |  | Yes |
 | uri | string |  | Yes |
 
 #### KnowledgeFSSourceCredentialTestResponse
@@ -35666,7 +35986,7 @@ the file name and a short-lived signed preview URL for files the caller still ow
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| documents | string, <br>**Available values:** "cascade", "keep", <br>**Default:** cascade | *Enum:* `"cascade"`, `"keep"` | No |
+| documents | [KnowledgeFSDeletionMode](#knowledgefsdeletionmode) |  | No |
 
 #### KnowledgeFSSourceEditOnlineDocumentSelectionPayload
 
@@ -35696,6 +36016,20 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | ---- | ---- | ----------- | -------- |
 | kind | string |  | Yes |
 | sourceUrls | [ string ] |  | Yes |
+
+#### KnowledgeFSSourceFieldFormat
+
+How the console asks for a string setting: hidden as a password, or as a URI.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSourceFieldFormat | string | How the console asks for a string setting: hidden as a password, or as a URI. |  |
+
+#### KnowledgeFSSourceFieldType
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSourceFieldType | string |  |  |
 
 #### KnowledgeFSSourceFileBucketResponse
 
@@ -35835,11 +36169,11 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | description | string |  | No |
-| format | string, <br>**Available values:** "password", "uri" |  | No |
+| format | [KnowledgeFSSourceFieldFormat](#knowledgefssourcefieldformat) |  | No |
 | name | string |  | Yes |
 | required | boolean |  | Yes |
 | secret | boolean |  | Yes |
-| type | string, <br>**Available values:** "boolean", "integer", "string" | *Enum:* `"boolean"`, `"integer"`, `"string"` | Yes |
+| type | [KnowledgeFSSourceFieldType](#knowledgefssourcefieldtype) |  | Yes |
 
 #### KnowledgeFSSourceProviderListResponse
 
@@ -35851,9 +36185,9 @@ the file name and a short-lived signed preview URL for files the caller still ow
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| auth_kinds | [ string, <br>**Available values:** "api-key", "endpoint", "oauth2" ] |  | Yes |
+| auth_kinds | [ [KnowledgeFSSourceAuthKind](#knowledgefssourceauthkind) ] |  | Yes |
 | available | boolean |  | Yes |
-| capabilities | [ string, <br>**Available values:** "online-document", "online-drive", "website-crawl" ] |  | Yes |
+| capabilities | [ [KnowledgeFSSourceCapability](#knowledgefssourcecapability) ] |  | Yes |
 | configuration | [ [KnowledgeFSSourceProviderFieldResponse](#knowledgefssourceproviderfieldresponse) ] |  | Yes |
 | display_name | string |  | Yes |
 | id | string |  | Yes |
@@ -35872,13 +36206,21 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | metadata | object |  | Yes |
 | name | string |  | Yes |
 | permission_scope | [ string ] |  | Yes |
-| status | string, <br>**Available values:** "active", "disabled", "error", "syncing" | *Enum:* `"active"`, `"disabled"`, `"error"`, `"syncing"` | Yes |
+| status | [KnowledgeFSSourceStatus](#knowledgefssourcestatus) |  | Yes |
 | sync_policy | [KnowledgeFSSourceSyncPolicyResponse](#knowledgefssourcesyncpolicyresponse) |  | No |
 | sync_workflow | [KnowledgeFSSourceWorkflowResponse](#knowledgefssourceworkflowresponse) |  | No |
-| type | string, <br>**Available values:** "connector", "object-storage", "upload", "web" | *Enum:* `"connector"`, `"object-storage"`, `"upload"`, `"web"` | Yes |
+| type | [KnowledgeFSSourceType](#knowledgefssourcetype) |  | Yes |
 | updated_at | dateTime |  | Yes |
 | uri | string |  | Yes |
 | version | integer |  | Yes |
+
+#### KnowledgeFSSourceStatus
+
+Where a source stands: ``error`` means its last import or sync failed.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSourceStatus | string | Where a source stands: ``error`` means its last import or sync failed. |  |
 
 #### KnowledgeFSSourceSyncPolicyPayload
 
@@ -35900,11 +36242,19 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | expected_source_version | integer |  | Yes |
 | id | string |  | Yes |
 | knowledge_space_id | string |  | Yes |
-| mode | string, <br>**Available values:** "custom", "interval", "manual" | *Enum:* `"custom"`, `"interval"`, `"manual"` | Yes |
+| mode | [KnowledgeFSSyncPolicyMode](#knowledgefssyncpolicymode) |  | Yes |
 | next_run_at | string |  | No |
 | revision | integer |  | Yes |
 | source_id | string |  | Yes |
 | updated_at | dateTime |  | Yes |
+
+#### KnowledgeFSSourceType
+
+Where a source's content comes from.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSourceType | string | Where a source's content comes from. |  |
 
 #### KnowledgeFSSourceUpdatePayload
 
@@ -35915,7 +36265,7 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | name | string |  | No |
 | providerParameters | object |  | No |
 | selection | [KnowledgeFSSourceEditWebsiteSelectionPayload](#knowledgefssourceeditwebsiteselectionpayload)<br>[KnowledgeFSSourceEditOnlineDocumentSelectionPayload](#knowledgefssourceeditonlinedocumentselectionpayload)<br>[KnowledgeFSSourceEditOnlineDriveSelectionPayload](#knowledgefssourceeditonlinedriveselectionpayload) |  | No |
-| status | string, <br>**Available values:** "active", "disabled", "error", "syncing" |  | No |
+| status | [KnowledgeFSSourceStatus](#knowledgefssourcestatus) |  | No |
 | syncAfterUpdate | boolean |  | No |
 | syncPolicy | [KnowledgeFSSourceEditSyncPolicyPayload](#knowledgefssourceeditsyncpolicypayload) |  | No |
 | uri | string |  | No |
@@ -36088,7 +36438,19 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | file_name | string |  | Yes |
 | id | string |  | Yes |
 | size_bytes | integer |  | Yes |
-| status | string, <br>**Available values:** "aborted", "claimed", "claiming", "expired", "failed", "uploaded" | *Enum:* `"aborted"`, `"claimed"`, `"claiming"`, `"expired"`, `"failed"`, `"uploaded"` | Yes |
+| status | [KnowledgeFSStagedUploadStatus](#knowledgefsstageduploadstatus) |  | Yes |
+
+#### KnowledgeFSStagedUploadStatus
+
+Where a file staged in the workspace stands on its way into one knowledge base.
+
+``uploaded`` waits for a claim; ``claiming`` is a claim under way; ``claimed`` is final once
+KnowledgeFS accepted the file; ``failed`` waits for a retried claim; ``aborted`` and
+``expired`` are final and no longer hold the file.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSStagedUploadStatus | string | Where a file staged in the workspace stands on its way into one knowledge base.  ``uploaded`` waits for a claim; ``claiming`` is a claim under way; ``claimed`` is final once KnowledgeFS accepted the file; ``failed`` waits for a retried claim; ``aborted`` and ``expired`` are final and no longer hold the file. |  |
 
 #### KnowledgeFSStreamCapabilityPayload
 
@@ -36104,6 +36466,14 @@ the file name and a short-lived signed preview URL for files the caller still ow
 | operation_id | string |  | Yes |
 | token | string |  | Yes |
 | url | string |  | Yes |
+
+#### KnowledgeFSSyncPolicyMode
+
+When a source syncs: only on request, on KnowledgeFS's interval, or on its own interval.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSSyncPolicyMode | string | When a source syncs: only on request, on KnowledgeFS's interval, or on its own interval. |  |
 
 #### KnowledgeFSTechnicalSummary
 
@@ -36289,12 +36659,11 @@ Query of the scans list; ``cursor`` is the previous page's ``nextCursor``. Unkno
 | findings | [ [KnowledgeFSTidyFindingCountResponse](#knowledgefstidyfindingcountresponse) ] |  | Yes |
 | modelCalls | integer |  | Yes |
 
-#### KnowledgeFSTraceEntriesQuery
+#### KnowledgeFSTraceEntryKind
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| cursor | string |  | No |
-| limit | integer, <br>**Default:** 100 |  | No |
+| KnowledgeFSTraceEntryKind | string |  |  |
 
 #### KnowledgeFSTraceEntryListResponse
 
@@ -36311,7 +36680,7 @@ Query of the scans list; ``cursor`` is the previous page's ``nextCursor``. Unkno
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| kind | string, <br>**Available values:** "directory", "resource" | *Enum:* `"directory"`, `"resource"` | Yes |
+| kind | [KnowledgeFSTraceEntryKind](#knowledgefstraceentrykind) |  | Yes |
 | metadata | object |  | Yes |
 | name | string |  | Yes |
 | path | string |  | Yes |
@@ -36325,6 +36694,14 @@ Query of the scans list; ``cursor`` is the previous page's ``nextCursor``. Unkno
 | ---- | ---- | ----------- | -------- |
 | data | [ [KnowledgeFSTraceResponse](#knowledgefstraceresponse) ] |  | Yes |
 | next_cursor | string |  | No |
+
+#### KnowledgeFSTraceMode
+
+The retrieval mode a run was asked with; ``auto`` left the choice to KnowledgeFS.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSTraceMode | string | The retrieval mode a run was asked with; ``auto`` left the choice to KnowledgeFS. |  |
 
 #### KnowledgeFSTraceProfileResponse
 
@@ -36349,7 +36726,7 @@ Query of the scans list; ``cursor`` is the previous page's ``nextCursor``. Unkno
 | evidence_state | string |  | No |
 | final_score | number |  | No |
 | id | string |  | Yes |
-| mode | string, <br>**Available values:** "auto", "deep", "fast", "research" | *Enum:* `"auto"`, `"deep"`, `"fast"`, `"research"` | Yes |
+| mode | [KnowledgeFSTraceMode](#knowledgefstracemode) |  | Yes |
 | open_bad_case_id | string |  | No |
 | profile | [KnowledgeFSTraceProfileResponse](#knowledgefstraceprofileresponse) |  | Yes |
 | query | string |  | Yes |
@@ -36369,9 +36746,11 @@ Query of the scans list; ``cursor`` is the previous page's ``nextCursor``. Unkno
 
 #### KnowledgeFSTraceSource
 
+Where a recorded retrieval run was asked from.
+
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| KnowledgeFSTraceSource | string |  |  |
+| KnowledgeFSTraceSource | string | Where a recorded retrieval run was asked from. |  |
 
 #### KnowledgeFSTraceStageResponse
 
@@ -36379,7 +36758,13 @@ Query of the scans list; ``cursor`` is the previous page's ``nextCursor``. Unkno
 | ---- | ---- | ----------- | -------- |
 | candidate_count | integer |  | No |
 | name | string |  | Yes |
-| status | string, <br>**Available values:** "error", "ok", "skipped" | *Enum:* `"error"`, `"ok"`, `"skipped"` | Yes |
+| status | [KnowledgeFSTraceStepStatus](#knowledgefstracestepstatus) |  | Yes |
+
+#### KnowledgeFSTraceStepStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSTraceStepStatus | string |  |  |
 
 #### KnowledgeFSUpgradeBlockReason
 
@@ -36536,6 +36921,14 @@ Query of the scans list; ``cursor`` is the previous page's ``nextCursor``. Unkno
 | session | [KnowledgeFSUploadSessionResponse](#knowledgefsuploadsessionresponse) |  | Yes |
 | upload | [KnowledgeFSPresignedUploadResponse](#knowledgefspresigneduploadresponse) |  | No |
 
+#### KnowledgeFSUploadSessionMode
+
+How the client sends the file's bytes in an upload session.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSUploadSessionMode | string | How the client sends the file's bytes in an upload session. |  |
+
 #### KnowledgeFSUploadSessionMutationResponse
 
 | Name | Type | Description | Required |
@@ -36560,10 +36953,16 @@ Query of the scans list; ``cursor`` is the previous page's ``nextCursor``. Unkno
 | expected_size_bytes | integer |  | Yes |
 | expires_at | integer |  | Yes |
 | id | string |  | Yes |
-| mode | string, <br>**Available values:** "multipart", "single", "small_fallback" | *Enum:* `"multipart"`, `"single"`, `"small_fallback"` | Yes |
+| mode | [KnowledgeFSUploadSessionMode](#knowledgefsuploadsessionmode) |  | Yes |
 | multipart_part_count | integer |  | No |
 | multipart_part_size_bytes | integer |  | No |
-| status | string, <br>**Available values:** "aborted", "aborting", "completed", "completing", "creating", "expired", "failed", "ready" | *Enum:* `"aborted"`, `"aborting"`, `"completed"`, `"completing"`, `"creating"`, `"expired"`, `"failed"`, `"ready"` | Yes |
+| status | [KnowledgeFSUploadSessionStatus](#knowledgefsuploadsessionstatus) |  | Yes |
+
+#### KnowledgeFSUploadSessionStatus
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| KnowledgeFSUploadSessionStatus | string |  |  |
 
 #### KnowledgeFileInfo
 

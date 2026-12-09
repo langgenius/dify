@@ -23,7 +23,7 @@ const Crawling = ({ className = '', crawledNum, totalNum }: Props) => {
           <div className="py-1.25" key={index}>
             <span
               aria-hidden
-              className="i-custom-public-other-row-struct h-12 w-156 text-text-quaternary"
+              className="i-custom-public-other-row-struct h-12 w-full max-w-156 text-text-quaternary"
             />
           </div>
         ))}

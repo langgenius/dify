@@ -365,6 +365,7 @@ export const post6 = oc
   })
   .input(z.object({ params: zPostRagPipelinesTransformDatasetsByDatasetIdPath }))
   .output(zPostRagPipelinesTransformDatasetsByDatasetIdResponse)
+  .errors({ dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError } })
 
 export const byDatasetId = {
   post: post6,
@@ -394,7 +395,10 @@ export const post7 = oc
     }),
   )
   .output(zPostRagPipelinesByPipelineIdCustomizedPublishResponse)
-  .errors({ pipeline_not_found: { status: 404, data: zPipelineNotFoundError } })
+  .errors({
+    dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError },
+    pipeline_not_found: { status: 404, data: zPipelineNotFoundError },
+  })
 
 export const publish = {
   post: post7,

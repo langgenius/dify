@@ -572,6 +572,7 @@ export { post6Errors as 'POST /auth/plugin/datasource/{provider_id}' } from './a
 export { post6Errors as 'POST /datasets/notion-indexing-estimate' } from './datasets/errors.gen.ts'
 export { post6Errors as 'POST /installed-apps/{installed_app_id}/connections/preflight' } from './installed-apps/errors.gen.ts'
 export { post6Errors as 'POST /knowledge-fs/spaces/{control_space_id}/background-tasks/{task_kind}/{task_id}/cancel' } from './knowledge-fs/errors.gen.ts'
+export { post6Errors as 'POST /rag/pipelines/transform/datasets/{dataset_id}' } from './rag/errors.gen.ts'
 export { post6Errors as 'POST /snippets/{snippet_id}/workflows/draft/nodes/{node_id}/agent-composer/save-to-roster' } from './snippets/errors.gen.ts'
 export { post6Errors as 'POST /trial-apps/{app_id}/remote-files/upload' } from './trial-apps/errors.gen.ts'
 export { post6Errors as 'POST /{evaluate_target_type}/{evaluate_target_id}/evaluation/template-columns' } from './evaluate-target-type/errors.gen.ts'

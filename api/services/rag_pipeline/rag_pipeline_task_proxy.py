@@ -20,6 +20,11 @@ from services.file_service import FileService
 logger = logging.getLogger(__name__)
 
 
+def dispatch_pipeline_jobs(jobs: Sequence[RagPipelineInvokeEntity], *, files: FileService) -> None:
+    first = jobs[0]
+    RagPipelineTaskProxy(first.tenant_id, first.user_id, jobs, files=files).delay()
+
+
 class RagPipelineTaskProxy:
     # Default uploaded file name for rag pipeline invoke entities
     _RAG_PIPELINE_INVOKE_ENTITIES_FILE_NAME = "rag_pipeline_invoke_entities.json"

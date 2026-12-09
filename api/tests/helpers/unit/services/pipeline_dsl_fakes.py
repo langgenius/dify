@@ -41,23 +41,21 @@ class InMemoryPipelines:
     writes: list[PipelineImportWrite] = field(default_factory=list)
     export_reads: list[tuple[str, str, bool]] = field(default_factory=list)
 
-    def pipeline_exists(self, workspace_id: str, pipeline_id: str) -> bool:
-        return (workspace_id, pipeline_id) in self.existing
+    def pipeline_exists(self, workspace_id: str, pipeline_id: str, *, dataset_id: str | None = None) -> bool:
+        return (workspace_id, pipeline_id) in self.existing and dataset_id in (None, self.written.dataset_id)
 
-    def save_import(
-        self, write: PipelineImportWrite, *, before_commit: Callable[[], None] | None = None
-    ) -> PipelineImportWritten:
+    def save_import(self, write: PipelineImportWrite) -> PipelineImportWritten:
         if self.save_error is not None:
             raise self.save_error
-        if before_commit is not None:
-            before_commit()
         self.writes.append(write)
         return self.written
 
-    def read_export_source(self, workspace_id: str, pipeline_id: str, *, include_secret: bool) -> PipelineExportSource:
+    def read_export_source(
+        self, workspace_id: str, pipeline_id: str, *, include_secret: bool, dataset_id: str | None = None
+    ) -> PipelineExportSource:
         self.export_reads.append((workspace_id, pipeline_id, include_secret))
         source = self.export_sources.get((workspace_id, pipeline_id))
-        if source is None:
+        if source is None or dataset_id not in (None, self.written.dataset_id):
             raise PipelineNotFoundError("Pipeline not found")
         return source
 
@@ -68,6 +66,15 @@ class InMemoryPendingImports:
     load_error: Exception | None = None
     consume_error: Exception | None = None
     consumed: list[str] = field(default_factory=list)
+
+    leases: set[tuple[str, str]] = field(default_factory=set)
+
+    def acquire_confirmation(self, import_id: str, account_id: str) -> Callable[[], None] | None:
+        key = (import_id, account_id)
+        if key in self.leases:
+            return None
+        self.leases.add(key)
+        return lambda: self.leases.remove(key)
 
     def hold(self, import_id: str, pending: PendingPipelineImport) -> None:
         self.held[import_id] = pending

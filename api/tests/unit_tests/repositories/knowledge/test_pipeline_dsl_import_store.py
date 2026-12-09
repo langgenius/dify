@@ -1,11 +1,14 @@
 """Redis records of pipeline DSL imports. Their keys and JSON are read across deployments, so both are pinned."""
 
 from dataclasses import dataclass, field
+from unittest.mock import MagicMock
 
 import pytest
 from redis import RedisError
+from redis.lock import Lock
 
 from core.plugin.entities.plugin import PluginDependency
+from extensions.ext_redis import RedisClientWrapper
 from repositories.knowledge.pipeline_dsl_import_store import RedisPipelineDslImportStore
 from services.entities.dsl_import_status import ImportMode
 from services.rag_pipeline.dsl.contracts import PendingPipelineImport
@@ -34,11 +37,15 @@ DEPENDENCY = PluginDependency.model_validate(
 
 @dataclass
 class InMemoryRedis:
-    """The three commands the store uses. ``failing`` makes writes and deletes raise like a lost connection."""
+    """Keep records in memory and use the Redis test transport for confirmation locks."""
 
+    lock_client: RedisClientWrapper
     values: dict[str, str | bytes] = field(default_factory=dict)
     expiries: dict[str, int] = field(default_factory=dict)
     failing: bool = False
+
+    def lock(self, name: str, *, timeout: int, blocking: bool) -> Lock:
+        return self.lock_client.lock(name, timeout=timeout, blocking=blocking)
 
     def setex(self, name: str, time: int, value: str) -> None:
         if self.failing:
@@ -57,8 +64,8 @@ class InMemoryRedis:
 
 
 @pytest.fixture
-def redis() -> InMemoryRedis:
-    return InMemoryRedis()
+def redis(redis_transport: tuple[RedisClientWrapper, MagicMock]) -> InMemoryRedis:
+    return InMemoryRedis(lock_client=redis_transport[0])
 
 
 @pytest.fixture
@@ -67,6 +74,22 @@ def store(redis: InMemoryRedis) -> RedisPipelineDslImportStore:
 
 
 class TestPendingImports:
+    def test_confirmation_can_be_acquired_again_after_release(
+        self, store: RedisPipelineDslImportStore, redis_transport: tuple[RedisClientWrapper, MagicMock]
+    ) -> None:
+        _, commands = redis_transport
+        commands.side_effect = [True, None, 1, True]
+
+        release = store.acquire_confirmation("import-1", "account-1")
+        assert release is not None
+        key = "app_import_info:import-1:confirm:account-1"
+        token = commands.call_args.args[2]
+        commands.assert_called_with("SET", key, token, "NX", "PX", 600_000)
+        assert store.acquire_confirmation("import-1", "account-1") is None
+        release()
+        assert commands.call_args.args[-2:] == (key, token)
+        assert store.acquire_confirmation("import-1", "account-1") is not None
+
     def test_a_held_import_is_written_in_the_established_format_for_ten_minutes(
         self, store: RedisPipelineDslImportStore, redis: InMemoryRedis
     ) -> None:

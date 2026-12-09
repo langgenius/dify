@@ -18,30 +18,30 @@ import { getUserCanAccess } from '../share'
 const NAME_SPACE = 'access-control'
 
 export const useAppWhiteListSubjects = (appId: string | undefined, enabled: boolean) => {
-  return useQuery({
-    ...consoleQuery.enterprise.webAppAuth.getWebAppWhitelistSubjects.queryOptions({
+  return useQuery(
+    consoleQuery.enterprise.webAppAuth.getWebAppWhitelistSubjects.queryOptions({
       input: { query: { appId } },
-    }),
-    enabled: !!appId && enabled,
-    select: ({ groups, members }) => ({
-      groups: (groups ?? []).flatMap((group) => {
-        if (!group.id || !group.name || group.groupSize === undefined) return []
-        return [{ id: group.id, name: group.name, groupSize: group.groupSize }]
+      enabled: !!appId && enabled,
+      select: ({ groups, members }) => ({
+        groups: (groups ?? []).flatMap((group) => {
+          if (!group.id || !group.name || group.groupSize === undefined) return []
+          return [{ id: group.id, name: group.name, groupSize: group.groupSize }]
+        }),
+        members: (members ?? []).flatMap((member) => {
+          if (!member.id || !member.name || !member.email) return []
+          return [
+            {
+              id: member.id,
+              name: member.name,
+              email: member.email,
+              avatar: member.avatar ?? '',
+              avatarUrl: member.avatar ?? '',
+            },
+          ]
+        }),
       }),
-      members: (members ?? []).flatMap((member) => {
-        if (!member.id || !member.name || !member.email) return []
-        return [
-          {
-            id: member.id,
-            name: member.name,
-            email: member.email,
-            avatar: member.avatar ?? '',
-            avatarUrl: member.avatar ?? '',
-          },
-        ]
-      }),
     }),
-  })
+  )
 }
 
 type SearchForWhiteListCandidatesQuery = Omit<
