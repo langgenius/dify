@@ -28,6 +28,7 @@ from models.enums import ConversationFromSource
 from models.workflow import WorkflowType
 from services.account_errors import AccountNotFoundError
 from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.errors.app import WorkflowNotPublishedError
 from services.errors.conversation import ConversationNotExistsError
 from services.installed_app_generation_adapters import AppGenerateServiceRuntime
 from services.installed_app_generation_service import GenerationResponse
@@ -663,10 +664,9 @@ def test_unpublished_workflow_raises_before_subscription_or_task_creation(
     enqueue = MagicMock()
     monkeypatch.setattr(generation_module.workflow_based_app_execution_task, "delay", enqueue)
 
-    with pytest.raises(ValueError, match="^Workflow not published$") as raised:
+    with pytest.raises(WorkflowNotPublishedError, match="^Workflow not published$"):
         _generate_workflow(harness, sqlite_session_factory, _WORKFLOW_ARGS)
 
-    assert type(raised.value) is ValueError
     assert len(harness.closed_sessions) == 2
     assert all(not session.in_transaction() for session in harness.closed_sessions)
     assert harness.committed_sessions == []

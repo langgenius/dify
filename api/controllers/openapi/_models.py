@@ -342,13 +342,16 @@ class AppDescribeQuery(BaseModel):
         return members
 
 
+AppTypeFilter = Annotated[SupportedAppType | None, Field(description="Only list apps of this type")]
+
+
 class AppListQuery(PageQuery):
     """mode is a closed enum of listable app types."""
 
     workspace_id: UUIDStr | None = Field(
         None, description="Only the apps of this workspace; leave it out to list the apps of every workspace"
     )
-    mode: SupportedAppType | None = None
+    mode: AppTypeFilter = None
     name: str | None = Field(
         None,
         max_length=200,
@@ -532,7 +535,7 @@ class PermittedExternalAppsListQuery(PageQuery):
 
     model_config = ConfigDict(extra="forbid")
 
-    mode: SupportedAppType | None = None
+    mode: AppTypeFilter = None
     name: str | None = Field(None, max_length=200)
 
 
@@ -906,13 +909,11 @@ class EnvVariableListResponse(BaseModel):
     data: list[EnvVariableRow]
 
 
+# The class docstring is published as the API schema description, so developer notes stay in comments.
+# A subset of SegmentType: what the console's environment-variable editor allows
+# (ENVIRONMENT_VARIABLE_SUPPORTED_TYPES in controllers/console/app/workflow.py).
 class EnvVariableValueType(StrEnum):
-    """Value types the draft environment-variable ``set`` op accepts.
-
-    A curated subset of ``SegmentType``: what the console's environment-variable editor
-    allows (``ENVIRONMENT_VARIABLE_SUPPORTED_TYPES`` in controllers/console/app/workflow.py).
-    Members reference ``SegmentType.*.value`` so the subset relationship is type-checked.
-    """
+    """Value types a draft environment variable can hold."""
 
     STRING = SegmentType.STRING.value
     NUMBER = SegmentType.NUMBER.value

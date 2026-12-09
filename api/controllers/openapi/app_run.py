@@ -28,6 +28,7 @@ from controllers.openapi._audit import emit_app_run
 from controllers.openapi._contract import Effect, Example, Kind, endpoint
 from controllers.openapi._errors import (
     AppModeMismatch,
+    AppNotPublished,
     ErrorDetail,
     RunNotFound,
     RunNotStoppable,
@@ -86,6 +87,7 @@ from services.errors.app import (
     IsDraftWorkflowError,
     WorkflowIdFormatError,
     WorkflowNotFoundError,
+    WorkflowNotPublishedError,
 )
 from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError as TriggerWorkflowServiceModeUnavailableServiceError,
@@ -146,6 +148,8 @@ def _translate_service_errors() -> Generator[None]:
                 if state.status != "connected"
             ]
         ) from caught_error
+    except WorkflowNotPublishedError as caught_error:
+        raise AppNotPublished() from caught_error
     except ValueError as caught_error:
         logger.warning("run input refused by the service.", exc_info=True)
         raise BadRequest(_INVALID_RUN_INPUT) from caught_error

@@ -34,6 +34,7 @@ from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError,
     WorkflowIdFormatError,
     WorkflowNotFoundError,
+    WorkflowNotPublishedError,
 )
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from tasks.app_generate.workflow_execute_task import AppExecutionParams
@@ -1154,7 +1155,7 @@ class TestAppGenerateServiceCases:
             ws.get_published_workflow.return_value = None
             mocker.patch("services.app_generate_service.WorkflowService", return_value=ws)
 
-            with pytest.raises(ValueError, match="Workflow not published"):
+            with pytest.raises(WorkflowNotPublishedError, match="Workflow not published"):
                 AppGenerateService._get_workflow(
                     _make_app(AppMode.WORKFLOW), InvokeFrom.SERVICE_API, session=self.session
                 )

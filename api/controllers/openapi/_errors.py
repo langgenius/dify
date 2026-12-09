@@ -69,6 +69,7 @@ class OpenApiErrorCode(StrEnum):
     # classes raised on the openapi surface)
     APP_UNAVAILABLE = "app_unavailable"
     AGENT_NOT_PUBLISHED = "agent_not_published"
+    APP_NOT_PUBLISHED = "app_not_published"
     CONVERSATION_COMPLETED = "conversation_completed"
     PROVIDER_NOT_INITIALIZE = "provider_not_initialize"
     PROVIDER_QUOTA_EXCEEDED = "provider_quota_exceeded"
@@ -408,6 +409,13 @@ class RequestOverRouteLimits(OpenApiError):  # noqa: N818
     code = 413
     error_code = OpenApiErrorCode.REQUEST_TOO_LARGE
     description = "Request is over this route's limits"
+
+
+class AppNotPublished(OpenApiError):  # noqa: N818
+    code = 409
+    error_code = OpenApiErrorCode.APP_NOT_PUBLISHED
+    description = "This app has never been published, so it has no version to run."
+    hint = "Publish the draft with publish.console_app, or test the draft with the test.console_app op for its mode."
 
 
 class RunNotFound(OpenApiError):  # noqa: N818
