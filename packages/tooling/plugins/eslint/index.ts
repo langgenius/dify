@@ -1,5 +1,6 @@
 import type { ESLint } from 'eslint'
 import consistentPlaceholders from './rules/consistent-placeholders.ts'
+import featureBoundary from './rules/feature-boundary.ts'
 import i18nFlatKey from './rules/i18n-flat-key.ts'
 import marketplaceBoundary from './rules/marketplace-boundary.ts'
 import noAlwaysOpenOverlay from './rules/no-always-open-overlay.ts'
@@ -34,6 +35,7 @@ const plugin: ESLint.Plugin = {
   },
   rules: {
     'consistent-placeholders': consistentPlaceholders,
+    'feature-boundary': featureBoundary,
     'i18n-flat-key': i18nFlatKey,
     'marketplace-boundary': marketplaceBoundary,
     'no-always-open-overlay': noAlwaysOpenOverlay,
