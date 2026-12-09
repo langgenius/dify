@@ -152,6 +152,10 @@ export const getAgentBackendEnvironment = async () => {
       process.env.DIFY_AGENT_SANDBOX_FILES_BASE_URL || sandboxFilesBaseUrl,
     DIFY_AGENT_SERVER_SECRET_KEY:
       process.env.DIFY_AGENT_SERVER_SECRET_KEY || defaultAgentServerSecretKey,
+    DIFY_AGENT_API_TOKEN:
+      process.env.DIFY_AGENT_API_TOKEN ||
+      apiEnv.AGENT_BACKEND_API_TOKEN ||
+      'dify-agent-run-token-for-dev-only',
     DIFY_AGENT_STUB_API_BASE_URL: process.env.DIFY_AGENT_STUB_API_BASE_URL || agentStubApiBaseUrl,
     DIFY_AGENT_PLUGIN_DAEMON_API_KEY:
       process.env.DIFY_AGENT_PLUGIN_DAEMON_API_KEY ||
