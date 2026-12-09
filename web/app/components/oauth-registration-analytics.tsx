@@ -2,7 +2,6 @@
 
 import Cookies from 'js-cookie'
 import { useEffect, useRef } from 'react'
-import { useAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
 import { useSearchParams } from '@/next/navigation'
 import { sendGAEvent } from '@/utils/gtag'
 import {
@@ -11,6 +10,7 @@ import {
   markOAuthRegistrationGASent,
 } from './base/amplitude/registration-session-state'
 import { rememberRegistrationSuccess } from './base/amplitude/registration-tracking'
+import { useAnalyticsConsent } from './base/analytics-consent/consent-store'
 import {
   OAUTH_NEW_USER_PARAM,
   readOAuthRegistrationAttribution,

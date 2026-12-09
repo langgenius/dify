@@ -72,6 +72,12 @@ export const restrictedDisableHints: Record<string, string> = {
     'Do not read or write `ref.current` during render; move ref access to event handlers, Effects, or callback refs, or derive rendered values from state.',
   'react/rules-of-hooks':
     'Call React hooks unconditionally at the top level of components or custom hooks.',
+  'dify/no-cross-domain-parent-imports':
+    'Import modules outside the current feature, service, or component domain through the `@/` alias; run `vp lint --fix` to rewrite them.',
+  'dify/no-test-imports-in-prod':
+    'Move logic shared by production and tests into a production module instead of importing test utilities, mocks, or specs.',
+  'dify/prefer-relative-child-imports':
+    'Import files in the current directory or its children with `./` paths; run `vp lint --fix` to rewrite them.',
   'dify/prefer-react-component':
     'Extract JSX-returning helper functions directly invoked inside components or hooks into standalone React components.',
   'eslint-react/no-context-provider':

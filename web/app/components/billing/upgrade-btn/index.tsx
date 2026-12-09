@@ -7,12 +7,12 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { PremiumBadgeButton } from '@/app/components/base/premium-badge'
 import {
   pricingQueryParamName,
   pricingQueryParser,
 } from '@/app/components/billing/pricing/query-params'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { PremiumBadgeButton } from '../../base/premium-badge'
 
 type Props = {
   className?: string

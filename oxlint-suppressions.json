@@ -42,9 +42,6 @@
   "packages/dify-ui/src/coachmark/index.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    },
-    "react/memo-dependencies": {
-      "count": 1
     }
   },
   "packages/dify-ui/src/date-time/date-picker/index.tsx": {
@@ -178,11 +175,6 @@
   "web/app/(auth)/signin/invite-settings/page.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
-    }
-  },
-  "web/app/(auth)/signin/normal-form.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
     }
   },
   "web/app/(auth)/signup/_components/input-mail.tsx": {
@@ -357,11 +349,6 @@
     "react/button-has-type": {
       "count": 1
     },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/access-point/built-in-access-points/web-app-card.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -5705,11 +5692,6 @@
   },
   "web/features/agent-v2/agent-detail/__tests__/navigation.spec.tsx": {
     "react/button-has-type": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/agent-detail/access/components/web-app-access-card.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
