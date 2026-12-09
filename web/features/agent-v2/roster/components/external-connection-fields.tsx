@@ -7,6 +7,7 @@ import {
   FieldLabel,
   FieldValidity,
 } from '@langgenius/dify-ui/field'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Input } from '@langgenius/dify-ui/input'
 import {
   Select,
@@ -19,8 +20,11 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { useMergedRefs } from '@langgenius/dify-ui/use-merged-refs'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SecretInput } from '@/app/components/base/secret-input'
+import { TextLink } from '@/app/components/base/text-link'
+import { useDocLink } from '@/context/i18n'
 
 type ExternalConnectionFieldsProps = {
   settings: ExternalConnectionSettings
@@ -47,7 +51,9 @@ export function ExternalConnectionFields({
   showEndpointDivider = false,
   onChange,
 }: ExternalConnectionFieldsProps) {
-  const { t } = useTranslation(['agentRoster'])
+  const { t } = useTranslation(['agentRoster', 'common'])
+  const docLink = useDocLink({ product: 'self-host' })
+  const endpointLabelId = useId()
   const inputRef = useMergedRefs(endpointRef, focusEndpoint)
   const options = [
     { value: 'none', label: t(($) => $['external.connection.none']) },
@@ -76,7 +82,23 @@ export function ExternalConnectionFields({
           return t(($) => $['external.connection.endpointInvalid'])
         }}
       >
-        <FieldLabel>{t(($) => $['external.connection.endpoint'])}</FieldLabel>
+        <div className="flex items-center gap-0.5">
+          <FieldLabel id={endpointLabelId}>
+            {t(($) => $['external.connection.endpoint'])}
+          </FieldLabel>
+          <Infotip>
+            <InfotipTrigger aria-labelledby={endpointLabelId} />
+            <InfotipContent aria-labelledby={endpointLabelId}>
+              {t(($) => $['external.connection.endpointHint'])}{' '}
+              <TextLink
+                href={docLink('/use-dify/build/new-agent/external-agents#connect')}
+                target="_blank"
+              >
+                {t(($) => $['operation.learnMore'], { ns: 'common' })}
+              </TextLink>
+            </InfotipContent>
+          </Infotip>
+        </div>
         <Input
           ref={inputRef}
           value={settings.endpoint}

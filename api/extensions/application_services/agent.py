@@ -19,7 +19,6 @@ from repositories.agent.agent_knowledge_repository import AgentKnowledgeReposito
 from repositories.agent.agent_observability_repository import SQLAlchemyAgentObservabilityRepository
 from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
-from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
 from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
 from repositories.knowledge_fs_app_bindings import stage_published_agent_knowledge_bindings
 from repositories.workflow_agent_composer_queries import WorkflowComposerRepository
@@ -47,6 +46,7 @@ from services.agent.knowledge_spaces import AgentKnowledgeAuthorization
 from services.agent.knowledge_store import AgentKnowledgeAuthoringStore
 from services.agent.observability_contracts import AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
+from services.agent.resource_collection_store import AgentResourceCollectionStore
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.sandbox_file_gateway import AgentSandboxFileGateway, create_sandbox_client
 from services.agent.sandbox_service import AgentAppSandboxService
@@ -110,12 +110,10 @@ def build_agent_app_repository(*, database_client: sessionmaker[Session]) -> Age
     )
 
 
-def build_agent_resource_collection_service(
-    *, database_client: sessionmaker[Session]
-) -> AgentResourceCollectionService:
+def build_agent_resource_collection_service(*, store: AgentResourceCollectionStore) -> AgentResourceCollectionService:
     """Wire the retired-resource store and the Agent backend cleanup client."""
     return AgentResourceCollectionService(
-        store=AgentResourceCollectionRepository(session_factory=database_client),
+        store=store,
         backend=AgentResourceCleanupGateway(
             binding_client_factory=create_workspace_client,
             snapshot_client_factory=create_home_snapshot_client,
@@ -142,7 +140,7 @@ def build_agent_knowledge_authorization(
 
 
 def build_workflow_composer(
-    *, database_client: sessionmaker[Session]
+    *, database_client: sessionmaker[Session], retirement: WorkflowAgentRetirementService
 ) -> tuple[WorkflowComposerStore, WorkflowComposer]:
     """Share one Composer store across detached reads and saves, with post-commit App and Agent effects."""
 
@@ -168,7 +166,7 @@ def build_workflow_composer(
 
     def retire_displaced(context: RequestContext, agent_id: str) -> None:
         """Retire the displaced inline Agent only if it has no remaining owners after commit."""
-        WorkflowAgentRetirementService.retire_unowned(
+        retirement.retire_unowned(
             tenant_id=context.active_workspace_id, agent_ids=(agent_id,), account_id=context.account_id
         )
 

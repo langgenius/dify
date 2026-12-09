@@ -9,17 +9,29 @@ import TreeIndentLine from './variable/object-child-tree-panel/tree-indent-line'
 type Props = {
   className?: string
   title?: string
+  titleId?: string
+  help?: ReactNode
   children: ReactNode
   operations?: ReactNode
   collapsed?: boolean
   onCollapse?: (collapsed: boolean) => void
 }
 
-const OutputVars = ({ title, children, operations, collapsed, onCollapse }: Props) => {
+const OutputVars = ({
+  title,
+  titleId,
+  help,
+  children,
+  operations,
+  collapsed,
+  onCollapse,
+}: Props) => {
   const { t } = useTranslation(['workflow'])
   return (
     <FieldCollapse
       title={title || t(($) => $['nodes.common.outputVars'], { ns: 'workflow' })}
+      titleId={titleId}
+      help={help}
       actions={operations}
       collapsed={collapsed}
       onCollapse={onCollapse}

@@ -52,6 +52,7 @@ import {
   hasErrorHandleNode,
   isSupportCustomRunForm,
 } from '@/app/components/workflow/utils/workflow'
+import { useDocLink } from '@/context/i18n'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { useExternalAgentSingleRunCompletion } from '@/features/agent-v2/external-agent/workflow-preview/use-single-run-completion'
@@ -353,6 +354,7 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
     isPaused,
   })
   const externalRun = isExternalAgentWorkflowPreviewData(data) ? data : undefined
+  const externalDocLink = useDocLink({ product: 'self-host' })
   const externalBindingEpoch = externalRun
     ? (externalRun.agent_binding?.binding_epoch ?? null)
     : undefined
@@ -734,7 +736,12 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
                     }}
                   />
                 ))}
-              <HelpLink nodeType={nodeMetaType} />
+              <HelpLink
+                nodeType={nodeMetaType}
+                href={
+                  externalRun ? externalDocLink('/use-dify/nodes/agent#external-agents') : undefined
+                }
+              />
               <NodeActionsMenu id={id} data={data} showHelpLink={false} />
               <div className="mx-3 h-3.5 w-px bg-divider-regular" />
               <IconButton
