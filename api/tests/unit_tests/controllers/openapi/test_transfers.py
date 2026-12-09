@@ -646,8 +646,9 @@ def test_the_read_transaction_is_ended_before_a_transfer_is_loaded(
     sqlite_session.execute(text("SELECT 1"))
     ctx = Context(AccountSubject(_OWNER_AUTH), sqlite_session, {})
 
-    def parsed(*, ctx: Context, body: FileUploadPayload) -> FileUploadPayload:
+    def parsed(*, ctx: Context, body: FileUploadPayload | None = None) -> FileUploadPayload:
         del ctx
+        assert body is not None
         return body
 
     handler = accepts(body=FileUploadPayload)(parsed)
