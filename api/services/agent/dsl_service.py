@@ -19,6 +19,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
+from domain.app_quota import AppQuotaAllowance
 from domain.workflow.agent_node import is_dify_agent_node_data
 from libs.datetime_utils import naive_utc_now
 from models import Account
@@ -31,7 +32,6 @@ from models.agent import (
     AgentConfigRevisionOperation,
     AgentConfigSnapshot,
     AgentIconType,
-    AgentKind,
     AgentScope,
     AgentSource,
     AgentStatus,
@@ -44,6 +44,7 @@ from models.model import App, AppModelConfig, UploadFile
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
 from models.tools import ToolFile
 from models.workflow import Workflow
+from repositories.app_quota_repository import create_workflow_only_agent_record
 from repositories.external_agents.workflow_bindings import project_external_bindings
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.dependency_service import extract_agent_soul_dependencies
@@ -237,6 +238,7 @@ class AgentDslService:
         app: App,
         account: Account,
         package: AgentPackage,
+        quota: AppQuotaAllowance | None = None,
     ) -> AgentPackageImportResult:
         """Create the imported backing Agent and its editable unpublished draft."""
 
@@ -265,6 +267,7 @@ class AgentDslService:
             source=AgentSource.IMPORTED,
             initial_soul=soul,
             revision_operation=AgentConfigRevisionOperation.IMPORT_PACKAGE,
+            quota=quota,
         )
         snapshot = self._require_snapshot(
             tenant_id=app.tenant_id,
@@ -598,7 +601,8 @@ class AgentDslService:
             icon=metadata.icon,
             icon_background=metadata.icon_background,
         )
-        agent = Agent(
+        agent = create_workflow_only_agent_record(
+            self.session,
             tenant_id=workflow.tenant_id,
             name=metadata.name,
             description=metadata.description,
@@ -606,19 +610,14 @@ class AgentDslService:
             icon_type=self._agent_icon_type(metadata.icon_type),
             icon=metadata.icon,
             icon_background=metadata.icon_background,
-            agent_kind=AgentKind.DIFY_AGENT,
-            scope=AgentScope.WORKFLOW_ONLY,
             source=source,
             app_id=workflow.app_id,
             backing_app_id=backing_app.id,
             workflow_id=workflow.id,
             workflow_node_id=node_id,
-            status=AgentStatus.ACTIVE,
             created_by=account_id,
             updated_by=account_id,
         )
-        self.session.add(agent)
-        self.session.flush()
         snapshot = self._create_snapshot(
             tenant_id=workflow.tenant_id,
             agent=agent,

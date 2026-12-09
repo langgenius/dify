@@ -66,7 +66,6 @@ from models.agent import (
     AgentConfigDraft,
     AgentConfigDraftType,
     AgentConfigSnapshot,
-    AgentKind,
     AgentScope,
     AgentSource,
     AgentStatus,
@@ -97,6 +96,7 @@ from models.skill import (
 )
 from models.tools import ToolFile
 from repositories.agent.agent_skill_bindings import copy_agent_bindings, publish_agent_bindings
+from repositories.app_quota_repository import create_workflow_only_agent_record
 from repositories.tag_repository import replace_skill_tag_bindings
 from services.agent.roster_service import AgentRosterService
 from services.file_upload_policy import is_file_size_within_limit
@@ -1702,20 +1702,16 @@ class SkillManagementService:
                 description="Internal assistant for drafting workspace Skills.",
                 icon="✨",
             )
-            agent = Agent(
+            agent = create_workflow_only_agent_record(
+                session,
                 tenant_id=tenant_id,
                 name="Skill Authoring Assistant",
                 role=_SKILL_ASSISTANT_ROLE,
-                agent_kind=AgentKind.DIFY_AGENT,
-                scope=AgentScope.WORKFLOW_ONLY,
                 source=AgentSource.WORKFLOW,
-                status=AgentStatus.ACTIVE,
                 backing_app_id=app.id,
                 created_by=user_id,
                 updated_by=user_id,
             )
-            session.add(agent)
-            session.flush()
             config = AgentSoulConfig(
                 prompt=AgentSoulPromptConfig(system_prompt=_SKILL_ASSISTANT_SYSTEM_PROMPT),
                 model=model_config,

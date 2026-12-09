@@ -18,6 +18,7 @@ from core.app.apps.completion.app_config_manager import CompletionAppConfigManag
 from core.helper import encrypter
 from core.prompt.simple_prompt_transform import SimplePromptTransform
 from core.prompt.utils.prompt_template_parser import PromptTemplateParser
+from domain.app_quota import AppQuotaAllowance
 from events.app_event import app_was_created
 from graphon.file import FileUploadConfig
 from graphon.model_runtime.entities.llm_entities import LLMMode
@@ -28,7 +29,7 @@ from models import Account
 from models.api_based_extension import APIBasedExtension, APIBasedExtensionPoint
 from models.model import App, AppMode, AppModelConfig, IconType, load_annotation_reply_config
 from models.workflow import Workflow, WorkflowType
-from repositories.app_quota_repository import admit_app_quota_growth
+from repositories.app_quota_repository import admit_app_quota_growth, create_app_record
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.app_quota_service import AppQuotaService
@@ -67,8 +68,7 @@ class WorkflowConverter:
         icon_background: str,
         session: Session,
         *,
-        quota_limit: int | None = None,
-        quota_limit_resolved: bool = False,
+        quota: AppQuotaAllowance | None = None,
     ):
         """
         Convert app to workflow
@@ -87,9 +87,7 @@ class WorkflowConverter:
         :param icon_background: new app icon background
         :return: new App instance
         """
-        resolved_quota_limit = (
-            quota_limit if quota_limit_resolved else AppQuotaService.get_quota_limit(app_model.tenant_id)
-        )
+        resolved_quota = quota if quota is not None else AppQuotaService.resolve_quota(app_model.tenant_id)
         # convert app model config
         app_model_config = (
             session.get(AppModelConfig, app_model.app_model_config_id) if app_model.app_model_config_id else None
@@ -100,7 +98,7 @@ class WorkflowConverter:
         admit_app_quota_growth(
             session,
             tenant_id=app_model.tenant_id,
-            quota_limit=resolved_quota_limit,
+            quota=resolved_quota,
             added_slots=1,
         )
 
@@ -109,22 +107,27 @@ class WorkflowConverter:
         )
 
         # create new app
-        new_app = App()
-        new_app.tenant_id = app_model.tenant_id
-        new_app.name = name or app_model.name + "(workflow)"
-        new_app.mode = AppMode.ADVANCED_CHAT if app_model.mode == AppMode.CHAT else AppMode.WORKFLOW
-        new_app.icon_type = IconType(icon_type) if icon_type else app_model.icon_type
-        new_app.icon = icon or app_model.icon
-        new_app.icon_background = icon_background or app_model.icon_background
-        new_app.enable_site = app_model.enable_site
-        new_app.enable_api = app_model.enable_api
-        new_app.api_rpm = app_model.api_rpm
-        new_app.api_rph = app_model.api_rph
-        new_app.is_demo = False
-        new_app.is_public = app_model.is_public
-        new_app.created_by = account.id
-        new_app.maintainer = account.id
-        new_app.updated_by = account.id
+        new_icon_type = IconType(icon_type) if icon_type else app_model.icon_type
+        new_icon = icon or app_model.icon
+        new_app = create_app_record(
+            session,
+            tenant_id=app_model.tenant_id,
+            name=name or app_model.name + "(workflow)",
+            mode=AppMode.ADVANCED_CHAT if app_model.mode == AppMode.CHAT else AppMode.WORKFLOW,
+            icon_type=new_icon_type,
+            icon=new_icon,
+            icon_background=icon_background or app_model.icon_background,
+            enable_site=app_model.enable_site,
+            enable_api=app_model.enable_api,
+            api_rpm=app_model.api_rpm,
+            api_rph=app_model.api_rph,
+            is_demo=False,
+            is_public=app_model.is_public,
+            created_by=account.id,
+            maintainer=account.id,
+            updated_by=account.id,
+            quota=resolved_quota,
+        )
         lock_and_validate_owned_upload_files_in_session(
             session,
             tenant_id=new_app.tenant_id,
@@ -132,8 +135,6 @@ class WorkflowConverter:
                 sorted(trusted_upload_file_ids({"icon_type": new_app.icon_type, "icon": new_app.icon}))
             ),
         )
-        session.add(new_app)
-        session.flush()
 
         workflow.app_id = new_app.id
         session.commit()

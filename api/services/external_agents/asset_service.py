@@ -8,6 +8,7 @@ from dataclasses import asdict, replace
 from datetime import datetime, timedelta
 from typing import Any
 
+from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
 from machinery.context import RequestContext
 
 from .contracts import (
@@ -109,7 +110,7 @@ class ExternalAssetService:
         clock: Callable[[], datetime],
         new_id: Callable[[], str],
         limits: ExternalAgentLimits,
-        resolve_app_quota_limit: Callable[[str], int | None] | None = None,
+        resolve_app_quota: Callable[[str], AppQuotaAllowance] | None = None,
         invalidate_billing_cache: Callable[[str], None] | None = None,
     ) -> None:
         self._store = store
@@ -122,7 +123,7 @@ class ExternalAssetService:
         self._clock = clock
         self._new_id = new_id
         self._limits = limits
-        self._resolve_app_quota_limit = resolve_app_quota_limit
+        self._resolve_app_quota = resolve_app_quota
         self._invalidate_billing_cache = invalidate_billing_cache
 
     def _require(self, context: RequestContext, *, manage: bool) -> str:
@@ -408,11 +409,11 @@ class ExternalAssetService:
         self._validate_operation_key(operation_key)
         self._validate_info(metadata, creation=True)
         fingerprint = configuration_fingerprint({"verification": verification_id, "metadata": metadata})
-        if self._resolve_app_quota_limit is not None:
-            quota_limit: int | None = None
+        if self._resolve_app_quota is not None:
+            quota = UNLIMITED_APP_QUOTA
             quota_error: Exception | None = None
             try:
-                quota_limit = self._resolve_app_quota_limit(context.active_workspace_id)
+                quota = self._resolve_app_quota(context.active_workspace_id)
             except Exception as error:
                 quota_error = error
             if quota_error is not None:
@@ -422,7 +423,7 @@ class ExternalAssetService:
                     metadata=metadata,
                     operation_key=operation_key,
                     fingerprint=fingerprint,
-                    quota_limit=None,
+                    quota=UNLIMITED_APP_QUOTA,
                     quota_error=quota_error,
                 )
             else:
@@ -432,7 +433,7 @@ class ExternalAssetService:
                     metadata=metadata,
                     operation_key=operation_key,
                     fingerprint=fingerprint,
-                    quota_limit=quota_limit,
+                    quota=quota,
                 )
         else:
             result = self._store.create_asset(

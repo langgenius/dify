@@ -1,24 +1,54 @@
-"""Authoritative workspace Cloud Apps quota usage, locking, and status-only persistence."""
+"""Authoritative Cloud Apps quota usage, locking, status updates, and entity creation."""
+
+from uuid import uuid4
 
 from sqlalchemy import func, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
+from domain.app_quota import AppQuotaAllowance
+from libs.uuid_utils import uuidv7
 from models.account import Tenant
-from models.agent import Agent, AgentQuotaStatus, AgentScope, AgentStatus
-from models.app_quota import app_quota_resources
+from models.agent import (
+    Agent,
+    AgentIconType,
+    AgentKind,
+    AgentQuotaStatus,
+    AgentScope,
+    AgentSource,
+    AgentStatus,
+)
 from models.enums import AppStatus
-from models.model import App, AppMode
+from models.model import App, AppMode, IconType
 from services.errors.base import NoPermissionError
 
 APP_QUOTA_EXCEEDED_MESSAGE = "The number of apps has reached the limit of your subscription."
 
 
 def count_app_quota_resources(session: Session, *, tenant_id: str) -> int:
-    """Count logical ordinary Apps and non-archived Roster Agents consuming Cloud Apps slots."""
-    count = session.scalar(
-        select(func.count()).select_from(app_quota_resources).where(app_quota_resources.c.tenant_id == tenant_id)
+    """Add ordinary App and non-archived Roster Agent counts in one consistent query."""
+    app_count = (
+        select(func.count())
+        .select_from(App)
+        .where(
+            App.tenant_id == tenant_id,
+            App.is_universal.is_(False),
+            App.mode != AppMode.AGENT,
+            App.status.in_((AppStatus.NORMAL, AppStatus.DISABLED)),
+        )
+        .scalar_subquery()
     )
+    roster_agent_count = (
+        select(func.count())
+        .select_from(Agent)
+        .where(
+            Agent.tenant_id == tenant_id,
+            Agent.scope == AgentScope.ROSTER,
+            Agent.status != AgentStatus.ARCHIVED,
+        )
+        .scalar_subquery()
+    )
+    count = session.scalar(select(app_count + roster_agent_count))
     return int(count or 0)
 
 
@@ -27,7 +57,7 @@ def lock_tenant_app_quota(session: Session, *, tenant_id: str) -> None:
     bind = session.get_bind()
     if bind.dialect.name == "sqlite":
         # SQLite ignores SELECT ... FOR UPDATE; a no-op write acquires its write lock
-        # before reading the projection so concurrent writers serialize instead of deadlocking.
+        # before reading the additive counts so concurrent writers serialize instead of deadlocking.
         session.execute(update(Tenant).where(Tenant.id == tenant_id).values(id=Tenant.id, updated_at=Tenant.updated_at))
         return
     session.scalar(select(Tenant.id).where(Tenant.id == tenant_id).with_for_update())
@@ -37,20 +67,235 @@ def admit_app_quota_growth(
     session: Session,
     *,
     tenant_id: str,
-    quota_limit: int | None,
+    quota: AppQuotaAllowance,
     added_slots: int = 1,
 ) -> None:
-    """Lock the tenant and reject positive growth that would exceed ``quota_limit``.
+    """Lock the tenant and reject positive growth that would exceed ``quota.limit``.
 
-    Zero-growth operations, non-Cloud deployments, and unlimited plans (``quota_limit is None``
-    or ``quota_limit <= 0``) pass without acquiring the tenant lock.
+    Zero-growth operations, non-Cloud deployments, and unlimited plans (``quota.limit is None``)
+    pass without acquiring the tenant lock.
     """
-    if added_slots <= 0 or quota_limit is None or quota_limit <= 0:
+    if added_slots <= 0 or quota.limit is None:
         return
     lock_tenant_app_quota(session, tenant_id=tenant_id)
     current_usage = count_app_quota_resources(session, tenant_id=tenant_id)
-    if current_usage + added_slots > quota_limit:
+    if current_usage + added_slots > quota.limit:
         raise NoPermissionError(APP_QUOTA_EXCEEDED_MESSAGE)
+
+
+def create_app_record(
+    session: Session,
+    *,
+    tenant_id: str,
+    name: str,
+    mode: AppMode,
+    enable_site: bool,
+    enable_api: bool,
+    quota: AppQuotaAllowance,
+    app_id: str | None = None,
+    description: str = "",
+    icon_type: IconType | None = None,
+    icon: str | None = None,
+    icon_background: str | None = None,
+    api_rpm: int = 0,
+    api_rph: int = 0,
+    is_demo: bool = False,
+    is_public: bool = False,
+    is_universal: bool = False,
+    max_active_requests: int | None = None,
+    created_by: str | None = None,
+    maintainer: str | None = None,
+    updated_by: str | None = None,
+    use_icon_as_answer_icon: bool = False,
+    status: AppStatus = AppStatus.NORMAL,
+) -> App:
+    """Persist an App row after enforcing Cloud Apps quota inside the caller's transaction.
+
+    Ordinary Apps and public Agent Apps (whose backing Roster Agent is staged in the same
+    transaction) acquire the tenant quota lock before inserting so lock ordering stays
+    consistent with file-reference locks and full workspaces fail fast. Universal Apps
+    consume zero slots.
+    """
+    if not is_universal:
+        admit_app_quota_growth(
+            session,
+            tenant_id=tenant_id,
+            quota=quota,
+            added_slots=1,
+        )
+
+    app = App(
+        id=app_id or str(uuid4()),
+        tenant_id=tenant_id,
+        name=name,
+        mode=mode,
+        enable_site=enable_site,
+        enable_api=enable_api,
+        description=description,
+        icon_type=icon_type,
+        icon=icon,
+        icon_background=icon_background,
+        status=status,
+        api_rpm=api_rpm,
+        api_rph=api_rph,
+        is_demo=is_demo,
+        is_public=is_public,
+        is_universal=is_universal,
+        max_active_requests=max_active_requests,
+        created_by=created_by,
+        maintainer=maintainer,
+        updated_by=updated_by,
+        use_icon_as_answer_icon=use_icon_as_answer_icon,
+    )
+    session.add(app)
+    session.flush()
+    return app
+
+
+def create_hidden_agent_runtime_app_record(
+    session: Session,
+    *,
+    tenant_id: str,
+    name: str,
+    description: str = "",
+    icon_type: IconType | None = None,
+    icon: str | None = None,
+    icon_background: str | None = None,
+    created_by: str | None = None,
+    maintainer: str | None = None,
+    updated_by: str | None = None,
+) -> App:
+    """Persist an internal hidden ``mode=agent`` runtime App for workflow-only Agents.
+
+    Hidden runtime Apps never consume Cloud Apps slots and cannot create ordinary Apps or Roster Agents.
+    """
+    app = App(
+        id=str(uuid4()),
+        tenant_id=tenant_id,
+        name=name,
+        mode=AppMode.AGENT,
+        enable_site=False,
+        enable_api=False,
+        description=description,
+        icon_type=icon_type,
+        icon=icon,
+        icon_background=icon_background,
+        status=AppStatus.NORMAL,
+        api_rpm=0,
+        api_rph=0,
+        is_demo=False,
+        is_public=False,
+        is_universal=False,
+        max_active_requests=None,
+        created_by=created_by,
+        maintainer=maintainer,
+        updated_by=updated_by,
+    )
+    session.add(app)
+    session.flush()
+    return app
+
+
+def create_roster_agent_record(
+    session: Session,
+    *,
+    tenant_id: str,
+    name: str,
+    source: AgentSource,
+    quota: AppQuotaAllowance,
+    agent_id: str | None = None,
+    description: str = "",
+    role: str = "",
+    icon_type: AgentIconType | None = None,
+    icon: str | None = None,
+    icon_background: str | None = None,
+    agent_kind: AgentKind = AgentKind.DIFY_AGENT,
+    app_id: str | None = None,
+    backing_app_id: str | None = None,
+    workflow_id: str | None = None,
+    workflow_node_id: str | None = None,
+    status: AgentStatus = AgentStatus.ACTIVE,
+    created_by: str | None = None,
+    updated_by: str | None = None,
+) -> Agent:
+    """Persist a Roster Agent after enforcing Cloud Apps quota inside the caller's transaction."""
+    if status != AgentStatus.ARCHIVED:
+        admit_app_quota_growth(
+            session,
+            tenant_id=tenant_id,
+            quota=quota,
+            added_slots=1,
+        )
+
+    agent = Agent(
+        id=agent_id or str(uuidv7()),
+        tenant_id=tenant_id,
+        name=name,
+        description=description,
+        role=role,
+        icon_type=icon_type,
+        icon=icon,
+        icon_background=icon_background,
+        agent_kind=agent_kind,
+        scope=AgentScope.ROSTER,
+        source=source,
+        app_id=app_id,
+        backing_app_id=backing_app_id,
+        workflow_id=workflow_id,
+        workflow_node_id=workflow_node_id,
+        status=status,
+        created_by=created_by,
+        updated_by=updated_by,
+    )
+    session.add(agent)
+    session.flush()
+    return agent
+
+
+def create_workflow_only_agent_record(
+    session: Session,
+    *,
+    tenant_id: str,
+    name: str,
+    source: AgentSource,
+    description: str = "",
+    role: str = "",
+    icon_type: AgentIconType | None = None,
+    icon: str | None = None,
+    icon_background: str | None = None,
+    agent_kind: AgentKind = AgentKind.DIFY_AGENT,
+    app_id: str | None = None,
+    backing_app_id: str | None = None,
+    workflow_id: str | None = None,
+    workflow_node_id: str | None = None,
+    status: AgentStatus = AgentStatus.ACTIVE,
+    created_by: str | None = None,
+    updated_by: str | None = None,
+) -> Agent:
+    """Persist a non-counted ``WORKFLOW_ONLY`` Agent inside the caller's transaction."""
+    agent = Agent(
+        id=str(uuidv7()),
+        tenant_id=tenant_id,
+        name=name,
+        description=description,
+        role=role,
+        icon_type=icon_type,
+        icon=icon,
+        icon_background=icon_background,
+        agent_kind=agent_kind,
+        scope=AgentScope.WORKFLOW_ONLY,
+        source=source,
+        app_id=app_id,
+        backing_app_id=backing_app_id,
+        workflow_id=workflow_id,
+        workflow_node_id=workflow_node_id,
+        status=status,
+        created_by=created_by,
+        updated_by=updated_by,
+    )
+    session.add(agent)
+    session.flush()
+    return agent
 
 
 def set_app_quota_status(

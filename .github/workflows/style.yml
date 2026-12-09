@@ -101,6 +101,10 @@ jobs:
         if: inputs.run-python-style
         run: uv run --project api python scripts/check_no_spec_mock.py
 
+      - name: Run No Direct App Or Agent Instantiation Guard
+        if: inputs.run-python-style
+        run: uv run --project api python scripts/check_no_direct_app_or_agent_instantiation.py
+
       - name: Run No New Base Model Guard
         if: inputs.run-python-style
         env:

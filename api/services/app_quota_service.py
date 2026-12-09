@@ -8,6 +8,7 @@ from sqlalchemy.exc import UnboundExecutionError
 from sqlalchemy.orm import Session
 
 from core.db.session_factory import session_factory
+from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
 from repositories.app_quota_repository import APP_QUOTA_EXCEEDED_MESSAGE, count_app_quota_resources
 from services.billing_service import BillingService
 from services.errors.app import AppQuotaCheckError
@@ -30,21 +31,29 @@ class AppQuotaService:
     """Resolve Cloud Apps quota entitlements outside write locks and keep Billing cache fresh."""
 
     @staticmethod
-    def get_quota_limit(tenant_id: str) -> int | None:
-        """Return the finite Cloud Apps limit, or ``None`` when unlimited or non-Cloud.
+    def resolve_quota(tenant_id: str) -> AppQuotaAllowance:
+        """Resolve the workspace Cloud Apps quota allowance outside write locks.
 
-        Billing lookup failures raise ``AppQuotaCheckError`` so callers fail closed without
-        confusing upstream outages with exhausted quota.
+        Returns ``AppQuotaAllowance(limit=None)`` for non-Cloud deployments and unlimited
+        Cloud plans. Billing lookup failures raise ``AppQuotaCheckError`` so callers fail
+        closed without confusing upstream outages with exhausted quota.
         """
         if not FeatureService.has_app_subscription_limits():
-            return None
+            return UNLIMITED_APP_QUOTA
         if not tenant_id:
             raise ValueError("Current tenant is not set")
         try:
             apps = FeatureService.get_features(tenant_id, exclude_vector_space=True).apps
         except Exception as error:
             raise AppQuotaCheckError("Unable to check the app quota.") from error
-        return apps.limit if apps.limit > 0 else None
+        return AppQuotaAllowance(limit=apps.limit) if apps.limit > 0 else UNLIMITED_APP_QUOTA
+
+    @staticmethod
+    def resolve_quota_for_app(tenant_id: str, *, is_universal: bool = False) -> AppQuotaAllowance:
+        """Resolve quota for App creation, skipping Billing I/O for zero-slot Universal Apps."""
+        if is_universal:
+            return UNLIMITED_APP_QUOTA
+        return AppQuotaService.resolve_quota(tenant_id)
 
     @staticmethod
     def check_preflight_quota(
@@ -53,17 +62,17 @@ class AppQuotaService:
         added_slots: int,
         session: Session | None = None,
         session_factory: Callable[[], Session] | None = None,
-    ) -> int | None:
+    ) -> AppQuotaAllowance:
         """Preflight positive slot growth before expensive side effects or materialization.
 
         Billing I/O runs before any database session is opened. When a database bind or
-        session factory is available, the authoritative ``app_quota_resources`` projection
-        is counted in a short-lived read session so neither stale-high nor stale-low Billing
-        cache distorts admission. Returns the finite ``quota_limit`` for reuse in the
-        subsequent locked write transaction, or ``None`` when unlimited/non-Cloud/zero-growth.
+        session factory is available, Apps and Roster Agents are counted and added in a
+        short-lived read session so neither stale-high nor stale-low Billing cache distorts
+        admission. Returns the resolved ``AppQuotaAllowance`` for reuse in the subsequent
+        locked write transaction.
         """
         if added_slots <= 0 or not FeatureService.has_app_subscription_limits():
-            return None
+            return UNLIMITED_APP_QUOTA
         if not tenant_id:
             raise ValueError("Current tenant is not set")
         try:
@@ -71,7 +80,7 @@ class AppQuotaService:
         except Exception as error:
             raise AppQuotaCheckError("Unable to check the app quota.") from error
         if apps.limit <= 0:
-            return None
+            return UNLIMITED_APP_QUOTA
 
         current_usage: int
         if session_factory is not None:
@@ -91,10 +100,10 @@ class AppQuotaService:
 
         if current_usage + added_slots > apps.limit:
             raise NoPermissionError(APP_QUOTA_EXCEEDED_MESSAGE)
-        return apps.limit
+        return AppQuotaAllowance(limit=apps.limit)
 
     @staticmethod
-    def check_workspace_preflight_quota(*, tenant_id: str, added_slots: int = 1) -> int | None:
+    def check_workspace_preflight_quota(*, tenant_id: str, added_slots: int = 1) -> AppQuotaAllowance:
         """Preflight positive slot growth using the application's configured session factory."""
         return AppQuotaService.check_preflight_quota(
             tenant_id=tenant_id,

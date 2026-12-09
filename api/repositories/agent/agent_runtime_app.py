@@ -3,7 +3,7 @@
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
-from constants.model_template import default_app_templates
+from domain.app_quota import AppQuotaAllowance
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
     WORKFLOW_ONLY_AGENT_SOURCES,
@@ -13,7 +13,6 @@ from models.agent import (
     AgentConfigRevisionOperation,
     AgentConfigSnapshot,
     AgentIconType,
-    AgentKind,
     AgentScope,
     AgentSource,
     AgentStatus,
@@ -24,6 +23,11 @@ from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig, IconType
 from repositories.agent.agent_debug_conversations import get_or_create_agent_debug_conversation
 from repositories.agent.agent_drafts import create_composer_snapshot
+from repositories.app_quota_repository import (
+    create_hidden_agent_runtime_app_record,
+    create_roster_agent_record,
+    create_workflow_only_agent_record,
+)
 from repositories.file.upload_file_repository import (
     lock_added_upload_file_references,
     lock_and_validate_owned_upload_files_in_session,
@@ -50,25 +54,18 @@ def create_hidden_backing_app(
     and its model config in the caller's transaction.
     """
 
-    app_template = dict(default_app_templates[AppMode.AGENT]["app"])
-    app = App(**app_template)
-    app.name = name
-    app.description = description or ""
-    app.mode = AppMode.AGENT
-    app.icon_type = IconType(icon_type) if icon_type else IconType.EMOJI
-    app.icon = icon
-    app.icon_background = icon_background
-    app.tenant_id = tenant_id
-    app.enable_site = False
-    app.enable_api = False
-    app.api_rph = 0
-    app.api_rpm = 0
-    app.max_active_requests = None
-    app.created_by = account_id
-    app.maintainer = account_id
-    app.updated_by = account_id
-    session.add(app)
-    session.flush()
+    app = create_hidden_agent_runtime_app_record(
+        session,
+        tenant_id=tenant_id,
+        name=name,
+        description=description or "",
+        icon_type=IconType(icon_type) if icon_type else IconType.EMOJI,
+        icon=icon,
+        icon_background=icon_background,
+        created_by=account_id,
+        maintainer=account_id,
+        updated_by=account_id,
+    )
 
     if app.icon_type == IconType.IMAGE and app.icon:
         lock_and_validate_owned_upload_files_in_session(session, tenant_id=tenant_id, upload_file_ids=(app.icon,))
@@ -114,7 +111,8 @@ def create_workflow_only_agent(
         icon=icon,
         icon_background=icon_background,
     )
-    agent = Agent(
+    agent = create_workflow_only_agent_record(
+        session,
         tenant_id=tenant_id,
         name=agent_name,
         description=description,
@@ -122,19 +120,14 @@ def create_workflow_only_agent(
         icon_type=icon_type,
         icon=icon,
         icon_background=icon_background,
-        agent_kind=AgentKind.DIFY_AGENT,
-        scope=AgentScope.WORKFLOW_ONLY,
         source=AgentSource.WORKFLOW,
         app_id=app_id,
         backing_app_id=backing_app.id,
         workflow_id=workflow_id,
         workflow_node_id=node_id,
-        status=AgentStatus.ACTIVE,
         created_by=account_id,
         updated_by=account_id,
     )
-    session.add(agent)
-    session.flush()
     lock_added_upload_file_references(
         session=session,
         tenant_id=tenant_id,
@@ -290,6 +283,7 @@ def create_backing_agent_for_app(
     source: AgentSource = AgentSource.AGENT_APP,
     initial_soul: AgentSoulConfig | None = None,
     revision_operation: AgentConfigRevisionOperation = AgentConfigRevisionOperation.CREATE_VERSION,
+    quota: AppQuotaAllowance,
 ) -> Agent:
     """Stage the backing Agent, initial snapshot, revision and Build conversation for a resolved App.
 
@@ -297,7 +291,8 @@ def create_backing_agent_for_app(
     configuration. The caller commits or rolls back all rows with the App.
     """
     soul = initial_soul or AgentSoulConfig()
-    agent = Agent(
+    agent = create_roster_agent_record(
+        session,
         tenant_id=tenant_id,
         name=name,
         description=description,
@@ -305,17 +300,13 @@ def create_backing_agent_for_app(
         icon_type=icon_type,
         icon=icon,
         icon_background=icon_background,
-        agent_kind=AgentKind.DIFY_AGENT,
-        scope=AgentScope.ROSTER,
         source=source,
-        status=AgentStatus.ACTIVE,
         app_id=app_id,
         backing_app_id=app_id,
         created_by=account_id,
         updated_by=account_id,
+        quota=quota,
     )
-    session.add(agent)
-    session.flush()
 
     lock_added_upload_file_references(
         session=session,

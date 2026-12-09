@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
+from domain.app_quota import AppQuotaAllowance
 from libs.helper import to_timestamp
 from models.agent import (
     Agent,
@@ -41,7 +42,7 @@ from repositories.agent.agent_runtime_app import (
     resolve_agent_runtime_app,
 )
 from repositories.agent.agent_version_queries import find_visible_agent_snapshot, visible_version_operations
-from repositories.app_quota_repository import admit_app_quota_growth
+from repositories.app_quota_repository import create_roster_agent_record
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.agent_app_contracts import AgentReferencingWorkflow
 from services.agent.composer_validator import ComposerConfigValidator
@@ -207,15 +208,14 @@ class AgentRosterService:
         payload: RosterAgentCreatePayload,
         source: AgentSource = AgentSource.ROSTER,
     ) -> Agent:
-        quota_limit = AppQuotaService.get_quota_limit(tenant_id)
+        quota = AppQuotaService.resolve_quota(tenant_id)
         try:
             agent = self._create_roster_agent_in_transaction(
                 tenant_id=tenant_id,
                 account_id=account_id,
                 payload=payload,
                 source=source,
-                quota_limit=quota_limit,
-                quota_limit_resolved=True,
+                quota=quota,
             )
             self._session.commit()
         except IntegrityError as exc:
@@ -233,22 +233,16 @@ class AgentRosterService:
         account_id: str,
         payload: RosterAgentCreatePayload,
         source: AgentSource,
-        quota_limit: int | None = None,
-        quota_limit_resolved: bool = False,
+        quota: AppQuotaAllowance | None = None,
     ) -> Agent:
-        resolved_quota_limit = quota_limit if quota_limit_resolved else AppQuotaService.get_quota_limit(tenant_id)
+        resolved_quota = quota if quota is not None else AppQuotaService.resolve_quota(tenant_id)
         ComposerConfigValidator.validate_agent_soul(payload.agent_soul)
         validate_agent_knowledge_spaces(
             session=self._session, tenant_id=tenant_id, account_id=account_id, agent_soul=payload.agent_soul
         )
-        admit_app_quota_growth(
-            self._session,
-            tenant_id=tenant_id,
-            quota_limit=resolved_quota_limit,
-            added_slots=1,
-        )
 
-        agent = Agent(
+        agent = create_roster_agent_record(
+            self._session,
             tenant_id=tenant_id,
             name=payload.name,
             description=payload.description,
@@ -256,15 +250,11 @@ class AgentRosterService:
             icon_type=payload.icon_type,
             icon=payload.icon,
             icon_background=payload.icon_background,
-            agent_kind=AgentKind.DIFY_AGENT,
-            scope=AgentScope.ROSTER,
             source=source,
-            status=AgentStatus.ACTIVE,
             created_by=account_id,
             updated_by=account_id,
+            quota=resolved_quota,
         )
-        self._session.add(agent)
-        self._session.flush()
 
         self._lock_new_agent_file_references(
             tenant_id=tenant_id,
@@ -316,8 +306,10 @@ class AgentRosterService:
         source: AgentSource = AgentSource.AGENT_APP,
         initial_soul: AgentSoulConfig | None = None,
         revision_operation: AgentConfigRevisionOperation = AgentConfigRevisionOperation.CREATE_VERSION,
+        quota: AppQuotaAllowance | None = None,
     ) -> Agent:
         """Stage a backing Agent and its initial configuration in the caller's transaction."""
+        resolved_quota = quota if quota is not None else AppQuotaService.resolve_quota(tenant_id)
         return create_backing_agent_for_app(
             self._session,
             tenant_id=tenant_id,
@@ -332,6 +324,7 @@ class AgentRosterService:
             source=source,
             initial_soul=initial_soul,
             revision_operation=revision_operation,
+            quota=resolved_quota,
         )
 
     def create_hidden_backing_app_for_workflow_agent(

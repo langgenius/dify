@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from constants.resource_access_token import ResourceAccessTokenResourceType
 from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError, WorkspaceOwnerScope
+from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
 from events.app_event import app_model_config_was_updated
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import filter_uuid_strings
@@ -83,7 +84,6 @@ from repositories.app.console_repository import (
     find_console_app,
 )
 from repositories.app.response import app_record
-from repositories.app_quota_repository import admit_app_quota_growth
 from repositories.file.upload_file_repository import lock_added_upload_file_references
 from repositories.resource_access_token_repository import ResourceAccessTokenCleanupRepository
 from repositories.tag_repository import TagRepository
@@ -179,7 +179,7 @@ class AgentAppRepository:
         settings: AppCreationSettings,
         *,
         default_model: tuple[str, str] | None,
-        quota_limit: int | None = None,
+        quota: AppQuotaAllowance = UNLIMITED_APP_QUOTA,
     ) -> AppRecord:
         """Commit an Agent App and its backing Agent, snapshot, and Build conversation together.
 
@@ -192,14 +192,10 @@ class AgentAppRepository:
         tenant_id = context.active_workspace_id
         initial_soul = build_initial_agent_soul(tenant_id, default_model)
         with self._session_factory.begin() as session:
-            admit_app_quota_growth(
-                session,
-                tenant_id=tenant_id,
-                quota_limit=quota_limit,
-                added_slots=1,
-            )
             account = console_app_actor(session, context)
-            app = ConsoleAppRepository.insert_app_record(tenant_id, params, account, settings, session=session)
+            app = ConsoleAppRepository.insert_app_record(
+                tenant_id, params, account, settings, session=session, quota=quota
+            )
             try:
                 create_backing_agent_for_app(
                     session,
@@ -213,6 +209,7 @@ class AgentAppRepository:
                     icon=params.icon,
                     icon_background=params.icon_background,
                     initial_soul=initial_soul,
+                    quota=quota,
                 )
             except IntegrityError as exc:
                 raise AgentAppNameConflictError from exc
@@ -225,7 +222,7 @@ class AgentAppRepository:
         overrides: AgentAppCopy,
         settings: AppCreationSettings,
         *,
-        quota_limit: int | None = None,
+        quota: AppQuotaAllowance = UNLIMITED_APP_QUOTA,
     ) -> AgentAppCopied:
         """Commit the new private App, copied Soul, feature config and skill bindings together."""
         tenant_id = context.active_workspace_id
@@ -247,13 +244,6 @@ class AgentAppRepository:
             if source is None:
                 raise AgentComposerSnapshotMissingError
 
-            admit_app_quota_growth(
-                session,
-                tenant_id=tenant_id,
-                quota_limit=quota_limit,
-                added_slots=1,
-            )
-
             params = CreateAppParams(
                 name=overrides.name or self._copy_name(session, tenant_id=tenant_id, base_name=source_app.name),
                 description=source_app.description if overrides.description is None else overrides.description,
@@ -268,7 +258,9 @@ class AgentAppRepository:
                 api_rpm=source_app.api_rpm or 0,
                 max_active_requests=source_app.max_active_requests,
             )
-            target_app = ConsoleAppRepository.insert_app_record(tenant_id, params, account, settings, session=session)
+            target_app = ConsoleAppRepository.insert_app_record(
+                tenant_id, params, account, settings, session=session, quota=quota
+            )
             target_app.enable_site = False
             target_app.enable_api = False
             target_app.use_icon_as_answer_icon = source_app.use_icon_as_answer_icon
@@ -286,6 +278,7 @@ class AgentAppRepository:
                     icon=params.icon,
                     icon_background=params.icon_background,
                     initial_soul=AgentSoulConfig.model_validate(source.config_snapshot_dict),
+                    quota=quota,
                 )
             except IntegrityError as exc:
                 raise AgentAppNameConflictError from exc

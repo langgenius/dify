@@ -39,6 +39,7 @@ from core.workflow.llm_environment_variable import (
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
 from core.workflow.nodes.knowledge_retrieval.entities import KnowledgeRetrievalNodeData
 from core.workflow.nodes.trigger_schedule.trigger_schedule_node import TriggerScheduleNode
+from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
 from events.app_event import app_model_config_was_updated, app_was_created
 from extensions.ext_redis import redis_client
 from factories import variable_factory
@@ -57,7 +58,7 @@ from models.agent import AgentScope, WorkflowAgentBindingType, WorkflowAgentNode
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.model import AppModelConfig, AppModelConfigDict, IconType, load_annotation_reply_config
 from models.workflow import Workflow
-from repositories.app_quota_repository import admit_app_quota_growth
+from repositories.app_quota_repository import create_app_record
 from repositories.external_agents.workflow_bindings import _target
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AgentPackage, make_agent_app_dsl
@@ -233,16 +234,16 @@ class AppDslService:
         )
         return graph
 
-    def _check_app_quota(self, account: Account) -> int | None:
+    def _check_app_quota(self, account: Account) -> AppQuotaAllowance:
         if not FeatureService.has_app_subscription_limits():
-            return None
+            return UNLIMITED_APP_QUOTA
         tenant_id = account.current_tenant_id
         if tenant_id is None:
             raise ValueError("Current tenant is not set")
         return AppDslService.check_app_quota(tenant_id=tenant_id, new_apps=1, session=self._session)
 
     @staticmethod
-    def check_app_quota(*, tenant_id: str, new_apps: int, session: Session | None = None) -> int | None:
+    def check_app_quota(*, tenant_id: str, new_apps: int, session: Session | None = None) -> AppQuotaAllowance:
         """Reject an import on Cloud when creating ``new_apps`` more Apps would exceed the plan's limit."""
         return AppQuotaService.check_preflight_quota(
             tenant_id=tenant_id,
@@ -368,9 +369,9 @@ class AppDslService:
                     error=missing_app_section_error(original_top_level_keys),
                 )
 
-            quota_limit: int | None = None
+            quota: AppQuotaAllowance | None = None
             if not app_id:
-                quota_limit = self._check_app_quota(account)
+                quota = self._check_app_quota(account)
 
             allow_premium_site_settings = True
             if status != ImportStatus.PENDING and data.get("site") is not None:
@@ -483,8 +484,7 @@ class AppDslService:
                 allow_premium_site_settings=allow_premium_site_settings,
                 preserve_agent_bindings=preserve_agent_bindings,
                 draft_hash=draft_hash,
-                quota_limit=quota_limit,
-                quota_limit_resolved=True,
+                quota=quota,
             )
 
             draft_var_srv = WorkflowDraftVariableService(session=self._session)
@@ -550,10 +550,10 @@ class AppDslService:
                     status=ImportStatus.FAILED,
                     error="Import information expired or does not exist",
                 )
-            quota_limit: int | None = None
+            quota: AppQuotaAllowance | None = None
             if not pending_data.app_id:
                 # Workspace usage may have changed since the pending import was staged.
-                quota_limit = self._check_app_quota(account)
+                quota = self._check_app_quota(account)
             data = yaml.safe_load(pending_data.yaml_content)
             self._warnings = list(pending_data.warnings)
 
@@ -591,8 +591,7 @@ class AppDslService:
                 allow_premium_site_settings=allow_premium_site_settings,
                 draft_hash=pending_data.draft_hash,
                 preserve_agent_bindings=pending_data.preserve_agent_bindings,
-                quota_limit=quota_limit,
-                quota_limit_resolved=True,
+                quota=quota,
             )
 
             # Delete import info from Redis
@@ -749,8 +748,7 @@ class AppDslService:
         allow_premium_site_settings: bool = True,
         preserve_agent_bindings: bool = False,
         draft_hash: str | None = None,
-        quota_limit: int | None = None,
-        quota_limit_resolved: bool = False,
+        quota: AppQuotaAllowance | None = None,
     ) -> App:
         """Create a new app or update an existing one."""
         app_data = data.get("app", {})
@@ -816,6 +814,7 @@ class AppDslService:
                 upload_file_ids=(current_image_icon_id,),
             )
 
+        resolved_quota: AppQuotaAllowance | None = quota
         if app:
             # Update existing app
             app.name = name or app_data.get("name", app.name)
@@ -827,33 +826,25 @@ class AppDslService:
             app.updated_at = naive_utc_now()
         else:
             # Create new app
-            resolved_quota_limit = (
-                quota_limit if quota_limit_resolved else AppQuotaService.get_quota_limit(target_tenant_id)
-            )
-            admit_app_quota_growth(
+            resolved_quota = quota if quota is not None else AppQuotaService.resolve_quota(target_tenant_id)
+            app = create_app_record(
                 self._session,
+                app_id=import_app_id,
                 tenant_id=target_tenant_id,
-                quota_limit=resolved_quota_limit,
-                added_slots=1,
+                mode=app_mode,
+                name=name or app_data.get("name", ""),
+                description=description or app_data.get("description", ""),
+                icon_type=resolved_icon_type,
+                icon=icon,
+                icon_background=icon_background or app_data.get("icon_background", "#FFFFFF"),
+                enable_site=app_mode != AppMode.AGENT,
+                enable_api=app_mode != AppMode.AGENT,
+                use_icon_as_answer_icon=app_data.get("use_icon_as_answer_icon", False),
+                created_by=account.id,
+                maintainer=account.id,
+                updated_by=account.id,
+                quota=resolved_quota,
             )
-            app = App()
-            app.id = import_app_id or str(uuid4())
-            app.tenant_id = target_tenant_id
-            app.mode = app_mode
-            app.name = name or app_data.get("name", "")
-            app.description = description or app_data.get("description", "")
-            app.icon_type = resolved_icon_type
-            app.icon = icon
-            app.icon_background = icon_background or app_data.get("icon_background", "#FFFFFF")
-            app.enable_site = app_mode != AppMode.AGENT
-            app.enable_api = app_mode != AppMode.AGENT
-            app.use_icon_as_answer_icon = app_data.get("use_icon_as_answer_icon", False)
-            app.created_by = account.id
-            app.maintainer = account.id
-            app.updated_by = account.id
-
-            self._session.add(app)
-            self._session.flush()
             app_was_created.send(app, account=account, session=self._session)
 
         if site_data is not None:
@@ -1024,6 +1015,7 @@ class AppDslService:
                     app=app,
                     account=account,
                     package=package,
+                    quota=resolved_quota,
                 )
                 self._warnings.extend(imported.warnings)
             case _:

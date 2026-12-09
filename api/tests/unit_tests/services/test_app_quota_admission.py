@@ -18,6 +18,7 @@ from controllers.console.wraps import cloud_edition_billing_resource_check
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import CheckAppQuota
 from controllers.openapi.auth.subjects import AccountSubject
+from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
 from libs.oauth_bearer import AuthContext
 from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
@@ -37,7 +38,14 @@ from models.base import TypeBase
 from models.model import App, AppMode, AppModelConfig
 from models.workflow import Workflow, WorkflowType
 from repositories.agent.agent_app_repository import AgentAppRepository
-from repositories.app_quota_repository import admit_app_quota_growth, count_app_quota_resources
+from repositories.app_quota_repository import (
+    admit_app_quota_growth,
+    count_app_quota_resources,
+    create_app_record,
+    create_hidden_agent_runtime_app_record,
+    create_roster_agent_record,
+    create_workflow_only_agent_record,
+)
 from services.agent.agent_app_contracts import AgentAppCopy
 from services.agent.composer_service import AgentComposerService
 from services.agent.roster_package_exporter import RosterAgentPackageExporter
@@ -189,14 +197,11 @@ def test_preflight_uses_projection_for_stale_billing_unlimited_non_cloud_and_out
     config_overrides(DEPLOYMENT_EDITION="CLOUD")
     # Stale-high Billing size=99 must not block when actual DB projection usage is 0 and limit is 1.
     _patch_features(monkeypatch, size=99, limit=1)
-    assert (
-        AppQuotaService.check_preflight_quota(
-            tenant_id=tenant_id,
-            added_slots=1,
-            session_factory=sqlite_session_factory,
-        )
-        == 1
-    )
+    assert AppQuotaService.check_preflight_quota(
+        tenant_id=tenant_id,
+        added_slots=1,
+        session_factory=sqlite_session_factory,
+    ) == AppQuotaAllowance(limit=1)
 
     # Add one quota-disabled unbacked Roster Agent: usage is now 1.
     with sqlite_session_factory.begin() as session:
@@ -219,14 +224,11 @@ def test_preflight_uses_projection_for_stale_billing_unlimited_non_cloud_and_out
 
     # Exact-limit equality (1 + 1 == 2) is allowed.
     _patch_features(monkeypatch, size=0, limit=2)
-    assert (
-        AppQuotaService.check_preflight_quota(
-            tenant_id=tenant_id,
-            added_slots=1,
-            session_factory=sqlite_session_factory,
-        )
-        == 2
-    )
+    assert AppQuotaService.check_preflight_quota(
+        tenant_id=tenant_id,
+        added_slots=1,
+        session_factory=sqlite_session_factory,
+    ) == AppQuotaAllowance(limit=2)
 
     # Zero-growth passes even when already over limit, without needing Billing.
     _patch_features(monkeypatch, size=99, limit=1)
@@ -236,7 +238,7 @@ def test_preflight_uses_projection_for_stale_billing_unlimited_non_cloud_and_out
             added_slots=0,
             session_factory=sqlite_session_factory,
         )
-        is None
+        == UNLIMITED_APP_QUOTA
     )
 
     # Unlimited plans (limit <= 0) pass.
@@ -248,7 +250,7 @@ def test_preflight_uses_projection_for_stale_billing_unlimited_non_cloud_and_out
                 added_slots=5,
                 session_factory=sqlite_session_factory,
             )
-            is None
+            == UNLIMITED_APP_QUOTA
         )
 
     # Billing failure raises AppQuotaCheckError, never NoPermissionError.
@@ -271,7 +273,7 @@ def test_preflight_uses_projection_for_stale_billing_unlimited_non_cloud_and_out
             added_slots=1,
             session_factory=sqlite_session_factory,
         )
-        is None
+        == UNLIMITED_APP_QUOTA
     )
 
 
@@ -586,7 +588,7 @@ def test_agent_app_repository_create_copy_and_hidden_runtime_materialization(
             CreateAppParams(name="Blocked Agent", mode="agent"),
             agent_settings,
             default_model=None,
-            quota_limit=AppQuotaService.get_quota_limit(tenant_id),
+            quota=AppQuotaService.resolve_quota(tenant_id),
         )
     with sqlite_session_factory() as session:
         assert count_app_quota_resources(session, tenant_id=tenant_id) == 1
@@ -598,7 +600,7 @@ def test_agent_app_repository_create_copy_and_hidden_runtime_materialization(
         CreateAppParams(name="Native Agent", mode="agent"),
         agent_settings,
         default_model=None,
-        quota_limit=AppQuotaService.get_quota_limit(tenant_id),
+        quota=AppQuotaService.resolve_quota(tenant_id),
     )
     assert created_app.bound_agent_id is not None
     with sqlite_session_factory() as session:
@@ -618,7 +620,7 @@ def test_agent_app_repository_create_copy_and_hidden_runtime_materialization(
                 icon_background=None,
             ),
             agent_settings,
-            quota_limit=AppQuotaService.get_quota_limit(tenant_id),
+            quota=AppQuotaService.resolve_quota(tenant_id),
         )
     with sqlite_session_factory() as session:
         assert count_app_quota_resources(session, tenant_id=tenant_id) == 2
@@ -637,7 +639,7 @@ def test_agent_app_repository_create_copy_and_hidden_runtime_materialization(
             icon_background=None,
         ),
         agent_settings,
-        quota_limit=AppQuotaService.get_quota_limit(tenant_id),
+        quota=AppQuotaService.resolve_quota(tenant_id),
     )
     assert copied.app.bound_agent_id is not None
     with sqlite_session_factory() as session:
@@ -1029,7 +1031,7 @@ def test_concurrent_last_slot_admissions_serialize_exactly_one_winner(
                     errors.append(exc)
 
         def _create_agent_app() -> None:
-            quota_limit = AppQuotaService.get_quota_limit(tenant_id)
+            quota = AppQuotaService.resolve_quota(tenant_id)
             barrier.wait(timeout=10)
             try:
                 agent_repo.create_agent_app(
@@ -1037,7 +1039,7 @@ def test_concurrent_last_slot_admissions_serialize_exactly_one_winner(
                     CreateAppParams(name="Racing Agent", mode="agent"),
                     agent_settings,
                     default_model=None,
-                    quota_limit=quota_limit,
+                    quota=quota,
                 )
                 with lock:
                     outcomes.append("agent")
@@ -1070,7 +1072,9 @@ def test_concurrent_last_slot_admissions_serialize_exactly_one_winner(
             barrier_b.wait(timeout=10)
             try:
                 with concurrent_factory.begin() as session:
-                    admit_app_quota_growth(session, tenant_id=tenant_id, quota_limit=3, added_slots=1)
+                    admit_app_quota_growth(
+                        session, tenant_id=tenant_id, quota=AppQuotaAllowance(limit=3), added_slots=1
+                    )
                     if kind == "app":
                         session.add(
                             make_app(app_id=str(uuid4()), tenant_id=tenant_id, name="Direct App", mode=AppMode.WORKFLOW)
@@ -1100,3 +1104,99 @@ def test_concurrent_last_slot_admissions_serialize_exactly_one_winner(
             assert count_app_quota_resources(session, tenant_id=tenant_id) == 3
     finally:
         engine.dispose()
+
+
+def test_app_quota_allowance_and_centralized_creation_primitives(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    for invalid_limit in (0, -1):
+        with pytest.raises(ValueError, match="positive"):
+            AppQuotaAllowance(limit=invalid_limit)
+    assert AppQuotaAllowance(limit=None) == UNLIMITED_APP_QUOTA
+
+    tenant, account, _context = _seed_workspace(sqlite_session_factory)
+    tenant_id = tenant.id
+    quota = AppQuotaAllowance(limit=2)
+
+    with sqlite_session_factory.begin() as session:
+        app = create_app_record(
+            session,
+            tenant_id=tenant_id,
+            name="Counted Workflow",
+            mode=AppMode.WORKFLOW,
+            enable_site=True,
+            enable_api=True,
+            created_by=account.id,
+            maintainer=account.id,
+            updated_by=account.id,
+            quota=quota,
+        )
+        assert app.id
+        roster = create_roster_agent_record(
+            session,
+            tenant_id=tenant_id,
+            name="Counted Roster",
+            source=AgentSource.ROSTER,
+            created_by=account.id,
+            updated_by=account.id,
+            quota=quota,
+        )
+        assert roster.scope == AgentScope.ROSTER
+        assert count_app_quota_resources(session, tenant_id=tenant_id) == 2
+
+    # At limit=2, ordinary Apps and Roster Agents are rejected by the creation primitives themselves.
+    with pytest.raises(NoPermissionError, match="limit"):
+        with sqlite_session_factory.begin() as session:
+            create_app_record(
+                session,
+                tenant_id=tenant_id,
+                name="Blocked Workflow",
+                mode=AppMode.WORKFLOW,
+                enable_site=True,
+                enable_api=True,
+                quota=quota,
+            )
+
+    with pytest.raises(NoPermissionError, match="limit"):
+        with sqlite_session_factory.begin() as session:
+            create_roster_agent_record(
+                session,
+                tenant_id=tenant_id,
+                name="Blocked Roster",
+                source=AgentSource.ROSTER,
+                quota=quota,
+            )
+
+    # Zero-slot records (universal App, hidden runtime App, workflow-only Agent) succeed at capacity.
+    with sqlite_session_factory.begin() as session:
+        universal = create_app_record(
+            session,
+            tenant_id=tenant_id,
+            name="Universal App",
+            mode=AppMode.WORKFLOW,
+            enable_site=True,
+            enable_api=True,
+            is_universal=True,
+            quota=quota,
+        )
+        hidden = create_hidden_agent_runtime_app_record(
+            session,
+            tenant_id=tenant_id,
+            name="Hidden Runtime",
+            created_by=account.id,
+            maintainer=account.id,
+            updated_by=account.id,
+        )
+        workflow_agent = create_workflow_only_agent_record(
+            session,
+            tenant_id=tenant_id,
+            name="Workflow Only",
+            source=AgentSource.WORKFLOW,
+            backing_app_id=hidden.id,
+            created_by=account.id,
+            updated_by=account.id,
+        )
+        assert universal.is_universal is True
+        assert hidden.mode == AppMode.AGENT
+        assert workflow_agent.scope == AgentScope.WORKFLOW_ONLY
+        assert count_app_quota_resources(session, tenant_id=tenant_id) == 2
