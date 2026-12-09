@@ -3602,7 +3602,7 @@ export const plugins2 = {
 }
 
 /**
- * Import an admitted editor's validated folder, returning a count of file entries only
+ * Import an admitted editor's folder or ZIP, returning a count of file entries only
  *
  * Creates a draft (201) or overwrites it (200), relaying archive and service errors.
  * Import never publishes. ``draft_hash`` is the draft's ``updated_at`` in whole seconds,
@@ -3616,7 +3616,7 @@ export const post44 = oc
     method: 'POST',
     operationId: 'postWorkspacesByWorkspaceIdSkillsImports',
     path: '/workspaces/{workspace_id}/skills/imports',
-    summary: "Import an admitted editor's validated folder, returning a count of file entries only",
+    summary: "Import an admitted editor's folder or ZIP, returning a count of file entries only",
     tags: ['openapi'],
   })
   .input(

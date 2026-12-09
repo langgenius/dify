@@ -1892,9 +1892,10 @@ export type SkillExportQuery = {
   version_id?: string | null
 }
 
-export type SkillImportPayload = {
+export type SkillImportPayload = unknown & {
+  archive?: Blob | File
   draft_hash?: string | null
-  files: {
+  files?: {
     [key: string]: Blob | File | Array<Blob | File>
   }
   skill_id?: string | null

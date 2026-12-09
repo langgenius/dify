@@ -2518,23 +2518,28 @@ export const zSkillExportQuery = z.object({
   version_id: z.uuid().nullish(),
 })
 
-/**
- * SkillImportPayload
- */
-export const zSkillImportPayload = z.object({
-  draft_hash: z
-    .string()
-    .regex(/^[0-9]+$/)
-    .nullish(),
-  files: z.record(
-    z.string(),
-    z.union([
-      z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
-      z.array(z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File)),
-    ]),
-  ),
-  skill_id: z.uuid().nullish(),
-})
+export const zSkillImportPayload = z.intersection(
+  z.unknown(),
+  z.object({
+    archive: z
+      .custom<Blob | File>((value) => value instanceof Blob || value instanceof File)
+      .optional(),
+    draft_hash: z
+      .string()
+      .regex(/^[0-9]+$/)
+      .nullish(),
+    files: z
+      .record(
+        z.string(),
+        z.union([
+          z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
+          z.array(z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File)),
+        ]),
+      )
+      .optional(),
+    skill_id: z.uuid().nullish(),
+  }),
+)
 
 /**
  * SkillImportResponse
