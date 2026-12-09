@@ -1,14 +1,14 @@
 """Stable KnowledgeFS Service API error contract."""
 
 from libs.exception import BaseHTTPException
-from services.knowledge_fs.product_dto import KnowledgeFSPublicFailureResponse
+from services.knowledge_fs.errors import KnowledgeFSFailure
 
 
 class _KnowledgeFSServiceFailureHTTPError(BaseHTTPException):
-    def __init__(self, failure: KnowledgeFSPublicFailureResponse | None = None) -> None:
+    def __init__(self, failure: KnowledgeFSFailure | None = None) -> None:
         super().__init__(failure.message if failure else None)
         if failure is not None and self.data is not None:
-            self.data["failure"] = failure.model_dump(by_alias=True, exclude_none=True)
+            self.data["failure"] = dict(failure.details)
 
 
 class KnowledgeFSInvalidCredentialHTTPError(_KnowledgeFSServiceFailureHTTPError):

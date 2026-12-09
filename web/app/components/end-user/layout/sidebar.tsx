@@ -38,7 +38,7 @@ export default function Sidebar() {
       <div className="flex h-8 items-center px-3 md:h-auto md:ps-4 md:pe-2 md:pt-3 md:pb-2">
         <Link
           href="/my-apps"
-          className="flex h-8 shrink-0 items-center rounded-md focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="flex h-8 shrink-0 items-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         >
           <DifyLogo alt="Dify" size="medium" className="md:h-[21.335px]" />
         </Link>

@@ -6,6 +6,7 @@ import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import datasourceDefault from '@/app/components/workflow/nodes/data-source/default'
 import { BlockEnum } from '@/app/components/workflow/types'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
@@ -107,8 +108,8 @@ function renderPage({
   })
   renderWithConsoleQuery(
     <NuqsTestingAdapter>
-      {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector contexts are not React 19 context components. */}
-      <DatasetDetailContext.Provider
+      <ContextSelectorProvider
+        context={DatasetDetailContext}
         value={{
           dataset: createDatasetFixture({
             id: 'dataset-1',
@@ -118,7 +119,7 @@ function renderPage({
         }}
       >
         <CreateFromPipeline />
-      </DatasetDetailContext.Provider>
+      </ContextSelectorProvider>
     </NuqsTestingAdapter>,
     {
       queryClient,
@@ -132,8 +133,9 @@ function renderPage({
 
 const nextButton = () => screen.getByRole('button', { name: 'datasetCreation.stepOne.button' })
 async function uploadDocument(user: ReturnType<typeof userEvent.setup>) {
+  await screen.findByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' })
   await user.upload(
-    await screen.findByLabelText('datasetCreation.stepOne.uploader.browse'),
+    document.querySelector<HTMLInputElement>('input[type="file"]')!,
     new File(['document'], 'Guide.pdf', { type: 'application/pdf' }),
   )
 }
@@ -141,7 +143,9 @@ async function uploadDocument(user: ReturnType<typeof userEvent.setup>) {
 it('redirects users without document-use permission before offering an upload', async () => {
   renderPage({ permissions: [DatasetACLPermission.Edit] })
   await waitFor(() => expect(api.replace).toHaveBeenCalledWith('/datasets/dataset-1/documents'))
-  expect(screen.queryByLabelText('datasetCreation.stepOne.uploader.browse')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'datasetCreation.stepOne.uploader.browse' }),
+  ).not.toBeInTheDocument()
   expect(api.upload).not.toHaveBeenCalled()
 })
 

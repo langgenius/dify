@@ -3,7 +3,7 @@ import type {
   AgentAppDetailWithSite,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { AppDetail } from '@dify/contracts/api/console/apps/types.gen'
-import type React from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import { MutationCache, QueryClient, useQuery } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -169,7 +169,7 @@ function createAgentApiAccessResponse(
 
 function createAccessCardWrapper(queryClient: QueryClient) {
   const QueryWrapper = createQueryClientWrapper(queryClient)
-  return function AccessCardWrapper({ children }: { children: React.ReactNode }) {
+  return function AccessCardWrapper({ children }: { children: ReactNode }) {
     return (
       <NuqsTestingAdapter>
         <QueryWrapper>{children}</QueryWrapper>
@@ -179,11 +179,11 @@ function createAccessCardWrapper(queryClient: QueryClient) {
 }
 
 function renderWithQueryClient(
-  ui: React.ReactElement,
+  ui: ReactElement,
   {
     webAppAuthEnabled = true,
     agent,
-  }: { webAppAuthEnabled?: boolean; agent?: AgentAppDetailWithSite } = {},
+  }: { webAppAuthEnabled?: boolean; agent?: ReturnType<typeof createAgent> } = {},
 ) {
   const queryClient = createConsoleQueryClient(webAppAuthEnabled, agent)
 
@@ -194,7 +194,7 @@ function renderWithQueryClient(
 
 function createConsoleQueryClient(
   webAppAuthEnabled = true,
-  agent: AgentAppDetailWithSite = createAgent(),
+  agent: ReturnType<typeof createAgent> = createAgent(),
 ) {
   // Like the app's client: a site write refreshes the agent behind the app in the background.
   const invalidation = createMutationInvalidation()
@@ -219,7 +219,7 @@ function createConsoleQueryClient(
     },
   })
   seedAccountProfileQuery(queryClient, { id: 'user-1' })
-  queryClient.setQueryData<AgentAppDetailWithSite>(
+  queryClient.setQueryData(
     consoleQuery.agent.byAgentId.get.queryOptions({ input: { params: { agent_id: 'agent-1' } } })
       .queryKey,
     agent,
@@ -551,7 +551,7 @@ describe('Agent access surface cards', () => {
       })
       await waitFor(() => {
         expect(
-          queryClient.getQueryData<AgentAppDetailWithSite>(
+          queryClient.getQueryData(
             consoleQuery.agent.byAgentId.get.queryKey({
               input: { params: { agent_id: 'agent-1' } },
             }),

@@ -35,13 +35,6 @@ export default function ProviderConnectionsPage({ providerId }: { providerId: st
         const next = page.has_more ? page.next_cursor : null
         return next && next !== cursor && !cursors.includes(next) ? next : undefined
       },
-      queryKey: [
-        ...webAppQuery.me.connections.providers.byProvider.connections.get.key({
-          type: 'infinite',
-          input: input(undefined),
-        }),
-        authSession,
-      ],
       context,
       retry: false,
       gcTime: 0,

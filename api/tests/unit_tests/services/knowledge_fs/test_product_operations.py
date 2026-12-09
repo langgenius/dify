@@ -5,9 +5,10 @@ from pathlib import Path
 
 import pytest
 
+from services.knowledge_fs.operations import RBAC_PERMISSION_BY_PRODUCT_PERMISSION
 from services.knowledge_fs.product_operations import (
     KNOWLEDGE_FS_PRODUCT_OPERATIONS,
-    RBAC_PERMISSION_BY_PRODUCT_PERMISSION,
+    capability_action,
     is_product_operation_ready,
     is_product_operation_registered,
     knowledge_fs_product_operation_gaps,
@@ -167,7 +168,7 @@ def test_ready_product_operations_exactly_match_capability_method_path_and_actio
         capability_operation = KNOWLEDGE_FS_CAPABILITY_OPERATIONS[product_operation.capability_operation_id]
         assert product_operation.method == capability_operation.method
         assert product_operation.kfs_path == capability_operation.path
-        assert product_operation.action == capability_operation.action
+        assert capability_action(product_operation) == capability_operation.action
         assert product_operation.resource_resolver == capability_operation.resource_type
         assert product_operation.rbac_permission == RBAC_PERMISSION_BY_PRODUCT_PERMISSION[product_operation.permission]
         assert product_operation.max_request_bytes >= 0
@@ -230,8 +231,8 @@ def test_manifest_gaps_remain_explicit_and_stable() -> None:
 def test_unregistered_product_operations_fail_closed() -> None:
     operation = KNOWLEDGE_FS_PRODUCT_OPERATIONS["getSpace"]
 
-    assert operation._replace(capability_operation_id=None).action is None
-    assert operation._replace(capability_operation_id="unknown-operation").action is None
+    assert capability_action(operation._replace(capability_operation_id=None)) is None
+    assert capability_action(operation._replace(capability_operation_id="unknown-operation")) is None
     assert is_product_operation_registered("unknown-operation") is False
     with pytest.raises(KeyError, match="unknown-operation"):
         product_operation_action("unknown-operation")

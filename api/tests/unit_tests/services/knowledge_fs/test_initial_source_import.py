@@ -45,6 +45,10 @@ from tests.helpers.unit.tasks.knowledge_fs_task_fakes import (
     sync_policy_response,
 )
 
+NOTION_CREDENTIAL_ID = "00000000-0000-4000-8000-000000000001"
+DRIVE_CREDENTIAL_ID = "00000000-0000-4000-8000-000000000002"
+FIRECRAWL_CREDENTIAL_ID = "00000000-0000-4000-8000-000000000003"
+
 
 def _knowledge_fs_initial_source_import_payload(sync_policy: str = "daily") -> KnowledgeFSInitialWebsiteSourcePayload:
     return KnowledgeFSInitialWebsiteSourcePayload.model_validate(
@@ -90,7 +94,7 @@ def _document_payload() -> KnowledgeFSInitialOnlineDocumentSourcePayload:
             "provider": "notion",
             "providerDisplayName": "Notion",
             "datasource": "pages",
-            "credentialId": "notion-credential-1",
+            "credentialId": NOTION_CREDENTIAL_ID,
             "selection": [
                 {
                     "lastEditedTime": "2026-08-10T00:00:00Z",
@@ -114,7 +118,7 @@ def _drive_payload() -> KnowledgeFSInitialOnlineDriveSourcePayload:
             "provider": "google_drive",
             "providerDisplayName": "Google Drive",
             "datasource": "google_drive",
-            "credentialId": "drive-credential-1",
+            "credentialId": DRIVE_CREDENTIAL_ID,
             "selection": [
                 {
                     "id": "file-1",
@@ -129,7 +133,7 @@ def _drive_payload() -> KnowledgeFSInitialOnlineDriveSourcePayload:
 
 
 _FIRECRAWL_CONNECTION_CONFIGURATION: dict[str, bool | int | str] = {
-    "credentialId": "firecrawl-credential-1",
+    "credentialId": FIRECRAWL_CREDENTIAL_ID,
     "datasource": "crawl",
     "pluginId": "langgenius/firecrawl_datasource",
     "provider": "firecrawl",
@@ -145,7 +149,7 @@ class _Credential:
     plugin_id: str = "langgenius/firecrawl_datasource"
 
 
-_FIRECRAWL_CREDENTIAL = _Credential(id="firecrawl-credential-1", name="Firecrawl")
+_FIRECRAWL_CREDENTIAL = _Credential(id=FIRECRAWL_CREDENTIAL_ID, name="Firecrawl")
 
 
 @dataclass
@@ -176,7 +180,7 @@ def _facade() -> RecordingKnowledgeFSFacade:
     facade.script(
         "create_source_connection",
         source_connection_response(
-            configuration={"credentialId": "firecrawl-credential-1"},
+            configuration={"credentialId": FIRECRAWL_CREDENTIAL_ID},
             connection_id="connection-created",
             provider_id="plugin-daemon-website",
             status="active",
@@ -296,7 +300,7 @@ def test_initial_website_source_import_recrawls_exact_selection_and_configures_d
     assert source_payload.connection_id == "connection-1"
     assert source_payload.metadata["datasourceParameterMode"] == "exact"
     assert source_payload.metadata["preview"] is True
-    assert source_payload.metadata["credentialId"] == "firecrawl-credential-1"
+    assert source_payload.metadata["credentialId"] == FIRECRAWL_CREDENTIAL_ID
     assert source_payload.metadata["datasource"] == "crawl"
     assert source_payload.metadata["pluginId"] == "langgenius/firecrawl_datasource"
     assert source_payload.metadata["provider"] == "firecrawl"
@@ -375,7 +379,7 @@ def test_initial_website_source_import_preserves_legacy_crawl_option_projection(
         (
             _document_payload(),
             "plugin-daemon-online-document",
-            "notion-credential-1",
+            NOTION_CREDENTIAL_ID,
             "online-document-import",
             "Product wiki",
             "Notion",
@@ -383,7 +387,7 @@ def test_initial_website_source_import_preserves_legacy_crawl_option_projection(
         (
             _drive_payload(),
             "plugin-daemon-online-drive",
-            "drive-credential-1",
+            DRIVE_CREDENTIAL_ID,
             "online-drive-import",
             "Team drive",
             "Google Drive",
@@ -513,7 +517,7 @@ def test_initial_website_source_import_exposes_preview_consume_rejection() -> No
     facade.script("consume_namespace_source_preview", KnowledgeFSProductRequestRejectedError(status_code=409))
     payload = _knowledge_fs_initial_source_import_payload().model_copy(
         update={
-            "credential_id": "firecrawl-credential-1",
+            "credential_id": FIRECRAWL_CREDENTIAL_ID,
             "plugin_id": "langgenius/firecrawl_datasource",
             "preview_job_id": "preview-job-1",
             "selection": [
@@ -699,7 +703,7 @@ def test_initial_website_source_import_creates_missing_firecrawl_connection() ->
     connection_payload = facade.payload("create_source_connection", KnowledgeFSSourceConnectionCreatePayload)
     assert connection_payload.auth_kind == "endpoint"
     assert connection_payload.configuration == {
-        "credentialId": "firecrawl-credential-1",
+        "credentialId": FIRECRAWL_CREDENTIAL_ID,
         "datasource": "crawl",
         "pluginId": "langgenius/firecrawl_datasource",
         "provider": "firecrawl",

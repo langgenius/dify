@@ -6,9 +6,13 @@ import type {
 import { QueryClient } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { initialWorkspaceSummary } from '@/context/app-context-defaults'
 import { consoleQuery } from '@/service/console'
+import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createDeferred } from '@/test/deferred'
+import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AgentLogsPage } from '../page'
 
 const mocks = vi.hoisted(() => ({
@@ -30,6 +34,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.summary.get': () => initialWorkspaceSummary,
       'systemFeatures.get': async () =>
         createSystemFeaturesFixture({ deployment_edition: 'COMMUNITY' }),
       'agent.byAgentId.logs.get': mocks.logsQueryFn,
@@ -192,7 +197,7 @@ const messagesResponse: AgentLogMessageListResponse = {
   total: 1,
 }
 
-const renderPage = () => {
+const renderPage = (agentId = 'agent-1') => {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
@@ -204,14 +209,23 @@ const renderPage = () => {
     consoleQuery.systemFeatures.get.queryKey(),
     createSystemFeaturesFixture({ deployment_edition: 'COMMUNITY' }),
   )
+  seedAccountProfileQuery(queryClient, { timezone: 'UTC' })
+  queryClient.setQueryDefaults(consoleQuery.account.profile.get.queryKey(), { staleTime: Infinity })
 
-  render(
+  const { wrapper: UrlState } = createNuqsTestWrapper()
+
+  const page = (agentId: string) => (
     <QueryClientTestProvider queryClient={queryClient}>
-      <AgentLogsPage agentId="agent-1" />
-    </QueryClientTestProvider>,
+      <UrlState>
+        <AgentLogsPage agentId={agentId} />
+      </UrlState>
+    </QueryClientTestProvider>
   )
+  const { rerender } = render(page(agentId))
 
-  return queryClient
+  return Object.assign(queryClient, {
+    switchAgent: (nextAgentId: string) => rerender(page(nextAgentId)),
+  })
 }
 
 const getLatestLogsQueryInput = () => {
@@ -406,6 +420,31 @@ describe('AgentLogsPage', () => {
       await waitFor(() => {
         expect(screen.queryByText('Previous conversation')).not.toBeInTheDocument()
       })
+    })
+
+    it('should drop the previous agent log rows while another agent loads', async () => {
+      const otherAgentLogs = createDeferred<AgentLogListResponse>()
+      mocks.logsQueryFn.mockImplementation(({ params }) =>
+        params.agent_id === 'agent-1' ? populatedLogsResponse : otherAgentLogs.promise,
+      )
+
+      const { switchAgent } = renderPage()
+
+      expect(await screen.findByText('Previous conversation')).toBeInTheDocument()
+
+      switchAgent('agent-2')
+
+      await waitFor(() => {
+        expect(getLatestLogsQueryInput().params).toEqual({ agent_id: 'agent-2' })
+      })
+      expect(screen.queryByText('Previous conversation')).not.toBeInTheDocument()
+
+      otherAgentLogs.resolve({
+        ...populatedLogsResponse,
+        data: [{ ...populatedLogsResponse.data[0]!, title: 'Other agent conversation' }],
+      })
+
+      expect(await screen.findByText('Other agent conversation')).toBeInTheDocument()
     })
 
     it('should open chatbot-style log detail drawer with generated messages contract when a row is clicked', async () => {

@@ -9,6 +9,12 @@ type FieldActions = BaseField.Root.Actions
 
 type FieldProps = BaseField.Root.Props
 
+/**
+ * Groups a form control with its label, description, error message, and validation state.
+ * Renders a `<div>` element.
+ *
+ * Upstream: [Base UI Field](https://base-ui.com/react/components/field)
+ */
 function Field({ className, ...props }: FieldProps) {
   return (
     <BaseField.Root

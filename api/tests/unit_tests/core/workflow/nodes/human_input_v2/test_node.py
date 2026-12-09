@@ -53,7 +53,7 @@ from graphon.engine_events import (
     NodeRunSucceededEvent,
 )
 from graphon.entities import WorkflowStartReason
-from graphon.entities.pause_reason import HitlRequired, PauseReason
+from graphon.entities.pause_reason import HitlRequired, PauseReason  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.graph import Graph
 from graphon.runtime import InitParams, RuntimeState, VariablePool
@@ -218,6 +218,7 @@ def test_waiting_does_not_infer_timeout_from_clock(form: Form) -> None:
     assert required.node_id == "node-1"
     assert required.node_version == "2"
     assert isinstance(events[2], NodeRunPauseRequestedEvent)
+    # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     assert isinstance(events[2].reason, HitlRequired)
     assert events[2].reason.session_id == "hitlv2:form-1"
     assert events[2].reason.node_title == "Frozen title"
@@ -323,11 +324,13 @@ def test_dify_projection_serializes_the_runtime_token_without_a_graph_reason(for
     ):
         data = WorkflowResponseConverter.human_input_v2_required_data(prepared, node_id="node-1")
     assert data.form_token == token
+    assert data.node_execution_id == form.node_execution_id
     assert data.form_content == form.resolved_form.legacy_form_content
     assert data.resolved_default_values == {"answer": "original"}
     wire_fields = {
         "form_version",
         "form_id",
+        "node_execution_id",
         "node_id",
         "node_title",
         "form_content",

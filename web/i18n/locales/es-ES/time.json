@@ -8,6 +8,7 @@
   "operation.pickDate": "Seleccionar fecha",
   "picker.chooseMonthAndYear": "Elegir mes y año",
   "picker.endDate": "Fecha de fin",
+  "picker.from": "Desde",
   "picker.hour": "Hora",
   "picker.minute": "Minuto",
   "picker.month": "Mes",
@@ -17,6 +18,7 @@
   "picker.required": "Elige un valor.",
   "picker.requiredLabel": "Obligatorio",
   "picker.startDate": "Fecha de inicio",
+  "picker.to": "Hasta",
   "picker.unavailable": "Esta fecha u hora no está disponible.",
   "picker.year": "Año",
   "title.pickTime": "Elegir hora"

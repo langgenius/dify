@@ -1,6 +1,7 @@
 'use client'
 
 import type { KnowledgeUpgrade } from './knowledge-upgrade-context-value'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
@@ -20,6 +21,7 @@ import DatasetCardHeader from '@/app/components/datasets/list/dataset-card/compo
 import { toast } from '@/app/notifications'
 import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { newKnowledgeOverviewPath } from '../routes'
 
 const UPGRADE_POLL_INTERVAL = 2_000
@@ -72,10 +74,10 @@ export function KnowledgeUpgradeCard({
 
     resetRetryMutation()
     onSettled?.({ canRetry: job.status === 'failed', dataset, job })
-    void queryClient.invalidateQueries({ queryKey: consoleQuery.datasets.get.key() })
-    void queryClient.invalidateQueries({
-      queryKey: consoleQuery.datasets.knowledgeFsUpgradeJobs.get.key(),
-    })
+    const keysToInvalidate = [
+      consoleQuery.datasets.get.key(),
+      consoleQuery.datasets.knowledgeFsUpgradeJobs.get.key(),
+    ]
     if (job.status === 'succeeded') {
       if (job.new_control_space_id) onSucceeded?.(job.new_control_space_id)
       toast.success(
@@ -87,11 +89,11 @@ export function KnowledgeUpgradeCard({
           }),
         },
       )
-      void queryClient.invalidateQueries({
-        queryKey: consoleQuery.knowledgeFs.spaces.get.key(),
-      })
+      keysToInvalidate.push(consoleQuery.knowledgeFs.spaces.get.key())
+      void invalidateQueryKeys(queryClient, keysToInvalidate)
       return
     }
+    void invalidateQueryKeys(queryClient, keysToInvalidate)
 
     toast.error(
       t(($) => $['upgrade.failedTitle'], { ns: 'knowledgeUpgrade' }),
@@ -157,12 +159,7 @@ export function KnowledgeUpgradeCard({
       )}
       <KnowledgeCardTags className="pointer-events-none gap-1 overflow-hidden px-1 pt-1">
         {dataset.tags.slice(0, 3).map((tag) => (
-          <span
-            key={tag.id}
-            className="shrink-0 rounded-[5px] border border-divider-deep px-1.25 py-0.75 system-2xs-medium-uppercase text-text-tertiary"
-          >
-            {tag.name}
-          </span>
+          <Badge key={tag.id}>{tag.name}</Badge>
         ))}
       </KnowledgeCardTags>
       <KnowledgeCardFooter>

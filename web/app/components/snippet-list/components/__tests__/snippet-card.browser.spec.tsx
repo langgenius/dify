@@ -167,28 +167,31 @@ it.each([
   },
 )
 
-it.each([
-  { permissions: ['snippets.create_and_modify'], editInfo: true, deleteSnippet: false },
-  { permissions: ['snippets.management'], editInfo: false, deleteSnippet: true },
-])(
-  'limits menu actions to the seeded $permissions permission',
-  async ({ permissions, editInfo, deleteSnippet }) => {
-    await setup({ permissions })
-    await openMenu()
-    const editItem = page.getByRole('menuitem', { name: 'snippet.menu.editInfo' })
-    const exportItem = page.getByRole('menuitem', { name: 'snippet.menu.exportSnippet' })
-    const deleteItem = page.getByRole('menuitem', { name: 'snippet.menu.deleteSnippet' })
-    if (editInfo) {
-      await expect.element(editItem).toBeVisible()
-      await expect.element(exportItem).toBeVisible()
-    } else {
-      await expect.element(editItem).not.toBeInTheDocument()
-      await expect.element(exportItem).not.toBeInTheDocument()
-    }
-    if (deleteSnippet) await expect.element(deleteItem).toBeVisible()
-    else await expect.element(deleteItem).not.toBeInTheDocument()
-  },
-)
+async function openMenuForPermissions(permissions: string[]) {
+  await setup({ permissions })
+  await openMenu()
+  return {
+    editItem: page.getByRole('menuitem', { name: 'snippet.menu.editInfo' }),
+    exportItem: page.getByRole('menuitem', { name: 'snippet.menu.exportSnippet' }),
+    deleteItem: page.getByRole('menuitem', { name: 'snippet.menu.deleteSnippet' }),
+  }
+}
+
+it('limits menu actions to edit and export for snippets.create_and_modify permission', async () => {
+  const { editItem, exportItem, deleteItem } = await openMenuForPermissions([
+    'snippets.create_and_modify',
+  ])
+  await expect.element(editItem).toBeVisible()
+  await expect.element(exportItem).toBeVisible()
+  await expect.element(deleteItem).not.toBeInTheDocument()
+})
+
+it('limits menu actions to delete for snippets.management permission', async () => {
+  const { editItem, exportItem, deleteItem } = await openMenuForPermissions(['snippets.management'])
+  await expect.element(editItem).not.toBeInTheDocument()
+  await expect.element(exportItem).not.toBeInTheDocument()
+  await expect.element(deleteItem).toBeVisible()
+})
 
 it('offers neither operations nor editable tags without snippet permissions', async () => {
   await setup({ permissions: [] })

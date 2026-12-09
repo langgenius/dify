@@ -6,6 +6,7 @@ import DocLearnMoreLink from '../doc-learn-more-link'
 
 type SelectorFooterProps = {
   title: string
+  addLabel: string
   description: string
   infoLabel: string
   infoDescription: string
@@ -18,6 +19,7 @@ type SelectorFooterProps = {
 
 const SelectorFooter = ({
   title,
+  addLabel,
   description,
   infoLabel,
   infoDescription,
@@ -34,7 +36,8 @@ const SelectorFooter = ({
         <button
           type="button"
           disabled={disabled}
-          className="flex min-w-32 items-center gap-3 rounded-md text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-60"
+          aria-label={addLabel}
+          className="flex min-w-32 items-center gap-3 rounded-md text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:opacity-60"
           onClick={onClick}
         >
           <span className="flex size-8 shrink-0 items-center justify-center rounded-[10px] border-[0.5px] border-components-card-border bg-components-card-bg shadow-[0px_3px_10px_-2px_rgba(9,9,11,0.08),0px_2px_4px_-2px_rgba(9,9,11,0.06)]">

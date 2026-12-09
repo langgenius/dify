@@ -178,6 +178,19 @@ def services(monkeypatch: pytest.MonkeyPatch) -> Mock:
     return services
 
 
+def test_member_page_delegates_bounded_query(app: Flask, services: Mock) -> None:
+    context = RequestContext("request", None, "actor", "workspace")
+    services.workspaces.member_queries.list_current_page.return_value = ((), 51, 2)
+    with app.test_request_context("/?page=3&limit=30&keyword=%20alex%20&language=zh"):
+        api = MemberListApi()
+        result, status = unwrap(api.get)(api, context)
+    assert (status, result) == (HTTPStatus.OK, {"accounts": [], "total": 51, "pending_total": 2})
+    services.workspaces.member_queries.list_current_page.assert_called_once_with(
+        context, page=3, limit=30, keyword="alex", language="zh"
+    )
+    services.workspaces.member_queries.list_current.assert_not_called()
+
+
 def test_pending_invitation_endpoint_scopes_to_active_workspace_and_omits_tokens(app: Flask, services: Mock) -> None:
     workspace_id = uuid4()
     context = RequestContext("request", None, "actor", str(workspace_id))
