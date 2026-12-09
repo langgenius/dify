@@ -29,7 +29,7 @@ const DSLConfirmModal = dynamic(
     ssr: false,
   },
 )
-const TryApp = dynamic(() => import('../explore/try-app'), { ssr: false })
+const TryApp = dynamic(() => import('@/app/components/explore/try-app'), { ssr: false })
 const ImportFromMarketplaceTemplateModal = dynamic(
   () => import('./import-from-marketplace-template-modal'),
   { ssr: false },

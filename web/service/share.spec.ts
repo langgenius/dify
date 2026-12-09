@@ -1,7 +1,7 @@
 import type { Parameters as AppParameters } from '@dify/contracts/api/console/trial-apps/types.gen'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { selectAppParameters } from '@/service/console/app-parameters-select'
 import { userInputsFormToPromptVariables } from '@/utils/model-config'
+import { selectAppParameters } from './console/app-parameters-select'
 import { createHttpError } from './http-error'
 
 const request = vi.hoisted(() => vi.fn<typeof import('./base').request>())

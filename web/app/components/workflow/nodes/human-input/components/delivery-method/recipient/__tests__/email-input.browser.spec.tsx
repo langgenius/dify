@@ -18,8 +18,8 @@ function Caller({ initial = [], disabled = false }: { initial?: Recipient[]; dis
         labelId="recipient-label"
         onAdd={(email) => setValue((previous) => [...previous, { type: 'external', email }])}
         onSelect={(user_id) => setValue((previous) => [...previous, { type: 'member', user_id }])}
-        onDelete={(recipient) =>
-          setValue((previous) => previous.filter((item) => item !== recipient))
+        onDelete={(removed) =>
+          setValue((previous) => previous.filter((item) => !removed.includes(item)))
         }
         disabled={disabled}
       />
@@ -37,14 +37,16 @@ beforeEach(async () => {
   onTestFinished(guardUnexpectedFetch())
 })
 
-it('selects a suggestion with the arrow keys and Enter, then keeps typing focused', async () => {
+it('highlights the first match while typing and adds the highlighted member with Enter', async () => {
   await render(<Caller initial={[{ type: 'member', user_id: 'member-1' }]} />)
   await input().click()
   await userEvent.keyboard('member')
-  await expect
-    .element(page.getByRole('option', { name: /Member One/ }))
-    .toHaveAttribute('aria-disabled', 'true')
-  await userEvent.keyboard('{ArrowDown}{ArrowDown}')
+  const added = page.getByRole('option', { name: /Member One/ })
+  await expect.element(added).toHaveAttribute('aria-disabled', 'true')
+  await expect.element(added).toHaveAttribute('data-highlighted')
+  await userEvent.keyboard('{Enter}')
+  await expect.element(input()).toHaveValue('member')
+  await userEvent.keyboard('{ArrowDown}')
   await expect
     .element(page.getByRole('option', { name: /Member Two/ }))
     .toHaveAttribute('data-highlighted')
@@ -60,24 +62,62 @@ it('selects a suggestion with the arrow keys and Enter, then keeps typing focuse
   )
 })
 
-it('closes suggestions with Escape and never clears recipients with it', async () => {
-  const initial: Recipient[] = [{ type: 'external', email: 'existing@example.com' }]
-  await render(<Caller initial={initial} />)
+it('keeps typed text when it stops matching members and offers a valid address as an option', async () => {
+  await render(<Caller />)
+  await input().click()
+  await userEvent.keyboard('m')
+  await expect.element(page.getByRole('option', { name: /Member One/ })).toBeVisible()
+  await userEvent.keyboard('x')
+  await expect.element(page.getByRole('option', { name: /Member One/ })).not.toBeInTheDocument()
+  await expect.element(input()).toHaveValue('mx')
+  await userEvent.keyboard('@foo.com')
+  await expect
+    .element(page.getByRole('option', { name: /mx@foo\.com/ }))
+    .toHaveAttribute('data-highlighted')
+  await userEvent.keyboard('{Enter}')
+  await expect.element(input()).toHaveValue('')
+  await expect
+    .element(recipients())
+    .toHaveTextContent(JSON.stringify([{ type: 'external', email: 'mx@foo.com' }]))
+})
+
+it('commits a typed address when a click outside closes the suggestions', async () => {
+  await render(<Caller />)
+  await input().click()
+  await userEvent.keyboard('member-2@example.com')
+  await expect.element(page.getByRole('option', { name: /Member Two/ })).toBeVisible()
+  await page.getByText('Email recipients', { exact: true }).click()
+  await expect.element(page.getByRole('listbox')).not.toBeInTheDocument()
+  await expect
+    .element(recipients())
+    .toHaveTextContent(JSON.stringify([{ type: 'member', user_id: 'member-2' }]))
+})
+
+it('closes suggestions with Escape, then clears every recipient with Escape', async () => {
+  await render(
+    <Caller
+      initial={[
+        { type: 'external', email: 'first@example.com' },
+        { type: 'external', email: 'second@example.com' },
+      ]}
+    />,
+  )
   await input().click()
   await userEvent.keyboard('member')
   await expect.element(page.getByRole('listbox')).toBeVisible()
   await userEvent.keyboard('{Escape}')
   await expect.element(page.getByRole('listbox')).not.toBeInTheDocument()
-  await expect.element(input()).toHaveFocus()
+  await expect.element(input()).toHaveValue('')
+  expect(recipients().element().textContent).toContain('second@example.com')
   await userEvent.keyboard('{Escape}')
+  await expect.element(recipients()).toHaveTextContent('[]')
   await expect.element(input()).toHaveFocus()
-  expect(recipients().element().textContent).toBe(JSON.stringify(initial))
 })
 
 it('Tab leaves the open suggestions without adding the highlighted member', async () => {
   await render(<Caller />)
   await input().click()
-  await userEvent.keyboard('member{ArrowDown}')
+  await userEvent.keyboard('member')
   await expect
     .element(page.getByRole('option', { name: /Member One/ }))
     .toHaveAttribute('data-highlighted')
@@ -87,22 +127,20 @@ it('Tab leaves the open suggestions without adding the highlighted member', asyn
   expect(recipients().element().textContent).toBe('[]')
 })
 
-it('commits member and external addresses with native separators and rejects duplicates and invalid blur', async () => {
+it('commits addresses with comma and space and rejects duplicates and invalid text', async () => {
   await render(<Caller initial={[{ type: 'external', email: 'existing@example.com' }]} />)
-  await input().fill('member-2@example.com')
-  await userEvent.keyboard(',')
+  await input().click()
+  await userEvent.keyboard('member-2@example.com,')
   await expect.element(input()).toHaveValue('')
-  await expect.element(page.getByText('member-2@example.com', { exact: true })).toBeVisible()
-  await input().fill('new@example.com')
-  await userEvent.keyboard('{Enter}')
-  await expect.element(page.getByText('new@example.com', { exact: true })).toBeVisible()
-  await input().fill('member-2@example.com')
-  await userEvent.keyboard('{Enter}')
-  await input().fill('existing@example.com')
-  await userEvent.tab()
-  await expect.element(page.getByRole('button', { name: 'Save' })).toHaveFocus()
+  await userEvent.keyboard('new@example.com ')
+  await expect.element(input()).toHaveValue('')
+  await userEvent.keyboard('existing@example.com,')
+  await expect.element(input()).toHaveValue('existing@example.com')
   await input().fill('bad-email')
-  await page.getByRole('button', { name: 'Save' }).click()
+  await userEvent.keyboard(',')
+  await expect.element(input()).toHaveValue('bad-email')
+  await userEvent.tab()
+  await expect.element(input()).toHaveValue('')
   await expect.element(recipients()).toHaveTextContent(
     JSON.stringify([
       { type: 'external', email: 'existing@example.com' },

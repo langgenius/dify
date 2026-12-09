@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import type { Node } from '@/app/components/workflow/types'
+import type { Node } from './types'
 import { produce } from 'immer'
 import { memo, useEffect, useEffectEvent } from 'react'
 import { useReactFlow, useViewport } from 'reactflow'

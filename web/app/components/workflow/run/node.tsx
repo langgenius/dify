@@ -23,7 +23,6 @@ import {
 } from '@/app/components/workflow/nodes/agent-v2/execution'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { localizeKnowledgeRetrievalV2Error } from '@/app/components/workflow/nodes/knowledge-retrieval-v2/error-message'
-import StatusContainer from '@/app/components/workflow/run/status-container'
 import { hasRetryNode } from '@/app/components/workflow/utils/node'
 import { useDocLink } from '@/context/i18n'
 import { ExternalAgentInvocationTraceDetails } from '@/features/agent-v2/external-agent/invocation-trace'
@@ -36,6 +35,7 @@ import IterationLogTrigger from './iteration-log/iteration-log-trigger'
 import LoopLogTrigger from './loop-log/loop-log-trigger'
 import { WorkflowPauseReasonsContext } from './pause-reasons-context'
 import RetryLogTrigger from './retry-log/retry-log-trigger'
+import StatusContainer from './status-container'
 import { WorkflowToolTracingContext } from './workflow-tool-tracing-context'
 
 type Props = {

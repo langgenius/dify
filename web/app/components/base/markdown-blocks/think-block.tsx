@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react'
 import { cloneElement, isValidElement } from 'react'
-import { useChatIsResponding } from '../chat/chat/context'
+import { useChatIsResponding } from '@/app/components/base/chat/chat/context'
 import ThinkingDetails from './thinking-details'
 import { useElapsedTimer } from './use-elapsed-timer'
 

@@ -21,7 +21,6 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
-import { SkillCardTags } from '@/features/skills/list/skill-card-tags'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import Link from '@/next/link'
 import { useRouter } from '@/next/navigation'
@@ -31,6 +30,7 @@ import { getErrorMessage } from '@/utils/error-message'
 import { fetchSkillArchiveBlob } from '../client'
 import { getSkillErrorCode } from '../error'
 import { SkillReferencesList, SkillReferencesListSkeleton } from '../references'
+import { SkillCardTags } from './skill-card-tags'
 
 function SkillIcon() {
   return (

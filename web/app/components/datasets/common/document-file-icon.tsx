@@ -1,8 +1,8 @@
 'use client'
 import type { FileAppearanceType } from '@/app/components/base/file-uploader/types'
 import { memo } from 'react'
+import FileTypeIcon from '@/app/components/base/file-uploader/file-type-icon'
 import { FileAppearanceTypeEnum } from '@/app/components/base/file-uploader/types'
-import FileTypeIcon from '../../base/file-uploader/file-type-icon'
 
 const extendToFileTypeMap: { [key: string]: FileAppearanceType } = {
   pdf: FileAppearanceTypeEnum.pdf,

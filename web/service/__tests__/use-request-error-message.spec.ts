@@ -1,7 +1,10 @@
 import { renderHook } from '@testing-library/react'
 import { describe, expect, it } from 'vite-plus/test'
-import { createHttpError } from '../http-error'
-import { useRequestErrorDescriber, useRequestErrorMessage } from '../use-request-error-message'
+import { createHttpError } from '@/service/http-error'
+import {
+  useRequestErrorDescriber,
+  useRequestErrorMessage,
+} from '@/service/use-request-error-message'
 
 const httpError = (status: number, body?: unknown) =>
   createHttpError({ status, statusText: '', headers: new Headers() }, body)

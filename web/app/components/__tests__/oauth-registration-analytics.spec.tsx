@@ -2,8 +2,8 @@ import { render, waitFor } from '@testing-library/react'
 import Cookies from 'js-cookie'
 import { StrictMode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { OAuthRegistrationAnalytics } from '@/app/components/oauth-registration-analytics'
 import { useSearchParams } from '@/next/navigation'
-import { OAuthRegistrationAnalytics } from '../oauth-registration-analytics'
 
 const { mockConsent, mockRememberRegistrationSuccess, mockSendGAEvent } = vi.hoisted(() => ({
   mockConsent: { value: 'granted' },
