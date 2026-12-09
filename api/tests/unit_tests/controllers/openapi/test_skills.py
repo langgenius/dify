@@ -4,7 +4,7 @@ import io
 import zipfile
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Protocol, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
 import pytest
 from flask import Flask, Response
@@ -76,7 +76,9 @@ from services.skill_management_service import (
 from services.skill_management_service import SkillImportPayload as ServiceSkillImportPayload
 from services.skill_management_service import SkillPublishPayload as ServiceSkillPublishPayload
 from tests.helpers.unit.controllers.openapi.auth._world import TENANT_ID, account_subject, make_ctx, never_reached
-from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
+
+if TYPE_CHECKING:
+    from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
 
 WORKSPACE_ID = "ws-id"
 SKILL_ID = "11111111-1111-4111-8111-111111111111"
