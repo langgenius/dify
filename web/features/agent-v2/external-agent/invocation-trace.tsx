@@ -4,9 +4,8 @@ import type { ExternalTraceStepResponse } from '@dify/contracts/api/console/exte
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
-import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
@@ -15,12 +14,10 @@ type TraceCursor = { offset: number; revision?: number }
 
 function TraceLoading() {
   const { t } = useTranslation(['agentRoster'])
-  const labelId = useId()
   return (
-    <div className="flex items-center gap-2 py-0.5 body-xs-regular text-text-tertiary">
-      <Spinner size="small" aria-labelledby={labelId} />
-      <span id={labelId}>{t(($) => $['external.overview.testRun.waitingResult'])}</span>
-    </div>
+    <p role="status" className="py-0.5 body-xs-regular text-text-tertiary">
+      {t(($) => $['external.overview.testRun.waitingResult'])}
+    </p>
   )
 }
 function TraceRawData({ invocationId, stepKey }: { invocationId: string; stepKey: string }) {

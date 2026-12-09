@@ -86,8 +86,8 @@ function trace(
 }
 const panel = () => page.getByRole('dialog', { name: 'Test agent', exact: true })
 const tracePanel = () => panel().getByRole('tabpanel', { name: 'Tracing', exact: true })
-const loading = () =>
-  tracePanel().getByRole('progressbar', { name: 'Waiting for the agent response', exact: true })
+const waitingMessage = () =>
+  tracePanel().getByText('Waiting for the agent response', { exact: true })
 async function openAndRun() {
   await page.getByRole('button', { name: 'Test agent', exact: true }).click()
   await panel().getByRole('textbox', { name: 'Task', exact: true }).fill('Review the contract.')
@@ -165,7 +165,7 @@ it('shows trace loading while the test is starting', async () => {
   await renderTestPanel(testOverview(true))
   await openAndRun()
   await start.arrived
-  await expect.element(loading()).toBeVisible()
+  await expect.element(waitingMessage()).toBeVisible()
   expect(api.trace).not.toHaveBeenCalled()
   start.release()
   await expect.element(panel().getByText('Result supplied by the agent.')).toBeVisible()
@@ -190,14 +190,15 @@ it('keeps loading while the trace is collecting and shows steps when they arrive
       return api.trace.mock.calls.length
     })
     .toBe(2)
-  await expect.element(loading()).toBeVisible()
+  await expect.element(waitingMessage()).toBeVisible()
+  await expect.element(tracePanel().getByRole('progressbar')).not.toBeInTheDocument()
   await expect
     .element(tracePanel().getByText('No trace received yet', { exact: true }))
     .not.toBeInTheDocument()
 
   next.resolve(trace([step('root-key', 'Root step')], null, 2))
   await expect.element(tracePanel().getByRole('button', { name: /Root step/ })).toBeVisible()
-  await expect.element(loading()).not.toBeInTheDocument()
+  await expect.element(waitingMessage()).not.toBeInTheDocument()
 })
 
 it('keeps trace loading visible and reports an unavailable trace without retrying a head conflict', async () => {
