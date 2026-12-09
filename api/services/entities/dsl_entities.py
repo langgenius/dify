@@ -13,10 +13,37 @@ from graphon.model_runtime.utils.encoders import jsonable_encoder
 from libs.helper import alphanumeric, uuid_value
 from models.model import App, AppMode, IconType
 from services.entities.dsl_import_status import ImportStatus
+from services.errors.app import AppImportDestinationMismatchError
+
+AppImportDestination = Literal["studio", "roster"]
+"""Where the caller lists the imported app: Studio lists every app but Agents, the roster lists only Agents."""
+
+
+def dsl_app_mode(data: object) -> object:
+    """The ``app.mode`` a parsed DSL declares, unvalidated; None when the DSL has no app section."""
+    app_data = data.get("app") if isinstance(data, Mapping) else None
+    return app_data.get("mode") if isinstance(app_data, Mapping) else None
+
+
+def ensure_import_destination(destination: AppImportDestination | None, app_mode: object) -> None:
+    """Reject an app of ``app_mode`` that does not belong in ``destination``.
+
+    Without a destination every mode passes. A missing or unknown mode also passes: the import's own
+    validation reports it.
+    """
+    if destination is None or not isinstance(app_mode, str) or app_mode not in AppMode._value2member_map_:
+        return
+    if (app_mode == AppMode.AGENT) != (destination == "roster"):
+        raise AppImportDestinationMismatchError(destination=destination, app_mode=app_mode)
 
 
 class AppImportParams(BaseModel):
     mode: str = Field(..., description="Import mode")
+    destination: AppImportDestination | None = Field(
+        default=None,
+        description="Where the imported app must appear: studio rejects Agents, roster accepts only Agents. "
+        "Omitted, any app type is imported.",
+    )
     template_id: UUID | None = None
     version_id: UUID | None = None
     package_url: str | None = None

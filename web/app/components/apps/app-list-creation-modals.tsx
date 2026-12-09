@@ -63,6 +63,7 @@ export function AppListCreationModals({
       )}
       <CreateFromDSLDialog
         open={dialog?.type === 'dsl'}
+        destination="studio"
         onClose={onClose}
         droppedFile={dialog?.type === 'dsl' ? dialog.droppedFile : undefined}
       />

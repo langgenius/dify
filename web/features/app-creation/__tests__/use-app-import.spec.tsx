@@ -4,6 +4,7 @@ import {
   zGetAppsByAppIdResponse,
   zPostAppsImportsResponse,
 } from '@dify/contracts/api/console/apps/zod.gen'
+import { ORPCError } from '@orpc/client'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { DSLImportMode, DSLImportStatus } from '@/models/app'
 import { httpErrorFromResponse } from '@/service/http-error'
@@ -31,6 +32,22 @@ const renderImport = () =>
   renderHookWithConsoleQuery(useAppImport, {
     workspacePermissionKeys: ['app.create_and_management'],
     systemFeatures: { rbac_enabled: true },
+  })
+const renderScopedImport = (destination: 'studio' | 'roster') =>
+  renderHookWithConsoleQuery(() => useAppImport({ destination }), {
+    workspacePermissionKeys: ['app.create_and_management'],
+    systemFeatures: { rbac_enabled: true },
+  })
+const destinationMismatch = () =>
+  new ORPCError('app_import_destination_mismatch', {
+    defined: true,
+    status: 400,
+    message: "An app of type 'agent' cannot be imported into studio.",
+    data: {
+      code: 'app_import_destination_mismatch',
+      status: 400,
+      message: "An app of type 'agent' cannot be imported into studio.",
+    },
   })
 const toastMocks = vi.hoisted(() => ({
   error: vi.fn(),
@@ -124,6 +141,76 @@ describe('useAppImport', () => {
     expect(mockImportDSL).toHaveBeenNthCalledWith(1, { body: { file: pkg } })
     expect(mockImportDSL).toHaveBeenNthCalledWith(2, {
       body: { mode: DSLImportMode.YAML_CONTENT, yaml_content: 'app: demo' },
+    })
+  })
+
+  it.each(['studio', 'roster'] as const)(
+    'sends the %s destination with every import source',
+    async (destination) => {
+      mockImportDSL.mockResolvedValue(createImport())
+      const pkg = new File([new Uint8Array([0x50, 0x4b])], 'agent.ifpkg')
+      const dsl = new File(['app: demo'], 'demo.yml', { type: 'text/yaml' })
+      const { result } = renderScopedImport(destination)
+
+      for (const source of [
+        pkg,
+        dsl,
+        { mode: DSLImportMode.YAML_URL, yaml_url: 'https://a.test/app.yml' },
+      ]) {
+        await act(async () => {
+          await result.current.startImport(source)
+        })
+      }
+
+      expect(mockImportDSL.mock.calls.map(([input]) => input.body)).toEqual([
+        { file: pkg, destination },
+        { mode: DSLImportMode.YAML_CONTENT, yaml_content: 'app: demo', destination },
+        { mode: DSLImportMode.YAML_URL, yaml_url: 'https://a.test/app.yml', destination },
+      ])
+    },
+  )
+
+  it.each([
+    { destination: 'studio', message: 'app.newApp.importBelongsInAgents' },
+    { destination: 'roster', message: 'app.newApp.importBelongsInStudio' },
+  ] as const)(
+    'points a $destination import of the wrong app type to the other list',
+    async ({ destination, message }) => {
+      mockImportDSL.mockRejectedValue(destinationMismatch())
+      const onAbandoned = vi.fn()
+      const { result } = renderScopedImport(destination)
+
+      await act(async () => {
+        await result.current.startImport(
+          { mode: DSLImportMode.YAML_CONTENT, yaml_content: 'app: demo' },
+          { onAbandoned },
+        )
+      })
+
+      expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith('app.newApp.appCreateFailed', {
+        description: message,
+      })
+      expect(onAbandoned).toHaveBeenCalledOnce()
+    },
+  )
+
+  it('points a confirmed import of the wrong app type to the other list', async () => {
+    mockImportDSL.mockResolvedValue(createImport())
+    mockImportDSLConfirm.mockRejectedValue(destinationMismatch())
+    const { result } = renderScopedImport('studio')
+
+    await act(async () => {
+      await result.current.startImport({
+        mode: DSLImportMode.YAML_CONTENT,
+        yaml_content: 'app: demo',
+      })
+    })
+    await act(async () => {
+      await result.current.versionConfirm.onConfirm()
+    })
+
+    expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith('app.newApp.appCreateFailed', {
+      description: 'app.newApp.importBelongsInAgents',
     })
   })
 

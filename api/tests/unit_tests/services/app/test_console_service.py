@@ -87,6 +87,7 @@ from services.entities.dsl_entities import (
     PackagedWorkflowTool,
 )
 from services.entities.feature_entities import FeatureModel, LimitationModel
+from services.errors.app import AppImportDestinationMismatchError
 from services.errors.base import NoPermissionError
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
@@ -325,6 +326,51 @@ def ports() -> Ports:
         lifecycle=Lifecycle(),
     )
     return service, apps, access, transfers, creators
+
+
+def _admit_imports(access: Access) -> list[str]:
+    admitted: list[str] = []
+    access.require_import = lambda _context, kind: admitted.append(kind)  # type: ignore[method-assign]
+    return admitted
+
+
+_AGENT_IMPORTS = [
+    pytest.param(AppImportParams(mode="template", template_id=uuid4(), version_id=uuid4()), None, id="template"),
+    pytest.param(AppImportParams(mode="ifpkg-url", package_url="https://example.com/a.ifpkg"), None, id="ifpkg-url"),
+    pytest.param(AppImportParams(mode="yaml-content"), BytesIO(b"agent package"), id="agent-package"),
+]
+
+
+@pytest.mark.parametrize(("params", "source"), _AGENT_IMPORTS)
+def test_studio_rejects_agent_packages_before_importing(
+    ports: Ports, params: AppImportParams, source: BytesIO | None
+) -> None:
+    service, _apps, access, transfers, _creators = ports
+    admitted = _admit_imports(access)
+    transfers.read_app_package = lambda _source: None  # type: ignore[method-assign]
+
+    with pytest.raises(AppImportDestinationMismatchError):
+        service.import_app(CONTEXT, params.model_copy(update={"destination": "studio"}), source=source)
+
+    assert admitted == ["agent"]
+
+
+@pytest.mark.parametrize(("params", "source"), _AGENT_IMPORTS)
+@pytest.mark.parametrize("destination", ["roster", None])
+def test_roster_and_unscoped_imports_accept_agent_packages(
+    ports: Ports, params: AppImportParams, source: BytesIO | None, destination: str | None
+) -> None:
+    service, _apps, access, transfers, _creators = ports
+    _admit_imports(access)
+    imported = ImportedAppPackage("agent-app", "agent", [])
+    transfers.read_app_package = lambda _source: None  # type: ignore[method-assign]
+    transfers.import_agent_template = lambda _context, _params: imported  # type: ignore[method-assign]
+    transfers.import_agent_package_url = lambda _context, _params: imported  # type: ignore[method-assign]
+    transfers.import_agent_package = lambda _context, _source: imported  # type: ignore[method-assign]
+
+    result = service.import_app(CONTEXT, params.model_copy(update={"destination": destination}), source=source)
+
+    assert (result.app_id, result.app_mode) == ("agent-app", AppMode.AGENT)
 
 
 def test_list_applies_visibility_and_enriches_materialized_records(ports: Ports) -> None:
@@ -1458,6 +1504,28 @@ def test_import_requires_permission_to_create_tools_before_creating_anything(
 
     with pytest.raises(NoPermissionError, match="workflow tools"):
         _export_and_import(app_services, workspaces, workspaces.target, AppImportParams(mode="yaml-content"))
+
+    with sqlite_session_factory() as session:
+        assert list(session.scalars(select(App.id).where(App.tenant_id == target_id))) == []
+
+
+def test_import_rejects_a_mismatched_root_app_before_creating_workflow_tools(
+    app_services: AppServices,
+    workspaces: Workspaces,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    target_id = workspaces.target.active_workspace_id
+
+    def unexpected_planning(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("A mismatched root App must be rejected before Workflow Tools are planned")
+
+    monkeypatch.setattr(AppTransferGateway, "plan_workflow_tools", unexpected_planning)
+
+    with pytest.raises(AppImportDestinationMismatchError):
+        _export_and_import(
+            app_services, workspaces, workspaces.target, AppImportParams(mode="yaml-content", destination="roster")
+        )
 
     with sqlite_session_factory() as session:
         assert list(session.scalars(select(App.id).where(App.tenant_id == target_id))) == []

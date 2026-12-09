@@ -40,7 +40,11 @@ export function RosterCreateMenu() {
         <CreateAgentDialog open={createDialogOpen} onOpenChange={setCreateDialogOpen} />
       )}
       {canImport && (
-        <CreateFromDSLDialog open={importDialogOpen} onClose={() => setImportDialogOpen(false)} />
+        <CreateFromDSLDialog
+          open={importDialogOpen}
+          destination="roster"
+          onClose={() => setImportDialogOpen(false)}
+        />
       )}
     </>
   )

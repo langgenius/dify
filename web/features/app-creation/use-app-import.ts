@@ -1,4 +1,9 @@
-import type { Import, PostAppsImportsData } from '@dify/contracts/api/console/apps/types.gen'
+import type {
+  AppImportPayload,
+  Import,
+  PostAppsImportsData,
+} from '@dify/contracts/api/console/apps/types.gen'
+import { isDefinedError, ORPCError } from '@orpc/client'
 import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { createElement, useState } from 'react'
@@ -36,13 +41,25 @@ type PendingImport = {
   open: boolean
 }
 
-const toImportBody = async (source: AppImportSource): Promise<PostAppsImportsData['body']> => {
-  if (!(source instanceof File)) return source
-  if (source.name.toLowerCase().endsWith('.ifpkg')) return { file: source }
-  return { mode: 'yaml-content', yaml_content: await source.text() }
+/** Where the imported app must appear: the server rejects Agents in Studio and other apps in the roster. */
+export type AppImportDestination = NonNullable<AppImportPayload['destination']>
+
+const toImportBody = async (
+  source: AppImportSource,
+  destination: AppImportDestination | undefined,
+): Promise<PostAppsImportsData['body']> => {
+  const scope = destination ? { destination } : {}
+  if (!(source instanceof File)) return { ...source, ...scope }
+  if (source.name.toLowerCase().endsWith('.ifpkg')) return { file: source, ...scope }
+  return { mode: 'yaml-content', yaml_content: await source.text(), ...scope }
 }
 
-export function useAppImport() {
+const isDestinationMismatch = (error: unknown) =>
+  error instanceof ORPCError &&
+  isDefinedError(error) &&
+  error.code === 'app_import_destination_mismatch'
+
+export function useAppImport({ destination }: { destination?: AppImportDestination } = {}) {
   const { t } = useTranslation(['app'])
   const { push } = useRouter()
   const { handleCheckPluginDependencies } = usePluginDependencies()
@@ -58,7 +75,7 @@ export function useAppImport() {
   const importMutation = useMutation({
     meta: { errorToast: false },
     mutationFn: async (source: AppImportSource) =>
-      importRequest.mutateAsync({ body: await toImportBody(source) }),
+      importRequest.mutateAsync({ body: await toImportBody(source, destination) }),
   })
   const confirmMutation = useMutation(
     consoleQuery.apps.imports.byImportId.confirm.post.mutationOptions({
@@ -74,6 +91,18 @@ export function useAppImport() {
         description: description || undefined,
       },
     )
+
+  const notifyRequestFailure = (error: unknown) => {
+    if (!isDestinationMismatch(error)) {
+      notifyFailure(getErrorMessage(error))
+      return
+    }
+    notifyFailure(
+      destination === 'roster'
+        ? t(($) => $['newApp.importBelongsInStudio'], { ns: 'app' })
+        : t(($) => $['newApp.importBelongsInAgents'], { ns: 'app' }),
+    )
+  }
 
   const completeImport = async (response: Import, callbacks: AppImportCallbacks) => {
     const { status, app_id, app_mode, permission_keys } = response
@@ -121,7 +150,7 @@ export function useAppImport() {
     try {
       response = await importMutation.mutateAsync(source)
     } catch (error) {
-      notifyFailure(getErrorMessage(error))
+      notifyRequestFailure(error)
       callbacks.onAbandoned?.()
       return
     }
@@ -157,7 +186,7 @@ export function useAppImport() {
     try {
       response = await confirmMutation.mutateAsync({ params: { import_id: pendingImport.id } })
     } catch (error) {
-      notifyFailure(getErrorMessage(error))
+      notifyRequestFailure(error)
       return
     }
 

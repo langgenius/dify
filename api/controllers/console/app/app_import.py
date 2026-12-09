@@ -8,7 +8,11 @@ from werkzeug.exceptions import Forbidden
 from controllers.common.rbac import PlainApp, RBACCheck, Workspace
 from controllers.common.schema import register_enum_models, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.app.error import AppNotFoundError, DraftWorkflowNotSync
+from controllers.console.app.error import (
+    AppImportDestinationMismatchHttpError,
+    AppNotFoundError,
+    DraftWorkflowNotSync,
+)
 from controllers.console.explore.error import RecommendedAppNotFoundError as RecommendedAppNotFoundHttpError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, validate_request
@@ -25,7 +29,7 @@ from services.agent.errors import (
 )
 from services.app.console_service import ConsoleAppNotFoundError
 from services.entities.dsl_entities import AppImportParams, CheckDependenciesResult, Import, ImportStatus
-from services.errors.app import DraftChangedError
+from services.errors.app import AppImportDestinationMismatchError, DraftChangedError
 from services.errors.base import NoPermissionError
 from services.recommended_app_query_service import RecommendedAppNotFoundError
 
@@ -46,6 +50,7 @@ _EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, Tenan
 class AppImportApi(Resource):
     @error_responses(
         AgentNameConflictError,
+        AppImportDestinationMismatchHttpError,
         InvalidRosterAgentPackageError,
         RecommendedAppNotFoundHttpError,
         RosterAgentPackageImportFailedError,
@@ -68,6 +73,11 @@ class AppImportApi(Resource):
                                     "description": "App .ifpkg archive",
                                 },
                                 "app_id": {"type": "string", "description": "App to overwrite"},
+                                "destination": {
+                                    "type": "string",
+                                    "enum": ["studio", "roster"],
+                                    "description": "Where the imported app must appear; omitted, any app type",
+                                },
                                 "name": {"type": "string"},
                                 "description": {"type": "string"},
                                 "icon_type": {"type": "string"},
@@ -106,6 +116,8 @@ class AppImportApi(Resource):
             raise Forbidden(str(exc)) from exc
         except RecommendedAppNotFoundError:
             raise RecommendedAppNotFoundHttpError() from None
+        except AppImportDestinationMismatchError as exc:
+            raise AppImportDestinationMismatchHttpError(str(exc)) from exc
         status_code = {ImportStatus.FAILED: HTTPStatus.BAD_REQUEST, ImportStatus.PENDING: HTTPStatus.ACCEPTED}.get(
             result.status, HTTPStatus.OK
         )
@@ -114,6 +126,7 @@ class AppImportApi(Resource):
 
 @console_ns.route("/apps/imports/<string:import_id>/confirm")
 class AppImportConfirmApi(Resource):
+    @error_responses(AppImportDestinationMismatchHttpError)
     @console_ns.response(HTTPStatus.OK, "Import confirmed", console_ns.models[Import.__name__])
     @console_ns.response(HTTPStatus.BAD_REQUEST, "Import failed", console_ns.models[Import.__name__])
     @console_ns.response(HTTPStatus.CONFLICT, "The draft changed after the export the import is based on")
@@ -128,6 +141,8 @@ class AppImportConfirmApi(Resource):
             raise Forbidden(str(exc)) from exc
         except DraftChangedError as exc:
             raise DraftWorkflowNotSync() from exc
+        except AppImportDestinationMismatchError as exc:
+            raise AppImportDestinationMismatchHttpError(str(exc)) from exc
         status_code = HTTPStatus.BAD_REQUEST if result.status == ImportStatus.FAILED else HTTPStatus.OK
         return result.model_dump(mode="json"), status_code
 

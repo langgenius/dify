@@ -67,6 +67,7 @@ export type AppDetailWithSite = {
 export type AppImportPayload = {
   app_id?: string | null
   description?: string | null
+  destination?: 'roster' | 'studio' | null
   icon?: string | null
   icon_background?: string | null
   icon_type?: string | null
@@ -89,6 +90,11 @@ export type Import = {
   permission_keys?: Array<string>
   status: ImportStatus
   warnings?: Array<DslImportWarning>
+}
+
+export type AppImportDestinationMismatchError = ErrorResponse & {
+  code: 'app_import_destination_mismatch'
+  status: 400
 }
 
 export type InvalidRosterAgentPackageError = ErrorResponse & {
@@ -5355,6 +5361,7 @@ export type PostAppsImportsData = {
     | {
         app_id?: string
         description?: string
+        destination?: 'roster' | 'studio'
         file: Blob | File
         icon?: string
         icon_background?: string
@@ -5367,7 +5374,7 @@ export type PostAppsImportsData = {
 }
 
 export type PostAppsImportsErrors = {
-  400: Import | InvalidRosterAgentPackageError | ErrorResponse
+  400: Import | AppImportDestinationMismatchError | InvalidRosterAgentPackageError | ErrorResponse
   403: ErrorResponse
   404: RecommendedAppNotFoundError | ErrorResponse
   409: AgentNameConflictError | ErrorResponse
@@ -5420,7 +5427,7 @@ export type PostAppsImportsByImportIdConfirmData = {
 }
 
 export type PostAppsImportsByImportIdConfirmErrors = {
-  400: Import | ErrorResponse
+  400: Import | AppImportDestinationMismatchError | ErrorResponse
   409: ErrorResponse
   default: ErrorResponse
 }

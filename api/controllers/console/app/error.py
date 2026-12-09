@@ -183,6 +183,12 @@ class DraftWorkflowNotSync(BaseHTTPException):
     code = 409
 
 
+class AppImportDestinationMismatchHttpError(BaseHTTPException):
+    error_code = "app_import_destination_mismatch"
+    description = "Agents import only into Agents, and other apps only into Studio."
+    code = HTTPStatus.BAD_REQUEST
+
+
 class SecretVariableResetUnsupportedHTTPError(BaseHTTPException):
     error_code = "secret_variable_reset_unsupported"
     description = (

@@ -10,6 +10,14 @@ const zErrorResponse = /* @__PURE__ */ (() =>
     status: z.int(),
   }))()
 
+const zAppImportDestinationMismatchError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('app_import_destination_mismatch'),
+      status: z.literal(400),
+    }),
+  ))()
+
 const zInvalidRosterAgentPackageError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -735,8 +743,13 @@ const zTestCredentialsNotReadyError = /* @__PURE__ */ (() =>
 
 export const getErrors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
+export const postErrors = {
+  app_import_destination_mismatch: { status: 400, data: zAppImportDestinationMismatchError },
+}
+
 export const post2Errors = {
   agent_name_conflict_error: { status: 409, data: zAgentNameConflictError },
+  app_import_destination_mismatch: { status: 400, data: zAppImportDestinationMismatchError },
   invalid_roster_agent_package: { status: 400, data: zInvalidRosterAgentPackageError },
   recommended_app_not_found: { status: 404, data: zRecommendedAppNotFoundError },
   roster_agent_package_import_failed: { status: 500, data: zRosterAgentPackageImportFailedError },

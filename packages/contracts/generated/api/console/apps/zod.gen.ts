@@ -24,6 +24,7 @@ export const zErrorResponse = z.object({
 export const zAppImportPayload = z.object({
   app_id: z.string().nullish(),
   description: z.string().nullish(),
+  destination: z.enum(['roster', 'studio']).nullish(),
   icon: z.string().nullish(),
   icon_background: z.string().nullish(),
   icon_type: z.string().nullish(),
@@ -35,6 +36,18 @@ export const zAppImportPayload = z.object({
   yaml_content: z.string().nullish(),
   yaml_url: z.string().nullish(),
 })
+
+/**
+ * AppImportDestinationMismatchError
+ *
+ * Agents import only into Agents, and other apps only into Studio.
+ */
+export const zAppImportDestinationMismatchError = zErrorResponse.and(
+  z.object({
+    code: z.literal('app_import_destination_mismatch'),
+    status: z.literal(400),
+  }),
+)
 
 /**
  * InvalidRosterAgentPackageError
@@ -7447,6 +7460,7 @@ export const zPostAppsImportsBody = z.union([
   z.object({
     app_id: z.string().optional(),
     description: z.string().optional(),
+    destination: z.enum(['roster', 'studio']).optional(),
     file: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
     icon: z.string().optional(),
     icon_background: z.string().optional(),

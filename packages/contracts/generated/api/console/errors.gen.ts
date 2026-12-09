@@ -616,6 +616,7 @@ export { postErrors as 'POST /account/change-email/check-email-unique' } from '.
 export { postErrors as 'POST /activate' } from './activate/errors.gen.ts'
 export { postErrors as 'POST /agent/{agent_id}/api-enable' } from './agent/errors.gen.ts'
 export { postErrors as 'POST /api-key-auth/data-source/binding' } from './api-key-auth/errors.gen.ts'
+export { postErrors as 'POST /apps/imports/{import_id}/confirm' } from './apps/errors.gen.ts'
 export { postErrors as 'POST /datasets/api-keys' } from './datasets/errors.gen.ts'
 export { postErrors as 'POST /email-code-login/validity' } from './email-code-login/errors.gen.ts'
 export { postErrors as 'POST /email-register/send-email' } from './email-register/errors.gen.ts'

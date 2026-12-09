@@ -30,6 +30,15 @@ class DraftChangedError(Exception):
     """The draft no longer matches the export an overwrite is based on."""
 
 
+class AppImportDestinationMismatchError(Exception):
+    """The imported app's type does not belong in the destination the caller imports into."""
+
+    def __init__(self, *, destination: str, app_mode: str) -> None:
+        super().__init__(f"An app of type {app_mode!r} cannot be imported into {destination}.")
+        self.destination = destination
+        self.app_mode = app_mode
+
+
 class IsDraftWorkflowError(Exception):
     pass
 

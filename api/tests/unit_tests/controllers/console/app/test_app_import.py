@@ -21,7 +21,7 @@ from controllers.console.app import app as app_module
 from controllers.console.app import app_import as console
 from controllers.console.app import app_import as controller
 from controllers.console.app import app_import as import_module
-from controllers.console.app.error import AppNotFoundError, DraftWorkflowNotSync
+from controllers.console.app.error import AppImportDestinationMismatchHttpError, AppNotFoundError, DraftWorkflowNotSync
 from controllers.inner_api.app import dsl as inner
 from controllers.openapi import app_dsl as openapi
 from controllers.openapi._errors import OpenApiErrorFormatter
@@ -43,7 +43,7 @@ from services.billing_client import transport
 from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.dsl_entities import AppImportPackage, AppImportParams, DslImportWarning, Import, ImportStatus
 from services.entities.feature_entities import FeatureModel, LimitationModel
-from services.errors.app import DraftChangedError
+from services.errors.app import AppImportDestinationMismatchError, DraftChangedError
 from services.errors.base import NoPermissionError
 from services.feature_service import FeatureService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
@@ -271,6 +271,28 @@ class TestAppImportApiCases:
                 unwrap(api.post)(api, context, import_id="import-1")
 
         assert exc_info.value.code == 409
+
+    @staticmethod
+    @pytest.mark.parametrize("confirm", [False, True])
+    def test_destination_mismatch_is_a_coded_bad_request(
+        app_query_services: ControllerTestServices, app: Flask, monkeypatch: pytest.MonkeyPatch, confirm: bool
+    ) -> None:
+        def mismatched(*_args: object, **_kwargs: object) -> Never:
+            raise AppImportDestinationMismatchError(destination="studio", app_mode="agent")
+
+        monkeypatch.setattr(app_query_services.apps.console, "confirm_import" if confirm else "import_app", mismatched)
+        context = RequestContext("request", None, "actor", "workspace")
+        with app.test_request_context(method="POST", json={"mode": "yaml-content", "destination": "studio"}):
+            if confirm:
+                confirm_api = controller.AppImportConfirmApi()
+                with pytest.raises(AppImportDestinationMismatchHttpError) as exc_info:
+                    unwrap(confirm_api.post)(confirm_api, context, import_id="import-1")
+            else:
+                import_api = controller.AppImportApi()
+                with pytest.raises(AppImportDestinationMismatchHttpError) as exc_info:
+                    unwrap(import_api.post)(import_api, context)
+
+        assert (exc_info.value.code, exc_info.value.error_code) == (400, "app_import_destination_mismatch")
 
     @staticmethod
     def test_import_response_schema_hides_creation_marker() -> None:
@@ -537,6 +559,17 @@ class TestRosterPackageRoutesCases:
         assert denied in scenes
         if not from_url:
             assert RBACPermission.APP_IMPORT_EXPORT_DSL not in scenes
+        assert imports.agent_calls == []
+
+    @staticmethod
+    def test_json_destination_reaches_the_import(app: Flask, imports: Imports) -> None:
+        _post(app, imports, json={"mode": "yaml-content", "yaml_content": "app: {}", "destination": "roster"})
+        assert [params.destination for params in imports.dsl_calls] == ["roster"]
+
+    @staticmethod
+    def test_studio_rejects_an_uploaded_agent_package_before_importing(app: Flask, imports: Imports) -> None:
+        with pytest.raises(AppImportDestinationMismatchHttpError):
+            _post(app, imports, data={"destination": "studio", "file": (_roster_archive(), "agent.ifpkg")})
         assert imports.agent_calls == []
 
     @staticmethod
