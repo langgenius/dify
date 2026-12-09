@@ -275,30 +275,15 @@ export const useMarketplaceAllPlugins = (
 
 export const useRefreshModel = () => {
   const expandModelProviderList = useExpandModelProviderList()
-  const queryClient = useQueryClient()
-  const updateModelProviders = useUpdateModelProviders()
   const updateModelList = useUpdateModelList()
+  // Runs after a model provider write. That write already refreshes its own domain (the
+  // provider lists and the provider's model list); the per-model-type lists belong to another.
   const handleRefreshModel = useCallback(
     (
       provider: ModelProvider,
       CustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields,
       refreshModelList?: boolean,
     ) => {
-      const modelProviderModelListQueryKey =
-        consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
-          input: {
-            params: {
-              provider: provider.provider,
-            },
-          },
-        })
-      void invalidateQueryKeys(queryClient, [modelProviderModelListQueryKey], {
-        exact: true,
-        refetchType: 'none',
-      })
-
-      updateModelProviders()
-
       provider.supported_model_types.forEach((type) => {
         updateModelList(type)
       })
@@ -308,16 +293,12 @@ export const useRefreshModel = () => {
         provider.custom_configuration.status === CustomConfigurationStatusEnum.active
       ) {
         expandModelProviderList(provider.provider)
-        void invalidateQueryKeys(queryClient, [modelProviderModelListQueryKey], {
-          exact: true,
-          refetchType: 'active',
-        })
 
         if (CustomConfigurationModelFixedFields?.__model_type)
           updateModelList(CustomConfigurationModelFixedFields.__model_type)
       }
     },
-    [expandModelProviderList, queryClient, updateModelList, updateModelProviders],
+    [expandModelProviderList, updateModelList],
   )
 
   return {

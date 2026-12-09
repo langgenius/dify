@@ -2,18 +2,18 @@ import type { ReactNode } from 'react'
 import { renderHook, waitFor } from '@testing-library/react'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { toast } from '@/app/notifications'
-import { createHttpError } from '@/service/http-error'
 import {
-  fetchBundleInfoFromMarketPlace,
-  fetchManifestFromMarketPlace,
-  fetchPluginInfoFromMarketPlace,
-} from '@/service/plugins'
+  fetchMarketplaceBundleDetail,
+  fetchMarketplacePluginByIdentifier,
+  fetchMarketplacePluginDetail,
+} from '@/features/marketplace/lookups'
+import { createHttpError } from '@/service/http-error'
 import { useInstallFromMarketplaceQuery } from '../use-install-from-marketplace-query'
 
-vi.mock('@/service/plugins', () => ({
-  fetchBundleInfoFromMarketPlace: vi.fn(),
-  fetchManifestFromMarketPlace: vi.fn(),
-  fetchPluginInfoFromMarketPlace: vi.fn(),
+vi.mock('@/features/marketplace/lookups', () => ({
+  fetchMarketplaceBundleDetail: vi.fn(),
+  fetchMarketplacePluginByIdentifier: vi.fn(),
+  fetchMarketplacePluginDetail: vi.fn(),
 }))
 
 const marketplaceError = (message: string) =>
@@ -29,24 +29,20 @@ const renderInstallQuery = (searchParams: string) =>
 describe('useInstallFromMarketplaceQuery', () => {
   it('reports a plugin deep link whose marketplace lookup fails', async () => {
     const errorToast = vi.spyOn(toast, 'error')
-    vi.mocked(fetchPluginInfoFromMarketPlace).mockRejectedValue(
-      marketplaceError('Plugin not found'),
-    )
+    vi.mocked(fetchMarketplacePluginDetail).mockRejectedValue(marketplaceError('Plugin not found'))
 
     const { result } = renderInstallQuery(
       `?package-ids=${encodeURIComponent(JSON.stringify(['langgenius/openai']))}`,
     )
 
     await waitFor(() => expect(errorToast).toHaveBeenCalledExactlyOnceWith('Plugin not found'))
-    expect(fetchManifestFromMarketPlace).not.toHaveBeenCalled()
+    expect(fetchMarketplacePluginByIdentifier).not.toHaveBeenCalled()
     expect(result.current.isShowInstallFromMarketplace).toBe(false)
   })
 
   it('reports a bundle deep link whose marketplace lookup fails', async () => {
     const errorToast = vi.spyOn(toast, 'error')
-    vi.mocked(fetchBundleInfoFromMarketPlace).mockRejectedValue(
-      marketplaceError('Bundle not found'),
-    )
+    vi.mocked(fetchMarketplaceBundleDetail).mockRejectedValue(marketplaceError('Bundle not found'))
 
     const { result } = renderInstallQuery(
       `?bundle-info=${encodeURIComponent(

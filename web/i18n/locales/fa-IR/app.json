@@ -435,6 +435,6 @@
   "types.all": "همه",
   "types.chatbot": "چت‌بات",
   "types.completion": "تکمیل",
-  "types.evaluationWorkflow": "گردش‌کار ارزیابی",
+  "types.evaluationWorkflow": "ارزیاب سفارشی",
   "types.workflow": "گردش کار"
 }

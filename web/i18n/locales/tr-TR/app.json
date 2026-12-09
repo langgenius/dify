@@ -435,6 +435,6 @@
   "types.all": "Hepsi",
   "types.chatbot": "Sohbet botu",
   "types.completion": "Tamamlama",
-  "types.evaluationWorkflow": "Değerlendirme iş akışı",
+  "types.evaluationWorkflow": "Özel Değerlendirici",
   "types.workflow": "İş Akışı"
 }
