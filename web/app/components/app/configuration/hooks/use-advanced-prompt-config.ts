@@ -1,4 +1,4 @@
-import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
+import type { ConfigurationAppMode } from './configuration-lifecycle/types'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type {
   ChatPromptConfig,

@@ -4,13 +4,15 @@ import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore
 import type { AppListCreationDialog } from './app-list-creation-modals'
 import type { AppListQuery } from './queries'
 import type { AppListUrlQuery } from './query-params'
+import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop } from '@langgenius/dify-ui/file-drop'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import dynamic from 'next/dynamic'
 import { throttle, useQueryStates } from 'nuqs'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { pageFileDropClassName } from '@/app/components/base/page-file-drop'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { useDifyBuilderAvailability } from '@/features/dify-builder/use-enabled'
@@ -19,6 +21,7 @@ import { hasPermission } from '@/utils/permission'
 import { AppListCatalog } from './app-list-catalog'
 import { AppListCreationModals } from './app-list-creation-modals'
 import { AppListHeader } from './app-list-header'
+import { supportsPublishStatusFilter } from './app-type'
 import { APP_LIST_SEARCH_DEBOUNCE_MS } from './constants'
 import { StudioListNavigation } from './list-navigation'
 import { buildAppListQueryInput } from './queries'
@@ -42,10 +45,10 @@ const markPushedCreationEntry = () =>
 type AppListSortBy = NonNullable<AppListQuery['sort_by']>
 type AppListCategory = AppListUrlQuery['category']
 
-type Props = Readonly<{
+type Props = {
   onCreateLearnDify?: (app: RecommendedAppResponse) => void
   onTryLearnDify?: (app: RecommendedAppResponse) => void
-}>
+}
 
 export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
@@ -53,8 +56,18 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     useDifyBuilderAvailability()
 
   const [urlQuery, setUrlQuery] = useQueryStates(appListQueryParsers)
-  const { category, keywords, creatorIDs, tagIDs, sort_by: sortBy } = urlQuery
-  const debouncedKeywords = useDebounce(keywords, { wait: APP_LIST_SEARCH_DEBOUNCE_MS })
+  const normalizedQuery: AppListUrlQuery = supportsPublishStatusFilter(urlQuery.category)
+    ? urlQuery
+    : { ...urlQuery, published: 'all' }
+  const {
+    category,
+    keywords,
+    creatorIDs,
+    tagIDs,
+    sort_by: sortBy,
+    published: publishStatus,
+  } = normalizedQuery
+  const debouncedKeywords = useDebouncedValue(keywords, APP_LIST_SEARCH_DEBOUNCE_MS)
   const scrollViewportRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
   const [showTagManagementDialog, setShowTagManagementDialog] = useState(false)
@@ -71,7 +84,8 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     tagIDs.length > 0 ||
     keywords.trim().length > 0 ||
     debouncedKeywords.trim().length > 0 ||
-    creatorIDs.length > 0
+    creatorIDs.length > 0 ||
+    publishStatus !== 'all'
 
   const appListQuery = useMemo<AppListQuery>(
     () =>
@@ -79,10 +93,11 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
         category,
         creatorIDs,
         keywords: debouncedKeywords,
+        published: publishStatus,
         sort_by: sortBy,
         tagIDs,
       }),
-    [category, creatorIDs, debouncedKeywords, sortBy, tagIDs],
+    [category, creatorIDs, debouncedKeywords, publishStatus, sortBy, tagIDs],
   )
 
   const resetCatalogScroll = () => {
@@ -90,7 +105,10 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   }
   const changeCategory = (nextCategory: AppListCategory) => {
     resetCatalogScroll()
-    void setUrlQuery({ category: nextCategory })
+    void setUrlQuery({
+      category: nextCategory,
+      published: supportsPublishStatusFilter(nextCategory) ? publishStatus : 'all',
+    })
   }
   const changeTagIDs = (nextTagIDs: string[]) => {
     resetCatalogScroll()
@@ -107,6 +125,10 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   const changeSortBy = (nextSortBy: AppListSortBy) => {
     resetCatalogScroll()
     void setUrlQuery({ sort_by: nextSortBy })
+  }
+  const changePublishStatus = (nextPublishStatus: AppListUrlQuery['published']) => {
+    resetCatalogScroll()
+    void setUrlQuery({ published: nextPublishStatus })
   }
 
   const openCreationDialog = useCallback(
@@ -145,8 +167,10 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
   return (
     <StudioListNavigation
       path="/apps"
-      href={serializeAppListQuery('/apps', urlQuery)}
-      flush={() => setUrlQuery(urlQuery, { history: 'replace', limitUrlUpdates: throttle(0) })}
+      href={serializeAppListQuery('/apps', normalizedQuery)}
+      flush={() =>
+        setUrlQuery(normalizedQuery, { history: 'replace', limitUrlUpdates: throttle(0) })
+      }
     >
       <FileDrop
         accept=".yaml,.yml,.ifpkg"
@@ -162,10 +186,11 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
                 }),
           )
         }}
-        className="group/dsl-drop relative flex h-0 min-h-0 shrink-0 grow flex-col bg-background-body"
+        className={cn(
+          pageFileDropClassName,
+          'group/dsl-drop flex h-0 min-h-0 shrink-0 grow flex-col bg-background-body',
+        )}
       >
-        <div className="pointer-events-none absolute inset-0 z-50 m-0.5 hidden rounded-2xl border-2 border-dashed border-components-dropzone-border-accent bg-[rgba(21,90,239,0.14)] p-2 group-data-dragging/dsl-drop:block"></div>
-
         <div
           ref={scrollViewportRef}
           role="region"
@@ -180,6 +205,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
             keywords={keywords}
             creatorIDs={creatorIDs}
             sortBy={sortBy}
+            publishStatus={publishStatus}
             isBuilderEnabled={isBuilderEnabled}
             isBuilderFeaturePending={isBuilderFeaturePending}
             onCategoryChange={changeCategory}
@@ -187,6 +213,7 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
             onKeywordsChange={changeKeywords}
             onCreatorIDsChange={changeCreatorIDs}
             onSortByChange={changeSortBy}
+            onPublishStatusChange={changePublishStatus}
             onCreateBlank={openCreateBlankModal}
             onCreateTemplate={openCreateTemplateDialog}
             onImportDSL={openCreateFromDSLModal}
@@ -221,7 +248,6 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
         canCreateApp={canCreateApp}
         defaultMode={creationQuery.mode ?? (category === 'all' ? 'advanced-chat' : category)}
         dialog={creationDialog}
-        isBuilderEnabled={isBuilderEnabled}
         onClose={closeCreationDialog}
         onOpenBlank={openCreateBlankModal}
         onOpenTemplate={openCreateTemplateDialog}

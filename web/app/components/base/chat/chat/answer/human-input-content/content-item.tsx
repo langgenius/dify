@@ -1,6 +1,5 @@
 import type { ContentItemProps } from './type'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { Markdown } from '@/app/components/base/markdown'
 import HumanInputFieldRenderer from './field-renderer'
 
@@ -41,4 +40,4 @@ const ContentItem = ({ content, formInputFields, inputs, onInputChange }: Conten
   )
 }
 
-export default React.memo(ContentItem)
+export default memo(ContentItem)

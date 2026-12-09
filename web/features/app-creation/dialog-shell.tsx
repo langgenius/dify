@@ -11,25 +11,23 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTranslation } from 'react-i18next'
+import { useDifyBuilderEnabled } from '@/features/dify-builder/use-enabled'
 
 type CreateAppDialogShellProps = {
   children: ReactNode
-  contentClassName?: string
-  legacyLayout?: boolean
   onClose: () => void
-  show: boolean
+  open: boolean
   title: ReactNode
 }
 
 export function CreateAppDialogShell({
   children,
-  contentClassName,
-  legacyLayout = false,
   onClose,
-  show,
+  open,
   title,
 }: CreateAppDialogShellProps) {
   const { t } = useTranslation(['common'])
+  const legacyLayout = !useDifyBuilderEnabled()
   const closeLabel = t(($) => $['operation.close'], { ns: 'common' })
   const closeIcon = (
     <span
@@ -60,7 +58,7 @@ export function CreateAppDialogShell({
 
   return (
     <Dialog
-      open={show}
+      open={open}
       onOpenChange={(nextOpen) => {
         if (!nextOpen) onClose()
       }}
@@ -76,7 +74,7 @@ export function CreateAppDialogShell({
                 : 'overflow-hidden inset-ring inset-ring-effects-highlight',
             )}
           >
-            <div className={cn('relative h-full overflow-hidden', contentClassName)}>
+            <div className="relative h-full overflow-hidden">
               <DialogTitle className="sr-only">{title}</DialogTitle>
               {legacyLayout && closeButton}
               {children}

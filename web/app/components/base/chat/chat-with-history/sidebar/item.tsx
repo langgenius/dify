@@ -1,9 +1,7 @@
-import type { FC } from 'react'
 import type { ConversationItem } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useHover } from 'ahooks'
-import { memo, useRef } from 'react'
-import Operation from '@/app/components/base/chat/chat-with-history/sidebar/operation'
+import { memo } from 'react'
+import Operation from './operation'
 
 type ItemProps = {
   isPin?: boolean
@@ -12,20 +10,17 @@ type ItemProps = {
   onChangeConversation: (conversationId: string) => void
   currentConversationId: string
 }
-const Item: FC<ItemProps> = ({
+const Item = ({
   isPin,
   item,
   onOperate,
   onChangeConversation,
   currentConversationId,
-}) => {
-  const ref = useRef(null)
-  const isHovering = useHover(ref)
+}: ItemProps) => {
   const isSelected = currentConversationId === item.id
 
   return (
     <div
-      ref={ref}
       key={item.id}
       className={cn(
         'group flex rounded-lg p-1 ps-3 system-sm-medium text-components-menu-item-text hover:bg-state-base-hover',
@@ -45,7 +40,6 @@ const Item: FC<ItemProps> = ({
           <Operation
             isActive={isSelected}
             isPinned={!!isPin}
-            isItemHovering={isHovering}
             togglePin={() => onOperate(isPin ? 'unpin' : 'pin', item)}
             isShowDelete
             isShowRenameConversation

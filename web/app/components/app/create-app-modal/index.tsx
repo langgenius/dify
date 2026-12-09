@@ -12,11 +12,11 @@ import { Input } from '@langgenius/dify-ui/input'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Textarea } from '@langgenius/dify-ui/textarea'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useDebounceFn } from 'ahooks'
 import { useAtomValue } from 'jotai'
-import { useCallback, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   IconPicker,
@@ -29,6 +29,7 @@ import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { CreateAppDialogShell } from '@/features/app-creation/dialog-shell'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { useRouter } from '@/next/navigation'
@@ -37,7 +38,6 @@ import { getRedirection } from '@/utils/app-redirection'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
-import { CreateAppDialogShell } from '../create-app-dialog-shell'
 
 type CreateAppProps = {
   onClose: () => void
@@ -164,7 +164,17 @@ function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppP
     createApp,
   ])
 
-  const { run: handleCreateApp } = useDebounceFn(onCreate, { wait: 300 })
+  const onCreateRef = useRef(onCreate)
+  useEffect(() => {
+    onCreateRef.current = onCreate
+  }, [onCreate])
+
+  const createAppTimeout = useTimeout()
+  const handleCreateApp = () => {
+    createAppTimeout.start(300, () => {
+      void onCreateRef.current()
+    })
+  }
   const createDisabled = isAppQuotaUnavailable || isAppsFull || !canCreateApp || !name.trim()
   useHotkey(
     CREATE_APP_HOTKEY,
@@ -414,10 +424,10 @@ function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppP
   )
 }
 type CreateAppDialogProps = CreateAppProps & {
-  show: boolean
+  open: boolean
 }
 const CreateAppModal = ({
-  show,
+  open,
   onClose,
   onCreateFromTemplate,
   defaultAppMode,
@@ -426,9 +436,8 @@ const CreateAppModal = ({
 
   return (
     <CreateAppDialogShell
-      show={show}
+      open={open}
       title={t(($) => $['newApp.startFromBlank'], { ns: 'app' })}
-      contentClassName="overflow-visible"
       onClose={onClose}
     >
       <CreateApp

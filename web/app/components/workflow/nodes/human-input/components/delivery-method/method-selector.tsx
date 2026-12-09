@@ -1,7 +1,7 @@
 'use client'
 
-import type { FC } from 'react'
 import type { DeliveryMethod } from '../../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
@@ -9,7 +9,6 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useMemo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
-import Badge from '@/app/components/base/badge'
 import { TextLink } from '@/app/components/base/text-link'
 import useWorkflowNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { isTriggerWorkflow } from '@/app/components/workflow/utils/workflow-entry'
@@ -25,7 +24,7 @@ type MethodSelectorProps = {
   onShowUpgradeTip: () => void
 }
 
-const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip }) => {
+const MethodSelector = ({ data, onAdd, onShowUpgradeTip }: MethodSelectorProps) => {
   const { t } = useTranslation(['workflowHumanInput'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -208,7 +207,7 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
                 </div>
               </div>
               <div className="absolute inset-e-2 top-2">
-                <Badge className="h-4">COMING SOON</Badge>
+                <Badge size="xs">COMING SOON</Badge>
               </div>
             </div>
             {/* Teams */}
@@ -242,7 +241,7 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
                 </div>
               </div>
               <div className="absolute inset-e-2 top-2">
-                <Badge className="h-4">COMING SOON</Badge>
+                <Badge size="xs">COMING SOON</Badge>
               </div>
             </div>
             {/* Discord */}
@@ -276,7 +275,7 @@ const MethodSelector: FC<MethodSelectorProps> = ({ data, onAdd, onShowUpgradeTip
                 </div>
               </div>
               <div className="absolute inset-e-2 top-2">
-                <Badge className="h-4">COMING SOON</Badge>
+                <Badge size="xs">COMING SOON</Badge>
               </div>
             </div>
           </div>

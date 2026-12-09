@@ -13,7 +13,6 @@ import {
 } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
-import { updateDatasetSetting } from '@/service/datasets'
 import { createCatalogModelFixture, createModelCatalogFixture } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { renderHook as renderHookWithConsoleState } from '@/test/console/render'
@@ -187,9 +186,17 @@ vi.mock('@/context/dataset-detail', () => ({
 }))
 
 // Mock services
-vi.mock('@/service/datasets', () => ({
-  updateDatasetSetting: vi.fn().mockResolvedValue({}),
-}))
+const updateDatasetSetting = vi.hoisted(() => vi.fn().mockResolvedValue({}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.byDatasetId.patch': updateDatasetSetting,
+    }),
+  }
+})
 
 vi.mock('@/app/notifications', () => ({
   toast: {
@@ -219,7 +226,7 @@ describe('useFormState', () => {
 
       await act(async () => result.current.handleSave())
       expect(updateDatasetSetting).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
+        params: { dataset_id: 'dataset-1' },
         body: expect.objectContaining({
           icon_info: {
             icon_type: 'emoji',
@@ -244,7 +251,7 @@ describe('useFormState', () => {
 
       await act(async () => result.current.handleSave())
       expect(updateDatasetSetting).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
+        params: { dataset_id: 'dataset-1' },
         body: expect.objectContaining({
           icon_info: {
             icon_type: 'image',
@@ -276,7 +283,7 @@ describe('useFormState', () => {
 
       await act(async () => result.current.handleSave())
       expect(updateDatasetSetting).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
+        params: { dataset_id: 'dataset-1' },
         body: expect.objectContaining({
           summary_index_setting: expect.objectContaining({
             enable: true,
@@ -320,7 +327,6 @@ describe('useFormState', () => {
     })
 
     it('should call updateDatasetSetting with correct params', async () => {
-      const { updateDatasetSetting } = await import('@/service/datasets')
       const { result } = renderHook(() => useFormState(mockDataset))
 
       await act(async () => {
@@ -328,7 +334,7 @@ describe('useFormState', () => {
       })
 
       expect(updateDatasetSetting).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
+        params: { dataset_id: 'dataset-1' },
         body: expect.objectContaining({
           name: 'Test Dataset',
           description: 'Test description',
@@ -340,7 +346,6 @@ describe('useFormState', () => {
     })
 
     it('should not save when dataset only has readonly ACL permission', async () => {
-      const { updateDatasetSetting } = await import('@/service/datasets')
       mockDataset = {
         ...createDefaultMockDataset(),
         permission_keys: [DatasetACLPermission.Readonly],
@@ -355,7 +360,6 @@ describe('useFormState', () => {
     })
 
     it('should show error toast on save failure', async () => {
-      const { updateDatasetSetting } = await import('@/service/datasets')
       const { toast } = await import('@/app/notifications')
       vi.mocked(updateDatasetSetting).mockRejectedValueOnce(new Error('Network error'))
 
@@ -369,7 +373,6 @@ describe('useFormState', () => {
     })
 
     it('should include partial_member_list when permission is partialMembers', async () => {
-      const { updateDatasetSetting } = await import('@/service/datasets')
       const { result } = renderHook(() => useFormState(mockDataset))
 
       act(() => {
@@ -382,7 +385,7 @@ describe('useFormState', () => {
       })
 
       expect(updateDatasetSetting).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
+        params: { dataset_id: 'dataset-1' },
         body: expect.objectContaining({
           partial_member_list: expect.arrayContaining([
             expect.objectContaining({ user_id: 'user-1' }),
@@ -395,7 +398,6 @@ describe('useFormState', () => {
 
   describe('Retrieval Config', () => {
     it('should include weights in save request when weights are set', async () => {
-      const { updateDatasetSetting } = await import('@/service/datasets')
       const { result } = renderHook(() => useFormState(mockDataset))
 
       // Set retrieval config with weights
@@ -426,7 +428,7 @@ describe('useFormState', () => {
 
       // Verify that weights were included and embedding model info was added
       expect(updateDatasetSetting).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
+        params: { dataset_id: 'dataset-1' },
         body: expect.objectContaining({
           retrieval_model: expect.objectContaining({
             weights: expect.objectContaining({
@@ -441,7 +443,6 @@ describe('useFormState', () => {
     })
 
     it('should send the configured score threshold when score_threshold_enabled is true', async () => {
-      const { updateDatasetSetting } = await import('@/service/datasets')
       const { result } = renderHook(() => useFormState(mockDataset))
 
       act(() => {
@@ -457,7 +458,7 @@ describe('useFormState', () => {
       })
 
       expect(updateDatasetSetting).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
+        params: { dataset_id: 'dataset-1' },
         body: expect.objectContaining({
           retrieval_model: expect.objectContaining({
             score_threshold_enabled: true,
@@ -484,7 +485,6 @@ describe('useFormState', () => {
     })
 
     it('should persist reranking_enable=true when a rerank model is configured but the stale flag is false', async () => {
-      const { updateDatasetSetting } = await import('@/service/datasets')
       const { result } = renderHook(() => useFormState(mockDataset))
 
       // Reproduces the reported bug: Hybrid Search renders no rerank switch, so the flag keeps
@@ -500,7 +500,7 @@ describe('useFormState', () => {
       })
 
       expect(updateDatasetSetting).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
+        params: { dataset_id: 'dataset-1' },
         body: expect.objectContaining({
           retrieval_model: expect.objectContaining({
             search_method: RETRIEVE_METHOD.hybrid,
@@ -511,7 +511,6 @@ describe('useFormState', () => {
     })
 
     it('should leave reranking_enable untouched when Hybrid Search uses weighted score', async () => {
-      const { updateDatasetSetting } = await import('@/service/datasets')
       const { result } = renderHook(() => useFormState(mockDataset))
 
       act(() => {
@@ -526,7 +525,7 @@ describe('useFormState', () => {
       })
 
       expect(updateDatasetSetting).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
+        params: { dataset_id: 'dataset-1' },
         body: expect.objectContaining({
           retrieval_model: expect.objectContaining({
             reranking_enable: false,
@@ -536,7 +535,6 @@ describe('useFormState', () => {
     })
 
     it('should leave reranking_enable untouched for semantic search', async () => {
-      const { updateDatasetSetting } = await import('@/service/datasets')
       const { result } = renderHook(() => useFormState(mockDataset))
 
       act(() => {
@@ -551,7 +549,7 @@ describe('useFormState', () => {
       })
 
       expect(updateDatasetSetting).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
+        params: { dataset_id: 'dataset-1' },
         body: expect.objectContaining({
           retrieval_model: expect.objectContaining({
             reranking_enable: false,
@@ -582,7 +580,6 @@ describe('useFormState', () => {
     })
 
     it('should include external knowledge info in save request for external provider', async () => {
-      const { updateDatasetSetting } = await import('@/service/datasets')
       const { result } = renderHook(() => useFormState(mockDataset))
 
       await act(async () => {
@@ -590,7 +587,7 @@ describe('useFormState', () => {
       })
 
       expect(updateDatasetSetting).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
+        params: { dataset_id: 'dataset-1' },
         body: expect.objectContaining({
           external_knowledge_id: 'ext-123',
           external_knowledge_api_id: 'api-456',
@@ -604,7 +601,6 @@ describe('useFormState', () => {
     })
 
     it('should use correct external retrieval settings', async () => {
-      const { updateDatasetSetting } = await import('@/service/datasets')
       const { result } = renderHook(() => useFormState(mockDataset))
 
       // Update external retrieval settings
@@ -621,7 +617,7 @@ describe('useFormState', () => {
       })
 
       expect(updateDatasetSetting).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
+        params: { dataset_id: 'dataset-1' },
         body: expect.objectContaining({
           external_retrieval_model: {
             top_k: 10,

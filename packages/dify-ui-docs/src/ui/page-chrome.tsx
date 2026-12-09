@@ -1,6 +1,7 @@
 import type { NavigationEntry } from '../site/navigation'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { Link } from '@tanstack/react-router'
 import * as React from 'react'
 import { adjacentEntries, editUrl, entryLocation } from '../site/links'
@@ -41,13 +42,12 @@ async function copyMarkdown(url: string) {
 
 function useCopyPage(url: string) {
   const [state, setState] = React.useState<CopyState>('idle')
-  const timeoutRef = React.useRef<ReturnType<typeof setTimeout>>(undefined)
-  React.useEffect(() => () => clearTimeout(timeoutRef.current), [])
+  const resetTimeout = useTimeout()
 
   const copy = async () => {
-    clearTimeout(timeoutRef.current)
+    resetTimeout.clear()
     setState(await copyMarkdown(url))
-    timeoutRef.current = setTimeout(() => setState('idle'), 2000)
+    resetTimeout.start(2000, () => setState('idle'))
   }
 
   return { state, copy }

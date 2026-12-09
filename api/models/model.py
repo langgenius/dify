@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import field
 from datetime import datetime
 from decimal import Decimal
-from enum import StrEnum, auto
+from enum import StrEnum
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict, cast, override
 from uuid import uuid4
@@ -20,6 +20,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column, relationship, scoped_
 
 from configs import dify_config
 from constants import DEFAULT_FILE_NUMBER_LIMITS
+from enums import IconType
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from factories.file_url_factory import re_sign_file_urls
@@ -414,12 +415,6 @@ class AppMode(StrEnum):
             if mode.value == value:
                 return mode
         raise ValueError(f"invalid mode value {value}")
-
-
-class IconType(StrEnum):
-    IMAGE = auto()
-    EMOJI = auto()
-    LINK = auto()
 
 
 class App(TypeBase):

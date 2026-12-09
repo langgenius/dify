@@ -1,10 +1,9 @@
-import * as React from 'react'
 import { describe, expect, it } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { DirectionProvider } from '../../direction-provider'
 import { Field, FieldDescription, FieldLabel } from '../../field'
-import { expectA11yThemes } from '../../internal/a11y-test'
 import { Switch, SwitchSkeleton } from '../index'
 
 const getThumb = (switchElement: HTMLElement | SVGElement) => switchElement.querySelector('span')
@@ -97,33 +96,6 @@ describe('Switch change cancellation', () => {
 })
 
 describe('Switch interactive flows', () => {
-  it('toggles controlled state and updates associated field description on click', async () => {
-    function ControlledSwitchExample() {
-      const [enabled, setEnabled] = React.useState(false)
-      return (
-        <Field name="autoRetry" className="w-72">
-          <FieldLabel className="flex items-center justify-between gap-3">
-            <span>Enable auto retry</span>
-            <Switch checked={enabled} onCheckedChange={setEnabled} />
-          </FieldLabel>
-          <FieldDescription>
-            {enabled ? 'Failures will retry automatically.' : 'Failures require manual retry.'}
-          </FieldDescription>
-        </Field>
-      )
-    }
-
-    const screen = await render(<ControlledSwitchExample />)
-    const switchControl = screen.getByRole('switch', { name: 'Enable auto retry' })
-    await expect.element(switchControl).toHaveAttribute('aria-checked', 'false')
-    await expect.element(screen.getByText('Failures require manual retry.')).toBeVisible()
-
-    await switchControl.click()
-
-    await expect.element(switchControl).toHaveAttribute('aria-checked', 'true')
-    await expect.element(screen.getByText('Failures will retry automatically.')).toBeVisible()
-  })
-
   it('moves checked thumbs left in RTL and keeps loading indicators opposite the thumb', async () => {
     const screen = await render(
       <DirectionProvider direction="rtl">

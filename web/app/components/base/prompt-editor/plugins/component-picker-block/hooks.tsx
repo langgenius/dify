@@ -11,7 +11,6 @@ import type {
   WorkflowVariableBlockType,
 } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { RiGlobalLine } from '@remixicon/react'
 import { $insertNodes } from 'lexical'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -106,7 +105,12 @@ export const usePromptOptions = (
           return (
             <PromptMenuItem
               title={t(($) => $['promptEditor.requestURL.item.title'], { ns: 'common' })}
-              icon={<RiGlobalLine className="size-4 text-util-colors-violet-violet-600" />}
+              icon={
+                <span
+                  aria-hidden="true"
+                  className="i-ri-global-line size-4 text-util-colors-violet-violet-600"
+                />
+              }
               disabled={!requestURLBlock.selectable}
               isSelected={isSelected}
               onClick={onSelect}
@@ -251,7 +255,7 @@ export const useExternalToolOptions = (
           return (
             <VariableMenuItem
               title={item.name}
-              icon={<AppIcon className="h-3.5! w-3.5!" icon={item} />}
+              icon={<AppIcon size="xs" className="size-3.5" icon={item} />}
               extraElement={<span className="text-xs text-text-tertiary">{item.variableName}</span>}
               queryString={queryString}
               isSelected={isSelected}

@@ -1,37 +1,32 @@
 'use client'
-import type { FC } from 'react'
 import type { DocumentItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiArrowDownSLine } from '@remixicon/react'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import FileIcon from '../document-file-icon'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   value?: DocumentItem
   files: DocumentItem[]
   onChange: (value: DocumentItem) => void
-}>
+}
 
-const PreviewDocumentPicker: FC<Props> = ({ className, value, files, onChange }) => {
+const PreviewDocumentPicker = ({ className, value, files, onChange }: Props) => {
   const { t } = useTranslation(['dataset'])
   const name = value?.name || ''
   const extension = value?.extension
 
-  const [open, { set: setOpen }] = useBoolean(false)
-  const ArrowIcon = RiArrowDownSLine
+  const [open, setOpen] = useState(false)
 
   const handleChange = useCallback(
     (item: DocumentItem) => {
       onChange(item)
       setOpen(false)
     },
-    [onChange, setOpen],
+    [onChange],
   )
 
   return (
@@ -54,7 +49,10 @@ const PreviewDocumentPicker: FC<Props> = ({ className, value, files, onChange })
                   {' '}
                   {name || '--'}
                 </span>
-                <ArrowIcon className="h-4.5 w-4.5 shrink-0 text-text-primary" />
+                <span
+                  aria-hidden="true"
+                  className="i-ri-arrow-down-s-line size-4.5 shrink-0 text-text-primary"
+                />
               </div>
             </div>
           </div>
@@ -83,7 +81,7 @@ const PreviewDocumentPicker: FC<Props> = ({ className, value, files, onChange })
     </Popover>
   )
 }
-export default React.memo(PreviewDocumentPicker)
+export default memo(PreviewDocumentPicker)
 
 function PreviewDocumentList({
   list,

@@ -41,24 +41,43 @@ export const Route = createFileRoute('/internal/ui')(
 )
 
 type Token = [string, SyntaxToken['color']]
+type CodeLine = { tokens: Token[]; className?: string }
+type PositionedToken = { text: string; color: SyntaxToken['color']; offset: number }
+type PositionedLine = { offset: number; tokens: PositionedToken[]; className?: string }
 
-function Line({ tokens, className }: { tokens: Token[]; className?: string }) {
+function positionLines(lines: CodeLine[]): PositionedLine[] {
+  let offset = 0
+  return lines.map((line, lineIndex) => {
+    if (lineIndex > 0) offset += 1
+    const lineOffset = offset
+    const tokens: PositionedToken[] = []
+    for (const [text, color] of line.tokens) {
+      if (text.length === 0) continue
+      tokens.push({ text, color, offset })
+      offset += text.length
+    }
+    return { offset: lineOffset, tokens, className: line.className }
+  })
+}
+
+function Line({ tokens, className }: { tokens: PositionedToken[]; className?: string }) {
   return (
     <span className={className ? `line ${className}` : 'line'}>
-      {tokens.map(([text, color], index) => (
-        <span key={index} style={{ color: `var(--docs-syntax-${color})` }}>
-          {text}
+      {tokens.map((token) => (
+        <span key={token.offset} style={{ color: `var(--docs-syntax-${token.color})` }}>
+          {token.text}
         </span>
       ))}
     </span>
   )
 }
 
-function Code({ lines }: { lines: Array<{ tokens: Token[]; className?: string }> }) {
+function Code({ lines }: { lines: CodeLine[] }) {
+  const positionedLines = positionLines(lines)
   return (
     <code>
-      {lines.map((line, index) => (
-        <React.Fragment key={index}>
+      {positionedLines.map((line, index) => (
+        <React.Fragment key={line.offset}>
           {index > 0 && '\n'}
           <Line tokens={line.tokens} className={line.className} />
         </React.Fragment>
@@ -110,7 +129,9 @@ const longLines = Array.from({ length: 24 }, (_, index) => ({
   ] satisfies Token[],
 }))
 
-function codeNode(lines: Array<{ tokens: Token[]; className?: string }>, title?: string) {
+const overflowColumns = [1, 2, 3, 4, 5, 6, 7, 8] as const
+
+function codeNode(lines: CodeLine[], title?: string) {
   return (
     <CodeBlock title={title} data-language="tsx">
       <Code lines={lines} />
@@ -353,17 +374,17 @@ function InternalUi() {
           <TableCaption>Overflowing table</TableCaption>
           <TableHead>
             <TableRow>
-              {Array.from({ length: 8 }, (_, index) => (
-                <TableHeaderCell key={index} scope="col" className="min-w-40">
-                  Column {index + 1}
+              {overflowColumns.map((column) => (
+                <TableHeaderCell key={`column-${column}`} scope="col" className="min-w-40">
+                  Column {column}
                 </TableHeaderCell>
               ))}
             </TableRow>
           </TableHead>
           <TableBody>
             <TableRow>
-              {Array.from({ length: 8 }, (_, index) => (
-                <TableCell key={index}>Value {index + 1}</TableCell>
+              {overflowColumns.map((column) => (
+                <TableCell key={`value-${column}`}>Value {column}</TableCell>
               ))}
             </TableRow>
           </TableBody>

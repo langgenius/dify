@@ -256,9 +256,7 @@ it.each(['paused', 'abandoned'] as const)(
     await user.click(screen.getByRole('button', { name: 'Select first file' }))
     await user.click(screen.getByRole('button', { name: 'Restore session' }))
     await waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent(
-        `difyBuilder.attachments.${taskStatus === 'paused' ? 'paused' : 'abandoned'}`,
-      ),
+      expect(screen.getByRole('status')).toHaveTextContent(`difyBuilder.attachments.${taskStatus}`),
     )
     if (taskStatus === 'abandoned') await user.type(prompt(), 'Next task')
     expect(sendButton()).toBeDisabled()
@@ -267,41 +265,46 @@ it.each(['paused', 'abandoned'] as const)(
       screen.getByRole('button', { name: 'common.fileUploader.uploadFromComputer' }),
     ).toBeDisabled()
     expect(api.message).not.toHaveBeenCalled()
-    if (taskStatus === 'paused')
-      expect(screen.getByRole('button', { name: 'difyBuilder.taskControl.resume' })).toBeEnabled()
+    const resume = screen.queryByRole<HTMLButtonElement>('button', {
+      name: 'difyBuilder.taskControl.resume',
+    })
+    expect(resume?.disabled === false).toBe(taskStatus === 'paused')
   },
 )
 
-it.each([true, false])(
-  'clears unknown file delivery only for its matching receipt: %s',
-  async (matches) => {
-    const user = userEvent.setup()
-    api.get.mockResolvedValue(
-      createSessionView({ version: 4, run_status: 'waiting_input', canvas_read_only: false }),
-    )
-    api.message.mockRejectedValue(new TypeError('Response lost'))
-    renderSession()
-    await user.click(screen.getByRole('button', { name: 'Restore session' }))
-    await waitFor(() => expect(prompt()).toBeEnabled())
-    await user.click(screen.getByRole('button', { name: 'Select first file' }))
-    await user.type(prompt(), 'Material context')
-    await user.click(sendButton())
-    await waitFor(() => expect(prompt()).toHaveValue('Material context'))
-    expect(sendButton()).toBeDisabled()
-    const turnId = api.message.mock.calls[0]![0].body.client_turn_id
-    api.get.mockResolvedValue(materialView(matches ? turnId : 'different-turn'))
-    await user.click(screen.getByRole('button', { name: 'Refresh session' }))
-    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2))
-    if (matches) {
-      await waitFor(() => expect(screen.queryByText('first.txt')).not.toBeInTheDocument())
-      expect(prompt()).toHaveValue('')
-    } else {
-      expect(screen.getByText('first.txt')).toBeVisible()
-      expect(sendButton()).toBeDisabled()
-    }
-    expect(api.message).toHaveBeenCalledOnce()
-  },
-)
+const refreshAfterLostFileDelivery = async (receipt: 'matching' | 'unrelated') => {
+  const user = userEvent.setup()
+  api.get.mockResolvedValue(
+    createSessionView({ version: 4, run_status: 'waiting_input', canvas_read_only: false }),
+  )
+  api.message.mockRejectedValue(new TypeError('Response lost'))
+  renderSession()
+  await user.click(screen.getByRole('button', { name: 'Restore session' }))
+  await waitFor(() => expect(prompt()).toBeEnabled())
+  await user.click(screen.getByRole('button', { name: 'Select first file' }))
+  await user.type(prompt(), 'Material context')
+  await user.click(sendButton())
+  await waitFor(() => expect(prompt()).toHaveValue('Material context'))
+  expect(sendButton()).toBeDisabled()
+  const turnId = api.message.mock.calls[0]![0].body.client_turn_id
+  api.get.mockResolvedValue(materialView(receipt === 'matching' ? turnId : 'different-turn'))
+  await user.click(screen.getByRole('button', { name: 'Refresh session' }))
+  await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2))
+}
+
+it('clears unknown file delivery after a matching receipt', async () => {
+  await refreshAfterLostFileDelivery('matching')
+  await waitFor(() => expect(screen.queryByText('first.txt')).not.toBeInTheDocument())
+  expect(prompt()).toHaveValue('')
+  expect(api.message).toHaveBeenCalledOnce()
+})
+
+it('retains unknown file delivery after an unrelated receipt', async () => {
+  await refreshAfterLostFileDelivery('unrelated')
+  expect(screen.getByText('first.txt')).toBeVisible()
+  expect(sendButton()).toBeDisabled()
+  expect(api.message).toHaveBeenCalledOnce()
+})
 
 it('clears the file draft when the session is explicitly reset', async () => {
   const user = userEvent.setup()

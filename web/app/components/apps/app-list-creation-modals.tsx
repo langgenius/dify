@@ -2,6 +2,7 @@
 
 import type { AppType } from './app-type'
 import dynamic from 'next/dynamic'
+import { useDifyBuilderAvailability } from '@/features/dify-builder/use-enabled'
 
 const BlankAppDialog = dynamic(() => import('@/features/app-creation/blank-dialog'), {
   ssr: false,
@@ -9,7 +10,7 @@ const BlankAppDialog = dynamic(() => import('@/features/app-creation/blank-dialo
 const CreateAppModal = dynamic(() => import('@/app/components/app/create-app-modal'), {
   ssr: false,
 })
-const CreateFromDSLModal = dynamic(() => import('@/features/app-creation/dsl-dialog'), {
+const CreateFromDSLDialog = dynamic(() => import('@/features/app-creation/dsl-dialog'), {
   ssr: false,
 })
 const CreateAppTemplateDialog = dynamic(() => import('@/features/app-creation/template-dialog'), {
@@ -26,7 +27,6 @@ export function AppListCreationModals({
   canCreateApp,
   defaultMode,
   dialog,
-  isBuilderEnabled,
   onClose,
   onOpenBlank,
   onOpenTemplate,
@@ -34,11 +34,12 @@ export function AppListCreationModals({
   canCreateApp: boolean
   defaultMode: AppType
   dialog: AppListCreationDialog
-  isBuilderEnabled: boolean
   onClose: () => void
   onOpenBlank: () => void
   onOpenTemplate: () => void
 }) {
+  const { enabled: isBuilderEnabled, isPending: isBuilderFeaturePending } =
+    useDifyBuilderAvailability()
   if (!canCreateApp) return null
 
   return (
@@ -51,26 +52,25 @@ export function AppListCreationModals({
           onCreateTemplate={onOpenTemplate}
         />
       ) : (
-        dialog?.type === 'blank' && (
+        !isBuilderFeaturePending && (
           <CreateAppModal
-            show
+            open={dialog?.type === 'blank'}
             defaultAppMode={defaultMode}
             onClose={onClose}
             onCreateFromTemplate={onOpenTemplate}
           />
         )
       )}
-      {dialog?.type === 'dsl' && (
-        <CreateFromDSLModal show onClose={onClose} droppedFile={dialog.droppedFile} />
-      )}
-      {dialog?.type === 'template' && (
-        <CreateAppTemplateDialog
-          legacyLayout={!isBuilderEnabled}
-          show
-          onClose={onClose}
-          onCreateFromBlank={isBuilderEnabled ? undefined : onOpenBlank}
-        />
-      )}
+      <CreateFromDSLDialog
+        open={dialog?.type === 'dsl'}
+        onClose={onClose}
+        droppedFile={dialog?.type === 'dsl' ? dialog.droppedFile : undefined}
+      />
+      <CreateAppTemplateDialog
+        open={dialog?.type === 'template'}
+        onClose={onClose}
+        onCreateFromBlank={isBuilderEnabled ? undefined : onOpenBlank}
+      />
     </>
   )
 }

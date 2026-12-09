@@ -14,10 +14,10 @@ import { getTemplateImportSource } from '@/app/components/explore/template-impor
 import { EducationExpireNotice } from '@/app/education/expire-notice'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { useImportDSL } from '@/features/app-creation/use-import-dsl'
+import { useAppImport } from '@/features/app-creation/use-app-import'
 import { DSLImportMode } from '@/models/app'
 import { useRouter, useSearchParams } from '@/next/navigation'
-import { consoleClient, consoleQuery } from '@/service/console'
+import { consoleQuery } from '@/service/console'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
@@ -29,7 +29,7 @@ const DSLConfirmModal = dynamic(
     ssr: false,
   },
 )
-const TryApp = dynamic(() => import('../explore/try-app'), { ssr: false })
+const TryApp = dynamic(() => import('@/app/components/explore/try-app'), { ssr: false })
 const ImportFromMarketplaceTemplateModal = dynamic(
   () => import('./import-from-marketplace-template-modal'),
   { ssr: false },
@@ -108,9 +108,6 @@ const AppsContent = () => {
     currentCreateAppModeRef.current = null
   }, [])
 
-  const [showDSLConfirmModal, setShowDSLConfirmModal] = useState(false)
-  const [hasOpenedDSLConfirm, setHasOpenedDSLConfirm] = useState(false)
-  if (showDSLConfirmModal && !hasOpenedDSLConfirm) setHasOpenedDSLConfirm(true)
   const isTemplateModalOpen = Boolean(canCreateApp && templateId && !templateDismissedRef.current)
   const [retainedTemplateId, setRetainedTemplateId] = useState<string | null>(() =>
     isTemplateModalOpen ? templateId : null,
@@ -126,15 +123,7 @@ const AppsContent = () => {
     replace(query ? `?${query}` : window.location.pathname, { scroll: false })
   }, [searchParams, replace])
 
-  const { handleImportDSL, handleImportDSLConfirm, versions, isFetching } = useImportDSL()
-
-  const onConfirmDSL = useCallback(async () => {
-    await handleImportDSLConfirm({
-      onSuccess: (response) => {
-        trackCurrentCreateApp(response.app_mode)
-      },
-    })
-  }, [handleImportDSLConfirm, trackCurrentCreateApp])
+  const appImport = useAppImport()
 
   const handleMarketplaceTemplateConfirm = useCallback(
     async (dslContent: string) => {
@@ -145,24 +134,21 @@ const AppsContent = () => {
         source: 'external',
         templateId: templateId || undefined,
       }
-      await handleImportDSL(
+      await appImport.startImport(
         {
           mode: DSLImportMode.YAML_CONTENT,
           yaml_content: dslContent,
         },
         {
-          onSuccess: (response) => {
+          onCompleted: (response) => {
             trackCurrentCreateApp(response.app_mode)
             handleCloseTemplateModal()
           },
-          onPending: () => {
-            handleCloseTemplateModal()
-            setShowDSLConfirmModal(true)
-          },
+          onPending: handleCloseTemplateModal,
         },
       )
     },
-    [canCreateApp, handleImportDSL, handleCloseTemplateModal, templateId, trackCurrentCreateApp],
+    [canCreateApp, appImport, handleCloseTemplateModal, templateId, trackCurrentCreateApp],
   )
 
   const onCreate = useCallback(
@@ -172,9 +158,12 @@ const AppsContent = () => {
       hideTryAppPanel()
 
       try {
-        const detail = await consoleClient.explore.apps.byAppId.get({
-          params: { app_id: currApp.app_id },
-        })
+        const detail = await queryClient.query(
+          consoleQuery.explore.apps.byAppId.get.queryOptions({
+            meta: { errorToast: false },
+            input: { params: { app_id: currApp.app_id } },
+          }),
+        )
         currentCreateAppModeRef.current = detail.mode
         const payload = {
           ...getTemplateImportSource(detail),
@@ -184,25 +173,22 @@ const AppsContent = () => {
           icon_background,
           description,
         }
-        await handleImportDSL(payload, {
-          onSuccess: (response) => {
+        await appImport.startImport(payload, {
+          onCompleted: (response) => {
             trackCurrentCreateApp(response.app_mode)
             setIsShowCreateModal(false)
           },
-          onPending: () => {
-            setIsShowCreateModal(false)
-            setShowDSLConfirmModal(true)
-          },
+          onPending: () => setIsShowCreateModal(false),
         })
       } catch (error) {
         toast.error(getErrorMessage(error) ?? t(($) => $['newApp.appCreateFailed'], { ns: 'app' }))
       }
     },
-    [canCreateApp, currApp, handleImportDSL, hideTryAppPanel, trackCurrentCreateApp, t],
+    [canCreateApp, currApp, appImport, hideTryAppPanel, queryClient, trackCurrentCreateApp, t],
   )
 
   const submission = useMutation({ mutationFn: onCreate })
-  const isCreatePending = submission.isPending || isFetching
+  const isCreatePending = submission.isPending || appImport.isImporting
 
   return (
     <>
@@ -222,15 +208,7 @@ const AppsContent = () => {
           />
         )}
 
-        {hasOpenedDSLConfirm && (
-          <DSLConfirmModal
-            open={showDSLConfirmModal}
-            versions={versions}
-            onCancel={() => setShowDSLConfirmModal(false)}
-            onConfirm={onConfirmDSL}
-            confirmLoading={isFetching}
-          />
-        )}
+        <DSLConfirmModal {...appImport.versionConfirm} />
 
         <Dialog
           open={isShowCreateModal}

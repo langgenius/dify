@@ -15,6 +15,7 @@ import {
   useQuery,
 } from '@tanstack/react-query'
 import { consoleClient, consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 
 const EVALUATION_POLLING_INTERVAL = 2500
 
@@ -204,7 +205,12 @@ export const useEvaluationLogsQuery = (
         shouldPollEvaluationLogs(query.state.data?.data.map((run) => run.status) ?? [])
           ? EVALUATION_POLLING_INTERVAL
           : false,
-      placeholderData: keepPreviousData,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.datasets.byDatasetId.evaluation.logs.get.key({
+          input: { params: { dataset_id: resourceId } },
+          type: 'query',
+        }),
+      ),
       refetchOnWindowFocus: false,
     }),
   )
@@ -224,7 +230,14 @@ export const useEvaluationLogsQuery = (
         shouldPollEvaluationLogs(query.state.data?.data.map((run) => run.status) ?? [])
           ? EVALUATION_POLLING_INTERVAL
           : false,
-      placeholderData: keepPreviousData,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.byEvaluateTargetType.byEvaluateTargetId.evaluation.logs.get.key({
+          input: {
+            params: { evaluate_target_id: resourceId, evaluate_target_type: resourceType },
+          },
+          type: 'query',
+        }),
+      ),
       refetchOnWindowFocus: false,
     }),
   )
@@ -247,7 +260,14 @@ export const useEvaluationRunDetailQuery = (
           : skipToken,
       refetchInterval: (query) =>
         isEvaluationRunActive(query.state.data?.run.status) ? EVALUATION_POLLING_INTERVAL : false,
-      placeholderData: keepPreviousData,
+      placeholderData: runId
+        ? keepPreviousDataForKey(
+            consoleQuery.datasets.byDatasetId.evaluation.runs.byRunId.get.key({
+              input: { params: { dataset_id: resourceId, run_id: runId } },
+              type: 'query',
+            }),
+          )
+        : undefined,
       refetchOnWindowFocus: false,
     }),
   )
@@ -266,7 +286,20 @@ export const useEvaluationRunDetailQuery = (
           : skipToken,
       refetchInterval: (query) =>
         isEvaluationRunActive(query.state.data?.run.status) ? EVALUATION_POLLING_INTERVAL : false,
-      placeholderData: keepPreviousData,
+      placeholderData: runId
+        ? keepPreviousDataForKey(
+            consoleQuery.byEvaluateTargetType.byEvaluateTargetId.evaluation.runs.byRunId.get.key({
+              input: {
+                params: {
+                  evaluate_target_id: resourceId,
+                  evaluate_target_type: resourceType,
+                  run_id: runId,
+                },
+              },
+              type: 'query',
+            }),
+          )
+        : undefined,
       refetchOnWindowFocus: false,
     }),
   )

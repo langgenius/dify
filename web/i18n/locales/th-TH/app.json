@@ -289,6 +289,8 @@
   "structOutput.structuredTip": "Structured Outputs เป็นฟีเจอร์ที่ทำให้มั่นใจว่าโมเดลจะสร้างคำตอบที่สอดคล้องกับ JSON Schema ที่คุณกำหนดไว้เสมอ",
   "studio.allApps": "แอปทั้งหมด",
   "studio.filters.creators": "ผู้สร้าง",
+  "studio.filters.publishStatus": "สถานะการเผยแพร่",
+  "studio.filters.publishStatusScope": "ใช้กับเวิร์กโฟลว์และแชทโฟลว์เท่านั้น",
   "studio.filters.reset": "รีเซ็ต",
   "studio.filters.searchCreators": "ผู้สร้างการค้นหา...",
   "studio.filters.types": "ประเภทต่าง ๆ",
@@ -433,6 +435,6 @@
   "types.all": "ทั้งหมด",
   "types.chatbot": "แชทบอท",
   "types.completion": "เสร็จสมบูรณ์",
-  "types.evaluationWorkflow": "เวิร์กโฟลว์การประเมิน",
+  "types.evaluationWorkflow": "ตัวประเมินแบบกำหนดเอง",
   "types.workflow": "กระบวนการทำงาน"
 }
