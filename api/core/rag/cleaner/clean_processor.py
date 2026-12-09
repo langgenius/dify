@@ -52,7 +52,15 @@ class CleanProcessor:
                     text = re.sub(markdown_image_pattern, replace_image_with_placeholder, text)
 
                     # Remove email (after protection so Markdown link/image URLs are left intact)
-                    pattern = r"([a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+)"
+                    # Same output as removing r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+", in linear time.
+                    # The lookbehind lets a full match attempt start only at the first character of a local-part
+                    # run, so each position gets bounded work instead of a re-scan of the rest of the run. The
+                    # trailing repeat removes an email that starts where a removed one ends ("_d@e.f" after
+                    # "a@b.c"), which the unanchored pattern removed as a separate match; it is possessive so it
+                    # keeps no backtracking state per email.
+                    local_char = r"[a-zA-Z0-9_.+-]"
+                    domain = r"@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+"
+                    pattern = rf"{local_char}(?<!{local_char}.){local_char}*{domain}(?:{local_char}+{domain})*+"
                     text = re.sub(pattern, "", text)
 
                     # Now remove all remaining URLs

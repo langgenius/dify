@@ -2,6 +2,7 @@
 
 import type { ResourceUserAccessPolicies } from '@dify/contracts/api/console/workspaces/types.gen'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -55,6 +56,9 @@ function UserAccessPolicyRow({
   const isPolicySelectDisabled = disabled || isProtected || !onChange
   const isRemoveDisabled = disabled || membershipChangesDisabled || isProtected || !onRemove
   const defaultAccessPolicyName = t(($) => $['accessRule.defaultPermission'], { ns: 'permission' })
+  const maintainerLabel = t(($) => $['accessRule.maintainer'], { ns: 'permission' })
+  const workspaceOwnerLabel = t(($) => $['accessRule.workspaceOwner'], { ns: 'permission' })
+  const workspaceAdminLabel = t(($) => $['accessRule.workspaceAdmin'], { ns: 'permission' })
   const accountEmail = setting.account.email || accountName
   const isWorkspaceOwner = setting.roles?.some((role) => role.role_tag === 'owner')
   const isWorkspaceAdmin = setting.roles?.some(isWorkspaceAdminRole)
@@ -88,19 +92,25 @@ function UserAccessPolicyRow({
           <div className="flex min-w-0 items-center gap-1.5">
             <span className="truncate system-md-medium text-text-secondary">{accountName}</span>
             {isMaintainer && (
-              <span className="max-w-32 shrink-0 truncate rounded-[5px] border border-text-accent-secondary px-1 py-0.5 system-2xs-medium-uppercase text-text-accent-secondary">
-                {t(($) => $['accessRule.maintainer'], { ns: 'permission' })}
-              </span>
+              <Badge tone="accent" size="xs" className="max-w-32">
+                <span className="min-w-0 truncate" title={maintainerLabel}>
+                  {maintainerLabel}
+                </span>
+              </Badge>
             )}
             {isWorkspaceOwner && (
-              <span className="max-w-32 shrink-0 truncate rounded-[5px] border border-text-accent-secondary px-1 py-0.5 system-2xs-medium-uppercase text-text-accent-secondary">
-                {t(($) => $['accessRule.workspaceOwner'], { ns: 'permission' })}
-              </span>
+              <Badge tone="accent" size="xs" className="max-w-32">
+                <span className="min-w-0 truncate" title={workspaceOwnerLabel}>
+                  {workspaceOwnerLabel}
+                </span>
+              </Badge>
             )}
             {isWorkspaceAdmin && (
-              <span className="max-w-32 shrink-0 truncate rounded-[5px] border border-text-accent-secondary px-1 py-0.5 system-2xs-medium-uppercase text-text-accent-secondary">
-                {t(($) => $['accessRule.workspaceAdmin'], { ns: 'permission' })}
-              </span>
+              <Badge tone="accent" size="xs" className="max-w-32">
+                <span className="min-w-0 truncate" title={workspaceAdminLabel}>
+                  {workspaceAdminLabel}
+                </span>
+              </Badge>
             )}
           </div>
           <p className="truncate system-xs-regular text-text-tertiary">{accountEmail}</p>

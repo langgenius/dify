@@ -30,6 +30,6 @@ Four phases. Each ends with a gate; never skip one, even for a small app.
 ## Limits
 
 - A draft run paused on a human-input node can't be resumed over difyctl.
-- Trigger-started workflows (webhook, schedule, plugin) can't be draft-tested.
+- Trigger-started workflows (webhook, schedule, plugin) can't be run once published; test the draft instead. The test `inputs` stand in for the event: for a webhook, `{"webhook_data": {"headers": {...}, "query_params": {...}, "body": {...}}}`; for a plugin trigger, the event's fields; a schedule trigger needs none.
 - Loop and iteration nodes can't be tested alone; use a full draft run.
 - With an app's Service API off, difyctl can't find, describe, export (exit 4), test, run or publish it; only import works. An admin turns it on with `difyctl set service_api --app-id <app_id> --enabled`.

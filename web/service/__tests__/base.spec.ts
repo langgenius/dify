@@ -3,7 +3,7 @@ import {
   buildSigninUrlWithRedirect,
   buildWebAppSigninUrlWithRedirect,
   isWebAppSigninPath,
-} from '../base'
+} from '@/service/base'
 
 vi.mock('@/utils/var', () => ({
   basePath: '/app',

@@ -290,6 +290,8 @@
   "structOutput.structuredTip": "Ieșirile structurate sunt o caracteristică care asigură că modelul va genera întotdeauna răspunsuri care respectă schema JSON furnizată.",
   "studio.allApps": "Toate aplicațiile",
   "studio.filters.creators": "Creatori",
+  "studio.filters.publishStatus": "Stare publicare",
+  "studio.filters.publishStatusScope": "Doar pentru fluxuri de lucru și chatflow",
   "studio.filters.reset": "Resetați",
   "studio.filters.searchCreators": "Caută creator...",
   "studio.filters.types": "Tipuri",
@@ -434,6 +436,6 @@
   "types.all": "Toate",
   "types.chatbot": "Chatbot",
   "types.completion": "Finalizare",
-  "types.evaluationWorkflow": "Flux de evaluare",
+  "types.evaluationWorkflow": "Evaluator personalizat",
   "types.workflow": "Flux de lucru"
 }

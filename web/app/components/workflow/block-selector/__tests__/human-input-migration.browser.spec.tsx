@@ -37,7 +37,6 @@ vi.mock('@/env', async (importOriginal) => {
     env: {
       ...actual.env,
       NEXT_PUBLIC_ENABLE_AGENT_V2: true,
-      NEXT_PUBLIC_ENABLE_AGENT_V2_IN_CHATFLOW: true,
       NEXT_PUBLIC_ENABLE_HITL_IM: true,
     },
   }

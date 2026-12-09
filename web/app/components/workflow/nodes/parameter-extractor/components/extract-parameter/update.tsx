@@ -45,10 +45,9 @@ const DEFAULT_PARAM: Param = {
   required: false,
 }
 
-type Props = Readonly<{
+type Props = {
   onSave: (payload: Param, moreInfo?: MoreInfo) => void
-}> &
-  ({ type: 'add'; payload?: never } | { type: 'edit'; payload: Param })
+} & ({ type: 'add'; payload?: never } | { type: 'edit'; payload: Param })
 
 const TYPES = [
   ParamType.string,

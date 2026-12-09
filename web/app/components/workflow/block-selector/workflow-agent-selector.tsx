@@ -1,6 +1,7 @@
 import type { AgentInviteOptionResponse } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentRosterNodeData } from './types'
 import type { ExternalAgentWorkflowPreviewAgent } from '@/features/agent-v2/external-agent/workflow-preview/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
@@ -8,12 +9,11 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-u
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import Badge from '@/app/components/base/badge'
 import { SearchInputClear } from '@/app/components/base/search-input'
 import { useSearchInput } from '@/app/components/base/search-input/use-search-input'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
@@ -58,7 +58,7 @@ export function WorkflowAgentSelectorContent({
       setSearch(value)
     },
   })
-  const keyword = useDebounce(search.trim(), { wait: 300 })
+  const keyword = useDebouncedValue(search.trim(), 300)
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
   const tagCatalog = useQuery(
     consoleQuery.tags.get.queryOptions({
@@ -257,14 +257,9 @@ export function WorkflowAgentSelectorContent({
               >
                 {t(($) => $[`roster.nodeSelector.tabs.${tab}`])}
                 {tab === 'external' && (
-                  <span id={externalBetaId} aria-hidden className="inline-flex shrink-0">
-                    <Badge
-                      as="span"
-                      size="xs"
-                      variant="dimm"
-                      text={t(($) => $['menus.status'], { ns: 'navigation' })}
-                    />
-                  </span>
+                  <Badge id={externalBetaId} aria-hidden size="xs">
+                    {t(($) => $['menus.status'], { ns: 'navigation' })}
+                  </Badge>
                 )}
               </TabsTab>
             ))}
@@ -320,7 +315,7 @@ export function WorkflowAgentSelectorContent({
       )}
       <div className="flex h-8 items-center border-t border-divider-subtle px-4">
         <Link
-          href="/agents"
+          href={source === 'external' ? '/agents?agent_type=external' : '/agents'}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-0.5 rounded-sm system-xs-medium text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid"

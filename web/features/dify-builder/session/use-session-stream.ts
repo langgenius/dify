@@ -71,14 +71,17 @@ class SessionObservation {
     }
   }
 
-  waitFor<T>(read: (current: SessionObservation) => T | undefined, signal: AbortSignal) {
-    return new Promise<T>((resolve, reject) => {
+  async waitFor<T>(
+    read: (current: SessionObservation) => T | undefined,
+    signal: AbortSignal,
+  ): Promise<T> {
+    const settled = await new Promise<{ value: T } | { error: unknown }>((resolve) => {
       const lifetime = AbortSignal.any([signal, this.controller.signal])
       const check = () => {
         const failure = lifetime.aborted ? { error: lifetime.reason } : this.failure
         const result = failure ? undefined : read(this)
-        if (failure) reject(failure.error)
-        else if (result !== undefined) resolve(result)
+        if (failure) resolve(failure)
+        else if (result !== undefined) resolve({ value: result })
         else return
         this.listeners.delete(check)
         lifetime.removeEventListener('abort', check)
@@ -87,6 +90,9 @@ class SessionObservation {
       lifetime.addEventListener('abort', check, { once: true })
       check()
     })
+    // Rethrow the original failure untouched: callers inspect raw abort reasons and HTTP responses.
+    if ('error' in settled) throw settled.error
+    return settled.value
   }
 }
 

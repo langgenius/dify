@@ -1,22 +1,20 @@
 'use client'
-import type { FC } from 'react'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { getAvatarInitial } from '@/utils/avatar'
 
-type Props = Readonly<{
+type Props = {
   value?: string
   onSelect: (value: string) => void
   exclude?: string[]
-}>
+}
 
-export const MemberSelector: FC<Props> = ({ value, onSelect, exclude = [] }) => {
+export const MemberSelector = ({ value, onSelect, exclude = [] }: Props) => {
   const { t } = useTranslation(['common', 'workspaceMembers'])
   const [open, setOpen] = useState(false)
   const [searchValue, setSearchValue] = useState('')

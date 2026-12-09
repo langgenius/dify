@@ -16,10 +16,6 @@ import {
   TimePickerTrigger,
   TimePickerValue,
 } from '@/app/components/base/date-time-picker/time-picker'
-import {
-  settingsQueryParamName,
-  settingsQueryParser,
-} from '@/app/components/header/account-setting/query-params'
 import PluginsPicker from '@/app/components/plugins/reference-setting-modal/auto-update-setting/plugins-picker'
 import {
   AUTO_UPDATE_MODE,
@@ -31,6 +27,7 @@ import {
 } from '@/app/components/plugins/reference-setting-modal/auto-update-setting/utils'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { convertTimezoneToOffsetStr } from '@/utils/timezone'
+import { settingsQueryParamName, settingsQueryParser } from './query-params'
 import UpdateSettingOptionCard from './update-setting-option-card'
 
 type UpdateSettingDialogFormProps = {

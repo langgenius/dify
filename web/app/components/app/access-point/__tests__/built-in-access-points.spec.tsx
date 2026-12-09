@@ -30,14 +30,11 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'apps.byAppId.workflows.publish.get': fetchPublishedWorkflow,
+      'enterprise.webAppAuth.getWebAppWhitelistSubjects': () => ({ groups: [], members: [] }),
+      'enterprise.webAppAuth.isUserAllowedToAccessWebApp': () => ({ result: true }),
     }),
   }
 })
-
-vi.mock('@/service/access-control/use-app-access-control', () => ({
-  useAppWhiteListSubjects: () => ({ data: undefined }),
-  useGetUserCanAccessApp: () => ({ data: { result: true }, refetch: vi.fn() }),
-}))
 
 // These independently tested dialogs do not own card availability or permission state.
 vi.mock('@/app/components/app/overview/customize', () => ({
