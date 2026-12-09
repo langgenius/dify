@@ -23,7 +23,7 @@ from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.model_runtime.entities.rerank_entities import RerankDocument, RerankResult
 from graphon.runtime import RuntimeState, VariablePool
-from graphon.variables import FileSegment, SecretVariable, StringSegment
+from graphon.variables import FileSegment, SecretSegment, SecretVariable, StringSegment
 from models.knowledge_fs import KnowledgeFSControlSpace, KnowledgeFSControlSpaceState
 from services.knowledge_fs import query_images as query_image_dependencies
 from services.knowledge_fs.app_admission_service import (
@@ -504,10 +504,22 @@ def _node(
     )
 
 
-def test_query_accepts_secret_environment_variable() -> None:
-    secret_var = SecretVariable(name="query", value="  camera  ")
+@pytest.mark.parametrize(
+    "secret",
+    [
+        SecretVariable(name="query", value="  sk-secret-value-123  "),
+        SecretSegment(value="  sk-secret-value-123  "),
+    ],
+)
+def test_query_rejects_secret_segment(monkeypatch: pytest.MonkeyPatch, secret: SecretSegment) -> None:
+    dispatched: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        failed_retrieval_dependencies,
+        "enqueue_workflow_failed_retrieval_capture",
+        lambda **kwargs: dispatched.append(kwargs),
+    )
     runtime_state = _runtime_state()
-    runtime_state.variable_pool.add(["env", "query"], secret_var)
+    runtime_state.variable_pool.add(["env", "query"], secret)
     service = RecordingCapabilityService({"space-a": _response(mode="fast", score=0.9, space="space-a", text="A")})
     node = _node(
         service=service,
@@ -516,13 +528,17 @@ def test_query_accepts_secret_environment_variable() -> None:
         node_data_overrides={"query_variable_selector": ["env", "query"]},
     )
 
-    assert node._resolve_query() == "camera"
+    with pytest.raises(KnowledgeFSRetrievalConfigurationError, match="must be a string"):
+        node._resolve_query()
+
     result = node._run()
 
-    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-    assert service.calls[0]["payload"].query == "camera"  # type: ignore[union-attr]
-    assert result.inputs["query"] == SecretVariable(name="query", value="camera").log
-    assert result.inputs["query"] != "camera"
+    assert result.status == WorkflowNodeExecutionStatus.FAILED
+    assert result.inputs == {}
+    assert result.error == "Agent Knowledge Base query variable must be a string"
+    assert service.calls == []
+    assert dispatched == []
+    assert "sk-secret-value-123" not in result.error
 
 
 def test_node_data_normalizes_space_ids_and_rejects_auto_or_unbounded_spaces() -> None:
