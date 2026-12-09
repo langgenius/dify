@@ -130,15 +130,14 @@ class OAuthAccessToken(TypeBase):
     )
 
 
-# These three tables were renamed from ``knowledge_agent_*``; their constraints and indexes keep the old names.
 class OAuthClient(TypeBase):
     """An MCP client registered dynamically (``dcr``) or known by its metadata document (``cimd``)."""
 
     __tablename__ = "oauth_clients"
     __table_args__ = (
-        sa.PrimaryKeyConstraint("id", name="knowledge_agent_client_pkey"),
-        sa.UniqueConstraint("client_id_hash", name="knowledge_agent_client_id_hash_uq"),
-        sa.CheckConstraint("kind IN ('cimd', 'dcr')", name=sa.schema.conv("knowledge_agent_client_kind_ck")),
+        sa.PrimaryKeyConstraint("id", name="oauth_client_pkey"),
+        sa.UniqueConstraint("client_id_hash", name="oauth_client_id_hash_uq"),
+        sa.CheckConstraint("kind IN ('cimd', 'dcr')", name=sa.schema.conv("oauth_client_kind_ck")),
     )
 
     id: Mapped[str] = mapped_column(
@@ -165,13 +164,11 @@ class OAuthGrant(TypeBase):
 
     __tablename__ = "oauth_grants"
     __table_args__ = (
-        sa.PrimaryKeyConstraint("id", name="knowledge_agent_grant_pkey"),
-        sa.Index("knowledge_agent_grant_account_idx", "account_id", "tenant_id"),
-        sa.Index("knowledge_agent_grant_tenant_idx", "tenant_id"),
-        sa.CheckConstraint("kind IN ('oauth', 'personal')", name=sa.schema.conv("knowledge_agent_grant_kind_ck")),
-        sa.ForeignKeyConstraint(
-            ["account_id"], ["accounts.id"], name="knowledge_agent_grant_account_fk", ondelete="CASCADE"
-        ),
+        sa.PrimaryKeyConstraint("id", name="oauth_grant_pkey"),
+        sa.Index("oauth_grant_account_idx", "account_id", "tenant_id"),
+        sa.Index("oauth_grant_tenant_idx", "tenant_id"),
+        sa.CheckConstraint("kind IN ('oauth', 'personal')", name=sa.schema.conv("oauth_grant_kind_ck")),
+        sa.ForeignKeyConstraint(["account_id"], ["accounts.id"], name="oauth_grant_account_fk", ondelete="CASCADE"),
     )
 
     id: Mapped[str] = mapped_column(
@@ -200,13 +197,13 @@ class OAuthRefreshToken(TypeBase):
 
     __tablename__ = "oauth_refresh_tokens"
     __table_args__ = (
-        sa.PrimaryKeyConstraint("id", name="knowledge_agent_refresh_token_pkey"),
-        sa.UniqueConstraint("token_hash", name="knowledge_agent_refresh_token_hash_uq"),
-        sa.Index("knowledge_agent_refresh_token_grant_idx", "grant_id"),
+        sa.PrimaryKeyConstraint("id", name="oauth_refresh_token_pkey"),
+        sa.UniqueConstraint("token_hash", name="oauth_refresh_token_hash_uq"),
+        sa.Index("oauth_refresh_token_grant_idx", "grant_id"),
         sa.ForeignKeyConstraint(
             ["grant_id"],
             ["oauth_grants.id"],
-            name="knowledge_agent_refresh_token_grant_fk",
+            name="oauth_refresh_token_grant_fk",
             ondelete="CASCADE",
         ),
     )
