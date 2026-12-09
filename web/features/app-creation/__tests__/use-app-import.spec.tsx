@@ -334,6 +334,30 @@ describe('useAppImport', () => {
     expect(mockImportDSLConfirm).not.toHaveBeenCalled()
   })
 
+  it('reports a completed import without app metadata as a failure', async () => {
+    mockImportDSL.mockResolvedValue(
+      createImport({ status: DSLImportStatus.COMPLETED, app_id: 'app-1', app_mode: null }),
+    )
+    const onCompleted = vi.fn()
+    const onAbandoned = vi.fn()
+    const { result } = renderImport()
+
+    await act(async () => {
+      await result.current.startImport(
+        { mode: DSLImportMode.YAML_CONTENT, yaml_content: 'app: demo' },
+        { onCompleted, onAbandoned },
+      )
+    })
+
+    expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith('app.newApp.appCreateFailed', {
+      description: undefined,
+    })
+    expect(onAbandoned).toHaveBeenCalledOnce()
+    expect(onCompleted).not.toHaveBeenCalled()
+    expect(checkDependencies).not.toHaveBeenCalled()
+    expect(mockPush).not.toHaveBeenCalled()
+  })
+
   it('toasts the backend error when import status is failed', async () => {
     const importError =
       'Missing app data in YAML content. ' +

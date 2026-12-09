@@ -1,6 +1,6 @@
 'use client'
 
-import type { AppImportDestination, AppMode } from '@dify/contracts/api/console/apps/types.gen'
+import type { AppImportDestination } from '@dify/contracts/api/console/apps/types.gen'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { RefObject } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
@@ -21,8 +21,9 @@ import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { matchesKeyboardEvent, useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useQuery } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { Suspense, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { Uploader } from '@/features/dsl-import/uploader'
@@ -47,20 +48,6 @@ type ImportFormValues = {
 
 const CREATE_FROM_DSL_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
 
-function getImportedAppMode(mode?: string | null): AppMode | undefined {
-  switch (mode) {
-    case 'completion':
-    case 'workflow':
-    case 'chat':
-    case 'advanced-chat':
-    case 'agent-chat':
-    case 'agent':
-      return mode
-    default:
-      return undefined
-  }
-}
-
 export default function CreateFromDSLDialog({
   open,
   destination,
@@ -78,6 +65,9 @@ export default function CreateFromDSLDialog({
         if (nextOpen) return
         if (appImport.isImporting) details.cancel()
         else onClose()
+      }}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) appImport.discardPendingImport()
       }}
     >
       <DialogContent
@@ -97,13 +87,15 @@ export default function CreateFromDSLDialog({
           if (!event.repeat) formRef.current?.requestSubmit()
         }}
       >
-        <ImportSession
-          appImport={appImport}
-          browseButtonRef={browseButtonRef}
-          formRef={formRef}
-          droppedFile={droppedFile}
-          onClose={onClose}
-        />
+        <Suspense fallback={<LoadingPlaceholder className="py-10" />}>
+          <ImportSession
+            appImport={appImport}
+            browseButtonRef={browseButtonRef}
+            formRef={formRef}
+            droppedFile={droppedFile}
+            onClose={onClose}
+          />
+        </Suspense>
       </DialogContent>
     </Dialog>
   )
@@ -157,8 +149,8 @@ function ImportSession({
 
     await appImport.startImport(source, {
       onCompleted: (response) => {
-        const appMode = getImportedAppMode(response.app_mode)
-        if (appMode) trackCreateApp({ source: 'studio_upload', appMode })
+        if (response.app_mode)
+          trackCreateApp({ source: 'studio_upload', appMode: response.app_mode })
         onClose()
       },
     })

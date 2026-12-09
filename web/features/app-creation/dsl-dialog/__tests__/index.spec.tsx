@@ -569,6 +569,31 @@ describe('CreateFromDSLDialog', () => {
     )
   })
 
+  it('drops a pending version confirmation when the dialog is closed from outside', async () => {
+    const user = userEvent.setup()
+    mockImportDSL.mockResolvedValue({
+      id: 'import-stale',
+      status: DSLImportStatus.PENDING,
+      imported_dsl_version: '1.0.0',
+      current_dsl_version: '2.0.0',
+    })
+    const { rerender } = render(<CreateFromDSLDialog destination="studio" open onClose={vi.fn()} />)
+    await openURLTab(user, 'https://example.com/app.yml')
+    await user.click(getCreateButton())
+    expect(
+      await screen.findByText(/(?:^|\.)newApp\.appCreateDSLErrorTitle(?=$|:)/),
+    ).toBeInTheDocument()
+
+    rerender(<CreateFromDSLDialog destination="studio" open={false} onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    rerender(<CreateFromDSLDialog destination="studio" open onClose={vi.fn()} />)
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(
+      screen.queryByText(/(?:^|\.)newApp\.appCreateDSLErrorTitle(?=$|:)/),
+    ).not.toBeInTheDocument()
+  })
+
   it('should close the DSL mismatch modal when dialog requests close', async () => {
     const user = userEvent.setup()
     mockImportDSL.mockResolvedValue({
@@ -742,52 +767,6 @@ describe('CreateFromDSLDialog', () => {
       })
     })
   })
-
-  it('submits through the keyboard shortcut while focus rests on the dialog itself', async () => {
-    const user = userEvent.setup()
-    mockImportDSL.mockResolvedValue({ id: 'import-popup-focus', status: DSLImportStatus.FAILED })
-    render(<CreateFromDSLDialog destination="studio" open onClose={vi.fn()} />)
-    await openURLTab(user, 'https://example.com/app.yml')
-    const dialog = screen.getByRole('dialog')
-    dialog.focus()
-    expect(dialog).toHaveFocus()
-
-    fireEvent.keyDown(dialog, { key: 'Enter', ctrlKey: true })
-
-    await waitFor(() =>
-      expect(mockImportDSL).toHaveBeenCalledExactlyOnceWith({
-        mode: DSLImportMode.YAML_URL,
-        destination: 'studio',
-        yaml_url: 'https://example.com/app.yml',
-      }),
-    )
-  })
-
-  it.each(['https://example.com/agent.ifpkg', 'https://example.com/download'])(
-    'lets the server classify URL imports when the ordinary App quota is full: %s',
-    async (url) => {
-      const user = userEvent.setup()
-      appCount = 10
-      mockImportDSL.mockResolvedValue({
-        id: 'package-import',
-        status: 'completed',
-        app_mode: 'agent',
-      })
-      render(<CreateFromDSLDialog destination="studio" open onClose={vi.fn()} />)
-      expect(screen.getByText('apps-full')).toBeInTheDocument()
-      await user.click(screen.getByRole('tab', { name: 'app.importFromDSLUrl' }))
-      expect(screen.queryByText('apps-full')).not.toBeInTheDocument()
-      await user.type(screen.getByRole('textbox', { name: 'app.importFromDSLUrl' }), url)
-      await user.click(getCreateButton())
-      await waitFor(() =>
-        expect(mockImportDSL).toHaveBeenCalledWith({
-          mode: 'yaml-url',
-          yaml_url: url,
-          destination: 'studio',
-        }),
-      )
-    },
-  )
 
   it('keeps the ordinary App quota guard for local DSL files', async () => {
     const user = userEvent.setup()

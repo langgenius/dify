@@ -1,39 +1,27 @@
 'use client'
 
-import type { UpdateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
+import type { TemplateCreatePayload } from '../template-create-dialog'
 import type { AppType } from '@/app/components/apps/app-type'
-import { zIconType } from '@dify/contracts/api/console/apps/zod.gen'
-import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+import { createDialogHandle, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
-import dynamic from 'next/dynamic'
-import { memo, useMemo, useRef, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { AppMetadataForm } from '@/app/components/app/app-metadata'
 import AppTypeSelector from '@/app/components/app/type-selector'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { getTemplateImportSource } from '@/app/components/explore/template-import'
-import { toast } from '@/app/notifications'
+import { SearchInput } from '@/app/components/base/search-input'
+import TryApp from '@/app/components/explore/try-app'
 import { canImportAgentsAtom, workspacePermissionKeysAtom } from '@/context/permission-state'
-import DSLConfirmModal from '@/features/app-creation/dsl-version-confirm-dialog'
-import { useAppImport } from '@/features/app-creation/use-app-import'
 import { consoleQuery } from '@/service/console'
-import { trackCreateApp } from '@/utils/create-app-tracking'
-import { getErrorMessage } from '@/utils/error-message'
 import { hasPermission } from '@/utils/permission'
+import { TemplateCreateDialog } from '../template-create-dialog'
 import AppCard from './app-card'
 import Sidebar, { AppCategoryLabel } from './categories'
 import { AppCategories } from './constants'
-
-const TryApp = dynamic(() => import('@/app/components/explore/try-app'), { ssr: false })
-
-type TemplateSurface = { app: RecommendedAppResponse; open: boolean }
 
 type AppsProps = {
   onCreateFromBlank?: () => void
@@ -45,7 +33,6 @@ type AppsProps = {
 const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
   const { t } = useTranslation(['app', 'common'])
   const locale = useLocale()
-  const queryClient = useQueryClient()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canImportAgents = useAtomValue(canImportAgentsAtom)
   const canCreateAppFromTemplate = hasPermission(
@@ -54,20 +41,13 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
   )
   const canCreateTemplate = (mode?: string | null) =>
     mode === 'agent' ? canImportAgents : canCreateAppFromTemplate
-  const appImport = useAppImport()
   const allCategoriesEn = AppCategories.RECOMMENDED
 
   const [keywords, setKeywords] = useState('')
   const debouncedKeywords = useDebouncedValue(keywords, 500)
   const searchKeywords = keywords ? debouncedKeywords : ''
-  const searchInputRef = useRef<HTMLInputElement>(null)
 
-  const handleClearSearch = () => {
-    setKeywords('')
-    searchInputRef.current?.focus()
-  }
-
-  const [currentType, setCurrentType] = useState<AppType[]>([])
+  const [currentType, setCurrentType] = useState<readonly AppType[]>([])
   const [currCategory, setCurrCategory] = useState<string>(allCategoriesEn)
 
   const { data, isLoading } = useQuery(
@@ -129,77 +109,18 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
     )
   }, [searchKeywords, filteredList])
 
-  const [createTarget, setCreateTarget] = useState<TemplateSurface | null>(null)
-  const [preview, setPreview] = useState<TemplateSurface | null>(null)
-  const closeCreate = () => setCreateTarget((current) => current && { ...current, open: false })
-  const createNameRef = useRef<HTMLInputElement>(null)
-  const onCreate = async ({
-    name,
-    icon_type,
-    icon,
-    icon_background,
-    description,
-  }: UpdateAppPayload) => {
-    const app = createTarget?.app
-    if (!app || !canCreateTemplate(app.app?.mode)) return
-    try {
-      const detail = await queryClient.query({
-        ...consoleQuery.explore.apps.byAppId.get.queryOptions({
-          meta: { errorToast: false },
-          input: { params: { app_id: app.app_id } },
-        }),
-      })
-      if (
-        !canCreateTemplate(detail.mode) ||
-        (templateMode ? detail.mode !== templateMode : detail.mode === 'agent')
-      )
-        throw new Error('Template mode does not match this picker')
-      await appImport.startImport(
-        {
-          ...getTemplateImportSource(detail),
-          name,
-          icon_type,
-          icon,
-          icon_background,
-          description,
-        },
-        {
-          onCompleted: (response) => {
-            if (response.app_mode) {
-              trackCreateApp({
-                source: 'studio_template_list',
-                appMode: response.app_mode,
-                templateId: app.app_id,
-              })
-            }
-            closeCreate()
-            onCreated?.()
-          },
-          onPending: closeCreate,
-        },
-      )
-    } catch (error) {
-      toast.error(getErrorMessage(error) ?? t(($) => $['newApp.appCreateFailed'], { ns: 'app' }))
-    }
-  }
-  const submission = useMutation({ mutationFn: onCreate })
-  const isCreatePending = submission.isPending || appImport.isImporting
-
-  if (isLoading) {
-    return (
-      <div className="flex h-full items-center">
-        <LoadingPlaceholder />
-      </div>
-    )
-  }
+  const [createHandle] = useState(() => createDialogHandle<TemplateCreatePayload>())
+  const [previewHandle] = useState(() => createDialogHandle<RecommendedAppResponse>())
+  const canCreateMode = (mode: string) =>
+    canCreateTemplate(mode) && (templateMode ? mode === templateMode : mode !== 'agent')
+  const openCreate = (app: RecommendedAppResponse) =>
+    createHandle.openWithPayload({ app, source: 'studio_template_list' })
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between border-b border-divider-burn py-3">
         <div className="min-w-45 ps-5">
-          <span className="title-xl-semi-bold text-text-primary">
-            {t(($) => $['newApp.startFromTemplate'], { ns: 'app' })}
-          </span>
+          <DialogTitle>{t(($) => $['newApp.startFromTemplate'], { ns: 'app' })}</DialogTitle>
         </div>
         <div className="flex max-w-137 flex-1 items-center rounded-xl border border-components-panel-border bg-components-panel-bg-blur p-1.5 shadow-md">
           {!templateMode && (
@@ -210,140 +131,86 @@ const Apps = ({ onCreateFromBlank, onCreated, templateMode }: AppsProps) => {
               </div>
             </>
           )}
-          <InputGroup className="flex-1 bg-transparent hover:border-transparent hover:bg-transparent">
-            <InputGroupInput
-              ref={searchInputRef}
-              type="search"
-              name="query"
-              autoComplete="off"
-              enterKeyHint="search"
-              aria-label={t(($) => $['newAppFromTemplate.searchAllTemplate'], { ns: 'app' })}
-              className="[&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
-              placeholder={t(($) => $['newAppFromTemplate.searchAllTemplate'], { ns: 'app' })}
-              value={keywords}
-              onValueChange={setKeywords}
-            />
-            {keywords && (
-              <InputGroupAddon align="inline-end" className="ps-0.75 pe-1.25">
-                <IconButton
-                  size="sm"
-                  aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
-                  className="text-text-quaternary hover:bg-transparent hover:text-text-tertiary focus-visible:bg-components-input-bg-hover focus-visible:-outline-offset-2"
-                  onClick={handleClearSearch}
-                >
-                  <span aria-hidden className="i-ri-close-circle-fill size-3.5" />
-                </IconButton>
-              </InputGroupAddon>
+          <SearchInput
+            className="flex-1 bg-transparent hover:border-transparent hover:bg-transparent"
+            aria-label={t(($) => $['newAppFromTemplate.searchAllTemplate'], { ns: 'app' })}
+            placeholder={t(($) => $['newAppFromTemplate.searchAllTemplate'], { ns: 'app' })}
+            value={keywords}
+            onValueChange={setKeywords}
+          />
+        </div>
+        <div className="h-8 w-45" />
+      </div>
+      {isLoading ? (
+        <LoadingPlaceholder className="flex-1" />
+      ) : (
+        <div className="relative flex flex-1 overflow-y-auto">
+          {!searchKeywords && (
+            <div className="h-full w-50 p-4">
+              <Sidebar
+                value={activeCategory}
+                categories={visibleCategories}
+                onValueChange={(category) => setCurrCategory(category)}
+                onCreateFromBlank={onCreateFromBlank}
+              />
+            </div>
+          )}
+          <div className="h-full flex-1 shrink-0 grow overflow-auto border-s border-divider-burn p-6 pt-2">
+            {searchKeywords ? (
+              <p role="status" className="pt-4 pb-1 title-md-semi-bold text-text-tertiary">
+                {searchFilteredList.length === 0
+                  ? null
+                  : searchFilteredList.length > 1
+                    ? t(($) => $['newApp.foundResults'], {
+                        ns: 'app',
+                        count: searchFilteredList.length,
+                      })
+                    : t(($) => $['newApp.foundResult'], {
+                        ns: 'app',
+                        count: searchFilteredList.length,
+                      })}
+              </p>
+            ) : (
+              searchFilteredList.length > 0 && (
+                <div className="pt-4 pb-1">
+                  <h3 className="flex h-5.5 items-center title-md-semi-bold text-text-primary">
+                    <AppCategoryLabel category={activeCategory} />
+                  </h3>
+                </div>
+              )
             )}
-          </InputGroup>
-        </div>
-        <div className="h-8 w-45"></div>
-      </div>
-      <div className="relative flex flex-1 overflow-y-auto">
-        {!searchKeywords && (
-          <div className="h-full w-50 p-4">
-            <Sidebar
-              current={activeCategory}
-              categories={visibleCategories}
-              onClick={(category) => {
-                setCurrCategory(category)
-              }}
-              onCreateFromBlank={onCreateFromBlank}
-            />
-          </div>
-        )}
-        <div className="h-full flex-1 shrink-0 grow overflow-auto border-s border-divider-burn p-6 pt-2">
-          {searchFilteredList && searchFilteredList.length > 0 && (
-            <>
-              <div className="pt-4 pb-1">
-                {searchKeywords ? (
-                  <p className="title-md-semi-bold text-text-tertiary">
-                    {searchFilteredList.length > 1
-                      ? t(($) => $['newApp.foundResults'], {
-                          ns: 'app',
-                          count: searchFilteredList.length,
-                        })
-                      : t(($) => $['newApp.foundResult'], {
-                          ns: 'app',
-                          count: searchFilteredList.length,
-                        })}
-                  </p>
-                ) : (
-                  <div className="flex h-5.5 items-center">
-                    <AppCategoryLabel
-                      category={activeCategory}
-                      className="title-md-semi-bold text-text-primary"
-                    />
-                  </div>
-                )}
-              </div>
-              <div className="grid shrink-0 grid-cols-[repeat(auto-fill,minmax(296px,1fr))] content-start gap-3">
+            {searchFilteredList.length > 0 ? (
+              <ul className="grid shrink-0 grid-cols-[repeat(auto-fill,minmax(296px,1fr))] content-start gap-3">
                 {searchFilteredList.map((app) => (
-                  <AppCard
-                    key={app.app_id}
-                    app={app}
-                    canCreate={canCreateTemplate(app.app?.mode)}
-                    onPreview={() => setPreview({ app, open: true })}
-                    onCreate={() => setCreateTarget({ app, open: true })}
-                  />
+                  <li key={app.app_id}>
+                    <AppCard
+                      app={app}
+                      canCreate={canCreateTemplate(app.app?.mode)}
+                      onPreview={() => previewHandle.openWithPayload(app)}
+                      onCreate={() => openCreate(app)}
+                    />
+                  </li>
                 ))}
-              </div>
-            </>
-          )}
-          {(!searchFilteredList || searchFilteredList.length === 0) && <NoTemplateFound />}
+              </ul>
+            ) : (
+              <NoTemplateFound />
+            )}
+          </div>
         </div>
-      </div>
-      <Dialog
-        open={createTarget?.open ?? false}
-        disablePointerDismissal
-        onOpenChange={(open, details) => {
-          if (open) return
-          if (isCreatePending) details.cancel()
-          else closeCreate()
-        }}
-        onOpenChangeComplete={(open) => {
-          if (!open && !submission.isPending) submission.reset()
-        }}
-      >
-        <DialogContent initialFocus={createNameRef} backdropProps={{ forceRender: true }}>
-          {createTarget && (
-            <AppMetadataForm
-              operation="create"
-              appDetail={{
-                name: createTarget.app.app?.name ?? '',
-                description: '',
-                icon_type: zIconType.safeParse(createTarget.app.app?.icon_type).data ?? 'emoji',
-                icon: createTarget.app.app?.icon ?? null,
-                icon_background: createTarget.app.app?.icon_background,
-                icon_url: createTarget.app.app?.icon_url ?? null,
-              }}
-              nameInputRef={createNameRef}
-              isPending={isCreatePending}
-              error={submission.error?.message}
-              onSubmit={(body) => {
-                if (!isCreatePending) submission.mutate(body)
-              }}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
-      <DSLConfirmModal {...appImport.versionConfirm} />
-      {preview && (
-        <TryApp
-          open={preview.open}
-          appId={preview.app.app_id}
-          canTrial={preview.app.can_trial}
-          categories={preview.app.categories}
-          templateName={preview.app.app?.name}
-          templateMode={preview.app.app?.mode}
-          canCreate={canCreateTemplate(preview.app.app?.mode)}
-          onClose={() => setPreview({ ...preview, open: false })}
-          onCreate={() => {
-            setCreateTarget({ app: preview.app, open: true })
-            setPreview({ ...preview, open: false })
-          }}
-        />
       )}
+      <TemplateCreateDialog
+        handle={createHandle}
+        canCreateMode={canCreateMode}
+        onCompleted={onCreated}
+      />
+      <TryApp
+        handle={previewHandle}
+        canCreate={(app) => canCreateTemplate(app.app?.mode)}
+        onCreate={(app) => {
+          previewHandle.close()
+          openCreate(app)
+        }}
+      />
     </div>
   )
 }
@@ -353,7 +220,7 @@ export default memo(Apps)
 function NoTemplateFound() {
   const { t } = useTranslation(['app'])
   return (
-    <div className="w-full rounded-lg bg-workflow-process-bg p-4">
+    <div role="status" className="w-full rounded-lg bg-workflow-process-bg p-4">
       <div className="mb-2 inline-flex size-8 items-center justify-center rounded-lg bg-components-card-bg shadow-lg">
         <span aria-hidden className="i-ri-robot-2-line size-5 text-text-tertiary" />
       </div>

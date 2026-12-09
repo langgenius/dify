@@ -1,6 +1,6 @@
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
-import { zAppPagination } from '@dify/contracts/api/console/apps/zod.gen'
+import { zAppPagination, zPostAppsImportsResponse } from '@dify/contracts/api/console/apps/zod.gen'
 import { createInstance } from 'i18next'
 import { NuqsAdapter } from 'nuqs/adapters/react'
 import { I18nextProvider } from 'react-i18next'
@@ -24,6 +24,7 @@ import { List } from '../list'
 
 const api = vi.hoisted(() => ({
   create: vi.fn<typeof consoleClient.apps.post>(),
+  import: vi.fn<typeof consoleClient.apps.imports.post>(),
   features: vi.fn<typeof consoleClient.features.get>(),
 }))
 
@@ -58,6 +59,7 @@ async function setup(
         apps: {
           get: () => noApps,
           post: ({ body }) => api.create({ body }),
+          imports: { post: ({ body }) => api.import({ body }) },
           starred: { get: () => noApps },
         },
         explore: { apps: { get: () => ({ recommended_apps: [], categories: [] }) } },
@@ -168,6 +170,29 @@ it('keeps the import dialog mounted through its exit transition', async () => {
 
   await expect.poll(() => exitStarted.mock.calls.length).toBeGreaterThan(0)
   await expect.element(dialog).not.toBeInTheDocument()
+})
+
+it('submits the import shortcut while focus rests on the dialog itself', async () => {
+  const { screen } = await setup('/apps')
+  api.import
+    .mockReset()
+    .mockResolvedValue(
+      zPostAppsImportsResponse.parse({ id: 'import-1', status: 'failed', error: 'Not a DSL' }),
+    )
+  await screen.getByRole('button', { name: 'Create', exact: true }).click()
+  await screen.getByRole('menuitem', { name: /Import App/ }).click()
+  const dialog = screen.getByRole('dialog', { name: 'Import App' })
+  await dialog.getByRole('tab', { name: 'From URL' }).click()
+  await dialog.getByRole('textbox').fill('https://example.com/app.yml')
+  await dialog.getByRole('heading', { name: 'Import App' }).click()
+  await expect.element(dialog).toHaveFocus()
+
+  const mod = navigator.platform.includes('Mac') ? 'Meta' : 'Control'
+  await userEvent.keyboard(`{${mod}>}{Enter}{/${mod}}`)
+
+  await expect
+    .poll(() => api.import.mock.calls)
+    .toEqual([[{ body: { mode: 'yaml-url', yaml_url: 'https://example.com/app.yml', destination: 'studio' } }]])
 })
 
 it('closes a creation dialog when browser Back leaves its entry', async () => {

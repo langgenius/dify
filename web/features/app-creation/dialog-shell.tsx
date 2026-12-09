@@ -10,14 +10,17 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useDifyBuilderEnabled } from '@/features/dify-builder/use-enabled'
 
 type CreateAppDialogShellProps = {
   children: ReactNode
   onClose: () => void
   open: boolean
-  title: ReactNode
+  /** A visually hidden dialog title; omit it when the content renders its own `DialogTitle`. */
+  title?: string
 }
 
 export function CreateAppDialogShell({
@@ -75,9 +78,9 @@ export function CreateAppDialogShell({
             )}
           >
             <div className="relative h-full overflow-hidden">
-              <DialogTitle className="sr-only">{title}</DialogTitle>
+              {title !== undefined && <DialogTitle className="sr-only">{title}</DialogTitle>}
               {legacyLayout && closeButton}
-              {children}
+              <Suspense fallback={<LoadingPlaceholder className="h-full" />}>{children}</Suspense>
               {!legacyLayout && closeButton}
             </div>
           </div>

@@ -4,7 +4,7 @@ import type {
   PostAppsImportsData,
 } from '@dify/contracts/api/console/apps/types.gen'
 import { isDefinedError, ORPCError } from '@orpc/client'
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { createElement, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -26,6 +26,7 @@ type WithoutDestination<Body> = Body extends unknown ? Omit<Body, 'destination'>
 /** A request body, or a local file: an `.ifpkg` package is uploaded, any other file is read as DSL. */
 export type AppImportSource = WithoutDestination<PostAppsImportsData['body']> | File
 
+/** Callbacks are captured when the import starts and reused if it completes after the version confirmation. */
 export type AppImportCallbacks = {
   /** Runs once the app exists, before the success toast and the redirect. */
   onCompleted?: (response: Import) => void
@@ -59,14 +60,10 @@ const isDestinationMismatch = (error: unknown) =>
   error.code === 'app_import_destination_mismatch'
 
 export function useAppImport({ destination }: { destination?: AppImportDestination } = {}) {
-  const { t } = useTranslation(['app'])
+  const { t } = useTranslation(['app'], { useSuspense: false })
   const { push } = useRouter()
+  const queryClient = useQueryClient()
   const { handleCheckPluginDependencies } = usePluginDependencies()
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const importRequest = useMutation(
     consoleQuery.apps.imports.post.mutationOptions({ meta: { errorToast: false } }),
@@ -129,14 +126,16 @@ export function useAppImport({ destination }: { destination?: AppImportDestinati
 
     await handleCheckPluginDependencies(app_id)
     if (callbacks.redirect === false) return
-    const redirectionTarget = await resolveImportedAppRedirectionTarget({
-      id: app_id,
-      mode: app_mode,
-      permission_keys,
-    })
+    const redirection = await Promise.all([
+      resolveImportedAppRedirectionTarget({ id: app_id, mode: app_mode, permission_keys }),
+      queryClient.query(systemFeaturesQueryOptions()),
+      queryClient.query(userProfileQueryOptions()),
+    ]).catch(() => null)
+    if (!redirection) return
+    const [redirectionTarget, systemFeatures, { profile }] = redirection
     getRedirection(redirectionTarget, push, {
-      currentUserId,
-      resourceMaintainer: currentUserId,
+      currentUserId: profile.id,
+      resourceMaintainer: profile.id,
       workspacePermissionKeys,
       isRbacEnabled: systemFeatures.rbac_enabled,
     })
@@ -200,7 +199,9 @@ export function useAppImport({ destination }: { destination?: AppImportDestinati
   return {
     startImport,
     isImporting: importMutation.isPending,
-    /** Props for `DSLConfirmModal`, which every caller renders once beside its import entry. */
+    /** Drops a pending version confirmation without reporting it as abandoned. */
+    discardPendingImport: () => setPendingImport(null),
+    /** Props for `DSLConfirmModal`. */
     versionConfirm: {
       open: pendingImport?.open ?? false,
       versions: pendingImport?.versions,
