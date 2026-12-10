@@ -20,9 +20,9 @@ logger = logging.getLogger(__name__)
 
 
 def _cloud_allowance(limit: int) -> AppQuotaAllowance:
-    """Keep unlimited Cloud growth serialized when downgrade writes are enabled."""
+    """Keep unlimited Cloud growth serialized when the transition guard is enabled."""
     return AppQuotaAllowance(
-        limit if limit > 0 else None, guard_transitions=dify_config.ENABLE_APP_QUOTA_DOWNGRADE_WRITES
+        limit if limit > 0 else None, guard_transitions=dify_config.ENABLE_APP_QUOTA_TRANSITION_GUARD
     )
 
 

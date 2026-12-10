@@ -1,6 +1,6 @@
 """Receipts for effective Billing Apps capacity changes, owned by the workspace."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import BigInteger, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
@@ -22,3 +22,10 @@ class AppQuotaTransition(TypeBase, kw_only=True):
     disabled_apps: Mapped[int]
     disabled_agents: Mapped[int]
     confirmed_at: Mapped[datetime | None] = mapped_column(default=None)
+
+    @property
+    def adjustment_deadline(self) -> datetime | None:
+        """Only the original disablement opens a window; neither replay nor confirmation extends it."""
+        if self.disabled_apps or self.disabled_agents:
+            return self.effective_at + timedelta(days=7)
+        return None
