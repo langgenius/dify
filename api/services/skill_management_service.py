@@ -96,9 +96,9 @@ from models.skill import (
     SkillVersionManifestFile,
 )
 from models.tools import ToolFile
+from repositories.agent.agent_runtime_app import create_hidden_backing_app
 from repositories.agent.agent_skill_bindings import copy_agent_bindings, publish_agent_bindings
 from repositories.tag_repository import replace_skill_tag_bindings
-from services.agent.roster_service import AgentRosterService
 from services.file_upload_policy import is_file_size_within_limit
 
 logger = logging.getLogger(__name__)
@@ -1695,7 +1695,8 @@ class SkillManagementService:
                     session.commit()
                     return app, query
 
-            app = AgentRosterService(session).create_hidden_backing_app_for_workflow_agent(
+            app = create_hidden_backing_app(
+                session,
                 tenant_id=tenant_id,
                 account_id=user_id,
                 name="Skill Authoring Assistant",

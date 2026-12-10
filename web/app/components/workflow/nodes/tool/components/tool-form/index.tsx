@@ -42,28 +42,21 @@ const ToolForm = ({
   )
 
   const schemaVarsKey = useMemo(() => schema.map((s) => s.variable).join('\0'), [schema])
-  const prevVisibleVarsRef = useRef<Set<string> | null>(null)
-
-  useEffect(() => {
-    prevVisibleVarsRef.current = null
-  }, [schemaVarsKey])
+  const previousVisibilityRef = useRef<{ schemaKey: string; visible: Set<string> } | null>(null)
 
   useEffect(() => {
     const currentVisible = new Set(visibleSchemas.map((s) => s.variable))
-    if (prevVisibleVarsRef.current === null) {
-      prevVisibleVarsRef.current = currentVisible
-      return
-    }
-    const prevVisible = prevVisibleVarsRef.current
+    const previous = previousVisibilityRef.current
+    previousVisibilityRef.current = { schemaKey: schemaVarsKey, visible: currentVisible }
+    if (!previous || previous.schemaKey !== schemaVarsKey) return
     const patch: ResourceVarInputs = {}
     for (const s of schema) {
       const variable = s.variable
-      const wasVisible = prevVisible.has(variable)
+      const wasVisible = previous.visible.has(variable)
       const nowVisible = currentVisible.has(variable)
       if (wasVisible && !nowVisible)
         patch[variable] = resetToolSettingFieldValue(s as { type: string; default?: string })
     }
-    prevVisibleVarsRef.current = currentVisible
     if (Object.keys(patch).length > 0) onChange({ ...value, ...patch })
   }, [visibleSchemas, schema, schemaVarsKey, value, onChange])
 

@@ -86,23 +86,17 @@ export function ReasoningConfigForm({
   )
 
   const schemasVarsKey = useMemo(() => schemas.map((s) => s.variable).join('\0'), [schemas])
-  const prevVisibleVarsRef = useRef<Set<string> | null>(null)
-
-  useEffect(() => {
-    prevVisibleVarsRef.current = null
-  }, [schemasVarsKey])
+  const previousVisibilityRef = useRef<{ schemaKey: string; visible: Set<string> } | null>(null)
 
   useEffect(() => {
     const currentVisible = new Set(visibleSchemas.map((s) => s.variable))
-    if (prevVisibleVarsRef.current === null) {
-      prevVisibleVarsRef.current = currentVisible
-      return
-    }
-    const prevVisible = prevVisibleVarsRef.current
+    const previous = previousVisibilityRef.current
+    previousVisibilityRef.current = { schemaKey: schemasVarsKey, visible: currentVisible }
+    if (!previous || previous.schemaKey !== schemasVarsKey) return
     let patch: ReasoningConfigValue | null = null
     for (const s of schemas) {
       const variable = s.variable
-      const wasVisible = prevVisible.has(variable)
+      const wasVisible = previous.visible.has(variable)
       const nowVisible = currentVisible.has(variable)
       if (wasVisible && !nowVisible) {
         patch ??= { ...value }
@@ -119,7 +113,6 @@ export function ReasoningConfigForm({
         }
       }
     }
-    prevVisibleVarsRef.current = currentVisible
     if (patch) onChange(patch)
   }, [visibleSchemas, schemas, schemasVarsKey, value, onChange])
 

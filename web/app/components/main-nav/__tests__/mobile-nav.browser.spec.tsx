@@ -78,6 +78,14 @@ it('closes after following a client-side link', async () => {
   await expect.element(trigger).toHaveFocus()
 })
 
+it('omits Visited apps from the open drawer when Web App Account sign-in is disabled', async () => {
+  const { drawer } = await openMenu()
+
+  await expect
+    .element(drawer.getByRole('navigation', { name: navigation['mainNav.visitedApps'] }))
+    .not.toBeInTheDocument()
+})
+
 it('keeps modified and non-navigation actions open until the real close control is used', async () => {
   const { drawer, screen, trigger } = await openMenu()
 

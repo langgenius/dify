@@ -1,6 +1,6 @@
-import type { TriggerEventParameter } from '../../plugins/types'
 import type { ToolParameter, ToolParameterShowOnCondition } from '../types'
 import type { TypeWithI18N } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import type { TriggerEventParameter } from '@/app/components/plugins/types'
 import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/types'
 import type { Field } from '@/app/components/workflow/nodes/llm/types'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'

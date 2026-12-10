@@ -33,9 +33,9 @@ from services.knowledge_fs.control_plane_service import (
     KnowledgeFSControlPlaneService,
     SQLKnowledgeFSWorkspaceMemberPort,
 )
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFoundError
 from services.knowledge_fs.product_dto import KnowledgeFSTechnicalSummary
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_remote import (
     KnowledgeFSOperationUnavailableError,
     KnowledgeFSProductRemoteError,

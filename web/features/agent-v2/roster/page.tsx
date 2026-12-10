@@ -14,6 +14,7 @@ import { rosterTabQueryParsers } from './query-params'
 export default function RosterPage() {
   const { t } = useTranslation(['agentRoster', 'navigation'])
   const docLink = useDocLink()
+  const externalDocLink = useDocLink({ product: 'self-host' })
   const [tabQuery, setTabQuery] = useQueryStates(rosterTabQueryParsers)
   const type = tabQuery.agent_type
   const titleId = useId()
@@ -56,12 +57,20 @@ export default function RosterPage() {
             {title}
           </h1>
           <a
-            href={docLink('/use-dify/build/new-agent/overview')}
+            href={
+              type === 'external'
+                ? externalDocLink('/use-dify/build/new-agent/external-agents#before-you-connect')
+                : docLink('/use-dify/build/new-agent/overview')
+            }
             target="_blank"
             rel="noreferrer"
             className="inline-flex size-6 shrink-0 items-center justify-center rounded-md system-xs-regular text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid sm:size-auto sm:gap-0.5"
           >
-            <span className="sr-only sm:not-sr-only">{t(($) => $['roster.learnMore'])}</span>
+            <span className="sr-only sm:not-sr-only">
+              {type === 'external'
+                ? t(($) => $['roster.learnMoreExternal'])
+                : t(($) => $['roster.learnMore'])}
+            </span>
             <span aria-hidden className="i-ri-book-open-line size-4 sm:hidden" />
             <span
               aria-hidden

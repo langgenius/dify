@@ -436,6 +436,6 @@
   "types.all": "Toate",
   "types.chatbot": "Chatbot",
   "types.completion": "Finalizare",
-  "types.evaluationWorkflow": "Flux de evaluare",
+  "types.evaluationWorkflow": "Evaluator personalizat",
   "types.workflow": "Flux de lucru"
 }

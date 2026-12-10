@@ -712,8 +712,15 @@ class TestAppGenerateServiceCases:
 
             generate.assert_not_called()
 
-        def test_trigger_workflow_allows_trigger_execution(self, mocker: MockerFixture) -> None:
-            workflow = _make_workflow(node_types=("trigger-webhook",))
+        @pytest.mark.parametrize("invoke_from", [InvokeFrom.TRIGGER, InvokeFrom.DEBUGGER])
+        @pytest.mark.parametrize("node_type", ["trigger-plugin", "trigger-schedule", "trigger-webhook"])
+        def test_trigger_workflow_allows_trigger_execution_and_draft_tests(
+            self,
+            invoke_from: InvokeFrom,
+            node_type: str,
+            mocker: MockerFixture,
+        ) -> None:
+            workflow = _make_workflow(node_types=(node_type,))
             mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
             generate = mocker.patch(
                 "services.app_generate_service.WorkflowAppGenerator.generate",
@@ -728,7 +735,7 @@ class TestAppGenerateServiceCases:
                 app_model=_make_app(AppMode.WORKFLOW),
                 user=_make_user(),
                 args={"inputs": {}},
-                invoke_from=InvokeFrom.TRIGGER,
+                invoke_from=invoke_from,
                 streaming=False,
                 session=self.session,
             )
