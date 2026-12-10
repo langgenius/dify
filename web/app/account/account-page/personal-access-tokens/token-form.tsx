@@ -187,12 +187,7 @@ export default function TokenForm({
                 value={created.secret}
                 className="font-mono"
               />
-              <Button
-                variant="primary"
-                onClick={() => {
-                  return copySecret(created.secret ?? '')
-                }}
-              >
+              <Button variant="primary" onClick={() => void copySecret(created.secret ?? '')}>
                 {copied
                   ? t(($) => $['operation.copied'], { ns: 'common' })
                   : t(($) => $['operation.copy'], { ns: 'common' })}
@@ -438,14 +433,16 @@ export default function TokenForm({
               </p>
               <Button
                 loading={reloading}
-                onClick={async () => {
-                  setReloading(true)
-                  try {
-                    await onReload()
-                  } finally {
-                    setReloading(false)
-                  }
-                }}
+                onClick={() =>
+                  void (async () => {
+                    setReloading(true)
+                    try {
+                      await onReload()
+                    } finally {
+                      setReloading(false)
+                    }
+                  })()
+                }
               >
                 {t(($) => $['personalAccessToken.reload'])}
               </Button>

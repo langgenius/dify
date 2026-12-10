@@ -134,16 +134,6 @@
       "count": 1
     }
   },
-  "web/app/(auth)/account/oauth/authorize/page.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
-  "web/app/(auth)/device/_components/authorize-account.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
   "web/app/(auth)/device/_components/authorize-sso.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -207,9 +197,6 @@
   },
   "web/app/(webapp)/webapp-reset-password/check-code/page.tsx": {
     "eslint-react/use-state": {
-      "count": 2
-    },
-    "typescript/no-misused-promises": {
       "count": 2
     }
   },
@@ -280,11 +267,6 @@
       "count": 1
     }
   },
-  "web/app/account/account-page/personal-access-tokens/token-form.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
   "web/app/account/delete-account/_components/feed-back.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -328,11 +310,6 @@
   "web/app/components/app-sidebar/nav-link/index.tsx": {
     "dify/prefer-react-component": {
       "count": 1
-    }
-  },
-  "web/app/components/app-sidebar/snippet-info/actions-menu.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/app/components/app/__tests__/use-export-app-dsl.spec.tsx": {
@@ -528,9 +505,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/app/components/app/configuration/debug/__tests__/hooks.spec.tsx": {
@@ -694,9 +668,6 @@
   "web/app/components/app/overview/settings/index.tsx": {
     "eslint-react/use-state": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/app/components/app/overview/workflow-hidden-input-fields.tsx": {
@@ -716,9 +687,6 @@
   },
   "web/app/components/app/text-generate/item/index.tsx": {
     "typescript/no-explicit-any": {
-      "count": 3
-    },
-    "typescript/no-misused-promises": {
       "count": 3
     }
   },
@@ -866,9 +834,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 6
-    },
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/app/components/base/chat/chat-with-history/context.ts": {
@@ -1061,9 +1026,6 @@
   "web/app/components/base/chat/chat/citation/popup.tsx": {
     "dify/feature-boundary": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/app/components/base/chat/chat/hooks.ts": {

@@ -207,7 +207,7 @@ export default function OAuthAuthorize() {
               <div className="system-xs-regular text-text-tertiary">{userProfile.email}</div>
             </div>
           </div>
-          <Button variant="tertiary" size="small" onClick={onLoginSwitchClick}>
+          <Button variant="tertiary" size="small" onClick={() => void onLoginSwitchClick()}>
             {t(($) => $.switchAccount, { ns: 'oauth' })}
           </Button>
         </div>
@@ -252,7 +252,7 @@ export default function OAuthAuthorize() {
               variant="primary"
               size="large"
               className="w-full"
-              onClick={onAuthorize}
+              onClick={() => void onAuthorize()}
               disabled={!clientId || !redirectUri || isOAuthError}
               loading={authorizing}
             >

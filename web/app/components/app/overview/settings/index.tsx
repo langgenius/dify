@@ -186,7 +186,7 @@ function SettingsUpgradeButton() {
   const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
 
   return (
-    <PremiumBadgeButton size="s" color="blue" onClick={() => setPricing('open')}>
+    <PremiumBadgeButton size="s" color="blue" onClick={() => void setPricing('open')}>
       <span
         aria-hidden="true"
         className="i-custom-public-common-sparkles-soft size-3.5 text-components-premium-badge-indigo-text-stop-0"
@@ -295,7 +295,7 @@ function SettingsForm({
   }
 
   return (
-    <Form className="contents" onFormSubmit={handleFormSubmit}>
+    <Form className="contents" onFormSubmit={() => void handleFormSubmit()}>
       {canDeploy && (
         <div className="px-6 py-2">
           <Alert type="info">

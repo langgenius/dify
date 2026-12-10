@@ -148,7 +148,7 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
                 <span aria-hidden className="i-ri-edit-line size-4 shrink-0 text-text-tertiary" />
                 <span className="grow">{t(($) => $['menu.editInfo'])}</span>
               </MenuItem>
-              <MenuItem className="gap-2" onClick={handleExportSnippet}>
+              <MenuItem className="gap-2" onClick={() => void handleExportSnippet()}>
                 <span
                   aria-hidden
                   className="i-ri-download-2-line size-4 shrink-0 text-text-tertiary"
@@ -181,7 +181,7 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
           confirmText={t(($) => $['operation.save'], { ns: 'common' })}
           isSubmitting={isUpdatingSnippet}
           onClose={() => setIsEditDialogOpen(false)}
-          onConfirm={handleEditSnippet}
+          onConfirm={(values) => void handleEditSnippet(values)}
         />
       )}
 

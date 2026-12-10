@@ -65,7 +65,7 @@ function LegacyKnowledgeFSOpenAction({ source }: { source: Resources['sources'][
       size="small"
       className={sourceActionClassName}
       loading={isResolving}
-      onClick={handleOpen}
+      onClick={() => void handleOpen()}
     >
       {t(($) => $['chat.citation.linkToDataset'], { ns: 'common' })}
       {!isResolving && (
@@ -171,7 +171,7 @@ const Popup = ({ data, showHitInfo = false }: PopupProps) => {
                   <button
                     type="button"
                     className="truncate border-none bg-transparent p-0 text-start text-text-tertiary hover:underline"
-                    onClick={handleDownloadUploadFile}
+                    onClick={(event) => void handleDownloadUploadFile(event)}
                     disabled={isDownloading}
                   >
                     {data.documentName}

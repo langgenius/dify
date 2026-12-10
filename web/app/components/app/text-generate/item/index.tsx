@@ -265,7 +265,7 @@ const GenerationItem = ({
                 isError={isError}
                 humanInputFormDisabled={!connectionsReady}
                 onSubmitHumanInputForm={handleSubmitHumanInputForm}
-                onSwitchTab={switchTab}
+                onSwitchTab={(tab) => void switchTab(tab)}
                 showResultTabs={showResultTabs}
                 siteInfo={siteInfo}
                 taskId={taskId}
@@ -326,8 +326,8 @@ const GenerationItem = ({
                   messageId={messageId}
                   moreLikeThis={moreLikeThis}
                   onFeedback={onFeedback}
-                  onMoreLikeThis={handleMoreLikeThis}
-                  onOpenLog={onOpenLog ? handleOpenLog : undefined}
+                  onMoreLikeThis={() => void handleMoreLikeThis()}
+                  onOpenLog={onOpenLog ? () => void handleOpenLog() : undefined}
                   onRetry={onRetry}
                   onSave={onSave}
                   supportFeedback={supportFeedback}

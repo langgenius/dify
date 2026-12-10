@@ -341,7 +341,7 @@ const SettingsModal = ({
                 <button
                   type="button"
                   className="border-none bg-transparent p-0 text-start text-text-accent focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
-                  onClick={() => setSettingsDestination('provider')}
+                  onClick={() => void setSettingsDestination('provider')}
                 >
                   {t(($) => $['form.embeddingModelTipLink'], { ns: 'datasetSettings' })}
                 </button>
@@ -387,7 +387,7 @@ const SettingsModal = ({
         <Button onClick={onCancel} className="me-2">
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </Button>
-        <Button variant="primary" disabled={loading} onClick={handleSave}>
+        <Button variant="primary" disabled={loading} onClick={() => void handleSave()}>
           {t(($) => $['operation.save'], { ns: 'common' })}
         </Button>
       </div>
