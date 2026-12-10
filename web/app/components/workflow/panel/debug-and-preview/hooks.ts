@@ -7,7 +7,7 @@ import type { Inputs, ModerationConfig } from '@/models/debug'
 import type { StreamCallbacks } from '@/service/event-stream'
 import type { ReasoningChunkResponse } from '@/types/workflow'
 import { useQueryClient } from '@tanstack/react-query'
-import { uniqBy } from 'es-toolkit/compat'
+import { noop, uniqBy } from 'es-toolkit/compat'
 import { delay } from 'es-toolkit/promise'
 import { produce, setAutoFreeze } from 'immer'
 import { useAtomValue } from 'jotai'
@@ -95,7 +95,7 @@ export const useChat = (
     inputsForm: InputForm[]
   },
   prevChatTree?: ChatItemInTree[],
-  stopChat?: (taskId: string) => void,
+  stopChat?: (taskId: string) => Promise<unknown>,
   retireDebugWorkspaces?: () => void,
 ) => {
   const { t } = useTranslation(['appDebug', 'common'])
@@ -256,7 +256,8 @@ export const useChat = (
   const handleStop = useCallback(() => {
     hasStopRespondedRef.current = true
     handleResponding(false)
-    if (stopChat && taskIdRef.current) stopChat(taskIdRef.current)
+    // Stop locally immediately; the mutation cache reports server failures.
+    if (stopChat && taskIdRef.current) void stopChat(taskIdRef.current).catch(noop)
     setIterTimes(DEFAULT_ITER_TIMES)
     setLoopTimes(DEFAULT_LOOP_TIMES)
     cancelSuggestedQuestionsRef.current?.()
