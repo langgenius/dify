@@ -40,7 +40,13 @@ vi.mock('@/next/navigation', () => ({
 
 vi.mock('@/app/components/app-sidebar/nav-link', () => ({
   default: ({ disabled, href, name }: { disabled?: boolean; href: string; name: string }) =>
-    disabled ? <button disabled>{name}</button> : <a href={href}>{name}</a>,
+    disabled ? (
+      <button type="button" disabled>
+        {name}
+      </button>
+    ) : (
+      <a href={href}>{name}</a>
+    ),
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {

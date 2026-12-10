@@ -493,8 +493,12 @@ it('stores the actual run ID and result filter in URL state without adding histo
         <output>
           {run}:{result}
         </output>
-        <button onClick={() => setRun('run-42')}>Open run</button>
-        <button onClick={() => setResult('removed')}>Removed</button>
+        <button type="button" onClick={() => setRun('run-42')}>
+          Open run
+        </button>
+        <button type="button" onClick={() => setResult('removed')}>
+          Removed
+        </button>
       </>
     )
   }

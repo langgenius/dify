@@ -12,7 +12,9 @@ function Preview({ file }: { file: File }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button onClick={() => setOpen(true)}>Preview file</button>
+      <button type="button" onClick={() => setOpen(true)}>
+        Preview file
+      </button>
       <LocalFilePreview file={file} open={open} onOpenChange={setOpen} />
     </>
   )

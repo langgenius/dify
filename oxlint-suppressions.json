@@ -6052,11 +6052,6 @@
       "count": 2
     }
   },
-  "web/features/agent-v2/agent-detail/__tests__/navigation.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/agent-detail/monitoring/__tests__/tracing-configuration.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -6120,11 +6115,6 @@
   },
   "web/features/agent-v2/agent-editor/confirm-clear-session-dialog.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/agent-editor/preview/__tests__/chat-features-panel.spec.tsx": {
-    "react/button-has-type": {
       "count": 1
     }
   },
@@ -6218,11 +6208,6 @@
       "count": 1
     }
   },
-  "web/features/agent-v2/roster/components/__tests__/roster-toolbar.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/roster/components/agent-roster-list.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
@@ -6275,9 +6260,6 @@
     }
   },
   "web/features/contacts/im-platform/__tests__/sync-details-dialog.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
-    },
     "typescript/no-misused-promises": {
       "count": 2
     }
@@ -6493,9 +6475,6 @@
   "web/features/new-rag/documents/detail/chunk-tree.tsx": {
     "dify/prefer-react-component": {
       "count": 1
-    },
-    "react/button-has-type": {
-      "count": 1
     }
   },
   "web/features/new-rag/documents/detail/metadata/card.tsx": {
@@ -6685,11 +6664,6 @@
       "count": 1
     }
   },
-  "web/features/new-rag/upload/__tests__/local-file-preview.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/features/new-rag/upload/file-list.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 2
@@ -6773,11 +6747,6 @@
   },
   "web/features/skills/list/skill-card-tags.tsx": {
     "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/features/tag-management/__tests__/tag-management-dialog.browser.spec.tsx": {
-    "react/button-has-type": {
       "count": 1
     }
   },

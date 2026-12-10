@@ -21,7 +21,11 @@ vi.mock('@/features/app-creation/template-dialog', async (importOriginal) => {
     default: (props: Parameters<typeof CreateAppTemplateDialog>[0]) => (
       <>
         <CreateAppTemplateDialog {...props} />
-        {props.open && <button onClick={props.onCreated}>Finish template creation</button>}
+        {props.open && (
+          <button type="button" onClick={props.onCreated}>
+            Finish template creation
+          </button>
+        )}
       </>
     ),
   }

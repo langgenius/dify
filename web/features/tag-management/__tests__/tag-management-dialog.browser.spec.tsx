@@ -18,7 +18,9 @@ function renderModal(
     const [open, setOpen] = useState(true)
     return (
       <>
-        <button onClick={() => setOpen(true)}>Manage tags</button>
+        <button type="button" onClick={() => setOpen(true)}>
+          Manage tags
+        </button>
         <TagManagementDialog type={type} show={open} onClose={() => setOpen(false)} />
       </>
     )

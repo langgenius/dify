@@ -19,7 +19,9 @@ function PanelHarness({
   const [show, setShow] = useState(true)
   return (
     <>
-      <button onClick={() => setShow(true)}>Open features</button>
+      <button type="button" onClick={() => setShow(true)}>
+        Open features
+      </button>
       <AgentChatFeaturesPanel
         appFeatures={snapshot}
         disabled={disabled}

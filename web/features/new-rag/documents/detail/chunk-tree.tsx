@@ -193,6 +193,7 @@ export function DocumentChunkTreePanel() {
     const label = chunkTreeLabel(node.label)
     return (
       <button
+        type="button"
         key={node.id}
         id={`document-chunk-treeitem-${node.id}`}
         aria-expanded={hasChildren ? expanded : undefined}
