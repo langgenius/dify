@@ -6,7 +6,7 @@ from typing import Protocol
 from pydantic import TypeAdapter
 
 from enums.account import TenantAccountRole
-from services.authorization_server.contracts import AuthorizationUrls
+from services.authorization_server.contracts import AuthorizationUrls, ConsentSection
 from services.knowledge_fs.agent_access.contracts import (
     AuthorizationAnswer,
     AuthorizationRequest,
@@ -25,6 +25,7 @@ _PERSONAL_TOKEN = TypeAdapter(PersonalToken)
 _GRANT = TypeAdapter(Grant)
 _CONSENT_REQUEST = TypeAdapter(ConsentRequest)
 _CONSENT_DECISION = TypeAdapter(ConsentDecision)
+_CONSENT_SECTIONS = TypeAdapter(dict[ConsentSection, dict[str, object]])
 
 
 class _GrantConsole(Protocol):
@@ -119,7 +120,8 @@ class KnowledgeAgentConsent:
         reply = self._server.describe(
             account_id=account_id, tenant_id=workspace_id, params=_present(request), urls=urls
         )
-        return _CONSENT_REQUEST.validate_python(reply)
+        sections = _CONSENT_SECTIONS.validate_python(reply["sections"])
+        return _CONSENT_REQUEST.validate_python({**reply, **sections[ConsentSection.KNOWLEDGE_BASES]})
 
     def decide(
         self, *, workspace_id: str, account_id: str, answer: AuthorizationAnswer, urls: AuthorizationUrls
@@ -127,7 +129,7 @@ class KnowledgeAgentConsent:
         body: dict[str, object] = {
             **_present(answer.request),
             "approve": answer.approve,
-            "knowledge_base_ids": list(answer.knowledge_base_ids),
+            "sections": {ConsentSection.KNOWLEDGE_BASES: {"knowledge_base_ids": list(answer.knowledge_base_ids)}},
         }
         reply = self._server.decide(account_id=account_id, tenant_id=workspace_id, body=body, urls=urls)
         return _CONSENT_DECISION.validate_python(reply)

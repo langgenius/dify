@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import json
 import secrets
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from enum import StrEnum
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -28,6 +29,8 @@ from services.authorization_server.contracts import (
     AuthorizationServerSettings,
     AuthorizationUrls,
     Clock,
+    ConsentSection,
+    Reach,
     ResourceSpec,
     access_unavailable,
     aware,
@@ -138,9 +141,10 @@ class AuthorizationServer:
         entry: ProtectedResource = request["entry"]
         with self._sessions() as session:
             tenant_name = session.scalar(sa.select(Tenant.name).where(Tenant.id == tenant_id)) or ""
+        spec = entry.spec
         return {
-            **entry.policy.describe_consent(account_id=account_id, tenant_id=tenant_id),
-            "resource": {"path": entry.spec.path, "name": entry.spec.name},
+            "resource": {"path": spec.path, "name": spec.name, "scopes": list(spec.scopes)},
+            "form": {"reaches": list(spec.consent.reaches), "sections": list(spec.consent.sections)},
             "client": {
                 "kind": request["client"].kind,
                 "name": request["client"].name,
@@ -148,12 +152,17 @@ class AuthorizationServer:
             },
             "scopes": request["scopes"],
             "workspace": {"id": tenant_id, "name": tenant_name},
+            "sections": entry.policy.describe_consent(account_id=account_id, tenant_id=tenant_id),
         }
 
     def decide(
         self, *, account_id: str, tenant_id: str, body: dict[str, Any], urls: AuthorizationUrls
     ) -> dict[str, str]:
-        """The member's answer: where the browser goes next, with a code on approval or `access_denied`."""
+        """The member's answer: where the browser goes next, with a code on approval or `access_denied`.
+
+        The answer is ``reach`` (absent: this workspace), ``scopes`` (absent: the resource's least
+        access) and ``sections``, one answer per section of the resource's consent form.
+        """
         request = self._parse_request(body, urls)
         entry: ProtectedResource = request["entry"]
         redirect = _with_query(
@@ -161,18 +170,22 @@ class AuthorizationServer:
         )
         if body.get("approve") is not True:
             return {"redirect_to": _with_query(redirect, {"error": "access_denied"})}
-        limits = entry.policy.check_consent(account_id=account_id, tenant_id=tenant_id, body=body)
+        reach = _chosen_reach(body.get("reach"), entry.spec)
+        scopes = _chosen_scopes(body.get("scopes"), entry.spec)
+        limits = _consent_limits(entry, body.get("sections"), account_id=account_id, tenant_id=tenant_id)
         code = secrets.token_urlsafe(32)
         payload = {
             "client_ref": request["client"].id,
             "client_id": request["client"].client_id,
             "client_name": request["client"].name,
             "account_id": account_id,
-            "tenant_id": tenant_id,
-            "scopes": request["scopes"],
+            "tenant_id": reach.grant_tenant_id(tenant_id),
+            "scopes": scopes,
             "limits": limits,
             "redirect_uri": request["redirect_uri"],
             "code_challenge": request["code_challenge"],
+            # Read by pods of the previous release that redeem a code issued here.
+            "resource": urls.resource_url(entry.spec.path),
             "resource_path": entry.spec.path,
         }
         self._redis.setex(_CODE_KEY.format(ref=sha256_hex(code)), AUTHORIZATION_CODE_TTL_SECONDS, json.dumps(payload))
@@ -251,12 +264,13 @@ class AuthorizationServer:
             self._redis.delete(used_key)
             return rejection
         with self._sessions.begin() as session:
-            # Connecting the same client again in the same workspace replaces the earlier connection.
+            # Connecting the same client again with the same reach (one workspace, or all of them)
+            # replaces the earlier connection.
             previous = session.scalars(
                 sa.select(OAuthGrant.id).where(
                     OAuthGrant.resource.in_(entry.spec.paths),
                     OAuthGrant.account_id == payload["account_id"],
-                    OAuthGrant.tenant_id == payload["tenant_id"],
+                    OAuthGrant.tenant_id.is_not_distinct_from(payload["tenant_id"]),
                     OAuthGrant.client_ref == payload["client_ref"],
                     OAuthGrant.revoked_at.is_(None),
                 )
@@ -393,6 +407,50 @@ def _check_redemption(
     if not verify_pkce(form.get("code_verifier"), payload["code_challenge"]):
         return OAuthError("invalid_grant", "PKCE verification failed")
     return None
+
+
+def _offered[Option: StrEnum](raw: object, options: tuple[Option, ...], *, field: str) -> Option:
+    """The option of the consent form that ``raw`` names; anything else is refused, never widened."""
+    chosen = next((option for option in options if option == raw), None)
+    if chosen is None:
+        raise AccessError(422, "invalid_request", f"{field} is not one this resource offers")
+    return chosen
+
+
+def _chosen_reach(raw: object, spec: ResourceSpec) -> Reach:
+    """The reach the member picked; none picked means this workspace."""
+    return _offered(Reach.WORKSPACE if raw is None else raw, spec.consent.reaches, field="reach")
+
+
+def _chosen_scopes(raw: object, spec: ResourceSpec) -> list[str]:
+    """The scopes the member picked, in the resource's order; none picked means the least access."""
+    if raw is None:
+        return [spec.default_scope]
+    if not isinstance(raw, list):
+        raise AccessError(422, "invalid_scope", "scopes must be a list")
+    if not raw:
+        raise AccessError(422, "invalid_scope", "Choose at least one scope")
+    if any(scope not in spec.scopes for scope in raw):
+        raise AccessError(422, "invalid_scope", "scopes must be scopes of this resource")
+    return [scope for scope in spec.scopes if scope in raw]
+
+
+def _consent_limits(
+    entry: ProtectedResource, raw: object, *, account_id: str, tenant_id: str
+) -> dict[ConsentSection, object]:
+    """What the resource's policy made of the answer to each section of its consent form."""
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, Mapping):
+        raise AccessError(422, "invalid_request", "sections must map each section to its answer")
+    declared = entry.spec.consent.sections
+    answers = {_offered(key, declared, field="section"): answer for key, answer in raw.items()}
+    if set(answers) != set(declared):
+        raise AccessError(422, "invalid_request", "sections must answer every section of the consent form")
+    return {
+        section: entry.policy.check_consent(account_id=account_id, tenant_id=tenant_id, section=section, answer=answer)
+        for section, answer in answers.items()
+    }
 
 
 def _with_query(url: str, params: dict[str, str]) -> str:

@@ -15,6 +15,7 @@ from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     MCP_URL,
     URLS,
+    DeploymentSwitch,
     World,
     authorize,
     code_form,
@@ -63,7 +64,7 @@ def test_the_resource_parameter_picks_the_server_and_without_one_it_is_knowledge
     knowledge = _describe(world, client_id, MCP_URL)
     assert (knowledge["resource"]["path"], knowledge["scopes"]) == ("/openapi/v1/mcp/knowledge", ["knowledge:read"])
     described = _describe(world, client_id, NOTES_URL)
-    assert (described["resource"], described["scopes"]) == ({"path": "/mcp/notes", "name": "Notes"}, ["notes:read"])
+    assert (described["resource"]["path"], described["scopes"]) == ("/mcp/notes", ["notes:read"])
     for absent in (None, ""):
         assert _describe(world, client_id, absent) == knowledge
     with pytest.raises(AccessError) as refused:
@@ -96,10 +97,18 @@ def test_a_code_or_refresh_token_never_yields_a_token_of_another_resource(world:
     assert world.authorization.exchange_token(refresh, URLS)["access_token"].startswith("dfoa_")
 
 
-def test_the_server_document_covers_the_resources_that_are_on(world: World, notes: NotesPolicy) -> None:
+def test_the_server_document_covers_the_resources_that_are_on(
+    world: World, notes: NotesPolicy, openapi: DeploymentSwitch
+) -> None:
     server = world.authorization.server_metadata(URLS)
     assert server is not None
-    assert server["scopes_supported"] == ["knowledge:read", "notes:read", "notes:write"]
+    assert server["scopes_supported"] == [
+        "knowledge:read",
+        "openapi:read",
+        "openapi:write",
+        "notes:read",
+        "notes:write",
+    ]
     assert server["token_endpoint"] == "https://dify.test/mcp/knowledge/oauth/token"
     assert server["registration_endpoint"] == "https://dify.test/mcp/knowledge/oauth/register"
     assert server["revocation_endpoint"] == "https://dify.test/mcp/knowledge/oauth/revoke"
@@ -107,6 +116,7 @@ def test_the_server_document_covers_the_resources_that_are_on(world: World, note
     client_id = register(world)
     code = _notes_code(world, client_id)
     notes.switch.on = False
+    openapi.on = False
     remaining = world.authorization.server_metadata(URLS)
     assert remaining is not None
     assert remaining["scopes_supported"] == ["knowledge:read"]

@@ -1,4 +1,4 @@
-"""A second resource, Notes, registered beside the knowledge server on one authorization server."""
+"""The openapi server and a third resource, Notes, beside the knowledge server on one authorization server."""
 
 from __future__ import annotations
 
@@ -8,9 +8,17 @@ from typing import override
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from services.authorization_server.contracts import ConsentForm, Reach, ResourcePolicy, ResourceSpec, utcnow
+from services.authorization_server.contracts import (
+    ConsentForm,
+    ConsentSection,
+    Reach,
+    ResourcePolicy,
+    ResourceSpec,
+    utcnow,
+)
 from services.authorization_server.registry import ProtectedResource
 from services.authorization_server.tokens import GrantStore
+from services.openapi_resource.profile import OPENAPI_RESOURCE, OpenApiResourcePolicy
 from tests.helpers.unit.knowledge_agent import (
     SETTINGS,
     URLS,
@@ -32,6 +40,7 @@ NOTES = ResourceSpec(
     audit_grant_revoked="notes.revoked",
 )
 NOTES_URL = URLS.resource_url(NOTES.path)
+OPENAPI_URL = URLS.resource_url(OPENAPI_RESOURCE.path)
 
 
 class NotesPolicy(ResourcePolicy):
@@ -43,11 +52,11 @@ class NotesPolicy(ResourcePolicy):
         return self.switch.on
 
     @override
-    def describe_consent(self, *, account_id: str, tenant_id: str) -> Mapping[str, object]:
+    def describe_consent(self, *, account_id: str, tenant_id: str) -> Mapping[ConsentSection, Mapping[str, object]]:
         return {}
 
     @override
-    def check_consent(self, *, account_id: str, tenant_id: str, body: Mapping[str, object]) -> object:
+    def check_consent(self, *, account_id: str, tenant_id: str, section: ConsentSection, answer: object) -> object:
         return None
 
     @override
@@ -66,12 +75,26 @@ def notes() -> NotesPolicy:
 
 
 @pytest.fixture
-def world(sqlite_session_factory: sessionmaker[Session], notes: NotesPolicy) -> Iterator[World]:
+def openapi() -> DeploymentSwitch:
+    return DeploymentSwitch()
+
+
+@pytest.fixture
+def world(
+    sqlite_session_factory: sessionmaker[Session], notes: NotesPolicy, openapi: DeploymentSwitch
+) -> Iterator[World]:
     redis = FakeRedis()
-    entry = ProtectedResource(
-        spec=NOTES,
-        policy=notes,
-        tokens=GrantStore(spec=NOTES, settings=SETTINGS, redis_client=redis, clock=utcnow),
-    )
-    with knowledge_agent_world(sqlite_session_factory, redis, other_resources=[entry]) as built:
+    resources = [
+        ProtectedResource(
+            spec=OPENAPI_RESOURCE,
+            policy=OpenApiResourcePolicy(enabled=lambda: openapi.on),
+            tokens=GrantStore(spec=OPENAPI_RESOURCE, settings=SETTINGS, redis_client=redis, clock=utcnow),
+        ),
+        ProtectedResource(
+            spec=NOTES,
+            policy=notes,
+            tokens=GrantStore(spec=NOTES, settings=SETTINGS, redis_client=redis, clock=utcnow),
+        ),
+    ]
+    with knowledge_agent_world(sqlite_session_factory, redis, other_resources=resources) as built:
         yield built

@@ -27,7 +27,7 @@ KNOWLEDGE_RESOURCE = ResourceSpec(
     audit_grant_revoked=AUDIT_GRANT_REVOKED,
 )
 
-_SPACE_IDS: TypeAdapter[list[str]] = TypeAdapter(list[str])
+_LIMITS: TypeAdapter[dict[ConsentSection, list[str]]] = TypeAdapter(dict[ConsentSection, list[str]])
 
 
 def add_grant_spaces(session: Session, *, grant_id: str, tenant_id: str, space_ids: Iterable[str]) -> None:
@@ -50,27 +50,28 @@ class KnowledgeAgentResourcePolicy(ResourcePolicy):
         return self._policy.deployment_enabled()
 
     @override
-    def describe_consent(self, *, account_id: str, tenant_id: str) -> Mapping[str, object]:
+    def describe_consent(self, *, account_id: str, tenant_id: str) -> Mapping[ConsentSection, Mapping[str, object]]:
         """The workspace switch, and the blocked bases among those the member can read."""
         return {
-            "agent_access_enabled": self._policy.workspace_enabled(tenant_id),
-            "blocked_knowledge_base_ids": self._policy.blocked_knowledge_bases(
-                tenant_id=tenant_id, account_id=account_id
-            ),
+            ConsentSection.KNOWLEDGE_BASES: {
+                "agent_access_enabled": self._policy.workspace_enabled(tenant_id),
+                "blocked_knowledge_base_ids": self._policy.blocked_knowledge_bases(
+                    tenant_id=tenant_id, account_id=account_id
+                ),
+            }
         }
 
     @override
-    def check_consent(self, *, account_id: str, tenant_id: str, body: Mapping[str, object]) -> object:
-        """The ids of the chosen knowledge bases."""
+    def check_consent(self, *, account_id: str, tenant_id: str, section: ConsentSection, answer: object) -> object:
+        """The ids of the chosen knowledge bases, the form's only section."""
         self._policy.require_workspace_enabled(tenant_id)
-        return self._policy.check_knowledge_bases(
-            account_id=account_id, tenant_id=tenant_id, raw=body.get("knowledge_base_ids")
-        )
+        chosen = answer.get("knowledge_base_ids") if isinstance(answer, Mapping) else None
+        return self._policy.check_knowledge_bases(account_id=account_id, tenant_id=tenant_id, raw=chosen)
 
     @override
     def on_grant_created(self, *, grant_id: str, tenant_id: str | None, limits: object) -> None:
         if tenant_id is None:
             raise ValueError("A knowledge connection belongs to one workspace")
-        space_ids = _SPACE_IDS.validate_python(limits)
+        space_ids = _LIMITS.validate_python(limits)[ConsentSection.KNOWLEDGE_BASES]
         with self._sessions.begin() as session:
             add_grant_spaces(session, grant_id=grant_id, tenant_id=tenant_id, space_ids=space_ids)

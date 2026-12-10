@@ -205,12 +205,12 @@ def test_discovery_documents(discovery: FlaskClient, monkeypatch: pytest.MonkeyP
     assert json.loads(discovery.get("/.well-known/oauth-protected-resource").get_data()) == resource
     assert discovery.get("/.well-known/oauth-protected-resource/mcp/other").status_code == 404
     monkeypatch.setattr(module.dify_config, "KNOWLEDGE_AGENT_ACCESS_ENABLED", False)
-    for path in (
-        "oauth-authorization-server",
-        "oauth-protected-resource",
-        "oauth-protected-resource/mcp/knowledge",
-    ):
+    for path in ("oauth-protected-resource", "oauth-protected-resource/mcp/knowledge"):
         assert discovery.get(f"/.well-known/{path}").status_code == 404
+    # The openapi server still signs in through the same authorization server.
+    assert discovery.get("/.well-known/oauth-authorization-server").status_code == 200
+    monkeypatch.setattr(module.dify_config, "OPENAPI_MCP_ENABLED", False)
+    assert discovery.get("/.well-known/oauth-authorization-server").status_code == 404
 
 
 def test_revocation_always_answers_200(app: Flask, service: StubService) -> None:

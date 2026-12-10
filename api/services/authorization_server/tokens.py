@@ -40,16 +40,23 @@ from services.authorization_server.oauth import ACCESS_TOKEN_TTL_SECONDS
 logger = logging.getLogger(__name__)
 
 
+ALL_WORKSPACES_LABEL = "All workspaces"
+
+
 def member_active(session: Session, grant: OAuthGrant) -> bool:
-    """Whether the grant's account is active and still a member of the grant's workspace."""
+    """Whether the grant's account is active and, for a one-workspace grant, still a member of it."""
     status = session.scalar(sa.select(Account.status).where(Account.id == grant.account_id))
+    if status != AccountStatus.ACTIVE:
+        return False
+    if grant.tenant_id is None:
+        return True
     member = session.scalar(
         sa.select(TenantAccountJoin.id).where(
             TenantAccountJoin.tenant_id == grant.tenant_id,
             TenantAccountJoin.account_id == grant.account_id,
         )
     )
-    return status == AccountStatus.ACTIVE and member is not None
+    return member is not None
 
 
 class GrantStore:
@@ -73,7 +80,7 @@ class GrantStore:
         session: Session,
         *,
         account_id: str,
-        tenant_id: str,
+        tenant_id: str | None,
         kind: str,
         name: str,
         scopes: list[str],
@@ -83,8 +90,9 @@ class GrantStore:
     ) -> OAuthGrant:
         """Insert a connection to the store's resource and write the audit record.
 
-        ``grant_id`` lets the caller fix the id before the row exists (the token endpoint reserves
-        it against authorization-code replay); otherwise the model generates one.
+        ``tenant_id`` None means every workspace the account belongs to. ``grant_id`` lets the
+        caller fix the id before the row exists (the token endpoint reserves it against
+        authorization-code replay); otherwise the model generates one.
         """
         grant = OAuthGrant(
             tenant_id=tenant_id,
@@ -198,6 +206,8 @@ class GrantStore:
 
     @staticmethod
     def _token_row_label(session: Session, grant: OAuthGrant) -> str:
-        tenant_name = session.scalar(sa.select(Tenant.name).where(Tenant.id == grant.tenant_id)) or ""
+        workspace = ALL_WORKSPACES_LABEL
+        if grant.tenant_id is not None:
+            workspace = session.scalar(sa.select(Tenant.name).where(Tenant.id == grant.tenant_id)) or ""
         # The id suffix keeps the (email, issuer, client, label) uniqueness of the token table.
-        return f"{grant.name} · {tenant_name} · {grant.id[:8]}"[:255]
+        return f"{grant.name} · {workspace} · {grant.id[:8]}"[:255]

@@ -17,7 +17,7 @@ from models.account import TenantAccountJoin
 from models.knowledge_agent import KnowledgeAgentWorkspaceSetting
 from models.oauth import OAuthAccessToken, OAuthGrant
 from repositories.oauth_access_token_repository import SQLAlchemyOAuthAccessTokenRepository
-from services.authorization_server.contracts import AccessError
+from services.authorization_server.contracts import AccessError, ConsentSection
 from services.authorization_server.oauth import OAuthError
 from services.knowledge_agent.access_service import (
     KnowledgeAgentAuthFailure,
@@ -210,7 +210,7 @@ def test_client_metadata_documents_are_fetched_and_validated(world: World) -> No
     }
     described = world.authorization.describe(account_id=world.member, tenant_id=world.tenant, params=base, urls=URLS)
     assert described["client"] == {"kind": "cimd", "name": "Example Agent", "redirect_host": "localhost:61000"}
-    assert described["blocked_knowledge_base_ids"] == ["kb-board"]
+    assert described["sections"][ConsentSection.KNOWLEDGE_BASES]["blocked_knowledge_base_ids"] == ["kb-board"]
     liar = "https://agent.example/liar.json"
     world.documents[liar] = {"client_id": "https://agent.example/other.json", "redirect_uris": [CALLBACK]}
     with pytest.raises(AccessError) as error:

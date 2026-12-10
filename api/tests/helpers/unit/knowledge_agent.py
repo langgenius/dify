@@ -26,7 +26,12 @@ from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
 from services.authorization_server.authorization import AuthorizationServer
 from services.authorization_server.clients import ClientRegistry
-from services.authorization_server.contracts import AuthorizationServerSettings, AuthorizationUrls, utcnow
+from services.authorization_server.contracts import (
+    AuthorizationServerSettings,
+    AuthorizationUrls,
+    ConsentSection,
+    utcnow,
+)
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
 from services.authorization_server.tokens import GrantStore
 from services.knowledge_agent.access_service import KnowledgeAgentAccessService
@@ -632,41 +637,72 @@ def pkce() -> tuple[str, str]:
     return verifier, challenge
 
 
-def authorize(
+def decide(
     world: World,
     *,
     client_id: str,
-    spaces: list[str],
-    redirect_uri: str = CALLBACK,
-    resource: str | None = MCP_URL,
-    scope: str | None = None,
+    resource: str | None,
+    redirect_uri: object = CALLBACK,
+    scope: object = None,
+    **answer: object,
 ) -> dict[str, str]:
-    """The member approves a client's authorization request; returns the code, its verifier and resource.
+    """The member approves a client's authorization request with ``answer`` as the consent fields.
 
-    ``resource`` or ``scope`` None leaves that parameter out of the request.
+    Returns the code, its verifier and resource. ``resource`` or ``scope`` None leaves that
+    parameter out of the request.
     """
     verifier, challenge = pkce()
-    named = {key: value for key, value in (("resource", resource), ("scope", scope)) if value is not None}
-    params = {
+    params: dict[str, object] = {
         "response_type": "code",
         "client_id": client_id,
         "redirect_uri": redirect_uri,
         "code_challenge": challenge,
         "code_challenge_method": "S256",
         "state": "s-1",
-        **named,
     }
+    if resource is not None:
+        params["resource"] = resource
+    if scope is not None:
+        params["scope"] = scope
     decided = world.authorization.decide(
         account_id=world.member,
         tenant_id=world.tenant,
-        body={**params, "approve": True, "knowledge_base_ids": spaces},
+        body={**params, "approve": True, **answer},
         urls=URLS,
     )
     query = parse_qs(urlsplit(decided["redirect_to"]).query)
     assert query["state"] == ["s-1"]
     assert query["iss"] == [URLS.issuer]
     flow = {"code": query["code"][0], "verifier": verifier, "client_id": client_id}
-    return {**flow, **({"resource": resource} if resource is not None else {})}
+    if resource is not None:
+        flow["resource"] = resource
+    return flow
+
+
+def authorize(
+    world: World,
+    *,
+    client_id: str,
+    spaces: list[str] | None = None,
+    redirect_uri: str = CALLBACK,
+    resource: str | None = MCP_URL,
+    scope: str | None = None,
+    reach: str | None = None,
+    scopes: list[str] | None = None,
+) -> dict[str, str]:
+    """The member approves a client's authorization request; returns the code, its verifier and resource.
+
+    ``spaces`` are the knowledge bases chosen on the consent page; ``reach`` and ``scopes`` the
+    member's other answers. Each left None is left out of the answer.
+    """
+    answer: dict[str, object] = {}
+    if spaces is not None:
+        answer["sections"] = {ConsentSection.KNOWLEDGE_BASES: {"knowledge_base_ids": spaces}}
+    if reach is not None:
+        answer["reach"] = reach
+    if scopes is not None:
+        answer["scopes"] = scopes
+    return decide(world, client_id=client_id, resource=resource, redirect_uri=redirect_uri, scope=scope, **answer)
 
 
 def register(world: World, name: str = "Claude Code") -> str:
@@ -680,13 +716,15 @@ def register(world: World, name: str = "Claude Code") -> str:
 
 def code_form(flow: dict[str, str]) -> dict[str, str]:
     """The token-endpoint form that redeems an authorization code, at the resource the flow signed in to."""
-    return {
+    form = {
         "grant_type": "authorization_code",
         "code": flow["code"],
         "client_id": flow["client_id"],
         "code_verifier": flow["verifier"],
-        **({"resource": flow["resource"]} if "resource" in flow else {}),
     }
+    if "resource" in flow:
+        form["resource"] = flow["resource"]
+    return form
 
 
 def exchange(world: World, flow: dict[str, str]) -> dict[str, str]:

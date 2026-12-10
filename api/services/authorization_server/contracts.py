@@ -31,6 +31,10 @@ class Reach(StrEnum):
     WORKSPACE = "workspace"
     ALL = "all"
 
+    def grant_tenant_id(self, workspace_id: str) -> str | None:
+        """The grant's ``tenant_id`` when consent was given in ``workspace_id``; None means every workspace."""
+        return None if self is Reach.ALL else workspace_id
+
 
 class ConsentSection(StrEnum):
     """A server's own field on the consent page; the web shows one component per member."""
@@ -80,22 +84,23 @@ class ResourcePolicy(Protocol):
         """Whether this deployment offers connections to the resource."""
         ...
 
-    def describe_consent(self, *, account_id: str, tenant_id: str) -> Mapping[str, object]:
-        """The resource's own fields of the consent page, added to the client, scopes and workspace."""
+    def describe_consent(self, *, account_id: str, tenant_id: str) -> Mapping[ConsentSection, Mapping[str, object]]:
+        """What each section of the resource's consent form shows, one entry per section."""
         ...
 
-    def check_consent(self, *, account_id: str, tenant_id: str, body: Mapping[str, object]) -> object:
-        """The JSON-shaped limits the member approved, or ``AccessError``.
+    def check_consent(self, *, account_id: str, tenant_id: str, section: ConsentSection, answer: object) -> object:
+        """The JSON-shaped limits the member approved in ``section``, or ``AccessError``.
 
-        The limits travel in the authorization code and come back to ``on_grant_created``.
+        The limits of every section travel in the authorization code and come back to ``on_grant_created``.
         """
         ...
 
     def on_grant_created(self, *, grant_id: str, tenant_id: str | None, limits: object) -> None:
         """Store the approved limits of a new grant, in a transaction of its own.
 
-        Called once the grant is committed; ``tenant_id`` None means every workspace. If it
-        raises, the server revokes the grant.
+        Called once the grant is committed; ``tenant_id`` None means every workspace. ``limits``
+        maps each section to what ``check_consent`` returned for it. If it raises, the server
+        revokes the grant.
         """
         ...
 

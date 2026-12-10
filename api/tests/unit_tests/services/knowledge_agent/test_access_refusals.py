@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from models.account import TenantAccountJoin
 from models.oauth import OAuthAccessToken, OAuthGrant
 from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES, ClientRegistry
-from services.authorization_server.contracts import AccessError, ClientMetadataFetcher, is_loopback_url
+from services.authorization_server.contracts import AccessError, ClientMetadataFetcher, ConsentSection, is_loopback_url
 from services.authorization_server.oauth import (
     OAuthError,
     is_client_metadata_url,
@@ -40,6 +40,8 @@ from tests.helpers.unit.knowledge_agent import (
 )
 
 METADATA_URL = "https://agent.example/oauth/client.json"
+
+_HANDBOOK = {ConsentSection.KNOWLEDGE_BASES: {"knowledge_base_ids": ["kb-handbook"]}}
 
 
 class GrantView(TypedDict, total=False):
@@ -110,7 +112,7 @@ def _request(client_id: object, **overrides: object) -> dict[str, object]:
 def _describe(world: World, params: dict[str, object]) -> ConsentView:
     described = world.authorization.describe(account_id=world.member, tenant_id=world.tenant, params=params, urls=URLS)
     return {
-        "agent_access_enabled": described["agent_access_enabled"],
+        "agent_access_enabled": described["sections"][ConsentSection.KNOWLEDGE_BASES]["agent_access_enabled"],
         "client": described["client"],
         "scopes": described["scopes"],
     }
@@ -579,7 +581,7 @@ def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_get_a
         world.authorization.decide(
             account_id=world.member,
             tenant_id=world.tenant,
-            body={**_request(client_id), "approve": True, "knowledge_base_ids": ["kb-handbook"]},
+            body={**_request(client_id), "approve": True, "sections": _HANDBOOK},
             urls=URLS,
         )
     assert decided.value.code == "agent_access_unavailable"
@@ -643,7 +645,7 @@ def test_the_workspace_switch_stops_new_and_existing_connections_until_it_is_tur
         world.authorization.decide(
             account_id=world.member,
             tenant_id=world.tenant,
-            body={**_request(client_id), "approve": True, "knowledge_base_ids": ["kb-handbook"]},
+            body={**_request(client_id), "approve": True, "sections": _HANDBOOK},
             urls=URLS,
         )
     assert (approved.value.status, approved.value.code) == (403, "agent_access_disabled")

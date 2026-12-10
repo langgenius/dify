@@ -27,7 +27,7 @@ from services.authorization_server.clients import (
     DCR_RATE_WINDOW_SECONDS,
     ClientRegistry,
 )
-from services.authorization_server.contracts import AccessError, sha256_hex
+from services.authorization_server.contracts import AccessError, ConsentSection, sha256_hex
 from services.authorization_server.oauth import OAuthError
 from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
 from services.mcp_authorization import DCR_CLIENT_ID_PREFIX
@@ -396,7 +396,7 @@ def test_blocked_knowledge_bases_are_only_those_the_member_can_read(world: World
         },
         urls=URLS,
     )
-    assert described["blocked_knowledge_base_ids"] == ["kb-board"]
+    assert described["sections"][ConsentSection.KNOWLEDGE_BASES]["blocked_knowledge_base_ids"] == ["kb-board"]
     assert (world.tenant, world.member) in world.spaces.checks
 
 

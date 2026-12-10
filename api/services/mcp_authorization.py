@@ -32,6 +32,7 @@ from services.authorization_server.registry import ProtectedResource, ResourceRe
 from services.authorization_server.tokens import GrantStore
 from services.knowledge_agent import knowledge_agent_policy
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
+from services.openapi_resource.profile import OPENAPI_RESOURCE, OpenApiResourcePolicy
 
 # Prefix of the client ids that dynamic registration issues.
 DCR_CLIENT_ID_PREFIX = "dfokc_"
@@ -68,6 +69,11 @@ def authorization_server_settings() -> AuthorizationServerSettings:
     )
 
 
+def openapi_mcp_enabled() -> bool:
+    """Whether the openapi MCP server answers: the openapi surface, bearer sign-in and the server itself are on."""
+    return bool(dify_config.OPENAPI_ENABLED and dify_config.ENABLE_OAUTH_BEARER and dify_config.OPENAPI_MCP_ENABLED)
+
+
 def build_authorization_server(session_maker: sessionmaker[Session]) -> AuthorizationServer:
     """The authorization server with every MCP server that offers OAuth sign-in."""
     settings = authorization_server_settings()
@@ -76,9 +82,14 @@ def build_authorization_server(session_maker: sessionmaker[Session]) -> Authoriz
         policy=KnowledgeAgentResourcePolicy(policy=knowledge_agent_policy(session_maker), session_maker=session_maker),
         tokens=GrantStore(spec=KNOWLEDGE_RESOURCE, settings=settings, redis_client=redis_client, clock=utcnow),
     )
+    openapi = ProtectedResource(
+        spec=OPENAPI_RESOURCE,
+        policy=OpenApiResourcePolicy(enabled=openapi_mcp_enabled),
+        tokens=GrantStore(spec=OPENAPI_RESOURCE, settings=settings, redis_client=redis_client, clock=utcnow),
+    )
     return AuthorizationServer(
         settings=settings,
-        resources=ResourceRegistry([knowledge], default=knowledge),
+        resources=ResourceRegistry([knowledge, openapi], default=knowledge),
         session_maker=session_maker,
         redis_client=redis_client,
         clients=ClientRegistry(

@@ -88,7 +88,7 @@ class KnowledgeAgentGrantConsole:
                 client_ref=None,
                 expires_at=expires_at,
             )
-            add_grant_spaces(session, grant_id=grant.id, tenant_id=grant.tenant_id, space_ids=space_ids)
+            add_grant_spaces(session, grant_id=grant.id, tenant_id=tenant_id, space_ids=space_ids)
             # The bearer row needs a date; the grant, which is what gets checked, carries "never".
             token = self._tokens.upsert_bearer(session, grant, expires_at or _NEVER_EXPIRES)
             grant.token_hint = token[-TOKEN_HINT_LENGTH:]
@@ -116,7 +116,7 @@ class KnowledgeAgentGrantConsole:
                 .where(KnowledgeAgentGrantSpace.grant_id == grant_id)
                 .execution_options(synchronize_session=False)
             )
-            add_grant_spaces(session, grant_id=grant.id, tenant_id=grant.tenant_id, space_ids=space_ids)
+            add_grant_spaces(session, grant_id=grant.id, tenant_id=tenant_id, space_ids=space_ids)
         return self._live_view(grant_id)
 
     def revoke_grant(self, *, account_id: str, tenant_id: str, role: str | None, grant_id: str) -> None:
