@@ -22,7 +22,7 @@ export default function ConsoleError({ error, retry }: Props) {
   // Showing the "Try again" button here would just flash for a few frames before
   // the page navigates away, and clicking it would 401 again anyway.
   if (isUnauthorizedError(error))
-    return <LoadingPlaceholder className="min-h-dvh flex-1 bg-background-body" />
+    return <LoadingPlaceholder className="min-h-0 flex-1 bg-background-body" />
 
   return (
     <div className="flex h-full min-h-0 w-full flex-1 flex-col items-center justify-center gap-4 bg-background-body">

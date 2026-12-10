@@ -2,7 +2,7 @@
 
 import type { PropsWithChildren } from 'react'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import {
   isWebAppSigninPath,
   resolveWebAppLoginRedirect,
@@ -15,8 +15,14 @@ import { webAppAccessModeQueryOptions } from '@/service/share-queries'
 import { parseWebAppAddress } from '@/service/webapp-address'
 import { useWebAppStore } from './web-app-context'
 
-const getShareCodeFromRedirectUrl = (redirectUrl: string | null): string | null => {
-  const currentOrigin = typeof window === 'undefined' ? undefined : window.location.origin
+const subscribeToOrigin = () => () => {}
+const getClientOrigin = () => window.location.origin
+const getServerOrigin = () => undefined
+
+const getShareCodeFromRedirectUrl = (
+  redirectUrl: string | null,
+  currentOrigin: string | undefined,
+): string | null => {
   return resolveWebAppLoginRedirect(redirectUrl, currentOrigin)?.address.code || null
 }
 const getShareCodeFromPathname = (pathname: string): string | null => {
@@ -34,8 +40,10 @@ const WebAppStoreProvider = ({ children }: PropsWithChildren) => {
   const redirectUrlParam = searchParams.get('redirect_url')
   const searchParamsString = searchParams.toString()
 
+  const currentOrigin = useSyncExternalStore(subscribeToOrigin, getClientOrigin, getServerOrigin)
+
   // Compute shareCode directly
-  const redirectShareCode = getShareCodeFromRedirectUrl(redirectUrlParam)
+  const redirectShareCode = getShareCodeFromRedirectUrl(redirectUrlParam, currentOrigin)
   const shareCode =
     redirectShareCode || (isWebAppSigninPath(pathname) ? null : getShareCodeFromPathname(pathname))
   useEffect(() => {
