@@ -91,6 +91,7 @@ from services.variable_truncator import BaseTruncator, DummyVariableTruncator, V
 # interactive form response surface; later access uses the endpoint's surface.
 _INVOKE_FROM_TO_HITL_SURFACE: Mapping[InvokeFrom, HumanInputSurface | None] = {
     InvokeFrom.SERVICE_API: HumanInputSurface.SERVICE_API,
+    InvokeFrom.MCP: HumanInputSurface.SERVICE_API,
     InvokeFrom.OPENAPI: HumanInputSurface.OPENAPI,
     InvokeFrom.WEB_APP: HumanInputSurface.WEB_APP,
     InvokeFrom.DEBUGGER: HumanInputSurface.CONSOLE,
@@ -167,8 +168,8 @@ class WorkflowResponseConverter:
         self._system_variables = system_variables_to_mapping(system_variables)
         self._workflow_inputs = self._prepare_workflow_inputs()
 
-        # Disable truncation for SERVICE_API calls to keep backward compatibility.
-        if application_generate_entity.invoke_from == InvokeFrom.SERVICE_API:
+        # MCP retains the full API response contract despite its distinct source.
+        if application_generate_entity.invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.MCP}:
             self._truncator = DummyVariableTruncator()
         else:
             self._truncator = VariableTruncator.default()
@@ -374,7 +375,7 @@ class WorkflowResponseConverter:
             )
         elapsed_time = self._application_generate_entity.workflow_execution_timing.finish()
         encoded_outputs = self._encode_outputs(event.outputs) or {}
-        if self._application_generate_entity.invoke_from == InvokeFrom.SERVICE_API:
+        if self._application_generate_entity.invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.MCP}:
             encoded_outputs = {}
         v1_outputs = iter(
             self._human_input_v1_pause_responses(

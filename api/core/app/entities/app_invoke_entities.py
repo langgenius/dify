@@ -33,6 +33,7 @@ class UserFrom(StrEnum):
 
 class InvokeFrom(StrEnum):
     SERVICE_API = "service-api"
+    MCP = "mcp"
     OPENAPI = "openapi"
     WEB_APP = "web-app"
     TRIGGER = "trigger"
@@ -52,6 +53,7 @@ class InvokeFrom(StrEnum):
             InvokeFrom.EXPLORE: "explore_app",
             InvokeFrom.TRIGGER: "trigger",
             InvokeFrom.SERVICE_API: "api",
+            InvokeFrom.MCP: "mcp",
             InvokeFrom.OPENAPI: "openapi",
         }
         return source_mapping.get(self, "dev")
@@ -59,7 +61,7 @@ class InvokeFrom(StrEnum):
     def runs_as_account(self) -> bool:
         """Whether a run from this entry point is attributed to a workspace
         Account rather than an end user. Console contexts (debugger/explore)
-        run as the signed-in Account; webapp/service-api/trigger run as an
+        run as the signed-in Account; webapp/service-api/mcp/trigger run as an
         EndUser by default. Explicit caller identity takes precedence: scheduled
         workflows can use SERVICE_API with an Account. This inference is shared
         by app runners without caller metadata and MCP identity forwarding."""
@@ -245,7 +247,7 @@ class ConversationAppGenerateEntity(AppGenerateEntity):
     @field_validator("parent_message_id")
     @classmethod
     def validate_parent_message_id(cls, v, info: ValidationInfo):
-        if info.data.get("invoke_from") == InvokeFrom.SERVICE_API and v != UUID_NIL:
+        if info.data.get("invoke_from") in {InvokeFrom.SERVICE_API, InvokeFrom.MCP} and v != UUID_NIL:
             raise ValueError("parent_message_id should be UUID_NIL for service API")
         return v
 

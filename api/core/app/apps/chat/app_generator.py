@@ -196,7 +196,7 @@ class ChatAppGenerator(MessageBasedAppGenerator):
                 files=list(file_objs),
                 parent_message_id=(
                     args.get("parent_message_id")
-                    if invoke_from not in {InvokeFrom.SERVICE_API, InvokeFrom.OPENAPI}
+                    if invoke_from not in {InvokeFrom.SERVICE_API, InvokeFrom.MCP, InvokeFrom.OPENAPI}
                     else UUID_NIL
                 ),
                 user_id=user.id,

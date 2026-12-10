@@ -37,6 +37,7 @@ from graphon.nodes.parameter_extractor.entities import (
 from graphon.nodes.question_classifier.entities import (
     ClassConfig,
 )
+from models.enums import InvokeFrom
 
 
 class InvokeCredentials(BaseModel):
@@ -417,16 +418,7 @@ class RequestRequestDownloadFile(BaseModel):
     tenant_id: str
     user_id: str
     user_from: Literal["account", "end-user"]
-    invoke_from: Literal[
-        "service-api",
-        "openapi",
-        "web-app",
-        "trigger",
-        "explore",
-        "debugger",
-        "published",
-        "validation",
-    ]
+    invoke_from: InvokeFrom
     file: RequestDownloadFileMapping
     for_external: bool = True
 

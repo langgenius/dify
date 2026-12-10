@@ -28,13 +28,14 @@ def test_request_download_file_accepts_tool_file_reference() -> None:
     assert payload.for_external is True
 
 
-def test_request_download_file_accepts_remote_url() -> None:
+@pytest.mark.parametrize("source", ["service-api", "mcp"])
+def test_request_download_file_accepts_remote_url(source: str) -> None:
     payload = RequestRequestDownloadFile.model_validate(
         {
             "tenant_id": "tenant-1",
             "user_id": "user-1",
             "user_from": "end-user",
-            "invoke_from": "service-api",
+            "invoke_from": source,
             "file": {
                 "transfer_method": "remote_url",
                 "url": "https://example.com/report.pdf",
@@ -44,6 +45,7 @@ def test_request_download_file_accepts_remote_url() -> None:
 
     assert payload.file.transfer_method == "remote_url"
     assert payload.file.url == "https://example.com/report.pdf"
+    assert payload.invoke_from == source
 
 
 def test_request_download_file_accepts_internal_download_request() -> None:

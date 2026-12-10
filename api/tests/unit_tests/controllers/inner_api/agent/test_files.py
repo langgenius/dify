@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from controllers.inner_api.agent.files import (
     AgentFileDownloadRequestApi,
+    AgentFileDownloadRequestPayload,
     AgentFileUploadRequestApi,
     AgentFileUploadRequestPayload,
 )
@@ -27,6 +28,21 @@ def _tenant() -> Tenant:
 
 def _raw[R](method: Callable[..., R]) -> Callable[..., R]:
     return cast(Callable[..., R], inspect.unwrap(method))
+
+
+@pytest.mark.parametrize("source", ["service-api", "mcp"])
+def test_download_request_preserves_api_source(source: str) -> None:
+    payload = AgentFileDownloadRequestPayload.model_validate(
+        {
+            "tenant_id": "tenant-1",
+            "user_id": "user-1",
+            "user_from": "end-user",
+            "invoke_from": source,
+            "file": {"transfer_method": "tool_file", "reference": build_file_reference(record_id="tool-1")},
+        }
+    )
+    assert payload.invoke_from == source
+    assert payload.user_from == "end-user"
 
 
 def test_upload_request_returns_origin_free_uri(app: Flask, unbound_session: Session) -> None:

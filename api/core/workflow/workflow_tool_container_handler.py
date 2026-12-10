@@ -459,7 +459,7 @@ class WorkflowToolContainerHandler:
             mappings=payload.system_files,
             tenant_id=run_context.tenant_id,
             config=FileUploadConfigManager.convert(source.features_dict, is_vision=False),
-            strict_type_validation=run_context.invoke_from == InvokeFrom.SERVICE_API,
+            strict_type_validation=run_context.invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.MCP},
             access_controller=_file_access_controller,
         )
         variable_pool.add(system_variable_selector(SystemVariableKey.APP_ID), source.app_id)
@@ -481,7 +481,7 @@ class WorkflowToolContainerHandler:
             user_inputs=payload.inputs,
             variables=root_data.variables,
             tenant_id=run_context.tenant_id,
-            strict_type_validation=run_context.invoke_from == InvokeFrom.SERVICE_API,
+            strict_type_validation=run_context.invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.MCP},
         )
         add_node_inputs_to_pool(
             variable_pool,

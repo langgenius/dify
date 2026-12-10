@@ -28,6 +28,7 @@ DifyExecutionContextAgentConfigVersionKind: TypeAlias = Literal["snapshot", "dra
 DifyExecutionContextUserFrom: TypeAlias = Literal["account", "end-user"]
 DifyExecutionContextInvokeFrom: TypeAlias = Literal[
     "service-api",
+    "mcp",
     "openapi",
     "web-app",
     "trigger",

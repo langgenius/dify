@@ -20,6 +20,7 @@ from core.tools.signature import bind_file_uri, get_signed_file_uri_for_plugin
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.exception import BaseHTTPException
+from models.enums import InvokeFrom
 from services.file_request_service import FileRequestService
 
 
@@ -48,16 +49,7 @@ class AgentFileDownloadRequestPayload(BaseModel):
     tenant_id: str
     user_id: str
     user_from: Literal["account", "end-user"]
-    invoke_from: Literal[
-        "service-api",
-        "openapi",
-        "web-app",
-        "trigger",
-        "explore",
-        "debugger",
-        "published",
-        "validation",
-    ]
+    invoke_from: InvokeFrom
     file: RequestDownloadFileMapping
     for_frontend: bool = True
 

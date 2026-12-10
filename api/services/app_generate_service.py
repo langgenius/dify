@@ -54,12 +54,14 @@ _MANUAL_WORKFLOW_INVOKE_SOURCES = frozenset(
     {
         InvokeFrom.OPENAPI,
         InvokeFrom.SERVICE_API,
+        InvokeFrom.MCP,
         InvokeFrom.WEB_APP,
     }
 )
 _BUILT_IN_SUSPENSION_INVOKE_SOURCES = frozenset(
     {
         InvokeFrom.SERVICE_API,
+        InvokeFrom.MCP,
         InvokeFrom.OPENAPI,
         InvokeFrom.WEB_APP,
         InvokeFrom.EXPLORE,
@@ -726,7 +728,7 @@ class AppGenerateService:
             if not workflow:
                 raise ValueError("Workflow not published")
 
-        if invoke_from == InvokeFrom.SERVICE_API:
+        if invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.MCP}:
             require_service_api_end_user_workflow_access(workflow.graph_dict)
 
         return workflow

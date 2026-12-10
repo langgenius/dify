@@ -187,7 +187,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
                     app_model=app_model, conversation_id=conversation_id, user=user, session=session
                 )
             except ConversationNotExistsError:
-                if invoke_from == InvokeFrom.SERVICE_API:
+                if invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.MCP}:
                     conversation = None
                 else:
                     raise
@@ -240,7 +240,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
                 files=list(file_objs),
                 parent_message_id=(
                     args.get("parent_message_id")
-                    if invoke_from not in {InvokeFrom.SERVICE_API, InvokeFrom.OPENAPI}
+                    if invoke_from not in {InvokeFrom.SERVICE_API, InvokeFrom.MCP, InvokeFrom.OPENAPI}
                     else UUID_NIL
                 ),
                 user_id=user.id,
@@ -755,6 +755,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
                     is_external_api_call = application_generate_entity.invoke_from in {
                         InvokeFrom.WEB_APP,
                         InvokeFrom.SERVICE_API,
+                        InvokeFrom.MCP,
                     }
 
                     if is_external_api_call:

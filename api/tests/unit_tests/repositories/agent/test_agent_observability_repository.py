@@ -343,6 +343,7 @@ class TestAgentObservabilityQueriesCases:
         assert AgentObservabilityQueries.resolve_source("all") is None
         assert AgentObservabilityQueries.resolve_source("console") == _agent_observability_service_InvokeFrom.EXPLORE
         assert AgentObservabilityQueries.resolve_source("api") == _agent_observability_service_InvokeFrom.SERVICE_API
+        assert AgentObservabilityQueries.resolve_source("mcp") == _agent_observability_service_InvokeFrom.MCP
         assert AgentObservabilityQueries.resolve_source("web_app") == _agent_observability_service_InvokeFrom.WEB_APP
 
         with pytest.raises(ValueError, match="Unsupported source"):

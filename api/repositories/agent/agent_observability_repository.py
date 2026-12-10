@@ -104,6 +104,7 @@ class AgentObservabilityQueries:
         "api": InvokeFrom.SERVICE_API,
         "service-api": InvokeFrom.SERVICE_API,
         "service_api": InvokeFrom.SERVICE_API,
+        "mcp": InvokeFrom.MCP,
         "console": InvokeFrom.EXPLORE,
         "explore": InvokeFrom.EXPLORE,
         "explore-app": InvokeFrom.EXPLORE,

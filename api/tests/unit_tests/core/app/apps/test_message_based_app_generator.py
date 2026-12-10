@@ -28,6 +28,8 @@ from core.app.entities.queue_entities import AppQueueEvent
 from core.workflow.file_reference import build_file_reference
 from graphon.file import File, FileTransferMethod, FileType
 from models.account import Account
+from models.enums import ConversationFromSource
+from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, Conversation, Message, MessageFile, UploadFile
 from repositories.file.upload_file_repository import (
     UploadFileRepository,
@@ -146,13 +148,17 @@ def test_init_generate_records_skips_conversation_fields_for_non_conversation_en
     assert hasattr(entity, "is_new_conversation") is False
 
 
-def test_init_generate_records_sets_conversation_fields_for_chat_entity(sqlite_session: Session) -> None:
+@pytest.mark.parametrize("source", [InvokeFrom.WEB_APP, InvokeFrom.SERVICE_API, InvokeFrom.MCP])
+def test_init_generate_records_sets_conversation_fields_for_chat_entity(
+    sqlite_session: Session, source: InvokeFrom
+) -> None:
     app_config = _make_app_config(AppMode.CHAT)
     entity = _make_chat_generate_entity(app_config)
+    entity.invoke_from = source
 
     generator = MessageBasedAppGenerator()
 
-    conversation, _ = generator._init_generate_records(
+    conversation, message = generator._init_generate_records(
         entity,
         conversation=None,
         session=sqlite_session,
@@ -161,6 +167,14 @@ def test_init_generate_records_sets_conversation_fields_for_chat_entity(sqlite_s
     assert entity.conversation_id == conversation.id
     assert entity.is_new_conversation is True
     assert conversation.id is not None
+    sqlite_session.expire_all()
+    saved_conversation = sqlite_session.get_one(Conversation, conversation.id)
+    saved_message = sqlite_session.get_one(Message, message.id)
+    for record in (saved_conversation, saved_message):
+        assert record.invoke_from == ModelInvokeFrom(source.value)
+        assert record.from_source == ConversationFromSource.API
+        assert record.from_end_user_id == entity.user_id
+        assert record.from_account_id is None
 
 
 def test_init_generate_records_rejects_file_removed_after_early_validation(

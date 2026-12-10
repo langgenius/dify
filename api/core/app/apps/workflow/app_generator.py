@@ -208,7 +208,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
                 mappings=files,
                 tenant_id=app_model.tenant_id,
                 config=file_extra_config,
-                strict_type_validation=invoke_from == InvokeFrom.SERVICE_API,
+                strict_type_validation=invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.MCP},
                 access_controller=self._file_access_controller,
             )
 
@@ -243,7 +243,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
                     user_inputs=inputs,
                     variables=app_config.variables,
                     tenant_id=app_model.tenant_id,
-                    strict_type_validation=invoke_from == InvokeFrom.SERVICE_API,
+                    strict_type_validation=invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.MCP},
                 )
             # init application generate entity
             application_generate_entity = WorkflowAppGenerateEntity(

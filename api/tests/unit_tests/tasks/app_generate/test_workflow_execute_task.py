@@ -238,8 +238,9 @@ def _make_workflow(*, workflow_id: str = "workflow-id", app_id: str = "app-id") 
 
 @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
 @pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("source", [InvokeFrom.SERVICE_API, InvokeFrom.MCP])
 def test_worker_rechecks_reconstructed_service_api_workflow_before_dispatch(
-    sqlite_session_factory: sessionmaker[Session], mode: AppMode, streaming: bool
+    sqlite_session_factory: sessionmaker[Session], mode: AppMode, streaming: bool, source: InvokeFrom
 ) -> None:
     app = _make_app()
     app.mode = mode
@@ -255,7 +256,7 @@ def test_worker_rechecks_reconstructed_service_api_workflow_before_dispatch(
         workflow=workflow,
         user=user,
         args={"inputs": {}},
-        invoke_from=InvokeFrom.SERVICE_API,
+        invoke_from=source,
         streaming=streaming,
     )
     runner = _AppRunner(
@@ -1817,6 +1818,7 @@ def test_resume_workflow_ignores_missing_old_pause_after_repause(
 
 
 @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+@pytest.mark.parametrize("source", [InvokeFrom.SERVICE_API, InvokeFrom.MCP])
 def test_service_api_personal_auth_resume_is_failed_without_running_nodes(
     app: Flask,
     sqlite_engine: Engine,
@@ -1824,6 +1826,7 @@ def test_service_api_personal_auth_resume_is_failed_without_running_nodes(
     response_publisher: _ResponsePublisher,
     monkeypatch: pytest.MonkeyPatch,
     mode: AppMode,
+    source: InvokeFrom,
 ) -> None:
     _persist_resumption_models(
         sqlite_session_factory,
@@ -1848,7 +1851,7 @@ def test_service_api_personal_auth_resume_is_failed_without_running_nodes(
         if mode == AppMode.ADVANCED_CHAT
         else _build_workflow_generate_entity(stream=True)
     )
-    entity.invoke_from = InvokeFrom.SERVICE_API
+    entity.invoke_from = source
     if isinstance(entity, AdvancedChatAppGenerateEntity):
         entity.parent_message_id = UUID_NIL
     entity.user_id = "account-id"

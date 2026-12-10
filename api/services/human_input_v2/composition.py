@@ -89,6 +89,7 @@ class WorkflowHumanInputRuntime(HumanInputRuntime):
         elif self._context.user_from == UserFrom.END_USER and self._context.invoke_from in (
             InvokeFrom.WEB_APP,
             InvokeFrom.SERVICE_API,
+            InvokeFrom.MCP,
             InvokeFrom.OPENAPI,
         ):
             initiator = EndUserInitiator(self._context.user_id)

@@ -461,17 +461,21 @@ class TestGenerateTaskPipelineCoreCases:
             assert responses == ["finish"]
 
         @pytest.mark.parametrize("sqlite_session", [(WorkflowAppLog,)], indirect=True)
-        def test_save_workflow_app_log_created_from(self, sqlite_session: Session):
+        @pytest.mark.parametrize("source", [InvokeFrom.SERVICE_API, InvokeFrom.MCP])
+        def test_save_workflow_app_log_created_from(self, sqlite_session: Session, source: InvokeFrom):
             pipeline = _make_pipeline()
-            pipeline._application_generate_entity.invoke_from = InvokeFrom.SERVICE_API
+            pipeline._application_generate_entity.invoke_from = source
             pipeline._user_id = "user"
             pipeline._save_workflow_app_log(session=sqlite_session, workflow_run_id="run-id")
-            sqlite_session.flush()
+            sqlite_session.commit()
+            sqlite_session.expire_all()
 
             saved_log = sqlite_session.scalar(select(WorkflowAppLog))
             assert saved_log is not None
             assert saved_log.workflow_run_id == "run-id"
-            assert saved_log.created_from == "service-api"
+            assert saved_log.created_from == source.value
+            assert saved_log.created_by_role == CreatorUserRole.END_USER
+            assert saved_log.created_by == "user"
 
         def test_iteration_loop_and_human_input_handlers(self):
             pipeline = _make_pipeline()

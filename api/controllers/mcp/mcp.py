@@ -616,7 +616,7 @@ def handle_call_tool(
         app_model=app,
         user=end_user,
         args=args,
-        invoke_from=InvokeFrom.SERVICE_API,
+        invoke_from=InvokeFrom.MCP,
         streaming=app.mode == AppMode.AGENT_CHAT,
     )
 

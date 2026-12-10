@@ -253,7 +253,7 @@ class _AppRunner:
         their surfaces; no credentials or workflow state change on policy denial.
         """
         exec_params = self._exec_params
-        if exec_params.invoke_from == InvokeFrom.SERVICE_API:
+        if exec_params.invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.MCP}:
             require_service_api_end_user_workflow_access(workflow.graph_dict)
         if (
             exec_params.invoke_from == InvokeFrom.EXPLORE
@@ -705,11 +705,12 @@ def _resume_app_execution(
         or workflow_run.connection_context is not None
         or (generate_entity.invoke_from == InvokeFrom.EXPLORE and requires_end_user_connections(workflow.graph_dict))
         or (
-            generate_entity.invoke_from == InvokeFrom.SERVICE_API and requires_end_user_connections(workflow.graph_dict)
+            generate_entity.invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.MCP}
+            and requires_end_user_connections(workflow.graph_dict)
         )
     ):
         try:
-            if generate_entity.invoke_from == InvokeFrom.SERVICE_API:
+            if generate_entity.invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.MCP}:
                 require_service_api_end_user_workflow_access(workflow.graph_dict)
             if workflow_run.connection_context is not None:
                 try:

@@ -781,6 +781,10 @@ class TestMCPProtocolVersionNegotiationApi:
         result = response.get_json()["result"]
         assert result["structuredContent"] == {"answer": "test answer"}
         assert result["content"][0]["text"] == "test answer"
+        invocation = application_services.return_value.app_generation.generate.call_args.kwargs
+        assert invocation["invoke_from"] == module.InvokeFrom.MCP
+        assert isinstance(invocation["user"], EndUser)
+        assert invocation["streaming"] is False
 
     @patch("extensions.ext_application_services.application_services")
     def test_tools_call_json_omits_structured_content_for_legacy_client(self, application_services, app):
@@ -798,6 +802,7 @@ class TestMCPProtocolVersionNegotiationApi:
         result = response.get_json()["result"]
         assert "structuredContent" not in result
         assert result["content"][0]["text"] == "test answer"
+        assert application_services.return_value.app_generation.generate.call_args.kwargs["invoke_from"] == "mcp"
 
 
 class TestForwardedMCPIdentity:

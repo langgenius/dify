@@ -31,6 +31,7 @@ from models.workflow import Workflow, WorkflowType
 from services.app_definition_query_service import ServiceApiEndUserAuthError
 from services.app_generate_service import AppGenerateService
 from services.errors.app import (
+    AppDeploymentSuspendedError,
     TriggerWorkflowServiceModeUnavailableError,
     WorkflowIdFormatError,
     WorkflowNotFoundError,
@@ -38,6 +39,7 @@ from services.errors.app import (
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from tasks.app_generate.workflow_execute_task import AppExecutionParams
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 """
 Comprehensive unit tests for services.app_generate_service.AppGenerateService.
@@ -165,6 +167,7 @@ def _make_workflow(
 
 @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
 @pytest.mark.parametrize("selection", ["historical", "republished"])
+@pytest.mark.parametrize("source", [InvokeFrom.SERVICE_API, InvokeFrom.MCP])
 def test_selected_workflow_rechecks_service_api_personal_auth(
     app: Flask,
     sqlite_engine: Engine,
@@ -172,6 +175,7 @@ def test_selected_workflow_rechecks_service_api_personal_auth(
     monkeypatch: pytest.MonkeyPatch,
     mode: AppMode,
     selection: str,
+    source: InvokeFrom,
 ) -> None:
     monkeypatch.setitem(db._app_engines, app, {None: sqlite_engine})
     app_model = _make_app(mode)
@@ -188,7 +192,7 @@ def test_selected_workflow_rechecks_service_api_personal_auth(
     sqlite_session.add_all([app_model, safe_workflow, protected_workflow])
     sqlite_session.commit()
 
-    admitted_workflow = AppGenerateService._get_workflow(app_model, InvokeFrom.SERVICE_API, session=sqlite_session)
+    admitted_workflow = AppGenerateService._get_workflow(app_model, source, session=sqlite_session)
     assert admitted_workflow.id == safe_workflow.id
     if selection == "republished":
         app_model.workflow_id = protected_workflow.id
@@ -197,7 +201,7 @@ def test_selected_workflow_rechecks_service_api_personal_auth(
     with pytest.raises(ServiceApiEndUserAuthError, match="Service API end-user access is unavailable"):
         AppGenerateService._get_workflow(
             app_model,
-            InvokeFrom.SERVICE_API,
+            source,
             protected_workflow.id if selection == "historical" else None,
             session=sqlite_session,
         )
@@ -207,6 +211,28 @@ def test_selected_workflow_rechecks_service_api_personal_auth(
             app_model, invoke_from, protected_workflow.id, session=sqlite_session
         )
         assert selected.id == protected_workflow.id
+
+
+@pytest.mark.parametrize("source", [InvokeFrom.SERVICE_API, InvokeFrom.MCP])
+def test_api_source_suspension_denies_before_generation(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, source: InvokeFrom
+) -> None:
+    app_model = _make_app(AppMode.WORKFLOW)
+
+    def deny_suspended(*, tenant_id: str, app_id: str) -> None:
+        assert (tenant_id, app_id) == (app_model.tenant_id, app_model.id)
+        raise AppDeploymentSuspendedError()
+
+    monkeypatch.setattr(ags_module, "ensure_built_in_not_suspended", deny_suspended)
+    with pytest.raises(AppDeploymentSuspendedError):
+        AppGenerateService(knowledge_retrieval=make_knowledge_retriever()).generate(
+            app_model=app_model,
+            user=_make_user(),
+            args={"inputs": {}},
+            invoke_from=source,
+            streaming=False,
+            session=sqlite_session,
+        )
 
 
 class _RateLimitRedis:
@@ -687,7 +713,7 @@ class TestAppGenerateServiceCases:
 
         @pytest.mark.parametrize(
             "invoke_from",
-            [InvokeFrom.OPENAPI, InvokeFrom.SERVICE_API, InvokeFrom.WEB_APP],
+            [InvokeFrom.OPENAPI, InvokeFrom.SERVICE_API, InvokeFrom.MCP, InvokeFrom.WEB_APP],
         )
         @pytest.mark.parametrize("node_type", ["trigger-plugin", "trigger-schedule", "trigger-webhook"])
         def test_trigger_workflow_rejects_manual_service_surfaces(
