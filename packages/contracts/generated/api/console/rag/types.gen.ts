@@ -144,6 +144,11 @@ export type RagPipelineTransformResponse = {
   status: string
 }
 
+export type DatasetConcurrentUpdateError = ErrorResponse & {
+  code: 'dataset_concurrent_update'
+  status: 409
+}
+
 export type WorkflowRunPaginationResponse = {
   data: Array<WorkflowRunForListResponse>
   has_more: boolean
@@ -372,11 +377,6 @@ export type RagPipelinePublishedWorkflowResponse = WorkflowResponse | null
 export type RagPipelineWorkflowPublishResponse = {
   created_at: number
   result: string
-}
-
-export type DatasetConcurrentUpdateError = ErrorResponse & {
-  code: 'dataset_concurrent_update'
-  status: 409
 }
 
 export type DatasourceContentPreviewPayload = {
@@ -1010,6 +1010,7 @@ export type DeleteRagPipelineCustomizedTemplatesByTemplateIdData = {
 }
 
 export type DeleteRagPipelineCustomizedTemplatesByTemplateIdErrors = {
+  404: ErrorResponse
   default: ErrorResponse
 }
 
@@ -1033,6 +1034,7 @@ export type PatchRagPipelineCustomizedTemplatesByTemplateIdData = {
 }
 
 export type PatchRagPipelineCustomizedTemplatesByTemplateIdErrors = {
+  404: ErrorResponse
   default: ErrorResponse
 }
 
@@ -1078,6 +1080,7 @@ export type PostRagPipelineDatasetData = {
 }
 
 export type PostRagPipelineDatasetErrors = {
+  400: RagPipelineImportResponse | ErrorResponse
   default: ErrorResponse
 }
 
@@ -1288,6 +1291,7 @@ export type PostRagPipelinesTransformDatasetsByDatasetIdData = {
 
 export type PostRagPipelinesTransformDatasetsByDatasetIdErrors = {
   404: ErrorResponse
+  409: DatasetConcurrentUpdateError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -1312,6 +1316,7 @@ export type PostRagPipelinesByPipelineIdCustomizedPublishData = {
 
 export type PostRagPipelinesByPipelineIdCustomizedPublishErrors = {
   404: PipelineNotFoundError | ErrorResponse
+  409: DatasetConcurrentUpdateError | ErrorResponse
   default: ErrorResponse
 }
 

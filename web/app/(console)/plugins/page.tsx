@@ -7,8 +7,11 @@ import {
   parseMarketplacePluginId,
   shouldResolveInstallCategoryRedirect,
 } from '@/app/components/plugins/plugin-routes'
+import {
+  fetchMarketplacePluginByIdentifier,
+  fetchMarketplacePluginDetail,
+} from '@/features/marketplace/lookups'
 import { redirect } from '@/next/navigation'
-import { fetchManifestFromMarketPlace, fetchPluginInfoFromMarketPlace } from '@/service/plugins'
 
 type PluginListProps = {
   searchParams?: Promise<LegacyPluginsSearchParams>
@@ -18,8 +21,8 @@ const fetchPluginCategoryFromMarketplace = async (packageId: string) => {
   try {
     const pluginId = parseMarketplacePluginId(packageId)
     const payload = pluginId
-      ? await fetchPluginInfoFromMarketPlace(pluginId)
-      : await fetchManifestFromMarketPlace(packageId)
+      ? await fetchMarketplacePluginDetail(pluginId)
+      : await fetchMarketplacePluginByIdentifier(packageId)
 
     return payload.data?.plugin?.category
   } catch {

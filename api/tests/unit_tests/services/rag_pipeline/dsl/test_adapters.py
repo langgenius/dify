@@ -9,18 +9,13 @@ from core.plugin.entities.plugin import PluginDependency
 from domain.rag_pipeline.errors import InvalidPipelineDslError, PipelineDslWorkflowError
 from services.dsl_source import YamlUrlFetchError
 from services.plugin.dependencies_analysis import UndeclarablePluginError
-from services.rag_pipeline.dsl import adapters as dsl_adapters
 from services.rag_pipeline.dsl.adapters import (
     KnowledgeConfigurationSettingsReader,
     PluginPipelineDependencies,
     RemoteDslSourceFetcher,
-    restrict_pipeline_dataset_to_creator,
 )
 from services.rag_pipeline.dsl.contracts import WorkflowDependencySource
 from services.rag_pipeline.dsl.errors import PipelineDslSourceError, PipelineExportError
-from services.rbac.contracts import RBACResourceType, ReplaceMemberBindings
-from tests.helpers.unit.config_override import config_overrides_context
-from tests.helpers.unit.services.pipeline_dsl_fakes import ACCOUNT_ID, WORKSPACE_ID, request_context
 
 MARKETPLACE_DEPENDENCY = {
     "type": "marketplace",
@@ -172,49 +167,6 @@ class _Dependencies:
 @pytest.fixture
 def dependencies() -> _Dependencies:
     return _Dependencies()
-
-
-class TestRestrictPipelineDatasetToCreator:
-    """Regression guard for #42430: this path bypasses the dataset service, so the creator is bound here."""
-
-    @staticmethod
-    def _record_rbac_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[object, ...]]:
-        calls: list[tuple[object, ...]] = []
-
-        def replace_whitelist(*args: object) -> None:
-            calls.append(("replace_whitelist", *args))
-
-        def sync_creator(*args: object) -> None:
-            calls.append(("sync_creator", *args))
-
-        monkeypatch.setattr(dsl_adapters.RBACService.DatasetAccess, "replace_whitelist", replace_whitelist)
-        monkeypatch.setattr(dsl_adapters, "try_sync_creator_access_policy_member_bindings", sync_creator)
-        return calls
-
-    def test_the_whitelist_is_replaced_and_then_the_creator_bound(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        calls = self._record_rbac_calls(monkeypatch)
-
-        with config_overrides_context(RBAC_ENABLED=True):
-            restrict_pipeline_dataset_to_creator(request_context(), "dataset-1")
-
-        assert calls == [
-            (
-                "replace_whitelist",
-                WORKSPACE_ID,
-                ACCOUNT_ID,
-                "dataset-1",
-                ReplaceMemberBindings(automatic_include_workspace_members=False),
-            ),
-            ("sync_creator", WORKSPACE_ID, ACCOUNT_ID, RBACResourceType.DATASET, "dataset-1"),
-        ]
-
-    def test_nothing_is_called_without_rbac(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        calls = self._record_rbac_calls(monkeypatch)
-
-        with config_overrides_context(RBAC_ENABLED=False):
-            restrict_pipeline_dataset_to_creator(request_context(), "dataset-1")
-
-        assert calls == []
 
 
 class TestDeclaredDependencies:

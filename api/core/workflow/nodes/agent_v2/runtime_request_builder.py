@@ -38,6 +38,7 @@ from dify_agent.layers.user_prompt import DifyUserPromptImageConfig
 from dify_agent.protocol import CreateRunRequest
 from dify_agent.protocol.knowledge_fs import KnowledgeFsError
 from dify_agent.protocol.snapshot import SessionSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import OperationalError
 
@@ -95,7 +96,7 @@ from .dify_tools_builder import (
     WorkflowAgentDifyToolsBuildError,
     WorkflowAgentToolLayers,
 )
-from .output_failure_orchestrator import retry_idempotency_key
+from .output_failure_orchestrator import FailedOutput, retry_idempotency_key
 from .runtime_feature_manifest import build_runtime_feature_manifest
 from .tool_snapshot import AgentRuntimeToolDefinition, build_runtime_tool_definitions
 
@@ -148,6 +149,9 @@ class WorkflowAgentRuntimeBuildContext:
     # idempotency key so the backend treats each retry as a fresh request.
     attempt: int = 0
     session_snapshot: SessionSnapshot | None = None
+    # Only output-validation retries inherit reservations and safe failure details.
+    initial_tool_call_limits: Mapping[str, ToolCallLimitSnapshot] | None = None
+    retry_failures: tuple[FailedOutput, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,6 +205,15 @@ class WorkflowAgentRuntimeRequestBuilder:
         workflow_context_prompt = self._build_workflow_context_prompt(context, effective_node_job)
         workflow_job_prompt = workflow_task_prompt or self._WORKFLOW_JOB_PROMPT_FALLBACK
         user_prompt = workflow_context_prompt or self._WORKFLOW_USER_PROMPT_FALLBACK
+        if context.attempt > 0 and context.retry_failures:
+            user_prompt = self._append_output_validation_feedback(user_prompt, context.retry_failures)
+        # The successful native attempt captured its current user content in
+        # history, including image parts. Do not introduce those parts again.
+        inherited_history = (
+            context.attempt > 0
+            and context.session_snapshot is not None
+            and bool(context.session_snapshot.layers.get("history", {}).get("messages"))
+        )
         try:
             tool_layers = self._build_tool_layers(
                 tenant_id=context.dify_context.tenant_id,
@@ -296,7 +309,9 @@ class WorkflowAgentRuntimeRequestBuilder:
                 agent_soul_prompt=soul_prompt or None,
                 workflow_node_job_prompt=workflow_job_prompt,
                 user_prompt=user_prompt,
-                user_images=self._build_user_images(
+                user_images=[]
+                if inherited_history
+                else self._build_user_images(
                     context,
                     effective_node_job.previous_node_output_refs,
                     supports_vision="vision" in model_profile.supported_modalities,
@@ -312,6 +327,7 @@ class WorkflowAgentRuntimeRequestBuilder:
                 include_shell=dify_config.AGENT_SHELL_ENABLED,
                 shell_config=shell_config,
                 session_snapshot=context.session_snapshot,
+                initial_tool_call_limits=dict(context.initial_tool_call_limits or {}),
                 idempotency_key=self._idempotency_key(context),
                 metadata=metadata,
             )
@@ -332,6 +348,22 @@ class WorkflowAgentRuntimeRequestBuilder:
                 else ()
             ),
             tool_labels={name: label.copy() for name, label in tool_layers.tool_labels.items()},
+        )
+
+    @staticmethod
+    def _append_output_validation_feedback(user_prompt: str, failures: Sequence[FailedOutput]) -> str:
+        """Append safe checker diagnostics only, never the rejected output payload."""
+        diagnostics = [
+            {"field": failure.declared.name, "expected_type": failure.declared.type.value, "reason": failure.reason}
+            for failure in failures
+        ]
+        return (
+            f"{user_prompt}\n\n"
+            "The previous attempt's structured output failed workflow output validation:\n"
+            f"{json.dumps(diagnostics, ensure_ascii=False)}\n"
+            "Use the existing conversation context and tool results to correct the failed fields and submit "
+            "the complete valid structured output again. "
+            "Call tools only when necessary and within their remaining limits."
         )
 
     @staticmethod

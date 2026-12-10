@@ -73,6 +73,7 @@ from services.knowledge.dataset_access import DatasetAccessService
 @dataclass(frozen=True, slots=True)
 class DataSourceServices:
     providers: DatasourceProviderService
+    credentials: ActorAwareDatasourceCredentialGateway
     auth: DatasourceAuthService
     website_crawl: WebsiteCrawlService
     website_sources: "WebsiteSourceServices"
@@ -108,9 +109,11 @@ def build_data_source_credentials(*, database_client: sessionmaker[Session]) -> 
         oauth_handler=oauth_handler,
     )
     refresh_lock = RedisCredentialRefreshLock(client=redis_client)
-    actor = ActorAwareDatasourceCredentialGateway(
-        credentials=credentials, codec=codec, refresher=refresher, refresh_lock=refresh_lock
-    )
+
+    def requires_credentials(workspace_id: str, provider: str, plugin_id: str) -> bool:
+        declaration = provider_manager.fetch_datasource_provider(workspace_id, f"{plugin_id}/{provider}").declaration
+        return bool(declaration.credentials_schema or declaration.oauth_schema)
+
     return DataSourceCredentials(
         store=credentials,
         plugin_manager=provider_manager,
@@ -123,7 +126,13 @@ def build_data_source_credentials(*, database_client: sessionmaker[Session]) -> 
             provider_manager=provider_manager,
             request_actor_id=current_request_actor_id,
         ),
-        actor=actor,
+        actor=ActorAwareDatasourceCredentialGateway(
+            requires_credentials=requires_credentials,
+            credentials=credentials,
+            codec=codec,
+            refresher=refresher,
+            refresh_lock=refresh_lock,
+        ),
         stored=TrustedStoredDatasourceCredentialGateway(
             credentials=credentials, codec=codec, refresher=refresher, refresh_lock=refresh_lock
         ),
@@ -151,6 +160,7 @@ def build_data_source_services(
         credentials=DatasourceCredentialGateway(datasource_credentials=credentials.providers), documents=documents
     )
     return DataSourceServices(
+        credentials=credentials.actor,
         providers=credentials.providers,
         auth=DatasourceAuthService(
             store=credentials.store,

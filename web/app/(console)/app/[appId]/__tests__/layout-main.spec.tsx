@@ -428,7 +428,7 @@ describe('AppDetailLayout', () => {
     expect(mockRedirect).not.toHaveBeenCalled()
   })
 
-  it('redirects evaluation when the workflow is unpublished', async () => {
+  it('allows layout viewers to preview evaluation for an unpublished workflow', async () => {
     mockPathname = '/app/app-1/evaluation'
     mockAppResponse.mockResolvedValue(
       createAppDetail({ permission_keys: [AppACLPermission.ViewLayout], workflow: null }),
@@ -440,8 +440,8 @@ describe('AppDetailLayout', () => {
       </AppDetailLayout>,
     )
 
-    await waitFor(() => expect(mockRedirect).toHaveBeenCalledWith('/app/app-1/workflow'))
-    expect(screen.queryByText('App page content')).not.toBeInTheDocument()
+    await waitForAppContent()
+    expect(mockRedirect).not.toHaveBeenCalled()
   })
 
   it('redirects evaluation when layout view permission is missing', async () => {

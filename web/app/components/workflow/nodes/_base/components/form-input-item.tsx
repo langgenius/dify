@@ -25,7 +25,6 @@ import ModelParameterModal from '@/app/components/plugins/plugin-detail-panel/mo
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { ToolDatePicker } from '@/app/components/tools/parameters/tool-date-picker'
 import { ToolDateRangePicker } from '@/app/components/tools/parameters/tool-date-range-picker'
-import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
 import MixedVariableTextInput from '@/app/components/workflow/nodes/tool/components/mixed-variable-text-input'
 import { VarType } from '@/app/components/workflow/types'
@@ -48,6 +47,7 @@ import {
 } from './form-input-item.helpers'
 import { JsonEditorField, MultiSelectField } from './form-input-item.sections'
 import FormInputTypeSwitch from './form-input-type-switch'
+import VarReferencePicker from './variable/var-reference-picker'
 
 type Props = {
   readOnly: boolean

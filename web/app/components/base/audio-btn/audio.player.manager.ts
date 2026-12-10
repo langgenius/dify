@@ -1,4 +1,4 @@
-import { AudioPlayer } from '@/app/components/base/audio-btn/audio'
+import { AudioPlayer } from './audio'
 
 declare global {
   // oxlint-disable-next-line typescript/consistent-type-definitions -- TypeScript global declaration merging requires an interface rather than a type alias.

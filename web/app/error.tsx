@@ -3,8 +3,8 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { useQueryErrorResetBoundary } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { FullScreenLoading } from '@/app/components/full-screen-loading'
 import { isUnauthorizedError } from '@/service/http-error'
+import { FullScreenLoading } from './components/full-screen-loading'
 
 type Props = {
   error: Error & { digest?: string }

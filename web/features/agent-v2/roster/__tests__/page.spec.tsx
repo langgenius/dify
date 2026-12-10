@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithConsoleQuery as renderWithoutUrlState } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -36,6 +36,26 @@ vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path: string) => path,
 }))
 
+const permissions = vi.hoisted(() => ({ canImport: true }))
+vi.mock('@/features/agent-v2/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/agent-v2/permissions')>()),
+  useCanCreateAgents: () => true,
+  useCanImportAgents: () => permissions.canImport,
+}))
+
+vi.mock('@/next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}))
+
+vi.mock('@/features/app-creation/dsl-dialog', () => ({
+  default: ({ open, droppedFile }: { open: boolean; droppedFile?: File }) =>
+    open ? (
+      <div role="dialog" aria-label="app.importApp">
+        {droppedFile?.name}
+      </div>
+    ) : null,
+}))
+
 vi.mock('../components/agent-roster-list', () => ({
   AgentRosterList: () => <div>Agent roster</div>,
 }))
@@ -57,6 +77,7 @@ describe('RosterPage', () => {
     queryValues.keyword = ''
     queryValues.sort_by = 'last_modified'
     queryValues.tag_ids = ''
+    permissions.canImport = true
     listAgents.mockReset().mockResolvedValue({
       data: [],
       has_more: false,
@@ -152,5 +173,52 @@ describe('RosterPage', () => {
     expect(
       screen.getByRole('radio', { name: 'agentRoster.roster.filters.drafts 0' }),
     ).toBeInTheDocument()
+  })
+
+  describe('importing a DSL file on the Dify roster', () => {
+    const dsl = () =>
+      new File(['version: 0.1.0\nkind: app\napp:\n  mode: agent'], 'researcher.yml', {
+        type: 'application/yaml',
+      })
+    const dataTransfer = (files: File[]) => ({ dataTransfer: { files, types: ['Files'] } })
+
+    it('opens the import dialog with the file dropped on the roster', async () => {
+      render(<RosterPage />)
+      expect(screen.queryByRole('dialog', { name: 'app.importApp' })).not.toBeInTheDocument()
+
+      fireEvent.drop(screen.getByText('Agent roster'), dataTransfer([dsl()]))
+
+      expect(await screen.findByRole('dialog', { name: 'app.importApp' })).toHaveTextContent(
+        'researcher.yml',
+      )
+    })
+
+    it('opens the same import dialog from the create menu', async () => {
+      const user = userEvent.setup()
+      render(<RosterPage />)
+
+      await user.click(screen.getByRole('button', { name: 'common.operation.create' }))
+      await user.click(screen.getByRole('menuitem', { name: /app\.importApp/ }))
+
+      expect(await screen.findByRole('dialog', { name: 'app.importApp' })).toBeEmptyDOMElement()
+    })
+
+    it('offers neither the drop nor the menu item without import permission', async () => {
+      const user = userEvent.setup()
+      permissions.canImport = false
+      render(<RosterPage />)
+      const roster = screen.getByText('Agent roster')
+
+      fireEvent.dragEnter(roster, dataTransfer([dsl()]))
+      expect(roster.closest('[data-dragging]')).toBeNull()
+      fireEvent.drop(roster, dataTransfer([dsl()]))
+      expect(screen.queryByRole('dialog', { name: 'app.importApp' })).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'common.operation.create' }))
+      expect(
+        screen.getByRole('menuitem', { name: 'app.newApp.startFromBlank' }),
+      ).toBeInTheDocument()
+      expect(screen.queryByRole('menuitem', { name: /app\.importApp/ })).not.toBeInTheDocument()
+    })
   })
 })

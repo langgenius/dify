@@ -1,6 +1,7 @@
 'use client'
 
 import type { CreateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { Hotkey } from '@tanstack/react-hotkeys'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -25,10 +26,8 @@ const DEFAULT_APP_KEYBINDINGS = {
 
 export type PromptAppMode = Extract<CreateAppPayload['mode'], 'workflow' | 'advanced-chat'>
 
-type CreateAppPromptDialogProps = {
-  show: boolean
+type CreateAppPromptDialogProps = Pick<DialogProps, 'open' | 'onOpenChange' | 'actionsRef'> & {
   mode: PromptAppMode
-  onClose: () => void
   onCreate: (prompt?: string) => void
   onCreateTemplate?: () => void
   isCreating: boolean
@@ -44,7 +43,7 @@ function StarterContent({
   disabled,
   isAppsFull,
   error,
-}: Omit<CreateAppPromptDialogProps, 'show' | 'onClose' | 'onCreateTemplate'>) {
+}: Omit<CreateAppPromptDialogProps, 'open' | 'onOpenChange' | 'actionsRef' | 'onCreateTemplate'>) {
   const { t } = useTranslation(['app', 'workflow', 'difyBuilder'])
   const formatForDisplay = useFormatForDisplay()
   const [prompt, setPrompt] = useState('')
@@ -256,16 +255,18 @@ function StarterContent({
 }
 
 export default function CreateAppPromptDialog({
-  show,
-  onClose,
+  open,
+  onOpenChange,
+  actionsRef,
   onCreateTemplate,
   ...props
 }: CreateAppPromptDialogProps) {
   const { t } = useTranslation(['app', 'difyBuilder'])
   return (
     <CreateAppDialogShell
-      show={show}
-      onClose={onClose}
+      open={open}
+      onOpenChange={onOpenChange}
+      actionsRef={actionsRef}
       title={
         props.mode === 'workflow'
           ? t(($) => $['newApp.starter.workflowTitle'], { ns: 'app' })
