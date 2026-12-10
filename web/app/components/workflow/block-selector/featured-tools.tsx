@@ -18,19 +18,20 @@ import {
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { TextLink } from '@/app/components/base/text-link'
 import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
 import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
 import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
-import Action from '@/app/components/workflow/block-selector/marketplace-plugin/action'
-import { useFeaturedToolsCollapsed } from '@/app/components/workflow/block-selector/storage'
+import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useGetLanguage } from '@/context/i18n'
 import Link from '@/next/link'
 import { formatNumber } from '@/utils/format'
-import { PluginCategoryEnum } from '../../plugins/types'
 import BlockIcon from '../block-icon'
 import { BlockEnum } from '../types'
+import Action from './marketplace-plugin/action'
 import { BlockSelectorPreviewCardContent } from './preview-card'
+import { useFeaturedToolsCollapsed } from './storage'
 import Tools from './tools'
 import { ToolType, ViewType } from './types'
 
@@ -128,7 +129,7 @@ const FeaturedTools = ({
       open={!isCollapsed}
       onOpenChange={(open) => setIsCollapsed(!open)}
     >
-      <CollapsibleTrigger className="group/collapsible -ms-2 flex min-h-0 w-fit touch-manipulation items-center justify-start gap-0 rounded-md px-2 py-1 text-start system-sm-medium text-text-secondary select-none hover:text-text-primary focus-visible:ring-inset data-panel-open:text-text-primary">
+      <CollapsibleTrigger className="group/collapsible -ms-2 flex min-h-0 w-fit touch-manipulation items-center justify-start gap-0 rounded-md px-2 py-1 text-start system-sm-medium text-text-secondary select-none hover:text-text-primary focus-visible:-outline-offset-2 data-panel-open:text-text-primary">
         <span className="system-xs-medium text-text-primary">
           {t(($) => $['tabs.featuredTools'], { ns: 'workflow' })}
         </span>
@@ -147,14 +148,9 @@ const FeaturedTools = ({
 
         {showEmptyState && (
           <p className="py-2 system-xs-regular text-text-tertiary">
-            <Link
-              className="text-text-accent"
-              href={marketplace.category(PluginCategoryEnum.tool)}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <TextLink href={marketplace.category(PluginCategoryEnum.tool)} target="_blank">
               {t(($) => $['tabs.noFeaturedPlugins'], { ns: 'workflow' })}
-            </Link>
+            </TextLink>
           </p>
         )}
 
@@ -197,7 +193,7 @@ const FeaturedTools = ({
           <Button
             variant="ghost"
             size="medium"
-            className="group mt-1 w-full justify-start ps-3 pe-2 text-start text-text-tertiary hover:text-text-secondary focus-visible:ring-inset"
+            className="group mt-1 w-full justify-start ps-3 pe-2 text-start text-text-tertiary hover:text-text-secondary focus-visible:-outline-offset-2"
             onClick={() => {
               setVisibleCount((count) => {
                 if (count >= maxAvailable) return INITIAL_VISIBLE_COUNT
@@ -281,7 +277,7 @@ function FeaturedToolUninstalledItem({
 
   const detailsLink = (
     <Link
-      className="flex h-full w-full min-w-0 items-center rounded-lg px-3 group-hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid focus-visible:outline-hidden"
+      className="flex h-full w-full min-w-0 items-center rounded-lg px-3 group-hover:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       href={marketplace.plugin(plugin)}
       target="_blank"
       rel="noopener noreferrer"

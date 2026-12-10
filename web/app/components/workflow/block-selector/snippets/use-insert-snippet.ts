@@ -480,7 +480,7 @@ export const useInsertSnippet = () => {
           data: {
             ...node.data,
             selected: false,
-            ...(nodesConnectedSourceOrTargetHandleIdsMap[node.id] ?? {}),
+            ...nodesConnectedSourceOrTargetHandleIdsMap[node.id],
             _children:
               parentNode?.id === node.id
                 ? [
@@ -521,7 +521,7 @@ export const useInsertSnippet = () => {
             zIndex: shouldMoveIntoParent || isNestedInSnippet ? NESTED_ELEMENT_Z_INDEX : 0,
             data: {
               ...node.data,
-              ...(nodesConnectedSourceOrTargetHandleIdsMap[node.id] ?? {}),
+              ...nodesConnectedSourceOrTargetHandleIdsMap[node.id],
               isInIteration: shouldMoveIntoParent ? isInIteration : node.data.isInIteration,
               isInLoop: shouldMoveIntoParent ? isInLoop : node.data.isInLoop,
               iteration_id:

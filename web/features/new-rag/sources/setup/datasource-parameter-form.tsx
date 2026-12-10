@@ -78,9 +78,8 @@ function DatasourceParameterField({
     : localizedDatasourceText(parameter.placeholder, i18n.language, '')
   const invalid = Boolean(
     (parameter.required && (value === undefined || (typeof value === 'string' && !value.trim()))) ||
-    invalidDatasourceParameters([parameter], {
-      ...(value === undefined ? {} : { [parameter.name]: value }),
-    }).length,
+    invalidDatasourceParameters([parameter], value === undefined ? {} : { [parameter.name]: value })
+      .length,
   )
   const showError = touched && invalid
   const error = showError

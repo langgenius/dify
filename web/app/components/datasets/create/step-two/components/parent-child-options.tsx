@@ -1,14 +1,13 @@
 'use client'
 
 import type { PreProcessingRule } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC, MouseEventHandler } from 'react'
+import type { MouseEventHandler } from 'react'
 import type { ParentChildConfig } from '../hooks/use-segmentation-state'
 import type { ParentMode, SummaryIndexSetting as SummaryIndexSettingType } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { RiSearchEyeLine } from '@remixicon/react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import RadioCard from '@/app/components/base/radio-card'
@@ -26,7 +25,7 @@ type TextLabelProps = {
   children: React.ReactNode
 }
 
-const TextLabel: FC<TextLabelProps> = ({ children }) => {
+const TextLabel = ({ children }: TextLabelProps) => {
   return <label className="system-sm-semibold text-text-secondary">{children}</label>
 }
 
@@ -53,7 +52,7 @@ type ParentChildOptionsProps = {
   showSummaryIndexSetting?: boolean
 }
 
-export const ParentChildOptions: FC<ParentChildOptionsProps> = ({
+export const ParentChildOptions = ({
   parentChildConfig,
   rules,
   summaryIndexSetting,
@@ -71,7 +70,7 @@ export const ParentChildOptions: FC<ParentChildOptionsProps> = ({
   onPreview,
   onReset,
   showSummaryIndexSetting,
-}) => {
+}: ParentChildOptionsProps) => {
   const { t } = useTranslation(['datasetCreation'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
@@ -101,7 +100,7 @@ export const ParentChildOptions: FC<ParentChildOptionsProps> = ({
       actions={
         <>
           <Button variant="secondary-accent" onClick={onPreview}>
-            <RiSearchEyeLine className="size-4" />
+            <span aria-hidden="true" className="i-ri-search-eye-line size-4" />
             {t(($) => $['stepTwo.previewChunk'], { ns: 'datasetCreation' })}
           </Button>
           <Button variant="ghost" onClick={onReset}>

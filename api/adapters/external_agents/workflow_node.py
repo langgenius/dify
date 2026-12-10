@@ -39,6 +39,7 @@ from graphon.variables.segments import ArrayFileSegment, FileSegment
 from models.external_agent import ExternalAgentCommand
 from models.external_agent_trace import ExternalAgentDataTombstone
 from models.workflow import WorkflowNodeExecutionModel, WorkflowPause, WorkflowRun
+from services.agent.prompt_mentions import MentionKind, parse_prompt_mentions
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE, ExternalOrigin
 from services.external_agents.execution_usage import ExternalExecutionUsageQuery
 from services.external_agents.file_profile import render_task_value
@@ -203,13 +204,42 @@ def ensure_supported_workflow_owner(context: DifyRunContext, root_app_id: str | 
         )
 
 
-def task_parts(task: str, pool) -> tuple[dict, ...]:
-    """Keep typed files as ordered authorized references; render all other values as text."""
+def _render_task_output_mentions(text: str, output_fields: Mapping[str, OutputField]) -> str:
+    """Expand editor output markers in a literal slice of the stored task.
+
+    Known fields use the admitted declaration's name and type. A stale output
+    mention degrades to readable text without declaring another field.
+    """
+    chunks: list[str] = []
+    offset = 0
+    for mention in parse_prompt_mentions(text):
+        if mention.kind == MentionKind.OUTPUT:
+            chunks.append(text[offset : mention.start])
+            field = output_fields.get(mention.ref_id)
+            if field is None:
+                chunks.append(mention.label or mention.ref_id)
+            else:
+                field_type = field.kind.value
+                if field.item is not None:
+                    field_type = f"{field_type}[{field.item.kind.value}]"
+                chunks.append(f"{field.name} ({field_type})")
+            offset = mention.end
+    chunks.append(text[offset:])
+    return "".join(chunks)
+
+
+def task_parts(task: str, pool, *, output_fields: Sequence[OutputField] = ()) -> tuple[dict, ...]:
+    """Build ordered Parts from the stored task, its declarations, and the current pool.
+
+    Output mentions in authored text are rendered once. Variable values remain
+    literal, and typed files remain ordered references subject to authorization.
+    """
+    fields_by_name = {field.name: field for field in output_fields}
     parts: list[dict] = []
     offset = 0
     for match in WORKFLOW_VARIABLE_PATTERN.finditer(task):
         if match.start() > offset:
-            parts.append({"text": task[offset : match.start()]})
+            parts.append({"text": _render_task_output_mentions(task[offset : match.start()], fields_by_name)})
         selector = tuple(part.strip() for part in match.group(1).split("."))
         segment = pool.get(selector)
         if segment is None:
@@ -219,9 +249,11 @@ def task_parts(task: str, pool) -> tuple[dict, ...]:
             for file in files:
                 kind = {
                     FileTransferMethod.LOCAL_FILE: "upload",
+                    FileTransferMethod.REMOTE_URL: "upload",
                     FileTransferMethod.TOOL_FILE: "tool",
                     FileTransferMethod.DATASOURCE_FILE: "datasource",
                 }.get(file.transfer_method)
+                # A remote URL has a related ID only when backed by a stored copy.
                 if kind is None or not file.related_id:
                     raise RuntimeError("invalid_file_reference", "A Task file must be an admitted stored typed File.")
                 parts.append({"fileRef": {"file_id": file.related_id, "kind": kind}})
@@ -229,7 +261,7 @@ def task_parts(task: str, pool) -> tuple[dict, ...]:
             parts.append({"text": render_task_value(segment.value)})
         offset = match.end()
     if offset < len(task):
-        parts.append({"text": task[offset:]})
+        parts.append({"text": _render_task_output_mentions(task[offset:], fields_by_name)})
     return tuple(parts or ({"text": ""},))
 
 
@@ -390,6 +422,7 @@ class ExternalAgentNode(Node[ExternalAgentNodeData]):
                     "error_strategy": self.error_strategy.value if self.error_strategy else None,
                     "defaults": self.default_value_dict,
                 }
+            output_fields = binding.job.output_fields()
             draft = InvocationDraft(
                 invocation_id=str(uuid4()),
                 agent_id=binding.agent_id or "",
@@ -397,9 +430,9 @@ class ExternalAgentNode(Node[ExternalAgentNodeData]):
                 message_id=str(uuid4()),
                 parts=existing.parts
                 if existing is not None
-                else task_parts(binding.job.agent_task, self.runtime_state.variable_pool),
+                else task_parts(binding.job.agent_task, self.runtime_state.variable_pool, output_fields=output_fields),
                 policy=binding.job.external_wait.policy(),
-                declared_outputs=binding.job.output_fields(),
+                declared_outputs=output_fields,
                 job=grants,
             )
             result = self._runtime.enter(scope, draft)
@@ -429,7 +462,7 @@ class ExternalAgentNode(Node[ExternalAgentNodeData]):
                 values = result.outputs or {}
                 outputs = {
                     field.name: _graph_value(values[field.name], field)
-                    for field in binding.job.output_fields()
+                    for field in output_fields
                     if field.name in values
                 }
                 yield StreamCompletedEvent(

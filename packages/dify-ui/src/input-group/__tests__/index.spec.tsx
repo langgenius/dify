@@ -1,8 +1,10 @@
 import * as React from 'react'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
-import { Field, FieldLabel } from '../../field'
+import { Field, FieldDescription, FieldError, FieldLabel } from '../../field'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '../../popover'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../index'
 
@@ -66,12 +68,14 @@ describe('InputGroup', () => {
     )
     const group = screen.getByTestId('group')
     const input = screen.getByRole('textbox', { name: 'API key' })
-    const restingBoxShadow = getComputedStyle(group.element()).boxShadow
+    const restingOutlineStyle = getComputedStyle(group.element()).outlineStyle
 
     await userEvent.keyboard('{Tab}')
 
     await expect.element(input).toHaveFocus()
-    await expect.poll(() => getComputedStyle(group.element()).boxShadow).not.toBe(restingBoxShadow)
+    await expect
+      .poll(() => getComputedStyle(group.element()).outlineStyle)
+      .not.toBe(restingOutlineStyle)
   })
 
   it('should preserve an interactive add-on as the focus owner', async () => {
@@ -90,15 +94,19 @@ describe('InputGroup', () => {
     const input = screen.getByRole('textbox', { name: 'API key' })
     const copyButton = screen.getByRole('button', { name: 'Copy' })
     const group = screen.getByTestId('group')
-    const restingBoxShadow = getComputedStyle(group.element()).boxShadow
+    const restingOutlineStyle = getComputedStyle(group.element()).outlineStyle
 
     await input.click()
-    await expect.poll(() => getComputedStyle(group.element()).boxShadow).not.toBe(restingBoxShadow)
+    await expect
+      .poll(() => getComputedStyle(group.element()).outlineStyle)
+      .not.toBe(restingOutlineStyle)
 
     await copyButton.click()
 
     await expect.element(copyButton).toHaveFocus()
-    await expect.poll(() => getComputedStyle(group.element()).boxShadow).toBe(restingBoxShadow)
+    await expect
+      .poll(() => getComputedStyle(group.element()).outlineStyle)
+      .toBe(restingOutlineStyle)
     expect(onCopy).toHaveBeenCalledTimes(1)
   })
 
@@ -150,7 +158,7 @@ describe('InputGroup', () => {
   })
 })
 
-describe('Invalid focus colors', () => {
+describe('InputGroup invalid focus colors', () => {
   it.each(['light', 'dark'])(
     'preserves error colors through keyboard and pointer focus in %s',
     async (theme) => {
@@ -176,13 +184,15 @@ describe('Invalid focus colors', () => {
           return [style.borderTopColor, style.backgroundColor]
         }
         const restingColors = colors()
-        const restingShadow = getComputedStyle(surface).boxShadow
+        const restingOutlineStyle = getComputedStyle(surface).outlineStyle
         await screen.getByRole('button', { name: 'Before' }).click()
         await userEvent.keyboard('{Tab}')
         await expect.element(input).toHaveFocus()
         await expect.element(input).toHaveAttribute('aria-invalid', 'true')
         await expect.poll(colors).toEqual(restingColors)
-        await expect.poll(() => getComputedStyle(surface).boxShadow).not.toBe(restingShadow)
+        await expect
+          .poll(() => getComputedStyle(surface).outlineStyle)
+          .not.toBe(restingOutlineStyle)
         await input.click()
         await expect.poll(colors).toEqual(restingColors)
       } finally {
@@ -190,4 +200,61 @@ describe('Invalid focus colors', () => {
       }
     },
   )
+})
+
+describe('InputGroup interactive flows', () => {
+  it('associates FieldError as the accessible description when invalid', async () => {
+    const screen = await render(
+      <Field invalid className="w-80">
+        <FieldLabel>Repository URL</FieldLabel>
+        <InputGroup>
+          <InputGroupInput defaultValue="invalid repository" />
+          <InputGroupAddon className="pe-0">https://</InputGroupAddon>
+        </InputGroup>
+        <FieldError match>Please enter a valid repository URL.</FieldError>
+      </Field>,
+    )
+
+    const input = screen.getByRole('textbox', { name: 'Repository URL' })
+    await input.click()
+    await expect.element(input).toHaveFocus()
+    await expect.element(input).toHaveAttribute('aria-invalid', 'true')
+    await expect.element(input).toHaveAccessibleDescription('Please enter a valid repository URL.')
+  })
+})
+
+describe('accessibility', () => {
+  it('has no axe violations across prefix, action, and invalid states in light and dark themes', async () => {
+    await expectA11yThemes(() => (
+      <div className="grid w-80 gap-4">
+        <Field name="repositoryUrl">
+          <FieldLabel>Repository URL</FieldLabel>
+          <InputGroup>
+            <InputGroupInput placeholder="github.com/langgenius/dify" />
+            <InputGroupAddon className="pe-0">https://</InputGroupAddon>
+          </InputGroup>
+          <FieldDescription>Fixed prefix is not part of the input value.</FieldDescription>
+        </Field>
+        <Field name="apiKey">
+          <FieldLabel>API key</FieldLabel>
+          <InputGroup>
+            <InputGroupInput value="sk-test" readOnly />
+            <InputGroupAddon align="inline-end">
+              <Button type="button" size="small" variant="tertiary">
+                Copy
+              </Button>
+            </InputGroupAddon>
+          </InputGroup>
+        </Field>
+        <Field name="invalidUrl" invalid>
+          <FieldLabel>Invalid URL</FieldLabel>
+          <InputGroup>
+            <InputGroupInput defaultValue="invalid repository" />
+            <InputGroupAddon className="pe-0">https://</InputGroupAddon>
+          </InputGroup>
+          <FieldError match>Please enter a valid repository URL.</FieldError>
+        </Field>
+      </div>
+    ))
+  })
 })

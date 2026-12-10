@@ -1,6 +1,7 @@
 import type { ExternalAgentWorkflowPreviewNodeData } from '../types'
 import type { Shape as WorkflowStoreShape } from '@/app/components/workflow/store/workflow'
 import type { WorkflowDataUpdater } from '@/app/components/workflow/types'
+import type { Locale } from '@/i18n/locale'
 import type { consoleClient } from '@/service/console'
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
@@ -12,12 +13,14 @@ import { FeaturesProvider } from '@/app/components/base/features/context'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
 import DatasetsDetailProvider from '@/app/components/workflow/datasets-detail-store/provider'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
+import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { BlockEnum, InputVarType, VarType } from '@/app/components/workflow/types'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import app from '@/i18n/locales/en-US/app.json'
 import common from '@/i18n/locales/en-US/common.json'
+import navigation from '@/i18n/locales/en-US/navigation.json'
 import workflowAgent from '@/i18n/locales/en-US/workflow-agent.json'
 import workflowDebug from '@/i18n/locales/en-US/workflow-debug.json'
 import workflow from '@/i18n/locales/en-US/workflow.json'
@@ -45,6 +48,7 @@ export function createExternalAgentWorkflowGraph({
     desc: '',
     selected: true,
     ...createExternalAgentWorkflowPreviewData(agent),
+    ...(withErrorBranches ? { error_strategy: ErrorHandleTypeEnum.failBranch } : {}),
     agent_binding: {
       binding_type: 'roster_agent',
       agent_id: agent.id,
@@ -127,17 +131,22 @@ export function createExternalAgentWorkflowGraph({
 export async function renderExternalAgentWorkflow({
   graph,
   name = 'Contract Review Agent',
+  locale = 'en-US',
   initialStoreState = {},
 }: {
   graph?: WorkflowDataUpdater
   name?: string
+  locale?: Locale
   initialStoreState?: Partial<WorkflowStoreShape>
 } = {}) {
   await page.viewport(1280, 1000)
   const i18n = createInstance()
   await i18n.init({
-    lng: 'en-US',
-    resources: { 'en-US': { agentRoster, app, common, workflowAgent, workflowDebug, workflow } },
+    lng: locale,
+    fallbackLng: 'en-US',
+    resources: {
+      'en-US': { agentRoster, app, common, navigation, workflowAgent, workflowDebug, workflow },
+    },
     keySeparator: false,
     interpolation: { escapeValue: false },
   })
@@ -196,24 +205,29 @@ export async function renderExternalAgentWorkflow({
   }
 }
 
-export function createSerializedWorkflowDraftStorage() {
+export function createSerializedWorkflowDraftStorage({
+  rebindEpoch,
+}: { rebindEpoch?: string } = {}) {
   let saved = JSON.stringify(createWorkflowResponseFixture())
   let revision = 0
   const save: typeof consoleClient.apps.byAppId.workflows.draft.post = async ({ body }) => {
     const graph = JSON.parse(JSON.stringify(body.graph)) as WorkflowDataUpdater
     ++revision
     graph.nodes = graph.nodes.map((node) => {
-      if (
-        !isExternalAgentWorkflowPreviewData(node.data) ||
-        !node.data.agent_binding?.agent_id ||
-        node.data.agent_binding.binding_epoch
-      )
-        return node
+      if (!isExternalAgentWorkflowPreviewData(node.data)) return node
+      const binding = node.data.agent_binding
+      if (!binding?.agent_id) return node
+      const asset = workflowExternalAgents.find((agent) => agent.id === binding.agent_id)
+      if (asset && binding.binding_epoch) return node
       return {
         ...node,
         data: {
           ...node.data,
-          agent_binding: { ...node.data.agent_binding, binding_epoch: `server-epoch-${revision}` },
+          agent_binding: {
+            ...binding,
+            agent_id: asset?.id ?? null,
+            binding_epoch: asset ? `server-epoch-${revision}` : null,
+          },
         },
       }
     })
@@ -231,28 +245,53 @@ export function createSerializedWorkflowDraftStorage() {
           message: 'Stale draft hash',
         })
       const graph = draft.graph as WorkflowDataUpdater
-      graph.nodes = graph.nodes.map((node) =>
-        node.id === params.node_id
-          ? {
-              ...node,
-              data: {
-                ...node.data,
-                agent_binding: {
-                  binding_type: 'roster_agent',
-                  agent_id: body.target_agent_id,
-                  binding_epoch: `epoch-${revision}`,
-                },
+      const source = graph.nodes.find((node) => node.id === params.node_id)
+      const original =
+        source && isExternalAgentWorkflowPreviewData(source.data)
+          ? source.data.agent_binding?.original_reference
+          : undefined
+      const target = workflowExternalAgents.find((agent) => agent.id === body.target_agent_id)
+      if (!target) throw apiError({ status: 404, message: 'Agent not found' })
+      const bindingEpochs: Record<string, string> = {}
+      graph.nodes = graph.nodes.map((node) => {
+        if (!isExternalAgentWorkflowPreviewData(node.data)) return node
+        const binding = node.data.agent_binding
+        const reference = binding?.original_reference
+        const matchesOriginal =
+          original &&
+          reference?.workspace_id === original.workspace_id &&
+          reference?.agent_id === original.agent_id
+        if (
+          node.id !== params.node_id &&
+          !(body.include_matching && !binding?.agent_id && matchesOriginal)
+        )
+          return node
+        const epoch = rebindEpoch ?? `epoch-${revision}`
+        bindingEpochs[node.id] = epoch
+        return {
+          ...node,
+          data: {
+            ...node.data,
+            agent_binding: {
+              binding_type: 'roster_agent',
+              agent_id: target.id,
+              binding_epoch: epoch,
+              original_reference: {
+                workspace_id: target.tenant_id,
+                agent_id: target.id,
+                display_name: target.name,
               },
-            }
-          : node,
-      )
+            },
+          },
+        }
+      })
       const hash = `rebound-${++revision}`
       saved = JSON.stringify({ ...draft, graph, hash })
       return {
         workflow_id: draft.id,
         hash,
-        node_ids: [params.node_id],
-        binding_epochs: { [params.node_id]: `epoch-${revision - 1}` },
+        node_ids: Object.keys(bindingEpochs),
+        binding_epochs: bindingEpochs,
       }
     }
   return { save, read, rebind }

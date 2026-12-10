@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { LLMNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import {
@@ -11,8 +10,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useLayoutEffect, useRef } from 'react'
+import { memo, useCallback, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
@@ -46,7 +44,7 @@ const getModelSelectionKey = (
 ) =>
   `${source}:${environmentVariableName}:${provider}:${modelName}:${JSON.stringify(completionParams)}`
 
-const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<LLMNodeType>) => {
   const { t } = useTranslation(['common', 'workflow', 'modelProvider', 'workflowModels'])
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const {
@@ -319,7 +317,7 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
                 <button
                   type="button"
                   aria-label={`${t(($) => $['operation.add'], { ns: 'common' })} ${t(($) => $['nodes.templateTransform.inputVars'], { ns: 'workflow' })}`}
-                  className="rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                   onClick={handleAddEmptyVariable}
                 >
                   <span className="i-ri-add-line size-4 text-text-tertiary" aria-hidden="true" />
@@ -390,4 +388,4 @@ const Panel: FC<NodePanelProps<LLMNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

@@ -1,4 +1,5 @@
 import type { Credential } from '../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -9,7 +10,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { memo, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { CredentialTypeEnum } from '../types'
@@ -90,9 +90,7 @@ const Item = ({
       >
         {credential.name}
       </span>
-      {credential.is_default && (
-        <Badge className="shrink-0">{t(($) => $['auth.default'], { ns: 'plugin' })}</Badge>
-      )}
+      {credential.is_default && <Badge>{t(($) => $['auth.default'], { ns: 'plugin' })}</Badge>}
     </>
   )
 
@@ -146,7 +144,7 @@ const Item = ({
             type="button"
             aria-pressed={showSelectedIcon ? isSelected : undefined}
             aria-label={`${t(($) => $['auth.authorization'], { ns: 'plugin' })}: ${credential.name}`}
-            className="flex w-0 grow items-center space-x-1.5 rounded-md border-0 bg-transparent p-0 text-start after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="flex w-0 grow items-center space-x-1.5 rounded-md border-0 bg-transparent p-0 text-start after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={() => {
               onItemClick(credential.id === '__workspace_default__' ? '' : credential.id)
             }}
@@ -170,9 +168,7 @@ const Item = ({
         </Infotip>
       )}
       {!showSwitchAwayHint && credential.from_enterprise && (
-        <Badge className="relative z-1 shrink-0">
-          {t(($) => $['auth.enterprise'], { ns: 'plugin' })}
-        </Badge>
+        <Badge className="relative z-1">{t(($) => $['auth.enterprise'], { ns: 'plugin' })}</Badge>
       )}
       {showAction && !renaming && (
         <div className="relative z-1 ms-2 flex shrink-0 items-center">

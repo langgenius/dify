@@ -1,6 +1,7 @@
 'use client'
 
 import type { WorkflowVersion } from '@dify/contracts/enterprise-app-deploy/types.gen'
+import { Badge } from '@langgenius/dify-ui/badge'
 import {
   Popover,
   PopoverContent,
@@ -49,7 +50,7 @@ export function VersionLabel({
           render={
             <button
               type="button"
-              className="min-h-6 min-w-0 cursor-help truncate rounded-sm border-b border-dotted border-text-quaternary system-md-medium text-text-secondary outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+              className="min-h-6 min-w-0 cursor-help truncate rounded-sm border-b border-dotted border-text-quaternary system-md-medium text-text-secondary"
             >
               {name}
             </button>
@@ -82,9 +83,9 @@ export function VersionLabel({
         </PopoverContent>
       </Popover>
       {latest && (
-        <span className="inline-flex h-4.5 shrink-0 items-center rounded-[5px] border border-text-accent bg-components-badge-bg-dimm px-1 system-2xs-medium-uppercase text-text-accent">
+        <Badge size="xs" tone="accent">
           {t(($) => $['overview.chip.latest'])}
-        </span>
+        </Badge>
       )}
       {behind !== undefined && (
         <Tooltip>
@@ -93,7 +94,7 @@ export function VersionLabel({
               <button
                 type="button"
                 aria-label={versionsBehindLabel}
-                className="inline-flex min-h-6 min-w-6 shrink-0 cursor-default items-center justify-center rounded-[5px] border border-util-colors-orange-orange-500 px-1 system-2xs-medium text-util-colors-orange-orange-700 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+                className="inline-flex min-h-6 min-w-6 shrink-0 cursor-default items-center justify-center rounded-[5px] border border-util-colors-orange-orange-500 px-1 system-2xs-medium text-util-colors-orange-orange-700 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               >
                 <span aria-hidden className="i-ri-arrow-up-line size-3" />
                 {behind}

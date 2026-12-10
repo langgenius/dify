@@ -1,6 +1,5 @@
 'use client'
 import type { ApiProviderSchemaType } from '@dify/contracts/api/console/workspaces/types.gen'
-import type { FC } from 'react'
 import type {
   Credential,
   CustomCollectionBackend,
@@ -20,10 +19,8 @@ import {
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
-import { RiSettings2Line } from '@remixicon/react'
 import { useMutation } from '@tanstack/react-query'
-import * as React from 'react'
-import { useId, useState } from 'react'
+import { memo, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { AuthType } from '@/app/components/tools/types'
@@ -31,15 +28,15 @@ import { getPluginLanguage } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
 import ConfigCredentials from './config-credentials'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   positionCenter?: boolean
   customCollection: CustomCollectionBackend
   tool: CustomParamSchema
   onHide: () => void
-}>
+}
 
-const TestApi: FC<Props> = ({ open = true, positionCenter, customCollection, tool, onHide }) => {
+const TestApi = ({ open = true, positionCenter, customCollection, tool, onHide }: Props) => {
   return (
     <Drawer
       open={open}
@@ -85,9 +82,7 @@ function TestApiContent({
   const locale = useLocale()
   const language = getPluginLanguage(locale)
   const [credentialsModalShow, setCredentialsModalShow] = useState(false)
-  const [tempCredential, setTempCredential] = React.useState<Credential>(
-    customCollection.credentials,
-  )
+  const [tempCredential, setTempCredential] = useState<Credential>(customCollection.credentials)
   const [result, setResult] = useState<string>('')
   const { operation_id: toolName, parameters } = tool
   const [parametersValue, setParametersValue] = useState<Record<string, string>>({})
@@ -146,7 +141,7 @@ function TestApiContent({
             </div>
             <button
               type="button"
-              className="flex h-9 w-full items-center justify-between rounded-lg bg-components-input-bg-normal px-2.5 outline-hidden focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+              className="flex h-9 w-full items-center justify-between rounded-lg bg-components-input-bg-normal px-2.5 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
               onClick={() => setCredentialsModalShow(true)}
             >
               <span className="system-xs-regular text-text-primary">
@@ -154,7 +149,10 @@ function TestApiContent({
                   ns: 'tools',
                 })}
               </span>
-              <RiSettings2Line aria-hidden className="size-4 text-text-secondary" />
+              <span
+                aria-hidden="true"
+                className="i-ri-settings-2-line size-4 text-text-secondary"
+              />
             </button>
           </div>
 
@@ -236,4 +234,4 @@ function TestApiContent({
     </>
   )
 }
-export default React.memo(TestApi)
+export default memo(TestApi)

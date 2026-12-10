@@ -1,6 +1,5 @@
 import type { CustomFile as File, FileItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiDeleteBinLine, RiErrorWarningFill } from '@remixicon/react'
 import dynamic from 'next/dynamic'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -47,7 +46,7 @@ const FileListItem = ({ fileItem, onPreview, onRemove }: FileListItemProps) => {
       <button
         type="button"
         onClick={handleClick}
-        className="flex min-w-0 grow items-center rounded-s-lg border-0 bg-transparent p-0 text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+        className="flex min-w-0 grow items-center rounded-s-lg border-0 bg-transparent p-0 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         <span className="flex w-12 shrink-0 items-center justify-center">
           <DocumentFileIcon
@@ -79,14 +78,19 @@ const FileListItem = ({ fileItem, onPreview, onRemove }: FileListItemProps) => {
             animationDuration={0}
           />
         )}
-        {isError && <RiErrorWarningFill className="size-4 text-text-destructive" />}
+        {isError && (
+          <span
+            aria-hidden="true"
+            className="i-ri-error-warning-fill size-4 text-text-destructive"
+          />
+        )}
         <button
           type="button"
           aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
-          className="flex size-6 items-center justify-center focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="flex size-6 items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={handleRemove}
         >
-          <RiDeleteBinLine className="size-4 text-text-tertiary" />
+          <span aria-hidden="true" className="i-ri-delete-bin-line size-4 text-text-tertiary" />
         </button>
       </div>
     </div>

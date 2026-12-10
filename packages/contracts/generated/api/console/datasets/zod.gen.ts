@@ -1508,6 +1508,8 @@ export const zDatasetQuerySource = z.enum(['app', 'hit_testing'])
 
 /**
  * IconType
+ *
+ * Supported App and Site icon representations.
  */
 export const zIconType = z.enum(['emoji', 'image', 'link'])
 
@@ -3163,6 +3165,10 @@ export const zPostDatasetsByDatasetIdEvaluationRunsByRunIdRetryResponse = zEvalu
 
 export const zPostDatasetsByDatasetIdEvaluationTemplateDownloadPath = z.object({
   dataset_id: z.uuid(),
+})
+
+export const zPostDatasetsByDatasetIdEvaluationTemplateDownloadQuery = z.object({
+  locale: z.string().optional(),
 })
 
 /**

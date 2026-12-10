@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ModelAndParameter } from '../types'
 import type { OnSend, TextGenerationConfig } from '@/app/components/base/text-generation/types'
 import { useQuery } from '@tanstack/react-query'
@@ -24,7 +23,7 @@ import { useDebugWithMultipleModelContext } from './context'
 type TextGenerationItemProps = {
   modelAndParameter: ModelAndParameter
 }
-const TextGenerationItem: FC<TextGenerationItemProps> = ({ modelAndParameter }) => {
+const TextGenerationItem = ({ modelAndParameter }: TextGenerationItemProps) => {
   const { onOpenLog } = useDebugWithMultipleModelContext()
   const {
     isAdvancedMode,
@@ -130,7 +129,7 @@ const TextGenerationItem: FC<TextGenerationItemProps> = ({ modelAndParameter }) 
 
   const { eventEmitter } = useEventEmitterContextContext()
   eventEmitter?.useSubscription((v: any) => {
-    if (v.type === APP_CHAT_WITH_MULTIPLE_MODEL) void doSend(v.payload.message, v.payload.files)
+    if (v.type === APP_CHAT_WITH_MULTIPLE_MODEL) doSend(v.payload.message, v.payload.files)
   })
 
   return (

@@ -5,11 +5,11 @@ import type {
   EndpointUpdatePayload,
   ProviderConfigType,
 } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { PluginDetail } from '../types'
 import type {
   CredentialFormSchema,
   TypeWithI18N,
-} from '../../header/account-setting/model-provider-page/declarations'
-import type { PluginDetail } from '../types'
+} from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -22,11 +22,12 @@ import {
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
+import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import Form from '@/app/components/header/account-setting/model-provider-page/model-modal/Form'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
-import { FormTypeEnum } from '../../header/account-setting/model-provider-page/declarations'
 import { ReadmeEntrance } from '../readme-panel/entrance'
 
 const NAME_FIELD = {
@@ -49,7 +50,7 @@ const NAME_FIELD = {
   help: null,
 } satisfies EndpointProviderConfigResponse
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   settings: EndpointProviderConfigResponse[]
   defaultValues?: Record<string, unknown>
@@ -57,7 +58,7 @@ type Props = Readonly<{
   onSaved: (value: EndpointUpdatePayload) => void
   isPending?: boolean
   pluginDetail: PluginDetail
-}>
+}
 
 const fieldTypes: Record<ProviderConfigType, FormTypeEnum> = {
   'text-input': FormTypeEnum.textInput,
@@ -134,9 +135,9 @@ function EndpointModalContent({
   const { t } = useTranslation(['common', 'plugin', 'tools'])
   const fields = [NAME_FIELD, ...settings]
   const formSchemas = fields.map(toFormSchema)
-  const [validationError, setValidationError] = React.useState<{ message: string } | null>(null)
-  const validationErrorRef = React.useRef<HTMLParagraphElement>(null)
-  const [tempCredential, setTempCredential] = React.useState<Record<string, unknown>>(() => {
+  const [validationError, setValidationError] = useState<{ message: string } | null>(null)
+  const validationErrorRef = useRef<HTMLParagraphElement>(null)
+  const [tempCredential, setTempCredential] = useState<Record<string, unknown>>(() => {
     const values: Record<string, unknown> = {
       ...Object.fromEntries(
         fields
@@ -155,7 +156,7 @@ function EndpointModalContent({
     return values
   })
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (validationError) validationErrorRef.current?.focus()
   }, [validationError])
 
@@ -229,15 +230,9 @@ function EndpointModalContent({
             inputClassName="bg-components-input-bg-normal hover:bg-components-input-bg-hover"
             fieldMoreInfo={(item) =>
               item.url ? (
-                <a
-                  href={item.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center body-xs-regular text-text-accent-secondary"
-                >
+                <TextLink href={item.url} target="_blank" className="body-xs-regular">
                   {t(($) => $.howToGet, { ns: 'tools' })}
-                  <span aria-hidden className="ms-1 i-ri-arrow-right-up-line size-3" />
-                </a>
+                </TextLink>
               ) : null
             }
           />
@@ -254,4 +249,4 @@ function EndpointModalContent({
     </>
   )
 }
-export default React.memo(EndpointModal)
+export default memo(EndpointModal)

@@ -1,6 +1,5 @@
 import { Button } from '@langgenius/dify-ui/button'
-import { RiArrowLeftLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type ActionsProps = {
@@ -15,7 +14,7 @@ const Actions = ({ onBack, runDisabled, onProcess }: ActionsProps) => {
   return (
     <div className="flex items-center justify-between">
       <Button variant="secondary" onClick={onBack}>
-        <RiArrowLeftLine className="size-4" />
+        <span aria-hidden="true" className="i-ri-arrow-left-line size-4" />
         <span>{t(($) => $['operations.dataSource'], { ns: 'datasetPipeline' })}</span>
       </Button>
       <Button variant="primary" disabled={runDisabled} onClick={onProcess}>
@@ -25,4 +24,4 @@ const Actions = ({ onBack, runDisabled, onProcess }: ActionsProps) => {
   )
 }
 
-export default React.memo(Actions)
+export default memo(Actions)

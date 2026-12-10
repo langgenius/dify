@@ -178,6 +178,16 @@ def test_result_backend_is_built_once_per_process_only_for_redis(backend: str, s
         assert reused == [shared, shared, shared]
 
 
+@pytest.mark.parametrize("use_sentinel", [False, True], ids=["redis", "sentinel"])
+def test_broker_socket_timeout_reaches_the_broker_only_when_configured(use_sentinel: bool) -> None:
+    """Unset must leave the transport options as they were before the setting existed."""
+    with config_overrides_context(CELERY_USE_SENTINEL=use_sentinel, CELERY_BROKER_SOCKET_TIMEOUT=None):
+        assert "socket_timeout" not in get_celery_broker_transport_options()
+
+    with config_overrides_context(CELERY_USE_SENTINEL=use_sentinel, CELERY_BROKER_SOCKET_TIMEOUT=5.0):
+        assert get_celery_broker_transport_options()["socket_timeout"] == 5.0
+
+
 @pytest.mark.parametrize(
     ("configured", "iana_name"),
     [
@@ -586,6 +596,7 @@ class TestCelerySslCases:
             mock_config.EXTERNAL_AGENTS_QUEUE = "external_agents"
             mock_config.EXTERNAL_AGENTS_SWEEP_SECONDS = 30
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False
+            mock_config.ENABLE_DIFY_BUILDER_RECONCILER = False
             mock_config.ENABLE_CONVERSATION_CLEANUP_TASK = False
             mock_config.CONVERSATION_CLEANUP_TASK_INTERVAL = 5
             mock_config.ENABLE_CLEAN_EMBEDDING_CACHE_TASK = False
@@ -649,6 +660,8 @@ class TestCelerySslCases:
             mock_config.EXTERNAL_AGENTS_SWEEP_SECONDS = 30
             mock_config.AGENT_SANDBOX_METERING_ENABLED = False
             mock_config.ENABLE_EVALUATION_RUN_RECONCILER = True
+            mock_config.ENABLE_DIFY_BUILDER_RECONCILER = True
+            mock_config.DIFY_BUILDER_RECONCILE_INTERVAL = 5
             mock_config.ENABLE_CONVERSATION_CLEANUP_TASK = True
             mock_config.CONVERSATION_CLEANUP_TASK_INTERVAL = 5
             mock_config.ENABLE_CLEAN_EMBEDDING_CACHE_TASK = False
@@ -690,6 +703,11 @@ class TestCelerySslCases:
             assert celery_app.conf["result_backend_transport_options"]["global_keyprefix"] == "enterprise-a:"
             assert "tasks.collect_agent_resources_task" in celery_app.conf["imports"]
             assert "tasks.delete_conversation_task" in celery_app.conf["imports"]
+            assert "schedule.dify_builder_reconcile_task" in celery_app.conf["imports"]
+            assert celery_app.conf.beat_schedule["dify_builder_reconcile"] == {
+                "task": "schedule.dify_builder_reconcile_task.reconcile_interrupted_sessions",
+                "schedule": timedelta(minutes=5),
+            }
             assert "tasks.workflow_run_archive_deletion_tasks" in celery_app.conf["imports"]
             from extensions.ext_celery import DATASET_TASK_MODULES
 

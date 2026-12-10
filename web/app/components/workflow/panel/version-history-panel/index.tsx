@@ -11,8 +11,7 @@ import {
 } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useRef, useState } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import VersionInfoModal from '@/app/components/app/app-publisher/version-info-modal'
 import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
@@ -378,7 +377,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         <button
           type="button"
           aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-          className="flex size-6 items-center justify-center rounded p-0.5 outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="flex size-6 items-center justify-center rounded p-0.5 outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={handleClose}
         >
           <span aria-hidden className="i-ri-close-line size-4 text-text-tertiary" />
@@ -420,7 +419,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
             <button
               type="button"
               aria-busy={isFetching || undefined}
-              className="flex w-full items-center gap-x-1 rounded outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-wait"
+              className="flex w-full items-center gap-x-1 rounded outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-wait"
               disabled={isFetching}
               onClick={handleNextPage}
             >
@@ -480,4 +479,4 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
   )
 }
 
-export default React.memo(VersionHistoryPanel)
+export default memo(VersionHistoryPanel)

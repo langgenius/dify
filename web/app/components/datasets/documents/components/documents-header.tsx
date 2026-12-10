@@ -1,16 +1,16 @@
 'use client'
-import type { FC } from 'react'
+import type { SortType } from '@/app/components/datasets/documents/status-filter'
 import type {
   BuiltInMetadataItem,
   MetadataItemWithValueLength,
 } from '@/app/components/datasets/metadata/types'
-import type { SortType } from '@/service/datasets'
 import { Button } from '@langgenius/dify-ui/button'
 import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Chip from '@/app/components/base/chip'
 import { SearchInput } from '@/app/components/base/search-input'
 import { Sort } from '@/app/components/base/sort'
+import { TextLink } from '@/app/components/base/text-link'
 import AutoDisabledDocument from '@/app/components/datasets/common/document-status-with-action/auto-disabled-document'
 import IndexFailed from '@/app/components/datasets/common/document-status-with-action/index-failed'
 import StatusWithAction from '@/app/components/datasets/common/document-status-with-action/status-with-action'
@@ -58,7 +58,7 @@ type DocumentsHeaderProps = {
   onAddDocument: () => void
 }
 
-const DocumentsHeader: FC<DocumentsHeaderProps> = ({
+const DocumentsHeader = ({
   datasetId,
   dataSourceType,
   embeddingAvailable,
@@ -83,7 +83,7 @@ const DocumentsHeader: FC<DocumentsHeaderProps> = ({
   onDeleteMetaData,
   onBuiltInEnabledChange,
   onAddDocument,
-}) => {
+}: DocumentsHeaderProps) => {
   const { t } = useTranslation(['dataset', 'datasetDocuments'])
   const statusFilterId = useId()
   const statusFilterLabelId = useId()
@@ -139,15 +139,12 @@ const DocumentsHeader: FC<DocumentsHeaderProps> = ({
         </h1>
         <div className="flex items-center space-x-0.5 text-sm font-normal text-text-tertiary">
           <span>{t(($) => $['list.desc'], { ns: 'datasetDocuments' })}</span>
-          <a
-            className="flex items-center text-text-accent"
+          <TextLink
             target="_blank"
-            rel="noopener noreferrer"
             href={docLink('/use-dify/knowledge/integrate-knowledge-within-application')}
           >
-            <span>{t(($) => $['list.learnMore'], { ns: 'datasetDocuments' })}</span>
-            <span className="i-ri-external-link-line size-3" />
-          </a>
+            {t(($) => $['list.learnMore'], { ns: 'datasetDocuments' })}
+          </TextLink>
         </div>
       </div>
 
@@ -215,7 +212,7 @@ const DocumentsHeader: FC<DocumentsHeaderProps> = ({
           />
           {embeddingAvailable && canAddDocument && (
             <Button variant="primary" onClick={onAddDocument} className="shrink-0">
-              <span className="i-heroicons-plus-solid size-4 stroke-current" />
+              <span aria-hidden="true" className="i-ri-add-line size-4" />
               {addButtonText}
             </Button>
           )}

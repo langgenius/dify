@@ -1,17 +1,15 @@
 'use client'
-import type { FC } from 'react'
 import type { ExternalTraceRun } from './external-trace-row'
 import type { WorkflowRunInfo } from './workflow-tool-tracing-context'
 import type { NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import { use, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import formatNodeList from '@/app/components/workflow/run/utils/format-log'
 import { BlockEnum } from '../types'
 import { useCollapsedNodes, useLogs } from './hooks'
 import SpecialResultPanel from './special-result-panel'
 import TracingList from './tracing-list'
+import formatNodeList from './utils/format-log'
 import { getIterationDurationMap, getIterationResultList } from './utils/format-log/iteration'
 import WorkflowToolTracing from './workflow-tool-tracing'
 import { WorkflowToolTracingContext } from './workflow-tool-tracing-context'
@@ -33,14 +31,14 @@ function findExecution(nodes: NodeTracing[], id: string): NodeTracing | undefine
   }
 }
 
-const TracingPanel: FC<TracingPanelProps> = ({
+const TracingPanel = ({
   list,
   externalTraceRun,
   className,
   hideNodeInfo = false,
   hideNodeProcessDetail = false,
   workflowRun,
-}) => {
+}: TracingPanelProps) => {
   const parentTracing = use(WorkflowToolTracingContext)
   const currentWorkflowRun = workflowRun ?? parentTracing?.workflowRun
   const [workflowTool, setWorkflowTool] = useState<NodeTracing | null>(null)

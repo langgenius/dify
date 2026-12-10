@@ -29,12 +29,12 @@ import { parsePluginErrorMessage } from '@/utils/error-parser'
 import { usePluginStore } from '../../store'
 import { useSubscriptionList } from '../use-subscription-list'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   onClose: () => void
   subscription: TriggerSubscription
   pluginDetail?: PluginDetail
-}>
+}
 
 const EditStep = {
   EditCredentials: 'edit_credentials',
@@ -83,7 +83,7 @@ const StatusStep = ({
 }) => {
   const className = `flex items-center gap-1 system-2xs-semibold-uppercase ${
     isActive ? 'text-state-accent-solid' : 'text-text-tertiary'
-  } ${clickable ? 'rounded bg-transparent p-0 text-start hover:text-text-secondary focus-visible:text-text-secondary focus-visible:ring-1 focus-visible:ring-components-input-border-hover focus-visible:outline-hidden' : ''}`
+  } ${clickable ? 'rounded bg-transparent p-0 text-start hover:text-text-secondary focus-visible:text-text-secondary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-solid focus-visible:outline-components-input-border-hover' : ''}`
 
   const content = (
     <>
@@ -158,10 +158,9 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
     null,
   )
 
-  const { mutate: updateSubscription, isPending: isUpdating } = useMutation({
-    ...updateTriggerSubscriptionMutationOptions(),
-    meta: { errorToast: false },
-  })
+  const { mutate: updateSubscription, isPending: isUpdating } = useMutation(
+    updateTriggerSubscriptionMutationOptions({ meta: { errorToast: false } }),
+  )
   const { mutate: verifyCredentials, isPending: isVerifying } = useMutation(
     verifyTriggerSubscriptionMutationOptions(),
   )
