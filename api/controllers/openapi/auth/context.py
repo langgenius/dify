@@ -70,6 +70,7 @@ class Context:
             account_id=str(self.subject.account_id or self.subject.token_id),
             resource_app_ids=self.resource_app_ids,
             personal_app_ids=self.personal_app_ids,
+            personal_workspace_ids=self.personal_workspace_ids,
         )
 
     @property

@@ -15,9 +15,12 @@ from constants.oauth_bearer import GRANT_BOUND_SCOPES, Scope, TokenType
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
 from extensions.ext_application_services import ApplicationServices
+from libs.oauth_bearer import AuthContext
 from machinery.scope import UNRESTRICTED
+from models.account import TenantAccountJoin, TenantAccountRole
 from services.authorization_server.contracts import BearerVerifier, InvalidToken, VerifiedBearer
 from tests.helpers.unit.controllers.openapi.auth._world import (
+    ACCOUNT_ID,
     BEARER_VERIFIER,
     CALL_READ_OP,
     MOUNT,
@@ -29,6 +32,7 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     call_route,
     grant_auth,
     make_account,
+    make_app,
     make_auth,
     make_membership,
     make_tenant,
@@ -139,6 +143,48 @@ def test_a_grant_that_reaches_every_workspace_reaches_only_the_accounts_own(
     assert [row["id"] for row in listed.get_json()["data"]] == [TENANT_ID]
     foreign = f"/openapi/v1/workspaces/{OTHER_TENANT_ID}/members"
     assert call_route(app, auth=auth, method="GET", path=foreign).status_code == 404
+
+
+APP_IN_FIRST = "00000000-0000-0000-0000-0000000000a1"
+APP_IN_SECOND = "00000000-0000-0000-0000-0000000000b1"
+
+
+@pytest.fixture
+def member_of_two(
+    app: Flask,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    account_application_services: ApplicationServices,
+) -> Flask:
+    """The account owns both workspaces, and each holds one app."""
+    persist(
+        sqlite_session,
+        TenantAccountJoin(tenant_id=TENANT_ID, account_id=ACCOUNT_ID, current=True, role=TenantAccountRole.OWNER),
+        TenantAccountJoin(tenant_id=OTHER_TENANT_ID, account_id=ACCOUNT_ID, role=TenantAccountRole.OWNER),
+        make_app(app_id=APP_IN_FIRST, tenant_id=TENANT_ID),
+        make_app(app_id=APP_IN_SECOND, tenant_id=OTHER_TENANT_ID),
+    )
+    monkeypatch.setattr("controllers.openapi.apps.application_services", lambda: account_application_services)
+    return app
+
+
+@pytest.mark.parametrize(
+    ("auth", "listed"),
+    [
+        (grant_auth(scopes={"openapi:read"}, tenant_ids={TENANT_ID}), {APP_IN_FIRST}),
+        (grant_auth(scopes={"openapi:read"}, tenant_ids=None), {APP_IN_FIRST, APP_IN_SECOND}),
+        (make_auth(TokenType.OAUTH_ACCOUNT), {APP_IN_FIRST, APP_IN_SECOND}),
+    ],
+    ids=["workspace_grant", "reach_all_grant", "device_token"],
+)
+def test_the_workspace_less_app_list_walks_only_the_workspaces_a_grant_reaches(
+    member_of_two: Flask, auth: AuthContext, listed: set[str]
+) -> None:
+    response = call_route(member_of_two, auth=auth, method="GET", path="/openapi/v1/apps")
+    assert response.status_code == 200
+    body = response.get_json()
+    assert {row["id"] for row in body["data"]} == listed
+    assert body["total"] == len(listed)
 
 
 def test_a_signed_in_token_is_admitted_only_through_its_grant(app: Flask, tokens: dict[str, str]) -> None:

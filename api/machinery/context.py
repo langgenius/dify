@@ -35,13 +35,17 @@ class RequestContext(NamedTuple):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CallerIdentity:
-    """The admitted caller before any workspace: admission builds it once, and every workspace context from it."""
+    """The admitted caller before any workspace: admission builds it once, and every workspace context from it.
+
+    ``personal_workspace_ids`` limits which member workspaces a workspace-less listing walks.
+    """
 
     request_id: str
     trace_id: str | None
     account_id: str
     resource_app_ids: frozenset[str] | None = None
     personal_app_ids: IdScope = UNRESTRICTED
+    personal_workspace_ids: IdScope = UNRESTRICTED
 
     def in_workspace(self, workspace_id: str) -> RequestContext:
         """Postcondition: this caller acting in ``workspace_id``."""

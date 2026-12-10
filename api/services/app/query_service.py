@@ -114,7 +114,9 @@ class AppDiscoveryService:
         if login.workspace_id is not None:
             return self.list_apps(login.caller.in_workspace(login.workspace_id), query)
         contexts = [
-            login.caller.in_workspace(w) for w in self._workspaces.member_workspace_ids(login.caller.account_id)
+            login.caller.in_workspace(w)
+            for w in self._workspaces.member_workspace_ids(login.caller.account_id)
+            if scope_admits(login.caller.personal_workspace_ids, w)
         ]
         start = (query.page - 1) * query.limit
         stop = start + query.limit
