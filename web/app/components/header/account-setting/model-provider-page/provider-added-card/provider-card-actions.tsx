@@ -315,7 +315,7 @@ function ProviderCardActions(props: Props) {
                 size="small"
                 className="h-5"
                 loading={detailQuery.isFetching && !versionMenuRequested}
-                onClick={handleUpdate}
+                onClick={() => void handleUpdate()}
               >
                 {t(($) => $['detailPanel.operation.update'], { ns: 'plugin' })}
               </Button>
@@ -328,8 +328,8 @@ function ProviderCardActions(props: Props) {
       )}
       <OperationMenu
         source={source}
-        onInfo={handleInfo}
-        onCheckVersion={handleUpdate}
+        onInfo={() => void handleInfo()}
+        onCheckVersion={() => void handleUpdate()}
         onRemove={() => setShowDeleteConfirm(true)}
         marketplacePlugin={
           organization && pluginName

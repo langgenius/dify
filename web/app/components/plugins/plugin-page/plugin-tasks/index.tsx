@@ -143,9 +143,9 @@ const PluginTasks = ({ animatedSlot = false, anchor }: PluginTasksProps) => {
                 successPlugins={successPlugins}
                 errorPlugins={errorPlugins}
                 getIconUrl={getIconUrl}
-                onClearAll={handleClearAll}
-                onClearErrors={handleClearErrors}
-                onClearSingle={handleClearSingle}
+                onClearAll={() => void handleClearAll()}
+                onClearErrors={() => void handleClearErrors()}
+                onClearSingle={(taskId, pluginId) => void handleClearSingle(taskId, pluginId)}
               />
             </PopoverPopup>
           </PopoverPositioner>

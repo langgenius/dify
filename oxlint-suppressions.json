@@ -1808,11 +1808,6 @@
       "count": 1
     }
   },
-  "web/app/components/custom/custom-web-app-brand/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 3
-    }
-  },
   "web/app/components/datasets/__tests__/creator-filter.spec.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -1861,11 +1856,6 @@
   "web/app/components/datasets/create-from-pipeline/list/create-card.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/datasets/create-from-pipeline/list/template-card/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 3
     }
   },
   "web/app/components/datasets/create/__tests__/index.spec.tsx": {
@@ -2499,11 +2489,6 @@
       "count": 8
     }
   },
-  "web/app/components/explore/installed-app/connections/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 3
-    }
-  },
   "web/app/components/explore/try-app/app/text-generation.tsx": {
     "dify/prefer-react-component": {
       "count": 1
@@ -2806,11 +2791,6 @@
       "count": 6
     }
   },
-  "web/app/components/header/account-setting/model-provider-page/provider-added-card/provider-card-actions.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 3
-    }
-  },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/quota-panel.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -2888,11 +2868,6 @@
   "web/app/components/integrations/section-renderer.tsx": {
     "dify/prefer-react-component": {
       "count": 4
-    }
-  },
-  "web/app/components/integrations/tool-provider-list.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 3
     }
   },
   "web/app/components/main-nav/components/contact-support.tsx": {
@@ -3092,11 +3067,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/plugin-auth/authorize/oauth-client-settings.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 3
-    }
-  },
   "web/app/components/plugins/plugin-auth/authorize/oauth-visibility-dialog.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -3133,9 +3103,6 @@
   "web/app/components/plugins/plugin-auth/workspace-auth/index.tsx": {
     "eslint-react/use-state": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 3
     }
   },
   "web/app/components/plugins/plugin-auth/workspace-auth/use-workspace-connection-operations.ts": {
@@ -3339,11 +3306,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/plugin-page/plugin-tasks/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 3
-    }
-  },
   "web/app/components/plugins/types.ts": {
     "typescript/no-explicit-any": {
       "count": 8
@@ -3528,11 +3490,6 @@
   "web/app/components/share/connections/required-services.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/share/connections/service-connection-selector.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 3
     }
   },
   "web/app/components/share/connections/use-connection-actions.ts": {

@@ -60,7 +60,7 @@ const WorkspaceAuth = ({
         credentials={credentials}
         canOAuth={canOAuth}
         canApiKey={canApiKey}
-        onUpdate={invalidPluginCredentialInfo}
+        onUpdate={() => void invalidPluginCredentialInfo()}
         notAllowCustomCredential={notAllowCustomCredential}
       />
     )
@@ -77,7 +77,7 @@ const WorkspaceAuth = ({
         pluginPayload={pluginPayload}
         canOAuth={canOAuth}
         canApiKey={canApiKey}
-        onUpdate={invalidPluginCredentialInfo}
+        onUpdate={() => void invalidPluginCredentialInfo()}
         notAllowCustomCredential={notAllowCustomCredential}
       />
       {showPermissionHint && (
@@ -98,7 +98,7 @@ const WorkspaceAuth = ({
                 <button
                   type="button"
                   className="-ms-1.5 rounded-md px-1.5 py-0.5 system-xs-medium text-text-accent hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
-                  onClick={() => setSettingsDestination('members')}
+                  onClick={() => void setSettingsDestination('members')}
                 >
                   {t(($) => $['auth.permissionHint.action'], { ns: 'plugin' })}
                 </button>

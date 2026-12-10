@@ -174,7 +174,7 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
             activeTab={activeTab}
             hasCategoryCollections={hasCategoryCollections}
             isCollectionListLoading={isCollectionListLoading}
-            onCustomToolCreated={refetch}
+            onCustomToolCreated={() => void refetch()}
             onMCPProviderCreated={handleMCPProviderCreated}
           />
         ) : undefined
@@ -208,7 +208,7 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
               useIntegrationsCard={contentInset === 'compact'}
               isSearchResultEmpty={isCollectionSearchEmpty}
               showCreateCard={shouldShowCustomToolCreateCard}
-              onRefreshData={refetch}
+              onRefreshData={() => void refetch()}
               onSelectProvider={setCurrentProviderId}
             />
           )}
@@ -250,7 +250,7 @@ const ProviderList = ({ category, contentInset = 'default', layout }: ProviderLi
         <ProviderDetail
           collection={currentProvider}
           onHide={() => setCurrentProviderId(undefined)}
-          onRefreshData={refetch}
+          onRefreshData={() => void refetch()}
         />
       )}
       <PluginDetailPanel

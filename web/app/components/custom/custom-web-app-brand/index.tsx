@@ -44,7 +44,7 @@ const CustomWebAppBrand = () => {
           size="lg"
           checked={webappBrandRemoved ?? false}
           disabled={isCustomConfigUnavailable || !canReplaceLogo || !canManageCustomBrand}
-          onCheckedChange={handleSwitch}
+          onCheckedChange={(checked) => void handleSwitch(checked)}
         />
       </div>
       <div
@@ -67,7 +67,7 @@ const CustomWebAppBrand = () => {
               <Button
                 variant="ghost"
                 disabled={uploadDisabled || (!webappLogo && !webappBrandRemoved)}
-                onClick={handleRestore}
+                onClick={() => void handleRestore()}
               >
                 {t(($) => $.restore, { ns: 'custom' })}
               </Button>
@@ -106,7 +106,7 @@ const CustomWebAppBrand = () => {
               </Button>
               <Button
                 variant="primary"
-                onClick={handleApply}
+                onClick={() => void handleApply()}
                 disabled={
                   isCustomConfigUnavailable ||
                   !canReplaceLogo ||

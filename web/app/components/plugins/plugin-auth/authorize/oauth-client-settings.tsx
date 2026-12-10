@@ -213,7 +213,7 @@ const OAuthClientSettings = ({
               variant="secondary"
               className="me-auto text-components-button-destructive-secondary-text"
               disabled={isDisabled || !editValues}
-              onClick={handleRemove}
+              onClick={() => void handleRemove()}
             >
               {t(($) => $['operation.remove'], { ns: 'common' })}
             </Button>
@@ -222,10 +222,14 @@ const OAuthClientSettings = ({
             {t(($) => $['operation.cancel'], { ns: 'common' })}
           </Button>
           <div className="mx-1 h-4 w-px bg-divider-regular"></div>
-          <Button onClick={handleConfirm} disabled={isDisabled}>
+          <Button onClick={() => void handleConfirm()} disabled={isDisabled}>
             {t(($) => $['auth.saveOnly'], { ns: 'plugin' })}
           </Button>
-          <Button variant="primary" onClick={handleConfirmAndAuthorize} disabled={isDisabled}>
+          <Button
+            variant="primary"
+            onClick={() => void handleConfirmAndAuthorize()}
+            disabled={isDisabled}
+          >
             {t(($) => $['auth.saveAndAuth'], { ns: 'plugin' })}
           </Button>
         </DialogFooter>

@@ -97,7 +97,7 @@ function InstalledConnectionRow({
       useWorkspaceDefault={false}
       defaultVisibility={PermissionLevel.onlyMe}
       credentialId={selectedId ?? undefined}
-      onAuthorizationItemClick={(id) => state.onSelect(requirement.node_id, id)}
+      onAuthorizationItemClick={(id) => void state.onSelect(requirement.node_id, id)}
     />
   )
 }
@@ -124,7 +124,10 @@ function InstalledConnectionList({
           />
         ))}
       </ul>
-      <ConnectionLoadState error={!!state.error} onRetry={state.error ? state.retry : undefined} />
+      <ConnectionLoadState
+        error={!!state.error}
+        onRetry={state.error ? () => void state.retry() : undefined}
+      />
     </>
   )
 }
@@ -160,9 +163,11 @@ export function InstalledConnectionSetup({
         size="large"
         disabled={!state.canConfirm || isResponding}
         loading={state.isMutating || state.status === 'loading' || state.checking}
-        onClick={async () => {
-          if (await state.confirmSelection()) onStart()
-        }}
+        onClick={() =>
+          void (async () => {
+            if (await state.confirmSelection()) onStart()
+          })()
+        }
       >
         {t(($) => $['connections.setup.startUsingApp'], { ns: 'share' })}
       </Button>

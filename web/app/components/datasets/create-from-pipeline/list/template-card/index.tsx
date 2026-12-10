@@ -58,16 +58,18 @@ const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
     createDataset(
       { body: request },
       {
-        onSuccess: async (newDataset) => {
-          toast.success(t(($) => $['creation.successTip'], { ns: 'datasetPipeline' }))
-          if (newDataset.pipeline_id)
-            await handleCheckPluginDependencies(newDataset.pipeline_id, true)
-          trackEvent('create_datasets_with_pipeline', {
-            template_name: pipeline.name,
-            template_id: pipeline.id,
-            template_type: type,
-          })
-          push(`/datasets/${newDataset.dataset_id}/pipeline`)
+        onSuccess: (newDataset) => {
+          void (async () => {
+            toast.success(t(($) => $['creation.successTip'], { ns: 'datasetPipeline' }))
+            if (newDataset.pipeline_id)
+              await handleCheckPluginDependencies(newDataset.pipeline_id, true)
+            trackEvent('create_datasets_with_pipeline', {
+              template_name: pipeline.name,
+              template_id: pipeline.id,
+              template_type: type,
+            })
+            push(`/datasets/${newDataset.dataset_id}/pipeline`)
+          })()
         },
         onError: (error) => {
           toast.error(
@@ -130,7 +132,7 @@ const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
       />
       <Dialog>
         <Actions
-          onApplyTemplate={handleUseTemplate}
+          onApplyTemplate={() => void handleUseTemplate()}
           openEditModal={openEditModal}
           handleExportDSL={handleExportDSL}
           onDelete={onDelete ? () => onDelete(pipeline.id) : undefined}
@@ -143,7 +145,7 @@ const TemplateCard = ({ pipeline, onDelete, type }: TemplateCardProps) => {
             id={pipeline.id}
             type={type}
             name={pipeline.name}
-            onApplyTemplate={handleUseTemplate}
+            onApplyTemplate={() => void handleUseTemplate()}
           />
         </DialogContent>
       </Dialog>

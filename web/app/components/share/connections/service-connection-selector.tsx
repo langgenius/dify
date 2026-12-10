@@ -116,13 +116,15 @@ function AccountActions({
         {canReconnect && (
           <MenuItem
             disabled={disabled}
-            onClick={async () => {
-              try {
-                await onReconnect?.(serviceId, connection.id)
-              } catch (error) {
-                reportClientError(error)
-              }
-            }}
+            onClick={() =>
+              void (async () => {
+                try {
+                  await onReconnect?.(serviceId, connection.id)
+                } catch (error) {
+                  reportClientError(error)
+                }
+              })()
+            }
           >
             {t(($) => $['connections.accounts.reconnect'], { ns: 'share' })}
           </MenuItem>
@@ -296,13 +298,15 @@ export default function ServiceConnectionSelector({
                           variant="secondary-accent"
                           disabled={disabled || !onReconnect}
                           aria-describedby={accountLabelId}
-                          onClick={async () => {
-                            try {
-                              await onReconnect?.(service.id, connection.id)
-                            } catch (error) {
-                              reportClientError(error)
-                            }
-                          }}
+                          onClick={() =>
+                            void (async () => {
+                              try {
+                                await onReconnect?.(service.id, connection.id)
+                              } catch (error) {
+                                reportClientError(error)
+                              }
+                            })()
+                          }
                         >
                           {t(($) => $['connections.accounts.reconnect'], { ns: 'share' })}
                         </Button>
@@ -356,14 +360,16 @@ export default function ServiceConnectionSelector({
                 render={
                   <Button variant="ghost" disabled={disabled} className="justify-start px-2" />
                 }
-                onClick={async () => {
-                  onConnectClick?.()
-                  try {
-                    await onConnect(service.id, 'oauth')
-                  } catch (error) {
-                    reportClientError(error)
-                  }
-                }}
+                onClick={() =>
+                  void (async () => {
+                    onConnectClick?.()
+                    try {
+                      await onConnect(service.id, 'oauth')
+                    } catch (error) {
+                      reportClientError(error)
+                    }
+                  })()
+                }
               >
                 <span className="i-ri-add-line size-4" aria-hidden="true" />
                 {t(($) => $['connections.accounts.addAccount'], { ns: 'share' })}
