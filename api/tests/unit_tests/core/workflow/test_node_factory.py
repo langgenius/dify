@@ -97,7 +97,7 @@ def _build_node_factory(
     use_workflow_tool_containers: bool = True,
 ) -> DifyNodeFactory:
     resolved_runtime_state = (
-        RuntimeState(variable_pool=MagicMock(), start_at=0, workflow_id="workflow-id")
+        RuntimeState(variable_pool=VariablePool(), start_at=0, workflow_id="workflow-id")
         if runtime_state is None
         else runtime_state
     )
@@ -1019,13 +1019,16 @@ class TestNodeFactoryCasesWorkflow:
                     "vision": {"enabled": False},
                 }
             )
-            factory.runtime_state.variable_pool.get.return_value = ObjectSegment(
-                value={
-                    "provider": "new-provider",
-                    "name": "new-model",
-                    "mode": "chat",
-                    "completion_params": {"temperature": 0.8},
-                }
+            factory.runtime_state.variable_pool.add(
+                ("env", "for_summarize"),
+                ObjectSegment(
+                    value={
+                        "provider": "new-provider",
+                        "name": "new-model",
+                        "mode": "chat",
+                        "completion_params": {"temperature": 0.8},
+                    }
+                ),
             )
 
             result = factory._resolve_llm_model_reference(node_data)
@@ -1034,7 +1037,6 @@ class TestNodeFactoryCasesWorkflow:
             assert result.model.name == "new-model"
             assert result.model.mode == node_data.model.mode
             assert result.model.completion_params == {"temperature": 0.8}
-            factory.runtime_state.variable_pool.get.assert_called_once_with(("env", "for_summarize"))
 
         def test_resolve_llm_model_reference_keeps_node_parameters_for_legacy_variable(self, factory):
             node_data = LLMNodeData.model_validate(
@@ -1053,8 +1055,9 @@ class TestNodeFactoryCasesWorkflow:
                     "vision": {"enabled": False},
                 }
             )
-            factory.runtime_state.variable_pool.get.return_value = ObjectSegment(
-                value={"provider": "new-provider", "name": "new-model", "mode": "chat"}
+            factory.runtime_state.variable_pool.add(
+                ("env", "for_summarize"),
+                ObjectSegment(value={"provider": "new-provider", "name": "new-model", "mode": "chat"}),
             )
 
             result = factory._resolve_llm_model_reference(node_data)
@@ -1073,8 +1076,9 @@ class TestNodeFactoryCasesWorkflow:
                     "vision": {"enabled": False},
                 }
             )
-            factory.runtime_state.variable_pool.get.return_value = ObjectSegment(
-                value={"provider": "provider", "name": "model", "mode": "completion"}
+            factory.runtime_state.variable_pool.add(
+                ("env", "shared_model"),
+                ObjectSegment(value={"provider": "provider", "name": "model", "mode": "completion"}),
             )
 
             with pytest.raises(ValueError, match="uses mode 'completion'.*uses mode 'chat'"):
@@ -1092,8 +1096,6 @@ class TestNodeFactoryCasesWorkflow:
                     "vision": {"enabled": False},
                 }
             )
-            factory.runtime_state.variable_pool.get.return_value = None
-
             with pytest.raises(ValueError, match="shared_model.*not found"):
                 factory._resolve_llm_model_reference(node_data)
 
@@ -1110,10 +1112,16 @@ class TestNodeFactoryCasesWorkflow:
                 }
             )
 
-            result = factory._resolve_llm_model_reference(node_data)
+            with patch.object(
+                VariablePool,
+                "get",
+                autospec=True,
+                wraps=VariablePool.get,
+            ) as get_var:
+                result = factory._resolve_llm_model_reference(node_data)
 
             assert result is node_data
-            factory.runtime_state.variable_pool.get.assert_not_called()
+            get_var.assert_not_called()
 
         def test_build_llm_compatible_node_init_kwargs_uses_polling_wrapper_for_polling_llm_node(self, factory):
             node_data = LLMNodeData.model_validate(
@@ -1433,15 +1441,18 @@ class TestNodeFactoryCasesWorkflow:
 
         def test_build_retriever_attachment_loader_uses_llm_context_selector(self, factory):
             factory._file_reference_factory = sentinel.file_reference_factory
-            factory.runtime_state.variable_pool.get.return_value = ArrayObjectSegment(
-                value=[
-                    {
-                        "metadata": {
-                            "_source": "knowledge",
-                            "segment_id": "allowed-segment",
+            factory.runtime_state.variable_pool.add(
+                ["knowledge-node", "result"],
+                ArrayObjectSegment(
+                    value=[
+                        {
+                            "metadata": {
+                                "_source": "knowledge",
+                                "segment_id": "allowed-segment",
+                            }
                         }
-                    }
-                ]
+                    ]
+                ),
             )
             node_data = LLMNodeData.model_validate(
                 {
@@ -1458,20 +1469,30 @@ class TestNodeFactoryCasesWorkflow:
 
             assert loader._segment_access_checker is not None
             assert loader._segment_access_checker("allowed-segment") is True
-            factory.runtime_state.variable_pool.get.assert_called_once_with(["knowledge-node", "result"])
+            assert loader._segment_access_checker("other-segment") is False
 
         def test_checker_rejects_missing_context_selector_without_reading_variable_pool(self, factory):
-            checker = factory._build_retriever_segment_access_checker(None)
+            with patch.object(
+                VariablePool,
+                "get",
+                autospec=True,
+                wraps=VariablePool.get,
+            ) as get_var:
+                checker = factory._build_retriever_segment_access_checker(None)
 
-            assert checker("segment-id") is False
-            factory.runtime_state.variable_pool.get.assert_not_called()
+                assert checker("segment-id") is False
+                get_var.assert_not_called()
 
-        def test_checker_rejects_non_knowledge_context_items(self, factory):
-            factory.runtime_state.variable_pool.get.return_value = ArrayObjectSegment.model_construct(
-                value=[
-                    "plain-text",
-                    {"metadata": "not-a-mapping"},
-                ]
+        def test_checker_rejects_non_knowledge_context_items(self, monkeypatch: pytest.MonkeyPatch, factory):
+            monkeypatch.setattr(
+                VariablePool,
+                "get",
+                lambda _self, _selector: ArrayObjectSegment.model_construct(
+                    value=[
+                        "plain-text",
+                        {"metadata": "not-a-mapping"},
+                    ]
+                ),
             )
 
             checker = factory._build_retriever_segment_access_checker(["knowledge-node", "result"])
@@ -1479,29 +1500,34 @@ class TestNodeFactoryCasesWorkflow:
             assert checker("segment-id") is False
 
         def test_checker_rejects_non_array_context_value(self, factory):
-            factory.runtime_state.variable_pool.get.return_value = StringSegment(value="not knowledge context")
+            factory.runtime_state.variable_pool.add(
+                ["knowledge-node", "result"],
+                StringSegment(value="not knowledge context"),
+            )
 
             checker = factory._build_retriever_segment_access_checker(["knowledge-node", "result"])
 
             assert checker("segment-id") is False
 
         def test_checker_allows_only_segments_from_selected_knowledge_context(self, factory):
-            factory.runtime_state.variable_pool.get.return_value = ArrayObjectSegment(
-                value=[
-                    {
-                        "metadata": {
-                            "_source": "knowledge",
-                            "segment_id": "allowed-segment",
+            factory.runtime_state.variable_pool.add(
+                ["knowledge-node", "result"],
+                ArrayObjectSegment(
+                    value=[
+                        {
+                            "metadata": {
+                                "_source": "knowledge",
+                                "segment_id": "allowed-segment",
+                            }
                         }
-                    }
-                ]
+                    ]
+                ),
             )
 
             checker = factory._build_retriever_segment_access_checker(["knowledge-node", "result"])
 
             assert checker("allowed-segment") is True
             assert checker("other-segment") is False
-            factory.runtime_state.variable_pool.get.assert_any_call(["knowledge-node", "result"])
 
     class TestDifyNodeFactoryModelInstance:
         @pytest.fixture
@@ -1560,17 +1586,26 @@ class TestNodeFactoryCasesWorkflow:
             return _build_node_factory()
 
         def test_returns_none_when_memory_is_not_configured(self, factory):
-            result = factory._build_memory_for_llm_node(
-                node_data=SimpleNamespace(memory=None),
-                model_instance=sentinel.model_instance,
-            )
+            with patch.object(
+                VariablePool,
+                "get",
+                autospec=True,
+                wraps=VariablePool.get,
+            ) as get_var:
+                result = factory._build_memory_for_llm_node(
+                    node_data=SimpleNamespace(memory=None),
+                    model_instance=sentinel.model_instance,
+                )
 
             assert result is None
-            factory.runtime_state.variable_pool.get.assert_not_called()
+            get_var.assert_not_called()
 
         def test_uses_string_segment_conversation_id(self, monkeypatch: pytest.MonkeyPatch, factory):
             memory_config = sentinel.memory_config
-            factory.runtime_state.variable_pool.get.return_value = StringSegment(value="conversation-id")
+            factory.runtime_state.variable_pool.add(
+                ("sys", "conversation_id"),
+                StringSegment(value="conversation-id"),
+            )
             fetch_memory = MagicMock(return_value=sentinel.memory)
             monkeypatch.setattr(node_factory, "fetch_memory", fetch_memory)
 
@@ -1580,7 +1615,6 @@ class TestNodeFactoryCasesWorkflow:
             )
 
             assert result is sentinel.memory
-            factory.runtime_state.variable_pool.get.assert_called_once_with(("sys", "conversation_id"))
             fetch_memory.assert_called_once_with(
                 conversation_id="conversation-id",
                 app_id="app-id",
@@ -1590,7 +1624,7 @@ class TestNodeFactoryCasesWorkflow:
 
         def test_ignores_non_string_segment_conversation_ids(self, monkeypatch: pytest.MonkeyPatch, factory):
             memory_config = sentinel.memory_config
-            factory.runtime_state.variable_pool.get.return_value = sentinel.segment
+            monkeypatch.setattr(VariablePool, "get", lambda _self, _selector: sentinel.segment)
             fetch_memory = MagicMock(return_value=sentinel.memory)
             monkeypatch.setattr(node_factory, "fetch_memory", fetch_memory)
 
