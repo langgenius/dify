@@ -149,7 +149,7 @@ def require_console_app(
         session.scalar(select(App.id).where(App.tenant_id == workspace_id, App.id == app_id, app_quota_disabled()))
         is not None
     ):
-        raise ConsoleResourceQuotaDisabledError("App disabled by quota")
+        raise ConsoleResourceQuotaDisabledError("app")
     raise ConsoleAppNotFoundError("App not found")
 
 
@@ -423,7 +423,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
                 )
                 is not None
             ):
-                raise ConsoleResourceQuotaDisabledError("App disabled by quota")
+                raise ConsoleResourceQuotaDisabledError("app")
             if (
                 agent_id is not None
                 and session.scalar(
@@ -435,7 +435,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
                 )
                 is not None
             ):
-                raise ConsoleResourceQuotaDisabledError("Agent disabled by quota")
+                raise ConsoleResourceQuotaDisabledError("agent")
 
     def get_agent_binding(self, workspace_id: str, app_id: str) -> AppAgentBinding | None:
         with self._session_factory() as session:

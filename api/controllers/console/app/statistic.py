@@ -10,7 +10,7 @@ from controllers.common.errors import InvalidArgumentError
 from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.app.error import AppNotFoundError, app_not_found
+from controllers.console.app.error import AppNotFoundError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, model_validate
 from extensions.ext_application_services import application_services
@@ -173,7 +173,7 @@ class DailyMessageStatistic(Resource):
         try:
             app = application_services().apps.console.get_reference(request_context, str(app_id))
         except ConsoleAppNotFoundError as error:
-            raise app_not_found(error) from error
+            raise AppNotFoundError() from error
         start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
         response_data = application_services().app_statistics.get_daily_messages(
             app_id=app.id,
@@ -206,7 +206,7 @@ class DailyConversationStatistic(Resource):
         try:
             app = application_services().apps.console.get_reference(request_context, str(app_id))
         except ConsoleAppNotFoundError as error:
-            raise app_not_found(error) from error
+            raise AppNotFoundError() from error
         start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
         response_data = application_services().app_statistics.get_daily_conversations(
             app_id=app.id,
@@ -239,7 +239,7 @@ class DailyTerminalsStatistic(Resource):
         try:
             app = application_services().apps.console.get_reference(request_context, str(app_id))
         except ConsoleAppNotFoundError as error:
-            raise app_not_found(error) from error
+            raise AppNotFoundError() from error
         start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
         response_data = application_services().app_statistics.get_daily_terminals(
             app_id=app.id,
@@ -272,7 +272,7 @@ class DailyTokenCostStatistic(Resource):
         try:
             app = application_services().apps.console.get_reference(request_context, str(app_id))
         except ConsoleAppNotFoundError as error:
-            raise app_not_found(error) from error
+            raise AppNotFoundError() from error
         start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
         response_data = application_services().app_statistics.get_daily_token_costs(
             app_id=app.id,
@@ -305,7 +305,7 @@ class AverageSessionInteractionStatistic(Resource):
         try:
             app = application_services().apps.console.get_reference(request_context, str(app_id))
         except ConsoleAppNotFoundError as error:
-            raise app_not_found(error) from error
+            raise AppNotFoundError() from error
         supported_modes = (AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT)
         if app.mode not in supported_modes:
             mode_values = {mode.value for mode in supported_modes}
@@ -342,7 +342,7 @@ class UserSatisfactionRateStatistic(Resource):
         try:
             app = application_services().apps.console.get_reference(request_context, str(app_id))
         except ConsoleAppNotFoundError as error:
-            raise app_not_found(error) from error
+            raise AppNotFoundError() from error
         start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
         response_data = application_services().app_statistics.get_user_satisfaction_rates(
             app_id=app.id,
@@ -375,7 +375,7 @@ class AverageResponseTimeStatistic(Resource):
         try:
             app = application_services().apps.console.get_reference(request_context, str(app_id))
         except ConsoleAppNotFoundError as error:
-            raise app_not_found(error) from error
+            raise AppNotFoundError() from error
         supported_modes = (AppMode.COMPLETION,)
         if app.mode not in supported_modes:
             mode_values = {mode.value for mode in supported_modes}
@@ -412,7 +412,7 @@ class TokensPerSecondStatistic(Resource):
         try:
             app = application_services().apps.console.get_reference(request_context, str(app_id))
         except ConsoleAppNotFoundError as error:
-            raise app_not_found(error) from error
+            raise AppNotFoundError() from error
         start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
         response_data = application_services().app_statistics.get_tokens_per_second(
             app_id=app.id,

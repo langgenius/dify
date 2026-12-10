@@ -98,27 +98,9 @@ def _handle_workflow_run_archive_download_not_ready_error(
     return {"code": "conflict", "message": str(error), "status": status.value}, status.value
 
 
-def _handle_quota_disabled_error(
-    error: AppQuotaDisabledError | AgentQuotaDisabledError,
-) -> tuple[dict[str, str | int], int]:
-    """Keep quota locking distinct even where a legacy boundary raises AgentNotFoundError."""
-    got_request_exception.send(current_app, exception=error)
-    return {
-        "code": error.error_code,
-        "message": error.description or "Resource disabled by quota.",
-        "status": HTTPStatus.FORBIDDEN,
-    }, HTTPStatus.FORBIDDEN
-
-
-for quota_error in (AppQuotaDisabledError, AgentQuotaDisabledError):
-    api.errorhandler(quota_error)(_handle_quota_disabled_error)  # pyrefly: ignore[not-callable]
-
-
 # Flask-RESTX dispatches in registration order; the shared Exception handler
 # must not shadow these Console-specific error mappings.
 for error_type in (
-    AppQuotaDisabledError,
-    AgentQuotaDisabledError,
     ActiveWorkspaceRequiredError,
     WorkflowRunArchiveInvalidMonthError,
     WorkflowRunArchiveNotFoundError,
@@ -137,11 +119,7 @@ api.document_error_handler(WorkflowRunArchiveInvalidMonthError, status=HTTPStatu
 api.document_error_handler(WorkflowRunArchiveNotFoundError, status=HTTPStatus.NOT_FOUND, code="not_found")
 api.document_error_handler(WorkflowRunArchiveDownloadTaskNotFoundError, status=HTTPStatus.NOT_FOUND, code="not_found")
 api.document_error_handler(WorkflowRunArchiveDownloadNotReadyError, status=HTTPStatus.CONFLICT, code="conflict")
-for quota_error in (AppQuotaDisabledError, AgentQuotaDisabledError):
-    api.document_error_handler(quota_error, status=HTTPStatus.FORBIDDEN, code=quota_error.error_code)
-# Any resource-scoped Console route can reject quota-locked use. Both exceptions
-# subclass their missing-resource transport error, so boundary translations
-# preserve the explicit error code instead of using a generic class name.
+# Any resource-scoped Console route can reject quota-locked use.
 api.document_generic_errors(AppQuotaDisabledError, AgentQuotaDisabledError)
 
 

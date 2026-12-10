@@ -186,10 +186,11 @@ def console_account_admission[T, **P, R](
                         app_id=str(app_id) if app_id is not None else None,
                         agent_id=str(agent_id) if agent_id is not None else None,
                     )
-                except ConsoleResourceQuotaDisabledError as exc:
-                    if agent_id is not None:
-                        raise AgentQuotaDisabledError from exc
-                    raise AppQuotaDisabledError from exc
+                except ConsoleResourceQuotaDisabledError as error:
+                    http_error = (
+                        AgentQuotaDisabledError() if error.resource_type == "agent" else AppQuotaDisabledError()
+                    )
+                    raise http_error from error
             return view(self, request_context, *args, **kwargs)
 
         if rbac_checks is not None:

@@ -15,8 +15,7 @@ class AgentNameConflictError(Conflict):
     description = "Agent name already exists."
 
 
-class AgentQuotaDisabledError(AgentNotFoundError):
-    # Preserve legacy not-found translations without masking the explicit Console code.
+class AgentQuotaDisabledError(BaseHTTPException):
     error_code = "agent_disabled"
     description = "Agent disabled by quota."
     code = 403

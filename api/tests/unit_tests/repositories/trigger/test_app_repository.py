@@ -17,7 +17,7 @@ from models.enums import AppTriggerStatus, AppTriggerType
 from models.model import App, AppMode
 from models.trigger import AppTrigger, WorkflowWebhookTrigger
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
-from services.app.console_service import ConsoleAppNotFoundError
+from services.app.console_service import ConsoleAppNotFoundError, ConsoleResourceQuotaDisabledError
 from services.trigger.app_trigger_store import AppTriggerNotFoundError, WebhookTriggerNotFoundError
 
 _CREATED_AT = datetime(2026, 10, 20, 8, 0)
@@ -171,6 +171,8 @@ def test_operations_require_visible_workflow_in_current_workspace(
     assert not open_connections
     if visibility == "wrong_mode":
         assert str(raised.value) == "App mode is not in the supported list: {'workflow'}"
+    elif visibility == "disabled":
+        assert isinstance(raised.value, ConsoleResourceQuotaDisabledError)
     else:
         assert str(raised.value) == "App not found"
     with sqlite_session_factory() as session:

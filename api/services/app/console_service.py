@@ -50,7 +50,11 @@ class ConsoleAppNotFoundError(Exception):
 
 
 class ConsoleResourceQuotaDisabledError(ConsoleAppNotFoundError):
-    """Preserve subclass-unaware boundaries while letting Console disclose quota locking."""
+    """A visible resource is locked by quota rather than missing."""
+
+    def __init__(self, resource_type: Literal["app", "agent"] = "app") -> None:
+        self.resource_type = resource_type
+        super().__init__(f"{resource_type.capitalize()} disabled by quota")
 
 
 class AppExportAgentNotFoundError(ConsoleAppNotFoundError):

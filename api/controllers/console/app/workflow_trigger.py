@@ -14,7 +14,6 @@ from controllers.console.app.error import (
     AppNotFoundError,
     AppTriggerNotFoundError,
     WebhookTriggerNotFoundError,
-    app_not_found,
 )
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, model_validate
@@ -119,7 +118,7 @@ class WebhookTriggerApi(Resource):
         try:
             webhook = application_services().apps.triggers.get_webhook(context, str(app_id), req_data.node_id)
         except ConsoleAppNotFoundError as error:
-            raise app_not_found(error, str(error)) from error
+            raise AppNotFoundError(str(error)) from error
         except WebhookTriggerMissing as error:
             raise WebhookTriggerNotFoundError(str(error)) from error
         return dump_response(
@@ -142,7 +141,7 @@ class AppTriggersApi(Resource):
         try:
             triggers = application_services().apps.triggers.list_triggers(context, str(app_id))
         except ConsoleAppNotFoundError as error:
-            raise app_not_found(error, str(error)) from error
+            raise AppNotFoundError(str(error)) from error
         return dump_response(
             WorkflowTriggerListResponse, {"data": [_with_trigger_icon(trigger) for trigger in triggers]}
         )
@@ -165,7 +164,7 @@ class AppTriggerEnableApi(Resource):
                 context, str(app_id), req_data.trigger_id, enabled=req_data.enable_trigger
             )
         except ConsoleAppNotFoundError as error:
-            raise app_not_found(error, str(error)) from error
+            raise AppNotFoundError(str(error)) from error
         except AppTriggerMissing as error:
             raise AppTriggerNotFoundError(str(error)) from error
         return dump_response(WorkflowTriggerResponse, _with_trigger_icon(trigger))
