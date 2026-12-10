@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Final
 
 
 class Scope(StrEnum):
@@ -19,7 +20,9 @@ class Scope(StrEnum):
     APPS_RUN = "apps:run"
     WORKSPACE_READ = "workspace:read"
     WORKSPACE_WRITE = "workspace:write"
-    # Knowledge-agent (`dfok_`) bearers: read chosen Agent Knowledge Bases over MCP, nothing else.
+    OPENAPI_READ = "openapi:read"
+    OPENAPI_WRITE = "openapi:write"
+    # Read chosen Agent Knowledge Bases over MCP, nothing else.
     KNOWLEDGE_READ = "knowledge:read"
 
 
@@ -37,7 +40,6 @@ class SubjectType(StrEnum):
         frozenset({Scope.APPS_RUN, Scope.APPS_READ_PERMITTED_EXTERNAL, Scope.APPS_READ}),
         False,
     )
-    KNOWLEDGE_AGENT = ("knowledge_agent", frozenset({Scope.KNOWLEDGE_READ}), True)
 
     def __new__(cls, value: str, scopes: frozenset[Scope], bound_to_account: bool) -> SubjectType:
         obj = str.__new__(cls, value)
@@ -54,25 +56,36 @@ class TokenType(StrEnum):
 
     prefix: str
     subject: SubjectType
+    # Older prefixes still accepted for this type but never issued again.
+    aliases: tuple[str, ...]
 
     RESOURCE_ACCESS = ("resource_access", "sk-", SubjectType.RESOURCE_ACCESS)
     PERSONAL_ACCESS = ("personal_access", "dpat_", SubjectType.ACCOUNT)
     OAUTH_ACCOUNT = ("oauth_account", "dfoa_", SubjectType.ACCOUNT)
     OAUTH_EXTERNAL_SSO = ("oauth_external_sso", "dfoe_", SubjectType.EXTERNAL_SSO)
-    # Only the knowledge MCP endpoint resolves this type; the openapi authenticator does not, so a
-    # knowledge-agent bearer cannot reach any other openapi route.
-    OAUTH_KNOWLEDGE_AGENT = ("oauth_knowledge_agent", "dfok_", SubjectType.KNOWLEDGE_AGENT)
+    # Access tokens of every MCP server's OAuth grants.
+    OAUTH_MCP = ("oauth_mcp", "dfom_", SubjectType.ACCOUNT, ("dfok_",))
 
-    def __new__(cls, value: str, prefix: str, subject: SubjectType) -> TokenType:
+    def __new__(cls, value: str, prefix: str, subject: SubjectType, aliases: tuple[str, ...] = ()) -> TokenType:
         obj = str.__new__(cls, value)
         obj._value_ = value
         obj.prefix = prefix
         obj.subject = subject
+        obj.aliases = aliases
         return obj
+
+    @property
+    def prefixes(self) -> tuple[str, ...]:
+        return (self.prefix, *self.aliases)
 
     @classmethod
     def for_token(cls, token: str) -> TokenType | None:
-        return next((token_type for token_type in cls if token.startswith(token_type.prefix)), None)
+        """The type whose prefixes the token starts with; None means no known type."""
+        return next((token_type for token_type in cls if token.startswith(token_type.prefixes)), None)
+
+
+# Refresh tokens of MCP OAuth grants; never a bearer, so no TokenType has it.
+REFRESH_TOKEN_PREFIX: Final = "dfor_"
 
 
 TOKEN_CACHE_KEY_FMT = "auth:token:{hash}"

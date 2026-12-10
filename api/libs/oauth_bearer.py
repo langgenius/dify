@@ -281,7 +281,7 @@ class _TokenTypeResolver:
             self._parent.hard_expire(session, row.id, token_hash)
             return None
 
-        if not (self._matches_subject(row) and row.prefix == self._token_type.prefix):
+        if not (self._matches_subject(row) and row.prefix in self._token_type.prefixes):
             logger.error(
                 "internal_state_invariant: account_id/prefix mismatch token_id=%s prefix=%s",
                 row.id,

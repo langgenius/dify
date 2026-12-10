@@ -50,10 +50,7 @@ class KnowledgeAgentBearerAuthentication:
         # The shared bearer resolver neither closes nor scopes its session: like the OpenAPI
         # authenticator, it gets the request-scoped session, which request teardown closes.
         resolver = OAuthAccessTokenResolver(bearer_session, redis_client)
-        # Only the knowledge MCP endpoint resolves knowledge-agent bearers.
-        self._authenticator = BearerAuthenticator(
-            {TokenType.OAUTH_KNOWLEDGE_AGENT: resolver.for_token_type(TokenType.OAUTH_KNOWLEDGE_AGENT)}
-        )
+        self._authenticator = BearerAuthenticator({TokenType.OAUTH_MCP: resolver.for_token_type(TokenType.OAUTH_MCP)})
 
     def authenticate(self, token: str) -> KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure:
         """Resolve the bearer and re-check its connection; also records the connection's last use."""
