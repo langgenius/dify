@@ -19,3 +19,15 @@ class LogDeletionUnsupportedAppModeError(LogDeletionDomainError):
 
 class ApiLogDeletionDisabledError(LogDeletionDomainError):
     """Service API log deletion is disabled for the target application."""
+
+
+class InvalidLogDeletionFilterError(LogDeletionDomainError):
+    """Submitted log-deletion filter bounds, identities, or status criteria are invalid."""
+
+
+class InvalidLogDeletionStateTransitionError(LogDeletionDomainError):
+    """Requested task state transition violates the log-deletion lifecycle invariants."""
+
+
+class LogDeletionTaskNotCancelableError(InvalidLogDeletionStateTransitionError):
+    """The deletion task has already reached a terminal state and cannot be canceled."""

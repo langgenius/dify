@@ -1,13 +1,33 @@
 """Application services and contracts for per-application log deletion."""
 
+from .contracts import (
+    CreateLogDeletionTaskCommand,
+    LogDeletionBatchResult,
+    LogDeletionPreviewResult,
+    LogDeletionTaskPage,
+    LogDeletionTaskRecord,
+    task_record_from_agg,
+)
 from .errors import (
     LogDeletionApiDisabledAppError,
     LogDeletionAppNotFoundError,
     LogDeletionEntitlementUnavailableError,
     LogDeletionError,
+    LogDeletionExecutorNotConfiguredError,
     LogDeletionForbiddenError,
+    LogDeletionInvalidFilterAppError,
     LogDeletionPaidPlanRequiredAppError,
+    LogDeletionRetryableError,
+    LogDeletionTaskInProgressError,
+    LogDeletionTaskNotCancelableAppError,
+    LogDeletionTaskNotFoundError,
     LogDeletionUnsupportedAppModeAppError,
+)
+from .ports import (
+    LogDeletionBatchDeleter,
+    LogDeletionDispatcher,
+    LogDeletionTaskStore,
+    LogDeletionWorkspaceQueue,
 )
 from .settings_service import (
     AppApiLogDeletionSettings,
@@ -17,19 +37,49 @@ from .settings_service import (
     LogDeletionEntitlementPolicy,
     WorkspaceMemberRoleQuery,
 )
+from .task_service import (
+    DEFAULT_LEASE_DURATION,
+    DEFAULT_LIST_LIMIT,
+    DEFAULT_MAX_ATTEMPTS,
+    DEFAULT_PENDING_RECOVERY_GRACE,
+    MAX_LIST_LIMIT,
+    LogDeletionTaskService,
+)
 
 __all__ = [
+    "DEFAULT_LEASE_DURATION",
+    "DEFAULT_LIST_LIMIT",
+    "DEFAULT_MAX_ATTEMPTS",
+    "DEFAULT_PENDING_RECOVERY_GRACE",
+    "MAX_LIST_LIMIT",
     "AppApiLogDeletionSettings",
     "AppApiLogDeletionSettingsService",
     "AppApiLogDeletionSettingsStore",
     "AppLogDeletionTarget",
+    "CreateLogDeletionTaskCommand",
     "LogDeletionApiDisabledAppError",
     "LogDeletionAppNotFoundError",
+    "LogDeletionBatchDeleter",
+    "LogDeletionBatchResult",
+    "LogDeletionDispatcher",
     "LogDeletionEntitlementPolicy",
     "LogDeletionEntitlementUnavailableError",
     "LogDeletionError",
+    "LogDeletionExecutorNotConfiguredError",
     "LogDeletionForbiddenError",
+    "LogDeletionInvalidFilterAppError",
     "LogDeletionPaidPlanRequiredAppError",
+    "LogDeletionPreviewResult",
+    "LogDeletionRetryableError",
+    "LogDeletionTaskInProgressError",
+    "LogDeletionTaskNotCancelableAppError",
+    "LogDeletionTaskNotFoundError",
+    "LogDeletionTaskPage",
+    "LogDeletionTaskRecord",
+    "LogDeletionTaskService",
+    "LogDeletionTaskStore",
     "LogDeletionUnsupportedAppModeAppError",
+    "LogDeletionWorkspaceQueue",
     "WorkspaceMemberRoleQuery",
+    "task_record_from_agg",
 ]

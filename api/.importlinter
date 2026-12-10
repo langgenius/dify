@@ -2955,11 +2955,14 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:log-deletion-settings-application-boundary]
-name = Log deletion settings use cases and errors are framework and persistence neutral
+name = Log deletion application use cases, contracts, ports, and errors are framework and persistence neutral
 type = forbidden
 source_modules =
+    services.log_deletion.contracts
     services.log_deletion.errors
+    services.log_deletion.ports
     services.log_deletion.settings_service
+    services.log_deletion.task_service
 forbidden_modules =
     adapters
     celery

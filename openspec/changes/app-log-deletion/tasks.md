@@ -16,10 +16,10 @@ Each section corresponds to one independently reviewable incremental delivery st
 
 ## 2. Durable Task Engine, State Machine & Concurrency Control (Step 2)
 
-- [ ] 2.1 Implement `api/domain/log_deletion/` (task aggregate, status transitions, cutoff invariants, explicit filter validation rules) and `api/services/log_deletion/` (contracts, ports, application service) with `.importlinter` boundary contracts.
-  - Verification: Unit tests for domain invariants and `uv run --project api lint-imports`.
-- [ ] 2.2 Implement `api/repositories/log_deletion/task_repository.py`, Redis workspace FIFO queue/lease adapter, and Celery recovery sweep task for `pending`/`processing` tasks with stale leases.
-  - Verification: Targeted unit tests covering per-app active exclusivity (conflict on concurrent create), workspace FIFO queueing, `pending` cancel, `processing` cancel between chunks, terminal cancel rejection, and stale-lease recovery.
+- [x] 2.1 Implement `api/domain/log_deletion/` (task aggregate, status transitions, cutoff invariants, explicit filter validation rules) and `api/services/log_deletion/` (contracts, ports, application service) with `.importlinter` boundary contracts.
+  - Verification: Unit tests for domain invariants (`test_task_agg.py`) and `uv run --project api --group dev lint-imports`.
+- [x] 2.2 Implement `api/repositories/log_deletion/task_repository.py`, Redis workspace FIFO queue/lease adapter, and Celery execution/recovery sweep tasks for `pending`/`processing` tasks with stale leases.
+  - Verification: Targeted unit & SQLite repository tests (`test_task_repository.py`, `test_task_service.py`) covering per-app active exclusivity, workspace FIFO queueing, `pending` cancel, `processing` cancel between chunks, terminal cancel rejection, retryable/fatal failure handling, and stale-lease recovery.
 
 ## 3. Hard-Deletion Executor A — Workflow Logs (Step 3)
 

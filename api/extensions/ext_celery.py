@@ -276,6 +276,7 @@ def init_app(app: DifyApp) -> Celery:
         "tasks.workflow_run_archive_download_tasks",  # workflow-run archive download preparation
         "tasks.dify_builder_advance_task",  # Dify Builder session advance
         "tasks.log_export_tasks",  # CSV log export preparation
+        "tasks.log_deletion_tasks",  # durable per-app log hard deletion and recovery
         "tasks.mail_log_export_task",  # CSV log export email
         "tasks.im_message_inbox_tasks",  # durable IM callback processing
         "tasks.human_input_im_card_tasks",  # post-submission IM card updates
@@ -298,6 +299,12 @@ def init_app(app: DifyApp) -> Celery:
     if dify_config.ENABLE_LOG_EXPORT_QUEUE_RECOVERY_TASK:
         beat_schedule["log-export-queue-recovery"] = {
             "task": "tasks.log_export_tasks.recover_log_export_queues",
+            "schedule": timedelta(minutes=5),
+            "options": {"expires": 240},
+        }
+    if dify_config.ENABLE_LOG_DELETION_RECOVERY_TASK:
+        beat_schedule["log-deletion-task-recovery"] = {
+            "task": "tasks.log_deletion_tasks.recover_log_deletion_tasks",
             "schedule": timedelta(minutes=5),
             "options": {"expires": 240},
         }
