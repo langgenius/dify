@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic'
 import { Pricing } from '@/app/components/billing/pricing'
 import { SettingsModal } from '@/app/components/header/account-setting/settings-modal'
 
-const ConsoleNotificationStack = dynamic(() => import('@/app/(console)/notification-stack'), {
+const ConsoleNotificationStack = dynamic(() => import('./notification-stack'), {
   ssr: false,
 })
 const ReadmePanel = dynamic(() => import('@/app/components/plugins/readme-panel'), { ssr: false })
