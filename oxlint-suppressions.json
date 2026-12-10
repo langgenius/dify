@@ -1471,6 +1471,11 @@
       "count": 1
     }
   },
+  "web/app/components/base/markdown-blocks/mermaid-diagram/diagram-preview.tsx": {
+    "typescript/no-misused-promises": {
+      "count": 1
+    }
+  },
   "web/app/components/base/markdown-blocks/mermaid-diagram/use-diagram.ts": {
     "react/invariant": {
       "count": 1
