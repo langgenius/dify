@@ -1700,14 +1700,6 @@
   "web/app/components/base/prompt-editor/plugins/workflow-variable-block/component.tsx": {
     "dify/feature-boundary": {
       "count": 6
-    },
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/workflow-variable-block/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/plugins/workflow-variable-block/node.tsx": {
@@ -1718,11 +1710,6 @@
   "web/app/components/base/prompt-editor/plugins/workflow-variable-block/use-llm-model-plugin-installed.ts": {
     "dify/feature-boundary": {
       "count": 2
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/workflow-variable-block/workflow-variable-block-replacement-block.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/types.ts": {
@@ -2370,9 +2357,6 @@
     }
   },
   "web/app/components/datasets/list/dataset-card/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -3615,9 +3599,6 @@
     }
   },
   "web/app/components/snippet-list/components/snippet-card.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -4297,11 +4278,6 @@
       "count": 5
     }
   },
-  "web/app/components/workflow/nodes/_base/components/config-vision.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/_base/components/editor/base.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -4338,11 +4314,6 @@
   "web/app/components/workflow/nodes/_base/components/error-handle/utils.ts": {
     "dify/feature-boundary": {
       "count": 3
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/file-type-item.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/_base/components/file-upload-setting.tsx": {

@@ -10,9 +10,11 @@ import {
 } from './commands'
 import { $createWorkflowVariableBlockNode, WorkflowVariableBlockNode } from './node'
 
+const EMPTY_WORKFLOW_NODES_MAP: NonNullable<WorkflowVariableBlockType['workflowNodesMap']> = {}
+
 const WorkflowVariableBlock = memo(
   ({
-    workflowNodesMap = {},
+    workflowNodesMap = EMPTY_WORKFLOW_NODES_MAP,
     variables: workflowAvailableVariables,
     onInsert,
     onDelete,

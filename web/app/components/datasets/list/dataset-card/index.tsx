@@ -44,11 +44,13 @@ type DatasetCardProps = {
   stepByStepTourCardTarget?: string
 }
 
+const noop = () => {}
+
 const DatasetCard = ({
   dataset,
   onSuccess,
   onDelete,
-  onOpenTagManagement = () => {},
+  onOpenTagManagement = noop,
   stepByStepTourActionMenuHighlightPart,
   stepByStepTourActionMenuOpen,
   stepByStepTourCardTarget,

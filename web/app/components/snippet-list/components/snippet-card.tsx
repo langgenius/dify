@@ -36,12 +36,9 @@ type Props = {
   onTagsChange?: () => void
 }
 
-const SnippetCard = ({
-  snippet,
-  onOpenTagManagement = () => {},
-  onRefresh,
-  onTagsChange,
-}: Props) => {
+const noop = () => {}
+
+const SnippetCard = ({ snippet, onOpenTagManagement = noop, onRefresh, onTagsChange }: Props) => {
   const { t } = useTranslation(['snippet', 'datasetDocuments'])
   const { t: tCommon } = useTranslation(['common'])
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)

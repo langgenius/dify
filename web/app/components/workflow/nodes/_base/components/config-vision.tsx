@@ -23,16 +23,18 @@ type Props = {
   onConfigChange: (config: VisionSetting) => void
 }
 
+const DEFAULT_VISION_CONFIG: NonNullable<Props['config']> = {
+  detail: Resolution.high,
+  variable_selector: [],
+}
+
 const ConfigVision = ({
   isVisionModel,
   readOnly,
   enabled,
   onEnabledChange,
   nodeId,
-  config = {
-    detail: Resolution.high,
-    variable_selector: [],
-  },
+  config = DEFAULT_VISION_CONFIG,
   onConfigChange,
 }: Props) => {
   const { t } = useTranslation(['workflowModels', 'fileUpload'])

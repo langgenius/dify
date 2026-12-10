@@ -44,10 +44,12 @@ type WorkflowVariableBlockComponentProps = {
   getVarType?: (payload: { nodeId: string; valueSelector: ValueSelector }) => Type
 }
 
+const EMPTY_WORKFLOW_NODES_MAP: WorkflowNodesMap = {}
+
 const WorkflowVariableBlockComponent = ({
   nodeKey,
   variables,
-  workflowNodesMap = {},
+  workflowNodesMap = EMPTY_WORKFLOW_NODES_MAP,
   availableVariables,
   getVarType,
 }: WorkflowVariableBlockComponentProps) => {

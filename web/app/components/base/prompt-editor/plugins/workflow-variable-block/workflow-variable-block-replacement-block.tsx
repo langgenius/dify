@@ -9,8 +9,10 @@ import { decoratorTransform } from '../../utils'
 import { CustomTextNode } from '../custom-text/node'
 import { $createWorkflowVariableBlockNode, WorkflowVariableBlockNode } from './node'
 
+const EMPTY_WORKFLOW_NODES_MAP: NonNullable<WorkflowVariableBlockType['workflowNodesMap']> = {}
+
 const WorkflowVariableBlockReplacementBlock = ({
-  workflowNodesMap = {},
+  workflowNodesMap = EMPTY_WORKFLOW_NODES_MAP,
   getVarType,
   onInsert,
   variables,

@@ -24,11 +24,13 @@ type Props = {
   customFileTypesErrorId?: string
 }
 
+const EMPTY_CUSTOM_FILE_TYPES: string[] = []
+
 const FileTypeItem = ({
   type,
   selected,
   onToggle,
-  customFileTypes = [],
+  customFileTypes = EMPTY_CUSTOM_FILE_TYPES,
   onCustomFileTypesChange = noop,
   typeErrorId,
   customFileTypesErrorId,
