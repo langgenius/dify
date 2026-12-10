@@ -8,12 +8,10 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '../../field'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '../../popover'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../index'
 
-function InputGroupInputTypeExamples() {
+export function InputGroupInputTypeExamples() {
   // @ts-expect-error InputGroupInput requires a native input host
   return <InputGroupInput render={<textarea />} />
 }
-
-void InputGroupInputTypeExamples
 
 describe('InputGroup', () => {
   it('should project Field state onto the grouped surface', async () => {

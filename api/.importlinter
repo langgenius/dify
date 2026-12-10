@@ -1760,6 +1760,41 @@ forbidden_modules =
     services.agent.tool_runtime_gateway
 allow_indirect_imports = True
 
+[importlinter:contract:agent-sandbox-usage-service-boundary]
+name = Agent Sandbox Usage application service and store contract use injected persistence and settings
+type = forbidden
+source_modules =
+    services.agent.runtime_usage_service
+    services.agent.runtime_usage_store
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:inner-agent-sandbox-usage-controller]
+name = Agent Sandbox Usage controller calls the use case through the composition root
+type = forbidden
+source_modules =
+    controllers.inner_api.agent.runtime_usage
+forbidden_modules =
+    configs
+    controllers.common.session
+    core.db
+    domain
+    extensions.ext_database
+    models
+    repositories
+    services.agent.runtime_usage_service
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:inner-agent-config-controllers]
 name = Agent config and Knowledge handlers reach persistence through the composition root
 type = forbidden
@@ -2393,6 +2428,22 @@ source_modules =
 forbidden_modules =
     services.agent.workspace_service
 allow_indirect_imports = True
+
+[importlinter:contract:agent-sandbox-usage-repository-boundary]
+name = Agent Sandbox Usage persistence depends on its store contract independently of application orchestration
+type = forbidden
+source_modules =
+    repositories.agent.agent_sandbox_usage_repository
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    services.agent
+    werkzeug
+allow_indirect_imports = True
+ignore_imports =
+    repositories.agent.agent_sandbox_usage_repository -> services.agent.runtime_usage_store
 
 [importlinter:contract:agent-build-session-service-boundary]
 name = Agent Build session use cases and contracts are framework and persistence neutral

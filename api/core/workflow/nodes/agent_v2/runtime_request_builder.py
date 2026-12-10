@@ -55,6 +55,7 @@ from core.app.llm import model_access
 from core.helper.encrypter import decrypt_token
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.entities.common_entities import I18nObjectDict
+from core.tools.entities.tool_entities import EmojiIconDict
 from core.workflow.system_variables import SystemVariableKey, get_system_text, get_system_value
 from extensions.tracing import application_tracing_hooks
 from graphon.file import File, FileTransferMethod, FileType, file_manager
@@ -163,8 +164,9 @@ class WorkflowAgentRuntimeRequest:
     node_job: WorkflowNodeJobConfig
     metadata: dict[str, Any]
     available_tools: tuple[AgentRuntimeToolDefinition, ...] = ()
-    # Display labels belong to the prepared API run, never the native request.
+    # Display labels and icons belong to the prepared API run, never the native request.
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
+    tool_icons: Mapping[str, str | EmojiIconDict] = field(default_factory=dict)
 
 
 class WorkflowAgentRuntimeRequestBuilder:
@@ -353,6 +355,9 @@ class WorkflowAgentRuntimeRequestBuilder:
                 else ()
             ),
             tool_labels={name: label.copy() for name, label in tool_layers.tool_labels.items()},
+            tool_icons={
+                name: icon if isinstance(icon, str) else icon.copy() for name, icon in tool_layers.tool_icons.items()
+            },
         )
 
     @staticmethod

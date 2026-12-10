@@ -55,7 +55,12 @@ from repositories.agent.agent_package_resources import read_agent_app_yaml_sourc
 from repositories.external_agents.workflow_bindings import _target
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.dependency_service import extract_agent_soul_dependencies
-from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AgentPackage, make_agent_yaml_dsl
+from services.agent.dsl_entities import (
+    AGENT_NODE_JOB_DSL_KEY,
+    AgentPackage,
+    make_agent_yaml_dsl,
+    parse_agent_node_graph,
+)
 from services.agent.dsl_service import AgentDslService, is_agent_v2_graph
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.agent.package_resource import AgentPackageResourceExporter
@@ -1233,7 +1238,7 @@ class AppDslService:
         )
         graph, agent_packages = AgentDslService(session).export_workflow_packages(
             workflow=workflow,
-            graph=graph_for_packages,
+            graph=parse_agent_node_graph(graph_for_packages),
             resource_exporter=resource_exporter,
         )
         if reference_nodes:

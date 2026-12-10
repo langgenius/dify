@@ -1,6 +1,11 @@
 {
-  "packages/dify-ui-docs/content/components/coachmark/demos/hero.tsx": {
-    "react/refs": {
+  "packages/dify-ui-docs/content/components/alert-dialog/demos/pending.tsx": {
+    "react/invariant": {
+      "count": 1
+    }
+  },
+  "packages/dify-ui-docs/content/components/dialog/demos/async-close.tsx": {
+    "react/invariant": {
       "count": 1
     }
   },
@@ -32,11 +37,6 @@
   "packages/dify-ui/src/autocomplete/__tests__/index.spec.tsx": {
     "react/immutability": {
       "count": 1
-    }
-  },
-  "packages/dify-ui/src/coachmark/__tests__/index.spec.tsx": {
-    "react/refs": {
-      "count": 2
     }
   },
   "packages/dify-ui/src/coachmark/index.tsx": {
@@ -648,6 +648,11 @@
   "web/app/components/app/log/var-panel.tsx": {
     "react/no-array-index-key": {
       "count": 2
+    }
+  },
+  "web/app/components/app/overview/app-chart-utils.ts": {
+    "typescript/no-deprecated": {
+      "count": 1
     }
   },
   "web/app/components/app/overview/embedded/index.tsx": {
@@ -1431,15 +1436,12 @@
     }
   },
   "web/app/components/base/markdown-blocks/mermaid-diagram/diagram-preview.tsx": {
-    "react/refs": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
-  "web/app/components/base/markdown-blocks/mermaid-diagram/index.tsx": {
-    "react/refs": {
+  "web/app/components/base/markdown-blocks/mermaid-diagram/use-diagram.ts": {
+    "react/invariant": {
       "count": 1
     }
   },
@@ -2297,14 +2299,6 @@
     },
     "react/jsx-no-useless-fragment": {
       "count": 1
-    },
-    "react/refs": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/formatted-text/flavours/preview-slice.tsx": {
-    "react/refs": {
-      "count": 1
     }
   },
   "web/app/components/datasets/hit-testing/components/query-input/__tests__/index.spec.tsx": {
@@ -3032,9 +3026,6 @@
   "web/app/components/plugins/marketplace/list/carousel.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    },
-    "react/immutability": {
-      "count": 2
     }
   },
   "web/app/components/plugins/marketplace/plugin-type-switch.tsx": {
@@ -4154,11 +4145,6 @@
       "count": 6
     }
   },
-  "web/app/components/workflow/hooks/use-node-data-update.ts": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/hooks/use-node-keyboard-interactions.ts": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -4423,9 +4409,6 @@
   "web/app/components/workflow/nodes/_base/components/variable/var-reference-vars.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    },
-    "react/immutability": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/_base/components/variable/variable-label/base/variable-icon.tsx": {
@@ -4475,9 +4458,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 7
-    },
-    "typescript/no-floating-promises": {
-      "count": 4
     },
     "typescript/no-misused-promises": {
       "count": 1
@@ -5406,9 +5386,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 5
-    },
-    "typescript/no-floating-promises": {
-      "count": 4
     }
   },
   "web/app/components/workflow/panel/env-panel/index.tsx": {
@@ -5706,6 +5683,11 @@
       "count": 1
     }
   },
+  "web/features/agent-v2/agent-detail/monitoring/chart-utils.ts": {
+    "typescript/no-deprecated": {
+      "count": 1
+    }
+  },
   "web/features/agent-v2/agent-detail/sidebar-actions.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -5831,8 +5813,18 @@
       "count": 1
     }
   },
+  "web/features/agent-v2/external-agent/monitoring/chart.tsx": {
+    "typescript/no-deprecated": {
+      "count": 1
+    }
+  },
   "web/features/agent-v2/external-agent/overview/agent-skills.tsx": {
     "react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "web/features/agent-v2/external-agent/overview/test-run/use-test-files.ts": {
+    "react/invariant": {
       "count": 1
     }
   },
@@ -5926,31 +5918,8 @@
       "count": 2
     }
   },
-  "web/features/contacts/im-platform/binding-dialog.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 3
-    }
-  },
-  "web/features/contacts/im-platform/email-config-dialog.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
   "web/features/contacts/im-platform/management-surface.tsx": {
     "eslint-react/use-state": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
-  "web/features/contacts/im-platform/sync-details-dialog.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/contacts/im-platform/sync-section.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -6039,11 +6008,6 @@
   },
   "web/features/file-scan/file-scan-setting.tsx": {
     "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
-  "web/features/home/banner/banner.tsx": {
-    "react/immutability": {
       "count": 1
     }
   },
@@ -6186,9 +6150,6 @@
   "web/features/new-rag/documents/row-actions/use-document-row-actions.ts": {
     "react/memo-dependencies": {
       "count": 5
-    },
-    "typescript/no-floating-promises": {
-      "count": 5
     }
   },
   "web/features/new-rag/documents/tasks/auxiliary-read-guard.ts": {
@@ -6306,6 +6267,11 @@
   },
   "web/features/new-rag/sources/setup/fields.tsx": {
     "react/no-object-type-as-default-prop": {
+      "count": 1
+    }
+  },
+  "web/features/new-rag/sources/setup/initial-github-tree-preview.tsx": {
+    "react/invariant": {
       "count": 1
     }
   },
@@ -6455,11 +6421,6 @@
       "count": 1
     },
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/hooks/use-object-url.ts": {
-    "react/immutability": {
       "count": 1
     }
   },

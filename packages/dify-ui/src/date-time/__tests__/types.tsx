@@ -134,8 +134,7 @@ export function pickerTypeContracts(
     <DatePicker
       onOpenChange={(_open, details) => {
         details.cancel()
-        // @ts-expect-error The picker owns its animation lifecycle and exposes no unmount action.
-        void details.preventUnmountOnClose
+        expectTypeOf(details).not.toHaveProperty('preventUnmountOnClose')
       }}
     >
       {null}
