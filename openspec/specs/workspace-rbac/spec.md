@@ -39,7 +39,7 @@ Enterprise deployments SHALL expose localized (`en`, `ja`, `zh`) workspace and r
 
 - **GIVEN** an Enterprise workspace with RBAC enabled and members with and without `workspace.role.manage`
 - **WHEN** roles are listed, read, created, updated, deleted, or copied in a supported language
-- **THEN** unauthorized mutations are rejected as forbidden, while authorized operations use localized role and permission display data
+- **THEN** unauthorized operations are rejected as forbidden, while authorized operations use localized role and permission display data
 - **AND** copying without an explicit `copy_member` value copies member assignments by default, and listing honors pagination, owner inclusion, billing, and dataset-operator filters
 
 #### Scenario: EE - Updating or deleting an RBAC role triggers KnowledgeFS authorization invalidation
@@ -132,7 +132,7 @@ Enterprise deployments SHALL support workspace-level and per-resource access adm
 
 ### Requirement: Enforce request-time RBAC authorization, resource scoping, and visibility filtering
 
-With RBAC disabled, RBAC checks SHALL be a no-op. With RBAC enabled, protected operations SHALL use scope-compatible scenes and locators resolving workspace and resource targets; unresolved targets SHALL fail as not found. Resource maintainers or active Agent creators SHALL bypass non-workspace checks except for Agent-behind-App routing. Any successful applicable check SHALL admit access. Agent visibility SHALL combine preview permissions, overrides, and whitelist restrictions.
+With RBAC disabled, RBAC checks SHALL be a no-op. With RBAC enabled, protected operations SHALL use scope-compatible scene and locator pairs; unresolved targets SHALL fail as not found. Resource maintainers or active Agent creators SHALL bypass non-workspace checks except for Agent-behind-App routing. Any successful applicable check SHALL admit access. Agent list visibility SHALL apply restricted whitelists exclusively and otherwise combine preview defaults with per-Agent overrides.
 
 #### Scenario: RBAC route checks are a no-op when RBAC is disabled
 
@@ -159,19 +159,19 @@ With RBAC disabled, RBAC checks SHALL be a no-op. With RBAC enabled, protected o
 
 - **GIVEN** an Enterprise workspace member with different combinations of workspace or default `agent.acl.preview`, Agent-specific overrides, and restricted or unrestricted whitelist state
 - **WHEN** the member lists Agents
-- **THEN** unrestricted default or workspace-level preview permission with an unrestricted whitelist exposes all Agents
-- **AND** otherwise only Agents whose overrides grant `agent.acl.preview`, or Agents explicitly admitted by a restricted whitelist, are visible
+- **THEN** a restricted whitelist exposes only explicitly whitelisted Agents regardless of default, workspace-level, or override `agent.acl.preview`
+- **AND** an unrestricted whitelist exposes all Agents when default or workspace-level `agent.acl.preview` is granted; without that permission, only Agents whose overrides grant `agent.acl.preview` are visible
 
 ### Requirement: Automatically initialize resource access and support offline RBAC migration and repair
 
-When RBAC is enabled, creating an App, Dataset, or Agent SHALL synchronize creator bindings and whitelist the creator; strict creation paths SHALL fail when no matching creator binding is returned. Agent creation SHALL also auto-include workspace members and initialize defaults. Joining active non-owner members SHALL receive default access to auto-included resources. Offline commands SHALL provide dry-run, idempotent member-role backfill, resource-access repair, and Agent migration.
+When RBAC is enabled, App and Dataset creation SHALL strictly synchronize creator access and whitelist creators. Agent creation SHALL best-effort initialize creator and workspace-member access without failing creation. Joining active non-owner members SHALL receive default access to auto-included resources. Offline commands SHALL provide dry-run, idempotent member-role backfill, resource-access repair, and Agent migration.
 
 #### Scenario: EE - Resource creation grants immediate creator access and Agent creation initializes workspace-member defaults
 
 - **GIVEN** an Enterprise workspace with RBAC enabled and matching creator access policies
 - **WHEN** a member creates an App, Dataset, or Agent
-- **THEN** creator access-policy bindings are synchronized and the creator is appended to the new resource whitelist
-- **AND** Agent creation additionally enables automatic workspace-member inclusion and initializes default access for current workspace members, while a creator synchronization that returns no matching binding fails for creation paths requiring immediate access
+- **THEN** App and Dataset creation synchronize creator access-policy member bindings and append the creator to the resource whitelist, failing strict creation paths when no matching creator binding is returned
+- **AND** Agent creation best-effort synchronizes creator access-policy bindings, enables automatic workspace-member inclusion, and queues workspace-member default access initialization, logging failures rather than individually appending the creator to the whitelist or failing creation
 
 #### Scenario: EE - Joining an RBAC-enabled workspace grants default access to auto-included resources
 

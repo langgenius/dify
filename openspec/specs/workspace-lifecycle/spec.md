@@ -40,7 +40,7 @@ Creating a workspace SHALL allocate its tenant encryption key and default plugin
 
 ### Requirement: Activate a Cloud account's first workspace and provision post-invitation personal workspaces
 
-Cloud activation SHALL require a non-blank trimmed name of 1 to 255 characters and SHALL create a workspace only for an account with no membership in an active (`normal`) workspace. It SHALL atomically record `first_workspace_created_at` and activate an `uninitialized` account. Retry SHALL be idempotent. Configured post-invitation provisioning MAY create a first owned personal workspace only for eligible invitees while preserving the joined workspace selection.
+Cloud activation SHALL require a workspace name of 1 to 255 characters that is non-blank after trimming and SHALL create a workspace only for an account with no membership in an active (`normal`) workspace. It SHALL atomically record `first_workspace_created_at` and activate an `uninitialized` account. Retry SHALL be idempotent. Configured post-invitation provisioning MAY create a first owned personal workspace only for eligible invitees while preserving the joined workspace selection.
 
 #### Scenario: Cloud activation creates first workspace and activates uninitialized account
 
@@ -58,7 +58,7 @@ Cloud activation SHALL require a non-blank trimmed name of 1 to 255 characters a
 
 #### Scenario: Activation rejects blank names and closed accounts
 
-- **GIVEN** a Cloud activation request for a closed account, or a workspace name that is empty, blank after trimming, or longer than 255 characters after trimming
+- **GIVEN** a Cloud activation request for a closed account, or a workspace name that is empty, longer than 255 characters, or blank after trimming
 - **WHEN** activation is attempted
 - **THEN** activation is rejected
 - **AND** no workspace is provisioned and no account status or first-workspace timestamp changes

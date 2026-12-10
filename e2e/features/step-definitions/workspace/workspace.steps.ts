@@ -1,13 +1,20 @@
-import type { ORPCError } from '@orpc/client'
 import type { Page } from '@playwright/test'
 import type { DifyWorld } from '../../support/world.ts'
 import { Then, When } from '@cucumber/cucumber'
-import { isDefinedError } from '@orpc/client'
+import { ORPCError } from '@orpc/client'
 import { expect } from '@playwright/test'
 import { waitForConsoleHome } from '../../../support/home.ts'
 import { createE2EResourceName } from '../../../support/naming.ts'
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+const isPendingInvitationNotFound = (error: unknown) => {
+  if (!(error instanceof ORPCError) || error.status !== 404) return false
+  if (error.code === 'pending_invitation_not_found') return true
+  if (typeof error.data === 'object' && error.data !== null && 'code' in error.data)
+    return error.data.code === 'pending_invitation_not_found'
+  return true
+}
 
 const waitForMembersSettingsReady = async (page: Page) => {
   await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible({ timeout: 30_000 })
@@ -102,8 +109,7 @@ When('I invite a disposable email as an {string}', async function (this: DifyWor
         params: { workspace_id: workspaceId },
       })
     } catch (caughtError) {
-      const error = caughtError as Error | ORPCError<string, unknown>
-      if (isDefinedError(error) && error.code === 'pending_invitation_not_found') return
+      if (isPendingInvitationNotFound(caughtError)) return
       throw caughtError
     }
   })
