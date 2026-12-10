@@ -1926,6 +1926,26 @@ def test_import_rejects_an_app_the_list_mode_does_not_show(
     assert (caught.value.list_mode, caught.value.app_mode) == (list_mode, mode)
 
 
+def test_import_fails_an_unknown_app_mode_before_staging_a_pending_import(
+    monkeypatch: pytest.MonkeyPatch, unbound_session: Session
+) -> None:
+    def unexpected_side_effect(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("An unknown app mode must fail before import side effects")
+
+    monkeypatch.setattr("services.app_dsl_service.redis_client.setex", unexpected_side_effect)
+    service = AppDslService(unbound_session)
+    monkeypatch.setattr(service, "_check_app_quota", unexpected_side_effect)
+
+    result = service.import_app(
+        account=_account(),
+        import_mode="yaml-content",
+        yaml_content=_dsl("unknown", version="99.0.0"),
+        list_mode="agent",
+    )
+
+    assert (result.status, result.error) == (ImportStatus.FAILED, "'unknown' is not a valid AppMode")
+
+
 @pytest.mark.parametrize(
     ("list_mode", "mode"),
     [

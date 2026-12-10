@@ -306,11 +306,7 @@ class ConsoleAppService:
         """
         self._access.require_import(context, "dsl")
         # The root App is imported last, so reject a mismatched one before any Workflow Tool is created.
-        try:
-            root_mode = dsl_app_mode(yaml.safe_load(package.dsl))
-        except yaml.YAMLError:
-            root_mode = None  # The root import reports the malformed DSL.
-        ensure_import_listed(params.list_mode, root_mode)
+        ensure_import_listed(params.list_mode, dsl_app_mode(yaml.safe_load(package.dsl)))
         targets = self._transfers.plan_workflow_tools(
             context, package.workflow_tools, creates_root_app=not params.app_id
         )

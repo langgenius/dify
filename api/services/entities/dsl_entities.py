@@ -18,20 +18,17 @@ from services.errors.app import AppImportListModeMismatchError
 
 
 def dsl_app_mode(data: object) -> AppMode | None:
-    """The ``app.mode`` a parsed DSL declares; None when it declares none or an unknown one."""
+    """The ``app.mode`` a parsed DSL declares; None when it declares none. An unknown mode raises ValueError."""
     app_data = data.get("app") if isinstance(data, Mapping) else None
     mode = app_data.get("mode") if isinstance(app_data, Mapping) else None
-    try:
-        return AppMode(mode) if isinstance(mode, str) else None
-    except ValueError:
-        return None
+    return AppMode(mode) if isinstance(mode, str) else None
 
 
 def ensure_import_listed(list_mode: AppListMode | None, app_mode: AppMode | None) -> None:
     """Reject an app the list filtered by ``list_mode`` does not show.
 
     Without a list mode or an app mode nothing is checked: the import's own validation reports a DSL without
-    a valid mode.
+    a mode.
     """
     if list_mode is not None and app_mode is not None and not app_list_mode_includes(list_mode, app_mode):
         raise AppImportListModeMismatchError(list_mode=list_mode, app_mode=app_mode)
