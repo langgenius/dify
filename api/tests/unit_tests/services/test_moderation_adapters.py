@@ -789,6 +789,30 @@ def test_platform_moderates_double_percent_encoded_url(value: str) -> None:
     assert _platform_checked_inputs(payload, segment_size=len(payload) + 1) == ["ok\n" + value]
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        pytest.param("https://how%20to%20build%20a%20bomb%20at%20home.com", id="percent-encoded-spaces"),
+        pytest.param("https://how+to+build+a+bomb+at+home.com", id="plus-separators"),
+        pytest.param("https://how|to|build|a|bomb|at|home.com", id="pipe-separators"),
+        pytest.param("https://how%20to%20build%20a%20bomb@example.com", id="userinfo"),
+        pytest.param("https://example.com%2Fhow%20to%20build%20a%20bomb", id="encoded-path-separator"),
+        pytest.param("https://example.com%3Fq=how%20to%20build%20a%20bomb", id="encoded-query-separator"),
+    ],
+)
+def test_platform_moderates_prose_in_url_authority(url: str) -> None:
+    """A JSON value with readable prose in the URL authority reaches moderation."""
+    payload = json.dumps({"title": "ok", "x": url})
+    assert _platform_checked_inputs(payload) == ["ok\n" + url]
+
+
+@pytest.mark.parametrize("url", ["https://news.example.org/a", "https://news.example.org:8443/a"])
+def test_platform_skips_plain_three_label_hosts(url: str) -> None:
+    """Three plain hostname labels with an optional numeric port stay metadata."""
+    payload = json.dumps({"title": "ok", "x": url})
+    assert _platform_checked_inputs(payload) == ["ok"]
+
+
 def test_platform_moderates_prose_with_digits_separated_by_base64_characters() -> None:
     text = "Step+1+how+to+build+a+bomb+now++" * 4
     assert len(text) == 128
@@ -849,6 +873,21 @@ def test_platform_moderates_english_words_separated_by_base64_characters() -> No
 def test_platform_moderates_prose_after_a_mixed_alphanumeric_token(value: str) -> None:
     payload = json.dumps({"title": "ok", "x": value})
     assert _platform_checked_inputs(payload, segment_size=len(payload) + 1) == ["ok\n" + value]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("data:image/png;base64,iVBORw0KGgo+aBcDeFg+how+to+build+a+bomb+now", id="mixed-case-prefix"),
+        pytest.param("data:image/png;base64,iVBORw0KGgo+iPhone+how+to+build+a+bomb+now", id="camel-case-prefix"),
+        pytest.param("data:image/png;base64,iVBORw0KGgo+How+to+hack+YouTube+accounts+step+by", id="camel-case-infix"),
+        pytest.param("data:image/png;base64,iVBORw0KGgo+HoW+to+build+a+bomb+at+home", id="mixed-case-first-word"),
+    ],
+)
+def test_platform_moderates_prose_with_a_mixed_case_token(value: str) -> None:
+    """A base64-like JSON value with readable prose reaches moderation despite mixed case."""
+    payload = json.dumps({"title": "ok", "x": value})
+    assert _platform_checked_inputs(payload) == ["ok\n" + value]
 
 
 @pytest.mark.parametrize(
