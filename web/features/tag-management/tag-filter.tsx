@@ -88,12 +88,14 @@ export function CompactTagFilter({
   )
 }
 
+const noop = () => {}
+
 export const TagFilter = ({
   iconOnly = false,
   type,
   value,
   onChange,
-  onOpenTagManagement = () => {},
+  onOpenTagManagement = noop,
   showTagManagement = true,
   showLeadingIcon = true,
   triggerClassName,

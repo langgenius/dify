@@ -79,6 +79,8 @@ type AgentTagCreation = {
   pending: boolean
 }
 
+const noop = () => {}
+
 export const TagSelector = ({
   targetId,
   contextLabel,
@@ -89,7 +91,7 @@ export const TagSelector = ({
   showProvidedTagNames = false,
   className,
   onClick,
-  onOpenTagManagement = () => {},
+  onOpenTagManagement = noop,
   onTagsChange,
   onApplyTags,
   ...rootProps
