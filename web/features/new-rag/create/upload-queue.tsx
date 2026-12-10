@@ -45,14 +45,12 @@ function revealDropzone(element: HTMLButtonElement | null) {
   element?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
 
-const EMPTY_UPLOAD_PHASES: ReadonlyMap<File, KnowledgeFsUploadPhase> = new Map()
-
 export function CreateUploadQueue({
   disabled,
   fileSizeLimitMb,
   supportBatchUpload,
   uploadFailures,
-  uploadPhases = EMPTY_UPLOAD_PHASES,
+  uploadPhases = new Map(),
   uploading,
   uploads,
   onChange,

@@ -10,12 +10,10 @@ type SkillCardTagsProps = {
   onOpenTagManagement?: () => void
 }
 
-const noop = () => {}
-
 export const SkillCardTags = ({
   skillId,
   tags,
-  onOpenTagManagement = noop,
+  onOpenTagManagement = () => {},
 }: SkillCardTagsProps) => {
   const { data: tagList = [] } = useQuery(
     consoleQuery.tags.get.queryOptions({

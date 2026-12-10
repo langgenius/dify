@@ -83,8 +83,7 @@ export function formTypeContracts(formRef: React.Ref<HTMLFormElement>) {
   const submitCancelUnsupported = (
     <Form
       onFormSubmit={(_values, details) => {
-        // @ts-expect-error FormSubmitEventDetails is a generic event without cancel().
-        void details.cancel
+        expectTypeOf(details).not.toHaveProperty('cancel')
       }}
     />
   )
