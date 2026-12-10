@@ -1,5 +1,6 @@
 """Persistence repositories for per-application log deletion."""
 
+from .agent_deleter import DEFAULT_AGENT_LOG_DELETION_BATCH_SIZE, SQLAlchemyAgentLogDeleter
 from .conversation_deleter import (
     DEFAULT_CONVERSATION_LOG_DELETION_BATCH_SIZE,
     ConversationBatchCleanupResult,
@@ -38,11 +39,13 @@ from .workflow_run_cleanup import (
 
 __all__ = [
     "ACTIVE_WORKFLOW_RUN_STATUSES",
+    "DEFAULT_AGENT_LOG_DELETION_BATCH_SIZE",
     "DEFAULT_CONVERSATION_LOG_DELETION_BATCH_SIZE",
     "DEFAULT_WORKFLOW_LOG_DELETION_BATCH_SIZE",
     "TERMINAL_WORKFLOW_RUN_STATUSES",
     "AgentResourceCollectorPort",
     "ConversationBatchCleanupResult",
+    "SQLAlchemyAgentLogDeleter",
     "SQLAlchemyAppApiLogDeletionSettingsRepository",
     "SQLAlchemyConversationLogDeleter",
     "SQLAlchemyLogDeletionTaskRepository",

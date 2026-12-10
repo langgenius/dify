@@ -33,8 +33,8 @@ Each section corresponds to one independently reviewable incremental delivery st
 
 ## 5. Hard-Deletion Executor C — New Agent Logs (Step 5)
 
-- [ ] 5.1 Implement `AgentLogDeleter` for `AppMode.AGENT` reusing `ConversationLogDeleter` for Agent-owned `webapp` logs while guaranteeing external host workflow runs are never deleted.
-  - Verification: Targeted tests confirming Agent-owned conversations are hard-deleted and host workflow runs remain untouched.
+- [x] 5.1 Implement `AgentLogDeleter` for `AppMode.AGENT` reusing `ConversationLogDeleter` for Agent-owned `webapp` logs while guaranteeing external host workflow runs are never deleted.
+  - Verification: Targeted tests (`test_agent_deleter.py`) confirming Agent-owned webapp conversations, messages, exclusive uploads/tool files, and retired AgentWorkspaces are hard-deleted while Studio debug conversations, Agent config/bindings, active/post-cutoff conversations, and external host workflow runs/node executions remain completely untouched.
 
 ## 6. Service API Surface (Step 6)
 
