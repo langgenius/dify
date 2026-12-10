@@ -132,7 +132,7 @@ Enterprise deployments SHALL support workspace-level and per-resource access adm
 
 ### Requirement: Enforce request-time RBAC authorization, resource scoping, and visibility filtering
 
-With RBAC disabled, RBAC checks SHALL be a no-op. With RBAC enabled, protected operations SHALL use scope-compatible scene and locator pairs; unresolved targets SHALL fail as not found. Resource maintainers or active Agent creators SHALL bypass non-workspace checks except for Agent-behind-App routing. Any successful applicable check SHALL admit access. Agent list visibility SHALL apply restricted whitelists exclusively and otherwise combine preview defaults with per-Agent overrides.
+With RBAC disabled, RBAC checks SHALL be a no-op. With RBAC enabled, scope-compatible checks and maintainer/creator bypass SHALL govern access, with unresolved targets treated as not found. Any successful check SHALL admit access. For members subject to per-Agent member access lists, Agent list visibility SHALL include only Agents whose access list includes that member; for members exempt from access-list scoping, it SHALL follow workspace/default preview permission or per-Agent overrides.
 
 #### Scenario: RBAC route checks are a no-op when RBAC is disabled
 
@@ -155,12 +155,12 @@ With RBAC disabled, RBAC checks SHALL be a no-op. With RBAC enabled, protected o
 - **THEN** unresolved document or pipeline references fail as not found, plain Apps are evaluated in App scope, and agent-backed Apps are evaluated in Agent scope
 - **AND** access routed through an Agent behind an App does not bypass authorization merely because the caller created or maintains the backing resource
 
-#### Scenario: EE - Agent list visibility combines preview permissions, overrides, and whitelist restrictions
+#### Scenario: EE - Agent list visibility enforces per-Agent member access lists and preview permissions
 
-- **GIVEN** an Enterprise workspace member with different combinations of workspace-level or default Agent preview permission, Agent-specific overrides, and restricted or unrestricted whitelist state
+- **GIVEN** an Enterprise workspace member who is either subject to or exempt from per-Agent member access-list scoping, with different combinations of workspace-level or default Agent preview permission and per-Agent preview overrides
 - **WHEN** the member lists Agents
-- **THEN** a restricted whitelist exposes only explicitly whitelisted Agents regardless of Agent preview permission at any level
-- **AND** an unrestricted whitelist exposes all Agents when default or workspace-level Agent preview permission is granted; without it, only Agents whose overrides grant Agent preview permission are visible
+- **THEN** a member subject to per-Agent member access lists sees only Agents whose member access list includes that member, regardless of Agent preview permission at any level
+- **AND** a member exempt from per-Agent member access-list scoping sees all Agents when granted workspace-level or default Agent preview permission, or otherwise only Agents on which they have a per-Agent preview permission override
 
 ### Requirement: Automatically initialize resource access and support offline RBAC migration and repair
 
