@@ -1,30 +1,29 @@
 'use client'
-import type { FC } from 'react'
+import type { ChangeEvent } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import VariableTypeSelector from '@/app/components/workflow/panel/chat-variable-panel/components/variable-type-select'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
 import { toast } from '@/app/notifications'
 import { DEFAULT_OBJECT_VALUE } from './variable-modal.helpers'
+import VariableTypeSelector from './variable-type-select'
 
-type Props = Readonly<{
+type Props = {
   index: number
   list: any[]
   onChange: (list: any[]) => void
-}>
+}
 
 const typeList = [ChatVarType.String, ChatVarType.Number]
 
-const ObjectValueItem: FC<Props> = ({ index, list, onChange }) => {
+const ObjectValueItem = ({ index, list, onChange }: Props) => {
   const { t } = useTranslation(['common', 'workflow'])
   const [isFocus, setIsFocus] = useState(false)
 
   const handleKeyChange = useCallback(
     (index: number) => {
-      return (e: React.ChangeEvent<HTMLInputElement>) => {
+      return (e: ChangeEvent<HTMLInputElement>) => {
         if (!/^\w+$/.test(e.target.value)) {
           toast.error(t(($) => $['chatVariable.modal.objectKeyPatternError'], { ns: 'workflow' }))
           return
@@ -58,7 +57,7 @@ const ObjectValueItem: FC<Props> = ({ index, list, onChange }) => {
 
   const handleValueChange = useCallback(
     (index: number) => {
-      return (e: React.ChangeEvent<HTMLInputElement>) => {
+      return (e: ChangeEvent<HTMLInputElement>) => {
         const newList = produce(list, (draft: any[]) => {
           draft[index].value =
             draft[index].type === ChatVarType.String
@@ -145,4 +144,4 @@ const ObjectValueItem: FC<Props> = ({ index, list, onChange }) => {
     </div>
   )
 }
-export default React.memo(ObjectValueItem)
+export default memo(ObjectValueItem)

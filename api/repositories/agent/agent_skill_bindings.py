@@ -1,9 +1,10 @@
-"""Stage Agent skill binding changes in a caller-owned transaction."""
+"""Read and stage Agent skill bindings in a caller-owned transaction."""
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot
+from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
+from services.agent.dsl_entities import AgentPackageWorkspaceSkill
 
 
 def publish_agent_bindings(session: Session, *, tenant_id: str, agent_id: str, snapshot_id: str, user_id: str) -> None:
@@ -119,3 +120,62 @@ def copy_agent_bindings(
                 )
             )
     session.flush()
+
+
+def read_package_workspace_skills(
+    session: Session,
+    *,
+    tenant_id: str,
+    agent_id: str,
+    snapshot_id: str | None,
+    include_draft: bool,
+) -> list[AgentPackageWorkspaceSkill]:
+    """Read detached workspace skill metadata for the tenant's selected package version.
+
+    The caller owns the session and has resolved an admitted Agent source.
+    An empty draft binding set falls back to its selected published snapshot
+    when one exists; otherwise the result is empty. No rows are mutated.
+    """
+    if include_draft:
+        rows = list(
+            session.execute(
+                select(AgentSkillBinding, Skill)
+                .join(Skill, Skill.id == AgentSkillBinding.skill_id)
+                .where(AgentSkillBinding.tenant_id == tenant_id, AgentSkillBinding.agent_id == agent_id)
+                .order_by(AgentSkillBinding.priority)
+            )
+        )
+        if rows or not snapshot_id:
+            return [
+                AgentPackageWorkspaceSkill(
+                    name=skill.name,
+                    display_name=skill.display_name,
+                    description=skill.description,
+                    priority=binding.priority,
+                )
+                for binding, skill in rows
+            ]
+    if snapshot_id:
+        rows = list(
+            session.execute(
+                select(AgentSkillBindingSnapshot, Skill)
+                .join(Skill, Skill.id == AgentSkillBindingSnapshot.skill_id)
+                .where(
+                    AgentSkillBindingSnapshot.tenant_id == tenant_id,
+                    AgentSkillBindingSnapshot.agent_id == agent_id,
+                    AgentSkillBindingSnapshot.config_snapshot_id == snapshot_id,
+                )
+                .order_by(AgentSkillBindingSnapshot.priority)
+            )
+        )
+    else:
+        return []
+    return [
+        AgentPackageWorkspaceSkill(
+            name=skill.name,
+            display_name=skill.display_name,
+            description=skill.description,
+            priority=binding.priority,
+        )
+        for binding, skill in rows
+    ]

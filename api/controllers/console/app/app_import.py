@@ -1,5 +1,5 @@
 from http import HTTPStatus
-from typing import BinaryIO, cast
+from typing import BinaryIO, cast, get_args
 
 from flask import request
 from flask_restx import Resource
@@ -8,7 +8,11 @@ from werkzeug.exceptions import Forbidden
 from controllers.common.rbac import PlainApp, RBACCheck, Workspace
 from controllers.common.schema import register_enum_models, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.app.error import AppNotFoundError, DraftWorkflowNotSync
+from controllers.console.app.error import (
+    AppImportListModeMismatchHttpError,
+    AppNotFoundError,
+    DraftWorkflowNotSync,
+)
 from controllers.console.explore.error import RecommendedAppNotFoundError as RecommendedAppNotFoundHttpError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, validate_request
@@ -24,8 +28,14 @@ from services.agent.errors import (
     RosterAgentPackageTooLargeError,
 )
 from services.app.console_service import ConsoleAppNotFoundError
-from services.entities.dsl_entities import AppImportParams, CheckDependenciesResult, Import, ImportStatus
-from services.errors.app import DraftChangedError
+from services.entities.app_list_entities import AppListMode
+from services.entities.dsl_entities import (
+    AppImportParams,
+    CheckDependenciesResult,
+    Import,
+    ImportStatus,
+)
+from services.errors.app import AppImportListModeMismatchError, DraftChangedError
 from services.errors.base import NoPermissionError
 from services.recommended_app_query_service import RecommendedAppNotFoundError
 
@@ -46,6 +56,7 @@ _EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, Tenan
 class AppImportApi(Resource):
     @error_responses(
         AgentNameConflictError,
+        AppImportListModeMismatchHttpError,
         InvalidRosterAgentPackageError,
         RecommendedAppNotFoundHttpError,
         RosterAgentPackageImportFailedError,
@@ -68,6 +79,11 @@ class AppImportApi(Resource):
                                     "description": "App .ifpkg archive",
                                 },
                                 "app_id": {"type": "string", "description": "App to overwrite"},
+                                "list_mode": {
+                                    "type": "string",
+                                    "enum": list(get_args(AppListMode)),
+                                    "description": "Import only an app the app list filtered by this mode shows",
+                                },
                                 "name": {"type": "string"},
                                 "description": {"type": "string"},
                                 "icon_type": {"type": "string"},
@@ -106,6 +122,8 @@ class AppImportApi(Resource):
             raise Forbidden(str(exc)) from exc
         except RecommendedAppNotFoundError:
             raise RecommendedAppNotFoundHttpError() from None
+        except AppImportListModeMismatchError as exc:
+            raise AppImportListModeMismatchHttpError(exc) from exc
         status_code = {ImportStatus.FAILED: HTTPStatus.BAD_REQUEST, ImportStatus.PENDING: HTTPStatus.ACCEPTED}.get(
             result.status, HTTPStatus.OK
         )

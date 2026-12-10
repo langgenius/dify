@@ -279,10 +279,7 @@ export function WebAppAccessCard({
         <AccessControl
           app={accessControl.app}
           onClose={() => setShowAccessControl(false)}
-          onConfirm={async () => {
-            await accessControl.refetchUserCanAccessApp()
-            setShowAccessControl(false)
-          }}
+          onConfirm={() => setShowAccessControl(false)}
         />
       )}
     </>

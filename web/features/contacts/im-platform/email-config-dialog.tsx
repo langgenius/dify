@@ -15,6 +15,7 @@ import { Form } from '@langgenius/dify-ui/form'
 import { Input } from '@langgenius/dify-ui/input'
 import { useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { SecretInput } from '@/app/components/base/secret-input'
 import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { canRetainCredential } from './credential-draft'
@@ -155,7 +156,9 @@ export function ContactEmailConfigContent({
       <Form<EmailConfigValues>
         ref={formRef}
         className="flex min-h-0 flex-1 flex-col"
-        onFormSubmit={handleSave}
+        onFormSubmit={() => {
+          void handleSave()
+        }}
       >
         <DialogBody className="space-y-6">
           <div className="space-y-2">
@@ -219,7 +222,7 @@ export function ContactEmailConfigContent({
               <Input
                 required={!canRetainField(ContactImProviderField.SenderEmail)}
                 disabled={credentialsDisabled}
-                autoComplete="email"
+                autoComplete="off"
                 placeholder="joe@example.com"
                 type="email"
                 value={values.senderEmail}
@@ -259,7 +262,7 @@ export function ContactEmailConfigContent({
                 required={!canRetainField(ContactImProviderField.SenderName)}
                 disabled={credentialsDisabled}
                 maxLength={255}
-                autoComplete="organization"
+                autoComplete="off"
                 placeholder="joe"
                 value={values.senderName}
                 onChange={(event) => {
@@ -291,14 +294,12 @@ export function ContactEmailConfigContent({
                     : t(($) => $['imPlatform.email.apiKeyDescription'])}
                 </FieldDescription>
               </div>
-              <Input
+              <SecretInput
                 disabled={credentialsDisabled}
-                autoComplete="off"
                 placeholder={
                   canRetainSecret ? '••••••••' : t(($) => $['imPlatform.email.apiKeyPlaceholder'])
                 }
                 required={!canRetainSecret}
-                type="password"
                 value={apiKey}
                 onChange={(event) => {
                   const value = event.currentTarget.value
@@ -341,7 +342,9 @@ export function ContactEmailConfigContent({
               aria-labelledby={testLabelId}
               disabled={saveCredentials.isPending || savedDetailsUnavailable}
               loading={testConnection.isPending}
-              onClick={handleTestConnection}
+              onClick={() => {
+                void handleTestConnection()
+              }}
             >
               <span aria-hidden="true" className="i-ri-send-plane-2-line size-4" />
               <span id={testLabelId}>

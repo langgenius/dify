@@ -19,11 +19,13 @@ import {
   SelectLabel,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { SecretInput } from '@/app/components/base/secret-input'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
@@ -229,23 +231,24 @@ function ProviderFieldControl({
             {label}
             {field.required && <span className="ms-0.5 text-text-destructive">*</span>}
           </FieldLabel>
-          <Input
-            aria-describedby={descriptionId}
-            required={field.required}
-            value={value}
-            type={
-              field.secret
-                ? 'password'
-                : field.type === 'integer'
-                  ? 'number'
-                  : field.format === 'uri'
-                    ? 'url'
-                    : 'text'
-            }
-            inputMode={field.format === 'uri' ? 'url' : undefined}
-            autoComplete={field.secret ? 'new-password' : 'off'}
-            onValueChange={setValue}
-          />
+          {field.secret ? (
+            <SecretInput
+              aria-describedby={descriptionId}
+              required={field.required}
+              value={value}
+              onValueChange={setValue}
+            />
+          ) : (
+            <Input
+              aria-describedby={descriptionId}
+              required={field.required}
+              value={value}
+              type={field.type === 'integer' ? 'number' : field.format === 'uri' ? 'url' : 'text'}
+              inputMode={field.format === 'uri' ? 'url' : undefined}
+              autoComplete="off"
+              onValueChange={setValue}
+            />
+          )}
         </>
       )}
       {field.description && (
@@ -537,7 +540,7 @@ function ManagedProviderConnection({
         </>
       ) : (
         <>
-          <LoadingPlaceholder />
+          <Spinner aria-label={tCommon(($) => $.loading)} />
           <p role="status" className="mt-3 system-xs-medium text-text-secondary">
             {t(($) => $.connectingProvider, { ns: 'knowledgeSources' })}
           </p>

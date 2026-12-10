@@ -14,13 +14,13 @@ import {
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import useTimestamp from '@/hooks/use-timestamp'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   label?: string
   value?: number | null
   readOnly?: boolean
   onChange: (date: number | null) => void
-}>
+}
 function WrappedDatePicker({ className, label, value, readOnly, onChange }: Props) {
   const { t } = useTranslation(['common', 'dataset', 'datasetDocuments'])
   const { data: timezone = 'UTC' } = useQuery({

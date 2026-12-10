@@ -10,7 +10,7 @@ import {
 } from '@langgenius/dify-ui/tooltip'
 import { Link, useLocation, useRouter } from '@tanstack/react-router'
 import * as React from 'react'
-import { entryLocation, githubTree } from '../site/links'
+import { entryLocation, githubTree, npmPackage, packageVersion } from '../site/links'
 import { defaultEntry, findNavigationEntry, navigation } from '../site/navigation'
 import { pagePath } from '../site/paths'
 import { CopyToastProvider } from './copy-button'
@@ -154,6 +154,38 @@ function useRouteFocus() {
   )
 }
 
+function SideNavPackageLink() {
+  return (
+    <div className="mt-6 border-t border-divider-subtle pt-4">
+      <a
+        href={npmPackage}
+        className={cn(
+          'group docs-small flex min-h-8 items-center gap-2 rounded-lg px-3 py-1 text-text-secondary hover:bg-state-base-hover hover:text-text-primary active:bg-state-base-active',
+          insetFocusRingClassName,
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className="i-ri-npmjs-line size-4 shrink-0 text-text-tertiary group-hover:text-text-secondary"
+        />
+        <span className="inline-flex items-baseline gap-1.5">
+          <span>npm</span>
+          {packageVersion && (
+            <span className="docs-inline-code text-text-tertiary tabular-nums">
+              {packageVersion}
+            </span>
+          )}
+        </span>
+        <span className="sr-only"> package</span>
+        <span
+          aria-hidden="true"
+          className="ms-auto i-ri-arrow-right-up-line size-3.5 shrink-0 text-text-quaternary transition-colors group-hover:text-text-tertiary rtl:-scale-x-100"
+        />
+      </a>
+    </div>
+  )
+}
+
 function DocsShell({ children }: { children: React.ReactNode }) {
   useRouteFocus()
   return (
@@ -175,6 +207,7 @@ function DocsShell({ children }: { children: React.ReactNode }) {
             className="fixed start-[max(0px,calc(50%_-_var(--docs-shell-max-width)/2))] top-(--docs-header-height) bottom-0 w-(--docs-sidebar-width) max-lg:hidden"
           >
             <DocsNavigation />
+            <SideNavPackageLink />
           </SideNav>
           <div className="min-w-0 lg:col-start-2">{children}</div>
         </div>

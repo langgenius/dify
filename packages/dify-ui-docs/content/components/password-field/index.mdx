@@ -6,7 +6,6 @@ description: A password input with a toggle that reveals the typed value.
 import { PasswordFieldFormDemo } from './demos/form'
 import { PasswordFieldHeroDemo } from './demos/hero'
 import { PasswordFieldStatesDemo } from './demos/states'
-import { PasswordFieldTokenDemo } from './demos/token'
 
 <Demo preview={<PasswordFieldHeroDemo />}>
   <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
@@ -19,7 +18,7 @@ import { PasswordFieldTokenDemo } from './demos/token'
 - Wrap the field in [`Field`](/components/field) with a `FieldLabel` for the label, validation and errors.
 - `PasswordFieldToggle` is optional. Give it an `aria-label` that stays the same in both states; `aria-pressed` reports whether the value is revealed. It is a `type="button"` button, so it never submits the form. Pressing it with a pointer keeps focus in the input, and it stays available while the input is read-only.
 - Set `disabled` on `PasswordField` to disable both the input and the toggle, and on the surrounding `Field` so `FieldLabel` receives `data-disabled` as well. A disabled `Field` alone reaches only the input.
-- Keep `PasswordField` for the user's own account password. Credentials for other services, such as API keys, tokens and database passwords, use [`Input`](/components/input) with `type="password"` and `autoComplete="off"`: `current-password` invites the browser to fill the account password into them, and `new-password` makes it suggest a generated one. Some password managers ignore `autoComplete="off"` on masked inputs, so keep these fields out of sign-in and password forms.
+- Keep `PasswordField` for the user's own password on this site. The browser treats its value as that password, so it fills the saved password in and offers to save whatever is typed, including other secrets.
 - Ask for a new password once. The reveal toggle lets the user check what they typed, so a second "confirm password" input is unnecessary.
 
 ## Anatomy
@@ -57,14 +56,6 @@ A read-only temporary password can still be revealed. Setting `disabled` on both
 
 <Demo preview={<PasswordFieldStatesDemo />}>
   <include meta='title="states.tsx"'>./demos/states.tsx</include>
-</Demo>
-
-### Tokens and API keys
-
-A model provider key is masked with `Input` and `type="password"`. `autoComplete="off"` asks the browser not to fill a saved password into it or suggest a generated one.
-
-<Demo preview={<PasswordFieldTokenDemo />}>
-  <include meta='title="token.tsx"'>./demos/token.tsx</include>
 </Demo>
 
 ## Keyboard

@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import type { UserProfile } from '@/app/components/workflow/comment/types'
+import type { UserProfile } from './types'
 import { act, render as renderComponent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'

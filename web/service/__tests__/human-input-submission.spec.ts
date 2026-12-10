@@ -1,8 +1,8 @@
-import { isErrorHandled } from '../handled-error'
+import { isErrorHandled } from '@/service/handled-error'
 import {
   HumanInputSubmissionPreparationError,
   prepareHumanInputFormSubmission,
-} from '../human-input-submission'
+} from '@/service/human-input-submission'
 
 afterEach(() => vi.useRealTimers())
 

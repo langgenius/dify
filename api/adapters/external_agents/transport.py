@@ -74,12 +74,14 @@ class TransportError(ValueError):
         partial_reply: HTTPReply | None = None,
         *,
         diagnostic: TransportDiagnostic | None = None,
+        response_received: bool = False,
     ) -> None:
         """Retain a safe optional cause without changing the established failure code."""
         super().__init__(code)
         self.code = code
         self.partial_reply = partial_reply
         self.diagnostic = diagnostic
+        self.response_received = response_received or partial_reply is not None
 
 
 class BoundedTransport:
@@ -197,7 +199,10 @@ class BoundedTransport:
                 else None
             )
             raise TransportError(
-                error, partial, diagnostic=diagnostic if isinstance(diagnostic, TransportDiagnostic) else None
+                error,
+                partial,
+                diagnostic=diagnostic if isinstance(diagnostic, TransportDiagnostic) else None,
+                response_received=isinstance(status, int),
             )
         if not isinstance(status, int) or not isinstance(response_headers, dict):
             raise TransportError(
@@ -205,5 +210,5 @@ class BoundedTransport:
                 diagnostic=TransportDiagnostic.TIMEOUT if not completed else None,
             )
         if not completed and not streaming:
-            raise TransportError("deadline_exceeded", diagnostic=TransportDiagnostic.TIMEOUT)
+            raise TransportError("deadline_exceeded", diagnostic=TransportDiagnostic.TIMEOUT, response_received=True)
         return HTTPReply(status, response_headers, received, listen_window_ended=not completed)

@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
@@ -32,6 +33,7 @@ import {
   SegmentedControlDivider,
   SegmentedControlItem,
 } from '@langgenius/dify-ui/segmented-control'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import {
   skipToken,
   useInfiniteQuery,
@@ -43,7 +45,6 @@ import { parseAsString, parseAsStringLiteral, useQueryState, useQueryStates } fr
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { SearchInput } from '@/app/components/base/search-input'
 import { consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
@@ -509,11 +510,7 @@ export function ContactsDirectoryPage() {
               <Fragment key={filter}>
                 <SegmentedControlItem value={filter} className="gap-1 px-2.5">
                   <span>{t(($) => $[`filter.${filter}`])}</span>
-                  {filter !== 'all' && (
-                    <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-[5px] bg-components-badge-bg-dimm px-1 system-2xs-medium-uppercase text-text-tertiary inset-ring-1 inset-ring-divider-deep">
-                      {contactCounts[filter] ?? '—'}
-                    </span>
-                  )}
+                  {filter !== 'all' && <Badge size="xs">{contactCounts[filter] ?? '—'}</Badge>}
                 </SegmentedControlItem>
                 {index < filters.length - 1 && <SegmentedControlDivider />}
               </Fragment>
@@ -649,7 +646,11 @@ export function ContactsDirectoryPage() {
                   ) : (
                     contactsTable
                   )}
-                  {directoryQuery.isFetchingNextPage && <LoadingPlaceholder className="py-3" />}
+                  {directoryQuery.isFetchingNextPage && (
+                    <div className="flex w-full items-center justify-center py-3">
+                      <Spinner aria-label={tCommon(($) => $.loading)} />
+                    </div>
+                  )}
                   {directoryQuery.hasNextPage && (
                     <>
                       {directoryQuery.isFetchNextPageError && (

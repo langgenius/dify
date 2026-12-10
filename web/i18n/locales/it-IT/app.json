@@ -237,6 +237,8 @@
   "newApp.foundResult": "{{count}} Risultato",
   "newApp.foundResults": "{{count}} Risultati",
   "newApp.import": "Importazione",
+  "newApp.importBelongsInAgents": "Questo file è un agente. Importalo da Agenti.",
+  "newApp.importBelongsInStudio": "Questa app appartiene a Studio. Importala da Studio.",
   "newApp.menu.agentDescription": "Una chat in cui il modello sceglie gli strumenti, per ricerche, interrogazioni di dati o attività in più passaggi.",
   "newApp.menu.chatbotDescription": "Un’app di chat creata con un prompt, senza canvas, per assistenza clienti, aiuto nella scrittura o giochi di ruolo.",
   "newApp.menu.chatflowDescription": "Mantiene una conversazione, per un bot di supporto, domande sui documenti o un assistente introduttivo.",
@@ -290,6 +292,8 @@
   "structOutput.structuredTip": "Le Uscite Strutturate sono una funzione che garantisce che il modello generi sempre risposte che aderiscano al tuo Schema JSON fornito.",
   "studio.allApps": "Tutte le app",
   "studio.filters.creators": "Creatori",
+  "studio.filters.publishStatus": "Stato di pubblicazione",
+  "studio.filters.publishStatusScope": "Solo per workflow e chatflow",
   "studio.filters.reset": "Ripristina",
   "studio.filters.searchCreators": "Cerca creatore...",
   "studio.filters.types": "Tipi",
@@ -434,6 +438,6 @@
   "types.all": "Tutti",
   "types.chatbot": "Chatbot",
   "types.completion": "Completamento",
-  "types.evaluationWorkflow": "Workflow di valutazione",
+  "types.evaluationWorkflow": "Valutatore personalizzato",
   "types.workflow": "Flusso di lavoro"
 }

@@ -10,6 +10,7 @@ import type { ConsoleClient } from '../index'
 import type { ConsolePolicies, ConsoleQuery } from './types'
 import { isDefinedError } from '@orpc/client'
 import { hashKey } from '@tanstack/react-query'
+import { isWorkflowAppMode } from '@/app/components/apps/app-type'
 import {
   markAppDeletionFailed,
   markAppDeletionStarted,
@@ -916,6 +917,7 @@ type AppStarLedgerEntry = {
   appsQueries: Map<string, AppStarListBaseline>
   appsInfiniteQueries: Map<string, AppStarListBaseline>
   starredQueries: Map<string, AppStarStarredBaseline>
+  stopTrackingReads: () => void
   lastSyncedApps: Map<string, AppPartial>
   appSnapshot?: AppPartial
   deleted: boolean
@@ -927,7 +929,7 @@ type AppStarLedger = {
   starredOrderBaselines: Map<string, string[]>
   activeMutationIds: Set<number>
   needsInvalidation: boolean
-  interruptedQueryKeys: Map<string, QueryKey>
+  queriesToRefresh: Map<string, QueryKey>
 }
 
 const appStarLedgers = new WeakMap<QueryClient, AppStarLedger>()
@@ -941,7 +943,7 @@ function getAppStarLedger(client: QueryClient): AppStarLedger {
       starredOrderBaselines: new Map(),
       activeMutationIds: new Set(),
       needsInvalidation: false,
-      interruptedQueryKeys: new Map(),
+      queriesToRefresh: new Map(),
     }
     appStarLedgers.set(client, ledger)
   }
@@ -973,18 +975,41 @@ function starQueryScopes(query: ConsoleQuery) {
   }
 }
 
-function appMatchesStarredQuery(queryKey: QueryKey, app: AppPartial): boolean {
+function getStarredQueryFilters(queryKey: QueryKey) {
   const options = queryKey[1] as { input?: { query?: GetAppsStarredData['query'] } } | undefined
-  const query = options?.input?.query
+  return options?.input?.query
+}
+
+// The API accepts compact, braced and URN forms and returns canonical UUIDs.
+function uuidDigits(id: string): string {
+  return id
+    .trim()
+    .replace(/^urn:uuid:/, '')
+    .replace(/^\{|\}$/g, '')
+    .replaceAll('-', '')
+    .toLowerCase()
+}
+
+function appMatchesStarredQuery(query: GetAppsStarredData['query'], app: AppPartial): boolean {
   if (!query) return true
   if (query.mode && query.mode !== 'all' && app.mode !== query.mode) return false
-  const keyword = query.name?.trim().toLowerCase()
-  if (keyword && !app.name.toLowerCase().includes(keyword)) return false
-  if (query.creator_ids?.length && app.created_by && !query.creator_ids.includes(app.created_by))
+  if (
+    query.published !== undefined &&
+    (!isWorkflowAppMode(app.mode) || Boolean(app.workflow) !== query.published)
+  )
     return false
+  if (query.name) {
+    // The Studio API matches the first 30 Unicode code points of the search term.
+    const keyword = Array.from(query.name).slice(0, 30).join('').toLowerCase()
+    if (!app.name.toLowerCase().includes(keyword)) return false
+  }
+  if (query.creator_ids?.length && app.created_by) {
+    const creator = uuidDigits(app.created_by)
+    if (!query.creator_ids.some((id) => uuidDigits(id) === creator)) return false
+  }
   if (query.tag_ids?.length) {
-    const appTagIds = new Set(app.tags?.map((tag) => tag.id))
-    if (!query.tag_ids.every((tagId) => appTagIds.has(tagId))) return false
+    const appTagIds = new Set(app.tags?.map((tag) => uuidDigits(tag.id)))
+    if (!query.tag_ids.every((id) => appTagIds.has(uuidDigits(id)))) return false
   }
   return true
 }
@@ -1001,29 +1026,6 @@ function updateAppStarFlagInPage(
   }
 }
 
-function findAppInListCaches(
-  appId: string,
-  appsQueries: Array<[QueryKey, AppPagination | undefined]>,
-  appsInfiniteQueries: Array<[QueryKey, InfiniteData<AppPagination, unknown> | undefined]>,
-  starredQueries: Array<[QueryKey, AppPagination | undefined]>,
-): AppPartial | undefined {
-  for (const [, list] of appsInfiniteQueries) {
-    for (const page of list?.pages ?? []) {
-      const match = page.data.find((item) => item.id === appId)
-      if (match) return match
-    }
-  }
-  for (const [, list] of appsQueries) {
-    const match = list?.data.find((item) => item.id === appId)
-    if (match) return match
-  }
-  for (const [, list] of starredQueries) {
-    const match = list?.data.find((item) => item.id === appId)
-    if (match) return match
-  }
-  return undefined
-}
-
 async function cancelAndTrackStarQueries(
   client: QueryClient,
   ledger: AppStarLedger,
@@ -1036,8 +1038,7 @@ async function cancelAndTrackStarQueries(
     if (seenHashes.has(queryHash)) continue
     seenHashes.add(queryHash)
     if (!client.isFetching({ queryKey, exact: true })) continue
-    if (!ledger.interruptedQueryKeys.has(queryHash))
-      ledger.interruptedQueryKeys.set(queryHash, queryKey)
+    ledger.queriesToRefresh.set(queryHash, queryKey)
     fetchingKeys.push(queryKey)
   }
   if (fetchingKeys.length > 0) {
@@ -1087,13 +1088,13 @@ function flushPendingStarInvalidation(
 ) {
   if (ledger.needsInvalidation) {
     ledger.needsInvalidation = false
-    ledger.interruptedQueryKeys.clear()
+    ledger.queriesToRefresh.clear()
     return invalidateQueryKeys(client, [query.apps.get.key(), query.apps.starred.get.key()])
   }
-  if (ledger.interruptedQueryKeys.size > 0) {
-    const interruptedKeys = Array.from(ledger.interruptedQueryKeys.values())
-    ledger.interruptedQueryKeys.clear()
-    return invalidateQueryKeys(client, interruptedKeys, { exact: true })
+  if (ledger.queriesToRefresh.size > 0) {
+    const keys = Array.from(ledger.queriesToRefresh.values())
+    ledger.queriesToRefresh.clear()
+    return invalidateQueryKeys(client, keys, { exact: true })
   }
 }
 
@@ -1107,7 +1108,11 @@ function foldAppStarActionIntoBaselines(
   for (const baseline of entry.appsInfiniteQueries.values()) baseline.previousIsStarred = starred
   for (const [queryHash, baseline] of entry.starredQueries.entries()) {
     const baselineOrder = ledger.starredOrderBaselines.get(queryHash)
-    if (starred) {
+    if (
+      starred &&
+      (!entry.appSnapshot ||
+        appMatchesStarredQuery(getStarredQueryFilters(baseline.queryKey), entry.appSnapshot))
+    ) {
       if (!baseline.existed) {
         baseline.existed = true
         baseline.item = entry.appSnapshot ? { ...entry.appSnapshot, is_starred: true } : undefined
@@ -1130,94 +1135,50 @@ function foldAppStarActionIntoBaselines(
   }
 }
 
-type CachedAppCandidate = {
-  queryHash: string
-  item: AppPartial
-  freshAfterLastSync: boolean
-  updatedAt: number
-  fromStarred: boolean
-}
-
-function collectCachedAppCandidates(
+function getLatestCachedApp(
   query: ConsoleQuery,
   client: QueryClient,
   entry: AppStarLedgerEntry,
   appId: string,
-): CachedAppCandidate[] {
-  const cache = client.getQueryCache()
+): AppPartial | undefined {
   const { appsQueriesScope, appsInfiniteScope, starredScope } = starQueryScopes(query)
-  const candidates: CachedAppCandidate[] = []
-
-  const pushCandidate = (
-    queryKey: QueryKey,
-    item: AppPartial | undefined,
-    fromStarred: boolean,
-  ) => {
-    if (!item) return
-    const queryHash = hashKey(queryKey)
-    candidates.push({
-      queryHash,
-      item,
-      freshAfterLastSync: entry.lastSyncedApps.get(queryHash) !== item,
-      updatedAt: cache.find({ queryKey, exact: true })?.state.dataUpdatedAt ?? 0,
-      fromStarred,
-    })
+  let latest = entry.appSnapshot
+  let latestReadAt = -1
+  const consider = (queryKey: QueryKey, item: AppPartial | undefined) => {
+    // Reuse the app snapshot until a list supplies new metadata.
+    if (!item || entry.lastSyncedApps.get(hashKey(queryKey)) === item) return
+    const readAt = client.getQueryState(queryKey)?.dataUpdatedAt ?? 0
+    if (
+      item.updated_at != null &&
+      latest?.updated_at != null &&
+      item.updated_at !== latest.updated_at
+    ) {
+      if (item.updated_at < latest.updated_at) return
+    } else if (readAt <= latestReadAt) return
+    latest = item
+    latestReadAt = readAt
   }
 
   for (const [queryKey, list] of client.getQueriesData<AppPagination>(starredScope))
-    pushCandidate(
+    consider(
       queryKey,
       list?.data.find((item) => item.id === appId),
-      true,
     )
 
   for (const [queryKey, list] of client.getQueriesData<InfiniteData<AppPagination, unknown>>(
     appsInfiniteScope,
   )) {
     const match = list?.pages.flatMap((page) => page.data).find((item) => item.id === appId)
-    pushCandidate(queryKey, match, false)
+    consider(queryKey, match)
   }
 
   for (const [queryKey, list] of client.getQueriesData<AppPagination>(appsQueriesScope))
-    pushCandidate(
+    consider(
       queryKey,
       list?.data.find((item) => item.id === appId),
-      false,
     )
 
-  return candidates
-}
-
-function pickLatestCachedApp(
-  candidates: readonly CachedAppCandidate[],
-  preferredQueryHash: string,
-): AppPartial | undefined {
-  let best: CachedAppCandidate | undefined
-  for (const candidate of candidates) {
-    if (!best) {
-      best = candidate
-      continue
-    }
-    if (candidate.freshAfterLastSync !== best.freshAfterLastSync) {
-      if (candidate.freshAfterLastSync) best = candidate
-      continue
-    }
-    if (candidate.updatedAt > best.updatedAt) {
-      best = candidate
-      continue
-    }
-    if (candidate.updatedAt === best.updatedAt) {
-      const candidatePreferred = candidate.queryHash === preferredQueryHash
-      const bestPreferred = best.queryHash === preferredQueryHash
-      if (candidatePreferred && !bestPreferred) {
-        best = candidate
-        continue
-      }
-      if (candidatePreferred === bestPreferred && candidate.fromStarred && !best.fromStarred)
-        best = candidate
-    }
-  }
-  return best?.item
+  return latest
 }
 
 function recordSyncedAppReferences(
@@ -1266,14 +1227,13 @@ function syncAppStarCaches(
   // Callers cancel running reads for these keys before syncing.
   const hasPendingActions = entry.actions.length > 0
   const projectedActionStarred = hasPendingActions ? entry.actions.at(-1)!.starred : undefined
-  // Snapshot latest cached app records before setQueriesData bumps dataUpdatedAt/references.
-  const cachedAppCandidates = collectCachedAppCandidates(query, client, entry, appId)
-
+  // Changing a star must preserve when the list last received its app metadata.
   for (const { queryKey, previousIsStarred } of entry.appsQueries.values()) {
     const targetIsStarred = projectedActionStarred ?? previousIsStarred
     client.setQueriesData<AppPagination>(
       { queryKey, exact: true },
       (current) => current && updateAppStarFlagInPage(current, appId, targetIsStarred),
+      { updatedAt: client.getQueryState(queryKey)?.dataUpdatedAt },
     )
   }
 
@@ -1286,13 +1246,16 @@ function syncAppStarCaches(
           ...current,
           pages: current.pages.map((page) => updateAppStarFlagInPage(page, appId, targetIsStarred)),
         },
+      { updatedAt: client.getQueryState(queryKey)?.dataUpdatedAt },
     )
   }
 
   for (const [queryHash, baseline] of entry.starredQueries.entries()) {
-    const targetIsStarred = projectedActionStarred ?? baseline.existed
+    const sourceItem = entry.appSnapshot ?? baseline.item
+    const targetIsStarred =
+      (projectedActionStarred ?? baseline.existed) &&
+      (!sourceItem || appMatchesStarredQuery(getStarredQueryFilters(baseline.queryKey), sourceItem))
     const baselineOrder = ledger.starredOrderBaselines.get(queryHash)
-    const latestCachedItem = pickLatestCachedApp(cachedAppCandidates, queryHash)
     client.setQueriesData<AppPagination>(
       { queryKey: baseline.queryKey, exact: true },
       (current) => {
@@ -1307,8 +1270,6 @@ function syncAppStarCaches(
             has_more: current.page * current.limit < total,
           }
         }
-        const fallbackItem = baseline.existed ? baseline.item : entry.appSnapshot
-        const sourceItem = latestCachedItem ?? fallbackItem
         if (current.data.some((item) => item.id === appId)) {
           if (!sourceItem) return updateAppStarFlagInPage(current, appId, true)
           return {
@@ -1346,6 +1307,7 @@ function syncAppStarCaches(
           has_more: current.page * current.limit < total,
         }
       },
+      { updatedAt: client.getQueryState(baseline.queryKey)?.dataUpdatedAt },
     )
   }
 
@@ -1383,10 +1345,23 @@ async function applyAppStarOptimistically(
 
   let entry = ledger.apps.get(appId)
   if (!entry) {
+    const baselines = new Map<string, AppStarStarredBaseline>()
     entry = {
       appsQueries: new Map(),
       appsInfiniteQueries: new Map(),
-      starredQueries: new Map(),
+      starredQueries: baselines,
+      stopTrackingReads: client.getQueryCache().subscribe((event) => {
+        if (event.type !== 'updated' || event.action.type !== 'success' || event.action.manual)
+          return
+        const baseline = baselines.get(event.query.queryHash)
+        if (baseline && getStarredQueryFilters(baseline.queryKey)?.published !== undefined) {
+          const page = event.action.data as AppPagination
+          // A collaborator's publish can change which favorites list should restore this app.
+          baseline.index = page.data.findIndex((item) => item.id === appId)
+          baseline.item = page.data[baseline.index]
+          baseline.existed = baseline.index !== -1
+        }
+      }),
       lastSyncedApps: new Map(),
       deleted: false,
       actions: [],
@@ -1394,10 +1369,8 @@ async function applyAppStarOptimistically(
     ledger.apps.set(appId, entry)
   }
 
-  const targetApp =
-    findAppInListCaches(appId, appsQueries, appsInfiniteQueries, starredQueries) ??
-    entry.appSnapshot
-  if (targetApp) entry.appSnapshot = targetApp
+  const targetApp = getLatestCachedApp(query, client, entry, appId)
+  entry.appSnapshot = targetApp
 
   if (!entry.deleted) {
     for (const [queryKey, list] of appsQueries) {
@@ -1428,7 +1401,12 @@ async function applyAppStarOptimistically(
       if (entry.starredQueries.has(queryHash)) continue
       const index = list.data.findIndex((item) => item.id === appId)
       const existed = index !== -1
-      if (!existed && (!nextStarred || !targetApp || !appMatchesStarredQuery(queryKey, targetApp)))
+      if (
+        !existed &&
+        (!nextStarred ||
+          !targetApp ||
+          !appMatchesStarredQuery(getStarredQueryFilters(queryKey), targetApp))
+      )
         continue
       entry.starredQueries.set(queryHash, {
         queryKey,
@@ -1470,8 +1448,22 @@ async function settleAppStarMutation(
   const actionIndex = entry?.actions.findIndex((item) => item.id === token.mutationId) ?? -1
   if (entry && actionIndex !== -1) {
     const syncNeeded = !entry.deleted && (outcome === 'error' || entry.actions.length > 1)
+    if (syncNeeded) entry.appSnapshot = getLatestCachedApp(query, client, entry, token.appId)
     if (outcome === 'error') {
       entry.actions.splice(actionIndex, 1)
+      if (entry.appSnapshot && isWorkflowAppMode(entry.appSnapshot.mode)) {
+        const { starredScope } = starQueryScopes(query)
+        for (const cached of client.getQueryCache().findAll(starredScope)) {
+          const filters = getStarredQueryFilters(cached.queryKey)
+          // A collaborator may have published the app while the write was pending.
+          if (
+            filters?.published !== undefined &&
+            (entry.starredQueries.has(cached.queryHash) ||
+              appMatchesStarredQuery({ ...filters, published: undefined }, entry.appSnapshot))
+          )
+            ledger.queriesToRefresh.set(cached.queryHash, cached.queryKey)
+        }
+      }
     } else {
       entry.actions[actionIndex]!.status = 'succeeded'
       ledger.needsInvalidation = true
@@ -1484,7 +1476,10 @@ async function settleAppStarMutation(
 
     if (syncNeeded) syncAppStarCaches(query, client, token.appId, ledger, entry)
 
-    if (entry.actions.length === 0) ledger.apps.delete(token.appId)
+    if (entry.actions.length === 0) {
+      entry.stopTrackingReads()
+      ledger.apps.delete(token.appId)
+    }
     notifyOptimisticSequence(client, getAppStarSequenceKey(token.appId))
   }
 
@@ -1517,7 +1512,7 @@ function starMutationPolicy(consoleQuery: ConsoleQuery, starred: boolean): AppSt
           }
           if (ledger) {
             ledger.needsInvalidation = false
-            ledger.interruptedQueryKeys.clear()
+            ledger.queriesToRefresh.clear()
           }
           return invalidateQueryKeys(context.client, [
             consoleQuery.apps.get.key(),

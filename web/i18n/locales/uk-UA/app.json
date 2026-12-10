@@ -238,6 +238,8 @@
   "newApp.foundResult": "{{count}} Результат",
   "newApp.foundResults": "{{count}} Результатів",
   "newApp.import": "Імпорт",
+  "newApp.importBelongsInAgents": "Цей файл — агент. Імпортуйте його в розділі «Агенти».",
+  "newApp.importBelongsInStudio": "Цей застосунок належить до розділу «Студія». Імпортуйте його там.",
   "newApp.menu.agentDescription": "Чат, у якому модель обирає інструменти, для досліджень, пошуку даних або багатоетапних завдань.",
   "newApp.menu.chatbotDescription": "Чат-застосунок на основі промпту без полотна, для підтримки клієнтів, допомоги з текстами або рольових розмов.",
   "newApp.menu.chatflowDescription": "Підтримує розмову: бот підтримки, відповіді на запитання за документами або помічник для нових користувачів.",
@@ -291,6 +293,8 @@
   "structOutput.structuredTip": "Структуровані виходи - це функція, яка забезпечує, що модель завжди генеруватиме відповіді, що відповідають наданій вами схемі JSON.",
   "studio.allApps": "Усі застосунки",
   "studio.filters.creators": "Автори",
+  "studio.filters.publishStatus": "Статус публікації",
+  "studio.filters.publishStatusScope": "Лише для робочих процесів і чат-потоків",
   "studio.filters.reset": "Скинути",
   "studio.filters.searchCreators": "Творець пошуку...",
   "studio.filters.types": "Типи",
@@ -435,6 +439,6 @@
   "types.all": "Усе",
   "types.chatbot": "Чатбот",
   "types.completion": "Завершення",
-  "types.evaluationWorkflow": "Процес оцінювання",
+  "types.evaluationWorkflow": "Користувацький оцінювач",
   "types.workflow": "Робочий процес"
 }

@@ -1,6 +1,6 @@
 import type { Option } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { EffectColor } from './types'
 
 const HEADER_EFFECT_MAP: Record<EffectColor, string> = {
@@ -61,4 +61,4 @@ const ChunkStructureCard = ({
   )
 }
 
-export default React.memo(ChunkStructureCard) as typeof ChunkStructureCard
+export default memo(ChunkStructureCard) as typeof ChunkStructureCard

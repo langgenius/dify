@@ -1,8 +1,7 @@
 import type { IterationDurationMap, NodeTracing } from '@/types/workflow'
-import { Button } from '@langgenius/dify-ui/button'
-import { RiArrowRightSLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
+import { LogSubItemTrigger } from '../log-sub-item-trigger'
 import { getIterationDurationMap, getIterationResultList } from '../utils/format-log/iteration'
 
 type IterationLogTriggerProps = {
@@ -74,28 +73,21 @@ const IterationLogTrigger = ({
   const errorCount = getFailedIterationIndices(nodeInfo.details, nodeInfo, allExecutions).size
 
   return (
-    <Button
-      className="flex w-full items-center self-stretch rounded-lg bg-components-button-tertiary-bg-hover px-3 py-2 inset-ring-0 hover:bg-components-button-tertiary-bg-hover"
+    <LogSubItemTrigger
+      icon="i-custom-vender-workflow-iteration"
       onClick={handleOnShowIterationDetail}
     >
-      <span
-        aria-hidden
-        className="i-custom-vender-workflow-iteration size-4 shrink-0 text-components-button-tertiary-text"
-      />
-      <div className="flex-1 text-start system-sm-medium text-components-button-tertiary-text">
-        {t(($) => $['nodes.iteration.iteration'], {
-          ns: 'workflowLogic',
-          count: displayIterationCount,
-        })}
-        {errorCount > 0 && (
-          <>
-            {t(($) => $['nodes.iteration.comma'], { ns: 'workflowLogic' })}
-            {t(($) => $['nodes.iteration.error'], { ns: 'workflowLogic', count: errorCount })}
-          </>
-        )}
-      </div>
-      <RiArrowRightSLine className="size-4 shrink-0 text-components-button-tertiary-text" />
-    </Button>
+      {t(($) => $['nodes.iteration.iteration'], {
+        ns: 'workflowLogic',
+        count: displayIterationCount,
+      })}
+      {errorCount > 0 && (
+        <>
+          {t(($) => $['nodes.iteration.comma'], { ns: 'workflowLogic' })}
+          {t(($) => $['nodes.iteration.error'], { ns: 'workflowLogic', count: errorCount })}
+        </>
+      )}
+    </LogSubItemTrigger>
   )
 }
 

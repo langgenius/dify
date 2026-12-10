@@ -82,6 +82,14 @@ const zAgentVersionConflictError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zConflictError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('conflict'),
+      status: z.literal(409),
+    }),
+  ))()
+
 const zSecretVariableResetUnsupportedError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -135,6 +143,8 @@ export const putErrors = {
 export const put2Errors = {
   secret_variable_reset_unsupported: { status: 409, data: zSecretVariableResetUnsupportedError },
 }
+
+export const patchErrors = { conflict: { status: 409, data: zConflictError } }
 
 export const get14Errors = {
   draft_workflow_not_exist: { status: 404, data: zDraftWorkflowNotExistError },
