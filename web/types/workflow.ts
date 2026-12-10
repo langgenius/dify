@@ -5,6 +5,7 @@ import type {
 import type { RefObject } from 'react'
 import type { Viewport } from 'reactflow'
 import type { TransferMethod } from './app'
+import type { Emoji } from '@/app/components/tools/types'
 import type { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 import type { FormInputItem, UserAction } from '@/app/components/workflow/nodes/human-input/types'
 import type {
@@ -35,7 +36,7 @@ export type AgentLogItem = {
     attempt?: number
     elapsed_time?: number
     provider?: string
-    icon?: string
+    icon?: string | Emoji
   }
 }
 

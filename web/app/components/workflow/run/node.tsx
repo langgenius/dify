@@ -36,7 +36,8 @@ import LoopLogTrigger from './loop-log/loop-log-trigger'
 import { WorkflowPauseReasonsContext } from './pause-reasons-context'
 import RetryLogTrigger from './retry-log/retry-log-trigger'
 import StatusContainer from './status-container'
-import { supportsAgentLog } from './utils/format-log/agent'
+import { getToolCalls } from './tool-calls/tool-calls'
+import { ToolCallsTrigger } from './tool-calls/tool-calls-trigger'
 import { WorkflowToolTracingContext } from './workflow-tool-tracing-context'
 
 type Props = {
@@ -56,6 +57,7 @@ type Props = {
     loopVariableMap: LoopVariableMap,
   ) => void
   readonly onShowRetryDetail?: (detail: NodeTracing[]) => void
+  readonly onShowToolCalls?: () => void
   readonly onShowAgentOrToolLog?: (detail?: AgentLogItemWithChildren) => void
   readonly notShowIterationNav?: boolean
   readonly notShowLoopNav?: boolean
@@ -72,6 +74,7 @@ const NodePanel = ({
   onShowIterationDetail,
   onShowLoopDetail,
   onShowRetryDetail,
+  onShowToolCalls,
   onShowAgentOrToolLog,
   notShowIterationNav,
   notShowLoopNav,
@@ -141,6 +144,9 @@ const NodePanel = ({
   const isIterationNode = nodeInfo.node_type === BlockEnum.Iteration && !!nodeInfo.details?.length
   const isLoopNode = nodeInfo.node_type === BlockEnum.Loop && !!nodeInfo.details?.length
   const isRetryNode = hasRetryNode(nodeInfo.node_type) && !!nodeInfo.retryDetail?.length
+  const isAgentNode = nodeInfo.node_type === BlockEnum.Agent && !!nodeInfo.agentLog?.length
+  const isToolNode = nodeInfo.node_type === BlockEnum.Tool && !!nodeInfo.agentLog?.length
+  const toolCalls = getToolCalls(nodeInfo)
 
   const localizedError = localizeKnowledgeRetrievalV2Error(nodeInfo.error, (key) =>
     t(($) => $[key], { ns: 'workflow' }),
@@ -284,7 +290,10 @@ const NodePanel = ({
                 {isRetryNode && onShowRetryDetail && (
                   <RetryLogTrigger nodeInfo={nodeInfo} onShowRetryResultList={onShowRetryDetail} />
                 )}
-                {supportsAgentLog(nodeInfo.node_type) && (
+                {!!toolCalls.length && onShowToolCalls && (
+                  <ToolCallsTrigger toolCalls={toolCalls} onShowToolCalls={onShowToolCalls} />
+                )}
+                {(isAgentNode || isToolNode) && onShowAgentOrToolLog && (
                   <AgentLogTrigger
                     nodeInfo={nodeInfo}
                     onShowAgentOrToolLog={onShowAgentOrToolLog}
