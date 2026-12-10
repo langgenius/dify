@@ -59,6 +59,34 @@ type ClearConfirmation = {
   open: boolean
 }
 
+type SystemModelLabelProps = {
+  labelKey: SystemModelLabelKey
+  tipKey: SystemModelTipKey
+  modelLabelId: string
+}
+
+function SystemModelLabel({ labelKey, tipKey, modelLabelId }: SystemModelLabelProps) {
+  const { t } = useTranslation(['modelProvider'])
+  const tipText = t(($) => $[tipKey], { ns: 'modelProvider' })
+
+  return (
+    <div className="flex min-h-6 items-center text-[13px] font-medium text-text-secondary">
+      <span id={`${modelLabelId}-${labelKey}`}>
+        {t(($) => $[labelKey], { ns: 'modelProvider' })}
+      </span>
+      <Infotip>
+        <InfotipTrigger
+          aria-labelledby={`${modelLabelId}-${labelKey}`}
+          className="ms-0.5 text-text-tertiary"
+        />
+        <InfotipContent aria-labelledby={`${modelLabelId}-${labelKey}`} className="w-65.25">
+          {tipText}
+        </InfotipContent>
+      </Infotip>
+    </div>
+  )
+}
+
 export default function SystemModelSession() {
   const { t } = useTranslation(['common', 'modelProvider'])
   const [defaultModels, setDefaultModels] = useState<DefaultModelDraft>()
@@ -194,27 +222,6 @@ export default function SystemModelSession() {
     ? t(($) => $[clearConfirmation.labelKey], { ns: 'modelProvider' })
     : ''
 
-  const renderModelLabel = (labelKey: SystemModelLabelKey, tipKey: SystemModelTipKey) => {
-    const tipText = t(($) => $[tipKey], { ns: 'modelProvider' })
-
-    return (
-      <div className="flex min-h-6 items-center text-[13px] font-medium text-text-secondary">
-        <span id={`${modelLabelId}-${labelKey}`}>
-          {t(($) => $[labelKey], { ns: 'modelProvider' })}
-        </span>
-        <Infotip>
-          <InfotipTrigger
-            aria-labelledby={`${modelLabelId}-${labelKey}`}
-            className="ms-0.5 text-text-tertiary"
-          />
-          <InfotipContent aria-labelledby={`${modelLabelId}-${labelKey}`} className="w-65.25">
-            {tipText}
-          </InfotipContent>
-        </Infotip>
-      </div>
-    )
-  }
-
   return (
     <form
       className="contents"
@@ -276,10 +283,11 @@ export default function SystemModelSession() {
         ) : (
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1">
-              {renderModelLabel(
-                'modelProvider.systemReasoningModel.key',
-                'modelProvider.systemReasoningModel.tip',
-              )}
+              <SystemModelLabel
+                labelKey="modelProvider.systemReasoningModel.key"
+                tipKey="modelProvider.systemReasoningModel.tip"
+                modelLabelId={modelLabelId}
+              />
               <div>
                 <ModelSelector
                   disabled={isSaving}
@@ -298,10 +306,11 @@ export default function SystemModelSession() {
               </div>
             </div>
             <div className="flex flex-col gap-1">
-              {renderModelLabel(
-                'modelProvider.embeddingModel.key',
-                'modelProvider.embeddingModel.tip',
-              )}
+              <SystemModelLabel
+                labelKey="modelProvider.embeddingModel.key"
+                tipKey="modelProvider.embeddingModel.tip"
+                modelLabelId={modelLabelId}
+              />
               <div>
                 <ModelSelector
                   disabled={isSaving}
@@ -320,7 +329,11 @@ export default function SystemModelSession() {
               </div>
             </div>
             <div className="flex flex-col gap-1">
-              {renderModelLabel('modelProvider.rerankModel.key', 'modelProvider.rerankModel.tip')}
+              <SystemModelLabel
+                labelKey="modelProvider.rerankModel.key"
+                tipKey="modelProvider.rerankModel.tip"
+                modelLabelId={modelLabelId}
+              />
               <div>
                 <ModelSelector
                   disabled={isSaving}
@@ -334,10 +347,11 @@ export default function SystemModelSession() {
               </div>
             </div>
             <div className="flex flex-col gap-1">
-              {renderModelLabel(
-                'modelProvider.speechToTextModel.key',
-                'modelProvider.speechToTextModel.tip',
-              )}
+              <SystemModelLabel
+                labelKey="modelProvider.speechToTextModel.key"
+                tipKey="modelProvider.speechToTextModel.tip"
+                modelLabelId={modelLabelId}
+              />
               <div>
                 <ModelSelector
                   disabled={isSaving}
@@ -356,7 +370,11 @@ export default function SystemModelSession() {
               </div>
             </div>
             <div className="flex flex-col gap-1">
-              {renderModelLabel('modelProvider.ttsModel.key', 'modelProvider.ttsModel.tip')}
+              <SystemModelLabel
+                labelKey="modelProvider.ttsModel.key"
+                tipKey="modelProvider.ttsModel.tip"
+                modelLabelId={modelLabelId}
+              />
               <div>
                 <ModelSelector
                   disabled={isSaving}

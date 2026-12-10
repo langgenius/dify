@@ -8,7 +8,7 @@ import {
   PreviewCardTrigger,
 } from '@langgenius/dify-ui/preview-card'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { Fragment, memo, useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { memo, useEffect, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import BlockIcon from '../block-icon'
@@ -32,6 +32,105 @@ type StartBlockPreviewPayload = {
   block: (typeof START_BLOCKS)[number]
   label: string
   description: string
+}
+
+type StartBlockRowProps = {
+  block: (typeof START_BLOCKS)[number]
+  disabled: boolean
+  showUserInputAdded: boolean
+  showMostCommonBadge: boolean
+  showUserInputDisabled: boolean
+  previewCardHandle: ReturnType<typeof createPreviewCardHandle<StartBlockPreviewPayload>>
+  previewDescriptionBaseId: string
+  onSelect: (type: BlockEnum, triggerDefaultValue?: TriggerDefaultValue) => void
+}
+
+function StartBlockRow({
+  block,
+  disabled,
+  showUserInputAdded,
+  showMostCommonBadge,
+  showUserInputDisabled,
+  previewCardHandle,
+  previewDescriptionBaseId,
+  onSelect,
+}: StartBlockRowProps) {
+  const { t } = useTranslation(['common', 'tools', 'workflow'])
+  const isUserInput = block.type === BlockEnumValues.Start
+  const isUserInputDisabled = isUserInput && showUserInputDisabled
+  const isRowDisabled = disabled || (isUserInput && showUserInputAdded) || isUserInputDisabled
+  const label = t(($) => $[`blocks.${block.type}`], { ns: 'workflow' })
+  const description =
+    block.type === BlockEnumValues.Start
+      ? t(($) => $['nodes.start.userInputTipDescription'], { ns: 'workflow' })
+      : t(($) => $[`blocksAbout.${block.type}`], { ns: 'workflow' })
+  const previewDescriptionId = `${previewDescriptionBaseId}-${block.type}`
+  const disabledReason = t(($) => $['nodes.startPlaceholder.userInputConflictTip'], {
+    ns: 'workflow',
+  })
+  const row = (
+    <BlockSelectorRow
+      aria-disabled={isRowDisabled}
+      aria-describedby={previewDescriptionId}
+      aria-label={isUserInputDisabled ? `${label}. ${disabledReason}` : label}
+      disabled={isRowDisabled}
+      onClick={() => {
+        if (isRowDisabled) return
+        onSelect(block.type)
+      }}
+    >
+      <div className={cn('flex min-w-0 flex-1 items-center', isUserInputDisabled && 'opacity-30')}>
+        <BlockIcon className="me-2 shrink-0" type={block.type} size="sm" />
+        <div className="flex w-0 grow items-center justify-between text-sm text-text-secondary">
+          <span className="truncate system-sm-medium">{label}</span>
+          {isUserInput && showUserInputAdded && (
+            <span className="ms-2 shrink-0 system-xs-regular text-text-tertiary">
+              {t(($) => $['operation.added'], { ns: 'common' })}
+            </span>
+          )}
+          {isUserInput && showMostCommonBadge && !showUserInputAdded && (
+            <Badge size="xs" className="ms-2">
+              {t(($) => $['blocks.mostCommon'], { ns: 'workflow' })}
+            </Badge>
+          )}
+          {isUserInput && !showMostCommonBadge && !showUserInputAdded && !showUserInputDisabled && (
+            <span className="ms-2 shrink-0 system-xs-regular text-text-quaternary">
+              {t(($) => $['blocks.originalStartNode'], { ns: 'workflow' })}
+            </span>
+          )}
+        </div>
+      </div>
+    </BlockSelectorRow>
+  )
+
+  if (isUserInputDisabled) {
+    return (
+      <>
+        <Tooltip>
+          <TooltipTrigger render={row} />
+          <TooltipContent>{disabledReason}</TooltipContent>
+        </Tooltip>
+        <span id={previewDescriptionId} className="sr-only">
+          {description}
+        </span>
+      </>
+    )
+  }
+
+  return (
+    <>
+      <PreviewCardTrigger
+        delay={150}
+        closeDelay={150}
+        handle={previewCardHandle}
+        payload={{ block, label, description }}
+        render={row}
+      />
+      <span id={previewDescriptionId} className="sr-only">
+        {description}
+      </span>
+    </>
+  )
 }
 
 const StartBlocks = ({
@@ -101,101 +200,6 @@ const StartBlocks = ({
     onContentStateChange?.(!isEmpty)
   }, [isEmpty, onContentStateChange])
 
-  const renderBlock = useCallback(
-    (block: (typeof START_BLOCKS)[number]) => {
-      const isUserInput = block.type === BlockEnumValues.Start
-      const isUserInputDisabled = isUserInput && showUserInputDisabled
-      const isRowDisabled = disabled || (isUserInput && showUserInputAdded) || isUserInputDisabled
-      const label = t(($) => $[`blocks.${block.type}`], { ns: 'workflow' })
-      const description =
-        block.type === BlockEnumValues.Start
-          ? t(($) => $['nodes.start.userInputTipDescription'], { ns: 'workflow' })
-          : t(($) => $[`blocksAbout.${block.type}`], { ns: 'workflow' })
-      const previewDescriptionId = `${previewDescriptionBaseId}-${block.type}`
-      const disabledReason = t(($) => $['nodes.startPlaceholder.userInputConflictTip'], {
-        ns: 'workflow',
-      })
-      const row = (
-        <BlockSelectorRow
-          aria-disabled={isRowDisabled}
-          aria-describedby={previewDescriptionId}
-          aria-label={isUserInputDisabled ? `${label}. ${disabledReason}` : label}
-          disabled={isRowDisabled}
-          onClick={() => {
-            if (isRowDisabled) return
-            onSelect(block.type)
-          }}
-        >
-          <div
-            className={cn('flex min-w-0 flex-1 items-center', isUserInputDisabled && 'opacity-30')}
-          >
-            <BlockIcon className="me-2 shrink-0" type={block.type} size="sm" />
-            <div className="flex w-0 grow items-center justify-between text-sm text-text-secondary">
-              <span className="truncate system-sm-medium">{label}</span>
-              {isUserInput && showUserInputAdded && (
-                <span className="ms-2 shrink-0 system-xs-regular text-text-tertiary">
-                  {t(($) => $['operation.added'], { ns: 'common' })}
-                </span>
-              )}
-              {isUserInput && showMostCommonBadge && !showUserInputAdded && (
-                <Badge size="xs" className="ms-2">
-                  {t(($) => $['blocks.mostCommon'], { ns: 'workflow' })}
-                </Badge>
-              )}
-              {isUserInput &&
-                !showMostCommonBadge &&
-                !showUserInputAdded &&
-                !showUserInputDisabled && (
-                  <span className="ms-2 shrink-0 system-xs-regular text-text-quaternary">
-                    {t(($) => $['blocks.originalStartNode'], { ns: 'workflow' })}
-                  </span>
-                )}
-            </div>
-          </div>
-        </BlockSelectorRow>
-      )
-
-      if (isUserInputDisabled) {
-        return (
-          <Fragment key={block.type}>
-            <Tooltip>
-              <TooltipTrigger render={row} />
-              <TooltipContent>{disabledReason}</TooltipContent>
-            </Tooltip>
-            <span id={previewDescriptionId} className="sr-only">
-              {description}
-            </span>
-          </Fragment>
-        )
-      }
-
-      return (
-        <Fragment key={block.type}>
-          <PreviewCardTrigger
-            delay={150}
-            closeDelay={150}
-            handle={previewCardHandle}
-            payload={{ block, label, description }}
-            render={row}
-          />
-          <span id={previewDescriptionId} className="sr-only">
-            {description}
-          </span>
-        </Fragment>
-      )
-    },
-    [
-      disabled,
-      onSelect,
-      previewCardHandle,
-      previewDescriptionBaseId,
-      showMostCommonBadge,
-      showUserInputAdded,
-      showUserInputDisabled,
-      t,
-    ],
-  )
-
   if (isEmpty) return null
 
   return (
@@ -203,7 +207,16 @@ const StartBlocks = ({
       <div>
         {filteredBlocks.map((block, index) => (
           <div key={block.type}>
-            {renderBlock(block)}
+            <StartBlockRow
+              block={block}
+              disabled={disabled}
+              showUserInputAdded={showUserInputAdded}
+              showMostCommonBadge={showMostCommonBadge}
+              showUserInputDisabled={showUserInputDisabled}
+              previewCardHandle={previewCardHandle}
+              previewDescriptionBaseId={previewDescriptionBaseId}
+              onSelect={onSelect}
+            />
             {block.type === BlockEnumValues.Start &&
               !showMostCommonBadge &&
               index < filteredBlocks.length - 1 && (

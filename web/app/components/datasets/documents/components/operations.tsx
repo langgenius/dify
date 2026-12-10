@@ -43,6 +43,56 @@ type OperationsProps = {
   canDelete: boolean
   canViewSettings: boolean
 }
+type ListSwitchProps = {
+  canEdit: boolean
+  archived: boolean
+  enabled: boolean
+  enabledLabel: string
+  onToggle: (enabled: boolean) => void
+}
+
+function ListSwitch({ canEdit, archived, enabled, enabledLabel, onToggle }: ListSwitchProps) {
+  const { t } = useTranslation(['datasetDocuments'])
+
+  if (!canEdit)
+    return (
+      <Switch
+        aria-label={enabledLabel}
+        checked={archived ? false : enabled}
+        onCheckedChange={noop}
+        disabled={true}
+        size="md"
+      />
+    )
+
+  if (archived) {
+    return (
+      <Popover>
+        <PopoverTrigger
+          nativeButton={false}
+          openOnHover
+          render={
+            <div>
+              <Switch
+                aria-label={enabledLabel}
+                checked={false}
+                onCheckedChange={noop}
+                disabled={true}
+                size="md"
+              />
+            </div>
+          }
+        />
+        <PopoverContent className="px-3 py-2 system-xs-regular font-semibold text-text-tertiary">
+          {t(($) => $['list.action.enableWarning'], { ns: 'datasetDocuments' })}
+        </PopoverContent>
+      </Popover>
+    )
+  }
+
+  return <Switch aria-label={enabledLabel} checked={enabled} onCheckedChange={onToggle} size="md" />
+}
+
 const Operations = ({
   onRename,
   embeddingAvailable,
@@ -263,52 +313,6 @@ const Operations = ({
     </MenuItem>
   )
   const enabledLabel = `${t(($) => $['list.status.enabled'], { ns: 'datasetDocuments' })}: ${name}`
-  const renderListSwitch = () => {
-    if (!canEdit)
-      return (
-        <Switch
-          aria-label={enabledLabel}
-          checked={archived ? false : enabled}
-          onCheckedChange={noop}
-          disabled={true}
-          size="md"
-        />
-      )
-
-    if (archived) {
-      return (
-        <Popover>
-          <PopoverTrigger
-            nativeButton={false}
-            openOnHover
-            render={
-              <div>
-                <Switch
-                  aria-label={enabledLabel}
-                  checked={false}
-                  onCheckedChange={noop}
-                  disabled={true}
-                  size="md"
-                />
-              </div>
-            }
-          />
-          <PopoverContent className="px-3 py-2 system-xs-regular font-semibold text-text-tertiary">
-            {t(($) => $['list.action.enableWarning'], { ns: 'datasetDocuments' })}
-          </PopoverContent>
-        </Popover>
-      )
-    }
-
-    return (
-      <Switch
-        aria-label={enabledLabel}
-        checked={enabled}
-        onCheckedChange={(v) => handleSwitch(v ? 'enable' : 'disable')}
-        size="md"
-      />
-    )
-  }
 
   return (
     <div
@@ -328,7 +332,13 @@ const Operations = ({
       )}
       {isListScene && embeddingAvailable && (
         <>
-          {renderListSwitch()}
+          <ListSwitch
+            canEdit={canEdit}
+            archived={archived}
+            enabled={enabled}
+            enabledLabel={enabledLabel}
+            onToggle={(v) => handleSwitch(v ? 'enable' : 'disable')}
+          />
           {hasOperationsMenu && (
             <Separator decorative className="ms-4 me-2 h-3" orientation="vertical" />
           )}
