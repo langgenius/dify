@@ -2196,7 +2196,7 @@
   },
   "web/app/components/datasets/documents/detail/completed/child-segment-list.tsx": {
     "dify/prefer-react-component": {
-      "count": 2
+      "count": 1
     },
     "typescript/no-misused-promises": {
       "count": 1
@@ -2415,9 +2415,6 @@
   },
   "web/app/components/datasets/hit-testing/index.tsx": {
     "dify/no-mutation-policy-bypass": {
-      "count": 2
-    },
-    "dify/prefer-react-component": {
       "count": 2
     },
     "react/no-array-index-key": {
