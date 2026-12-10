@@ -14,10 +14,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.inner_api import bp as inner_api_bp
 from controllers.inner_api import inner_api_ns
+from controllers.inner_api.agent.errors import sandbox_usage_http_error
 from enums import DeploymentEdition
 from extensions.ext_application_services import build_application_services
 from extensions.ext_redis import RedisClientWrapper
 from models.agent_sandbox_usage import AgentSandboxExecution, AgentSandboxUsageEvent
+from services.errors.agent_inner import SandboxUsageError, SandboxUsageFailure
 from tests.helpers.unit.config_override import config_overrides_context
 
 PROJECT = "431de237-596f-4d59-8a85-20a9846bf243"
@@ -319,3 +321,12 @@ def test_schema_and_http_exclude_business_operation_envelope_fields(client: Flas
         headers={"X-Inner-Api-Key": "test-inner"},
     )
     assert response.status_code == 400
+
+
+def test_every_sandbox_usage_failure_maps_to_its_static_http_error() -> None:
+    """Every domain failure reason must map to a matching static HTTP error contract."""
+    for reason in SandboxUsageFailure:
+        http_error = sandbox_usage_http_error(SandboxUsageError(reason))
+        assert http_error.error_code == reason.value
+        assert http_error.description == reason.value
+        assert http_error.code in {400, 403, 409, 503}

@@ -4,7 +4,7 @@ import hashlib
 import json
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
-from typing import Any, TypeVar
+from typing import Any
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -29,7 +29,6 @@ from services.agent.runtime_usage_store import (
 )
 from services.errors.agent_inner import SandboxUsageError, SandboxUsageFailure
 
-_T = TypeVar("_T")
 _COLLECTOR_EVENT_TYPES = frozenset({"collector_checkpoint", "collector_retention_gap"})
 _TERMINAL_TYPES = {"sandbox.lifecycle.paused", "sandbox.lifecycle.killed"}
 _NONTERMINAL_TYPES = {"sandbox.lifecycle.created", "sandbox.lifecycle.resumed", "sandbox.lifecycle.updated"}
@@ -133,9 +132,9 @@ def _validate_checkpoint(payload: Mapping[str, Any], start: datetime, now: datet
     lower = parse_usage_timestamp(payload.get("window_start"))
     upper = parse_usage_timestamp(payload.get("window_end"))
     scan = parse_usage_timestamp(payload.get("scan_started_at"))
-    completed = payload.get("completed") is True
-    if (completed and payload.get("mode") not in {"incremental", "full"}) or not collector_checkpoint_is_valid(
-        completed=completed,
+    if not collector_checkpoint_is_valid(
+        completed=payload.get("completed") is True,
+        mode=payload.get("mode"),
         activation_start=start,
         window_start=lower,
         window_end=upper,
@@ -181,7 +180,7 @@ class AgentSandboxUsageRepository:
 
         return self._write(project_id, start, ingest_batch)
 
-    def _write(self, project_id: str, start: datetime, action: Callable[[Session], _T]) -> _T:
+    def _write[T](self, project_id: str, start: datetime, action: Callable[[Session], T]) -> T:
         """Serialize project writes on the activation row, including initial creation and retry."""
         # The first activation can race. Retrying the whole short transaction
         # also handles concurrent unique-key inserts without losing an event.

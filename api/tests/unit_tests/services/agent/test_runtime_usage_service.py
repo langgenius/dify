@@ -34,13 +34,17 @@ START = "2026-09-20T00:00:00Z"
 
 
 def make_usage_service(
-    sessions: sessionmaker[Session], *, enabled: bool = True, start_at: str = START
+    sessions: sessionmaker[Session],
+    *,
+    enabled: bool = True,
+    project_id: str = PROJECT,
+    start_at: str = START,
 ) -> SandboxUsageService:
     """Build an isolated service over the test database with a fixed accounting clock."""
     return SandboxUsageService(
         store=AgentSandboxUsageRepository(session_factory=sessions, now=lambda: datetime(2026, 9, 21)),
         enabled=enabled,
-        project_id=PROJECT,
+        project_id=project_id,
         start_at=start_at,
     )
 
@@ -772,3 +776,83 @@ def test_steady_state_lookup_only_selects_without_locking_activation(
     assert statements
     assert all(statement.lstrip().startswith("SELECT") for statement in statements)
     assert all("FOR UPDATE" not in statement for statement in statements)
+
+
+@pytest.mark.parametrize("configured_project_id", ["", "   ", "x" * 129])
+def test_invalid_project_configuration_is_rejected_without_activation(
+    sqlite_session_factory: sessionmaker[Session], configured_project_id: str
+) -> None:
+    usage_service = make_usage_service(sqlite_session_factory, project_id=configured_project_id)
+    with pytest.raises(SandboxUsageError) as result:
+        usage_service.get_state(project_id=PROJECT)
+    assert result.value.reason == SandboxUsageFailure.SANDBOX_METERING_PROJECT_NOT_CONFIGURED
+    with sqlite_session_factory() as session:
+        assert session.scalar(sa.select(sa.func.count()).select_from(AgentSandboxUsageEvent)) == 0
+
+
+def test_direct_service_ingest_rejects_batches_above_limit(
+    usage_service: SandboxUsageService, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    events = [provider_event(event_id=f"event-{index}") for index in range(101)]
+    with pytest.raises(SandboxUsageError) as result:
+        usage_service.ingest(project_id=PROJECT, events=events)
+    assert result.value.reason == SandboxUsageFailure.TOO_MANY_USAGE_EVENTS
+    with sqlite_session_factory() as session:
+        assert session.scalar(sa.select(sa.func.count()).select_from(AgentSandboxUsageEvent)) == 0
+
+
+def test_ingest_rejects_start_change_after_activation(
+    usage_service: SandboxUsageService, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    assert usage_service.get_state(project_id=PROJECT).started_at == START
+    changed_service = make_usage_service(sqlite_session_factory, start_at="2026-09-21T00:00:00Z")
+    with pytest.raises(SandboxUsageError) as result:
+        ingest(changed_service, provider_event())
+    assert result.value.reason == SandboxUsageFailure.SANDBOX_METERING_START_IS_IMMUTABLE
+
+
+def test_collector_events_before_activation_are_ignored_and_invalid_gap_or_mode_rejected(
+    usage_service: SandboxUsageService,
+) -> None:
+    old_checkpoint = SandboxUsageEvent(
+        id="old-checkpoint",
+        source="application",
+        type="collector_checkpoint",
+        timestamp="2026-09-19T23:59:59Z",
+        payload={},
+    )
+    assert ingest(usage_service, old_checkpoint).ignored == 1
+
+    bad_mode_checkpoint = SandboxUsageEvent(
+        id="bad-mode-checkpoint",
+        source="application",
+        type="collector_checkpoint",
+        timestamp=START,
+        payload={
+            "scan_started_at": START,
+            "window_start": START,
+            "window_end": START,
+            "completed": True,
+            "mode": ["full"],
+            "pages": 1,
+            "events": 0,
+        },
+    )
+    with pytest.raises(SandboxUsageError) as mode_result:
+        ingest(usage_service, bad_mode_checkpoint)
+    assert mode_result.value.reason == SandboxUsageFailure.INVALID_COLLECTOR_CHECKPOINT
+
+    invalid_gap = SandboxUsageEvent(
+        id="invalid-gap",
+        source="application",
+        type="collector_retention_gap",
+        timestamp=START,
+        payload={
+            "uncovered_start": START,
+            "uncovered_end": START,
+            "assumed_retention_seconds": 604800,
+        },
+    )
+    with pytest.raises(SandboxUsageError) as gap_result:
+        ingest(usage_service, invalid_gap)
+    assert gap_result.value.reason == SandboxUsageFailure.INVALID_COLLECTOR_RETENTION_GAP
