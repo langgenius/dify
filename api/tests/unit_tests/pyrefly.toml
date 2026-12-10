@@ -80,7 +80,6 @@ project-excludes = [
   "../e2e_tests/contracts/core/workflow/nodes/llm/test_node.py",
   "../e2e_tests/contracts/core/workflow/nodes/test_document_extractor_node.py",
   "../e2e_tests/contracts/core/workflow/nodes/tool/test_tool_node.py",
-  "core/workflow/test_node_runtime.py",
   "core/workflow/test_workflow_entry.py",
   "enterprise/telemetry/test_enterprise_trace.py",
   "extensions/logstore/repositories/test_logstore_api_workflow_node_execution_repository.py",
@@ -99,7 +98,6 @@ project-excludes = [
   "services/test_workflow_node_execution_trace_service.py",
   "services/test_workflow_service.py",
   "tasks/app_generate/test_workflow_execute_task.py",
-  "services/agent/test_dsl_service.py",
 ]
 
 [errors]
