@@ -238,6 +238,8 @@
   "newApp.foundResult": "{{count}} Rezultat",
   "newApp.foundResults": "{{count}} Rezultati",
   "newApp.import": "Uvoz",
+  "newApp.importBelongsInAgents": "Ta datoteka je agent. Uvozite jo v razdelku Agenti.",
+  "newApp.importBelongsInStudio": "Ta aplikacija spada v razdelek Studio. Uvozite jo v razdelku Studio.",
   "newApp.menu.agentDescription": "Klepet, v katerem model izbere orodja, za raziskovanje, poizvedbe po podatkih ali večstopenjska opravila.",
   "newApp.menu.chatbotDescription": "Klepetalna aplikacija, ustvarjena s pozivom, brez platna, za podporo strankam, pomoč pri pisanju ali igro vlog.",
   "newApp.menu.chatflowDescription": "Vodi pogovor, za podpornega bota, vprašanja o dokumentih ali pomočnika pri uvajanju.",
