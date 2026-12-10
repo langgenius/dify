@@ -4181,11 +4181,6 @@
       "count": 6
     }
   },
-  "web/app/components/workflow/hooks/use-node-data-update.ts": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/hooks/use-node-keyboard-interactions.ts": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -4499,9 +4494,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 7
-    },
-    "typescript/no-floating-promises": {
-      "count": 4
     },
     "typescript/no-misused-promises": {
       "count": 1
@@ -5430,9 +5422,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 5
-    },
-    "typescript/no-floating-promises": {
-      "count": 4
     }
   },
   "web/app/components/workflow/panel/env-panel/index.tsx": {
@@ -6196,9 +6185,6 @@
   },
   "web/features/new-rag/documents/row-actions/use-document-row-actions.ts": {
     "react/memo-dependencies": {
-      "count": 5
-    },
-    "typescript/no-floating-promises": {
       "count": 5
     }
   },
