@@ -74,7 +74,9 @@ def _serialize_agent_api_access(access: AgentApiAccess) -> dict[str, object]:
 class AgentApiAccessApi(Resource):
     @error_responses(AgentNotFoundError)
     @console_ns.response(HTTPStatus.OK, "Agent service API access", console_ns.models[AgentApiAccessResponse.__name__])
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_ACCESS_POINT_VIEW, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_ACCESS_POINT_VIEW, AgentId())]
+    )
     def get(self, request_context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Return API access for an Agent visible to the admitted account."""
         try:
@@ -93,6 +95,7 @@ class AgentApiStatusApi(Resource):
     )
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
+        workspace_quota_target="agent_id",
         allowed_roles=frozenset({TenantAccountRole.ADMIN, TenantAccountRole.OWNER}),
         rbac_checks=[RBACCheck(RBACPermission.AGENT_ACCESS_POINT_MANAGE, AgentId())],
     )

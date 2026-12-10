@@ -1,10 +1,9 @@
 """Flask adapter for Console API admission."""
 
 from collections.abc import Callable, Sequence
-from enum import StrEnum, auto
 from functools import wraps
 from http import HTTPStatus
-from typing import Concatenate
+from typing import Concatenate, Literal
 
 from flask import Response, abort, request
 from werkzeug.exceptions import Forbidden, Unauthorized
@@ -105,15 +104,6 @@ def console_email_registration_admission[T, **P, R](
     return setup_required(check_registration_features)
 
 
-class ConsoleTargetPolicy(StrEnum):
-    """Workspace use checks the named target. Catalog use admits the actual owner in its own query."""
-
-    WORKSPACE_USE = auto()
-    CATALOG_USE = auto()
-    EXPORT_OR_DELETE = auto()
-    EXTERNAL_AGENT = auto()
-
-
 def console_account_admission[T, **P, R](
     *,
     editions: frozenset[DeploymentEdition] | None = None,
@@ -127,7 +117,7 @@ def console_account_admission[T, **P, R](
     allowed_roles: frozenset[TenantAccountRole] | None = None,
     rbac_checks: Sequence[RBACCheck] | None = None,
     require_active_workspace: bool = True,
-    target_policy: ConsoleTargetPolicy = ConsoleTargetPolicy.WORKSPACE_USE,
+    workspace_quota_target: Literal["app_id", "agent_id"] | None = None,
 ) -> Callable[
     [Callable[Concatenate[T, RequestContext, P], R]],
     Callable[Concatenate[T, P], R | Response],
@@ -136,11 +126,10 @@ def console_account_admission[T, **P, R](
 
     Checks run in a fixed order: setup, login/CSRF, optional account
     initialization, edition, license, feature and billing/rate-limit checks, role/RBAC
-    checks, then context construction. Named App/Agent targets are checked after
-    authorization. Catalog handlers check the actual owning workspace in trial/preview admission.
-    External Agent endpoints check asset access without an Apps quota lookup.
-    Only management export and deletion may admit a quota-disabled target;
-    that exception never changes identity, role, or resource permission checks.
+    checks, then context construction. For operations on a quota-managed workspace
+    resource, name its path parameter in ``workspace_quota_target`` to check its
+    availability after authorization. Account admission alone makes no assumption
+    about the ownership or availability of resources named in the URL.
 
     With ``require_active_workspace=False`` an account without a current workspace is admitted
     with an empty ``active_workspace_id``; role and RBAC checks cannot be combined with it.
@@ -180,13 +169,13 @@ def console_account_admission[T, **P, R](
                 request_id=get_request_id(),
                 trace_id=get_trace_id() or request.headers.get("X-Trace-Id"),
             )
-            app_id, agent_id = kwargs.get("app_id"), kwargs.get("agent_id")
-            if target_policy == ConsoleTargetPolicy.WORKSPACE_USE and (app_id is not None or agent_id is not None):
+            if workspace_quota_target is not None:
+                target_id = str(kwargs[workspace_quota_target])
                 try:
                     application_services().apps.console.require_available_target(
                         request_context,
-                        app_id=str(app_id) if app_id is not None else None,
-                        agent_id=str(agent_id) if agent_id is not None else None,
+                        app_id=target_id if workspace_quota_target == "app_id" else None,
+                        agent_id=target_id if workspace_quota_target == "agent_id" else None,
                     )
                 except ConsoleResourceQuotaDisabledError as error:
                     http_error = (

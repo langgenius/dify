@@ -95,6 +95,7 @@ class ConversationVariablesApi(Resource):
         console_ns.models[PaginatedConversationVariableResponse.__name__],
     )
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())],
     )
     def get(self, request_context: RequestContext, app_id: UUID):

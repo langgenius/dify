@@ -641,7 +641,9 @@ class AgentConfigManifestByAgentApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Agent config manifest", console_ns.models[AgentConfigManifestResponse.__name__]
     )
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Get the selected Agent configuration asset for the admitted account."""
         return _with_agent_route_target(
@@ -659,7 +661,7 @@ class AgentConfigManifestApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Agent config manifest", console_ns.models[AgentConfigManifestResponse.__name__]
     )
-    @console_account_admission()
+    @console_account_admission(workspace_quota_target="app_id")
     def get(self, context: RequestContext, app_id: UUID) -> dict[str, object]:
         """Get the selected workflow Agent configuration asset."""
         return _with_app_route_target(context=context, app_id=app_id, action=_manifest_response)
@@ -680,7 +682,9 @@ class AgentConfigSkillUploadByAgentApi(Resource):
     @console_ns.response(
         HTTPStatus.CREATED, "Uploaded config skill", console_ns.models[AgentConfigSkillUploadResponse.__name__]
     )
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())]
+    )
     def post(self, context: RequestContext, agent_id: UUID) -> tuple[dict[str, object], int]:
         """Post the selected Agent configuration asset for the admitted account."""
         return _with_agent_route_target(
@@ -705,7 +709,11 @@ class AgentConfigSkillUploadApi(Resource):
     @console_ns.response(
         HTTPStatus.CREATED, "Uploaded config skill", console_ns.models[AgentConfigSkillUploadResponse.__name__]
     )
-    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
+    @console_account_admission(
+        workspace_quota_target="app_id",
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
+    )
     def post(self, context: RequestContext, app_id: UUID) -> tuple[dict[str, object], int]:
         """Post the selected workflow Agent configuration asset."""
         return _with_app_route_target(context=context, app_id=app_id, action=_skill_upload_response)
@@ -717,7 +725,9 @@ class AgentConfigSkillsByAgentApi(Resource):
     @console_ns.doc("get_agent_config_skills_by_agent")
     @console_ns.doc(params={"agent_id": "Agent ID", **query_params_from_model(AgentConfigByAgentQuery)})
     @console_ns.response(HTTPStatus.OK, "Config skills", console_ns.models[AgentConfigSkillListResponse.__name__])
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Get the selected Agent configuration asset for the admitted account."""
         return _with_agent_route_target(
@@ -733,7 +743,7 @@ class AgentConfigSkillsApi(Resource):
     @console_ns.doc("get_agent_config_skills")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(AgentConfigQuery)})
     @console_ns.response(HTTPStatus.OK, "Config skills", console_ns.models[AgentConfigSkillListResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(workspace_quota_target="app_id")
     def get(self, context: RequestContext, app_id: UUID) -> dict[str, object]:
         """Get the selected workflow Agent configuration asset."""
         return _with_app_route_target(context=context, app_id=app_id, action=_skill_list_response)
@@ -745,7 +755,9 @@ class AgentConfigFilesByAgentApi(Resource):
     @console_ns.doc("get_agent_config_files_by_agent")
     @console_ns.doc(params={"agent_id": "Agent ID", **query_params_from_model(AgentConfigByAgentQuery)})
     @console_ns.response(HTTPStatus.OK, "Config files", console_ns.models[AgentConfigFileListResponse.__name__])
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Get the selected Agent configuration asset for the admitted account."""
         return _with_agent_route_target(
@@ -761,7 +773,9 @@ class AgentConfigFilesByAgentApi(Resource):
     @console_ns.response(
         HTTPStatus.CREATED, "Uploaded config file", console_ns.models[AgentConfigFileUploadResponse.__name__]
     )
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())]
+    )
     @model_validate(AgentConfigFileUploadPayload)
     def post(
         self,
@@ -783,7 +797,7 @@ class AgentConfigFilesApi(Resource):
     @console_ns.doc("get_agent_config_files")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(AgentConfigQuery)})
     @console_ns.response(HTTPStatus.OK, "Config files", console_ns.models[AgentConfigFileListResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(workspace_quota_target="app_id")
     def get(self, context: RequestContext, app_id: UUID) -> dict[str, object]:
         """Get the selected workflow Agent configuration asset."""
         return _with_app_route_target(context=context, app_id=app_id, action=_file_list_response)
@@ -795,7 +809,11 @@ class AgentConfigFilesApi(Resource):
     @console_ns.response(
         HTTPStatus.CREATED, "Uploaded config file", console_ns.models[AgentConfigFileUploadResponse.__name__]
     )
-    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
+    @console_account_admission(
+        workspace_quota_target="app_id",
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
+    )
     @model_validate(AgentConfigFileUploadPayload)
     def post(
         self, req_data: AgentConfigFileUploadPayload, context: RequestContext, app_id: UUID
@@ -817,7 +835,9 @@ class AgentConfigFilesUploadByAgentApi(Resource):
     @console_ns.response(
         HTTPStatus.CREATED, "Bound config files", console_ns.models[AgentConfigFilesUploadResponse.__name__]
     )
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())]
+    )
     @model_validate(AgentConfigFilesUploadPayload)
     def post(
         self,
@@ -842,7 +862,11 @@ class AgentConfigFilesUploadApi(Resource):
     @console_ns.response(
         HTTPStatus.CREATED, "Bound config files", console_ns.models[AgentConfigFilesUploadResponse.__name__]
     )
-    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
+    @console_account_admission(
+        workspace_quota_target="app_id",
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
+    )
     @model_validate(AgentConfigFilesUploadPayload)
     def post(
         self, req_data: AgentConfigFilesUploadPayload, context: RequestContext, app_id: UUID
@@ -865,7 +889,9 @@ class AgentConfigSkillInspectByAgentApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Config skill inspect view", console_ns.models[AgentConfigSkillInspectResponse.__name__]
     )
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID, name: str) -> Response:
         """Get the selected Agent configuration asset for the admitted account."""
         return _with_agent_route_target(
@@ -885,7 +911,7 @@ class AgentConfigSkillInspectApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Config skill inspect view", console_ns.models[AgentConfigSkillInspectResponse.__name__]
     )
-    @console_account_admission()
+    @console_account_admission(workspace_quota_target="app_id")
     def get(self, context: RequestContext, app_id: UUID, name: str) -> Response:
         """Get the selected workflow Agent configuration asset."""
         return _with_app_route_target(
@@ -909,7 +935,9 @@ class AgentConfigSkillFilePreviewByAgentApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Config skill file preview", console_ns.models[AgentConfigSkillFilePreviewResponse.__name__]
     )
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID, name: str) -> dict[str, object]:
         """Get the selected Agent configuration asset for the admitted account."""
         query = query_params_from_request(AgentConfigSkillFileByAgentQuery)
@@ -938,7 +966,7 @@ class AgentConfigSkillFilePreviewApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Config skill file preview", console_ns.models[AgentConfigSkillFilePreviewResponse.__name__]
     )
-    @console_account_admission()
+    @console_account_admission(workspace_quota_target="app_id")
     def get(self, context: RequestContext, app_id: UUID, name: str) -> dict[str, object]:
         """Get the selected workflow Agent configuration asset."""
         query = query_params_from_request(AgentConfigSkillFileQuery)
@@ -959,7 +987,9 @@ class AgentConfigSkillDownloadByAgentApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Config skill download URL", console_ns.models[AgentConfigDownloadResponse.__name__]
     )
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID, name: str) -> Response:
         """Get the selected Agent configuration asset for the admitted account."""
         return _with_agent_route_target(
@@ -979,7 +1009,7 @@ class AgentConfigSkillDownloadApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Config skill download URL", console_ns.models[AgentConfigDownloadResponse.__name__]
     )
-    @console_account_admission()
+    @console_account_admission(workspace_quota_target="app_id")
     def get(self, context: RequestContext, app_id: UUID, name: str) -> Response:
         """Get the selected workflow Agent configuration asset."""
         return _with_app_route_target(
@@ -1003,7 +1033,9 @@ class AgentConfigSkillFileDownloadByAgentApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Config skill file download URL", console_ns.models[AgentConfigDownloadResponse.__name__]
     )
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID, name: str) -> Response:
         """Get the selected Agent configuration asset for the admitted account."""
         query = query_params_from_request(AgentConfigSkillFileByAgentQuery)
@@ -1038,7 +1070,7 @@ class AgentConfigSkillFileDownloadApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Config skill file download URL", console_ns.models[AgentConfigDownloadResponse.__name__]
     )
-    @console_account_admission()
+    @console_account_admission(workspace_quota_target="app_id")
     def get(self, context: RequestContext, app_id: UUID, name: str) -> Response:
         """Get the selected workflow Agent configuration asset."""
         query = query_params_from_request(AgentConfigSkillFileQuery)
@@ -1062,7 +1094,9 @@ class AgentConfigSkillFileDownloadApi(Resource):
 )
 class AgentConfigSkillFileDownloadContentByAgentApi(Resource):
     @error_responses(AgentNotFoundError, RelayedHTTPError)
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID, name: str) -> Response:
         """Get the selected Agent configuration asset for the admitted account."""
         query = query_params_from_request(AgentConfigSkillFileByAgentQuery)
@@ -1083,7 +1117,7 @@ class AgentConfigSkillFileDownloadContentByAgentApi(Resource):
 )
 class AgentConfigSkillFileDownloadContentApi(Resource):
     @error_responses(AgentNotBoundError, AgentNotFoundError, AppNotFoundError, RelayedHTTPError)
-    @console_account_admission()
+    @console_account_admission(workspace_quota_target="app_id")
     def get(self, context: RequestContext, app_id: UUID, name: str) -> Response:
         """Get the selected workflow Agent configuration asset."""
         query = query_params_from_request(AgentConfigSkillFileQuery)
@@ -1102,7 +1136,9 @@ class AgentConfigSkillByAgentApi(Resource):
         params={"agent_id": "Agent ID", "name": "Config skill name", **query_params_from_model(AgentConfigByAgentQuery)}
     )
     @console_ns.response(HTTPStatus.OK, "Config skill deleted", console_ns.models[AgentConfigDeleteResponse.__name__])
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())]
+    )
     def delete(self, context: RequestContext, agent_id: UUID, name: str) -> dict[str, object]:
         """Delete the selected Agent configuration asset for the admitted account."""
         return _with_agent_route_target(
@@ -1120,7 +1156,11 @@ class AgentConfigSkillApi(Resource):
         params={"app_id": "Application ID", "name": "Config skill name", **query_params_from_model(AgentConfigQuery)}
     )
     @console_ns.response(HTTPStatus.OK, "Config skill deleted", console_ns.models[AgentConfigDeleteResponse.__name__])
-    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
+    @console_account_admission(
+        workspace_quota_target="app_id",
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
+    )
     def delete(self, context: RequestContext, app_id: UUID, name: str) -> dict[str, object]:
         """Delete the selected workflow Agent configuration asset."""
         return _with_app_route_target(
@@ -1138,7 +1178,9 @@ class AgentConfigFilePreviewByAgentApi(Resource):
         params={"agent_id": "Agent ID", "name": "Config file name", **query_params_from_model(AgentConfigByAgentQuery)}
     )
     @console_ns.response(HTTPStatus.OK, "Preview", console_ns.models[AgentConfigFilePreviewResponse.__name__])
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID, name: str) -> dict[str, object]:
         """Get the selected Agent configuration asset for the admitted account."""
         return _with_agent_route_target(
@@ -1156,7 +1198,7 @@ class AgentConfigFilePreviewApi(Resource):
         params={"app_id": "Application ID", "name": "Config file name", **query_params_from_model(AgentConfigQuery)}
     )
     @console_ns.response(HTTPStatus.OK, "Preview", console_ns.models[AgentConfigFilePreviewResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(workspace_quota_target="app_id")
     def get(self, context: RequestContext, app_id: UUID, name: str) -> dict[str, object]:
         """Get the selected workflow Agent configuration asset."""
         return _with_app_route_target(
@@ -1176,7 +1218,9 @@ class AgentConfigFileDownloadByAgentApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Config file download URL", console_ns.models[AgentConfigDownloadResponse.__name__]
     )
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID, name: str) -> Response:
         """Get the selected Agent configuration asset for the admitted account."""
         return _with_agent_route_target(
@@ -1196,7 +1240,7 @@ class AgentConfigFileDownloadApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Config file download URL", console_ns.models[AgentConfigDownloadResponse.__name__]
     )
-    @console_account_admission()
+    @console_account_admission(workspace_quota_target="app_id")
     def get(self, context: RequestContext, app_id: UUID, name: str) -> Response:
         """Get the selected workflow Agent configuration asset."""
         return _with_app_route_target(
@@ -1214,7 +1258,9 @@ class AgentConfigFileByAgentApi(Resource):
         params={"agent_id": "Agent ID", "name": "Config file name", **query_params_from_model(AgentConfigByAgentQuery)}
     )
     @console_ns.response(HTTPStatus.OK, "Config file deleted", console_ns.models[AgentConfigDeleteResponse.__name__])
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())]
+    )
     def delete(self, context: RequestContext, agent_id: UUID, name: str) -> dict[str, object]:
         """Delete the selected Agent configuration asset for the admitted account."""
         return _with_agent_route_target(
@@ -1232,7 +1278,11 @@ class AgentConfigFileApi(Resource):
         params={"app_id": "Application ID", "name": "Config file name", **query_params_from_model(AgentConfigQuery)}
     )
     @console_ns.response(HTTPStatus.OK, "Config file deleted", console_ns.models[AgentConfigDeleteResponse.__name__])
-    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
+    @console_account_admission(
+        workspace_quota_target="app_id",
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
+    )
     def delete(self, context: RequestContext, app_id: UUID, name: str) -> dict[str, object]:
         """Delete the selected workflow Agent configuration asset."""
         return _with_app_route_target(

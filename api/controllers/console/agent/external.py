@@ -19,7 +19,7 @@ from controllers.common.schema import (
 )
 from controllers.console import console_ns
 from controllers.console.agent.external_errors import ExternalAgentVerificationHTTPError
-from controllers.console.flask_admission import ConsoleTargetPolicy, console_account_admission
+from controllers.console.flask_admission import console_account_admission
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -316,13 +316,13 @@ class ExternalAgentApi(Resource):
     @console_ns.response(
         200, "Asset and safe saved connection", console_ns.models[ExternalAgentDetailResponse.__name__]
     )
-    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
+    @console_account_admission()
     def get(self, context: RequestContext, agent_id: UUID):
         result = external_call(lambda: application_services().external_agents.assets.detail(context, str(agent_id)))
         return dump_response(ExternalAgentDetailResponse, result)
 
     @console_ns.response(204, "External asset deleted")
-    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
+    @console_account_admission()
     def delete(self, context: RequestContext, agent_id: UUID):
         external_call(lambda: application_services().external_agents.assets.delete(context, str(agent_id)))
         return "", 204
@@ -335,7 +335,7 @@ class ExternalAgentReferencesApi(Resource):
         "Readable current App references and possible in-flight warning",
         console_ns.models[ExternalAgentReferencesResponse.__name__],
     )
-    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
+    @console_account_admission()
     def get(self, context: RequestContext, agent_id: UUID):
         """Read advisory deletion impact; neither mutate nor cancel any work."""
         result = external_call(lambda: application_services().external_agents.assets.references(context, str(agent_id)))
@@ -346,7 +346,7 @@ class ExternalAgentReferencesApi(Resource):
 class ExternalAgentInfoApi(Resource):
     @console_ns.expect(console_ns.models[ExternalAgentInfoPayload.__name__])
     @console_ns.response(200, "Saved local display metadata", console_ns.models[ExternalAgentAssetResponse.__name__])
-    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
+    @console_account_admission()
     def patch(self, context: RequestContext, agent_id: UUID):
         payload = ExternalAgentInfoPayload.model_validate(request.get_json())
         result = external_call(
@@ -361,7 +361,7 @@ class ExternalAgentInfoApi(Resource):
 class ExternalAgentConnectionApi(Resource):
     @console_ns.expect(console_ns.models[ExternalAgentConnectionPayload.__name__])
     @console_ns.response(200, "Saved immutable connection", console_ns.models[ExternalAgentOperationResponse.__name__])
-    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
+    @console_account_admission()
     def put(self, context: RequestContext, agent_id: UUID):
         payload = ExternalAgentConnectionPayload.model_validate(request.get_json())
         result = external_call(
@@ -380,7 +380,7 @@ class ExternalAgentConnectionApi(Resource):
 class ExternalAgentEnabledApi(Resource):
     @console_ns.expect(console_ns.models[ExternalAgentSwitchPayload.__name__])
     @console_ns.response(200, "Saved availability", console_ns.models[ExternalAgentAssetResponse.__name__])
-    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
+    @console_account_admission()
     def put(self, context: RequestContext, agent_id: UUID):
         payload = ExternalAgentSwitchPayload.model_validate(request.get_json())
         result = external_call(
@@ -393,7 +393,7 @@ class ExternalAgentEnabledApi(Resource):
 class ExternalAgentTracingApi(Resource):
     @console_ns.expect(console_ns.models[ExternalAgentSwitchPayload.__name__])
     @console_ns.response(200, "Saved collection preference", console_ns.models[ExternalAgentAssetResponse.__name__])
-    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
+    @console_account_admission()
     def put(self, context: RequestContext, agent_id: UUID):
         payload = ExternalAgentSwitchPayload.model_validate(request.get_json())
         result = external_call(

@@ -164,6 +164,7 @@ class DailyMessageStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(StatisticTimeRangeQuery)
@@ -197,6 +198,7 @@ class DailyConversationStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(StatisticTimeRangeQuery)
@@ -230,6 +232,7 @@ class DailyTerminalsStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(StatisticTimeRangeQuery)
@@ -263,6 +266,7 @@ class DailyTokenCostStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(StatisticTimeRangeQuery)
@@ -296,6 +300,7 @@ class AverageSessionInteractionStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(StatisticTimeRangeQuery)
@@ -333,6 +338,7 @@ class UserSatisfactionRateStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(StatisticTimeRangeQuery)
@@ -366,6 +372,7 @@ class AverageResponseTimeStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(StatisticTimeRangeQuery)
@@ -403,6 +410,7 @@ class TokensPerSecondStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(StatisticTimeRangeQuery)

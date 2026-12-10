@@ -151,6 +151,7 @@ class AdvancedChatAppWorkflowRunListApi(Resource):
         console_ns.models[AdvancedChatWorkflowRunPaginationResponse.__name__],
     )
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())],
     )
     @get_app_model(mode=[AppMode.ADVANCED_CHAT])
@@ -185,6 +186,7 @@ class AdvancedChatAppWorkflowRunCountApi(Resource):
         console_ns.models[WorkflowRunCountResponse.__name__],
     )
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())],
     )
     @get_app_model(mode=[AppMode.ADVANCED_CHAT])
@@ -216,6 +218,7 @@ class WorkflowRunListApi(Resource):
         console_ns.models[WorkflowRunPaginationResponse.__name__],
     )
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())],
     )
     @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
@@ -249,6 +252,7 @@ class WorkflowRunCountApi(Resource):
         console_ns.models[WorkflowRunCountResponse.__name__],
     )
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())],
     )
     @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
@@ -280,6 +284,7 @@ class WorkflowRunDetailApi(Resource):
     )
     @console_ns.response(404, "Workflow run not found")
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())],
     )
     @with_session(write=False)
@@ -311,6 +316,7 @@ class WorkflowRunNodeExecutionListApi(Resource):
     )
     @console_ns.response(404, "Workflow run not found")
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())],
     )
     @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
@@ -341,6 +347,7 @@ class WorkflowToolNodeExecutionListApi(Resource):
     )
     @console_ns.response(404, "Workflow run not found")
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())],
     )
     @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])

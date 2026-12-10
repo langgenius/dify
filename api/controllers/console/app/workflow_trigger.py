@@ -107,7 +107,9 @@ class WebhookTriggerApi(Resource):
     @error_responses(AppNotFoundError, WebhookTriggerNotFoundError)
     @console_ns.doc(params=query_params_from_model(WebhookTriggerQuery))
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[WebhookTriggerResponse.__name__])
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())])
+    @console_account_admission(
+        workspace_quota_target="app_id", rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())]
+    )
     @model_validate(WebhookTriggerQuery)
     def get(self, req_data: WebhookTriggerQuery, context: RequestContext, app_id: UUID) -> dict[str, object]:
         """Get webhook trigger for a node"""
@@ -131,7 +133,9 @@ class WebhookTriggerApi(Resource):
 class AppTriggersApi(Resource):
     @error_responses(AppNotFoundError)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[WorkflowTriggerListResponse.__name__])
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())])
+    @console_account_admission(
+        workspace_quota_target="app_id", rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())]
+    )
     def get(self, context: RequestContext, app_id: UUID) -> dict[str, object]:
         """Get app triggers list"""
         try:
@@ -149,6 +153,7 @@ class AppTriggerEnableApi(Resource):
     @console_ns.expect(console_ns.models[ParserEnable.__name__])
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[WorkflowTriggerResponse.__name__])
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
     )

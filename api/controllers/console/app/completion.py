@@ -305,7 +305,9 @@ class AgentChatMessageApi(Resource):
     @console_ns.response(HTTPStatus.BAD_REQUEST, "Invalid request parameters")
     @console_ns.response(HTTPStatus.NOT_FOUND, "Agent or conversation not found")
     @console_account_admission(
-        allowed_roles=_AGENT_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())]
+        workspace_quota_target="agent_id",
+        allowed_roles=_AGENT_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())],
     )
     def post(self, context: RequestContext, agent_id: UUID) -> Response:
         """Start the admitted Agent's debug conversation and preflight its stream before responding."""
@@ -348,7 +350,9 @@ class AgentBuildChatFinalizeApi(Resource):
     @console_ns.response(HTTPStatus.BAD_REQUEST, "Invalid request parameters")
     @console_ns.response(HTTPStatus.NOT_FOUND, "Agent, build draft, or conversation not found")
     @console_account_admission(
-        allowed_roles=_AGENT_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())]
+        workspace_quota_target="agent_id",
+        allowed_roles=_AGENT_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())],
     )
     def post(self, context: RequestContext, agent_id: UUID) -> tuple[dict[str, str], HTTPStatus]:
         """Drain the admitted account's Build turn to the first message-end event."""
@@ -394,7 +398,9 @@ class AgentChatMessageStopApi(Resource):
     @console_ns.doc(description="Stop a running Agent App chat message generation")
     @console_ns.doc(params={"agent_id": "Agent ID", "task_id": "Task ID to stop"})
     @console_ns.response(HTTPStatus.OK, "Task stopped successfully", console_ns.models[SimpleResultResponse.__name__])
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())]
+    )
     def post(self, context: RequestContext, agent_id: UUID, task_id: str) -> tuple[dict[str, str], HTTPStatus]:
         """Stop a task owned by the admitted account after resolving the Agent's runtime App."""
         try:

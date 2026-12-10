@@ -266,7 +266,7 @@ class AgentChatMessageAudioApi(Resource):
     @console_ns.response(400, "Bad request - Speech to text disabled or unsupported audio")
     @console_ns.response(404, "Agent or build draft not found")
     @console_ns.response(413, "Audio file too large")
-    @console_account_admission(allowed_roles=_AGENT_EDIT_ROLES)
+    @console_account_admission(workspace_quota_target="agent_id", allowed_roles=_AGENT_EDIT_ROLES)
     def post(self, context: RequestContext, agent_id: UUID) -> dict[str, str]:
         """Resolve APP-scoped RBAC and transcribe using the selected Agent debug draft."""
         payload = AgentAudioTranscriptFormPayload.model_validate(request.form.to_dict(flat=True))
@@ -398,7 +398,9 @@ class AgentChatMessageTextApi(Resource):
     @console_ns.response(403, "Insufficient permissions")
     @console_ns.response(404, "Agent not found")
     @console_account_admission(
-        allowed_roles=_AGENT_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())]
+        workspace_quota_target="agent_id",
+        allowed_roles=_AGENT_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())],
     )
     @model_validate(TextToSpeechPayload)
     def post(self, req_data: TextToSpeechPayload, context: RequestContext, agent_id: UUID) -> Response | None:
@@ -490,7 +492,9 @@ class AgentTextToSpeechVoicesApi(Resource):
     )
     @console_ns.response(400, "Invalid language parameter")
     @console_ns.response(404, "Agent not found")
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())]
+    )
     @model_validate(TextToSpeechVoiceQuery)
     def get(self, req_data: TextToSpeechVoiceQuery, context: RequestContext, agent_id: UUID) -> list[dict[str, object]]:
         """Require an existing runtime App, then discover provider voices without a DB session."""

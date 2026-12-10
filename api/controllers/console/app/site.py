@@ -106,6 +106,7 @@ class AppSite(Resource):
     @console_ns.response(403, "Insufficient permissions")
     @console_ns.response(404, "App not found")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=_APP_SITE_EDIT_ROLES,
         rbac_checks=[
             RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()),
@@ -139,6 +140,7 @@ class AppSiteAccessTokenReset(Resource):
     @console_ns.response(403, "Insufficient permissions (admin/owner required)")
     @console_ns.response(404, "App or site not found")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=_APP_SITE_TOKEN_RESET_ROLES,
         rbac_checks=[
             RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()),

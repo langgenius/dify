@@ -40,7 +40,7 @@ register_response_schema_models(console_ns, ExternalWorkflowRebindResponse)
 class ExternalWorkflowRebindApi(Resource):
     @console_ns.expect(console_ns.models[ExternalWorkflowRebindPayload.__name__])
     @console_ns.response(200, "Committed binding set", console_ns.models[ExternalWorkflowRebindResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(workspace_quota_target="app_id")
     def post(self, context: RequestContext, app_id: UUID, node_id: str) -> Any:
         payload = ExternalWorkflowRebindPayload.model_validate(request.get_json())
         result = external_call(

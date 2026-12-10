@@ -147,6 +147,7 @@ class WorkflowAppLogApi(Resource):
         console_ns.models[WorkflowAppLogPaginationResponse.__name__],
     )
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp())],
     )
     @get_app_model(mode=[AppMode.WORKFLOW])

@@ -244,7 +244,7 @@ class WorkflowCommentListApi(Resource):
     @console_ns.doc(description="Get all comments for a workflow")
     @console_ns.doc(params={"app_id": "Application ID"})
     @console_ns.response(200, "Comments retrieved successfully", console_ns.models[WorkflowCommentBasicList.__name__])
-    @console_account_admission()
+    @console_account_admission(workspace_quota_target="app_id")
     def get(self, request_context: RequestContext, app_id: UUID):
         """Get all comments for a workflow."""
         with _translate_errors():
@@ -257,7 +257,7 @@ class WorkflowCommentListApi(Resource):
     @console_ns.doc(params={"app_id": "Application ID"})
     @console_ns.expect(console_ns.models[WorkflowCommentCreatePayload.__name__])
     @console_ns.response(201, "Comment created successfully", console_ns.models[WorkflowCommentCreate.__name__])
-    @console_account_admission(allowed_roles=_EDIT_ROLES)
+    @console_account_admission(workspace_quota_target="app_id", allowed_roles=_EDIT_ROLES)
     @model_validate(WorkflowCommentCreatePayload)
     def post(self, req_data: WorkflowCommentCreatePayload, request_context: RequestContext, app_id: UUID):
         """Create a new workflow comment."""
@@ -284,7 +284,7 @@ class WorkflowCommentDetailApi(Resource):
     @console_ns.doc(description="Get a specific workflow comment")
     @console_ns.doc(params={"app_id": "Application ID", "comment_id": "Comment ID"})
     @console_ns.response(200, "Comment retrieved successfully", console_ns.models[WorkflowCommentDetail.__name__])
-    @console_account_admission()
+    @console_account_admission(workspace_quota_target="app_id")
     def get(self, request_context: RequestContext, app_id: UUID, comment_id: str):
         """Get a specific workflow comment."""
         with _translate_errors():
@@ -297,7 +297,7 @@ class WorkflowCommentDetailApi(Resource):
     @console_ns.doc(params={"app_id": "Application ID", "comment_id": "Comment ID"})
     @console_ns.expect(console_ns.models[WorkflowCommentUpdatePayload.__name__])
     @console_ns.response(200, "Comment updated successfully", console_ns.models[WorkflowCommentUpdate.__name__])
-    @console_account_admission(allowed_roles=_EDIT_ROLES)
+    @console_account_admission(workspace_quota_target="app_id", allowed_roles=_EDIT_ROLES)
     @model_validate(WorkflowCommentUpdatePayload)
     def put(
         self,
@@ -327,7 +327,7 @@ class WorkflowCommentDetailApi(Resource):
     @console_ns.doc(description="Delete a workflow comment")
     @console_ns.doc(params={"app_id": "Application ID", "comment_id": "Comment ID"})
     @console_ns.response(204, "Comment deleted successfully")
-    @console_account_admission(allowed_roles=_EDIT_ROLES)
+    @console_account_admission(workspace_quota_target="app_id", allowed_roles=_EDIT_ROLES)
     def delete(self, request_context: RequestContext, app_id: UUID, comment_id: str):
         """Delete a workflow comment."""
         with _translate_errors():
@@ -344,7 +344,7 @@ class WorkflowCommentResolveApi(Resource):
     @console_ns.doc(description="Resolve a workflow comment")
     @console_ns.doc(params={"app_id": "Application ID", "comment_id": "Comment ID"})
     @console_ns.response(200, "Comment resolved successfully", console_ns.models[WorkflowCommentResolve.__name__])
-    @console_account_admission(allowed_roles=_EDIT_ROLES)
+    @console_account_admission(workspace_quota_target="app_id", allowed_roles=_EDIT_ROLES)
     def post(self, request_context: RequestContext, app_id: UUID, comment_id: str):
         """Resolve a workflow comment."""
         with _translate_errors():
@@ -362,7 +362,7 @@ class WorkflowCommentReplyApi(Resource):
     @console_ns.doc(params={"app_id": "Application ID", "comment_id": "Comment ID"})
     @console_ns.expect(console_ns.models[WorkflowCommentReplyPayload.__name__])
     @console_ns.response(201, "Reply created successfully", console_ns.models[WorkflowCommentReplyCreate.__name__])
-    @console_account_admission(allowed_roles=_EDIT_ROLES)
+    @console_account_admission(workspace_quota_target="app_id", allowed_roles=_EDIT_ROLES)
     @model_validate(WorkflowCommentReplyPayload)
     def post(
         self,
@@ -395,7 +395,7 @@ class WorkflowCommentReplyDetailApi(Resource):
     @console_ns.doc(params={"app_id": "Application ID", "comment_id": "Comment ID", "reply_id": "Reply ID"})
     @console_ns.expect(console_ns.models[WorkflowCommentReplyPayload.__name__])
     @console_ns.response(200, "Reply updated successfully", console_ns.models[WorkflowCommentReplyUpdate.__name__])
-    @console_account_admission(allowed_roles=_EDIT_ROLES)
+    @console_account_admission(workspace_quota_target="app_id", allowed_roles=_EDIT_ROLES)
     @model_validate(WorkflowCommentReplyPayload)
     def put(
         self,
@@ -424,7 +424,7 @@ class WorkflowCommentReplyDetailApi(Resource):
     @console_ns.doc(description="Delete a comment reply")
     @console_ns.doc(params={"app_id": "Application ID", "comment_id": "Comment ID", "reply_id": "Reply ID"})
     @console_ns.response(204, "Reply deleted successfully")
-    @console_account_admission(allowed_roles=_EDIT_ROLES)
+    @console_account_admission(workspace_quota_target="app_id", allowed_roles=_EDIT_ROLES)
     def delete(self, request_context: RequestContext, app_id: UUID, comment_id: str, reply_id: str):
         """Delete a comment reply."""
         with _translate_errors():
@@ -443,7 +443,7 @@ class WorkflowCommentMentionUsersApi(Resource):
     @console_ns.response(
         200, "Mentionable users retrieved successfully", console_ns.models[WorkflowCommentMentionUsersPayload.__name__]
     )
-    @console_account_admission()
+    @console_account_admission(workspace_quota_target="app_id")
     def get(self, request_context: RequestContext, app_id: UUID):
         """Get all users in current tenant for mentions."""
         services = application_services()

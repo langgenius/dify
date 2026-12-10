@@ -56,7 +56,9 @@ class AgentAppReferencingWorkflowsResource(Resource):
         console_ns.models[AgentReferencingWorkflowsResponse.__name__],
     )
     @console_ns.response(404, "Agent not found")
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId()),))
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=(RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId()),)
+    )
     def get(self, context: RequestContext, agent_id: UUID):
         try:
             workflows = application_services().agent_apps.access.list_referencing_workflows(context, str(agent_id))

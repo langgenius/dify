@@ -111,6 +111,7 @@ class WorkflowDailyRunsStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(WorkflowStatisticQuery)
@@ -144,6 +145,7 @@ class WorkflowDailyTerminalsStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(WorkflowStatisticQuery)
@@ -177,6 +179,7 @@ class WorkflowDailyTokenCostStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(WorkflowStatisticQuery)
@@ -210,6 +213,7 @@ class WorkflowAverageAppInteractionStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(WorkflowStatisticQuery)

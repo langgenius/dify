@@ -163,7 +163,9 @@ class AgentAppSandboxInfoResource(Resource):
     @console_ns.doc(description="Get basic information for an Agent App conversation sandbox")
     @console_ns.doc(params={"agent_id": "Agent ID", **query_params_from_model(AgentSandboxInfoQuery)})
     @console_ns.response(200, "Sandbox information returned", console_ns.models[SandboxInfoResponse.__name__])
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId()),))
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=(RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId()),)
+    )
     def get(self, context: RequestContext, agent_id: UUID):
         query = query_params_from_request(AgentSandboxInfoQuery)
         try:
@@ -188,7 +190,9 @@ class AgentAppSandboxListResource(Resource):
     @console_ns.doc(description="List a directory in an Agent App conversation sandbox")
     @console_ns.doc(params={"agent_id": "Agent ID", **query_params_from_model(AgentSandboxListQuery)})
     @console_ns.response(200, "Listing returned", console_ns.models[SandboxListResponse.__name__])
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId()),))
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=(RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId()),)
+    )
     def get(self, context: RequestContext, agent_id: UUID):
         query = query_params_from_request(AgentSandboxListQuery)
         try:
@@ -213,7 +217,9 @@ class AgentAppSandboxReadResource(Resource):
     @console_ns.doc(description="Read a text/binary preview file in an Agent App conversation sandbox")
     @console_ns.doc(params={"agent_id": "Agent ID", **query_params_from_model(AgentSandboxFileQuery)})
     @console_ns.response(200, "Preview returned", console_ns.models[SandboxReadResponse.__name__])
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId()),))
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=(RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId()),)
+    )
     def get(self, context: RequestContext, agent_id: UUID):
         query = query_params_from_request(AgentSandboxFileQuery)
         try:
@@ -239,7 +245,9 @@ class AgentAppSandboxDownloadResource(Resource):
     @console_ns.doc(description="Create a ToolFile from one Agent App Binding file and return its download URL")
     @console_ns.expect(console_ns.models[AgentSandboxDownloadPayload.__name__])
     @console_ns.response(200, "Download URL returned", console_ns.models[SandboxDownloadResponse.__name__])
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_EDIT, AgentId()),))
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=(RBACCheck(RBACPermission.AGENT_EDIT, AgentId()),)
+    )
     def post(self, context: RequestContext, agent_id: UUID):
         query = validate_request(AgentSandboxDownloadPayload)
         try:
@@ -271,7 +279,9 @@ class WorkflowAgentSandboxListResource(Resource):
         }
     )
     @console_ns.response(200, "Listing returned", console_ns.models[SandboxListResponse.__name__])
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),))
+    @console_account_admission(
+        workspace_quota_target="app_id", rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),)
+    )
     def get(self, context: RequestContext, app_id: UUID, workflow_run_id: UUID, node_id: str):
         query = query_params_from_request(WorkflowAgentSandboxListQuery)
         try:
@@ -307,7 +317,9 @@ class WorkflowAgentSandboxReadResource(Resource):
         }
     )
     @console_ns.response(200, "Preview returned", console_ns.models[SandboxReadResponse.__name__])
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),))
+    @console_account_admission(
+        workspace_quota_target="app_id", rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),)
+    )
     def get(self, context: RequestContext, app_id: UUID, workflow_run_id: UUID, node_id: str):
         query = query_params_from_request(WorkflowAgentSandboxFileQuery)
         try:
@@ -337,7 +349,9 @@ class WorkflowAgentSandboxDownloadResource(Resource):
     @console_ns.doc(description="Create a ToolFile from one workflow Agent Binding file and return its download URL")
     @console_ns.expect(console_ns.models[WorkflowAgentSandboxDownloadPayload.__name__])
     @console_ns.response(200, "Download URL returned", console_ns.models[SandboxDownloadResponse.__name__])
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),))
+    @console_account_admission(
+        workspace_quota_target="app_id", rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),)
+    )
     def post(self, context: RequestContext, app_id: UUID, workflow_run_id: UUID, node_id: str):
         query = validate_request(WorkflowAgentSandboxDownloadPayload)
         try:

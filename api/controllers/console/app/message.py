@@ -120,6 +120,7 @@ class ChatMessageListApi(Resource):
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[MessageInfiniteScrollPaginationResponse.__name__])
     @console_ns.response(HTTPStatus.NOT_FOUND, "Conversation not found")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
     )
@@ -144,6 +145,7 @@ class AgentChatMessageListApi(Resource):
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[MessageInfiniteScrollPaginationResponse.__name__])
     @console_ns.response(HTTPStatus.NOT_FOUND, "Agent or conversation not found")
     @console_account_admission(
+        workspace_quota_target="agent_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId()),),
     )
@@ -168,7 +170,7 @@ class MessageFeedbackApi(Resource):
     )
     @console_ns.response(HTTPStatus.NOT_FOUND, "Message not found")
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
-    @console_account_admission()
+    @console_account_admission(workspace_quota_target="app_id")
     @model_validate(AppMessageFeedbackPayload)
     def post(self, req_data: AppMessageFeedbackPayload, context: RequestContext, app_id: UUID) -> dict[str, object]:
         try:
@@ -189,7 +191,9 @@ class AgentMessageFeedbackApi(Resource):
         HTTPStatus.OK, "Feedback updated successfully", console_ns.models[SimpleResultResponse.__name__]
     )
     @console_ns.response(HTTPStatus.NOT_FOUND, "Agent or message not found")
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId()),))
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=(RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId()),)
+    )
     @model_validate(AppMessageFeedbackPayload)
     def post(self, req_data: AppMessageFeedbackPayload, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         try:
@@ -224,7 +228,9 @@ class MessageSuggestedQuestionApi(Resource):
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions or suggested questions disabled")
     @console_ns.response(HTTPStatus.NOT_FOUND, "App, message, or conversation not found")
     @console_ns.response(HTTPStatus.INTERNAL_SERVER_ERROR, "Unexpected server error")
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),))
+    @console_account_admission(
+        workspace_quota_target="app_id", rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),)
+    )
     def get(self, context: RequestContext, app_id: UUID, message_id: UUID) -> dict[str, object]:
         try:
             app = application_services().apps.console.get_reference(context, str(app_id))
@@ -262,7 +268,9 @@ class AgentMessageSuggestedQuestionApi(Resource):
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions or suggested questions disabled")
     @console_ns.response(HTTPStatus.NOT_FOUND, "Agent, message, or conversation not found")
     @console_ns.response(HTTPStatus.INTERNAL_SERVER_ERROR, "Unexpected server error")
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId()),))
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=(RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId()),)
+    )
     def get(self, context: RequestContext, agent_id: UUID, message_id: UUID) -> dict[str, object]:
         try:
             app_id = application_services().agent_apps.access.resolve_existing_runtime_app_id(context, str(agent_id))
@@ -283,7 +291,9 @@ class MessageApi(Resource):
         HTTPStatus.OK, "Message retrieved successfully", console_ns.models[MessageDetailResponse.__name__]
     )
     @console_ns.response(HTTPStatus.NOT_FOUND, "Message not found")
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),))
+    @console_account_admission(
+        workspace_quota_target="app_id", rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),)
+    )
     def get(self, context: RequestContext, app_id: UUID, message_id: UUID) -> dict[str, object]:
         try:
             app = application_services().apps.console.get_reference(context, str(app_id))
@@ -302,7 +312,9 @@ class AgentMessageApi(Resource):
         HTTPStatus.OK, "Message retrieved successfully", console_ns.models[MessageDetailResponse.__name__]
     )
     @console_ns.response(HTTPStatus.NOT_FOUND, "Agent or message not found")
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId()),))
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=(RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId()),)
+    )
     def get(self, context: RequestContext, agent_id: UUID, message_id: UUID) -> dict[str, object]:
         try:
             app_id = application_services().agent_apps.access.resolve_existing_runtime_app_id(context, str(agent_id))

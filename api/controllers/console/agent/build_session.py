@@ -102,6 +102,7 @@ class AgentDebugConversationRefreshApi(Resource):
     )
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
+        workspace_quota_target="agent_id",
         allowed_roles=_EDITING_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())],
     )
@@ -124,6 +125,7 @@ class AgentBuildDraftApi(Resource):
     @console_ns.response(HTTPStatus.OK, "Agent build draft", console_ns.models[AgentBuildDraftResponse.__name__])
     @console_ns.response(HTTPStatus.NOT_FOUND, "Agent build draft not found")
     @console_account_admission(
+        workspace_quota_target="agent_id",
         allowed_roles=_EDITING_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())],
     )
@@ -139,6 +141,7 @@ class AgentBuildDraftApi(Resource):
     @console_ns.expect(console_ns.models[ComposerSavePayload.__name__])
     @console_ns.response(HTTPStatus.OK, "Agent build draft saved", console_ns.models[AgentBuildDraftResponse.__name__])
     @console_account_admission(
+        workspace_quota_target="agent_id",
         allowed_roles=_EDITING_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
     )
@@ -162,6 +165,7 @@ class AgentBuildDraftApi(Resource):
         HTTPStatus.OK, "Agent build draft discarded", console_ns.models[AgentSimpleResultResponse.__name__]
     )
     @console_account_admission(
+        workspace_quota_target="agent_id",
         allowed_roles=_EDITING_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
     )
@@ -184,6 +188,7 @@ class AgentBuildDraftCheckoutApi(Resource):
         HTTPStatus.OK, "Agent build draft checked out", console_ns.models[AgentBuildDraftResponse.__name__]
     )
     @console_account_admission(
+        workspace_quota_target="agent_id",
         allowed_roles=_EDITING_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
     )
@@ -221,6 +226,7 @@ class AgentBuildDraftApplyApi(Resource):
         HTTPStatus.OK, "Agent build draft applied", console_ns.models[AgentBuildDraftApplyResponse.__name__]
     )
     @console_account_admission(
+        workspace_quota_target="agent_id",
         allowed_roles=_EDITING_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
     )

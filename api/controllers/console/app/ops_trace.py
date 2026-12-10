@@ -123,6 +123,7 @@ class TraceAppConfigApi(Resource):
     @console_ns.response(404, "Application not found")
     @console_ns.response(500, "Tracing configuration processing failed")
     @console_account_admission(
+        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_TRACING_CONFIG, PlainApp())],
     )
     @model_validate(TraceProviderQuery)
@@ -181,6 +182,7 @@ class TraceAppConfigApi(Resource):
     @console_ns.response(409, "Tracing configuration already exists")
     @console_ns.response(500, "Tracing configuration processing failed")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=_APP_TRACING_CONFIG_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.APP_TRACING_CONFIG, PlainApp())],
     )
@@ -243,6 +245,7 @@ class TraceAppConfigApi(Resource):
     @console_ns.response(404, "Application or tracing configuration not found")
     @console_ns.response(500, "Tracing configuration processing failed")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=_APP_TRACING_CONFIG_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.APP_TRACING_CONFIG, PlainApp())],
     )
@@ -296,6 +299,7 @@ class TraceAppConfigApi(Resource):
     @console_ns.response(404, "Application or tracing configuration not found")
     @console_ns.response(500, "Tracing configuration processing failed")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=_APP_TRACING_CONFIG_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.APP_TRACING_CONFIG, PlainApp())],
     )

@@ -105,7 +105,9 @@ def _tracing_call[T](call: Callable[[], T]) -> T:
 class AgentTraceApi(Resource):
     @console_ns.doc("get_agent_trace")
     @console_ns.response(200, "Agent tracing settings", console_ns.models[AppTraceResponse.__name__])
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_MONITOR, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_MONITOR, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID):
         settings = _tracing_call(lambda: application_services().agent_tracing_configs.get_trace(context, str(agent_id)))
         return dump_response(AppTraceResponse, settings)
@@ -121,7 +123,11 @@ class AgentTraceApi(Resource):
     @console_ns.doc("update_agent_trace")
     @console_ns.expect(console_ns.models[AppTracePayload.__name__])
     @console_ns.response(200, "Updated Agent tracing settings", console_ns.models[AppTraceResponse.__name__])
-    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id",
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
+    )
     def post(self, context: RequestContext, agent_id: UUID):
         payload = AppTracePayload.model_validate(console_ns.payload or {})
         settings = AppTraceSettings(**payload.model_dump())
@@ -136,7 +142,11 @@ class AgentTraceConfigApi(Resource):
     )
     @console_ns.doc("get_agent_trace_config", params=query_params_from_model(TraceProviderQuery))
     @console_ns.response(200, "Masked Agent provider configuration", console_ns.models[TraceAppConfigResponse.__name__])
-    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id",
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
+    )
     def get(self, context: RequestContext, agent_id: UUID):
         query = TraceProviderQuery.model_validate(request.args.to_dict(flat=True))
         record = _tracing_call(
@@ -158,7 +168,11 @@ class AgentTraceConfigApi(Resource):
     @console_ns.doc("create_agent_trace_config")
     @console_ns.expect(console_ns.models[TraceConfigPayload.__name__])
     @console_ns.response(201, "Agent provider configured", console_ns.models[TraceAppConfigResponse.__name__])
-    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id",
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
+    )
     def post(self, context: RequestContext, agent_id: UUID):
         payload = TraceConfigPayload.model_validate(console_ns.payload or {})
         _tracing_call(
@@ -181,7 +195,11 @@ class AgentTraceConfigApi(Resource):
     @console_ns.doc("update_agent_trace_config")
     @console_ns.expect(console_ns.models[TraceConfigPayload.__name__])
     @console_ns.response(200, "Agent provider updated", console_ns.models[TraceAppConfigResponse.__name__])
-    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id",
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
+    )
     def patch(self, context: RequestContext, agent_id: UUID):
         payload = TraceConfigPayload.model_validate(console_ns.payload or {})
         _tracing_call(
@@ -196,7 +214,11 @@ class AgentTraceConfigApi(Resource):
     )
     @console_ns.doc("delete_agent_trace_config", params=query_params_from_model(TraceProviderQuery))
     @console_ns.response(204, "Agent provider configuration deleted")
-    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id",
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
+    )
     def delete(self, context: RequestContext, agent_id: UUID):
         query = TraceProviderQuery.model_validate(request.args.to_dict(flat=True))
         _tracing_call(
@@ -226,7 +248,9 @@ class AgentTraceCapabilitiesApi(Resource):
     @console_ns.response(
         200, "Provider support declarations", console_ns.models[TraceProviderCapabilitiesResponse.__name__]
     )
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_MONITOR, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_MONITOR, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID):
         _tracing_call(lambda: application_services().agent_tracing_configs.get_trace(context, str(agent_id)))
         return _provider_capabilities()
@@ -239,7 +263,9 @@ class AppTraceCapabilitiesApi(Resource):
     @console_ns.response(
         200, "Provider support declarations", console_ns.models[TraceProviderCapabilitiesResponse.__name__]
     )
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())])
+    @console_account_admission(
+        workspace_quota_target="app_id", rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())]
+    )
     def get(self, context: RequestContext, app_id: UUID):
         try:
             application_services().apps.console.get_trace(context, str(app_id))

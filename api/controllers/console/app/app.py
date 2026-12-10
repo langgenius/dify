@@ -28,7 +28,7 @@ from controllers.console.app.error import (
     UnsupportedTracingProviderError,
 )
 from controllers.console.app.response import app_detail_response
-from controllers.console.flask_admission import ConsoleTargetPolicy, console_account_admission
+from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace.models import LoadBalancingPayload
 from controllers.console.wraps import (
     RBACPermission,
@@ -405,7 +405,7 @@ class AppStarApi(AppResource):
     @console_ns.doc(params={"app_id": "Application ID"})
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SimpleResultResponse.__name__])
     @console_ns.response(HTTPStatus.NOT_FOUND, "App not found")
-    @console_account_admission(require_valid_enterprise_license=True)
+    @console_account_admission(workspace_quota_target="app_id", require_valid_enterprise_license=True)
     def post(self, context: RequestContext, app_id: uuid.UUID):
         application_services().apps.console.set_starred(context, str(app_id), True)
         return SimpleResultResponse(result="success").model_dump(mode="json")
@@ -415,7 +415,7 @@ class AppStarApi(AppResource):
     @console_ns.doc(params={"app_id": "Application ID"})
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SimpleResultResponse.__name__])
     @console_ns.response(HTTPStatus.NOT_FOUND, "App not found")
-    @console_account_admission(require_valid_enterprise_license=True)
+    @console_account_admission(workspace_quota_target="app_id", require_valid_enterprise_license=True)
     def delete(self, context: RequestContext, app_id: uuid.UUID):
         application_services().apps.console.set_starred(context, str(app_id), False)
         return SimpleResultResponse(result="success").model_dump(mode="json")
@@ -427,7 +427,7 @@ class AppApi(AppResource):
     @console_ns.doc(description="Get application details")
     @console_ns.doc(params={"app_id": "Application ID"})
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AppDetailWithSite.__name__])
-    @console_account_admission(require_valid_enterprise_license=True)
+    @console_account_admission(workspace_quota_target="app_id", require_valid_enterprise_license=True)
     def get(self, context: RequestContext, app_id: uuid.UUID):
         response = app_detail_response(application_services().apps.console.get(context, str(app_id)))
         return dump_response(AppDetailWithSite, response)
@@ -440,6 +440,7 @@ class AppApi(AppResource):
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_ns.response(HTTPStatus.BAD_REQUEST, "Invalid request parameters")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[
             RBACCheck(RBACPermission.APP_EDIT, PlainApp()),
@@ -466,7 +467,6 @@ class AppApi(AppResource):
     @console_ns.response(HTTPStatus.NO_CONTENT, "App deleted successfully")
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
-        target_policy=ConsoleTargetPolicy.EXPORT_OR_DELETE,
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[
             RBACCheck(RBACPermission.APP_DELETE, PlainApp()),
@@ -491,7 +491,9 @@ class AppCopyApi(AppResource):
     @console_ns.response(HTTPStatus.BAD_REQUEST, "App copy failed", console_ns.models[AppImportResponse.__name__])
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
-        allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())]
+        workspace_quota_target="app_id",
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())],
     )
     def post(self, context: RequestContext, app_id: uuid.UUID):
         payload = validate_request(CopyAppPayload)
@@ -520,7 +522,6 @@ class AppExportApi(AppResource):
     @console_ns.response(HTTPStatus.OK, "App exported successfully", console_ns.models[AppExportResponse.__name__])
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
-        target_policy=ConsoleTargetPolicy.EXPORT_OR_DELETE,
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[
             RBACCheck(RBACPermission.APP_IMPORT_EXPORT_DSL, PlainApp()),
@@ -549,6 +550,7 @@ class AppExportApi(AppResource):
 class AppPublishToCreatorsPlatformApi(AppResource):
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[RedirectUrlResponse.__name__])
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[
             RBACCheck(RBACPermission.APP_IMPORT_EXPORT_DSL, PlainApp()),
@@ -568,6 +570,7 @@ class AppNameApi(AppResource):
     @console_ns.expect(console_ns.models[AppNamePayload.__name__])
     @console_ns.response(HTTPStatus.OK, "Name availability checked", console_ns.models[AppDetail.__name__])
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[
             RBACCheck(RBACPermission.APP_EDIT, PlainApp()),
@@ -588,6 +591,7 @@ class AppIconApi(AppResource):
     @console_ns.response(HTTPStatus.OK, "Icon updated successfully", console_ns.models[AppDetail.__name__])
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[
             RBACCheck(RBACPermission.APP_EDIT, PlainApp()),
@@ -615,6 +619,7 @@ class AppSiteStatus(AppResource):
     @console_ns.response(HTTPStatus.OK, "Site status updated successfully", console_ns.models[AppDetail.__name__])
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[
             RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()),
@@ -637,6 +642,7 @@ class AppApiStatus(AppResource):
     @console_ns.response(HTTPStatus.OK, "API status updated successfully", console_ns.models[AppDetail.__name__])
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=_ADMIN_ROLES,
         rbac_checks=[
             RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()),
@@ -660,7 +666,9 @@ class AppTraceApi(AppResource):
         "Trace configuration retrieved successfully",
         console_ns.models[AppTraceResponse.__name__],
     )
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())])
+    @console_account_admission(
+        workspace_quota_target="app_id", rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())]
+    )
     def get(self, context: RequestContext, app_id: uuid.UUID):
         return dump_response(AppTraceResponse, application_services().apps.console.get_trace(context, str(app_id)))
 
@@ -684,7 +692,9 @@ class AppTraceApi(AppResource):
     )
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
-        allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_TRACING_CONFIG, PlainApp())]
+        workspace_quota_target="app_id",
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.APP_TRACING_CONFIG, PlainApp())],
     )
     def post(self, context: RequestContext, app_id: uuid.UUID):
         payload = validate_request(AppTracePayload)

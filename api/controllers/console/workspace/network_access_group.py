@@ -496,6 +496,7 @@ class AppNetworkAccessGroupApi(Resource):
         console_ns.models[AppNetworkAccessGroupResponse.__name__],
     )
     @console_account_admission(
+        workspace_quota_target="app_id",
         editions=frozenset({DeploymentEdition.CLOUD}),
         rbac_checks=[RBACCheck(RBACPermission.IP_POLICY_VIEW, Workspace())],
     )
@@ -526,6 +527,7 @@ class AppNetworkAccessGroupApi(Resource):
         console_ns.models[AppNetworkAccessGroupMutationResponse.__name__],
     )
     @console_account_admission(
+        workspace_quota_target="app_id",
         editions=frozenset({DeploymentEdition.CLOUD}),
         rbac_checks=[RBACCheck(RBACPermission.IP_POLICY_MANAGE, Workspace())],
     )
@@ -560,6 +562,7 @@ class AppNetworkAccessGroupStatusApi(Resource):
         console_ns.models[AppNetworkAccessGroupStatusResponse.__name__],
     )
     @console_account_admission(
+        workspace_quota_target="app_id",
         editions=frozenset({DeploymentEdition.CLOUD}),
         rbac_checks=[RBACCheck(RBACPermission.IP_POLICY_VIEW, Workspace())],
     )

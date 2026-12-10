@@ -41,7 +41,7 @@ from controllers.console.app.app import (
 )
 from controllers.console.app.response import app_detail_response
 from controllers.console.error import ApiKeyLimitExceededHTTPError
-from controllers.console.flask_admission import ConsoleTargetPolicy, console_account_admission
+from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
     model_validate,
@@ -492,6 +492,7 @@ class AgentAppApi(Resource):
     @error_responses(AgentNotFoundError)
     @console_ns.response(HTTPStatus.OK, "Agent app detail", console_ns.models[AgentAppDetailWithSite.__name__])
     @console_account_admission(
+        workspace_quota_target="agent_id",
         require_valid_enterprise_license=True,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())],
     )
@@ -511,6 +512,7 @@ class AgentAppApi(Resource):
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_ns.response(HTTPStatus.BAD_REQUEST, "Invalid request parameters")
     @console_account_admission(
+        workspace_quota_target="agent_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
     )
@@ -545,7 +547,6 @@ class AgentAppApi(Resource):
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
-        target_policy=ConsoleTargetPolicy.EXPORT_OR_DELETE,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_DELETE, AgentId())],
     )
     def delete(self, request_context: RequestContext, agent_id: UUID) -> tuple[str, int]:
@@ -571,6 +572,7 @@ class AgentPublishApi(Resource):
     @console_ns.response(HTTPStatus.OK, "Agent draft published", console_ns.models[AgentPublishResponse.__name__])
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
+        workspace_quota_target="agent_id",
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_RELEASE_AND_VERSION, AgentId())],
     )
@@ -605,6 +607,7 @@ class AgentAppCopyApi(Resource):
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_ns.response(HTTPStatus.BAD_REQUEST, "Invalid request parameters")
     @console_account_admission(
+        workspace_quota_target="agent_id",
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_CREATE, Workspace())],
     )
@@ -642,6 +645,7 @@ class AgentAppCopyApi(Resource):
 class AgentApiKeyListApi(Resource):
     @console_ns.response(200, "Agent service API keys", console_ns.models[ApiKeyList.__name__])
     @console_account_admission(
+        workspace_quota_target="agent_id",
         allowed_roles=API_KEY_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_ACCESS_POINT_VIEW, AgentId())],
     )
@@ -654,6 +658,7 @@ class AgentApiKeyListApi(Resource):
     @console_ns.response(201, "Agent service API key created", console_ns.models[ApiKeyItem.__name__])
     @console_ns.response(400, "Maximum keys exceeded")
     @console_account_admission(
+        workspace_quota_target="agent_id",
         allowed_roles=API_KEY_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_ACCESS_POINT_MANAGE, AgentId())],
     )
@@ -667,6 +672,7 @@ class AgentApiKeyListApi(Resource):
 class AgentApiKeyApi(Resource):
     @console_ns.response(204, "Agent service API key deleted")
     @console_account_admission(
+        workspace_quota_target="agent_id",
         allowed_roles=API_KEY_DELETE_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_ACCESS_POINT_MANAGE, AgentId())],
     )
@@ -740,7 +746,9 @@ class AgentLogsApi(Resource):
     @error_responses(AgentNotFoundError)
     @console_ns.doc(params=query_params_from_model(AgentLogsQuery))
     @console_ns.response(HTTPStatus.OK, "Agent logs", console_ns.models[AgentLogListResponse.__name__])
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Return the admitted Agent's conversation logs."""
         query = _agent_log_query()
@@ -758,7 +766,9 @@ class AgentLogMessagesApi(Resource):
     @error_responses(AgentNotFoundError)
     @console_ns.doc(params=query_params_from_model(AgentLogsQuery))
     @console_ns.response(HTTPStatus.OK, "Agent log messages", console_ns.models[AgentLogMessageListResponse.__name__])
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID, conversation_id: UUID) -> dict[str, object]:
         """Return the admitted Agent's messages for a conversation."""
         query = _agent_log_query()
@@ -777,7 +787,9 @@ class AgentLogMessagesApi(Resource):
 class AgentLogSourcesApi(Resource):
     @error_responses(AgentNotFoundError)
     @console_ns.response(HTTPStatus.OK, "Agent log sources", console_ns.models[AgentLogSourceListResponse.__name__])
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Return the admitted Agent's available log sources."""
         try:
@@ -796,7 +808,9 @@ class AgentStatisticsSummaryApi(Resource):
         "Agent monitoring summary and chart data",
         console_ns.models[AgentStatisticSummaryEnvelopeResponse.__name__],
     )
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_MONITOR, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_MONITOR, AgentId())]
+    )
     @model_validate(AgentStatisticsQuery)
     def get(self, req_data: AgentStatisticsQuery, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Return Agent monitoring data using the admitted account's timezone."""
@@ -817,7 +831,9 @@ class AgentStatisticsSummaryApi(Resource):
 class AgentRosterVersionsApi(Resource):
     @error_responses(AgentNotFoundError)
     @console_ns.response(HTTPStatus.OK, "Agent versions", console_ns.models[AgentConfigSnapshotListResponse.__name__])
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_RELEASE_AND_VERSION, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_RELEASE_AND_VERSION, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         try:
             versions = application_services().agent_versions.list_versions(context, str(agent_id))
@@ -832,7 +848,9 @@ class AgentRosterVersionDetailApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Agent version detail", console_ns.models[AgentConfigSnapshotDetailResponse.__name__]
     )
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_RELEASE_AND_VERSION, AgentId())])
+    @console_account_admission(
+        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_RELEASE_AND_VERSION, AgentId())]
+    )
     def get(self, context: RequestContext, agent_id: UUID, version_id: UUID) -> dict[str, object]:
         try:
             version = application_services().agent_versions.get_version(context, str(agent_id), str(version_id))
@@ -850,6 +868,7 @@ class AgentRosterVersionRestoreApi(Resource):
         HTTPStatus.OK, "Agent version restored", console_ns.models[AgentConfigSnapshotRestoreResponse.__name__]
     )
     @console_account_admission(
+        workspace_quota_target="agent_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=[RBACCheck(RBACPermission.AGENT_RELEASE_AND_VERSION, AgentId())],
     )

@@ -141,6 +141,7 @@ class AppImportCheckDependenciesApi(Resource):
         console_ns.models[CheckDependenciesResult.__name__],
     )
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())],
     )

@@ -176,7 +176,9 @@ class MessageAnnotationCountApi(Resource):
         "Annotation count retrieved successfully",
         console_ns.models[AnnotationCountResponse.__name__],
     )
-    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),))
+    @console_account_admission(
+        workspace_quota_target="app_id", rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),)
+    )
     def get(self, context: RequestContext, app_id: UUID) -> dict[str, object]:
         try:
             count = application_services().annotation_queries.count(
@@ -201,6 +203,7 @@ class AnnotationReplyActionApi(Resource):
     @console_ns.response(HTTPStatus.BAD_REQUEST, "Invalid action")
     @console_ns.response(HTTPStatus.UNPROCESSABLE_ENTITY, "Invalid payload")
     @console_account_admission(
+        workspace_quota_target="app_id",
         billing_resource="annotation",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_EDIT, PlainApp()),),
@@ -240,6 +243,7 @@ class AppAnnotationSettingDetailApi(Resource):
     )
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
     )
@@ -264,6 +268,7 @@ class AppAnnotationSettingUpdateApi(Resource):
     )
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_EDIT, PlainApp()),),
     )
@@ -304,6 +309,7 @@ class AnnotationReplyActionStatusApi(Resource):
     @console_ns.response(HTTPStatus.NOT_FOUND, "App or owned job not found")
     @console_ns.response(HTTPStatus.BAD_REQUEST, "Invalid action")
     @console_account_admission(
+        workspace_quota_target="app_id",
         billing_resource="annotation",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
@@ -337,6 +343,7 @@ class AnnotationApi(Resource):
     )
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
     )
@@ -363,6 +370,7 @@ class AnnotationApi(Resource):
     @console_ns.response(HTTPStatus.CREATED, "Annotation created successfully", console_ns.models[Annotation.__name__])
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
+        workspace_quota_target="app_id",
         billing_resource="annotation",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_EDIT, PlainApp()),),
@@ -389,6 +397,7 @@ class AnnotationApi(Resource):
 
     @error_responses(AnnotationIdsRequiredError)
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp()),),
     )
@@ -423,6 +432,7 @@ class AnnotationExportApi(Resource):
     )
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
     )
@@ -460,6 +470,7 @@ class AnnotationUpdateDeleteApi(Resource):
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_ns.expect(console_ns.models[UpdateAnnotationPayload.__name__])
     @console_account_admission(
+        workspace_quota_target="app_id",
         billing_resource="annotation",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_EDIT, PlainApp()),),
@@ -483,6 +494,7 @@ class AnnotationUpdateDeleteApi(Resource):
         return dump_response(Annotation, annotation)
 
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_EDIT, PlainApp()),),
     )
@@ -521,6 +533,7 @@ class AnnotationBatchImportApi(Resource):
     @console_ns.response(HTTPStatus.TOO_MANY_REQUESTS, "Too many requests or concurrent imports")
     @console_ns.response(HTTPStatus.INTERNAL_SERVER_ERROR, "Import infrastructure failed")
     @console_account_admission(
+        workspace_quota_target="app_id",
         billing_resource="annotation",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_EDIT, PlainApp()),),
@@ -579,6 +592,7 @@ class AnnotationBatchImportStatusApi(Resource):
     @console_ns.response(HTTPStatus.NOT_FOUND, "App or owned job not found")
     @console_ns.response(HTTPStatus.INTERNAL_SERVER_ERROR, "Import status could not be read")
     @console_account_admission(
+        workspace_quota_target="app_id",
         billing_resource="annotation",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
@@ -610,6 +624,7 @@ class AnnotationHitHistoryListApi(Resource):
     )
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
     )

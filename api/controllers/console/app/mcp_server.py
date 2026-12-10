@@ -85,7 +85,9 @@ class AppMCPServerController(Resource):
     @console_ns.response(
         200, "MCP server configuration retrieved successfully", console_ns.models[AppMCPServerResponse.__name__]
     )
-    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())])
+    @console_account_admission(
+        workspace_quota_target="app_id", rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())]
+    )
     def get(self, request_context: RequestContext, app_id: UUID):
         try:
             server = application_services().app_mcp_servers.get(request_context, str(app_id))
@@ -105,7 +107,11 @@ class AppMCPServerController(Resource):
     )
     @console_ns.response(403, "Insufficient permissions")
     @console_ns.response(409, "MCP server already exists for this app")
-    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
+    @console_account_admission(
+        workspace_quota_target="app_id",
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
+    )
     def post(self, request_context: RequestContext, app_id: UUID):
         payload = validate_request(MCPServerCreatePayload)
         try:
@@ -128,7 +134,11 @@ class AppMCPServerController(Resource):
     )
     @console_ns.response(403, "Insufficient permissions")
     @console_ns.response(404, "Server not found")
-    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
+    @console_account_admission(
+        workspace_quota_target="app_id",
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
+    )
     def put(self, request_context: RequestContext, app_id: UUID):
         payload = validate_request(MCPServerUpdatePayload)
         try:
@@ -156,7 +166,11 @@ class AppMCPServerRefreshController(Resource):
     @console_ns.response(200, "MCP server refreshed successfully", console_ns.models[AppMCPServerResponse.__name__])
     @console_ns.response(403, "Insufficient permissions")
     @console_ns.response(404, "Server not found")
-    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
+    @console_account_admission(
+        workspace_quota_target="app_id",
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
+    )
     def post(self, request_context: RequestContext, app_id: UUID):
         try:
             server = application_services().app_mcp_servers.refresh(request_context, str(app_id))

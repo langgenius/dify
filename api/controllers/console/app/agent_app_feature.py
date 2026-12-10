@@ -73,6 +73,7 @@ class AgentAppFeatureConfigResource(Resource):
     @console_ns.response(400, "Invalid configuration")
     @console_ns.response(404, "Agent not found")
     @console_account_admission(
+        workspace_quota_target="agent_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.AGENT_EDIT, AgentId()),),
     )

@@ -1938,7 +1938,15 @@ class TestTrialGenerationCases:
         assert harness.runtime.calls == []
 
     @staticmethod
-    def test_disabled_trial_returns_404_before_generation(harness: _TrialGenerationHarness) -> None:
+    @pytest.mark.parametrize("same_workspace", [False, True], ids=["catalog-visitor", "source-workspace"])
+    def test_disabled_trial_returns_404_before_generation(
+        harness: _TrialGenerationHarness, same_workspace: bool
+    ) -> None:
+        if same_workspace:
+            source_workspace = Tenant(name="Source workspace")
+            source_workspace.id = harness.target.tenant_id
+            harness.account._current_tenant = source_workspace
+        assert (harness.account.current_tenant_id == harness.target.tenant_id) is same_workspace
         with harness.factory.begin() as session:
             session.get_one(_trial_generation_App, harness.target.id).status = AppStatus.DISABLED
         _trial_generation_assert_error(harness.post("completion-messages"), 404, "app_not_found")

@@ -95,6 +95,7 @@ class CompletionConversationApi(Resource):
     @console_ns.response(HTTPStatus.NOT_FOUND, "App not found")
     @console_ns.response(HTTPStatus.UNPROCESSABLE_ENTITY, "Invalid query parameters")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
     )
@@ -140,6 +141,7 @@ class CompletionConversationDetailApi(Resource):
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_ns.response(HTTPStatus.NOT_FOUND, "App or conversation not found")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
     )
@@ -169,6 +171,7 @@ class CompletionConversationDetailApi(Resource):
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_ns.response(HTTPStatus.NOT_FOUND, "App or conversation not found")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_EDIT, PlainApp()),),
     )
@@ -199,6 +202,7 @@ class ChatConversationApi(Resource):
     @console_ns.response(HTTPStatus.NOT_FOUND, "App not found")
     @console_ns.response(HTTPStatus.UNPROCESSABLE_ENTITY, "Invalid query parameters")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
     )
@@ -244,6 +248,7 @@ class ChatConversationDetailApi(Resource):
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_ns.response(HTTPStatus.NOT_FOUND, "App or conversation not found")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
     )
@@ -273,6 +278,7 @@ class ChatConversationDetailApi(Resource):
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_ns.response(HTTPStatus.NOT_FOUND, "App or conversation not found")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_EDIT, PlainApp()),),
     )
@@ -299,6 +305,7 @@ class AdvancedChatDebugConversationWorkspacesRetireApi(Resource):
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_ns.response(HTTPStatus.NOT_FOUND, "App not found")
     @console_account_admission(
+        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()),),
     )
