@@ -1149,3 +1149,29 @@ def test_redact_output_skips_short_jwe_values() -> None:
         assert "short" in output
 
     asyncio.run(scenario())
+
+
+def test_render_prompt_observation_does_not_truncate_or_duplicate_output_between_edge_and_limit() -> None:
+    """Outputs between edge_bytes (4 KiB) and 2 * edge_bytes (8 KiB) must render verbatim without middle truncation."""
+    from dify_agent.layers.shell.layer import render_prompt_observation_from_result
+
+    payload = "A" * 3000 + "MIDDLE_MARKER" + "Z" * 3000  # 6,013 bytes (> 4096, <= 8192)
+    result = _command_result(
+        "job-4k-8k",
+        status="exited",
+        done=True,
+        exit_code=0,
+        output=payload,
+        truncated=False,
+        offset=len(payload),
+    )
+    commands = FakeCommands(
+        run_handler=lambda *_args: result,
+        tail_handler=lambda _: result,
+    )
+
+    observation = asyncio.run(render_prompt_observation_from_result(commands, result, edge_bytes=4096))
+
+    assert observation.text == payload
+    assert "truncated in middle" not in observation.text
+    assert observation.text.count("MIDDLE_MARKER") == 1
