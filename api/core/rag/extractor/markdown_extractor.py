@@ -124,7 +124,9 @@ class MarkdownExtractor(BaseExtractor):
                     except UnicodeDecodeError:
                         continue
                 else:
-                    raise RuntimeError(f"Decode failed: {filepath}, all detected encodings failed. Original error: {e}")
+                    raise RuntimeError(
+                        f"Decode failed: {filepath}, all detected encodings failed. Original error: {e}"
+                    ) from e
             else:
                 raise RuntimeError(f"Error loading {filepath}") from e
         except Exception as e:
