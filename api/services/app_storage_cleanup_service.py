@@ -11,6 +11,7 @@ from sqlalchemy import delete, exists, or_, select
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.selectable import Exists
 
+from configs import dify_config
 from core.db.session_factory import session_factory
 from extensions.ext_storage import storage
 from models import Conversation, EndUser, Message, MessageFile, UploadFile
@@ -176,7 +177,13 @@ def _cleanup_tool_files(tenant_id: str, app_id: str) -> None:
 
 
 def _cleanup_end_user_uploads(tenant_id: str, app_id: str) -> None:
+    # End users allowlisted in SERVICE_API_SHARED_UPLOAD_OWNERS can have their
+    # uploads read by other applications of the same tenant, so deleting the app
+    # that created them must keep both their storage objects and their rows.
+    shared_owner_ids = dify_config.service_api_shared_upload_owner_ids(tenant_id)
     end_user_ids = select(EndUser.id).where(EndUser.tenant_id == tenant_id, EndUser.app_id == app_id)
+    if shared_owner_ids:
+        end_user_ids = end_user_ids.where(EndUser.id.not_in(sorted(shared_owner_ids)))
     while True:
         with session_factory.create_session() as session:
             rows = session.execute(

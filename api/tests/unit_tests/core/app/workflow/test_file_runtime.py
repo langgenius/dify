@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -14,7 +15,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
-from core.app.file_access import DatabaseFileAccessController, FileAccessScope
+from core.app.file_access import DatabaseFileAccessController, FileAccessScope, bind_file_access_scope
 from core.app.workflow import file_runtime
 from core.app.workflow.file_runtime import DifyWorkflowFileRuntime, bind_dify_workflow_file_runtime
 from core.workflow.file_reference import build_file_reference
@@ -405,3 +406,65 @@ def test_bind_dify_workflow_file_runtime_registers_runtime(monkeypatch: pytest.M
 
     set_runtime.assert_called_once()
     assert isinstance(set_runtime.call_args.args[0], DifyWorkflowFileRuntime)
+
+
+def test_resolve_upload_file_url_shares_allowlisted_service_api_uploads(
+    monkeypatch: pytest.MonkeyPatch, file_session: Session, config_overrides: Callable[..., None]
+) -> None:
+    """Service API runtime resolution accepts uploads of allowlisted same-tenant owners."""
+    tenant_id = "11111111-1111-1111-1111-111111111111"
+    owner_id = "22222222-2222-2222-2222-222222222222"
+    unlisted_owner_id = "33333333-3333-3333-3333-333333333333"
+    caller_id = "44444444-4444-4444-4444-444444444444"
+    upload_file_id = "55555555-5555-5555-5555-555555555555"
+    unlisted_file_id = "66666666-6666-6666-6666-666666666666"
+
+    config_overrides(
+        inner_SERVICE_API_SHARED_UPLOAD_OWNERS=json.dumps({tenant_id: [owner_id]}),
+        SECRET_KEY="unit-secret",
+    )
+    _persist_upload_file(file_session, file_id=upload_file_id, tenant_id=tenant_id, created_by=owner_id)
+    _persist_upload_file(
+        file_session,
+        file_id=unlisted_file_id,
+        key="unlisted-storage-key",
+        tenant_id=tenant_id,
+        created_by=unlisted_owner_id,
+    )
+    loaded_keys: list[str] = []
+    monkeypatch.setattr(
+        file_runtime.storage,
+        "load",
+        lambda key, **_kwargs: (loaded_keys.append(key), b"shared-bytes")[1],
+    )
+
+    runtime = _build_runtime()
+    shared_scope = FileAccessScope(
+        tenant_id=tenant_id,
+        user_id=caller_id,
+        user_from=UserFrom.END_USER,
+        invoke_from=InvokeFrom.SERVICE_API,
+    )
+
+    with bind_file_access_scope(shared_scope):
+        file = _build_file(
+            transfer_method=FileTransferMethod.LOCAL_FILE,
+            reference=build_file_reference(record_id=upload_file_id),
+        )
+        assert runtime.load_file_bytes(file=file) == b"shared-bytes"
+        assert loaded_keys == ["canonical-storage-key"]
+        assert runtime.resolve_upload_file_uri(upload_file_id=upload_file_id).startswith(
+            f"/files/{upload_file_id}/file-preview?"
+        )
+        with pytest.raises(ValueError, match=f"Upload file {unlisted_file_id} not found"):
+            runtime.resolve_upload_file_uri(upload_file_id=unlisted_file_id)
+
+    web_app_scope = FileAccessScope(
+        tenant_id=tenant_id,
+        user_id="77777777-7777-7777-7777-777777777777",
+        user_from=UserFrom.END_USER,
+        invoke_from=InvokeFrom.WEB_APP,
+    )
+    with bind_file_access_scope(web_app_scope):
+        with pytest.raises(ValueError, match=f"Upload file {upload_file_id} not found"):
+            runtime.resolve_upload_file_uri(upload_file_id=upload_file_id)

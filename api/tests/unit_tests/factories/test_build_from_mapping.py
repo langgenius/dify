@@ -1,5 +1,6 @@
+import json
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from unittest.mock import patch
@@ -509,3 +510,72 @@ def test_custom_file_type_uses_extension_validation_under_strict_mode(file_recor
     )
 
     assert file.type == FileType.CUSTOM
+
+
+def _prepare_uuid_upload_file(file_records: FileRecords) -> tuple[str, str, str]:
+    tenant_id = "11111111-1111-1111-1111-111111111111"
+    owner_id = "22222222-2222-2222-2222-222222222222"
+    file_records.upload_file.tenant_id = tenant_id
+    file_records.upload_file.created_by = owner_id
+    file_records.session.commit()
+    return tenant_id, owner_id, TEST_UPLOAD_FILE_ID
+
+
+def test_build_from_mapping_shares_allowlisted_service_api_upload(
+    file_records: FileRecords, config_overrides: Callable[..., None]
+) -> None:
+    """An allowlisted upload owner lets another Service API app of the tenant read the file."""
+    tenant_id, owner_id, upload_file_id = _prepare_uuid_upload_file(file_records)
+    config_overrides(
+        inner_SERVICE_API_SHARED_UPLOAD_OWNERS=json.dumps({tenant_id: [owner_id]}),
+    )
+    scope = FileAccessScope(
+        tenant_id=tenant_id,
+        user_id="33333333-3333-3333-3333-333333333333",
+        user_from=UserFrom.END_USER,
+        invoke_from=InvokeFrom.SERVICE_API,
+    )
+
+    with bind_file_access_scope(scope):
+        file = build_from_mapping(mapping=local_file_mapping(), tenant_id=tenant_id)
+
+    assert resolve_file_record_id(file.reference) == upload_file_id
+    assert file.storage_key == "test_key"
+
+
+def test_build_from_mapping_keeps_unlisted_end_user_isolated(
+    file_records: FileRecords, config_overrides: Callable[..., None]
+) -> None:
+    tenant_id, _, _ = _prepare_uuid_upload_file(file_records)
+    config_overrides(
+        inner_SERVICE_API_SHARED_UPLOAD_OWNERS=json.dumps({tenant_id: ["44444444-4444-4444-4444-444444444444"]}),
+    )
+    scope = FileAccessScope(
+        tenant_id=tenant_id,
+        user_id="33333333-3333-3333-3333-333333333333",
+        user_from=UserFrom.END_USER,
+        invoke_from=InvokeFrom.SERVICE_API,
+    )
+
+    with bind_file_access_scope(scope):
+        with pytest.raises(ValueError, match="Invalid upload file"):
+            build_from_mapping(mapping=local_file_mapping(), tenant_id=tenant_id)
+
+
+def test_build_from_mapping_keeps_web_app_isolated(
+    file_records: FileRecords, config_overrides: Callable[..., None]
+) -> None:
+    tenant_id, owner_id, _ = _prepare_uuid_upload_file(file_records)
+    config_overrides(
+        inner_SERVICE_API_SHARED_UPLOAD_OWNERS=json.dumps({tenant_id: [owner_id]}),
+    )
+    scope = FileAccessScope(
+        tenant_id=tenant_id,
+        user_id="55555555-5555-5555-5555-555555555555",
+        user_from=UserFrom.END_USER,
+        invoke_from=InvokeFrom.WEB_APP,
+    )
+
+    with bind_file_access_scope(scope):
+        with pytest.raises(ValueError, match="Invalid upload file"):
+            build_from_mapping(mapping=local_file_mapping(), tenant_id=tenant_id)

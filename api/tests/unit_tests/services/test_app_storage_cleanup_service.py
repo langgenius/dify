@@ -1,3 +1,5 @@
+import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -401,3 +403,103 @@ def test_tool_with_conflicting_conversation_owner_is_retained(sqlite_session: Se
     cleanup.cleanup_app_storage("tenant-1", "app-1")
     storage.delete.assert_not_called()
     assert sqlite_session.get(ToolFile, tool.id) is not None
+
+
+_CLEANUP_TENANT_ID = "11111111-1111-1111-1111-111111111111"
+_CLEANUP_OTHER_TENANT_ID = "22222222-2222-2222-2222-222222222222"
+_CLEANUP_APP_ID = "33333333-3333-3333-3333-333333333333"
+_CLEANUP_UNRELATED_END_USER_ID = "44444444-4444-4444-4444-444444444444"
+
+
+def _tenant_end_user(
+    session: Session,
+    *,
+    tenant_id: str = _CLEANUP_TENANT_ID,
+    app_id: str = _CLEANUP_APP_ID,
+    session_id: str = "session",
+) -> EndUser:
+    user = EndUser(tenant_id=tenant_id, app_id=app_id, type=EndUserType.SERVICE_API, session_id=session_id)
+    session.add(user)
+    session.commit()
+    return user
+
+
+def _end_user_upload(session: Session, user: EndUser, key: str, tenant_id: str = _CLEANUP_TENANT_ID) -> str:
+    file = UploadFile(
+        tenant_id=tenant_id,
+        storage_type=StorageType.LOCAL,
+        key=key,
+        name="shared.txt",
+        size=2,
+        extension="txt",
+        mime_type="text/plain",
+        created_by_role=CreatorUserRole.END_USER,
+        created_by=user.id,
+        created_at=datetime.now(UTC),
+        used=False,
+    )
+    session.add(file)
+    session.commit()
+    return file.id
+
+
+def test_allowlisted_service_api_shared_upload_survives_app_deletion(
+    sqlite_session: Session, storage: MagicMock, config_overrides: Callable[..., None]
+) -> None:
+    """Uploads its owner shares with other Service API apps must outlive the creating app."""
+    user = _tenant_end_user(sqlite_session)
+    file_id = _end_user_upload(sqlite_session, user, "upload_files/shared.txt")
+    config_overrides(inner_SERVICE_API_SHARED_UPLOAD_OWNERS=json.dumps({_CLEANUP_TENANT_ID: [user.id]}))
+
+    cleanup.cleanup_app_storage(_CLEANUP_TENANT_ID, _CLEANUP_APP_ID)
+
+    storage.delete.assert_not_called()
+    sqlite_session.expire_all()
+    assert sqlite_session.get(UploadFile, file_id) is not None
+
+
+def test_unlisted_end_user_upload_is_still_cleaned(
+    sqlite_session: Session, storage: MagicMock, config_overrides: Callable[..., None]
+) -> None:
+    user = _tenant_end_user(sqlite_session)
+    file_id = _end_user_upload(sqlite_session, user, "upload_files/owned.txt")
+    config_overrides(
+        inner_SERVICE_API_SHARED_UPLOAD_OWNERS=json.dumps({_CLEANUP_TENANT_ID: [_CLEANUP_UNRELATED_END_USER_ID]})
+    )
+
+    cleanup.cleanup_app_storage(_CLEANUP_TENANT_ID, _CLEANUP_APP_ID)
+
+    storage.delete.assert_called_once_with("upload_files/owned.txt")
+    sqlite_session.expire_all()
+    assert sqlite_session.get(UploadFile, file_id) is None
+
+
+def test_cleanup_preserves_allowlisted_and_removes_unlisted_end_user_uploads_in_same_app(
+    sqlite_session: Session, storage: MagicMock, config_overrides: Callable[..., None]
+) -> None:
+    shared_user = _tenant_end_user(sqlite_session, session_id="shared-session")
+    regular_user = _tenant_end_user(sqlite_session, session_id="regular-session")
+    shared_file_id = _end_user_upload(sqlite_session, shared_user, "upload_files/shared.txt")
+    regular_file_id = _end_user_upload(sqlite_session, regular_user, "upload_files/regular.txt")
+    config_overrides(inner_SERVICE_API_SHARED_UPLOAD_OWNERS=json.dumps({_CLEANUP_TENANT_ID: [shared_user.id]}))
+
+    cleanup.cleanup_app_storage(_CLEANUP_TENANT_ID, _CLEANUP_APP_ID)
+
+    storage.delete.assert_called_once_with("upload_files/regular.txt")
+    sqlite_session.expire_all()
+    assert sqlite_session.get(UploadFile, shared_file_id) is not None
+    assert sqlite_session.get(UploadFile, regular_file_id) is None
+
+
+def test_other_tenant_allowlist_does_not_protect_uploads(
+    sqlite_session: Session, storage: MagicMock, config_overrides: Callable[..., None]
+) -> None:
+    user = _tenant_end_user(sqlite_session)
+    file_id = _end_user_upload(sqlite_session, user, "upload_files/owned.txt")
+    config_overrides(inner_SERVICE_API_SHARED_UPLOAD_OWNERS=json.dumps({_CLEANUP_OTHER_TENANT_ID: [user.id]}))
+
+    cleanup.cleanup_app_storage(_CLEANUP_TENANT_ID, _CLEANUP_APP_ID)
+
+    storage.delete.assert_called_once_with("upload_files/owned.txt")
+    sqlite_session.expire_all()
+    assert sqlite_session.get(UploadFile, file_id) is None

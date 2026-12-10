@@ -1,5 +1,10 @@
+import json
+import uuid
+from collections.abc import Mapping
 from datetime import datetime, timedelta
 from enum import StrEnum
+from functools import lru_cache
+from types import MappingProxyType
 from typing import Literal
 
 from pydantic import (
@@ -411,6 +416,71 @@ class EndpointConfig(BaseSettings):
     TRIGGER_URL: str = Field(description="Template url for triggers", default="http://localhost:5001")
 
 
+def _reject_duplicate_json_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    decoded: dict[str, object] = {}
+    for key, value in pairs:
+        if key in decoded:
+            raise ValueError(f"SERVICE_API_SHARED_UPLOAD_OWNERS contains duplicate key: {key!r}")
+        decoded[key] = value
+    return decoded
+
+
+def _normalize_uuid(raw_value: str, *, label: str) -> str:
+    stripped = raw_value.strip()
+    try:
+        return str(uuid.UUID(stripped))
+    except ValueError as exc:
+        raise ValueError(f"SERVICE_API_SHARED_UPLOAD_OWNERS {label} must be valid UUIDs") from exc
+
+
+@lru_cache(maxsize=8)
+def _parse_service_api_shared_upload_owners(raw: str) -> Mapping[str, frozenset[str]]:
+    """Parse ``SERVICE_API_SHARED_UPLOAD_OWNERS`` into an immutable tenant -> end-user UUID mapping.
+
+    The value is a JSON object mapping a tenant UUID to the workspace-scoped
+    ``EndUser`` UUIDs (database ``end_users.id``, not Service API ``session_id``)
+    whose uploaded files Service API invocations of that same tenant may also
+    read. Blank input keeps the default per-end-user isolation. Malformed input,
+    duplicate keys, or non-UUID identifiers fail settings construction instead
+    of being silently ignored or failing at query time on PostgreSQL UUID columns.
+    """
+    if not raw.strip():
+        return MappingProxyType({})
+
+    try:
+        decoded = json.loads(raw, object_pairs_hook=_reject_duplicate_json_keys)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"SERVICE_API_SHARED_UPLOAD_OWNERS must be a JSON object: {exc.msg}") from exc
+
+    if not isinstance(decoded, dict):
+        raise ValueError("SERVICE_API_SHARED_UPLOAD_OWNERS must be a JSON object of tenant IDs to end-user ID lists")
+
+    owners: dict[str, frozenset[str]] = {}
+    seen_tenants: set[str] = set()
+    for raw_tenant_id, raw_owner_ids in decoded.items():
+        tenant_id = _normalize_uuid(raw_tenant_id, label="tenant IDs")
+        if tenant_id in seen_tenants:
+            raise ValueError(f"SERVICE_API_SHARED_UPLOAD_OWNERS contains duplicate tenant ID: {tenant_id}")
+        seen_tenants.add(tenant_id)
+
+        if not isinstance(raw_owner_ids, list):
+            raise ValueError(
+                "SERVICE_API_SHARED_UPLOAD_OWNERS values must be lists of end-user IDs, "
+                f"got {type(raw_owner_ids).__name__}"
+            )
+
+        owner_ids: set[str] = set()
+        for raw_owner_id in raw_owner_ids:
+            if not isinstance(raw_owner_id, str):
+                raise ValueError("SERVICE_API_SHARED_UPLOAD_OWNERS end-user IDs must be strings")
+            owner_ids.add(_normalize_uuid(raw_owner_id, label="end-user IDs (end_users.id)"))
+
+        if owner_ids:
+            owners[tenant_id] = frozenset(owner_ids)
+
+    return MappingProxyType(owners)
+
+
 class FileAccessConfig(BaseSettings):
     """
     Configuration for file access and handling
@@ -439,6 +509,34 @@ class FileAccessConfig(BaseSettings):
         description="Expiration time in seconds for file access URLs",
         default=300,
     )
+
+    inner_SERVICE_API_SHARED_UPLOAD_OWNERS: str = Field(
+        description="JSON object mapping a tenant ID to the end-user IDs whose uploaded files Service API requests"
+        " of that tenant may also read. Only end-user owned upload files are shared; account owned files stay"
+        " private to account callers. Empty by default to keep per-end-user isolation.",
+        validation_alias=AliasChoices("SERVICE_API_SHARED_UPLOAD_OWNERS"),
+        default="",
+    )
+
+    @field_validator("inner_SERVICE_API_SHARED_UPLOAD_OWNERS")
+    @classmethod
+    def _validate_service_api_shared_upload_owners(cls, v: str) -> str:
+        """Reject malformed allowlists at settings construction rather than at lookup time."""
+        _parse_service_api_shared_upload_owners(v)
+        return v
+
+    @computed_field  # type: ignore[misc]
+    @property
+    def SERVICE_API_SHARED_UPLOAD_OWNERS(self) -> dict[str, frozenset[str]]:
+        """Parsed allowlist; each access returns a fresh mapping of immutable UUID sets."""
+        return dict(_parse_service_api_shared_upload_owners(self.inner_SERVICE_API_SHARED_UPLOAD_OWNERS))
+
+    def service_api_shared_upload_owner_ids(self, tenant_id: str) -> frozenset[str]:
+        """Return the end-user UUIDs whose uploads Service API callers of ``tenant_id`` may also read."""
+        owners = _parse_service_api_shared_upload_owners(self.inner_SERVICE_API_SHARED_UPLOAD_OWNERS)
+        if not owners:
+            return frozenset()
+        return owners.get(tenant_id.strip().lower(), frozenset())
 
 
 class FileUploadConfig(BaseSettings):
