@@ -580,7 +580,10 @@ class TestModelProviderServiceCases:
             config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
             plan_lookups: list[tuple[str, bool]] = []
 
-            def read_subscription(*, tenant_id: str, exclude_vector_space: bool) -> billing.GetSubscriptionInfoReply:
+            def read_subscription(
+                *, tenant_id: str, exclude_vector_space: bool, bypass_cache: bool
+            ) -> billing.GetSubscriptionInfoReply:
+                assert not bypass_cache
                 plan_lookups.append((tenant_id, exclude_vector_space))
                 return subscription_info("sandbox")
 

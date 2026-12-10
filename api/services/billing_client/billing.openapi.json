@@ -4,7 +4,7 @@
     "title": "",
     "version": "0.0.1"
   },
-  "x-dify-saas-commit": "72ee562e43bd39cd8f7cf414d545efca646c27cf",
+  "x-dify-saas-commit": "a056ef5481f589a98cb7ed07f2fe27d1ffb87812",
   "paths": {
     "/v1/subscription/info": {
       "get": {
@@ -22,6 +22,13 @@
           },
           {
             "name": "exclude_vector_space",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "bypass_cache",
             "in": "query",
             "schema": {
               "type": "boolean"
@@ -810,10 +817,17 @@
           "INVALID_TENANT_ID",
           "MISSING_ACCOUNT_ID",
           "INVALID_ACCOUNT_ID",
-          "MISSING_PREFILLED_EMAIL"
+          "MISSING_PREFILLED_EMAIL",
+          "APP_RUNS_NOT_CONFIGURED",
+          "INVALID_APP_RUNS_REQUEST",
+          "APP_RUNS_WORKSPACE_NOT_FOUND",
+          "QUOTA_RESET_IN_PROGRESS",
+          "APP_RUNS_RPM_NOT_CONFIGURED",
+          "APP_RUNS_RPM_UNAVAILABLE",
+          "APP_RUNS_RPM_READ_ONLY"
         ],
         "type": "string",
-        "description": "Reasons returned by the BillingQuota service: values of the proto enum dify.saas.api.billing.CommonErrorReason, plus the reasons emitted by Kratos itself: CODEC and VALIDATOR (400), UNKNOWN (500, recovered panic) and an empty string (500, unclassified error).",
+        "description": "Reasons returned by the BillingQuota service: values of the proto enums dify.saas.api.billing.CommonErrorReason and dify.saas.api.billing.BillingQuotaErrorReason, plus the reasons emitted by Kratos itself: CODEC and VALIDATOR (400), UNKNOWN (500, recovered panic) and an empty string (500, unclassified error).",
         "properties": {}
       },
       "BillingSubscriptionErrorReason": {
@@ -1366,7 +1380,8 @@
       "QuotaGetInfoReply": {
         "required": [
           "trigger_event",
-          "api_rate_limit"
+          "api_rate_limit",
+          "app_runs"
         ],
         "type": "object",
         "properties": {
@@ -1375,6 +1390,14 @@
           },
           "api_rate_limit": {
             "$ref": "#/components/schemas/QuotaFeatureInfo"
+          },
+          "app_runs": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/QuotaFeatureInfo"
+              }
+            ],
+            "nullable": true
           }
         }
       },
@@ -1582,7 +1605,7 @@
         "properties": {
           "token": {
             "type": "string",
-            "description": "Verification token to pass to CreateEducationIdentity. Empty when status is `not_eligible`."
+            "description": "When status is `eligible`, pass this token to CreateEducationIdentity. Otherwise, ignore it."
           },
           "status": {
             "enum": [
@@ -1590,7 +1613,7 @@
               "not_eligible"
             ],
             "type": "string",
-            "description": "`eligible`: the account email matches an education institution domain and `token` is set.\n `not_eligible`: the account email matches no education institution domain and `token` is empty."
+            "description": "Use status to determine eligibility.\n `eligible`: the account email matches an education institution domain and `token` is set.\n `not_eligible`: the account email matches no education institution domain."
           }
         },
         "required": [

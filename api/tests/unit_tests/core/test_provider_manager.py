@@ -592,7 +592,7 @@ def test_billing_outage_preserves_custom_credentials_and_disables_hosting(
         with pytest.raises(ProviderTokenNotInitError):
             models.get_model_instance(tenant_id, other.provider, ModelType.LLM, "claude")
 
-    subscription.assert_called_once_with(tenant_id=tenant_id, exclude_vector_space=True)
+    subscription.assert_called_once_with(tenant_id=tenant_id, exclude_vector_space=True, bypass_cache=False)
     if failed_read == "balance":
         balance.assert_called_once_with(tenant_id=tenant_id, feature_key=FEATURE_KEY_CREDIT_POOL, bucket="paid")
     else:

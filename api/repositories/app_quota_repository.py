@@ -17,7 +17,6 @@ from models.agent import (
     AgentSource,
     AgentStatus,
 )
-from models.app_quota import AppQuotaTransition
 from models.enums import AppStatus
 from models.model import App, AppMode, IconType
 from services.errors.base import NoPermissionError
@@ -83,29 +82,21 @@ def admit_app_quota_growth(
 ) -> None:
     """Lock the tenant and reject positive growth that would exceed ``quota.limit``.
 
-    Opted-in Cloud growth, including previously unlimited growth, also observes the latest local
-    capacity. A Billing allowance read before the lock cannot undo a committed downgrade.
+    Guarded Cloud admissions refresh Billing's limit under the workspace lock, including
+    previously unlimited allowances. A refresh failure must abort the write.
     """
     limit = quota.limit
-    if added_slots <= 0 or (limit is None and not quota.guard_transitions):
+    if added_slots <= 0 or (limit is None and quota.refresh_limit is None):
         return
     locked = lock_tenant_app_quota(session, tenant_id=tenant_id)
-    if quota.guard_transitions:
+    if quota.refresh_limit is not None:
         if not locked:
             raise NoPermissionError("Workspace no longer exists")
-        # A locking read also observes the latest receipt on MySQL REPEATABLE READ after preflight queries.
-        committed = session.scalar(
-            select(AppQuotaTransition.target_limit)
-            .where(AppQuotaTransition.tenant_id == tenant_id)
-            .order_by(AppQuotaTransition.revision.desc())
-            .limit(1)
-            .with_for_update(read=True)
-        )
-        if committed is not None:
-            limit = committed if limit is None else min(committed, limit)
+        limit = quota.refresh_limit(tenant_id)
     if (
         limit is not None
-        and count_app_quota_resources(session, tenant_id=tenant_id, current=quota.guard_transitions) + added_slots
+        and count_app_quota_resources(session, tenant_id=tenant_id, current=quota.refresh_limit is not None)
+        + added_slots
         > limit
     ):
         raise NoPermissionError(APP_QUOTA_EXCEEDED_MESSAGE)

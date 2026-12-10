@@ -13,7 +13,7 @@ A workspace SHALL retain the first N currently available, counted resources in o
 #### Scenario: Duplicate delivery after a retention decision
 
 - **WHEN** the same downgrade is delivered again after manual confirmation
-- **THEN** the original result and seven-day deadline are unchanged and the selected resources are not rewritten
+- **THEN** the selected resources are not rewritten and the retry does not start an adjustment period
 
 #### Scenario: Pending or superseded change
 

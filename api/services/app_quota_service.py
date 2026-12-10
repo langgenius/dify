@@ -19,10 +19,20 @@ from services.feature_service import FeatureService
 logger = logging.getLogger(__name__)
 
 
+def _current_app_limit(tenant_id: str) -> int | None:
+    """Read the current committed limit for a locked Cloud admission; fail closed if Billing is unavailable."""
+    try:
+        limit = BillingService.get_info(tenant_id, exclude_vector_space=True, bypass_cache=True).apps.limit
+    except Exception as error:
+        raise AppQuotaCheckError("Unable to check the app quota.") from error
+    return limit if limit > 0 else None
+
+
 def _cloud_allowance(limit: int) -> AppQuotaAllowance:
     """Keep unlimited Cloud growth serialized when the transition guard is enabled."""
     return AppQuotaAllowance(
-        limit if limit > 0 else None, guard_transitions=dify_config.ENABLE_APP_QUOTA_TRANSITION_GUARD
+        limit if limit > 0 else None,
+        refresh_limit=_current_app_limit if dify_config.ENABLE_APP_QUOTA_TRANSITION_GUARD else None,
     )
 
 

@@ -4,7 +4,7 @@ A lower subscription limit currently rejects new resources without disabling exi
 
 ## What changes
 
-Apply each effective Cloud downgrade once to the shared Apps and Roster Agent pool. Preserve a stable adjustment identity and deadline. No public API changes, restoration, manual selection, or legacy Team migration in this change.
+On an effective Cloud downgrade, disable only the excess available Apps and Roster Agents. Repeating fulfillment does not rewrite an in-quota selection or start a new adjustment period. No public API changes, restoration, manual selection, or legacy Team migration in this change.
 
 ## Capabilities
 

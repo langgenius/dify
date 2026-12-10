@@ -1,3 +1,3 @@
 - [x] Verify Dify admission observes the latest committed quota even when the caller read an unlimited allowance.
-- [x] Verify the Dify receipt exposes the original seven-day deadline only for actual disablements.
+- [x] Verify a failed Dify write returns to existing webhook and expiry retry paths without a dedicated execution log.
 - [x] Verify ranking, workspace locking, preview, rollback and idempotent retry in Billing integration tests against the Dify database.

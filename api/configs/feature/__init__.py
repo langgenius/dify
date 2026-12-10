@@ -133,7 +133,7 @@ class AppExecutionConfig(BaseSettings):
 
     ENABLE_APP_QUOTA_TRANSITION_GUARD: bool = Field(
         default=False,
-        description="Check the last applied Apps entitlement under the workspace lock during Cloud resource creation",
+        description="Refresh the Cloud Apps limit from Billing under the workspace lock during resource creation",
     )
     ENABLE_APP_RUN_RECENCY: bool = Field(
         description="Record throttled production last_run_at timestamps for Apps and Roster Agents",

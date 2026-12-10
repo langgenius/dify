@@ -1,23 +1,23 @@
-"""Admission observes the receipt Billing committed in the workspace database."""
+"""A stale preflight allowance cannot override the limit committed by Billing."""
 
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from domain.app_quota import AppQuotaAllowance
-from models.app_quota import AppQuotaTransition
 from repositories.app_quota_repository import admit_app_quota_growth
 from services.app_quota_service import AppQuotaService
+from services.billing_service import BillingService
 from services.entities.feature_entities import FeatureModel, LimitationModel
+from services.errors.app import AppQuotaCheckError
 from services.errors.base import NoPermissionError
 from services.feature_service import FeatureService
 from tests.helpers.unit.model_factories import make_app, make_tenant
 
 
-def test_admission_observes_committed_revisions(
+def test_guard_refreshes_even_unlimited_preflight(
     sqlite_session_factory: sessionmaker[Session],
     config_overrides: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
@@ -28,56 +28,25 @@ def test_admission_observes_committed_revisions(
         FeatureService, "get_features", lambda *_a, **_kw: FeatureModel(apps=LimitationModel(size=1, limit=0))
     )
     stale = AppQuotaService.resolve_quota(tenant)
-    assert stale == AppQuotaAllowance(None, guard_transitions=True)
-    now = datetime(2026, 12, 1)
-    with sqlite_session_factory.begin() as s:
-        s.add_all(
-            [
-                make_tenant(tenant_id=tenant),
-                make_app(tenant_id=tenant, app_id=str(uuid4())),
-                AppQuotaTransition(
-                    tenant_id=tenant,
-                    transition_id=str(uuid4()),
-                    revision=1,
-                    effective_at=now,
-                    target_limit=1,
-                    disable_excess=True,
-                    disabled_apps=0,
-                    disabled_agents=0,
-                ),
-            ]
-        )
-    with sqlite_session_factory.begin() as s, pytest.raises(NoPermissionError):
-        admit_app_quota_growth(s, tenant_id=tenant, quota=stale)
-    with sqlite_session_factory.begin() as s:
-        s.add(
-            AppQuotaTransition(
-                tenant_id=tenant,
-                transition_id=str(uuid4()),
-                revision=2,
-                effective_at=now,
-                target_limit=None,
-                disable_excess=False,
-                disabled_apps=0,
-                disabled_agents=0,
-            )
-        )
-    with sqlite_session_factory.begin() as s:
-        admit_app_quota_growth(s, tenant_id=tenant, quota=stale)
+    assert stale.limit is None
+    limit = 1
 
+    def refresh(workspace: str, *, exclude_vector_space: bool, bypass_cache: bool) -> SimpleNamespace:
+        assert workspace == tenant
+        assert exclude_vector_space
+        assert bypass_cache
+        if limit < 0:
+            raise TimeoutError
+        return SimpleNamespace(apps=SimpleNamespace(limit=limit))
 
-@pytest.mark.parametrize("disabled_agents", [0, 1])
-def test_confirmation_does_not_move_deadline(disabled_agents: int) -> None:
-    effective = datetime(2026, 12, 1)
-    receipt = AppQuotaTransition(
-        tenant_id=str(uuid4()),
-        transition_id=str(uuid4()),
-        revision=1,
-        effective_at=effective,
-        target_limit=2,
-        disable_excess=True,
-        disabled_apps=0,
-        disabled_agents=disabled_agents,
-        confirmed_at=effective + timedelta(days=6),
-    )
-    assert receipt.adjustment_deadline == (effective + timedelta(days=7) if disabled_agents else None)
+    monkeypatch.setattr(BillingService, "get_info", refresh)
+    with sqlite_session_factory.begin() as session:
+        session.add_all([make_tenant(tenant_id=tenant), make_app(tenant_id=tenant, app_id=str(uuid4()))])
+    with sqlite_session_factory.begin() as session, pytest.raises(NoPermissionError):
+        admit_app_quota_growth(session, tenant_id=tenant, quota=stale)
+    limit = -1
+    with sqlite_session_factory.begin() as session, pytest.raises(AppQuotaCheckError):
+        admit_app_quota_growth(session, tenant_id=tenant, quota=stale)
+    limit = 0
+    with sqlite_session_factory.begin() as session:
+        admit_app_quota_growth(session, tenant_id=tenant, quota=stale)

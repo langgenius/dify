@@ -26,9 +26,11 @@ class BillingService:
     _PLAN_CACHE_TTL = 600
 
     @classmethod
-    def get_info(cls, tenant_id: str, exclude_vector_space: bool = False) -> billing.GetSubscriptionInfoReply:
+    def get_info(
+        cls, tenant_id: str, exclude_vector_space: bool = False, *, bypass_cache: bool = False
+    ) -> billing.GetSubscriptionInfoReply:
         return billing.subscription_get_subscription_info(
-            tenant_id=tenant_id, exclude_vector_space=exclude_vector_space
+            tenant_id=tenant_id, exclude_vector_space=exclude_vector_space, bypass_cache=bypass_cache
         )
 
     @classmethod

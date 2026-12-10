@@ -1,5 +1,6 @@
 """Pure domain value object for resolved Cloud Apps quota policy."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 
@@ -12,8 +13,8 @@ class AppQuotaAllowance:
     """
 
     limit: int | None
-    # Only opted-in Cloud admissions consult the committed local capacity under the tenant lock.
-    guard_transitions: bool = False
+    # Cloud admissions may need to refresh an allowance obtained before the workspace lock.
+    refresh_limit: Callable[[str], int | None] | None = None
 
     def __post_init__(self) -> None:
         if self.limit is not None and self.limit <= 0:

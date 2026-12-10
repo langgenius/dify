@@ -530,7 +530,7 @@ def test_get_trial_models_filters_providers_by_workspace_plan(
         result = FeatureService.get_trial_models("tenant_1")
 
     assert result == expected
-    subscription.assert_called_once_with(tenant_id="tenant_1", exclude_vector_space=True)
+    subscription.assert_called_once_with(tenant_id="tenant_1", exclude_vector_space=True, bypass_cache=False)
 
 
 @pytest.mark.parametrize("enabled", [False, True])
@@ -584,6 +584,7 @@ def test_get_features_exclude_vector_space_sets_vector_space_to_none(config_over
             return_value=billing.QuotaGetInfoReply(
                 trigger_event=billing.QuotaFeatureInfo(usage=1, limit=3000, reset_date=0),
                 api_rate_limit=billing.QuotaFeatureInfo(usage=2, limit=5000, reset_date=0),
+                app_runs=None,
             ),
         ),
     ):

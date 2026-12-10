@@ -28,7 +28,7 @@ class TestBillingServiceSubscriptionInfo:
             result = BillingService.get_info(TENANT_ID, exclude_vector_space=True)
 
         assert result is reply
-        get_info.assert_called_once_with(tenant_id=TENANT_ID, exclude_vector_space=True)
+        get_info.assert_called_once_with(tenant_id=TENANT_ID, exclude_vector_space=True, bypass_cache=False)
 
     @pytest.mark.parametrize("bypass_cache", [False, True])
     def test_get_vector_space_forwards_bypass_cache(self, bypass_cache: bool):
@@ -153,6 +153,7 @@ class TestBillingServiceQuotaOperations:
         reply = billing.QuotaGetInfoReply(
             trigger_event=billing.QuotaFeatureInfo(usage=30, limit=100, reset_date=1767225600),
             api_rate_limit=billing.QuotaFeatureInfo(usage=0, limit=-1, reset_date=0),
+            app_runs=None,
         )
 
         with patch.object(billing, "quota_get_quota_info", return_value=reply) as get:
