@@ -2731,7 +2731,51 @@ forbidden_modules =
     flask
     services.knowledge_agent
     services.knowledge_fs
+    services.openapi_resource
     werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:mcp-resource-boundary]
+name = MCP protected resources reach the authorization server only through its contracts
+type = forbidden
+source_modules =
+    services.knowledge_agent
+    services.openapi_resource
+forbidden_modules =
+    services.authorization_server
+ignore_imports =
+    services.knowledge_agent -> services.authorization_server.contracts
+    services.knowledge_agent.** -> services.authorization_server.contracts
+    services.openapi_resource.** -> services.authorization_server.contracts
+allow_indirect_imports = True
+
+[importlinter:contract:knowledge-agent-not-openapi-resource]
+name = The knowledge agent resource does not import the OpenAPI resource
+type = forbidden
+source_modules =
+    services.knowledge_agent
+forbidden_modules =
+    services.openapi_resource
+allow_indirect_imports = True
+
+[importlinter:contract:openapi-resource-not-knowledge-agent]
+name = The OpenAPI resource does not import the knowledge agent resource
+type = forbidden
+source_modules =
+    services.openapi_resource
+forbidden_modules =
+    services.knowledge_agent
+allow_indirect_imports = True
+
+[importlinter:contract:mcp-transport-boundary]
+name = MCP transports reach persistence only through the composition root
+type = forbidden
+source_modules =
+    controllers.openapi.auth
+    controllers.mcp.knowledge_agent
+    controllers.mcp.oauth
+forbidden_modules =
+    repositories
 allow_indirect_imports = True
 
 [importlinter:contract:knowledge-fs-application-boundary]
