@@ -23,6 +23,7 @@ from core.entities.provider_entities import (
     SystemConfiguration,
 )
 from core.model_manager import ModelInstance, ModelManager, QuotaManagedModelInstance
+from extensions.application_services.agent import build_agent_llm_inner_service
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta, LLMUsage
 from graphon.model_runtime.entities.message_entities import (
@@ -36,14 +37,24 @@ from graphon.model_runtime.entities.message_entities import (
 from graphon.model_runtime.entities.model_entities import FetchFrom, ModelType
 from models.model import App, AppMode
 from models.provider import ProviderType
-from services.agent_llm_inner_service import (
+from repositories.app_definition_query_repository import AppDefinitionQueryRepository
+from services.agent.llm_inner_service import (
     AgentLLMInnerService,
-    AgentLLMInnerServiceError,
     PreparedAgentLLMInvocation,
 )
 from services.billing_client import billing
-from services.entities.agent_llm_inner import AgentLLMInvokeCaller, AgentLLMInvokeRequest, AgentLLMInvokeTarget
+from services.entities.agent_llm_inner import (
+    AgentLLMInvokeCaller,
+    AgentLLMInvokeRequest,
+    AgentLLMInvokeTarget,
+)
+from services.errors.agent_inner import AgentInnerAppNotFoundError, AgentInnerAppTenantMismatchError
 from tests.helpers.unit.core.model_fixtures import make_model_config, make_model_instance
+
+
+def _service(session_factory: sessionmaker[Session]) -> AgentLLMInnerService:
+    app_definitions = AppDefinitionQueryRepository(session_factory=session_factory)
+    return build_agent_llm_inner_service(apps=app_definitions)
 
 
 def _request() -> AgentLLMInvokeRequest:
@@ -88,7 +99,7 @@ def media_gateway(
     mocker.patch.object(ModelManager, "get_model_instance", return_value=instance)
     mocker.patch.object(type(configuration), "get_provider_model", return_value=provider_model)
     invoke = mocker.patch.object(instance, "invoke_llm", return_value=iter([]))
-    return AgentLLMInnerService(session_factory=sqlite_session_factory), invoke
+    return _service(sqlite_session_factory), invoke
 
 
 @pytest.mark.parametrize("filename", ["chart.png", "chart.pdf"])
@@ -513,8 +524,8 @@ def _prepare(
     manager = MagicMock()
     manager.get_model_instance.return_value = model_instance
     with (
-        patch("services.agent_llm_inner_service.create_plugin_provider_manager"),
-        patch("services.agent_llm_inner_service.ModelManager", return_value=manager),
+        patch("services.agent.llm_runtime_gateway.create_plugin_provider_manager"),
+        patch("services.agent.llm_runtime_gateway.ModelManager", return_value=manager),
     ):
         return service.prepare(request)
 
@@ -549,13 +560,10 @@ def _chunk(text: str, *, usage: LLMUsage | None = None) -> LLMResultChunk:
 
 def test_prepare_rejects_missing_app(sqlite_session_factory: sessionmaker[Session]) -> None:
     request = _request()
-    service = AgentLLMInnerService(session_factory=sqlite_session_factory)
+    service = _service(sqlite_session_factory)
 
-    with pytest.raises(AgentLLMInnerServiceError) as exc_info:
+    with pytest.raises(AgentInnerAppNotFoundError, match=r"^App not found\.$"):
         service.prepare(request)
-
-    assert exc_info.value.error_code == "app_not_found"
-    assert exc_info.value.status_code == 404
 
 
 def test_prepare_rejects_cross_tenant_app(
@@ -564,13 +572,10 @@ def test_prepare_rejects_cross_tenant_app(
 ) -> None:
     request = _request()
     _persist_app(sqlite_session, request=request, tenant_id=str(uuid4()))
-    service = AgentLLMInnerService(session_factory=sqlite_session_factory)
+    service = _service(sqlite_session_factory)
 
-    with pytest.raises(AgentLLMInnerServiceError) as exc_info:
+    with pytest.raises(AgentInnerAppTenantMismatchError, match=r"^App does not belong to the caller tenant\.$"):
         service.prepare(request)
-
-    assert exc_info.value.error_code == "app_tenant_mismatch"
-    assert exc_info.value.status_code == 403
 
 
 def test_prepare_defers_cached_quota_status_to_authoritative_reservation(
@@ -579,7 +584,7 @@ def test_prepare_defers_cached_quota_status_to_authoritative_reservation(
 ) -> None:
     request = _request()
     _persist_app(sqlite_session, request=request)
-    service = AgentLLMInnerService(session_factory=sqlite_session_factory)
+    service = _service(sqlite_session_factory)
     model_instance, provider_model = _model_instance(status=ModelStatus.QUOTA_EXCEEDED)
 
     prepared = _prepare(service, request, model_instance)
@@ -595,7 +600,7 @@ def test_gateway_uses_quota_managed_instance_as_single_credit_owner(
 ) -> None:
     request = _request()
     _persist_app(sqlite_session, request=request, mode=AppMode.WORKFLOW)
-    service = AgentLLMInnerService(session_factory=sqlite_session_factory)
+    service = _service(sqlite_session_factory)
     model_instance, _ = _model_instance()
     reservation = MagicMock(commit_before_delivery=True)
     mock_reserve_quota = mocker.patch.object(model_instance, "reserve_quota", return_value=reservation)
@@ -620,7 +625,9 @@ def test_gateway_uses_quota_managed_instance_as_single_credit_owner(
     provider_invoke.assert_called_once()
 
 
-def test_gateway_forwards_prompt_messages_without_revalidation(mocker: MockerFixture) -> None:
+def test_gateway_forwards_prompt_messages_without_revalidation(
+    mocker: MockerFixture, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     request = _request()
     prompt_messages: list[dict[str, JsonValue]] = [
         {
@@ -647,11 +654,13 @@ def test_gateway_forwards_prompt_messages_without_revalidation(mocker: MockerFix
     invoke = mocker.patch.object(model_instance, "invoke_llm", return_value=iter([]))
     prepared = PreparedAgentLLMInvocation(request=request, model_instance=model_instance)
 
-    assert list(AgentLLMInnerService().invoke(prepared)) == []
+    assert list(_service(sqlite_session_factory).invoke(prepared)) == []
     assert invoke.call_args.kwargs["prompt_messages"] is prompt_messages
 
 
-def test_standalone_agent_app_gateway_is_attributed_to_app(mocker: MockerFixture) -> None:
+def test_standalone_agent_app_gateway_is_attributed_to_app(
+    mocker: MockerFixture, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     request = _request()
     model_instance = make_model_instance(provider=request.target.provider, model=request.target.model)
     invoke = mocker.patch.object(model_instance, "invoke_llm", return_value=iter([]))
@@ -661,13 +670,15 @@ def test_standalone_agent_app_gateway_is_attributed_to_app(mocker: MockerFixture
         app_type=CreditUsageAppType.AGENT_V2,
     )
 
-    assert list(AgentLLMInnerService().invoke(prepared)) == []
+    assert list(_service(sqlite_session_factory).invoke(prepared)) == []
     request_metadata = invoke.call_args.kwargs["request_metadata"]
     assert request_metadata["created_by"] is CreditUsageCreatedBy.APP
     assert request_metadata["agent_config_version_kind"] == "draft"
 
 
-def test_agent_build_draft_gateway_is_attributed_to_build_draft(mocker: MockerFixture) -> None:
+def test_agent_build_draft_gateway_is_attributed_to_build_draft(
+    mocker: MockerFixture, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     request = _request()
     request.caller.agent_config_version_kind = "build_draft"
     model_instance = make_model_instance(provider=request.target.provider, model=request.target.model)
@@ -678,7 +689,7 @@ def test_agent_build_draft_gateway_is_attributed_to_build_draft(mocker: MockerFi
         app_type=CreditUsageAppType.AGENT_V2,
     )
 
-    assert list(AgentLLMInnerService().invoke(prepared)) == []
+    assert list(_service(sqlite_session_factory).invoke(prepared)) == []
     request_metadata = invoke.call_args.kwargs["request_metadata"]
     assert request_metadata["created_by"] is CreditUsageCreatedBy.BUILD_DRAFT
     assert request_metadata["agent_config_version_kind"] == "build_draft"
@@ -690,7 +701,7 @@ def test_retried_gateway_delivery_uses_one_effective_billing_charge(
 ) -> None:
     request = _request()
     _persist_app(sqlite_session, request=request)
-    service = AgentLLMInnerService(session_factory=sqlite_session_factory)
+    service = _service(sqlite_session_factory)
     model = make_model_config(provider=request.target.provider, model=request.target.model, mode="chat")
     bundle = model.provider_model_bundle
     provider_configuration = bundle.configuration
@@ -757,7 +768,7 @@ def test_gateway_releases_reservation_when_provider_fails_before_delivery(
 ) -> None:
     request = _request()
     _persist_app(sqlite_session, request=request)
-    service = AgentLLMInnerService(session_factory=sqlite_session_factory)
+    service = _service(sqlite_session_factory)
     model_instance, _ = _model_instance()
     reservation = MagicMock(commit_before_delivery=True)
     mocker.patch.object(model_instance, "reserve_quota", return_value=reservation)
@@ -782,7 +793,7 @@ def test_gateway_buffers_usage_based_quota_until_terminal_usage(
 ) -> None:
     request = _request()
     _persist_app(sqlite_session, request=request)
-    service = AgentLLMInnerService(session_factory=sqlite_session_factory)
+    service = _service(sqlite_session_factory)
     model_instance, _ = _model_instance()
     events: list[str] = []
     reservation = MagicMock(commit_before_delivery=False)
