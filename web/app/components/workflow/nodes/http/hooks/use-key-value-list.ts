@@ -49,7 +49,7 @@ const useKeyValueList = (value: string, onChange: (value: string) => void, noFil
   )
 
   useEffect(() => {
-    Promise.resolve().then(() => {
+    void Promise.resolve().then(() => {
       const prev = listRef.current
       const targetItems = value ? strToKeyValueList(value) : []
       const currentValue = stringifyList(prev, noFilter)

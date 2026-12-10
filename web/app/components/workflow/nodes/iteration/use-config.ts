@@ -114,7 +114,7 @@ const useConfig = (id: string, payload: IterationNodeType) => {
           )[outputItemType] || VarType.arrayString
       })
       setInputs(newInputs)
-      deleteNodeInspectorVars(id)
+      void deleteNodeInspectorVars(id)
     },
     [deleteNodeInspectorVars, id, inputs, setInputs],
   )

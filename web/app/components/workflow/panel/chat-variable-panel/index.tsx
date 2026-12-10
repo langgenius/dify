@@ -106,7 +106,7 @@ const ChatVariablePanel = () => {
         setCacheForDelete(chatVar)
         setShowRemoveConfirm(true)
       } else {
-        handleDelete(chatVar)
+        void handleDelete(chatVar)
       }
     },
     [getEffectedNodes, handleDelete],

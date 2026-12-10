@@ -66,7 +66,7 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
 
   const handleClear = () => {
     if (!currentNodeVar) return
-    resetConversationVar(currentNodeVar.var.id)
+    void resetConversationVar(currentNodeVar.var.id)
   }
 
   const getCopyContent = () => {

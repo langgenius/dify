@@ -680,7 +680,7 @@ const EnvPanel = () => {
         setCacheForDelete(env)
         setShowRemoveVarConfirm(true)
       } else {
-        handleDelete(env)
+        void handleDelete(env)
       }
     },
     [getAffectedNodes, handleDelete],

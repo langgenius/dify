@@ -62,7 +62,7 @@ function ConversationVariableModalContent({ conversationID, onHide }: Omit<Props
   useEffect(() => () => clearTimeout(copyResetTimer.current), [])
   const [isCopied, setIsCopied] = useState(false)
   const handleCopy = useCallback(() => {
-    copy(currentValue)
+    void copy(currentValue)
     setIsCopied(true)
     clearTimeout(copyResetTimer.current)
     copyResetTimer.current = setTimeout(() => {

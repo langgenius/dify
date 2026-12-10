@@ -4575,11 +4575,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/agent-v2/hooks.ts": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/agent-v2/node.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
@@ -4693,9 +4688,6 @@
   },
   "web/app/components/workflow/nodes/http/hooks/use-key-value-list.ts": {
     "eslint-react/use-state": {
-      "count": 1
-    },
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },
@@ -4817,11 +4809,6 @@
   "web/app/components/workflow/nodes/if-else/components/condition-wrap.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 5
-    }
-  },
-  "web/app/components/workflow/nodes/iteration/use-config.ts": {
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/iteration/use-single-run-form-params.ts": {
@@ -5366,9 +5353,6 @@
     "eslint-react/use-state": {
       "count": 1
     },
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 2
     }
@@ -5411,9 +5395,6 @@
   "web/app/components/workflow/panel/debug-and-preview/conversation-variable-modal.tsx": {
     "react/preserve-manual-memoization": {
       "count": 2
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow/panel/debug-and-preview/hooks.ts": {
@@ -5425,9 +5406,6 @@
     }
   },
   "web/app/components/workflow/panel/env-panel/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 2
     }
@@ -5624,17 +5602,9 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/variable-inspect/listening.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/variable-inspect/right.tsx": {
     "typescript/no-explicit-any": {
       "count": 2
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow/variable-inspect/trigger.tsx": {

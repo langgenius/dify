@@ -158,7 +158,7 @@ export function useCreateInlineAgentBinding() {
           options?.onError?.()
           return
         }
-        trackCreateApp({
+        void trackCreateApp({
           source: 'studio_blank',
           appMode: 'agent-v2',
           agentScope,
