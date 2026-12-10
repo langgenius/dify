@@ -64,6 +64,11 @@ type ChatInputAreaProps = {
    */
   sendOnEnter?: boolean
 }
+const DEFAULT_VISION_CONFIG: FileUpload = { enabled: false }
+const DEFAULT_SPEECH_TO_TEXT_CONFIG: EnableType = { enabled: true }
+const EMPTY_INPUTS: Record<string, unknown> = {}
+const EMPTY_INPUTS_FORM: InputForm[] = []
+
 const ChatInputArea = ({
   readonly,
   botName,
@@ -74,13 +79,13 @@ const ChatInputArea = ({
   featureBarReadonly,
   featureBarDisabled,
   onFeatureBarClick,
-  visionConfig = { enabled: false },
-  speechToTextConfig = { enabled: true },
+  visionConfig = DEFAULT_VISION_CONFIG,
+  speechToTextConfig = DEFAULT_SPEECH_TO_TEXT_CONFIG,
   speechToTextTarget,
   onBeforeSpeechToText,
   onSend,
-  inputs = {},
-  inputsForm = [],
+  inputs = EMPTY_INPUTS,
+  inputsForm = EMPTY_INPUTS_FORM,
   theme,
   isResponding,
   disabled,

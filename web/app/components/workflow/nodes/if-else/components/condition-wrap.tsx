@@ -60,12 +60,18 @@ type Props = {
 
 export type ConditionWrapProps = Props
 
+const EMPTY_CASES: CaseItem[] = []
+const EMPTY_NODES_OUTPUT_VARS: NodeOutPutVar[] = []
+const EMPTY_NODES: Node[] = []
+const EMPTY_VAR_FILE_ATTRIBUTE: Record<string, boolean> = {}
+const filterVarAlwaysTrue = () => true
+
 const ConditionWrap = ({
   isSubVariable,
   caseId,
   conditionId,
   nodeId: id = '',
-  cases = [],
+  cases = EMPTY_CASES,
   readOnly,
   handleSortCase = noop,
   handleRemoveCase,
@@ -77,10 +83,10 @@ const ConditionWrap = ({
   handleRemoveSubVariableCondition,
   handleUpdateSubVariableCondition,
   handleToggleSubVariableConditionLogicalOperator,
-  nodesOutputVars = [],
-  availableNodes = [],
-  varsIsVarFileAttribute = {},
-  filterVar = () => true,
+  nodesOutputVars = EMPTY_NODES_OUTPUT_VARS,
+  availableNodes = EMPTY_NODES,
+  varsIsVarFileAttribute = EMPTY_VAR_FILE_ATTRIBUTE,
+  filterVar = filterVarAlwaysTrue,
 }: Props) => {
   const { t } = useTranslation(['common', 'workflowLogic'])
 

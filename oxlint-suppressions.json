@@ -1063,11 +1063,6 @@
       "count": 2
     }
   },
-  "web/app/components/base/chat/chat/chat-input-area/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 4
-    }
-  },
   "web/app/components/base/chat/chat/check-input-forms-hooks.ts": {
     "dify/feature-boundary": {
       "count": 1
@@ -4996,11 +4991,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/if-else/components/condition-wrap.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 5
-    }
-  },
   "web/app/components/workflow/nodes/iteration/use-config.ts": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -5042,16 +5032,8 @@
     }
   },
   "web/app/components/workflow/nodes/knowledge-retrieval/components/metadata/condition-list/condition-item.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 7
-    },
     "typescript/no-explicit-any": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/knowledge-retrieval/components/metadata/condition-list/condition-variable-selector.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 3
     }
   },
   "web/app/components/workflow/nodes/knowledge-retrieval/components/metadata/condition-list/index.tsx": {
@@ -6535,11 +6517,6 @@
   "web/features/new-rag/upload/file-list.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 2
-    }
-  },
-  "web/features/new-rag/upload/form.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 3
     }
   },
   "web/features/skills/__tests__/client.spec.ts": {

@@ -35,20 +35,25 @@ type ConditionItemProps = {
   | 'availableCommonStringVars'
   | 'availableCommonNumberVars'
 >
+const EMPTY_METADATA_LIST: NonNullable<MetadataShape['metadataList']> = []
+const EMPTY_VARS: NonNullable<MetadataShape['availableStringVars']> = []
+const EMPTY_NODES_WITH_PARENT: NonNullable<MetadataShape['availableStringNodesWithParent']> = []
+const EMPTY_COMMON_VARS: NonNullable<MetadataShape['availableCommonStringVars']> = []
+
 const ConditionItem = ({
   className,
   disabled,
   condition,
   onRemoveCondition,
   onUpdateCondition,
-  metadataList = [],
-  availableStringVars = [],
-  availableStringNodesWithParent = [],
-  availableNumberVars = [],
-  availableNumberNodesWithParent = [],
+  metadataList = EMPTY_METADATA_LIST,
+  availableStringVars = EMPTY_VARS,
+  availableStringNodesWithParent = EMPTY_NODES_WITH_PARENT,
+  availableNumberVars = EMPTY_VARS,
+  availableNumberNodesWithParent = EMPTY_NODES_WITH_PARENT,
   isCommonVariable,
-  availableCommonStringVars = [],
-  availableCommonNumberVars = [],
+  availableCommonStringVars = EMPTY_COMMON_VARS,
+  availableCommonNumberVars = EMPTY_COMMON_VARS,
 }: ConditionItemProps) => {
   const { t } = useTranslation(['common'])
   const [isHovered, setIsHovered] = useState(false)
