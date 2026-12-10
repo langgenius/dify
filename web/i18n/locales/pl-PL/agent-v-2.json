@@ -401,7 +401,7 @@
   "toolCallLimit.used_one": "Wykorzystano {{used}} z {{limit}} wywołania",
   "toolCallLimit.used_other": "Wykorzystano {{used}} z {{limit}} wywołań",
   "toolCalls.cancelled": "Wywołanie narzędzia zostało anulowane przed zwróceniem wyniku.",
-  "toolCalls.cancelledWithUsage_one": "Wywołanie narzędzia zostało anulowane przed zwróceniem wyniku. Użyto {{used}} z {{limit}} wywołań w tym uruchomieniu.",
+  "toolCalls.cancelledWithUsage_one": "Wywołanie narzędzia zostało anulowane przed zwróceniem wyniku. Użyto {{used}} z {{limit}} wywołania w tym uruchomieniu.",
   "toolCalls.cancelledWithUsage_other": "Wywołanie narzędzia zostało anulowane przed zwróceniem wyniku. Użyto {{used}} z {{limit}} wywołań w tym uruchomieniu.",
   "toolCalls.duplicate": "Zduplikowane wywołanie narzędzia. To żądanie nie zostało wykonane.",
   "toolCalls.notExecutedCount_one": "Niewykonane: {{count}}",
@@ -410,6 +410,6 @@
   "toolCalls.partialHistory": "Zapisano tylko część historii wywołań narzędzi.",
   "toolCalls.stopUnconfirmed": "Zatrzymanie niepotwierdzone",
   "toolCalls.title": "Wywołania narzędzi",
-  "toolCalls.usedInRun_one": "Użyto {{used}} z {{limit}} wywołań w tym uruchomieniu",
+  "toolCalls.usedInRun_one": "Użyto {{used}} z {{limit}} wywołania w tym uruchomieniu",
   "toolCalls.usedInRun_other": "Użyto {{used}} z {{limit}} wywołań w tym uruchomieniu"
 }

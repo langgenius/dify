@@ -401,7 +401,7 @@
   "toolCallLimit.used_one": "Використано {{used}} із {{limit}} виклику",
   "toolCallLimit.used_other": "Використано {{used}} із {{limit}} викликів",
   "toolCalls.cancelled": "Виклик інструмента скасовано до отримання результату.",
-  "toolCalls.cancelledWithUsage_one": "Виклик інструмента скасовано до отримання результату. Використано {{used}} з {{limit}} викликів у цьому запуску.",
+  "toolCalls.cancelledWithUsage_one": "Виклик інструмента скасовано до отримання результату. Використано {{used}} з {{limit}} виклику в цьому запуску.",
   "toolCalls.cancelledWithUsage_other": "Виклик інструмента скасовано до отримання результату. Використано {{used}} з {{limit}} викликів у цьому запуску.",
   "toolCalls.duplicate": "Повторний виклик інструмента. Цей запит не було виконано.",
   "toolCalls.notExecutedCount_one": "Не виконано: {{count}}",
@@ -410,6 +410,6 @@
   "toolCalls.partialHistory": "Збережено лише частину історії викликів інструментів.",
   "toolCalls.stopUnconfirmed": "Зупинку не підтверджено",
   "toolCalls.title": "Виклики інструментів",
-  "toolCalls.usedInRun_one": "Використано {{used}} з {{limit}} викликів у цьому запуску",
+  "toolCalls.usedInRun_one": "Використано {{used}} з {{limit}} виклику в цьому запуску",
   "toolCalls.usedInRun_other": "Використано {{used}} з {{limit}} викликів у цьому запуску"
 }

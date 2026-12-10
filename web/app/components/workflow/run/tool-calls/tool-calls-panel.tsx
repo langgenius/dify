@@ -2,6 +2,7 @@ import type { NodeTracing } from '@/types/workflow'
 import { Button } from '@langgenius/dify-ui/button'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
+import { NodeRunningStatus } from '@/app/components/workflow/types'
 import { ToolCallItem } from './tool-call-item'
 import { getToolCalls, isToolCallHistoryPartial } from './tool-calls'
 
@@ -39,7 +40,11 @@ export function ToolCallsPanel({ nodeInfo, onBack }: ToolCallsPanelProps) {
       </h3>
       <div className="flex flex-col gap-2 p-2">
         {toolCalls.map((toolCall) => (
-          <ToolCallItem key={toolCall.message_id} toolCall={toolCall} />
+          <ToolCallItem
+            key={toolCall.message_id}
+            toolCall={toolCall}
+            nodeRunning={nodeInfo.status === NodeRunningStatus.Running}
+          />
         ))}
       </div>
       {isToolCallHistoryPartial(nodeInfo) && (

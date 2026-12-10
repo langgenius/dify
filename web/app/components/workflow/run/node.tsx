@@ -36,7 +36,7 @@ import LoopLogTrigger from './loop-log/loop-log-trigger'
 import { WorkflowPauseReasonsContext } from './pause-reasons-context'
 import RetryLogTrigger from './retry-log/retry-log-trigger'
 import StatusContainer from './status-container'
-import { getToolCalls } from './tool-calls/tool-calls'
+import { getToolCalls, isToolCallHistoryPartial } from './tool-calls/tool-calls'
 import { ToolCallsTrigger } from './tool-calls/tool-calls-trigger'
 import { WorkflowToolTracingContext } from './workflow-tool-tracing-context'
 
@@ -290,7 +290,7 @@ const NodePanel = ({
                 {isRetryNode && onShowRetryDetail && (
                   <RetryLogTrigger nodeInfo={nodeInfo} onShowRetryResultList={onShowRetryDetail} />
                 )}
-                {!!toolCalls.length && onShowToolCalls && (
+                {(!!toolCalls.length || isToolCallHistoryPartial(nodeInfo)) && onShowToolCalls && (
                   <ToolCallsTrigger toolCalls={toolCalls} onShowToolCalls={onShowToolCalls} />
                 )}
                 {(isAgentNode || isToolNode) && onShowAgentOrToolLog && (

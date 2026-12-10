@@ -100,14 +100,14 @@ it('opens saved tool calls from the agent node and returns to the trace', async 
   await expect.element(calls.nth(2)).toHaveAccessibleName(/Not executed\s*3 of 3 calls used/)
 
   await calls.nth(0).click()
-  await expect.element(screen.getByText('REQUEST').first()).toBeVisible()
-  await expect.element(screen.getByText('RESPONSE')).toBeVisible()
+  await expect.element(screen.getByText('Request', { exact: true }).first()).toBeVisible()
+  await expect.element(screen.getByText('Response', { exact: true })).toBeVisible()
   await expect.element(screen.getByText('1 of 3 calls used in this run')).toBeVisible()
 
   await calls.nth(1).click()
   await expect.element(screen.getByRole('status')).toHaveTextContent('ToolInvokeError: timed out')
-  await expect.element(screen.getByText('RESPONSE')).toBeVisible()
-  expect(screen.getByText('RESPONSE').elements()).toHaveLength(1)
+  await expect.element(screen.getByText('Response', { exact: true })).toBeVisible()
+  expect(screen.getByText('Response', { exact: true }).elements()).toHaveLength(1)
 
   await calls.nth(2).click()
   await expect
@@ -174,9 +174,44 @@ it('updates the open list while the agent is running', async () => {
   const calls = screen.getByRole('button', { name: /DuckDuckGo Search/ })
   await expect.element(calls.nth(1)).toBeVisible()
   await expect.element(calls.nth(0)).toHaveAccessibleName(/Success/)
+
+  // The finished node replaces the live array with the saved history.
+  await rerender([
+    agentNode(
+      { action_logs: [toolCall('run:1', 'succeeded'), toolCall('run:2', 'succeeded')] },
+      { status: NodeRunningStatus.Succeeded },
+    ),
+  ])
+  await expect.element(calls.nth(1)).toHaveAccessibleName(/Success/)
 })
 
-it('shows no entry for agent runs without tool calls or older runs', async () => {
+it('stops showing a call as running once its node has stopped', async () => {
+  const { screen } = await setup([
+    agentNode([toolCall('run:1', 'running')], { status: NodeRunningStatus.Stopped }),
+  ])
+  await screen.getByRole('button', { name: /Tool Calls\s*1/ }).click()
+  await expect
+    .element(screen.getByRole('button', { name: /DuckDuckGo Search/ }))
+    .toHaveAccessibleName(/Stop unconfirmed/)
+})
+
+it('keeps the entry when no saved call fit the history budget', async () => {
+  const { screen } = await setup([agentNode({ action_logs_truncated: true })])
+  await screen.getByRole('button', { name: /Tool Calls\s*0/ }).click()
+  await expect
+    .element(screen.getByText('Only part of the tool call history was saved.'))
+    .toBeVisible()
+})
+
+it('keeps the legacy action log entry for Agent V1 runs', async () => {
+  const { screen } = await setup([
+    agentNode([{ message_id: 'm1', label: 'Planner', status: 'succeeded', data: {} }]),
+  ])
+  await expect.element(screen.getByRole('button', { name: /DETAIL/ })).toBeVisible()
+  expect(screen.getByRole('button', { name: /Tool Calls/ }).elements()).toHaveLength(0)
+})
+
+it('shows no entry for Agent V2 runs saved before tool history existed', async () => {
   const { screen } = await setup([agentNode({ agent_backend: {} })])
   await expect.element(screen.getByText('Research Agent')).toBeVisible()
   expect(screen.getByRole('button', { name: /Tool Calls/ }).elements()).toHaveLength(0)

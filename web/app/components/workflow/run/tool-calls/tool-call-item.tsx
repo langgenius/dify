@@ -44,7 +44,7 @@ function ToolValue({
   return (
     <CodeEditor
       readOnly
-      title={<div>{title}</div>}
+      title={<div className="uppercase">{title}</div>}
       language={CodeLanguage.json}
       value={parsed}
       isJSONStringifyBeauty={typeof parsed === 'object'}
@@ -53,9 +53,16 @@ function ToolValue({
   )
 }
 
-function ToolCallStatus({ toolCall, data }: { toolCall: AgentLogItem; data: ToolCallData }) {
+function ToolCallStatus({
+  toolCall,
+  status,
+  data,
+}: {
+  toolCall: AgentLogItem
+  status: string
+  data: ToolCallData
+}) {
   const { t } = useTranslation(['agentV2', 'workflow'])
-  const { status } = toolCall
   const elapsedTime = toolCall.metadata?.elapsed_time
 
   if (isToolCallRunning(status)) {
@@ -97,14 +104,15 @@ function ToolCallStatus({ toolCall, data }: { toolCall: AgentLogItem; data: Tool
   return (
     <span className="ms-2 flex shrink-0 items-center gap-2 system-xs-regular text-text-tertiary">
       {elapsedTime !== undefined && `${elapsedTime.toFixed(3)} s`}
-      {status === 'failed' ? (
+      {status === 'failed' && (
         <>
           <span className="sr-only">
             {t(($) => $['tracing.status.failed'], { ns: 'workflow' })}
           </span>
           <span aria-hidden className="i-ri-error-warning-fill size-3.5 text-text-destructive" />
         </>
-      ) : (
+      )}
+      {status === 'succeeded' && (
         <>
           <span className="sr-only">
             {t(($) => $['tracing.status.succeeded'], { ns: 'workflow' })}
@@ -140,10 +148,16 @@ function ToolCallNote({ status, data }: { status: string; data: ToolCallData }) 
   return <p className="px-3 py-1.5 system-xs-regular text-text-tertiary">{note}</p>
 }
 
-export function ToolCallItem({ toolCall }: { toolCall: AgentLogItem }) {
+type ToolCallItemProps = {
+  toolCall: AgentLogItem
+  /** A call still open when its node has stopped will never report a result. */
+  nodeRunning: boolean
+}
+
+export function ToolCallItem({ toolCall, nodeRunning }: ToolCallItemProps) {
   const { t } = useTranslation(['tools'])
   const data = getToolCallData(toolCall)
-  const { status } = toolCall
+  const status = !nodeRunning && isToolCallRunning(toolCall.status) ? 'cancelled' : toolCall.status
   const showResponse = status === 'succeeded'
 
   return (
@@ -161,7 +175,7 @@ export function ToolCallItem({ toolCall }: { toolCall: AgentLogItem }) {
         <span className="min-w-0 grow truncate system-xs-semibold-uppercase text-text-secondary">
           {toolCall.label}
         </span>
-        <ToolCallStatus toolCall={toolCall} data={data} />
+        <ToolCallStatus toolCall={toolCall} status={status} data={data} />
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <div className="flex flex-col gap-1 px-1 pb-1">
@@ -170,14 +184,14 @@ export function ToolCallItem({ toolCall }: { toolCall: AgentLogItem }) {
           )}
           {(!!data.tool_input || data.tool_input_truncated) && (
             <ToolValue
-              title={t(($) => $['thought.requestTitle'], { ns: 'tools' }).toLocaleUpperCase()}
+              title={t(($) => $['thought.requestTitle'], { ns: 'tools' })}
               value={data.tool_input}
               truncated={data.tool_input_truncated}
             />
           )}
           {showResponse && (
             <ToolValue
-              title={t(($) => $['thought.responseTitle'], { ns: 'tools' }).toLocaleUpperCase()}
+              title={t(($) => $['thought.responseTitle'], { ns: 'tools' })}
               value={data.tool_output}
               truncated={data.tool_output_truncated}
             />
