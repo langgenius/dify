@@ -31,7 +31,6 @@ from services.authorization_server.registry import ProtectedResource, ResourceRe
 from services.authorization_server.tokens import GrantStore
 from services.knowledge_agent.access_service import KnowledgeAgentAccessService
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
-from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
@@ -61,6 +60,7 @@ from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPa
 from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
 from services.knowledge_fs.tidy.application import TidyService
 from services.knowledge_fs.tidy.contracts import TidyFindingFilter, TidyFindingPage, TidySummary
+from services.mcp_authorization import DCR_CLIENT_ID_PREFIX
 from tests.helpers.unit.knowledge_fs_console import RecordingRemote
 from tests.helpers.unit.knowledge_fs_space_access import space_grant
 
@@ -588,7 +588,11 @@ def knowledge_agent_world(
         clock=clock,
     )
     grants = KnowledgeAgentGrantConsole(session_maker=session_factory, tokens=tokens, policy=policy, clock=clock)
-    knowledge = ProtectedResource(spec=KNOWLEDGE_RESOURCE, policy=KnowledgeAgentResourcePolicy(policy), tokens=tokens)
+    knowledge = ProtectedResource(
+        spec=KNOWLEDGE_RESOURCE,
+        policy=KnowledgeAgentResourcePolicy(policy=policy, session_maker=session_factory),
+        tokens=tokens,
+    )
     authorization = AuthorizationServer(
         settings=settings,
         resources=ResourceRegistry([knowledge, *other_resources]),

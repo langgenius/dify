@@ -28,8 +28,10 @@ from services.authorization_server.contracts import (
     AuthorizationServerSettings,
     AuthorizationUrls,
     Clock,
+    ResourceSpec,
     access_unavailable,
     aware,
+    sha256_hex,
 )
 from services.authorization_server.oauth import (
     AUTHORIZATION_CODE_TTL_SECONDS,
@@ -38,10 +40,8 @@ from services.authorization_server.oauth import (
     parse_requested_scopes,
     redirect_uri_matches,
     same_resource,
-    sha256_hex,
     verify_pkce,
 )
-from services.authorization_server.profile import ResourceSpec
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
 from services.authorization_server.tokens import member_active
 
@@ -258,7 +258,7 @@ class AuthorizationServer:
             # Connecting the same client again in the same workspace replaces the earlier connection.
             previous = session.scalars(
                 sa.select(OAuthGrant.id).where(
-                    OAuthGrant.resource == entry.spec.path,
+                    OAuthGrant.resource.in_(entry.spec.paths),
                     OAuthGrant.account_id == payload["account_id"],
                     OAuthGrant.tenant_id == payload["tenant_id"],
                     OAuthGrant.client_ref == payload["client_ref"],
@@ -278,9 +278,14 @@ class AuthorizationServer:
                 expires_at=None,
                 grant_id=grant_id,
             )
-            entry.policy.on_grant_created(session, grant, payload["limits"])
             self._clients.mark_used(session, payload["client_ref"])
             tokens = entry.tokens.issue_tokens(session, grant)
+        try:
+            entry.policy.on_grant_created(grant_id=grant_id, tenant_id=payload["tenant_id"], limits=payload["limits"])
+        except Exception:
+            with self._sessions.begin() as session:
+                entry.tokens.revoke_grant(session, grant_id, reason="grant_limits_not_stored")
+            raise
         if self._redis.get(_CODE_REPLAYED_KEY.format(ref=code_ref)) is not None:
             # The code was presented again while this redemption was in flight, before there was a
             # committed connection for that caller to revoke. End it here instead.

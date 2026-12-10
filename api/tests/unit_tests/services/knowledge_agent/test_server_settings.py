@@ -13,8 +13,7 @@ from models.oauth import OAuthRefreshToken
 from services.authorization_server.clients import ClientRegistry
 from services.authorization_server.contracts import AccessError, aware
 from services.authorization_server.oauth import OAuthError
-from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
-from services.mcp_authorization import authorization_server_settings
+from services.mcp_authorization import DCR_CLIENT_ID_PREFIX, authorization_server_settings
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     SETTINGS,

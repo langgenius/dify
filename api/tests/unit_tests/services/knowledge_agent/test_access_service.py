@@ -58,8 +58,8 @@ def test_discovery_documents_advertise_pkce_metadata_documents_and_the_resource(
 def test_registered_client_signs_in_with_pkce_and_reads_only_its_chosen_bases(world: World) -> None:
     flow = _authorize(world, client_id=_register(world), spaces=["kb-handbook"])
     tokens = _exchange(world, flow)
-    assert tokens["access_token"].startswith("dfok_")
-    assert tokens["refresh_token"].startswith("dfokr_")
+    assert tokens["access_token"].startswith("dfoa_")
+    assert tokens["refresh_token"].startswith("dfor_")
     assert tokens["scope"] == "knowledge:read"
 
     principal = world.service.authenticate(tokens["access_token"])
@@ -73,7 +73,7 @@ def test_registered_client_signs_in_with_pkce_and_reads_only_its_chosen_bases(wo
 
     # Only SHA-256 digests are stored; the row sits in the account's token table.
     with world.sessions() as session:
-        row = session.scalar(select(OAuthAccessToken).where(OAuthAccessToken.prefix == "dfok_"))
+        row = session.scalar(select(OAuthAccessToken).where(OAuthAccessToken.prefix == "dfoa_"))
         assert row is not None
         assert row.token_hash == sha256_hex(tokens["access_token"])
         assert row.account_id == world.member
@@ -184,7 +184,7 @@ def test_revoking_the_row_from_the_account_session_list_ends_the_connection(
     repository = SQLAlchemyOAuthAccessTokenRepository(session_factory=sqlite_session_factory)
     total, sessions = repository.list_active(account_id=world.member, active_at=datetime.now(UTC), offset=0, limit=20)
     assert total == 1
-    assert sessions[0].prefix == "dfok_"
+    assert sessions[0].prefix == "dfoa_"
     revoked = repository.revoke(account_id=world.member, token_id=sessions[0].id, revoked_at=datetime.now(UTC))
     assert revoked.owned
     with pytest.raises(OAuthError):
@@ -246,7 +246,7 @@ def test_personal_tokens_follow_sharing_both_switches_and_membership(world: Worl
         body={"name": "CI", "knowledge_base_ids": ["kb-handbook", "kb-finance"], "expires_in_days": 7},
     )
     token = created["token"]
-    assert token.startswith("dfok_")
+    assert token.startswith("dfoa_")
     assert created["grant"]["kind"] == "personal"
     principal = service.authenticate(token)
     assert isinstance(principal, KnowledgeAgentPrincipal)

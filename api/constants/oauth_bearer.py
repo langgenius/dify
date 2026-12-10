@@ -83,7 +83,8 @@ class TokenType(StrEnum):
         return next((token_type for token_type in cls if token.startswith(token_type.prefixes)), None)
 
 
-# Refresh tokens of MCP OAuth grants; never a bearer, so no TokenType has it.
+# Refresh tokens of MCP OAuth grants; never a bearer, so no TokenType has it. Rows are found by
+# hash, so refresh tokens issued under the old `dfokr_` prefix still redeem.
 REFRESH_TOKEN_PREFIX: Final = "dfor_"
 
 

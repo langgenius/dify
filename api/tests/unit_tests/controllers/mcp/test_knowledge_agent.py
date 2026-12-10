@@ -199,7 +199,7 @@ def test_discovery_documents(discovery: FlaskClient, monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(module.dify_config, "CONSOLE_WEB_URL", "https://cloud.dify.test")
     resource = json.loads(discovery.get("/.well-known/oauth-protected-resource/mcp/knowledge").get_data())
     server = json.loads(discovery.get("/.well-known/oauth-authorization-server").get_data())
-    assert resource["resource"] == "https://dify.test/mcp/knowledge"
+    assert resource["resource"] == "https://dify.test/openapi/v1/mcp/knowledge"
     assert server["authorization_endpoint"] == "https://cloud.dify.test/account/knowledge-agent/authorize"
     assert server["token_endpoint"] == "https://dify.test/mcp/knowledge/oauth/token"
     assert json.loads(discovery.get("/.well-known/oauth-protected-resource").get_data()) == resource
@@ -510,7 +510,7 @@ def test_discovery_built_from_the_host_header_is_not_cacheable(
     monkeypatch.setattr(module.dify_config, "SERVICE_API_URL", "")
     monkeypatch.setattr(module.dify_config, "CONSOLE_WEB_URL", "")
     resource, server = discover()
-    assert json.loads(resource.get_data())["resource"] == "http://localhost:5001/mcp/knowledge"
+    assert json.loads(resource.get_data())["resource"] == "http://localhost:5001/openapi/v1/mcp/knowledge"
     assert json.loads(server.get_data())["issuer"] == "http://localhost:5001"
 
 

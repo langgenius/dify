@@ -14,17 +14,16 @@ from sqlalchemy.orm import Session, sessionmaker
 from models.account import TenantAccountJoin
 from models.oauth import OAuthAccessToken, OAuthGrant
 from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES, ClientRegistry
-from services.authorization_server.contracts import AccessError, ClientMetadataFetcher
+from services.authorization_server.contracts import AccessError, ClientMetadataFetcher, is_loopback_url
 from services.authorization_server.oauth import (
     OAuthError,
     is_client_metadata_url,
-    is_loopback_url,
     redirect_uri_matches,
     validate_redirect_uri,
 )
 from services.knowledge_agent import knowledge_agent_origin_allowed
 from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
-from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
+from services.mcp_authorization import DCR_CLIENT_ID_PREFIX
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     MCP_URL,
@@ -222,7 +221,7 @@ def test_the_token_endpoint_refuses_unknown_grant_types_and_incomplete_code_requ
         assert (missing.error, missing.description) == ("invalid_request", "code and client_id are required")
     assert _live_grants(world) == []
     # None of these refusals spent the code.
-    assert exchange(world, flow)["access_token"].startswith("dfok_")
+    assert exchange(world, flow)["access_token"].startswith("dfoa_")
 
 
 def test_the_token_endpoint_is_closed_while_the_deployment_switch_is_off(world: World) -> None:
@@ -307,7 +306,7 @@ def test_only_a_refresh_token_this_server_issued_and_still_holds_can_be_rotated(
     assert len(_live_grants(world)) == 1
     clock.advance(-timedelta(seconds=1))
     assert world.authorization.exchange_token(refresh(tokens["refresh_token"]), URLS)["access_token"].startswith(
-        "dfok_"
+        "dfoa_"
     )
 
 

@@ -30,12 +30,12 @@ from services.authorization_server.contracts import (
     ClientMetadataFetcher,
     Clock,
     aware,
+    sha256_hex,
 )
 from services.authorization_server.oauth import (
     OAuthError,
     client_display_name,
     is_client_metadata_url,
-    sha256_hex,
     validate_redirect_uri,
 )
 

@@ -1,7 +1,8 @@
 """Knowledge MCP for personal agents: `/mcp/knowledge`.
 
-Stateless Streamable HTTP (POST only, JSON responses). Bearers are `dfok_` knowledge-agent tokens;
-the general openapi authenticator never resolves them, and this endpoint resolves nothing else.
+Stateless Streamable HTTP (POST only, JSON responses). Bearers are `dfoa_` tokens bound to a
+knowledge connection (grant); the general openapi authenticator never resolves them, and this
+endpoint resolves nothing else.
 """
 
 from __future__ import annotations
@@ -25,7 +26,6 @@ from services.knowledge_agent import (
     knowledge_agent_origin_allowed,
 )
 from services.knowledge_agent.mcp_server import KnowledgeAgentMcpServer
-from services.knowledge_agent.oauth import RESOURCE_PATH
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from services.mcp_authorization import authorization_urls
@@ -45,7 +45,7 @@ class KnowledgeAgentMcpApi(Resource):
             return json_response({"error": "not_found", "error_description": CONNECTIONS_UNAVAILABLE}, 404)
         challenge = {
             "WWW-Authenticate": (
-                f'Bearer resource_metadata="{urls.resource_metadata_url(RESOURCE_PATH)}", scope="knowledge:read"'
+                f'Bearer resource_metadata="{urls.resource_metadata_url(request.path)}", scope="knowledge:read"'
             )
         }
         header = request.headers.get("Authorization", "")

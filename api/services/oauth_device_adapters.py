@@ -22,6 +22,7 @@ from libs.device_flow_security import (
 from libs.helper import RateLimiter
 from libs.oauth_bearer import sha256_hex
 from libs.rate_limit import LIMIT_APPROVE_EXT_PER_EMAIL
+from services.authorization_server.contracts import ACCOUNT_ISSUER_SENTINEL
 from services.entities.account_entities import AccountSnapshot
 from services.oauth_device_application_service import (
     ExternalApprovalLimiter,
@@ -32,7 +33,6 @@ from services.oauth_device_application_service import (
     OAuthDeviceTokenTTLPolicy,
 )
 from services.oauth_device_contracts import (
-    ACCOUNT_ISSUER_SENTINEL,
     ExternalApprovalGrant,
     ExternalSubjectAssertion,
     InvalidApprovalSessionError,

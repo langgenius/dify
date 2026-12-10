@@ -152,7 +152,7 @@ def test_a_member_creates_lists_narrows_and_disconnects_a_personal_token(app: Fl
     signed_in.world.spaces.blocked_ids.add("kb-secret")
     with _console_request(app, "GET"):
         mine = _list_mine(module.KnowledgeAgentMineApi(), _context())
-    assert mine["mcp_url"] == "https://dify.test/mcp/knowledge"
+    assert mine["mcp_url"] == "https://dify.test/openapi/v1/mcp/knowledge"
     assert mine["blocked_knowledge_base_ids"] == ["kb-board"]
     assert [grant["id"] for grant in mine["grants"]] == [grant_id]
     assert "token" not in mine["grants"][0]

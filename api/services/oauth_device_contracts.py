@@ -8,10 +8,6 @@ from typing import NotRequired, Protocol, TypedDict
 DEVICE_FLOW_TTL_SECONDS = 15 * 60
 DEFAULT_POLL_INTERVAL_SECONDS = 5
 
-# PostgreSQL partial unique indexes treat NULLs as distinct. Account tokens use
-# a non-null issuer so the active-token uniqueness key remains stable.
-ACCOUNT_ISSUER_SENTINEL = "dify:account"
-
 
 class DeviceFlowStatus(StrEnum):
     PENDING = "pending"

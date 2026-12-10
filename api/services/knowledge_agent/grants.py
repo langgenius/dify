@@ -15,14 +15,9 @@ from models.oauth import OAuthClient, OAuthGrant
 from services.authorization_server.contracts import AccessError, AuthorizationUrls, Clock, aware
 from services.authorization_server.tokens import GrantStore
 from services.knowledge_agent.contracts import is_workspace_admin
-from services.knowledge_agent.oauth import (
-    DEFAULT_KNOWLEDGE_AGENT_SCOPE,
-    PERSONAL_TOKEN_DEFAULT_DAYS,
-    PERSONAL_TOKEN_MAX_DAYS,
-    RESOURCE_PATH,
-)
+from services.knowledge_agent.oauth import PERSONAL_TOKEN_DEFAULT_DAYS, PERSONAL_TOKEN_MAX_DAYS
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
-from services.knowledge_agent.profile import add_grant_spaces
+from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE, add_grant_spaces
 
 TOKEN_HINT_LENGTH = 4
 # The shared bearer table requires an expiry; a personal token that never expires gets this one.
@@ -59,7 +54,7 @@ class KnowledgeAgentGrantConsole:
             "blocked_knowledge_base_ids": self._policy.blocked_knowledge_bases(
                 tenant_id=tenant_id, account_id=account_id
             ),
-            "mcp_url": urls.resource_url(RESOURCE_PATH),
+            "mcp_url": urls.resource_url(KNOWLEDGE_RESOURCE.path),
             "grants": grants,
         }
 
@@ -89,11 +84,11 @@ class KnowledgeAgentGrantConsole:
                 tenant_id=tenant_id,
                 kind="personal",
                 name=name,
-                scopes=[DEFAULT_KNOWLEDGE_AGENT_SCOPE],
+                scopes=[KNOWLEDGE_RESOURCE.default_scope],
                 client_ref=None,
                 expires_at=expires_at,
             )
-            add_grant_spaces(session, grant, space_ids)
+            add_grant_spaces(session, grant_id=grant.id, tenant_id=grant.tenant_id, space_ids=space_ids)
             # The bearer row needs a date; the grant, which is what gets checked, carries "never".
             token = self._tokens.upsert_bearer(session, grant, expires_at or _NEVER_EXPIRES)
             grant.token_hint = token[-TOKEN_HINT_LENGTH:]
@@ -121,7 +116,7 @@ class KnowledgeAgentGrantConsole:
                 .where(KnowledgeAgentGrantSpace.grant_id == grant_id)
                 .execution_options(synchronize_session=False)
             )
-            add_grant_spaces(session, grant, space_ids)
+            add_grant_spaces(session, grant_id=grant.id, tenant_id=grant.tenant_id, space_ids=space_ids)
         return self._live_view(grant_id)
 
     def revoke_grant(self, *, account_id: str, tenant_id: str, role: str | None, grant_id: str) -> None:
@@ -174,7 +169,7 @@ class KnowledgeAgentGrantConsole:
     def _find_grant(session: Session, *, tenant_id: str, grant_id: str, lock: bool = False) -> OAuthGrant:
         statement = sa.select(OAuthGrant).where(
             OAuthGrant.id == grant_id,
-            OAuthGrant.resource == RESOURCE_PATH,
+            OAuthGrant.resource.in_(KNOWLEDGE_RESOURCE.paths),
             OAuthGrant.tenant_id == tenant_id,
             OAuthGrant.revoked_at.is_(None),
         )
@@ -200,7 +195,7 @@ class KnowledgeAgentGrantConsole:
             sa.select(OAuthGrant)
             .where(
                 *where,
-                OAuthGrant.resource == RESOURCE_PATH,
+                OAuthGrant.resource.in_(KNOWLEDGE_RESOURCE.paths),
                 OAuthGrant.revoked_at.is_(None),
                 sa.or_(OAuthGrant.expires_at.is_(None), OAuthGrant.expires_at > now),
             )

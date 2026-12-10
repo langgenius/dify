@@ -23,11 +23,10 @@ from libs.oauth_bearer import BearerAuthenticator, InvalidBearerError, OAuthAcce
 from models.account import Account, AccountStatus, TenantAccountJoin
 from models.knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
 from models.oauth import OAuthAccessToken, OAuthClient, OAuthGrant
-from services.authorization_server.contracts import AuthorizationRedis, Clock, aware
-from services.authorization_server.oauth import sha256_hex
+from services.authorization_server.contracts import AuthorizationRedis, Clock, aware, sha256_hex
 from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
-from services.knowledge_agent.oauth import RESOURCE_PATH
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
+from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 
 _TOUCH_INTERVAL = timedelta(minutes=5)
 
@@ -89,15 +88,15 @@ class KnowledgeAgentBearerAuthentication:
                     KnowledgeAgentWorkspaceSetting.tenant_id == OAuthGrant.tenant_id,
                 )
                 .outerjoin(OAuthClient, OAuthClient.id == OAuthGrant.client_ref)
-                .where(OAuthAccessToken.id == str(context.token_id), OAuthGrant.resource == RESOURCE_PATH)
+                .where(OAuthAccessToken.id == str(context.token_id), OAuthGrant.resource.in_(KNOWLEDGE_RESOURCE.paths))
                 .limit(1)
             ).first()
             if found is None:
                 return invalid
             row, grant, account_status, membership_id, workspace_enabled, registered_name = found
             if (
-                # The bearer cache is keyed by hash and outlives a rotation by up to its lifetime;
-                # the row holds the one bearer that is valid now (none once it is revoked).
+                # Read again here: a rotation since the lookup leaves the row holding another
+                # bearer (none once it is revoked).
                 row.token_hash is None
                 or not secrets.compare_digest(row.token_hash, sha256_hex(token))
                 or grant.revoked_at is not None

@@ -1,19 +1,103 @@
-"""Types, errors and ports shared by the authorization server modules.
+"""Types, errors and ports shared by the authorization server modules, and what a resource registers with.
 
 Nothing here touches the database or Redis, so a resource's own contracts can import it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import hashlib
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from typing import Any, Protocol, overload
+from urllib.parse import urlsplit
 
 ClientMetadataFetcher = Callable[[str], tuple[int, bytes]]
 Clock = Callable[[], datetime]
 
 CONNECTIONS_UNAVAILABLE = "MCP connections are not enabled"
+
+# PostgreSQL partial unique indexes treat NULLs as distinct. Account tokens use
+# a non-null issuer so the active-token uniqueness key remains stable.
+ACCOUNT_ISSUER_SENTINEL = "dify:account"
+
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]", "::1"})
+
+
+class Reach(StrEnum):
+    """Which workspaces a connection covers."""
+
+    WORKSPACE = "workspace"
+    ALL = "all"
+
+
+class ConsentSection(StrEnum):
+    """A server's own field on the consent page; the web shows one component per member."""
+
+    KNOWLEDGE_BASES = "knowledge_bases"
+
+
+@dataclass(frozen=True, slots=True)
+class ConsentForm:
+    """The consent page as data.
+
+    ``reaches``: several let the member pick, the first being the default; one is shown fixed.
+    The access choice is not here: it shows when the resource has more than one scope.
+    """
+
+    reaches: tuple[Reach, ...]
+    sections: tuple[ConsentSection, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceSpec:
+    """The constants of one protected resource.
+
+    ``path`` is what new ``oauth_grants.resource`` rows store; ``aliases`` are older paths that
+    stored grants may still carry. ``scopes`` run from least to most access.
+    """
+
+    path: str
+    aliases: tuple[str, ...]
+    name: str
+    scopes: tuple[str, ...]
+    default_scope: str
+    consent: ConsentForm
+    token_row_client_id: str
+    audit_grant_created: str
+    audit_grant_revoked: str
+
+    @property
+    def paths(self) -> tuple[str, ...]:
+        return (self.path, *self.aliases)
+
+
+class ResourcePolicy(Protocol):
+    """The resource's say in a connection: whether it is offered, what consent covers, what a grant is limited to."""
+
+    def enabled(self) -> bool:
+        """Whether this deployment offers connections to the resource."""
+        ...
+
+    def describe_consent(self, *, account_id: str, tenant_id: str) -> Mapping[str, object]:
+        """The resource's own fields of the consent page, added to the client, scopes and workspace."""
+        ...
+
+    def check_consent(self, *, account_id: str, tenant_id: str, body: Mapping[str, object]) -> object:
+        """The JSON-shaped limits the member approved, or ``AccessError``.
+
+        The limits travel in the authorization code and come back to ``on_grant_created``.
+        """
+        ...
+
+    def on_grant_created(self, *, grant_id: str, tenant_id: str | None, limits: object) -> None:
+        """Store the approved limits of a new grant, in a transaction of its own.
+
+        Called once the grant is committed; ``tenant_id`` None means every workspace. If it
+        raises, the server revokes the grant.
+        """
+        ...
 
 
 class AccessError(Exception):
@@ -103,3 +187,16 @@ def aware(value: datetime | None) -> datetime | None:
     if value is None:
         return None
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+def sha256_hex(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def is_loopback_url(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+        hostname = parts.hostname or ""
+    except ValueError:
+        return False
+    return parts.scheme == "http" and (hostname in _LOOPBACK_HOSTS or f"[{hostname}]" in _LOOPBACK_HOSTS)

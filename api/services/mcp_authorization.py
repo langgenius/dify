@@ -31,8 +31,10 @@ from services.authorization_server.contracts import AuthorizationServerSettings,
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
 from services.authorization_server.tokens import GrantStore
 from services.knowledge_agent import knowledge_agent_policy
-from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
+
+# Prefix of the client ids that dynamic registration issues.
+DCR_CLIENT_ID_PREFIX = "dfokc_"
 
 
 def fetch_client_metadata(url: str) -> tuple[int, bytes]:
@@ -71,7 +73,7 @@ def build_authorization_server(session_maker: sessionmaker[Session]) -> Authoriz
     settings = authorization_server_settings()
     knowledge = ProtectedResource(
         spec=KNOWLEDGE_RESOURCE,
-        policy=KnowledgeAgentResourcePolicy(knowledge_agent_policy(session_maker)),
+        policy=KnowledgeAgentResourcePolicy(policy=knowledge_agent_policy(session_maker), session_maker=session_maker),
         tokens=GrantStore(spec=KNOWLEDGE_RESOURCE, settings=settings, redis_client=redis_client, clock=utcnow),
     )
     return AuthorizationServer(

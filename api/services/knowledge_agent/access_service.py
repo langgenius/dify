@@ -1,8 +1,8 @@
 """Personal agents reading Agent Knowledge Bases as the signed-in member.
 
 Agents sign in through the platform's authorization server or use a personal token. Every bearer is
-a ``dfok_`` row in ``oauth_access_tokens`` linked to one connection (``OAuthGrant``): one account,
-one workspace, the knowledge bases chosen for it. Effective access is re-evaluated on every
+a row in ``oauth_access_tokens`` linked to one connection (``OAuthGrant``): one account, one
+workspace, the knowledge bases chosen for it. Effective access is re-evaluated on every
 request: account, membership, the workspace switch, the knowledge bases' own switches and the
 member's current permissions.
 
@@ -67,7 +67,7 @@ class KnowledgeAgentAccessService:
         )
 
     def authenticate(self, token: str) -> KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure:
-        """The connection a ``dfok_`` bearer stands for, or the status and code to refuse it with."""
+        """The connection a grant-bound bearer stands for, or the status and code to refuse it with."""
         return self._authentication.authenticate(token)
 
     def knowledge_bases_for(

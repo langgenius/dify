@@ -15,7 +15,7 @@ from configs import dify_config
 from core.db.session_factory import session_factory
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
-from services.authorization_server.oauth import is_loopback_url
+from services.authorization_server.contracts import is_loopback_url
 from services.knowledge_agent.access_service import KnowledgeAgentAccessService
 from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy

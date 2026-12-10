@@ -27,10 +27,10 @@ from services.authorization_server.clients import (
     DCR_RATE_WINDOW_SECONDS,
     ClientRegistry,
 )
-from services.authorization_server.contracts import AccessError
-from services.authorization_server.oauth import OAuthError, sha256_hex
+from services.authorization_server.contracts import AccessError, sha256_hex
+from services.authorization_server.oauth import OAuthError
 from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
-from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
+from services.mcp_authorization import DCR_CLIENT_ID_PREFIX
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     SETTINGS,
@@ -232,7 +232,7 @@ def test_a_second_redemption_is_refused_and_revokes_the_grant_and_its_tokens(wor
     assert world.service.authenticate(tokens["access_token"]) == INVALID
     with world.sessions() as session:
         assert session.scalars(select(OAuthRefreshToken)).all() == []
-        row = session.scalar(select(OAuthAccessToken).where(OAuthAccessToken.prefix == "dfok_"))
+        row = session.scalar(select(OAuthAccessToken).where(OAuthAccessToken.prefix == "dfoa_"))
         assert row is not None
         assert row.token_hash is None
         assert row.revoked_at is not None
@@ -517,7 +517,7 @@ def test_refreshing_requires_the_client_to_name_itself(world: World) -> None:
     assert other.value.error == "invalid_grant"
     # None of the refusals spent the refresh token or ended the connection.
     assert isinstance(world.service.authenticate(tokens["access_token"]), KnowledgeAgentPrincipal)
-    assert _refresh(world, tokens, client_id)["access_token"].startswith("dfok_")
+    assert _refresh(world, tokens, client_id)["access_token"].startswith("dfoa_")
 
 
 class _ChunkedBody(httpx.SyncByteStream):

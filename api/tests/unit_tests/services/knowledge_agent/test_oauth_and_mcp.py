@@ -17,7 +17,7 @@ from services.authorization_server.oauth import (
 )
 from services.knowledge_agent.access_service import KnowledgeAgentPrincipal
 from services.knowledge_agent.mcp_server import TOOLS, KnowledgeAgentMcpServer
-from services.knowledge_agent.oauth import DEFAULT_KNOWLEDGE_AGENT_SCOPE, KNOWLEDGE_AGENT_SCOPES
+from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload, KnowledgeFSRetrievalTestResponse
 from tests.helpers.unit.knowledge_agent import (
     FakeKnowledgeDocumentDetail,
@@ -55,10 +55,9 @@ def test_redirect_uris_are_https_or_loopback_and_loopback_ports_may_vary() -> No
 
 
 def test_scopes_resources_and_metadata_urls() -> None:
-    assert parse_requested_scopes(
-        "knowledge:read workspace:write", KNOWLEDGE_AGENT_SCOPES, DEFAULT_KNOWLEDGE_AGENT_SCOPE
-    ) == ["knowledge:read"]
-    assert parse_requested_scopes(None, KNOWLEDGE_AGENT_SCOPES, DEFAULT_KNOWLEDGE_AGENT_SCOPE) == ["knowledge:read"]
+    scopes, default = KNOWLEDGE_RESOURCE.scopes, KNOWLEDGE_RESOURCE.default_scope
+    assert parse_requested_scopes("knowledge:read workspace:write", scopes, default) == ["knowledge:read"]
+    assert parse_requested_scopes(None, scopes, default) == ["knowledge:read"]
     assert same_resource("https://dify.test/mcp/knowledge/", "https://dify.test/mcp/knowledge")
     assert is_client_metadata_url("https://claude.ai/oauth/client.json")
     assert not is_client_metadata_url("https://claude.ai/")

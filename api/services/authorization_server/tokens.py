@@ -22,14 +22,20 @@ from redis.exceptions import RedisError
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
+from constants.oauth_bearer import REFRESH_TOKEN_PREFIX, TokenType
 from libs.oauth_bearer import invalidate_oauth_token_cache
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
 from models.oauth import OAuthAccessToken, OAuthGrant, OAuthRefreshToken
 from repositories.oauth_grant_repository import revoke_oauth_grant
-from services.authorization_server.contracts import AuthorizationRedis, AuthorizationServerSettings, Clock
-from services.authorization_server.oauth import ACCESS_TOKEN_TTL_SECONDS, sha256_hex
-from services.authorization_server.profile import ResourceSpec
-from services.oauth_device_contracts import ACCOUNT_ISSUER_SENTINEL
+from services.authorization_server.contracts import (
+    ACCOUNT_ISSUER_SENTINEL,
+    AuthorizationRedis,
+    AuthorizationServerSettings,
+    Clock,
+    ResourceSpec,
+    sha256_hex,
+)
+from services.authorization_server.oauth import ACCESS_TOKEN_TTL_SECONDS
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +125,7 @@ class GrantStore:
 
     def upsert_bearer(self, session: Session, grant: OAuthGrant, expires_at: datetime) -> str:
         """One bearer row per connection, rotated in place like the device-flow tokens."""
-        token = f"{self._spec.access_token_prefix}{secrets.token_urlsafe(32)}"
+        token = f"{TokenType.OAUTH_ACCOUNT.prefix}{secrets.token_urlsafe(32)}"
         row = session.scalar(sa.select(OAuthAccessToken).where(OAuthAccessToken.grant_id == grant.id).with_for_update())
         previous_hash = row.token_hash if row else None
         if row is None:
@@ -128,7 +134,7 @@ class GrantStore:
                 subject_email=account.email if account else "",
                 client_id=self._spec.token_row_client_id,
                 device_label=self._token_row_label(session, grant),
-                prefix=self._spec.access_token_prefix,
+                prefix=TokenType.OAUTH_ACCOUNT.prefix,
                 expires_at=expires_at,
                 subject_issuer=ACCOUNT_ISSUER_SENTINEL,
                 account_id=grant.account_id,
@@ -166,7 +172,7 @@ class GrantStore:
         """Rotate the access token, add a refresh token and return the RFC 6749 token response."""
         now = self._now()
         access_token = self.upsert_bearer(session, grant, now + timedelta(seconds=ACCESS_TOKEN_TTL_SECONDS))
-        refresh_token = f"{self._spec.refresh_token_prefix}{secrets.token_urlsafe(32)}"
+        refresh_token = f"{REFRESH_TOKEN_PREFIX}{secrets.token_urlsafe(32)}"
         session.add(
             OAuthRefreshToken(
                 grant_id=grant.id,

@@ -9,9 +9,9 @@ from hashlib import sha256
 from typing import Protocol
 
 from machinery.context import RequestContext
+from services.authorization_server.contracts import ACCOUNT_ISSUER_SENTINEL
 from services.entities.account_entities import AccountSnapshot
 from services.oauth_device_contracts import (
-    ACCOUNT_ISSUER_SENTINEL,
     DEFAULT_POLL_INTERVAL_SECONDS,
     DEVICE_FLOW_TTL_SECONDS,
     AccessDeniedError,
