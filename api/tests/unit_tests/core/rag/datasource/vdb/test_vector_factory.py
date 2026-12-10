@@ -7,6 +7,7 @@ import types
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from importlib.metadata import EntryPoint, EntryPoints
+from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, override
 from unittest.mock import MagicMock, patch
@@ -21,6 +22,7 @@ from core.rag.datasource.vdb.vector_type import VectorType
 from core.rag.embedding.embedding_base import Embeddings, MultimodalEmbeddingInput
 from core.rag.models.document import Document
 from enums.creator import CreatorUserRole
+from extensions.storage.opendal_storage import OpenDALStorage
 from extensions.storage.storage_type import StorageType
 from models.dataset import Dataset, Whitelist
 from models.model import UploadFile
@@ -293,6 +295,16 @@ def vector_factory_module() -> Iterator[types.ModuleType]:
     finally:
         # The registry cache outlives each test and must be cleared explicitly.
         reg.clear_vector_factory_cache()
+
+
+@pytest.fixture
+def local_storage(
+    vector_factory_module: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> OpenDALStorage:
+    """Bind a real filesystem-backed OpenDALStorage runner to ``vector_factory_module.storage``."""
+    runner = OpenDALStorage(scheme="fs", root=str(tmp_path))
+    monkeypatch.setattr(vector_factory_module.storage, "storage_runner", runner, raising=False)
+    return runner
 
 
 def test_gen_index_struct_dict(vector_factory_module: types.ModuleType) -> None:
@@ -637,7 +649,7 @@ def test_create_skips_empty_text_documents_before_embedding(vector_factory_modul
 
 
 def test_create_multimodal_filters_missing_uploads(
-    vector_factory_module: types.ModuleType, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    vector_factory_module: types.ModuleType, local_storage: OpenDALStorage, sqlite_session: Session
 ) -> None:
     upload_file = UploadFile(
         tenant_id=str(uuid4()),
@@ -664,7 +676,7 @@ def test_create_multimodal_filters_missing_uploads(
         dataset=dataset,
         session=sqlite_session,
     )
-    monkeypatch.setattr(vector_factory_module.storage, "load_once", lambda _key: b"abc")
+    local_storage.save(upload_file.key, b"abc")
 
     docs = [
         Document(
@@ -947,7 +959,7 @@ def test_vector_delegation_methods(vector_factory_module: types.ModuleType) -> N
 
 
 def test_search_by_file_uses_pre_authorized_file_key(
-    vector_factory_module: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+    vector_factory_module: types.ModuleType, local_storage: OpenDALStorage
 ) -> None:
     embeddings = _InMemoryEmbeddings()
     processor = _InMemoryVectorProcessor()
@@ -967,18 +979,12 @@ def test_search_by_file_uses_pre_authorized_file_key(
         embeddings=[matching_vector, matching_vector, [999.0]],
     )
 
-    loaded_keys: list[str] = []
-
-    def fake_load_once(key: str) -> bytes:
-        loaded_keys.append(key)
-        return b"file-bytes"
-
-    monkeypatch.setattr(vector_factory_module.storage, "load_once", fake_load_once)
+    local_storage.save("blob-key", b"file-bytes")
+    local_storage.save("other-key", b"other-bytes-value")
 
     result = vector.search_by_file(file_id="file-id", file_key="blob-key", top_k=1)
 
     assert result == [matching_doc_1]
-    assert loaded_keys == ["blob-key"]
     assert embeddings.multimodal_queries == [
         MultimodalEmbeddingInput(
             content=expected_b64,
