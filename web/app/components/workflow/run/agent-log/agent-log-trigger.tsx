@@ -1,27 +1,14 @@
 import type { AgentLogItemWithChildren, NodeTracing } from '@/types/workflow'
 import { useTranslation } from 'react-i18next'
-import { BlockEnum } from '@/app/components/workflow/types'
-import LargeDataAlert from '@/app/components/workflow/variable-inspect/large-data-alert'
-import { ActionLogCount } from './agent-log-item'
 
 type AgentLogTriggerProps = {
   nodeInfo: NodeTracing
-  onShowAgentOrToolLog?: (detail?: AgentLogItemWithChildren) => void
+  onShowAgentOrToolLog: (detail?: AgentLogItemWithChildren) => void
 }
 export function AgentLogTrigger({ nodeInfo, onShowAgentOrToolLog }: AgentLogTriggerProps) {
-  const { t } = useTranslation(['runLog', 'workflowAgent', 'workflowDebug'])
+  const { t } = useTranslation(['runLog', 'workflowAgent'])
   const { agentLog, execution_metadata } = nodeInfo
   const agentStrategy = execution_metadata?.tool_info?.agent_strategy
-  const rawLog = execution_metadata?.agent_log
-  const history = Array.isArray(rawLog) ? undefined : rawLog
-  if (!onShowAgentOrToolLog) return null
-  if (!agentLog?.length) {
-    return history?.action_logs_truncated && !history.action_logs?.length ? (
-      <LargeDataAlert textHasNoExport />
-    ) : null
-  }
-
-  const isAgentV2 = nodeInfo.node_type === BlockEnum.AgentV2 || !!history?.action_logs
 
   return (
     <button
@@ -30,7 +17,7 @@ export function AgentLogTrigger({ nodeInfo, onShowAgentOrToolLog }: AgentLogTrig
       onClick={() => {
         onShowAgentOrToolLog({
           message_id: nodeInfo.id,
-          children: agentLog,
+          children: agentLog || [],
         } as AgentLogItemWithChildren)
       }}
     >
@@ -38,16 +25,7 @@ export function AgentLogTrigger({ nodeInfo, onShowAgentOrToolLog }: AgentLogTrig
         {t(($) => $['nodes.agent.strategy.label'], { ns: 'workflowAgent' })}
       </div>
       <div className="flex items-center ps-3 pe-2 pt-1 pb-1.5">
-        {isAgentV2 ? (
-          <div className="grow system-xs-medium text-text-secondary">
-            <ActionLogCount count={agentLog.length} />
-            {history?.action_logs_truncated && (
-              <div className="system-xs-regular text-text-tertiary">
-                {t(($) => $['debug.variableInspect.largeDataNoExport'], { ns: 'workflowDebug' })}
-              </div>
-            )}
-          </div>
-        ) : agentStrategy ? (
+        {agentStrategy ? (
           <div className="grow system-xs-medium text-text-secondary">{agentStrategy}</div>
         ) : (
           <div className="grow" />

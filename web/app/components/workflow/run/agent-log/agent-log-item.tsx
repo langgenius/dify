@@ -7,10 +7,7 @@ import BlockIcon from '@/app/components/workflow/block-icon'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import NodeStatusIcon from '@/app/components/workflow/nodes/_base/components/node-status-icon'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
-import StatusContainer from '@/app/components/workflow/run/status-container'
 import { BlockEnum } from '@/app/components/workflow/types'
-
-export const ActionLogCount = ({ count }: { count: number }) => <>{`${count} Action Logs`}</>
 
 type AgentLogItemProps = {
   item: AgentLogItemWithChildren
@@ -23,7 +20,7 @@ const AgentLogItem = ({ item, onShowAgentOrToolLog }: AgentLogItemProps) => {
   const toolIcon = useMemo(() => {
     const icon = metadata?.icon
 
-    if (icon) {
+    if (typeof icon === 'string' && icon) {
       if (icon.includes('http')) return icon
 
       return getIconUrl(icon)
@@ -33,8 +30,7 @@ const AgentLogItem = ({ item, onShowAgentOrToolLog }: AgentLogItemProps) => {
   }, [getIconUrl, metadata?.icon])
 
   const mergeStatus = useMemo(() => {
-    if (status === 'start' || status === 'started') return 'running'
-    if (status === 'cancelled' || status === 'not_executed') return 'stopped'
+    if (status === 'start') return 'running'
 
     return status
   }, [status])
@@ -91,7 +87,7 @@ const AgentLogItem = ({ item, onShowAgentOrToolLog }: AgentLogItemProps) => {
                   aria-hidden="true"
                   className="me-1 i-ri-list-view size-4 shrink-0 text-components-button-tertiary-text"
                 />
-                <ActionLogCount count={children.length} />
+                {`${children.length} Action Logs`}
               </div>
               <div className="flex">
                 <span
@@ -101,7 +97,6 @@ const AgentLogItem = ({ item, onShowAgentOrToolLog }: AgentLogItemProps) => {
               </div>
             </Button>
           )}
-          {item.error && <StatusContainer status={mergeStatus}>{item.error}</StatusContainer>}
           {data && (
             <CodeEditor
               readOnly

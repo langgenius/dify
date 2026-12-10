@@ -4,7 +4,7 @@ import { BlockEnum } from '@/app/components/workflow/types'
 import format from '..'
 
 const createTrace = (
-  agentLog: NonNullable<NodeTracing['execution_metadata']>['agent_log'],
+  agentLog: AgentLogItem[],
   nodeType: BlockEnum = BlockEnum.Agent,
 ): NodeTracing =>
   createNodeTracing({
@@ -51,38 +51,6 @@ describe('agent format log', () => {
         ],
       }),
     ])
-  })
-
-  it.each([BlockEnum.Agent, BlockEnum.AgentV2])(
-    'restores tool actions from %s execution metadata in call order',
-    (nodeType) => {
-      const actions = [
-        {
-          message_id: 'call-1',
-          label: 'Lookup',
-          data: { tool_input: 'Paris', tool_output: 'France' },
-          status: 'succeeded',
-          error: null,
-          metadata: { agent_node_version: '2', kind: 'tool', attempt: 0 },
-        },
-        {
-          message_id: 'call-2',
-          label: 'Lookup',
-          data: { tool_input: 'Tokyo', tool_output: '' },
-          status: 'failed',
-          error: 'Timed out',
-        },
-      ]
-      const [result] = format([createTrace({ action_logs: actions }, nodeType)])
-
-      expect(result!.agentLog).toEqual(actions)
-    },
-  )
-
-  it('leaves older Agent V2 executions without saved actions empty', () => {
-    const [result] = format([createTrace({ agent_backend: {} })])
-
-    expect(result!.agentLog).toEqual([])
   })
 
   it('should remove one-step circle log entries', () => {

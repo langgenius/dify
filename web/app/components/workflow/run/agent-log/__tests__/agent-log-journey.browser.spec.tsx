@@ -6,7 +6,6 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { BlockEnum } from '../../../types'
 import { useLogs } from '../../hooks'
-import TracingPanel from '../../tracing-panel'
 import { AgentLogTrigger } from '../agent-log-trigger'
 import AgentResultPanel from '../agent-result-panel'
 
@@ -126,121 +125,20 @@ it('expands and collapses readable log data together with its nested-action cont
   await expect.element(actions).not.toBeInTheDocument()
 })
 
-it('hides the details button and notice for empty, untruncated history', async () => {
-  const screen = await setup(trace({ agentLog: [] }))
-  await expect
-    .element(screen.getByRole('button', { name: /runLog.detail/ }))
-    .not.toBeInTheDocument()
-  await expect
-    .element(screen.getByText('workflowDebug.debug.variableInspect.largeDataNoExport'))
-    .not.toBeInTheDocument()
-})
-
-it('shows only a notice when no historical actions fit within the limit', async () => {
-  onTestFinished(guardUnexpectedFetch())
-  const { queryClient, wrapper: Providers } = createConsoleQueryWrapper()
-  onTestFinished(() => queryClient.clear())
-  const node = trace({
-    title: 'Research agent',
-    execution_metadata: { agent_log: { action_logs_truncated: true } },
-  })
-  const screen = await render(
-    <Providers>
-      <TracingPanel list={[node]} />
-    </Providers>,
+it('opens an empty strategy view when a run has no strategy metadata or action logs', async () => {
+  const screen = await setup(
+    trace({
+      agentLog: undefined,
+      execution_metadata: { total_tokens: 0, total_price: 0, currency: 'USD' },
+    }),
   )
-
-  await screen.getByRole('button', { name: /Research agent/ }).click()
+  const trigger = screen.getByRole('button', { name: /runLog.detail/ })
+  await trigger.click()
+  await expect.element(screen.getByRole('navigation')).toBeVisible()
   await expect
-    .element(screen.getByText('workflowDebug.debug.variableInspect.largeDataNoExport'))
-    .toBeVisible()
-  await expect
-    .element(screen.getByRole('button', { name: /runLog.detail/ }))
+    .element(screen.getByRole('button', { name: '1 Action Logs' }))
     .not.toBeInTheDocument()
-})
-
-it('opens a historical Agent V2 tool failure from the run trace', async () => {
-  onTestFinished(guardUnexpectedFetch())
-  const { queryClient, wrapper: Providers } = createConsoleQueryWrapper()
-  onTestFinished(() => queryClient.clear())
-  const node = trace({
-    title: 'Research agent',
-    execution_metadata: {
-      total_tokens: 0,
-      total_price: 0,
-      currency: 'USD',
-      agent_log: {
-        action_logs_truncated: true,
-        action_logs: [
-          {
-            message_id: 'tool-1',
-            label: 'Search documents',
-            status: 'failed',
-            error: 'Search timed out',
-            data: { tool_input: 'Paris', tool_output: 'No matches' },
-          },
-        ],
-      },
-    },
-  })
-  const screen = await render(
-    <Providers>
-      <TracingPanel list={[node]} />
-    </Providers>,
-  )
-
-  await screen.getByRole('button', { name: /Research agent/ }).click()
-  await expect.element(screen.getByRole('button', { name: /1 Action Logs/ })).toBeVisible()
-  await expect
-    .element(screen.getByText('workflowDebug.debug.variableInspect.largeDataNoExport'))
-    .toBeVisible()
-  await screen.getByRole('button', { name: /runLog.detail/ }).click()
-  await screen.getByText('Search documents', { exact: true }).click()
-  await expect.element(screen.getByText('Search timed out')).toBeVisible()
-  await expect.element(screen.getByText('"tool_input"')).toBeVisible()
-  await expect.element(screen.getByText('"Paris"')).toBeVisible()
-  await expect.element(screen.getByText('"tool_output"')).toBeVisible()
-  await expect.element(screen.getByText('"No matches"')).toBeVisible()
-})
-
-it('renders a warning icon and styled error banner for not_executed tool calls', async () => {
-  onTestFinished(guardUnexpectedFetch())
-  const { queryClient, wrapper: Providers } = createConsoleQueryWrapper()
-  onTestFinished(() => queryClient.clear())
-  const node = trace({
-    title: 'Quota agent',
-    execution_metadata: {
-      total_tokens: 0,
-      total_price: 0,
-      currency: 'USD',
-      agent_log: {
-        action_logs: [
-          {
-            message_id: 'tool-quota',
-            label: 'Run shell',
-            status: 'not_executed',
-            error: 'Call limit reached (3 per run). This request was not executed.',
-            data: { tool_input: 'ls', tool_output: '' },
-          },
-        ],
-      },
-    },
-  })
-  const screen = await render(
-    <Providers>
-      <TracingPanel list={[node]} />
-    </Providers>,
-  )
-
-  await screen.getByRole('button', { name: /Quota agent/ }).click()
-  await screen.getByRole('button', { name: /runLog.detail/ }).click()
-  const rowButton = screen.getByRole('button', { name: /Run shell/ })
-  await expect.element(rowButton).toBeVisible()
-  expect(rowButton.element().querySelector('.i-ri-alert-fill')).not.toBeNull()
-  await rowButton.click()
-  const statusBanner = screen.getByRole('status')
-  await expect
-    .element(statusBanner)
-    .toHaveTextContent('Call limit reached (3 per run). This request was not executed.')
-  await expect.element(statusBanner).toHaveClass('bg-workflow-display-warning-bg')
+  await expect.element(screen.getByRole('textbox')).not.toBeInTheDocument()
+  await screen.getByRole('button', { name: 'AGENT', exact: true }).click()
+  await expect.element(trigger).toBeVisible()
 })

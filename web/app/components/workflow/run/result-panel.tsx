@@ -20,7 +20,6 @@ import MetaData from './meta'
 import RetryLogTrigger from './retry-log/retry-log-trigger'
 import StatusPanel from './status'
 import { getRunStatusPresentation } from './status-presentation'
-import { supportsAgentLog } from './utils/format-log/agent'
 
 export type ResultPanelProps = {
   nodeInfo?: NodeTracing
@@ -98,6 +97,8 @@ const ResultPanel = ({
   const isIterationNode = nodeInfo?.node_type === BlockEnum.Iteration && !!nodeInfo?.details?.length
   const isLoopNode = nodeInfo?.node_type === BlockEnum.Loop && !!nodeInfo?.details?.length
   const isRetryNode = hasRetryNode(nodeInfo?.node_type) && !!nodeInfo?.retryDetail?.length
+  const isAgentNode = nodeInfo?.node_type === BlockEnum.Agent && !!nodeInfo?.agentLog?.length
+  const isToolNode = nodeInfo?.node_type === BlockEnum.Tool && !!nodeInfo?.agentLog?.length
   const isExternalWait = external_wait || (Boolean(externalInvocationId) && status === 'paused')
   const { displayStatus, staticExternalWait } = getRunStatusPresentation({
     status,
@@ -140,7 +141,7 @@ const ResultPanel = ({
         {isRetryNode && onShowRetryDetail && (
           <RetryLogTrigger nodeInfo={nodeInfo} onShowRetryResultList={onShowRetryDetail} />
         )}
-        {nodeInfo && supportsAgentLog(nodeInfo.node_type) && (
+        {(isAgentNode || isToolNode) && handleShowAgentOrToolLog && (
           <AgentLogTrigger nodeInfo={nodeInfo} onShowAgentOrToolLog={handleShowAgentOrToolLog} />
         )}
       </div>
