@@ -14,4 +14,4 @@ Mark cut details with `data.tool_input_truncated` and `data.tool_output_truncate
 
 ## Risks and trade-offs
 
-Free text can contain unrecognized secrets. Restrict history to existing trace permissions and redact known credential patterns. Very small budgets may omit entire calls. Lowering a limit affects new executions only.
+Free text can contain unrecognized secrets. Restrict history to existing trace permissions and redact known credential patterns. Very small budgets may omit entire calls. When the count cap or the byte limit cannot hold every call, the earliest calls are kept, so the last attempt can be dropped; the default limits make this rare. Lowering a limit affects new executions only.
