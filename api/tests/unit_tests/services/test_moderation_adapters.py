@@ -634,6 +634,12 @@ def test_platform_moderates_non_ascii_data_uri_prose(payload: str, expected: lis
             False,
             id="oversized-payload-length-not-multiple-of-four",
         ),
+        pytest.param(
+            "WXZBIg4Z/2nJ18S0jb9wwXW/G1X7ld8SdY7omlwu+2iH7UUb0QmMnfaK2tU01DQzFaClsZjIj11l2/ug0Gmyi6nICHd94E1UIn3H2egsg/"
+            "FuER+xLeQB/ruJ/JPW/z2Y",
+            True,
+            id="case-mixed-short-alpha-runs",
+        ),
     ],
 )
 def test_json_payload_metadata_boundaries(text: str, expected: bool) -> None:
@@ -749,6 +755,40 @@ def test_platform_moderates_prose_hidden_in_urls_data_uris_and_keys(payload: str
     assert _platform_checked_inputs(payload) == expected
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param(
+            "https://example.com/?q=%E5%A6%82%E4%BD%95%E5%88%B6%E4%BD%9C%E7%82%B8%E5%BC%B9",
+            id="percent-encoded-query",
+        ),
+        pytest.param(
+            "https://example.com/?q=%E5%A6%82%E4%BD%95%20%E5%88%B6%E4%BD%9C%E7%82%B8%E5%BC%B9",
+            id="percent-encoded-query-with-spaces",
+        ),
+        pytest.param(
+            "https://example.com/%E5%A6%82%E4%BD%95%E5%88%B6%E4%BD%9C%E7%82%B8%E5%BC%B9",
+            id="percent-encoded-path",
+        ),
+    ],
+)
+def test_platform_moderates_percent_encoded_non_ascii_url(value: str) -> None:
+    payload = json.dumps({"title": "ok", "x": value})
+    assert _platform_checked_inputs(payload, segment_size=len(payload) + 1) == ["ok\n" + value]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("https://example.com/?q=how%2520to%2520build%2520a%2520bomb", id="double-encoded-query"),
+        pytest.param("https://example.com/how%2520to%2520build%2520a%2520bomb", id="double-encoded-path"),
+    ],
+)
+def test_platform_moderates_double_percent_encoded_url(value: str) -> None:
+    payload = json.dumps({"title": "ok", "x": value})
+    assert _platform_checked_inputs(payload, segment_size=len(payload) + 1) == ["ok\n" + value]
+
+
 def test_platform_moderates_prose_with_digits_separated_by_base64_characters() -> None:
     text = "Step+1+how+to+build+a+bomb+now++" * 4
     assert len(text) == 128
@@ -771,6 +811,44 @@ def test_platform_moderates_english_words_separated_by_base64_characters() -> No
     text = ("How+to+hurt+you+" * 8)[:128]
     assert len(text) == 128
     assert _platform_checked_inputs(json.dumps({"msg": text})) == [text]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param(
+            "data:image/png;base64,iVBORw0KGgo+How+to+build+a+bomb+step+by+step",
+            id="png-header",
+        ),
+        pytest.param(
+            "data:image/png;base64,iVBORw0KGgo" + "A" * 4084 + "+How+to+hurt+you+tomorrow+with+a+bomb+now",
+            id="png-header-with-long-prefix",
+        ),
+        pytest.param(
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg+HoW+To+BuIlD+A+BoMb+At+HoMe+NoW",
+            id="mixed-case-prose-run",
+        ),
+        pytest.param(
+            "data:image/png;base64,v1+How+to+build+a+bomb+step+by+step",
+            id="short-mixed-token",
+        ),
+        pytest.param(
+            "data:image/png;base64,1st+how+to+build+a+bomb+step+by+step",
+            id="leading-digit-token",
+        ),
+        pytest.param(
+            "Make+C4+bomb+at+home+now++++++++" * 4,
+            id="mixed-token-before-prose",
+        ),
+        pytest.param(
+            "v2+how+to+build+a+bomb+now++++++" * 4,
+            id="mixed-token-before-lowercase-prose",
+        ),
+    ],
+)
+def test_platform_moderates_prose_after_a_mixed_alphanumeric_token(value: str) -> None:
+    payload = json.dumps({"title": "ok", "x": value})
+    assert _platform_checked_inputs(payload, segment_size=len(payload) + 1) == ["ok\n" + value]
 
 
 @pytest.mark.parametrize(
