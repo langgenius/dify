@@ -123,6 +123,9 @@ const formatEmailSenderInputs = (
   }
 }
 
+const EMPTY_NODES_OUTPUT_VARS: NodeOutPutVar[] = []
+const EMPTY_NODES: Node[] = []
+
 const EmailSenderContent = ({
   nodeId,
   deliveryId,
@@ -131,8 +134,8 @@ const EmailSenderContent = ({
   config,
   formContent,
   formInputs,
-  nodesOutputVars = [],
-  availableNodes = [],
+  nodesOutputVars = EMPTY_NODES_OUTPUT_VARS,
+  availableNodes = EMPTY_NODES,
 }: EmailSenderContentProps) => {
   const { t } = useTranslation(['common', 'workflow', 'workflowHumanInput'])
   const { data: userProfileEmail } = useSuspenseQuery({

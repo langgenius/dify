@@ -36,11 +36,14 @@ vi.mock('@/app/components/workflow/nodes/_base/components/variable/var-reference
   ),
 }))
 
+const EMPTY_RECIPIENTS: HumanInputV2Recipient[] = []
+const ignoreValue = () => {}
+
 const Harness = ({
-  initial = [],
+  initial = EMPTY_RECIPIENTS,
   readonly = false,
   isTriggerMode = false,
-  observe = () => {},
+  observe = ignoreValue,
 }: {
   initial?: HumanInputV2Recipient[]
   readonly?: boolean

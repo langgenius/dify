@@ -21,14 +21,17 @@ type Props = {
   canDrag?: boolean
 }
 
+const acceptChange = () => true
+const EMPTY_VAR_KEYS: string[] = []
+
 const VarItem = ({
   className,
   readonly,
   payload,
-  onChange = () => true,
+  onChange = acceptChange,
   onRemove = noop,
   rightContent,
-  varKeys = [],
+  varKeys = EMPTY_VAR_KEYS,
   showLegacyBadge = false,
   canDrag,
 }: Props) => {

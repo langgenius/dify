@@ -4899,11 +4899,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/human-input-v2/__tests__/recipients.spec.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/nodes/human-input-v2/components/debug-mode.tsx": {
     "dify/feature-boundary": {
       "count": 1
@@ -4945,9 +4940,6 @@
     }
   },
   "web/app/components/workflow/nodes/human-input/components/delivery-method/test-email-sender.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 2
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -5052,11 +5044,6 @@
   "web/app/components/workflow/nodes/knowledge-retrieval/components/metadata/condition-list/condition-variable-selector.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 3
-    }
-  },
-  "web/app/components/workflow/nodes/knowledge-retrieval/components/metadata/condition-list/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 2
     }
   },
   "web/app/components/workflow/nodes/knowledge-retrieval/components/metadata/metadata-trigger.tsx": {
@@ -5175,9 +5162,6 @@
   "web/app/components/workflow/nodes/loop/components/condition-wrap.tsx": {
     "react/jsx-no-useless-fragment": {
       "count": 1
-    },
-    "react/no-object-type-as-default-prop": {
-      "count": 2
     }
   },
   "web/app/components/workflow/nodes/loop/components/loop-variables/form-item.tsx": {
@@ -5252,11 +5236,6 @@
   },
   "web/app/components/workflow/nodes/start-placeholder/panel.tsx": {
     "typescript/no-floating-promises": {
-      "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/start/components/var-item.tsx": {
-    "react/no-object-type-as-default-prop": {
       "count": 2
     }
   },

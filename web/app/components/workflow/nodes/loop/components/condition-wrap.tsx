@@ -53,6 +53,9 @@ type Props = {
 
 export type ConditionWrapProps = Props
 
+const EMPTY_NODES: Node[] = []
+const EMPTY_NODES_OUTPUT_VARS: NodeOutPutVar[] = []
+
 const ConditionWrap = ({
   isSubVariable,
   conditionId,
@@ -68,8 +71,8 @@ const ConditionWrap = ({
   handleRemoveSubVariableCondition,
   handleUpdateSubVariableCondition,
   handleToggleSubVariableConditionLogicalOperator,
-  availableNodes = [],
-  availableVars = [],
+  availableNodes = EMPTY_NODES,
+  availableVars = EMPTY_NODES_OUTPUT_VARS,
 }: Props) => {
   const { t } = useTranslation(['workflowLogic'])
 

@@ -7,13 +7,18 @@ type ConditionListProps = {
   disabled?: boolean
 } & Omit<MetadataShape, 'handleAddCondition'>
 
+const EMPTY_METADATA_LIST: NonNullable<MetadataShape['metadataList']> = []
+const DEFAULT_METADATA_FILTERING_CONDITIONS: NonNullable<
+  MetadataShape['metadataFilteringConditions']
+> = {
+  conditions: [],
+  logical_operator: LogicalOperator.and,
+}
+
 const ConditionList = ({
   disabled,
-  metadataList = [],
-  metadataFilteringConditions = {
-    conditions: [],
-    logical_operator: LogicalOperator.and,
-  },
+  metadataList = EMPTY_METADATA_LIST,
+  metadataFilteringConditions = DEFAULT_METADATA_FILTERING_CONDITIONS,
   handleRemoveCondition,
   handleToggleConditionLogicalOperator,
   handleUpdateCondition,
