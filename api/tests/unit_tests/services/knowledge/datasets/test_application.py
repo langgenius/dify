@@ -29,6 +29,7 @@ from services.knowledge.datasets.member_access import (
 from services.knowledge.datasets.retrieval import retrieval_methods
 from services.knowledge.entities.datasets import DatasetCleanupRecord, DatasetPage
 from services.knowledge.entities.resource_scope import DatasetRef
+from tests.helpers.unit.services.dataset_records import make_dataset_record
 
 CONTEXT = RequestContext("request", None, "actor", "tenant")
 
@@ -552,7 +553,7 @@ def test_member_access_use_cases_require_rbac(
         vector_store="milvus",
         tidb_fulltext=False,
     )
-    records = [{"id": "dataset", "permission": "only_me"}]
+    records = [make_dataset_record("dataset", permission="only_me")]
 
     with pytest.raises(DatasetMemberAccessRequiresRBACError):
         service.replace_member_access(
@@ -560,7 +561,7 @@ def test_member_access_use_cases_require_rbac(
         )
     service.attach_member_access(CONTEXT, records)
 
-    assert records == [{"id": "dataset", "permission": "only_me"}]
+    assert records == [make_dataset_record("dataset", permission="only_me")]
     assert member_access.mock_calls == []
     access.require_accessible.assert_not_called()
 
@@ -569,8 +570,8 @@ def test_attach_member_access_replaces_the_legacy_permission(
     service: DatasetApplicationService, member_access: Mock
 ) -> None:
     records = [
-        {"id": "a", "created_by": "creator", "maintainer": None, "permission": "all_team_members"},
-        {"id": "b", "created_by": "creator", "maintainer": None, "permission": "all_team_members"},
+        make_dataset_record("a", permission="all_team_members", created_by="creator"),
+        make_dataset_record("b", permission="all_team_members", created_by="creator"),
     ]
     member_access.whitelists.return_value = {
         "a": DatasetWhitelist(False, ("creator",), ()),
@@ -581,16 +582,16 @@ def test_attach_member_access_replaces_the_legacy_permission(
 
     member_access.whitelists.assert_called_once_with(CONTEXT, ["a", "b"])
     assert [record["permission"] for record in records] == ["only_me", "partial_members"]
-    assert [record["partial_member_list"] for record in records] == [None, ["creator", "x"]]
+    assert [record.get("partial_member_list") for record in records] == [None, ["creator", "x"]]
 
 
 def test_attach_member_access_fails_when_rbac_omits_a_dataset(
     service: DatasetApplicationService, member_access: Mock
 ) -> None:
-    member_access.whitelists.return_value = {}
+    member_access.whitelists.return_value = dict[str, DatasetWhitelist]()
 
     with pytest.raises(DatasetMemberAccessUnavailableError):
-        service.attach_member_access(CONTEXT, [{"id": "a", "created_by": "creator", "maintainer": None}])
+        service.attach_member_access(CONTEXT, [make_dataset_record("a", created_by="creator")])
 
 
 def test_attach_member_access_skips_rbac_for_an_empty_page(

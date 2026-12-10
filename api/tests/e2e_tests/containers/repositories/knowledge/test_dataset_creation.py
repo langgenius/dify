@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from queue import Queue
 from typing import NoReturn
+from unittest.mock import create_autospec
 from uuid import uuid4
 
 import pytest
@@ -23,6 +24,7 @@ from repositories.knowledge.rag_pipeline_repository import SQLAlchemyPipelineDsl
 from services.knowledge.dataset_access import AccessibleDataset, DatasetAccessSnapshot
 from services.knowledge.datasets.application import (
     DatasetApplicationService,
+    DatasetMemberAccessGateway,
 )
 from services.knowledge.datasets.contracts import (
     DatasetCreateMutation,
@@ -420,6 +422,7 @@ def test_creator_access_failure_compensates_committed_dataset(
         mutations=repository,
         models=_UnusedDatasetModels(),
         cleanup_dataset=cleanups.append,
+        member_access=create_autospec(DatasetMemberAccessGateway, instance=True, spec_set=True),
         rbac_enabled=True,
         service_api_url="http://service-api.test",
         vector_store=None,
