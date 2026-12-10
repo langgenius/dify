@@ -9,6 +9,7 @@ import string
 from base64 import b64decode
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Never
+from urllib.parse import unquote
 
 from core.extension.api_based_extension_requestor import APIBasedExtensionPoint, APIBasedExtensionRequestor
 from core.moderation.base import Moderation, ModerationInputsResult, ModerationOutputsResult
@@ -207,13 +208,47 @@ def prompt_text(prompt_messages: Sequence[PromptMessage]) -> str:
 
 _URL_SCHEMES = ("http://", "https://", "ftp://")
 _URL_METADATA_MAX_LENGTH = 1024
-_URL_WORD_SEPARATORS = frozenset("-_.~+/=&?%#;:@!$'()*,[]")
 _URL_SCHEME_SEPARATORS = frozenset("/?#")
+_URL_HOST_PROSE_MIN_LABELS = 4
+_URL_PATH_PROSE_MIN_WORDS = 4
+_URL_PATH_PROSE_MIN_SEGMENTS = 4
 
-_DATA_URL_BINARY_MEDIA_TYPES = frozenset({"application/octet-stream", "application/pdf"})
-_DATA_URL_BINARY_MEDIA_TYPE_PREFIXES = ("image/", "audio/", "video/", "font/")
-_DATA_URL_MEDIA_TYPE_MAX_LENGTH = 64
-_MEDIA_TYPE_TOKEN_CHARS = frozenset(string.ascii_letters + string.digits + "!#$&^_.+-")
+_DATA_URL_BINARY_MEDIA_TYPES = frozenset(
+    {
+        "application/octet-stream",
+        "application/pdf",
+        "audio/aac",
+        "audio/flac",
+        "audio/mp4",
+        "audio/mpeg",
+        "audio/ogg",
+        "audio/wav",
+        "audio/webm",
+        "audio/x-wav",
+        "font/collection",
+        "font/otf",
+        "font/sfnt",
+        "font/ttf",
+        "font/woff",
+        "font/woff2",
+        "image/avif",
+        "image/bmp",
+        "image/gif",
+        "image/jpeg",
+        "image/jpg",
+        "image/png",
+        "image/tiff",
+        "image/vnd.microsoft.icon",
+        "image/webp",
+        "image/x-icon",
+        "video/mp4",
+        "video/mpeg",
+        "video/ogg",
+        "video/quicktime",
+        "video/webm",
+        "video/x-msvideo",
+    }
+)
 
 _BASE64_DATA_CHARS = frozenset(string.ascii_letters + string.digits + "+/")
 _BASE64_SIGNAL_CHARS = frozenset("+/=")
@@ -223,47 +258,52 @@ _BASE64_PROSE_MIN_WORDS = 4
 _BASE64_PROSE_MAX_WORD_LENGTH = 10
 
 
-def _base64_payload_bytes(text: str) -> bytes | None:
-    """Decode a payload with at most two trailing padding characters, or return None."""
+def _base64_sample_bytes(text: str) -> bytes | None:
+    """Validate base64 characters and padding, then decode a leading sample.
+
+    The whole string is checked against the base64 alphabet and length rules
+    without allocating a decoded buffer. Only a sample whose length is a
+    multiple of four is decoded, so large attachments stay cheap to classify.
+    """
     body = text.removesuffix("==") if text.endswith("==") else text.removesuffix("=")
-    if not body or not _BASE64_DATA_CHARS.issuperset(body):
+    if not body or len(body) % 4 == 1 or not _BASE64_DATA_CHARS.issuperset(body):
         return None
+    sample = body[:_BASE64_INSPECT_LENGTH]
     try:
-        return b64decode(body + "=" * (-len(body) % 4), validate=True)
+        return b64decode(sample + "=" * (-len(sample) % 4), validate=True)
     except ValueError:
         return None
 
 
-def _is_base64_payload(text: str) -> bool:
-    """Return whether text is non-empty base64 data with at most two trailing padding characters."""
-    return _base64_payload_bytes(text) is not None
+def _is_token_separated_prose(text: str) -> bool:
+    """Return whether ``+`` and ``/`` join readable words rather than base64 output.
+
+    Words are alphabetic runs, in any case, so digits and mixed-case prose do
+    not hide a sentence. Base64 of arbitrary bytes mixes digits and letters
+    inside its runs, so one mixed alphanumeric run marks the text as encoded
+    data instead of prose.
+    """
+    prose_words = 0
+    for word in "".join(" " if character in "+/=" else character for character in text).split():
+        if word.isalpha():
+            if len(word) <= _BASE64_PROSE_MAX_WORD_LENGTH:
+                prose_words += 1
+        elif not word.isdigit():
+            return False
+    return prose_words >= _BASE64_PROSE_MIN_WORDS
 
 
-def _is_binary_payload(text: str) -> bool:
-    """Return whether a base64 payload decodes to mostly non-printable bytes.
+def _is_opaque_base64(text: str) -> bool:
+    """Return whether text is validated base64 of mostly non-printable, non-prose bytes.
 
     Text encoded as base64 decodes to readable ASCII, so it is prompt content
-    rather than an opaque attachment. Only a leading multiple-of-four sample is
-    decoded, so large attachments stay cheap to classify.
+    rather than an opaque attachment.
     """
-    data = _base64_payload_bytes(text[:_BASE64_INSPECT_LENGTH])
+    data = _base64_sample_bytes(text)
     if not data:
         return False
     printable = sum(1 for byte in data if byte in b"\t\n\r" or 0x20 <= byte <= 0x7E)
-    return printable / len(data) < _BASE64_PRINTABLE_BYTE_LIMIT
-
-
-def _is_token_separated_prose(text: str) -> bool:
-    """Return whether ``+`` and ``/`` join short alphabetic words rather than base64 output.
-
-    Base64 of arbitrary binary mixes digits and case within each run, so runs of
-    plain lowercase and capitalised words between encoding characters are prompt
-    text that happens to use the base64 alphabet.
-    """
-    words = "".join(" " if character in "+/=" else character for character in text).split()
-    if len(words) < _BASE64_PROSE_MIN_WORDS or not all(word.isalpha() for word in words):
-        return False
-    return sum(len(word) for word in words) / len(words) <= _BASE64_PROSE_MAX_WORD_LENGTH
+    return printable / len(data) < _BASE64_PRINTABLE_BYTE_LIMIT and not _is_token_separated_prose(text)
 
 
 def _url_rest(text: str) -> str | None:
@@ -281,8 +321,14 @@ def _url_rest(text: str) -> str | None:
 
 
 def _url_words(portion: str) -> set[str]:
-    """Return distinct lowercase alphabetic words of at least three characters."""
-    normalized = "".join(" " if character in _URL_WORD_SEPARATORS else character for character in portion)
+    """Return distinct lowercase alphabetic words of at least three characters.
+
+    Percent escapes are decoded first, so ``%20to`` yields ``to`` rather than
+    ``20to``, and every non-alphanumeric character separates words, so any
+    punctuation joins words as a reader would see them.
+    """
+    decoded = unquote(portion)
+    normalized = "".join(" " if not character.isalnum() else character for character in decoded)
     return {word.lower() for word in normalized.split() if len(word) >= 3 and word.isalpha()}
 
 
@@ -295,16 +341,30 @@ def _url_prose(portion: str, minimum_words: int) -> bool:
     return minimum_words > 2 and len(words) == 2 and min(map(len, words)) <= 4
 
 
+def _url_path_prose(path: str) -> bool:
+    """Return whether a URL path reads as prose rather than a generated identifier.
+
+    A hyphenated sentence inside one segment is prose, and so is a sentence
+    split across four or more worded segments. Repeated slugs reuse the same
+    few words, so they stay metadata.
+    """
+    segments = path.split("/")
+    if any(_url_prose(segment, 3) for segment in segments):
+        return True
+    worded_segments = sum(1 for segment in segments if _url_words(segment))
+    return len(_url_words(path)) >= _URL_PATH_PROSE_MIN_WORDS and worded_segments >= _URL_PATH_PROSE_MIN_SEGMENTS
+
+
 def _is_metadata_url(text: str) -> bool:
     """Return whether a URL carries no readable prose worth inspecting.
 
     Generated identifiers, short paths, and random tokens stay metadata.
-    Readable words in a hyphenated host, a path segment, or a query string keep
-    the whole URL for moderation, and a very long URL is never treated as an
-    opaque identifier.
+    Readable words in a hyphenated host, a dotted host with enough labels, any
+    path segment, or a query string keep the whole URL for moderation, and a
+    URL longer than the metadata limit is never treated as an opaque identifier.
     """
     rest = _url_rest(text)
-    if rest is None or len(rest) > _URL_METADATA_MAX_LENGTH:
+    if rest is None or len(text) > _URL_METADATA_MAX_LENGTH:
         return False
     authority_end = len(rest)
     for index, character in enumerate(rest):
@@ -317,25 +377,17 @@ def _is_metadata_url(text: str) -> bool:
         if character in "?#":
             path_end = index
             break
-    host_is_prose = any(separator in authority for separator in "-_") and _url_prose(authority, 3)
-    path_is_prose = any(_url_prose(segment, 3) for segment in tail[:path_end].split("/"))
+    host_is_prose = _url_prose(authority, 3) and (
+        "-" in authority or "_" in authority or authority.count(".") + 1 >= _URL_HOST_PROSE_MIN_LABELS
+    )
+    path_is_prose = _url_path_prose(tail[:path_end])
     query_is_prose = _url_prose(tail[path_end:], 2)
     return not (host_is_prose or path_is_prose or query_is_prose)
 
 
 def _is_binary_media_type(media_type: str) -> bool:
     """Return whether a data-URL media type names a standard binary type."""
-    if not media_type or len(media_type) > _DATA_URL_MEDIA_TYPE_MAX_LENGTH:
-        return False
-    if media_type.count("/") != 1:
-        return False
-    type_, _, subtype = media_type.partition("/")
-    if not type_ or not subtype:
-        return False
-    if not _MEDIA_TYPE_TOKEN_CHARS.issuperset(type_) or not _MEDIA_TYPE_TOKEN_CHARS.issuperset(subtype):
-        return False
-    lowered = media_type.lower()
-    return lowered in _DATA_URL_BINARY_MEDIA_TYPES or lowered.startswith(_DATA_URL_BINARY_MEDIA_TYPE_PREFIXES)
+    return media_type.lower() in _DATA_URL_BINARY_MEDIA_TYPES
 
 
 def _is_base64_data_url(text: str) -> bool:
@@ -349,12 +401,7 @@ def _is_base64_data_url(text: str) -> bool:
     if not (lowered.startswith("data:") and lowered.endswith(";base64")):
         return False
     media_type = header[len("data:") : -len(";base64")]
-    return (
-        _is_binary_media_type(media_type)
-        and _is_base64_payload(payload)
-        and _is_binary_payload(payload)
-        and not _is_token_separated_prose(payload)
-    )
+    return _is_binary_media_type(media_type) and _is_opaque_base64(payload)
 
 
 def _is_json_payload_metadata(text: str) -> bool:
@@ -372,9 +419,7 @@ def _is_json_payload_metadata(text: str) -> bool:
         len(text) >= 128
         and len(text) % 4 == 0
         and any(character in _BASE64_SIGNAL_CHARS for character in text)
-        and _is_base64_payload(text)
-        and _is_binary_payload(text)
-        and not _is_token_separated_prose(text)
+        and _is_opaque_base64(text)
     )
 
 
@@ -405,13 +450,27 @@ _JSON_SCHEMA_KEY_MAX_SEPARATORS = 1
 
 
 def _is_json_schema_key(key: str) -> bool:
-    """Return whether a JSON key is a short schema identifier rather than user prose."""
+    """Return whether a JSON key is a short schema identifier rather than user prose.
+
+    At most one separator character is allowed across every separator in the key
+    set, so dotted and colon-joined sentences stay prose no matter which
+    separator joins them.
+    """
+    separators = sum(1 for character in key if not character.isalnum())
     return (
         len(key) <= _JSON_SCHEMA_KEY_MAX_LENGTH
         and _JSON_SCHEMA_KEY_CHARS.issuperset(key)
-        and key.count("-") <= _JSON_SCHEMA_KEY_MAX_SEPARATORS
-        and key.count("_") <= _JSON_SCHEMA_KEY_MAX_SEPARATORS
+        and separators <= _JSON_SCHEMA_KEY_MAX_SEPARATORS
     )
+
+
+def _is_worded_key(key: str) -> bool:
+    """Return whether a separator-joined key carries two or more readable words."""
+    parts = "".join(" " if not character.isalnum() else character for character in key).split()
+    return sum(1 for part in parts if part.isalpha() and len(part) >= 2) >= 2
+
+
+_DROPPED_WORDED_KEY = object()
 
 
 def _json_object_values(pairs: list[tuple[str, object]]) -> list[object]:
@@ -419,11 +478,15 @@ def _json_object_values(pairs: list[tuple[str, object]]) -> list[object]:
 
     Schema identifiers are metadata, but JSON keys can carry user-visible text.
     Keys that are not short identifiers are moderated alongside values so prompt
-    text cannot hide in a key.
+    text cannot hide in a key. A dropped two-word key adds a marker so a payload
+    with no readable values falls back to raw text instead of inspecting nothing.
     """
     values: list[object] = []
     for key, value in pairs:
-        if not _is_json_schema_key(key):
+        if _is_json_schema_key(key):
+            if _is_worded_key(key):
+                values.append(_DROPPED_WORDED_KEY)
+        else:
             values.append(key)
         values.append(value)
     return values
@@ -436,7 +499,7 @@ _JSON_INPUT_DECODER = json.JSONDecoder(
 
 
 def _json_value_text(root: object) -> tuple[str, bool] | None:
-    """Return readable values in decoded order and whether metadata filters dropped a string.
+    """Return readable values in decoded order and whether metadata filters dropped text.
 
     JSON arrays and object values both arrive as lists. An empty string means
     the container has no readable text, and None marks an unpaired surrogate.
@@ -446,7 +509,9 @@ def _json_value_text(root: object) -> tuple[str, bool] | None:
     pending = [root]
     while pending:
         value = pending.pop()
-        if isinstance(value, list):
+        if value is _DROPPED_WORDED_KEY:
+            filtered = True
+        elif isinstance(value, list):
             pending.extend(reversed(value))
         elif isinstance(value, str):
             value = value.strip()
