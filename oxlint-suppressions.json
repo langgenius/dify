@@ -2820,9 +2820,6 @@
     }
   },
   "web/app/components/header/account-setting/model-provider-page/model-parameter-modal/parameter-item.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    },
     "react/exhaustive-effect-dependencies": {
       "count": 1
     },
