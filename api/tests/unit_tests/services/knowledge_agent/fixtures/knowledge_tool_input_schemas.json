@@ -1,0 +1,314 @@
+{
+  "browse": {
+    "additionalProperties": false,
+    "properties": {
+      "cursor": {
+        "description": "nextCursor from the previous page.",
+        "maxLength": 2048,
+        "minLength": 1,
+        "type": "string"
+      },
+      "knowledgeBaseId": {
+        "description": "Id of a knowledge base returned by list_knowledge_bases.",
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+      },
+      "limit": {
+        "description": "Entries per page (default 50).",
+        "maximum": 100,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "path": {
+        "description": "Folder to list (default /knowledge).",
+        "maxLength": 4096,
+        "pattern": "^/(?:sources|knowledge|evidence)(?:/[^/\\s]+)*$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "knowledgeBaseId"
+    ],
+    "type": "object"
+  },
+  "get_document": {
+    "additionalProperties": false,
+    "properties": {
+      "documentId": {
+        "description": "Id of a document, from list_documents or a search result.",
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+      },
+      "knowledgeBaseId": {
+        "description": "Id of a knowledge base returned by list_knowledge_bases.",
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "knowledgeBaseId",
+      "documentId"
+    ],
+    "type": "object"
+  },
+  "get_document_outline": {
+    "additionalProperties": false,
+    "properties": {
+      "documentId": {
+        "description": "Id of a document, from list_documents or a search result.",
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+      },
+      "knowledgeBaseId": {
+        "description": "Id of a knowledge base returned by list_knowledge_bases.",
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "knowledgeBaseId",
+      "documentId"
+    ],
+    "type": "object"
+  },
+  "grep": {
+    "additionalProperties": false,
+    "properties": {
+      "cursor": {
+        "description": "nextCursor from the previous page.",
+        "maxLength": 2048,
+        "minLength": 1,
+        "type": "string"
+      },
+      "knowledgeBaseId": {
+        "description": "Id of a knowledge base returned by list_knowledge_bases.",
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+      },
+      "limit": {
+        "description": "Matches per page (default 20).",
+        "maximum": 50,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "path": {
+        "description": "Limit to a path from browse (default /knowledge).",
+        "maxLength": 4096,
+        "pattern": "^/(?:sources|knowledge|evidence)(?:/[^/\\s]+)*$",
+        "type": "string"
+      },
+      "pattern": {
+        "description": "Text to find (not a regular expression).",
+        "maxLength": 1000,
+        "minLength": 1,
+        "pattern": "\\S",
+        "type": "string"
+      }
+    },
+    "required": [
+      "knowledgeBaseId",
+      "pattern"
+    ],
+    "type": "object"
+  },
+  "list_documents": {
+    "additionalProperties": false,
+    "properties": {
+      "cursor": {
+        "description": "nextCursor from the previous page.",
+        "maxLength": 2048,
+        "minLength": 1,
+        "type": "string"
+      },
+      "knowledgeBaseId": {
+        "description": "Id of a knowledge base returned by list_knowledge_bases.",
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+      },
+      "limit": {
+        "description": "Documents per page (default 50).",
+        "maximum": 100,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "knowledgeBaseId"
+    ],
+    "type": "object"
+  },
+  "list_knowledge_bases": {
+    "additionalProperties": false,
+    "properties": {},
+    "required": [],
+    "type": "object"
+  },
+  "list_tidy_findings": {
+    "additionalProperties": false,
+    "properties": {
+      "cursor": {
+        "description": "nextCursor from the previous page.",
+        "pattern": "^[a-f0-9]{64}$",
+        "type": "string"
+      },
+      "kind": {
+        "description": "Only findings of this kind.",
+        "enum": [
+          "duplicate",
+          "similar",
+          "conflict"
+        ],
+        "type": "string"
+      },
+      "knowledgeBaseId": {
+        "description": "Id of a knowledge base returned by list_knowledge_bases.",
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+      },
+      "status": {
+        "description": "Default open.",
+        "enum": [
+          "open",
+          "dismissed",
+          "reviewed",
+          "disabled",
+          "outdated"
+        ],
+        "type": "string"
+      }
+    },
+    "required": [
+      "knowledgeBaseId"
+    ],
+    "type": "object"
+  },
+  "read_chunk": {
+    "additionalProperties": false,
+    "properties": {
+      "knowledgeBaseId": {
+        "description": "Id of a knowledge base returned by list_knowledge_bases.",
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+      },
+      "nodeId": {
+        "description": "nodeId of a passage, from search, grep or read_document.",
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "knowledgeBaseId",
+      "nodeId"
+    ],
+    "type": "object"
+  },
+  "read_document": {
+    "additionalProperties": false,
+    "properties": {
+      "cursor": {
+        "description": "nextCursor from the previous page.",
+        "maxLength": 2048,
+        "minLength": 1,
+        "type": "string"
+      },
+      "documentId": {
+        "description": "Id of a document, from list_documents or a search result.",
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+      },
+      "knowledgeBaseId": {
+        "description": "Id of a knowledge base returned by list_knowledge_bases.",
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+      },
+      "revision": {
+        "description": "Revision to read (default: the current one).",
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "knowledgeBaseId",
+      "documentId"
+    ],
+    "type": "object"
+  },
+  "read_path": {
+    "additionalProperties": false,
+    "properties": {
+      "cursor": {
+        "description": "nextCursor from the previous page.",
+        "maxLength": 2048,
+        "minLength": 1,
+        "type": "string"
+      },
+      "knowledgeBaseId": {
+        "description": "Id of a knowledge base returned by list_knowledge_bases.",
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+      },
+      "path": {
+        "description": "File path from browse.",
+        "maxLength": 4096,
+        "pattern": "^/(?:sources|knowledge|evidence)(?:/[^/\\s]+)+$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "knowledgeBaseId",
+      "path"
+    ],
+    "type": "object"
+  },
+  "search": {
+    "additionalProperties": false,
+    "properties": {
+      "knowledgeBaseId": {
+        "description": "Id of a knowledge base returned by list_knowledge_bases.",
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxResults": {
+        "description": "Default 10.",
+        "maximum": 50,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "mode": {
+        "description": "Omit for the knowledge base's default; deep/research use its reasoning model.",
+        "enum": [
+          "fast",
+          "deep",
+          "research"
+        ],
+        "type": "string"
+      },
+      "query": {
+        "description": "What to look for, in natural language.",
+        "maxLength": 4000,
+        "minLength": 1,
+        "pattern": "\\S",
+        "type": "string"
+      }
+    },
+    "required": [
+      "knowledgeBaseId",
+      "query"
+    ],
+    "type": "object"
+  }
+}

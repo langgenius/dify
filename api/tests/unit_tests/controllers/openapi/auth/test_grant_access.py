@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -294,19 +295,16 @@ def secret_ops(
     member_of_two: Flask,
     sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
-    config_overrides: Callable[..., None],
     account_application_services: ApplicationServices,
 ) -> Flask:
-    """A chat app and a workflow app in the first workspace; the ops answer from the real services, and a personal
-    access token can be signed."""
-    config_overrides(SECRET_KEY=PAT_SIGNING_KEY)
+    """A chat app and a workflow app in the first workspace; the ops answer from the real services."""
     config = AppModelConfig(app_id=APP_IN_FIRST, model="{}")
     persist(sqlite_session, config, make_app(app_id=WORKFLOW_APP, tenant_id=TENANT_ID, mode=AppMode.WORKFLOW))
     exported = sqlite_session.get(App, APP_IN_FIRST)
     assert exported is not None
     exported.app_model_config_id = config.id
     sqlite_session.commit()
-    for module in ("app_api_keys", "app_dsl", "app_workflow", "jobs", "auth.personal_access"):
+    for module in ("app_api_keys", "app_dsl", "app_workflow", "jobs"):
         monkeypatch.setattr(f"controllers.openapi.{module}.application_services", lambda: account_application_services)
     return member_of_two
 
@@ -335,17 +333,55 @@ def test_a_device_token_reaches_secret_ops_as_before(secret_ops: Flask, route: s
     assert response.status_code == SECRET_ROUTES[route].answered
 
 
-@pytest.mark.parametrize("route", sorted(SECRET_ROUTES))
-def test_a_personal_access_token_reaches_secret_ops_as_before(
-    secret_ops: Flask, account_application_services: ApplicationServices, route: str
-) -> None:
+@pytest.fixture
+def personal_token(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    account_application_services: ApplicationServices,
+) -> str:
+    """A real personal access token of the account, signed and admitted as the deployment does it."""
+    config_overrides(SECRET_KEY=PAT_SIGNING_KEY)
+    monkeypatch.setattr(
+        "controllers.openapi.auth.personal_access.application_services", lambda: account_application_services
+    )
     context = AccountRequestContext(request_id="req", trace_id=None, account_id=ACCOUNT_ID)
     created = account_application_services.personal_access_tokens.create(
         context, name="test", expiration_days=None, scopes=PersonalAccessTokenScopes()
     )
     assert created.secret is not None
-    response = secret_ops.test_client().get(SECRET_ROUTES[route].path, headers=bearer(created.secret))
+    return created.secret
+
+
+@pytest.mark.parametrize("route", sorted(SECRET_ROUTES))
+def test_a_personal_access_token_reaches_secret_ops_as_before(
+    secret_ops: Flask, personal_token: str, route: str
+) -> None:
+    response = secret_ops.test_client().get(SECRET_ROUTES[route].path, headers=bearer(personal_token))
     assert response.status_code == SECRET_ROUTES[route].answered
+
+
+MCP_PATH: Final = "/openapi/v1/mcp"
+LIST_TOOLS: Final = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+
+
+def test_a_personal_access_token_is_admitted_on_the_mcp_endpoint_as_before(
+    member_of_two: Flask,
+    personal_token: str,
+    monkeypatch: pytest.MonkeyPatch,
+    account_application_services: ApplicationServices,
+) -> None:
+    monkeypatch.setattr("controllers.openapi.workspaces.application_services", lambda: account_application_services)
+    client = member_of_two.test_client()
+
+    listed = client.post(MCP_PATH, json=LIST_TOOLS, headers=bearer(personal_token))
+    assert listed.status_code == 200
+    assert listed.get_json()["result"]["tools"]
+
+    called = client.post(MCP_PATH, json=CALL_READ_OP, headers=bearer(personal_token))
+    assert called.status_code == 200
+    result = called.get_json()["result"]
+    assert result["isError"] is False
+    assert {row["id"] for row in json.loads(result["content"][0]["text"])["data"]} == {TENANT_ID, OTHER_TENANT_ID}
 
 
 def test_a_signed_in_token_is_admitted_only_through_its_grant(app: Flask, tokens: dict[str, str]) -> None:

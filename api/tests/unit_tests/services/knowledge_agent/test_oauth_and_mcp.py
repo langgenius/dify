@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 from collections.abc import Iterable
-from typing import TypedDict
+from pathlib import Path
+from typing import Final, TypedDict
 
 from services.authorization_server.oauth import (
     is_client_metadata_url,
@@ -238,6 +240,33 @@ def test_initialize_and_tools_list_expose_eleven_read_only_tools() -> None:
     )
     assert unknown is not None
     assert unknown["error"]["code"] == -32602
+
+
+# The knowledge tools exactly as `main` listed them before the shared authorization server.
+KNOWLEDGE_TOOL_NAMES: Final = [
+    "list_knowledge_bases",
+    "search",
+    "grep",
+    "browse",
+    "read_path",
+    "list_documents",
+    "get_document",
+    "get_document_outline",
+    "read_document",
+    "read_chunk",
+    "list_tidy_findings",
+]
+KNOWLEDGE_TOOL_INPUT_SCHEMAS: Final = Path(__file__).with_name("fixtures") / "knowledge_tool_input_schemas.json"
+
+
+def test_the_knowledge_tools_keep_the_names_and_input_schemas_saved_clients_know() -> None:
+    server, _, _ = _server()
+    listed = server.handle(PRINCIPAL, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    assert listed is not None
+    tools = listed["result"]["tools"]
+    assert [tool["name"] for tool in tools] == KNOWLEDGE_TOOL_NAMES
+    frozen = json.loads(KNOWLEDGE_TOOL_INPUT_SCHEMAS.read_text())
+    assert {tool["name"]: tool["inputSchema"] for tool in tools} == frozen
 
 
 def test_search_acts_as_the_member_and_bounds_its_output() -> None:
