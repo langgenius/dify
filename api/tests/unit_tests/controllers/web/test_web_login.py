@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Flask
+from werkzeug.exceptions import Forbidden
 
 import services.errors.account
 from controllers.web.login import EmailCodeLoginApi, EmailCodeLoginSendEmailApi, LoginApi, LoginStatusApi, LogoutApi
@@ -22,7 +23,7 @@ def app():
 
 @pytest.fixture(autouse=True)
 def _patch_wraps():
-    wraps_features = SimpleNamespace(enable_email_password_login=True)
+    wraps_features = SimpleNamespace(enable_email_password_login=True, enable_email_code_login=True)
     console_dify = SimpleNamespace(ENTERPRISE_ENABLED=True, EDITION="CLOUD")
     web_dify = SimpleNamespace(ENTERPRISE_ENABLED=True)
     with (
@@ -33,6 +34,48 @@ def _patch_wraps():
     ):
         mock_db.session.query.return_value.first.return_value = MagicMock()
         yield
+
+
+@pytest.mark.parametrize(
+    ("view", "path", "payload", "disabled_switch"),
+    [
+        pytest.param(
+            lambda: LoginApi().post(),
+            "/web/login",
+            {"email": "owner@example.com", "password": base64.b64encode(b"Valid1234").decode()},
+            "enable_email_password_login",
+            id="password",
+        ),
+        pytest.param(
+            lambda: EmailCodeLoginSendEmailApi().post(),
+            "/web/email-code-login",
+            {"email": "owner@example.com"},
+            "enable_email_code_login",
+            id="send-code",
+        ),
+        pytest.param(
+            lambda: EmailCodeLoginApi().post(),
+            "/web/email-code-login/validity",
+            {"email": "owner@example.com", "code": encode_code("123456"), "token": "token-123"},
+            "enable_email_code_login",
+            id="verify-code",
+        ),
+    ],
+)
+def test_login_endpoints_reject_disabled_login_method(
+    app: Flask, view, path: str, payload: dict[str, str], disabled_switch: str
+):
+    features = SimpleNamespace(enable_email_password_login=True, enable_email_code_login=True)
+    setattr(features, disabled_switch, False)
+    with (
+        patch("controllers.console.wraps.FeatureService.get_system_features", return_value=features),
+        patch("controllers.web.login.WebAppAuthService") as auth_service,
+        app.test_request_context(path, method="POST", json=payload),
+        pytest.raises(Forbidden),
+    ):
+        view()
+
+    assert auth_service.mock_calls == []
 
 
 class TestEmailCodeLoginSendEmailApi:
