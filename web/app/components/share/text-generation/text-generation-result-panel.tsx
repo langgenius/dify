@@ -49,6 +49,86 @@ type TextGenerationResultPanelProps = {
   visionConfig: VisionSettings
 }
 
+type TextGenerationResultProps = {
+  task?: Task
+  runSnapshot?: WorkflowRunSnapshot
+  onTaskStart?: (taskId?: number) => void
+  isWorkflow: boolean
+  isCallBatchAPI: boolean
+  isBelowMd: boolean
+  appSourceType: AppSourceType
+  appId: string
+  promptConfig: PromptConfig
+  moreLikeThisEnabled: boolean
+  inputs: Record<string, InputValueTypes>
+  controlSend: number
+  controlRetry: number
+  controlStopResponding: number
+  onShowResultPanel: () => void
+  handleSaveMessage: (messageId: string) => Promise<void>
+  handleCompleted: (completionRes: string, taskId?: number, isSuccess?: boolean) => void
+  visionConfig: VisionSettings
+  completionFiles: VisionFile[]
+  textToSpeechEnabled: boolean
+  siteInfo: SiteInfo
+  onRunStart: () => void
+  onRunControlChange: (control: TextGenerationRunControl | null) => void
+}
+
+const TextGenerationResult = ({
+  task,
+  runSnapshot,
+  onTaskStart,
+  isWorkflow,
+  isCallBatchAPI,
+  isBelowMd,
+  appSourceType,
+  appId,
+  promptConfig,
+  moreLikeThisEnabled,
+  inputs,
+  controlSend,
+  controlRetry,
+  controlStopResponding,
+  onShowResultPanel,
+  handleSaveMessage,
+  handleCompleted,
+  visionConfig,
+  completionFiles,
+  textToSpeechEnabled,
+  siteInfo,
+  onRunStart,
+  onRunControlChange,
+}: TextGenerationResultProps) => (
+  <Res
+    runSnapshot={runSnapshot}
+    onTaskStart={onTaskStart}
+    isWorkflow={isWorkflow}
+    isCallBatchAPI={isCallBatchAPI}
+    isBelowMd={isBelowMd}
+    appSourceType={appSourceType}
+    appId={appId}
+    isError={task?.status === TaskStatus.failed}
+    promptConfig={promptConfig}
+    moreLikeThisEnabled={moreLikeThisEnabled}
+    inputs={isCallBatchAPI && task ? task.params.inputs : inputs}
+    controlSend={controlSend}
+    controlRetry={task?.status === TaskStatus.failed ? controlRetry : 0}
+    controlStopResponding={controlStopResponding}
+    onShowRes={onShowResultPanel}
+    handleSaveMessage={handleSaveMessage}
+    taskId={task?.id}
+    onCompleted={handleCompleted}
+    visionConfig={visionConfig}
+    completionFiles={completionFiles}
+    isShowTextToSpeech={textToSpeechEnabled}
+    siteInfo={siteInfo}
+    onRunStart={onRunStart}
+    onRunControlChange={!isCallBatchAPI ? onRunControlChange : undefined}
+    hideInlineStopButton={!isCallBatchAPI}
+  />
+)
+
 const TextGenerationResultPanel = ({
   runSnapshot,
   onTaskStart,
@@ -85,37 +165,6 @@ const TextGenerationResultPanel = ({
   visionConfig,
 }: TextGenerationResultPanelProps) => {
   const { t } = useTranslation(['share'])
-
-  const renderResult = (task?: Task) => (
-    <Res
-      key={task?.id}
-      runSnapshot={runSnapshot}
-      onTaskStart={onTaskStart}
-      isWorkflow={isWorkflow}
-      isCallBatchAPI={isCallBatchAPI}
-      isBelowMd={isBelowMd}
-      appSourceType={appSourceType}
-      appId={appId}
-      isError={task?.status === TaskStatus.failed}
-      promptConfig={promptConfig}
-      moreLikeThisEnabled={moreLikeThisEnabled}
-      inputs={isCallBatchAPI && task ? task.params.inputs : inputs}
-      controlSend={controlSend}
-      controlRetry={task?.status === TaskStatus.failed ? controlRetry : 0}
-      controlStopResponding={controlStopResponding}
-      onShowRes={onShowResultPanel}
-      handleSaveMessage={handleSaveMessage}
-      taskId={task?.id}
-      onCompleted={handleCompleted}
-      visionConfig={visionConfig}
-      completionFiles={completionFiles}
-      isShowTextToSpeech={textToSpeechEnabled}
-      siteInfo={siteInfo}
-      onRunStart={onRunStart}
-      onRunControlChange={!isCallBatchAPI ? onRunControlChange : undefined}
-      hideInlineStopButton={!isCallBatchAPI}
-    />
-  )
 
   return (
     <div
@@ -183,7 +232,61 @@ const TextGenerationResultPanel = ({
             !isBelowMd && isCallBatchAPI && 'pt-0',
           )}
         >
-          {isCallBatchAPI ? showTaskList.map((task) => renderResult(task)) : renderResult()}
+          {isCallBatchAPI ? (
+            showTaskList.map((task) => (
+              <TextGenerationResult
+                key={task.id}
+                task={task}
+                runSnapshot={runSnapshot}
+                onTaskStart={onTaskStart}
+                isWorkflow={isWorkflow}
+                isCallBatchAPI={isCallBatchAPI}
+                isBelowMd={isBelowMd}
+                appSourceType={appSourceType}
+                appId={appId}
+                promptConfig={promptConfig}
+                moreLikeThisEnabled={moreLikeThisEnabled}
+                inputs={inputs}
+                controlSend={controlSend}
+                controlRetry={controlRetry}
+                controlStopResponding={controlStopResponding}
+                onShowResultPanel={onShowResultPanel}
+                handleSaveMessage={handleSaveMessage}
+                handleCompleted={handleCompleted}
+                visionConfig={visionConfig}
+                completionFiles={completionFiles}
+                textToSpeechEnabled={textToSpeechEnabled}
+                siteInfo={siteInfo}
+                onRunStart={onRunStart}
+                onRunControlChange={onRunControlChange}
+              />
+            ))
+          ) : (
+            <TextGenerationResult
+              runSnapshot={runSnapshot}
+              onTaskStart={onTaskStart}
+              isWorkflow={isWorkflow}
+              isCallBatchAPI={isCallBatchAPI}
+              isBelowMd={isBelowMd}
+              appSourceType={appSourceType}
+              appId={appId}
+              promptConfig={promptConfig}
+              moreLikeThisEnabled={moreLikeThisEnabled}
+              inputs={inputs}
+              controlSend={controlSend}
+              controlRetry={controlRetry}
+              controlStopResponding={controlStopResponding}
+              onShowResultPanel={onShowResultPanel}
+              handleSaveMessage={handleSaveMessage}
+              handleCompleted={handleCompleted}
+              visionConfig={visionConfig}
+              completionFiles={completionFiles}
+              textToSpeechEnabled={textToSpeechEnabled}
+              siteInfo={siteInfo}
+              onRunStart={onRunStart}
+              onRunControlChange={onRunControlChange}
+            />
+          )}
           {!noPendingTask && (
             <div className="mt-4">
               <LoadingPlaceholder />

@@ -2605,9 +2605,6 @@
     }
   },
   "web/app/components/explore/try-app/app/text-generation.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    },
     "eslint-react/use-state": {
       "count": 1
     },
@@ -3744,9 +3741,6 @@
     }
   },
   "web/app/components/share/text-generation/text-generation-result-panel.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -6509,11 +6503,6 @@
   },
   "web/features/new-rag/sources/source-edit-dialog.tsx": {
     "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
-  "web/features/new-rag/space/shell.tsx": {
-    "dify/prefer-react-component": {
       "count": 1
     }
   },

@@ -66,6 +66,14 @@ const knowledgeSpacePageTitle = (
 const isDocumentDetailPath = (pathname: string) =>
   /^\/datasets\/new\/[^/]+\/documents\/[^/]+\/?$/.test(pathname)
 
+type NavIconProps = { className: string }
+
+const NavIcon = ({ className }: NavIconProps) => (
+  <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
+    <span className={cn('size-4.5', className)} />
+  </span>
+)
+
 function KnowledgeSpacePageTitle({ title }: { title: string }) {
   useDocumentTitle(title)
 
@@ -199,12 +207,6 @@ export function KnowledgeSpaceShell({
     navItemLayoutClassName,
     'text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid aria-[current=page]:bg-components-menu-item-bg-active aria-[current=page]:font-semibold aria-[current=page]:text-text-accent',
   )
-  const navIcon = (className: string) => (
-    <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
-      <span className={cn('size-4.5', className)} />
-    </span>
-  )
-
   return (
     <div
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background-body py-1"
@@ -332,7 +334,9 @@ export function KnowledgeSpaceShell({
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
               )}
             >
-              {navIcon(overviewActive ? 'i-ri-layout-grid-fill' : 'i-ri-layout-grid-line')}
+              <NavIcon
+                className={overviewActive ? 'i-ri-layout-grid-fill' : 'i-ri-layout-grid-line'}
+              />
               {sidebarExpanded && t(($) => $.overviewTitle)}
             </Link>
             <Link
@@ -344,7 +348,7 @@ export function KnowledgeSpaceShell({
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
               )}
             >
-              {navIcon(sourcesActive ? 'i-ri-book-open-fill' : 'i-ri-book-open-line')}
+              <NavIcon className={sourcesActive ? 'i-ri-book-open-fill' : 'i-ri-book-open-line'} />
               {sidebarExpanded && t(($) => $.sourceColumn)}
             </Link>
             <Link
@@ -356,7 +360,9 @@ export function KnowledgeSpaceShell({
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
               )}
             >
-              {navIcon(documentsActive ? 'i-ri-file-text-fill' : 'i-ri-file-text-line')}
+              <NavIcon
+                className={documentsActive ? 'i-ri-file-text-fill' : 'i-ri-file-text-line'}
+              />
               {sidebarExpanded && t(($) => $.documentColumn)}
             </Link>
             <Link
@@ -368,7 +374,9 @@ export function KnowledgeSpaceShell({
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
               )}
             >
-              {navIcon(retrievalTestActive ? 'i-ri-search-eye-fill' : 'i-ri-search-eye-line')}
+              <NavIcon
+                className={retrievalTestActive ? 'i-ri-search-eye-fill' : 'i-ri-search-eye-line'}
+              />
               {sidebarExpanded && t(($) => $['retrievalTest.title'], { ns: 'knowledgeSpace' })}
             </Link>
             <Link
@@ -380,7 +388,9 @@ export function KnowledgeSpaceShell({
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
               )}
             >
-              {navIcon(qualityActive ? 'i-ri-shield-check-fill' : 'i-ri-shield-check-line')}
+              <NavIcon
+                className={qualityActive ? 'i-ri-shield-check-fill' : 'i-ri-shield-check-line'}
+              />
               {sidebarExpanded && t(($) => $.quality)}
             </Link>
             <Link
@@ -392,7 +402,7 @@ export function KnowledgeSpaceShell({
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
               )}
             >
-              {navIcon(tidyActive ? 'i-ri-sparkling-fill' : 'i-ri-sparkling-line')}
+              <NavIcon className={tidyActive ? 'i-ri-sparkling-fill' : 'i-ri-sparkling-line'} />
               {sidebarExpanded && t(($) => $['tidy.name'])}
             </Link>
             <Link
@@ -404,7 +414,9 @@ export function KnowledgeSpaceShell({
                 sidebarExpanded ? 'justify-start' : 'justify-center px-0',
               )}
             >
-              {navIcon(settingsActive ? 'i-ri-equalizer-2-fill' : 'i-ri-equalizer-2-line')}
+              <NavIcon
+                className={settingsActive ? 'i-ri-equalizer-2-fill' : 'i-ri-equalizer-2-line'}
+              />
               {sidebarExpanded && tCommon(($) => $['datasetMenus.settings'])}
             </Link>
           </nav>
@@ -419,7 +431,7 @@ export function KnowledgeSpaceShell({
               )}
               onClick={() => setApiAccessDialogOpen(true)}
             >
-              {navIcon('i-custom-vender-knowledge-api-aggregate')}
+              <NavIcon className="i-custom-vender-knowledge-api-aggregate" />
               {sidebarExpanded && (
                 <span className="min-w-0 flex-1 truncate text-start">
                   {t(($) => $.apiAgentAccess)}

@@ -29,6 +29,64 @@ type Props = {
   appData: AppData | null
 }
 
+type TryAppResultProps = {
+  task?: Task
+  isWorkflow?: boolean
+  isBelowMd: boolean
+  appId: string
+  promptConfig: PromptConfig
+  moreLikeThisConfig: MoreLikeThisConfig | null
+  inputs: Record<string, InputValueTypes>
+  controlSend: number
+  onShowRes: () => void
+  onCompleted: () => void
+  visionConfig: VisionSettings
+  completionFiles: VisionFile[]
+  textToSpeechConfig: TextToSpeechConfig | null
+  siteInfo: SiteInfo
+  onRunStart: () => void
+}
+
+const TryAppResult = ({
+  task,
+  isWorkflow,
+  isBelowMd,
+  appId,
+  promptConfig,
+  moreLikeThisConfig,
+  inputs,
+  controlSend,
+  onShowRes,
+  onCompleted,
+  visionConfig,
+  completionFiles,
+  textToSpeechConfig,
+  siteInfo,
+  onRunStart,
+}: TryAppResultProps) => (
+  <Res
+    isWorkflow={!!isWorkflow}
+    isCallBatchAPI={false}
+    isBelowMd={isBelowMd}
+    appSourceType={AppSourceType.tryApp}
+    appId={appId}
+    isError={task?.status === TaskStatus.failed}
+    promptConfig={promptConfig}
+    moreLikeThisEnabled={!!moreLikeThisConfig?.enabled}
+    inputs={inputs}
+    controlSend={controlSend}
+    onShowRes={onShowRes}
+    handleSaveMessage={noop}
+    taskId={task?.id}
+    onCompleted={onCompleted}
+    visionConfig={visionConfig}
+    completionFiles={completionFiles}
+    isShowTextToSpeech={!!textToSpeechConfig?.enabled}
+    siteInfo={siteInfo}
+    onRunStart={onRunStart}
+  />
+)
+
 const TextGeneration = ({ appId, className, isWorkflow, appData }: Props) => {
   const { t } = useTranslation(['explore', 'share', 'common'])
   const [descExpanded, setDescExpanded] = useState(false)
@@ -123,30 +181,13 @@ const TextGeneration = ({ appId, className, isWorkflow, appData }: Props) => {
   }, [])
   const [isHideTryNotice, setIsHideTryNotice] = useState(false)
 
-  const renderRes = (task?: Task) => (
-    <Res
-      key={task?.id}
-      isWorkflow={!!isWorkflow}
-      isCallBatchAPI={false}
-      isBelowMd={isBelowMd}
-      appSourceType={AppSourceType.tryApp}
-      appId={appId}
-      isError={task?.status === TaskStatus.failed}
-      promptConfig={promptConfig}
-      moreLikeThisEnabled={!!moreLikeThisConfig?.enabled}
-      inputs={inputs}
-      controlSend={controlSend}
-      onShowRes={showResultPanel}
-      handleSaveMessage={noop}
-      taskId={task?.id}
-      onCompleted={handleCompleted}
-      visionConfig={visionConfig}
-      completionFiles={completionFiles}
-      isShowTextToSpeech={!!textToSpeechConfig?.enabled}
-      siteInfo={siteInfo}
-      onRunStart={() => setResultExisted(true)}
-    />
-  )
+  if (!siteInfo || !promptConfig) {
+    return (
+      <div className={cn('flex h-screen items-center', className)}>
+        <LoadingPlaceholder className="h-full" />
+      </div>
+    )
+  }
 
   const renderResWrap = (
     <div className={cn('relative flex h-full flex-col', 'rounded-e-2xl bg-chatbot-bg')}>
@@ -160,18 +201,25 @@ const TextGeneration = ({ appId, className, isWorkflow, appData }: Props) => {
             />
           </Alert>
         )}
-        {renderRes()}
+        <TryAppResult
+          isWorkflow={isWorkflow}
+          isBelowMd={isBelowMd}
+          appId={appId}
+          promptConfig={promptConfig}
+          moreLikeThisConfig={moreLikeThisConfig}
+          inputs={inputs}
+          controlSend={controlSend}
+          onShowRes={showResultPanel}
+          onCompleted={handleCompleted}
+          visionConfig={visionConfig}
+          completionFiles={completionFiles}
+          textToSpeechConfig={textToSpeechConfig}
+          siteInfo={siteInfo}
+          onRunStart={() => setResultExisted(true)}
+        />
       </div>
     </div>
   )
-
-  if (!siteInfo || !promptConfig) {
-    return (
-      <div className={cn('flex h-screen items-center', className)}>
-        <LoadingPlaceholder className="h-full" />
-      </div>
-    )
-  }
 
   return (
     <div
