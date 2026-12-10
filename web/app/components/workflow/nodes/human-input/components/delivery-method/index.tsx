@@ -43,7 +43,7 @@ const DeliveryMethodForm = ({
       if (index !== -1) draft[index] = target
     })
     onChange(newMethods)
-    handleSyncWorkflowDraft(true, true)
+    void handleSyncWorkflowDraft(true, true)
   }
 
   const handleMethodAdd = (newMethod: DeliveryMethod) => {

@@ -97,7 +97,7 @@ function UnauthorizedCredentialStatus({
     notAllowCustomCredential,
   } = usePluginAuth(pluginPayload, true)
   const handleCredentialUpdate = useCallback(() => {
-    invalidPluginCredentialInfo()
+    void invalidPluginCredentialInfo()
     onCredentialChange(undefined, tool.credentialType)
   }, [invalidPluginCredentialInfo, onCredentialChange, tool.credentialType])
   const handleAuthorizationItemClick = useCallback(

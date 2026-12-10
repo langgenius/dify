@@ -244,7 +244,7 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
                   type="button"
                   aria-label={t(($) => $['operation.copy'], { ns: 'common' })}
                   onClick={() => {
-                    copy(inputs.form_content)
+                    void copy(inputs.form_content)
                     toast.success(t(($) => $['actionMsg.copySuccessfully'], { ns: 'common' }))
                   }}
                 >

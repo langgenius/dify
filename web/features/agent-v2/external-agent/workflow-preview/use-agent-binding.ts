@@ -89,7 +89,7 @@ export function useExternalAgentBinding(nodeId: string) {
       workflowStore
         .getState()
         .setSyncWorkflowDraftHash(rebound.hash, { nodes, edges: current.edges })
-      if (hasUpdatedTitle) handleSyncWorkflowDraft()
+      if (hasUpdatedTitle) void handleSyncWorkflowDraft()
       return true
     } catch {
       setHasError(true)

@@ -56,7 +56,7 @@ export function AgentOutputRoutes({ id, data }: NodeProps<AgentV2NodeType>) {
       id,
       currentHandles.filter((handle) => !nextHandles.includes(handle)),
     )
-    handleSyncWorkflowDraft()
+    void handleSyncWorkflowDraft()
     saveStateToHistory(WorkflowHistoryEvent.NodeChange)
   }
   const toggle = (enabled: boolean) => {

@@ -108,7 +108,7 @@ const OnlineDocuments = ({
 
   useEffect(() => {
     if (!currentCredentialId) return
-    getOnlineDocuments()
+    void getOnlineDocuments()
   }, [currentCredentialId, getOnlineDocuments])
 
   const handleSearchValueChange = useCallback(
@@ -140,7 +140,7 @@ const OnlineDocuments = ({
   )
 
   const handleSetting = useCallback(() => {
-    setSettingsDestination('data-source')
+    void setSettingsDestination('data-source')
   }, [setSettingsDestination])
 
   return (

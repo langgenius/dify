@@ -23,7 +23,7 @@ export function UpgradeModal({ open, onOpenChange }: UpgradeModalProps) {
   })
   const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   const handleUpgrade = () => {
-    setPricing('open')
+    void setPricing('open')
   }
 
   return (

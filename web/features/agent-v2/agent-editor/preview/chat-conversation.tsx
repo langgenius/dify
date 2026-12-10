@@ -193,7 +193,7 @@ export function AgentPreviewChatConversation({
         // Continuing a loaded conversation makes it this session's, so refreshing its history
         // after the answer must not remount the conversation and drop the completion.
         if (conversationId) onCurrentSessionConversationIdChange(conversationId)
-        sendMessage({
+        void sendMessage({
           agentId,
           data: data as Parameters<typeof handleSend>[1],
           handleSend,
