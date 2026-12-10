@@ -1,9 +1,11 @@
 import sys
 from collections.abc import Callable
 from types import ModuleType
+from unittest.mock import Mock
 
 import pytest
 
+from libs import archive_storage
 from libs.archive_storage import ArchiveStorage
 from services.retention.workflow_run import archive_download_adapters
 from services.retention.workflow_run.archive_download_adapters import (
@@ -14,6 +16,7 @@ from services.retention.workflow_run.archive_download_task import (
     WorkflowRunArchiveDownloadTask,
     build_pending_archive_download_task,
 )
+from tests.helpers.unit.config_override import apply_config_overrides
 
 
 def _task(*, celery_task_id: str | None = "celery-task-1") -> WorkflowRunArchiveDownloadTask:
@@ -93,28 +96,21 @@ def test_dispatch_workflow_run_archive_download_task_propagates_enqueue_error(
 def test_sign_workflow_run_archive_download_url_resolves_export_storage_lazily(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    storage = object.__new__(ArchiveStorage)
-    get_export_storage_calls: list[None] = []
-    generate_presigned_url_calls: list[tuple[str, int, str | None, str | None]] = []
-
-    def generate_presigned_url(
-        key: str,
-        expires_in: int = 3600,
-        *,
-        filename: str | None = None,
-        content_type: str | None = None,
-    ) -> str:
-        generate_presigned_url_calls.append((key, expires_in, filename, content_type))
-        return "https://download.example/archive.zip"
-
-    def get_export_storage() -> ArchiveStorage:
-        get_export_storage_calls.append(None)
-        return storage
-
-    monkeypatch.setattr(storage, "generate_presigned_url", generate_presigned_url)
+    """Resolve export storage on demand and pass the download options to S3 signing."""
+    apply_config_overrides(
+        monkeypatch,
+        ARCHIVE_STORAGE_ENABLED=True,
+        ARCHIVE_STORAGE_ENDPOINT="https://storage.example.com",
+        ARCHIVE_STORAGE_ACCESS_KEY="access",
+        ARCHIVE_STORAGE_SECRET_KEY="secret",
+    )
+    client = Mock(spec_set=["head_bucket", "generate_presigned_url"])
+    client.generate_presigned_url.return_value = "https://download.example/archive.zip"
+    monkeypatch.setattr(archive_storage.boto3, "client", Mock(return_value=client))
+    get_export_storage = Mock(side_effect=lambda: ArchiveStorage(bucket="export-bucket"))
     monkeypatch.setattr(archive_download_adapters, "get_export_storage", get_export_storage)
 
-    assert get_export_storage_calls == []
+    get_export_storage.assert_not_called()
 
     result = sign_workflow_run_archive_download_url(
         "downloads/archive.zip",
@@ -123,7 +119,14 @@ def test_sign_workflow_run_archive_download_url_resolves_export_storage_lazily(
     )
 
     assert result == "https://download.example/archive.zip"
-    assert get_export_storage_calls == [None]
-    assert generate_presigned_url_calls == [
-        ("downloads/archive.zip", 900, "workflow-run-logs-2025-03.zip", "application/zip")
-    ]
+    get_export_storage.assert_called_once_with()
+    client.generate_presigned_url.assert_called_once_with(
+        ClientMethod="get_object",
+        Params={
+            "Bucket": "export-bucket",
+            "Key": "downloads/archive.zip",
+            "ResponseContentDisposition": "attachment; filename*=UTF-8''workflow-run-logs-2025-03.zip",
+            "ResponseContentType": "application/zip",
+        },
+        ExpiresIn=900,
+    )
