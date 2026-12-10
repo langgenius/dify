@@ -28,7 +28,6 @@ from services.snippet_dsl_service import (
     ImportStatus,
     SnippetDslService,
     SnippetPendingData,
-    _check_version_compatibility,
 )
 from services.snippet_service import SnippetService
 from tests.helpers.unit.model_factories import make_account, make_tenant, make_upload_file, make_workflow
@@ -184,22 +183,6 @@ def _yaml_with_upload_reference(file_id: str) -> tuple[str, dict[str, object]]:
         }
     )
     return content, graph
-
-
-@pytest.mark.parametrize(
-    ("version", "expected"),
-    [
-        ("not-a-version", ImportStatus.FAILED),
-        ("999.0.0", ImportStatus.PENDING),
-        ("0.1.0", ImportStatus.COMPLETED_WITH_WARNINGS),
-    ],
-)
-def test_check_version_compatibility_special_cases(version: str, expected: ImportStatus) -> None:
-    assert _check_version_compatibility(version) == expected
-
-
-def test_check_version_compatibility_returns_pending_for_older_major() -> None:
-    assert _check_version_compatibility("0.0.9") == ImportStatus.COMPLETED_WITH_WARNINGS
 
 
 def test_import_snippet_rejects_invalid_mode(service: SnippetDslService) -> None:
@@ -1105,27 +1088,32 @@ def test_append_workflow_export_data_rewrites_knowledge_dataset_ids(
 
 
 @pytest.mark.parametrize(
-    ("version", "expected_status", "expected_codes"),
+    ("version", "expected_status", "expected_details"),
     [
-        ("0.1.0", ImportStatus.COMPLETED_WITH_WARNINGS, [OLDER_DSL_VERSION_WARNING_CODE]),
+        ("0.1.0", ImportStatus.COMPLETED_WITH_WARNINGS, [{"imported_version": "0.1.0"}]),
+        (None, ImportStatus.COMPLETED_WITH_WARNINGS, [{"imported_version": None}]),
         (CURRENT_DSL_VERSION, ImportStatus.COMPLETED, []),
     ],
 )
 def test_import_snippet_explains_an_older_dsl_version(
     service: SnippetDslService,
     monkeypatch: pytest.MonkeyPatch,
-    version: str,
+    version: str | None,
     expected_status: ImportStatus,
-    expected_codes: list[str],
+    expected_details: list[dict[str, str | None]],
 ) -> None:
     monkeypatch.setattr(service, "_create_or_update_snippet", lambda **_kwargs: _snippet())
+    version_line = f"version: {version}\n" if version else ""
 
     result = service.import_snippet(
         account=_account(),
         import_mode=ImportMode.YAML_CONTENT.value,
-        yaml_content=f"version: {version}\nkind: snippet\nsnippet:\n  name: Old\n"
+        yaml_content=f"{version_line}kind: snippet\nsnippet:\n  name: Old\n"
         "workflow:\n  graph:\n    nodes: []\n    edges: []\n",
     )
 
     assert result.status == expected_status, result.error
-    assert [warning.code for warning in result.warnings] == expected_codes
+    assert [warning.code for warning in result.warnings] == [OLDER_DSL_VERSION_WARNING_CODE] * len(expected_details)
+    assert [warning.details for warning in result.warnings] == [
+        {**details, "current_version": CURRENT_DSL_VERSION} for details in expected_details
+    ]

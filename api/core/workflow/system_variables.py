@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 from uuid import uuid4
 
 from graphon.enums import BuiltinNodeTypes
@@ -209,6 +209,9 @@ def preload_node_creation_variables(
         variable_pool.add(loaded_selector[:2], variable)
 
 
+SYSTEM_QUERY_INPUT_KEY: Final = "#sys.query#"
+
+
 def inject_default_system_variable_mappings(
     *,
     node_id: str,
@@ -221,7 +224,7 @@ def inject_default_system_variable_mappings(
     if node_type != BuiltinNodeTypes.LLM or getattr(node_data, "memory", None) is None:
         return variable_mapping
 
-    query_mapping_key = f"{node_id}.#sys.query#"
+    query_mapping_key = f"{node_id}.{SYSTEM_QUERY_INPUT_KEY}"
     if query_mapping_key in variable_mapping:
         return variable_mapping
 

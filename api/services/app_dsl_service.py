@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from configs import dify_config
-from constants.dsl_version import CURRENT_APP_DSL_VERSION
+from constants.dsl_version import CURRENT_APP_DSL_VERSION, UNVERSIONED_DSL_VERSION
 from constants.trigger import (
     TRIGGER_PLUGIN_NODE_TYPE,
     TRIGGER_SCHEDULE_NODE_TYPE,
@@ -67,7 +67,6 @@ from services.agent.session_policy import (
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_dataset_reference import export_dataset_reference, restore_dataset_reference
-from services.dsl_version import check_version_compatibility
 from services.enterprise import rbac_service
 from services.enterprise.rbac_service import RBACService
 from services.entities.dsl_entities import (
@@ -78,6 +77,7 @@ from services.entities.dsl_entities import (
     Import,
     ImportStatus,
     PendingImportOwner,
+    check_declared_version,
     make_app_dsl,
     serialize_app_dsl,
 )
@@ -349,19 +349,18 @@ class AppDslService:
 
             original_top_level_keys = [key for key in data if isinstance(key, str)]
 
-            # Validate and fix DSL version
-            if not data.get("version"):
-                data["version"] = "0.1.0"
+            declared_version = data.get("version")
+            if not declared_version:
+                data["version"] = UNVERSIONED_DSL_VERSION
             if not data.get("kind") or data.get("kind") != "app":
                 data["kind"] = "app"
 
-            imported_version = data.get("version", "0.1.0")
+            imported_version = data["version"]
             # check if imported_version is a float-like string
             if not isinstance(imported_version, str):
                 raise ValueError(f"Invalid version type, expected str, got {type(imported_version)}")
-            status = check_version_compatibility(imported_version, CURRENT_DSL_VERSION)
-            if status == ImportStatus.COMPLETED_WITH_WARNINGS:
-                self._warnings.append(DslImportWarning.older_version(imported_version, CURRENT_DSL_VERSION))
+            status, version_warnings = check_declared_version(declared_version, CURRENT_DSL_VERSION)
+            self._warnings.extend(version_warnings)
 
             # Extract app data
             app_data = data.get("app")
@@ -604,7 +603,7 @@ class AppDslService:
                 app_created=app_created,
                 app_mode=app.mode,
                 current_dsl_version=CURRENT_DSL_VERSION,
-                imported_dsl_version=data.get("version", "0.1.0"),
+                imported_dsl_version=data.get("version", UNVERSIONED_DSL_VERSION),
                 warnings=self._warnings,
             )
 

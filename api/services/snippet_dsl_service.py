@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from constants.dsl_version import UNVERSIONED_DSL_VERSION
 from core.helper import ssrf_proxy
 from core.plugin.entities.plugin import PluginDependency
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
@@ -24,8 +25,13 @@ from repositories.file.upload_file_repository import lock_and_validate_owned_upl
 from services.agent.dsl_service import AgentDslService
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
-from services.dsl_version import check_version_compatibility
-from services.entities.dsl_entities import CheckDependenciesResult, DslImportWarning, ImportStatus, PendingImportOwner
+from services.entities.dsl_entities import (
+    CheckDependenciesResult,
+    DslImportWarning,
+    ImportStatus,
+    PendingImportOwner,
+    check_declared_version,
+)
 from services.entities.dsl_import_status import ImportMode
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.snippet_service import SNIPPET_FORBIDDEN_NODE_TYPES, SnippetService, snippet_image_upload_file_id
@@ -46,11 +52,6 @@ class SnippetImportInfo(BaseModel):
     imported_dsl_version: str = ""
     error: str = ""
     warnings: list[DslImportWarning] = Field(default_factory=list)
-
-
-def _check_version_compatibility(imported_version: str) -> ImportStatus:
-    """Determine import status based on version comparison."""
-    return check_version_compatibility(imported_version, CURRENT_DSL_VERSION)
 
 
 class SnippetPendingData(PendingImportOwner):
@@ -157,9 +158,9 @@ class SnippetDslService:
                     error="Invalid YAML format: expected a dictionary",
                 )
 
-            # Validate and fix DSL version
-            if not data.get("version"):
-                data["version"] = "0.1.0"
+            declared_version = data.get("version")
+            if not declared_version:
+                data["version"] = UNVERSIONED_DSL_VERSION
 
             # Strictly validate kind field
             kind = data.get("kind")
@@ -176,12 +177,11 @@ class SnippetDslService:
                     error=f"Invalid DSL kind: expected 'snippet', got '{kind}'. This DSL is for {kind}, not snippet.",
                 )
 
-            imported_version = data.get("version", "0.1.0")
+            imported_version = data["version"]
             if not isinstance(imported_version, str):
                 raise ValueError(f"Invalid version type, expected str, got {type(imported_version)}")
-            status = _check_version_compatibility(imported_version)
-            if status == ImportStatus.COMPLETED_WITH_WARNINGS:
-                self._warnings.append(DslImportWarning.older_version(imported_version, CURRENT_DSL_VERSION))
+            status, version_warnings = check_declared_version(declared_version, CURRENT_DSL_VERSION)
+            self._warnings.extend(version_warnings)
 
             # Extract snippet data
             snippet_data = data.get("snippet")
@@ -362,7 +362,7 @@ class SnippetDslService:
                 id=import_id,
                 status=self._status_with_warnings(ImportStatus.COMPLETED),
                 snippet_id=snippet.id,
-                imported_dsl_version=data.get("version", "0.1.0"),
+                imported_dsl_version=data.get("version", UNVERSIONED_DSL_VERSION),
                 warnings=self._warnings,
             )
 

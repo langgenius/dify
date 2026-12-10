@@ -28,7 +28,6 @@ from controllers.openapi._audit import emit_app_run
 from controllers.openapi._contract import Effect, Example, Kind, endpoint
 from controllers.openapi._errors import (
     AppModeMismatch,
-    ErrorDetail,
     RunNotFound,
     RunNotStoppable,
     TestCredentialsNotReady,
@@ -135,17 +134,7 @@ def _translate_service_errors() -> Generator[None]:
     except InvokeError as e:
         raise CompletionRequestError(e.description) from e
     except TestCredentialNotReadyError as caught_error:
-        raise TestCredentialsNotReady(
-            details=[
-                ErrorDetail(
-                    type=state.status,
-                    loc=["credentials", state.node_id],
-                    msg=f"Test credential is {state.status}.",
-                )
-                for state in caught_error.result.credentials
-                if state.status != "connected"
-            ]
-        ) from caught_error
+        raise TestCredentialsNotReady.listing(caught_error) from caught_error
     except ValueError as caught_error:
         logger.warning("run input refused by the service.", exc_info=True)
         raise BadRequest(_INVALID_RUN_INPUT) from caught_error

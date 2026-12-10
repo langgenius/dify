@@ -36,6 +36,7 @@ from werkzeug.exceptions import HTTPException
 
 from controllers.openapi._models import Hint
 from libs.external_api import http_status_message
+from services.workflow_test_credentials import TestCredentialNotReadyError, TestCredentialStatus
 
 REQUEST_VALIDATION_FAILED: Final = "Request validation failed"
 
@@ -612,6 +613,21 @@ class TestCredentialsNotReady(OpenApiError):  # noqa: N818
     error_code = OpenApiErrorCode.TEST_CREDENTIALS_NOT_READY
     description = "Every EndUser tool node needs a ready test credential before a draft test can run."
     hint = "Choose a test credential for each listed node in the Dify console draft, then retest."
+
+    @classmethod
+    def listing(cls, error: TestCredentialNotReadyError) -> "TestCredentialsNotReady":
+        """One detail per node whose test credential is not connected."""
+        return cls(
+            details=[
+                ErrorDetail(
+                    type=state.status,
+                    loc=["credentials", state.node_id],
+                    msg=f"Test credential is {state.status}.",
+                )
+                for state in error.result.credentials
+                if state.status is not TestCredentialStatus.CONNECTED
+            ]
+        )
 
 
 class EndUserAuthInTriggerWorkflow(OpenApiError):  # noqa: N818

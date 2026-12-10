@@ -1885,18 +1885,19 @@ def test_confirmed_import_reports_creation_only_for_new_apps(
 
 
 @pytest.mark.parametrize(
-    ("version", "expected_status", "expected_codes"),
+    ("version", "expected_status", "expected_details"),
     [
-        ("0.1.0", ImportStatus.COMPLETED_WITH_WARNINGS, [OLDER_DSL_VERSION_WARNING_CODE]),
+        ("0.1.0", ImportStatus.COMPLETED_WITH_WARNINGS, [{"imported_version": "0.1.0"}]),
+        (None, ImportStatus.COMPLETED_WITH_WARNINGS, [{"imported_version": None}]),
         (CURRENT_APP_DSL_VERSION, ImportStatus.COMPLETED, []),
     ],
 )
 def test_import_app_explains_an_older_dsl_version(
     monkeypatch: pytest.MonkeyPatch,
     unbound_session: Session,
-    version: str,
+    version: str | None,
     expected_status: ImportStatus,
-    expected_codes: list[str],
+    expected_details: list[dict[str, str | None]],
 ) -> None:
     service = AppDslService(unbound_session)
     monkeypatch.setattr(service, "_create_or_update_app", lambda **_kwargs: _app())
@@ -1904,15 +1905,14 @@ def test_import_app_explains_an_older_dsl_version(
         "services.app_dsl_service.WorkflowDraftVariableService.delete_app_workflow_variables",
         lambda *_args, **_kwargs: None,
     )
+    document: dict[str, object] = {"kind": "app", "app": {"name": "Old", "mode": "chat"}}
+    if version:
+        document["version"] = version
 
-    result = service.import_app(
-        account=_account(),
-        import_mode="yaml-content",
-        yaml_content=yaml.safe_dump({"version": version, "kind": "app", "app": {"name": "Old", "mode": "chat"}}),
-    )
+    result = service.import_app(account=_account(), import_mode="yaml-content", yaml_content=yaml.safe_dump(document))
 
     assert result.status == expected_status, result.error
-    assert [warning.code for warning in result.warnings] == expected_codes
-    if expected_codes:
-        [warning] = result.warnings
-        assert warning.details == {"imported_version": version, "current_version": CURRENT_APP_DSL_VERSION}
+    assert [warning.code for warning in result.warnings] == [OLDER_DSL_VERSION_WARNING_CODE] * len(expected_details)
+    assert [warning.details for warning in result.warnings] == [
+        {**details, "current_version": CURRENT_APP_DSL_VERSION} for details in expected_details
+    ]

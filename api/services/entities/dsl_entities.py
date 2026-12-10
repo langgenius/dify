@@ -6,12 +6,13 @@ from uuid import UUID
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from constants.dsl_version import CURRENT_APP_DSL_VERSION
+from constants.dsl_version import CURRENT_APP_DSL_VERSION, UNVERSIONED_DSL_VERSION
 from core.plugin.entities.plugin import PluginDependency
 from core.tools.entities.tool_entities import EmojiIconDict, WorkflowToolParameterConfiguration
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from libs.helper import alphanumeric, uuid_value
 from models.model import App, AppMode, IconType
+from services.dsl_version import check_version_compatibility
 from services.entities.dsl_import_status import ImportStatus
 
 
@@ -67,17 +68,35 @@ class DslImportWarning(BaseModel):
     details: dict[str, Any] = Field(default_factory=dict)
 
     @classmethod
-    def older_version(cls, imported_version: str, current_version: str) -> Self:
-        """Why an import of an older minor DSL version completes with warnings."""
+    def older_version(cls, declared_version: str | None, current_version: str) -> Self:
+        """Why an import of an older minor DSL version completes with warnings.
+
+        ``declared_version`` is ``None`` for a DSL without a version, which is read as the first version.
+        """
+        stated = (
+            f"The DSL is version {declared_version}"
+            if declared_version
+            else f"The DSL has no version, so it was read as {UNVERSIONED_DSL_VERSION}"
+        )
         return cls(
             code=OLDER_DSL_VERSION_WARNING_CODE,
             path="version",
             message=(
-                f"The DSL is version {imported_version}, older than this server's {current_version}. "
-                "It was upgraded on import; check the result before publishing."
+                f"{stated}, older than this server's {current_version}. "
+                "It was imported as is; check the result before publishing."
             ),
-            details={"imported_version": imported_version, "current_version": current_version},
+            details={"imported_version": declared_version, "current_version": current_version},
         )
+
+
+def check_declared_version(
+    declared_version: str | None, current_version: str
+) -> tuple[ImportStatus, list[DslImportWarning]]:
+    """The import status for a DSL's ``version`` value, with the warning that explains a warnings status."""
+    status = check_version_compatibility(declared_version or UNVERSIONED_DSL_VERSION, current_version)
+    if status != ImportStatus.COMPLETED_WITH_WARNINGS:
+        return status, []
+    return status, [DslImportWarning.older_version(declared_version or None, current_version)]
 
 
 class PackagedWorkflowTool(BaseModel):

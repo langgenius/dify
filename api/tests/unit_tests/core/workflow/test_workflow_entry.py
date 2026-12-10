@@ -1,6 +1,5 @@
 import json
 import re
-from collections import UserString
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, patch, sentinel
@@ -575,15 +574,16 @@ class TestWorkflowEntryCases:
                     reject_unread_inputs=True,
                 )
 
+        @pytest.mark.parametrize("key", ["#source.value#", "node.#source.value#"])
         @pytest.mark.parametrize("reject_unread_inputs", [False, True])
-        def test_single_step_applies_inputs_the_node_reads(self, reject_unread_inputs):
+        def test_single_step_applies_inputs_the_node_reads(self, reject_unread_inputs, key):
             variable_pool = VariablePool()
 
             WorkflowEntry.single_step_run(
                 workflow=_list_operator_workflow(),
                 node_id="node",
                 user_id="user",
-                user_inputs={"#source.value#": [3, 1]},
+                user_inputs={key: [3, 1]},
                 variable_pool=variable_pool,
                 knowledge_retrieval=make_knowledge_retriever(),
                 execution_driver=None,
@@ -593,6 +593,64 @@ class TestWorkflowEntryCases:
             variable = variable_pool.get(["source", "value"])
             assert variable is not None
             assert variable.value == [3, 1]
+
+        def test_single_step_rejects_environment_variable_inputs(self):
+            with pytest.raises(ValueError, match=re.escape("does not read inputs ['#env.API#']. It reads: []")):
+                WorkflowEntry.single_step_run(
+                    workflow=_list_operator_workflow(selector=["env", "API"]),
+                    node_id="node",
+                    user_id="user",
+                    user_inputs={"#env.API#": ["x"]},
+                    variable_pool=VariablePool(),
+                    knowledge_retrieval=make_knowledge_retriever(),
+                    execution_driver=None,
+                    reject_unread_inputs=True,
+                )
+
+        def test_single_step_accepts_system_variable_inputs(self):
+            variable_pool = VariablePool()
+
+            WorkflowEntry.single_step_run(
+                workflow=_list_operator_workflow(selector=["sys", "files"]),
+                node_id="node",
+                user_id="user",
+                user_inputs={"#sys.files#": []},
+                variable_pool=variable_pool,
+                knowledge_retrieval=make_knowledge_retriever(),
+                execution_driver=None,
+                reject_unread_inputs=True,
+            )
+
+            variable = variable_pool.get(["sys", "files"])
+            assert variable is not None
+            assert variable.value == []
+
+        def test_single_step_accepts_no_inputs(self):
+            variable_pool = VariablePool()
+            variable_pool.add(["source", "value"], [2])
+
+            WorkflowEntry.single_step_run(
+                workflow=_list_operator_workflow(),
+                node_id="node",
+                user_id="user",
+                user_inputs={},
+                variable_pool=variable_pool,
+                knowledge_retrieval=make_knowledge_retriever(),
+                execution_driver=None,
+                reject_unread_inputs=True,
+            )
+
+        def test_single_step_does_not_check_start_node_inputs(self):
+            WorkflowEntry.single_step_run(
+                workflow=_single_node_workflow({"title": "Start", "type": "start", "variables": []}),
+                node_id="node",
+                user_id="user",
+                user_inputs={"anything": 1},
+                variable_pool=VariablePool(),
+                knowledge_retrieval=make_knowledge_retriever(),
+                execution_driver=None,
+                reject_unread_inputs=True,
+            )
 
         def test_single_step_ignores_unread_inputs_by_default(self):
             WorkflowEntry.single_step_run(
@@ -1733,19 +1791,6 @@ class TestWorkflowEntryHelpersCases:
             assert workflow_entry.WorkflowEntry._handle_special_values("plain-text") == "plain-text"
 
     class TestMappingUserInputsBranches:
-        def test_rejects_invalid_node_variable_key(self):
-            class EmptySplitKey(UserString):
-                def split(self, _sep=None):
-                    return []
-
-            with pytest.raises(ValueError, match="Invalid node variable broken"):
-                workflow_entry.WorkflowEntry.mapping_user_inputs_to_variable_pool(
-                    variable_mapping={EmptySplitKey("broken"): ["node", "input"]},
-                    user_inputs={},
-                    variable_pool=MagicMock(),
-                    tenant_id="tenant-id",
-                )
-
         def test_skips_none_user_input_when_variable_already_exists(self):
             variable_pool = MagicMock()
             variable_pool.get.return_value = None
@@ -1996,15 +2041,20 @@ class TestWorkflowEntryRedisChannelCases:
                 assert events[1] == mock_event2
 
 
-def _list_operator_workflow() -> Workflow:
-    data = {
-        "title": "Node",
-        "type": "list-operator",
-        "variable": ["source", "value"],
-        "filter_by": {"enabled": False},
-        "order_by": {"enabled": False},
-        "limit": {"enabled": False},
-    }
+def _list_operator_workflow(selector: list[str] | None = None) -> Workflow:
+    return _single_node_workflow(
+        {
+            "title": "Node",
+            "type": "list-operator",
+            "variable": selector or ["source", "value"],
+            "filter_by": {"enabled": False},
+            "order_by": {"enabled": False},
+            "limit": {"enabled": False},
+        }
+    )
+
+
+def _single_node_workflow(data: dict[str, object]) -> Workflow:
     workflow = Workflow.new(
         tenant_id="tenant",
         app_id="app",
