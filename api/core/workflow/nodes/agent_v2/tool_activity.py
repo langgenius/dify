@@ -225,47 +225,58 @@ def _redact_text(text: str) -> str:
     return _BEARER.sub("Bearer [REDACTED]", "\n".join(_redact_line(line) for line in text.split("\n")))
 
 
-def _history_value(value: JsonValue, depth: int = 0) -> JsonValue:
-    """Sanitize tool text and nested JSON without changing live events.
+@dataclass
+class _HistorySanitizer:
+    """Sanitize one tool field for history and record whether nesting depth cut content."""
 
-    Non-JSON text or clipped JSON starting with ``{`` or ``[`` falls back to
-    line-based credential redaction so diagnostic logs, shell expressions,
-    and large JSON prefixes remain readable without leaking secrets. A
-    name/value pair such as ``{"name": "X-Api-Key", "value": ...}`` hides the
-    value when the name is sensitive.
-    """
-    if depth >= 16:
-        return "[truncated]"
-    if isinstance(value, dict):
-        secret_pair = any(
-            isinstance(name := value.get(field), str) and _is_secret_key(name) for field in ("name", "key")
-        )
-        return {
-            key: "[REDACTED]"
-            if _is_secret_key(key) or (secret_pair and key == "value")
-            else _history_value(item, depth + 1)
-            for key, item in value.items()
-        }
-    if isinstance(value, list):
-        return [_history_value(item, depth + 1) for item in value]
-    if isinstance(value, str):
-        if value.lstrip().startswith(("{", "[")):
-            try:
-                return _history_value(json.loads(value), depth + 1)
-            except (ValueError, RecursionError):
-                return _redact_text(value)
-        return _redact_text(value)
-    return value
+    depth_truncated: bool = False
+
+    def value(self, value: JsonValue, depth: int = 0) -> JsonValue:
+        """Sanitize tool text and nested JSON without changing live events.
+
+        Non-JSON text or clipped JSON starting with ``{`` or ``[`` falls back to
+        line-based credential redaction so diagnostic logs, shell expressions,
+        and large JSON prefixes remain readable without leaking secrets. A
+        name/value pair such as ``{"name": "X-Api-Key", "value": ...}`` hides the
+        value when the name is sensitive. Content nested 16 levels deep is
+        replaced and sets ``depth_truncated``.
+        """
+        if depth >= 16:
+            self.depth_truncated = True
+            return "[truncated]"
+        if isinstance(value, dict):
+            secret_pair = any(
+                isinstance(name := value.get(field), str) and _is_secret_key(name) for field in ("name", "key")
+            )
+            return {
+                key: "[REDACTED]"
+                if _is_secret_key(key) or (secret_pair and key == "value")
+                else self.value(item, depth + 1)
+                for key, item in value.items()
+            }
+        if isinstance(value, list):
+            return [self.value(item, depth + 1) for item in value]
+        if isinstance(value, str):
+            if value.lstrip().startswith(("{", "[")):
+                try:
+                    return self.value(json.loads(value), depth + 1)
+                except (ValueError, RecursionError):
+                    return _redact_text(value)
+            return _redact_text(value)
+        return value
 
 
 def _history_text(value: JsonValue) -> _ClippedText:
     """Return bounded display text with credentials removed from decoded fields.
 
     Key decisions belong to ``_is_secret_key`` alone, so allowlisted usage
-    counters such as ``max_tokens`` stay readable.
+    counters such as ``max_tokens`` stay readable. The result is marked
+    truncated when the field limit or the nesting depth limit removed content.
     """
-    sanitized = _history_value(value)
-    return _clip(sanitized if isinstance(sanitized, str) else json.dumps(sanitized, ensure_ascii=False))
+    sanitizer = _HistorySanitizer()
+    sanitized = sanitizer.value(value)
+    text = _clip(sanitized if isinstance(sanitized, str) else json.dumps(sanitized, ensure_ascii=False))
+    return _ClippedText(text.text, text.truncated or sanitizer.depth_truncated)
 
 
 def _oversized_history_text(value: JsonValue | None, bounded: _ClippedText) -> _ClippedText | None:

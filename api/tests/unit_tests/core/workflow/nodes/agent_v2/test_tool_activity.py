@@ -1398,3 +1398,26 @@ def test_action_logs_redact_passwords_in_urls_and_user_flags(text: str, expected
     (action,) = logs
     assert json.loads(action["data"]["tool_input"]) == {"script": expected}
     assert action["data"]["tool_output"] == expected
+
+
+def _nested(levels: int) -> dict[str, object]:
+    value: dict[str, object] = {"leaf": "v"}
+    for _ in range(levels):
+        value = {"child": value}
+    return value
+
+
+@pytest.mark.parametrize(("levels", "truncated"), [(12, False), (20, True)])
+def test_history_marks_fields_cut_by_the_nesting_depth_limit(levels: int, truncated: bool) -> None:
+    projector = _projector()
+    projector.handle(_tool_call("a", args=_nested(levels)))
+    projector.handle(_tool_result("a", content=json.dumps(_nested(levels))))
+    projector.finish("succeeded")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    for key in ("tool_input", "tool_output"):
+        assert ('"[truncated]"' in action["data"][key]) is truncated
+        assert action["data"].get(f"{key}_truncated", False) is truncated
