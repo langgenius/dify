@@ -177,11 +177,6 @@
       "count": 2
     }
   },
-  "web/app/(auth)/signup/_components/input-mail.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
   "web/app/(auth)/signup/check-code/page.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -3613,11 +3608,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/plugin-item/index.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 4
-    }
-  },
   "web/app/components/plugins/plugin-page/__tests__/context-provider.spec.tsx": {
     "react/button-has-type": {
       "count": 2
@@ -6107,11 +6097,6 @@
   },
   "web/app/components/workflow/workflow-preview/components/note-node/index.tsx": {
     "react/refs": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/workflow-preview/index.tsx": {
-    "react/jsx-no-useless-fragment": {
       "count": 1
     }
   },
