@@ -5,6 +5,7 @@ import types
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from importlib.metadata import EntryPoint, EntryPoints
+from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
@@ -18,6 +19,8 @@ from core.rag.datasource.vdb.vector_type import VectorType
 from core.rag.embedding.embedding_base import Embeddings
 from core.rag.models.document import Document
 from enums.creator import CreatorUserRole
+from extensions.ext_storage import Storage
+from extensions.storage.opendal_storage import OpenDALStorage
 from extensions.storage.storage_type import StorageType
 from models.dataset import Dataset, Whitelist
 from models.model import UploadFile
@@ -175,6 +178,14 @@ def vector_factory_module() -> Iterator[types.ModuleType]:
     finally:
         # The registry cache outlives each test and must be cleared explicitly.
         reg.clear_vector_factory_cache()
+
+
+@pytest.fixture
+def local_storage(vector_factory_module: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Storage:
+    """Back the shared storage with a real OpenDAL filesystem under ``tmp_path`` for one test."""
+    storage: Storage = vector_factory_module.storage
+    monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
+    return storage
 
 
 def test_gen_index_struct_dict(vector_factory_module: types.ModuleType) -> None:
@@ -511,7 +522,7 @@ def test_create_skips_empty_text_documents_before_embedding(vector_factory_modul
 
 
 def test_create_multimodal_filters_missing_uploads(
-    vector_factory_module: types.ModuleType, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    vector_factory_module: types.ModuleType, local_storage: Storage, sqlite_session: Session
 ) -> None:
     upload_file = UploadFile(
         tenant_id=str(uuid4()),
@@ -537,7 +548,7 @@ def test_create_multimodal_filters_missing_uploads(
         session=sqlite_session,
         embeddings=embeddings,
     )
-    monkeypatch.setattr(vector_factory_module.storage, "load_once", lambda _key: b"abc")
+    local_storage.save(upload_file.key, b"abc")
 
     docs = [
         Document(
@@ -577,7 +588,7 @@ def test_create_multimodal_filters_missing_uploads(
 
 def test_create_multimodal_keeps_completed_batches_before_later_local_failure(
     vector_factory_module: types.ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
+    local_storage: Storage,
 ) -> None:
     tenant_id = str(uuid4())
     creator_id = str(uuid4())
@@ -602,14 +613,9 @@ def test_create_multimodal_keeps_completed_batches_before_later_local_failure(
         uploads[attachment_id] = upload
         documents.append(Document(page_content="image", metadata={"doc_id": attachment_id, "doc_type": "image"}))
 
-    load_count = 0
-
-    def load_until_second_batch(_key: str) -> bytes:
-        nonlocal load_count
-        load_count += 1
-        if load_count > 1000:
-            raise OSError("second batch local read failed")
-        return b"abc"
+    # Only the first batch's files exist, so reading the second batch fails.
+    for attachment_id in attachment_ids[:1000]:
+        local_storage.save(uploads[attachment_id].key, b"abc")
 
     embeddings = _LengthEmbeddings()
     backend = _InMemoryVector()
@@ -619,8 +625,7 @@ def test_create_multimodal_keeps_completed_batches_before_later_local_failure(
         dataset=Dataset(tenant_id=tenant_id, name="dataset", created_by=creator_id),
         embeddings=embeddings,
     )
-    monkeypatch.setattr(vector_factory_module.storage, "load_once", load_until_second_batch)
-    with pytest.raises(OSError, match="second batch local read failed"):
+    with pytest.raises(FileNotFoundError):
         vector.create_multimodal(
             file_documents=documents,
             upload_file_keys={file_id: upload.key for file_id, upload in uploads.items()},
@@ -632,7 +637,7 @@ def test_create_multimodal_keeps_completed_batches_before_later_local_failure(
 
 def test_create_multimodal_stably_deduplicates_attachment_ids_before_batching(
     vector_factory_module: types.ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
+    local_storage: Storage,
 ) -> None:
     tenant_id = str(uuid4())
     creator_id = str(uuid4())
@@ -666,7 +671,8 @@ def test_create_multimodal_stably_deduplicates_attachment_ids_before_batching(
         dataset=Dataset(tenant_id=tenant_id, name="dataset", created_by=creator_id),
         embeddings=embeddings,
     )
-    monkeypatch.setattr(vector_factory_module.storage, "load_once", lambda _key: b"abc")
+    for upload in uploads.values():
+        local_storage.save(upload.key, b"abc")
     vector.create_multimodal(
         file_documents=documents,
         upload_file_keys={file_id: upload.key for file_id, upload in uploads.items()},
@@ -678,7 +684,7 @@ def test_create_multimodal_stably_deduplicates_attachment_ids_before_batching(
 
 def test_create_multimodal_supports_image_only_first_write_and_shared_replay(
     vector_factory_module: types.ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
+    local_storage: Storage,
 ) -> None:
     attachment_id = str(uuid4())
     embeddings = _LengthEmbeddings()
@@ -689,13 +695,7 @@ def test_create_multimodal_supports_image_only_first_write_and_shared_replay(
         dataset=Dataset(tenant_id=str(uuid4()), name="dataset", created_by=str(uuid4())),
         embeddings=embeddings,
     )
-    loaded_keys: list[str] = []
-
-    def load_blob(key: str) -> bytes:
-        loaded_keys.append(key)
-        return b"abc"
-
-    monkeypatch.setattr(vector_factory_module.storage, "load_once", load_blob)
+    local_storage.save("shared-key", b"abc")
 
     first_owner = Document(
         page_content="shared.png",
@@ -707,6 +707,8 @@ def test_create_multimodal_supports_image_only_first_write_and_shared_replay(
     )
 
     vector.create_multimodal([first_owner], upload_file_keys={attachment_id: "shared-key"})
+    # With the blob gone, the replay only succeeds if it does not read the file again.
+    local_storage.delete("shared-key")
     vector.create_multimodal([second_owner], upload_file_keys={attachment_id: "shared-key"})
 
     # The second owner finds the shared vector already stored, so nothing is loaded, embedded or written again.
@@ -714,7 +716,6 @@ def test_create_multimodal_supports_image_only_first_write_and_shared_replay(
     assert backend.stored[attachment_id][0].metadata["document_id"] == attachment_id
     assert len(backend.batches) == 1
     assert len(embeddings.multimodal_documents) == 1
-    assert loaded_keys == ["shared-key"]
 
 
 def test_add_texts_with_optional_duplicate_check(vector_factory_module: types.ModuleType) -> None:
@@ -802,14 +803,13 @@ def test_vector_delegation_methods(vector_factory_module: types.ModuleType) -> N
 
 
 def test_search_by_file_uses_pre_authorized_file_key(
-    vector_factory_module: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+    vector_factory_module: types.ModuleType, local_storage: Storage
 ) -> None:
     backend = _InMemoryVector()
     embeddings = _LengthEmbeddings()
     vector = _vector_with_processor(vector_factory_module, backend, embeddings=embeddings)
-    # Only the pre-authorized key resolves; any other key would raise KeyError.
-    blobs = {"blob-key": b"file-bytes"}
-    monkeypatch.setattr(vector_factory_module.storage, "load_once", blobs.__getitem__)
+    # Only the pre-authorized key exists; reading any other key raises FileNotFoundError.
+    local_storage.save("blob-key", b"file-bytes")
     file_base64 = base64.b64encode(b"file-bytes").decode()
     hit = Document(page_content="image", metadata={"doc_id": "file-id"})
     miss = Document(page_content="other", metadata={"doc_id": "other-id"})
