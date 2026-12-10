@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import json
 import logging
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from sqlite3 import Cursor
 from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event, select
+from sqlalchemy import Connection, Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.workflow.nodes.human_input.entities import FormDefinition, ParagraphInputConfig, UserActionConfig
@@ -19,7 +22,7 @@ from graphon.enums import WorkflowExecutionStatus, WorkflowType
 from models import Message
 from models.enums import ConversationFromSource, MessageStatus, WorkflowRunTriggeredFrom
 from models.human_input import HumanInputForm, HumanInputFormRecipient, RecipientType
-from models.workflow import WorkflowPause, WorkflowPauseReason, WorkflowRun
+from models.workflow import Workflow, WorkflowPause, WorkflowPauseReason, WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.api_workflow_run_repository import AppWorkflowRunStats
 from repositories.sqlalchemy_api_workflow_run_repository import (
@@ -67,6 +70,88 @@ def workflow_run(sqlite_session_factory: sessionmaker[Session]) -> WorkflowRun:
     with sqlite_session_factory.begin() as session:
         session.add(run)
     return run
+
+
+@pytest.mark.parametrize("from_cursor", [False, True], ids=["first-page", "next-page"])
+def test_workflow_history_queries_skip_unused_payload_columns(
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    workflow_run: WorkflowRun,
+    from_cursor: bool,
+) -> None:
+    """List reads need the graph for release checks, but payloads belong to detail reads."""
+    from controllers.openapi.app_release import passed_on_draft
+    from fields.workflow_run_fields import WorkflowRunPaginationResponse, workflow_run_pagination_response_source
+
+    inputs = {"question": "What changed in this draft?"}
+    outputs = {"answer": "The summary now includes the draft title."}
+    graph = {"nodes": [{"id": "start", "data": {"type": "start"}}], "edges": []}
+    newest_at = datetime(2026, 11, 26, 10)
+    with sqlite_session_factory.begin() as session:
+        newest = session.get_one(WorkflowRun, workflow_run.id)
+        newest.triggered_from = WorkflowRunTriggeredFrom.DEBUGGING
+        newest.status = WorkflowExecutionStatus.SUCCEEDED
+        newest.graph, newest.inputs, newest.outputs = (json.dumps(value) for value in (graph, inputs, outputs))
+        newest.created_at = newest_at
+        older = replace(newest, id=str(uuid4()))
+        older.created_at = newest_at - timedelta(minutes=1)
+        session.add(older)
+
+    selected_id = older.id if from_cursor else newest.id
+    columns: list[tuple[str, ...]] = []
+
+    def record_columns(
+        _connection: Connection,
+        cursor: Cursor,
+        _statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: bool,
+    ) -> None:
+        if cursor.description is not None:
+            columns.append(tuple(column[0] for column in cursor.description))
+
+    repository = DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory)
+    event.listen(sqlite_engine, "after_cursor_execute", record_columns)
+    try:
+        page = repository.get_paginated_workflow_runs(
+            tenant_id=newest.tenant_id,
+            app_id=newest.app_id,
+            triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
+            limit=1,
+            last_id=newest.id if from_cursor else None,
+            status="succeeded",
+        )
+    finally:
+        event.remove(sqlite_engine, "after_cursor_execute", record_columns)
+
+    assert page.has_more is not from_cursor
+    with sqlite_session_factory() as session:
+        response = WorkflowRunPaginationResponse.model_validate(
+            workflow_run_pagination_response_source(page, session=session)
+        )
+    assert [item.id for item in response.data] == [selected_id]
+    draft = Workflow(
+        tenant_id=newest.tenant_id,
+        app_id=newest.app_id,
+        type=newest.type,
+        version=Workflow.VERSION_DRAFT,
+        graph=json.dumps(graph),
+        _features="{}",
+        created_by=newest.created_by,
+    )
+    draft.updated_at = newest_at - timedelta(minutes=2)
+    assert passed_on_draft(page.data[0], draft)
+    detail = repository.get_workflow_run_by_id(newest.tenant_id, newest.app_id, selected_id)
+    assert detail is not None
+    assert detail.inputs_dict == inputs
+    assert detail.outputs_dict == outputs
+
+    assert len(columns) == (2 if from_cursor else 1)
+    if from_cursor:
+        assert columns[0] == ("created_at",)
+    assert "graph" in columns[-1]
+    assert {"inputs", "outputs"}.isdisjoint(columns[-1])
 
 
 @pytest.mark.parametrize("owner_scope", ["matching", "other_tenant", "other_app", "missing_run"])
