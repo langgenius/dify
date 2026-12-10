@@ -15,11 +15,15 @@ type ConditionVariableSelectorProps = {
   onChange: (valueSelector: ValueSelector, varItem: Var) => void
 }
 
+const EMPTY_VALUE_SELECTOR: ValueSelector = []
+const EMPTY_NODES: Node[] = []
+const EMPTY_NODE_OUTPUT_VARS: NodeOutPutVar[] = []
+
 const ConditionVariableSelector = ({
-  valueSelector = [],
+  valueSelector = EMPTY_VALUE_SELECTOR,
   varType = VarType.string,
-  availableNodes = [],
-  nodesOutputVars = [],
+  availableNodes = EMPTY_NODES,
+  nodesOutputVars = EMPTY_NODE_OUTPUT_VARS,
   onChange,
 }: ConditionVariableSelectorProps) => {
   const searchInputRef = useRef<HTMLInputElement>(null)

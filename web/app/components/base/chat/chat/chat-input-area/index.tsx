@@ -25,6 +25,11 @@ import { useCheckInputsForms } from '../check-input-forms-hooks'
 import { useTextAreaHeight } from './hooks'
 import Operation from './operation'
 
+const DISABLED_VISION_CONFIG: FileUpload = { enabled: false }
+const ENABLED_SPEECH_TO_TEXT_CONFIG: EnableType = { enabled: true }
+const EMPTY_INPUTS: Record<string, unknown> = {}
+const EMPTY_INPUTS_FORM: InputForm[] = []
+
 function isMicrophonePermissionDenied(error: unknown) {
   return error instanceof DOMException && error.name === 'NotAllowedError'
 }
@@ -74,13 +79,13 @@ const ChatInputArea = ({
   featureBarReadonly,
   featureBarDisabled,
   onFeatureBarClick,
-  visionConfig = { enabled: false },
-  speechToTextConfig = { enabled: true },
+  visionConfig = DISABLED_VISION_CONFIG,
+  speechToTextConfig = ENABLED_SPEECH_TO_TEXT_CONFIG,
   speechToTextTarget,
   onBeforeSpeechToText,
   onSend,
-  inputs = {},
-  inputsForm = [],
+  inputs = EMPTY_INPUTS,
+  inputsForm = EMPTY_INPUTS_FORM,
   theme,
   isResponding,
   disabled,

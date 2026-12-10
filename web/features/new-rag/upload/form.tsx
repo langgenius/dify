@@ -40,16 +40,20 @@ type DocumentUploadFormProps = {
   ref?: Ref<DocumentUploadFormHandle>
 }
 
+const EMPTY_FILES: File[] = []
+const EMPTY_FAILURES: ReadonlyMap<File, FileScanFailure> = new Map()
+const EMPTY_PROGRESS: ReadonlyMap<File, KnowledgeFsUploadPhase> = new Map()
+
 export function DocumentUploadForm({
   fileSizeLimitMb,
   supportBatchUpload,
-  initialFiles = [],
+  initialFiles = EMPTY_FILES,
   onCancel,
   onFilesAdded,
   onFileRemoved,
   onSubmit,
-  uploadFailures = new Map(),
-  uploadProgress = new Map(),
+  uploadFailures = EMPTY_FAILURES,
+  uploadProgress = EMPTY_PROGRESS,
   uploading,
   ref,
 }: DocumentUploadFormProps) {
