@@ -20,7 +20,7 @@ from core.workflow import node_factory
 from core.workflow import template_rendering as workflow_template_rendering
 from core.workflow.llm_node import DifyLLMNode
 from core.workflow.node_factory import DifyNodeFactory, get_node_type_classes_mapping
-from core.workflow.node_runtime import DifyPreparedLLM
+from core.workflow.node_runtime import DifyPreparedLLM, DifyToolFileManager
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType, NodeType
@@ -698,40 +698,9 @@ class TestNodeFactoryCasesWorkflow:
 
     class TestDifyNodeFactoryCreateNode:
         @pytest.fixture
-        def factory(
-            self,
-            monkeypatch: pytest.MonkeyPatch,
-            config_overrides: Callable[..., None],
-        ) -> DifyNodeFactory:
+        def factory(self, config_overrides: Callable[..., None]) -> DifyNodeFactory:
             config_overrides(TEMPLATE_TRANSFORM_MAX_LENGTH=2048)
-            factory = _build_node_factory()
-            monkeypatch.setattr(factory, "_code_executor", sentinel.code_executor)
-            monkeypatch.setattr(factory, "_code_limits", sentinel.code_limits)
-            monkeypatch.setattr(factory, "_jinja2_template_renderer", sentinel.jinja2_template_renderer)
-            monkeypatch.setattr(factory, "_http_request_http_client", sentinel.http_client)
-            monkeypatch.setattr(factory, "_remote_file_http_client", sentinel.remote_file_http_client)
-            monkeypatch.setattr(
-                factory, "_bound_tool_file_manager_factory", MagicMock(return_value=sentinel.tool_file_manager)
-            )
-            monkeypatch.setattr(factory, "_file_reference_factory", sentinel.file_reference_factory)
-            monkeypatch.setattr(factory, "_prompt_message_serializer", sentinel.prompt_message_serializer)
-            monkeypatch.setattr(factory, "_retriever_attachment_loader", sentinel.retriever_attachment_loader)
-            monkeypatch.setattr(factory, "_llm_file_saver", sentinel.llm_file_saver)
-            monkeypatch.setattr(factory, "_human_input_runtime", sentinel.human_input_runtime)
-            monkeypatch.setattr(factory, "_tool_runtime", sentinel.tool_runtime)
-            monkeypatch.setattr(factory, "_http_request_file_manager", sentinel.file_manager)
-            monkeypatch.setattr(
-                factory, "_document_extractor_unstructured_api_config", sentinel.unstructured_api_config
-            )
-            monkeypatch.setattr(factory, "_http_request_config", sentinel.http_request_config)
-            monkeypatch.setattr(factory, "_llm_credentials_provider", sentinel.credentials_provider)
-            monkeypatch.setattr(factory, "_llm_model_factory", sentinel.model_factory)
-            monkeypatch.setattr(
-                factory,
-                "_build_retriever_attachment_loader",
-                MagicMock(return_value=sentinel.retriever_attachment_loader),
-            )
-            return factory
+            return _build_node_factory()
 
         def test_rejects_unknown_node_type(self, factory):
             with pytest.raises(ValueError, match="No class mapping found for node type: missing"):
@@ -887,28 +856,26 @@ class TestNodeFactoryCasesWorkflow:
             assert kwargs["runtime_state"] is factory.runtime_state
 
             if constructor_name == "CodeNode":
-                assert kwargs["code_executor"] is sentinel.code_executor
-                assert kwargs["code_limits"] is sentinel.code_limits
+                assert kwargs["code_executor"] is factory._code_executor
+                assert kwargs["code_limits"] is factory._code_limits
             elif constructor_name == "TemplateTransformNode":
-                assert kwargs["jinja2_template_renderer"] is sentinel.jinja2_template_renderer
+                assert kwargs["jinja2_template_renderer"] is factory._jinja2_template_renderer
                 assert kwargs["max_output_length"] == 2048
             elif constructor_name == "HttpRequestNode":
-                assert kwargs["http_request_config"] is sentinel.http_request_config
-                assert kwargs["http_client"] is sentinel.http_client
+                assert kwargs["http_request_config"] is factory._http_request_config
+                assert kwargs["http_client"] is factory._http_request_http_client
                 assert kwargs["tool_file_manager_factory"] is factory._bound_tool_file_manager_factory
-                assert kwargs["file_manager"] is sentinel.file_manager
-                assert kwargs["file_reference_factory"] is sentinel.file_reference_factory
-                factory._bound_tool_file_manager_factory.assert_not_called()
+                assert kwargs["file_manager"] is factory._http_request_file_manager
+                assert kwargs["file_reference_factory"] is factory._file_reference_factory
             elif constructor_name == "HumanInputNode":
                 assert kwargs["hitl_callback"] is sentinel.hitl_callback
                 factory._build_human_input_callback.assert_called_once()
             elif constructor_name == "ToolNode":
-                assert kwargs["tool_file_manager"] is sentinel.tool_file_manager
-                assert kwargs["runtime"] is sentinel.tool_runtime
-                factory._bound_tool_file_manager_factory.assert_called_once_with()
+                assert isinstance(kwargs["tool_file_manager"], DifyToolFileManager)
+                assert kwargs["runtime"] is factory._tool_runtime
             elif constructor_name == "DocumentExtractorNode":
-                assert kwargs["unstructured_api_config"] is sentinel.unstructured_api_config
-                assert kwargs["http_client"] is sentinel.remote_file_http_client
+                assert kwargs["unstructured_api_config"] is factory._document_extractor_unstructured_api_config
+                assert kwargs["http_client"] is factory._remote_file_http_client
 
         def test_human_input_node_receives_built_hitl_callback(
             self,
@@ -946,7 +913,7 @@ class TestNodeFactoryCasesWorkflow:
             assert result is created_node
             kwargs = constructor.call_args.kwargs
             assert kwargs["tool_file_manager"] is sentinel.tool_file_manager
-            assert kwargs["runtime"] is sentinel.tool_runtime
+            assert kwargs["runtime"] is factory._tool_runtime
             assert "tool_file_manager_factory" not in kwargs
             factory._bound_tool_file_manager_factory.assert_called_once_with()
 
@@ -1112,16 +1079,14 @@ class TestNodeFactoryCasesWorkflow:
                 }
             )
 
-            with patch.object(
-                VariablePool,
-                "get",
-                autospec=True,
-                wraps=VariablePool.get,
-            ) as get_var:
-                result = factory._resolve_llm_model_reference(node_data)
+            factory.runtime_state.variable_pool.add(
+                ("conversation", "shared_model"),
+                ObjectSegment(value={"provider": "other-provider", "name": "other-model", "mode": "chat"}),
+            )
+
+            result = factory._resolve_llm_model_reference(node_data)
 
             assert result is node_data
-            get_var.assert_not_called()
 
         def test_build_llm_compatible_node_init_kwargs_uses_polling_wrapper_for_polling_llm_node(self, factory):
             node_data = LLMNodeData.model_validate(
@@ -1426,7 +1391,7 @@ class TestNodeFactoryCasesWorkflow:
             )
 
             assert "retriever_attachment_loader" not in kwargs
-            assert kwargs["prompt_message_serializer"] is sentinel.prompt_message_serializer
+            assert kwargs["prompt_message_serializer"] is factory._prompt_message_serializer
             factory._build_retriever_attachment_loader.assert_not_called()
 
     class TestDifyNodeFactoryRetrieverAttachmentAccess:
@@ -1472,16 +1437,23 @@ class TestNodeFactoryCasesWorkflow:
             assert loader._segment_access_checker("other-segment") is False
 
         def test_checker_rejects_missing_context_selector_without_reading_variable_pool(self, factory):
-            with patch.object(
-                VariablePool,
-                "get",
-                autospec=True,
-                wraps=VariablePool.get,
-            ) as get_var:
-                checker = factory._build_retriever_segment_access_checker(None)
+            factory.runtime_state.variable_pool.add(
+                ["knowledge-node", "result"],
+                ArrayObjectSegment(
+                    value=[
+                        {
+                            "metadata": {
+                                "_source": "knowledge",
+                                "segment_id": "segment-id",
+                            }
+                        }
+                    ]
+                ),
+            )
 
-                assert checker("segment-id") is False
-                get_var.assert_not_called()
+            checker = factory._build_retriever_segment_access_checker(None)
+
+            assert checker("segment-id") is False
 
         def test_checker_rejects_non_knowledge_context_items(self, monkeypatch: pytest.MonkeyPatch, factory):
             monkeypatch.setattr(
@@ -1586,19 +1558,17 @@ class TestNodeFactoryCasesWorkflow:
             return _build_node_factory()
 
         def test_returns_none_when_memory_is_not_configured(self, factory):
-            with patch.object(
-                VariablePool,
-                "get",
-                autospec=True,
-                wraps=VariablePool.get,
-            ) as get_var:
-                result = factory._build_memory_for_llm_node(
-                    node_data=SimpleNamespace(memory=None),
-                    model_instance=sentinel.model_instance,
-                )
+            factory.runtime_state.variable_pool.add(
+                ("sys", "conversation_id"),
+                StringSegment(value="conversation-id"),
+            )
+
+            result = factory._build_memory_for_llm_node(
+                node_data=SimpleNamespace(memory=None),
+                model_instance=sentinel.model_instance,
+            )
 
             assert result is None
-            get_var.assert_not_called()
 
         def test_uses_string_segment_conversation_id(self, monkeypatch: pytest.MonkeyPatch, factory):
             memory_config = sentinel.memory_config
