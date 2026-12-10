@@ -25,6 +25,94 @@ import {
 import { getUserColor } from '../collaboration/utils/user-color'
 import { useHooksStore } from '../hooks-store/store'
 
+type DisplayNameProps = {
+  user: OnlineUser
+  currentUserId: string
+  fallbackUsername: string
+  currentUserSuffix: string
+  baseClassName: string
+  suffixClassName: string
+}
+
+const DisplayName = ({
+  user,
+  currentUserId,
+  fallbackUsername,
+  currentUserSuffix,
+  baseClassName,
+  suffixClassName,
+}: DisplayNameProps) => {
+  const baseName = user.username || fallbackUsername
+  const isCurrentUser = user.user_id === currentUserId
+
+  return (
+    <span className={cn('inline-flex min-w-0 items-center', baseClassName)}>
+      <span className="truncate">{baseName}</span>
+      {isCurrentUser && (
+        <span className={cn('shrink-0', suffixClassName)}>{currentUserSuffix}</span>
+      )}
+    </span>
+  )
+}
+
+type NameTooltipProps = {
+  user: OnlineUser
+  currentUserId: string
+  fallbackUsername: string
+  currentUserSuffix: string
+}
+
+const NameTooltip = ({
+  user,
+  currentUserId,
+  fallbackUsername,
+  currentUserSuffix,
+}: NameTooltipProps) => (
+  <TooltipContent side="bottom" sideOffset={4} className="max-w-55">
+    {user.username || fallbackUsername}
+    {user.user_id === currentUserId && (
+      <span className="font-normal text-text-tertiary">{currentUserSuffix}</span>
+    )}
+  </TooltipContent>
+)
+
+type PillAvatarProps = {
+  user: OnlineUser
+  trigger: ReactElement
+  avatarUrl: string | undefined
+  currentUserId: string
+  fallbackUsername: string
+  currentUserSuffix: string
+}
+
+const PillAvatar = ({
+  user,
+  trigger,
+  avatarUrl,
+  currentUserId,
+  fallbackUsername,
+  currentUserSuffix,
+}: PillAvatarProps) => (
+  <Tooltip>
+    <TooltipTrigger render={trigger}>
+      <CollaboratorAvatar
+        collaborator={{
+          id: user.sid,
+          name: user.username || fallbackUsername,
+          avatarUrl,
+          color: getUserColor(user.user_id),
+        }}
+      />
+    </TooltipTrigger>
+    <NameTooltip
+      user={user}
+      currentUserId={currentUserId}
+      fallbackUsername={fallbackUsername}
+      currentUserSuffix={currentUserSuffix}
+    />
+  </Tooltip>
+)
+
 const OnlineUsers = () => {
   const { t } = useTranslation(['billing', 'workspaceMembers', 'workflowComments', 'workflow'])
   const appId = useAtomValue(editorAppIdAtom)
@@ -64,20 +152,6 @@ const OnlineUsers = () => {
 
   const fallbackUsername = t(($) => $['comments.fallback.user'], { ns: 'workflowComments' })
   const currentUserSuffix = t(($) => $['members.you'], { ns: 'workspaceMembers' })
-
-  const renderDisplayName = (user: OnlineUser, baseClassName: string, suffixClassName: string) => {
-    const baseName = user.username || fallbackUsername
-    const isCurrentUser = user.user_id === currentUserId
-
-    return (
-      <span className={cn('inline-flex min-w-0 items-center', baseClassName)}>
-        <span className="truncate">{baseName}</span>
-        {isCurrentUser && (
-          <span className={cn('shrink-0', suffixClassName)}>{currentUserSuffix}</span>
-        )}
-      </span>
-    )
-  }
 
   // Function to jump to user's cursor position
   const jumpToUserCursor = (userId: string) => {
@@ -132,48 +206,37 @@ const OnlineUsers = () => {
     avatarUrl,
     color: getUserColor(user.user_id),
   })
-  const renderNameTooltip = (user: OnlineUser) => (
-    <TooltipContent side="bottom" sideOffset={4} className="max-w-55">
-      {user.username || fallbackUsername}
-      {user.user_id === currentUserId && (
-        <span className="font-normal text-text-tertiary">{currentUserSuffix}</span>
-      )}
-    </TooltipContent>
-  )
-
-  const renderPillAvatar = (user: OnlineUser, trigger: ReactElement) => (
-    <Tooltip key={user.sid}>
-      <TooltipTrigger render={trigger}>
-        <CollaboratorAvatar
-          collaborator={toCollaborator(user, isConnected ? avatarUrls?.[user.sid] : undefined)}
-        />
-      </TooltipTrigger>
-      {renderNameTooltip(user)}
-    </Tooltip>
-  )
+  const avatarUrlFor = (user: OnlineUser) => (isConnected ? avatarUrls?.[user.sid] : undefined)
 
   if (!shouldShowCount) {
     return (
       <CollaboratorPill>
-        {visibleUsers.map((user) =>
-          renderPillAvatar(
-            user,
-            user.user_id === currentUserId ? (
-              <div
-                role="img"
-                aria-label={user.username || fallbackUsername}
-                className="relative flex rounded-full"
-              />
-            ) : (
-              <button
-                type="button"
-                aria-label={user.username || fallbackUsername}
-                className="relative flex rounded-full transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-                onClick={() => jumpToUserCursor(user.user_id)}
-              />
-            ),
-          ),
-        )}
+        {visibleUsers.map((user) => (
+          <PillAvatar
+            key={user.sid}
+            user={user}
+            avatarUrl={avatarUrlFor(user)}
+            currentUserId={currentUserId}
+            fallbackUsername={fallbackUsername}
+            currentUserSuffix={currentUserSuffix}
+            trigger={
+              user.user_id === currentUserId ? (
+                <div
+                  role="img"
+                  aria-label={user.username || fallbackUsername}
+                  className="relative flex rounded-full"
+                />
+              ) : (
+                <button
+                  type="button"
+                  aria-label={user.username || fallbackUsername}
+                  className="relative flex rounded-full transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+                  onClick={() => jumpToUserCursor(user.user_id)}
+                />
+              )
+            }
+          />
+        ))}
       </CollaboratorPill>
     )
   }
@@ -195,9 +258,17 @@ const OnlineUsers = () => {
             overflowCount={remainingCount}
             className="cursor-pointer hover:bg-state-base-hover"
           >
-            {visibleUsers.map((user) =>
-              renderPillAvatar(user, <span className="relative flex rounded-full" />),
-            )}
+            {visibleUsers.map((user) => (
+              <PillAvatar
+                key={user.sid}
+                user={user}
+                avatarUrl={avatarUrlFor(user)}
+                currentUserId={currentUserId}
+                fallbackUsername={fallbackUsername}
+                currentUserSuffix={currentUserSuffix}
+                trigger={<span className="relative flex rounded-full" />}
+              />
+            ))}
           </CollaboratorPill>
         }
       />
@@ -224,11 +295,14 @@ const OnlineUsers = () => {
               onClick={() => jumpToUserCursor(user.user_id)}
             >
               <CollaboratorAvatar size="sm" collaborator={toCollaborator(user, avatarUrl)} />
-              {renderDisplayName(
-                user,
-                'system-sm-regular text-text-primary',
-                'system-xs-regular text-text-tertiary',
-              )}
+              <DisplayName
+                user={user}
+                currentUserId={currentUserId}
+                fallbackUsername={fallbackUsername}
+                currentUserSuffix={currentUserSuffix}
+                baseClassName="system-sm-regular text-text-primary"
+                suffixClassName="system-xs-regular text-text-tertiary"
+              />
             </PopoverClose>
           )
         })}
