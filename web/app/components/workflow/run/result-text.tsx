@@ -4,7 +4,7 @@ import { ChatContextProvider } from '@/app/components/base/chat/chat/context-pro
 import LoadingAnim from '@/app/components/base/chat/chat/loading-anim'
 import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
-import StatusContainer from '@/app/components/workflow/run/status-container'
+import StatusContainer from './status-container'
 
 type ResultTextProps = {
   isRunning?: boolean
