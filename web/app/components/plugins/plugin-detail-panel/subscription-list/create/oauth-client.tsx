@@ -66,7 +66,7 @@ export const OAuthClientSettingsModal = ({
   const showClientForm = isCustomClient && oauthClientSchema.length > 0
 
   const handleCopyRedirectUri = () => {
-    navigator.clipboard.writeText(oauthConfig?.redirect_uri || '')
+    void navigator.clipboard.writeText(oauthConfig?.redirect_uri || '')
     toast.success(t(($) => $['actionMsg.copySuccessfully'], { ns: 'common' }))
   }
 

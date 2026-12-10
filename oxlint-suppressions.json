@@ -3014,11 +3014,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/marketplace/atoms.ts": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/marketplace/detail-dialog/frame.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
@@ -3036,11 +3031,6 @@
   },
   "web/app/components/plugins/marketplace/home/__tests__/use-banner-viewability.spec.ts": {
     "react/refs": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/marketplace/home/catalog-languages-filter.tsx": {
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },
@@ -3064,11 +3054,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/marketplace/plugin-type-switch.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/marketplace/search-input.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
@@ -3076,9 +3061,6 @@
   },
   "web/app/components/plugins/plugin-auth/app-user-auth/index.tsx": {
     "react/refs": {
-      "count": 1
-    },
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },
@@ -3143,11 +3125,6 @@
       "count": 3
     }
   },
-  "web/app/components/plugins/plugin-auth/workspace-auth/workspace-connection-selector.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/plugin-detail-panel/app-selector/app-inputs-form.tsx": {
     "dify/prefer-react-component": {
       "count": 1
@@ -3180,9 +3157,6 @@
   "web/app/components/plugins/plugin-detail-panel/endpoint-card.tsx": {
     "react/refs": {
       "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/plugins/plugin-detail-panel/model-list.tsx": {
@@ -3213,17 +3187,9 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/plugin-detail-panel/subscription-list/create/hooks/use-common-modal-state.helpers.ts": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/plugin-detail-panel/subscription-list/create/hooks/use-common-modal-state.ts": {
     "react/preserve-manual-memoization": {
       "count": 3
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/plugins/plugin-detail-panel/subscription-list/create/hooks/use-oauth-client-state.ts": {
@@ -3234,16 +3200,6 @@
   "web/app/components/plugins/plugin-detail-panel/subscription-list/create/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/subscription-list/create/oauth-client.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/subscription-list/delete-confirm.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/plugins/plugin-detail-panel/subscription-list/edit/apikey-edit-modal.tsx": {

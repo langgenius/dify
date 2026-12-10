@@ -376,7 +376,7 @@ const AppUserAuth = ({
           open={clientDialogOpen && !readOnly}
           onOpenChange={setClientDialogOpen}
           onUpdate={() => {
-            authorization.invalidPluginCredentialInfo()
+            void authorization.invalidPluginCredentialInfo()
             oauthClient.query.refetch().catch(() => {})
           }}
           onClientTypeChange={handleClientTypeChange}

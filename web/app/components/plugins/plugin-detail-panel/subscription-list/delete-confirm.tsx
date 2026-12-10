@@ -52,7 +52,7 @@ export const DeleteConfirm = (props: Props) => {
     }
     deleteSubscription(currentId, {
       onSuccess: () => {
-        refetch?.()
+        void refetch?.()
         onClose(true)
       },
       onError: (error: unknown) => {

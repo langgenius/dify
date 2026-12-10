@@ -82,7 +82,7 @@ export function useMarketplaceMoreClick() {
   return useCallback(
     (searchParams?: SearchParamsFromCollection) => {
       if (!searchParams) return
-      setQ(searchParams?.query || '')
+      void setQ(searchParams?.query || '')
       setSort({
         sortBy: searchParams?.sort_by || DEFAULT_SORT.sortBy,
         sortOrder: searchParams?.sort_order || DEFAULT_SORT.sortOrder,

@@ -156,7 +156,7 @@ export const useInitializeSubscriptionBuilder = ({
       }
     }
 
-    if (!isInitializedRef.current && !subscriptionBuilder && provider) initializeBuilder()
+    if (!isInitializedRef.current && !subscriptionBuilder && provider) void initializeBuilder()
   }, [
     subscriptionBuilder,
     provider,

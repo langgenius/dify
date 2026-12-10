@@ -224,7 +224,7 @@ const WorkspaceConnectionSelector = ({
           editValues={oauthClient.editValues}
           hasOriginalClientParams={oauthClient.hasOriginalClientParams}
           onUpdate={() => {
-            invalidPluginCredentialInfo()
+            void invalidPluginCredentialInfo()
             oauthSchema.refetch().catch(() => {})
           }}
           onClientTypeChange={onClientTypeChange}

@@ -119,7 +119,7 @@ const PluginTypeSwitch = ({ className, variant = 'default' }: PluginTypeSwitchPr
                     selected_values: [option.value],
                   })
                 }
-                handleActivePluginTypeChange(option.value)
+                void handleActivePluginTypeChange(option.value)
                 if (PLUGIN_CATEGORY_WITH_COLLECTIONS.has(option.value)) {
                   setSearchMode(null)
                 }

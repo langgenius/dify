@@ -50,7 +50,7 @@ export default function CatalogLanguagesFilter() {
     })
     // Server-rendered template results read `languages` from the URL, so this
     // update must notify the App Router instead of only rewriting history.
-    setLanguages(next.length ? next : null, { shallow: false })
+    void setLanguages(next.length ? next : null, { shallow: false })
   }
 
   return (

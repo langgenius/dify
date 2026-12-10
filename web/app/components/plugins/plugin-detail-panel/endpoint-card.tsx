@@ -77,7 +77,7 @@ const EndpointCard = ({ pluginDetail, data }: Props) => {
 
   const [isCopied, setIsCopied] = useState(false)
   const handleCopy = (value: string) => {
-    copy(value)
+    void copy(value)
     setIsCopied(true)
   }
 

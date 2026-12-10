@@ -303,7 +303,7 @@ export const useCommonModalState = ({
     buildSubscription(params, {
       onSuccess: () => {
         onClose()
-        refetch?.()
+        void refetch?.()
       },
       onError: (error: unknown) => {
         const errorMessage =
