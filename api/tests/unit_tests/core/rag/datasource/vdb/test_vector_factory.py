@@ -4,20 +4,21 @@ import base64
 import json
 import logging
 import types
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from importlib.metadata import EntryPoint, EntryPoints
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, override
-from unittest.mock import MagicMock, create_autospec, patch
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
 from core.rag.datasource.vdb.vector_base import BaseVector, VectorIndexStructDict
 from core.rag.datasource.vdb.vector_type import VectorType
-from core.rag.embedding.embedding_base import Embeddings
+from core.rag.embedding.embedding_base import Embeddings, MultimodalEmbeddingInput
 from core.rag.models.document import Document
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
@@ -28,49 +29,37 @@ if TYPE_CHECKING:
     from core.rag.datasource.vdb.vector_factory import Vector
 
 
-class _MultimodalEmbeddings:
-    def __init__(self) -> None:
-        self.calls: list[tuple[dict[str, object], ...]] = []
+class _VectorWriteOptions(BaseModel):
+    model_config = ConfigDict(frozen=True)
 
-    def embed_multimodal_documents(self, documents: list[dict[str, object]]) -> list[list[float]]:
-        self.calls.append(tuple(documents))
-        return [[0.1] for _ in documents]
+    trace_id: str | None = None
+    request_id: str | None = None
+    source: str | None = None
+    duplicate_check: bool | None = None
+    flag: bool | None = None
 
 
-class _RecordingMultimodalProcessor:
-    def __init__(self) -> None:
-        self.create_calls: list[tuple[Document, ...]] = []
-        self.existing_ids: set[str] = set()
-        self.existence_checks: list[str] = []
+class _VectorSearchOptions(BaseModel):
+    model_config = ConfigDict(frozen=True)
 
-    def text_exists(self, doc_id: str) -> bool:
-        self.existence_checks.append(doc_id)
-        return doc_id in self.existing_ids
-
-    def create(self, *, texts: Sequence[Document], embeddings: Sequence[Sequence[float]]) -> None:
-        assert len(texts) == len(embeddings)
-        ids = {str(document.metadata["doc_id"]) for document in texts}
-        if ids & self.existing_ids:
-            raise RuntimeError("duplicate primary key")
-        self.existing_ids.update(ids)
-        self.create_calls.append(tuple(texts))
+    top_k: int | None = None
 
 
 class _InMemoryEmbeddings(Embeddings):
     """Deterministic in-memory embeddings double for Vector tests.
 
     Preconditions:
-        Inputs are non-empty text strings or multimodal document dicts.
+        Inputs are text strings or ``MultimodalEmbeddingInput`` payloads.
 
     Postconditions:
         Produces deterministic single-float length vectors and retains
-        embedded texts and multimodal payloads for behavioral assertions.
+        embedded texts and typed multimodal payloads for behavioral assertions.
     """
 
     def __init__(self) -> None:
         self.embedded_texts: list[str] = []
-        self.multimodal_documents: list[list[dict[str, object]]] = []
-        self.multimodal_queries: list[dict[str, object]] = []
+        self.multimodal_documents: list[list[MultimodalEmbeddingInput]] = []
+        self.multimodal_queries: list[MultimodalEmbeddingInput] = []
 
     @override
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
@@ -82,16 +71,16 @@ class _InMemoryEmbeddings(Embeddings):
         return [float(len(text))]
 
     @override
-    def embed_multimodal_documents(self, multimodel_documents: list[dict[str, object]]) -> list[list[float]]:
-        copied = [dict(document) for document in multimodel_documents]
-        self.multimodal_documents.append(copied)
-        return [[float(len(str(document.get("content", ""))))] for document in copied]
+    def embed_multimodal_documents(self, multimodel_documents: Sequence[Mapping[str, str]]) -> list[list[float]]:
+        parsed = [MultimodalEmbeddingInput.model_validate(document) for document in multimodel_documents]
+        self.multimodal_documents.append(parsed)
+        return [[float(len(payload.content))] for payload in parsed]
 
     @override
-    def embed_multimodal_query(self, multimodel_document: dict[str, object]) -> list[float]:
-        copied = dict(multimodel_document)
-        self.multimodal_queries.append(copied)
-        return [float(len(str(copied.get("content", ""))))]
+    def embed_multimodal_query(self, multimodel_document: Mapping[str, str]) -> list[float]:
+        parsed = MultimodalEmbeddingInput.model_validate(multimodel_document)
+        self.multimodal_queries.append(parsed)
+        return [float(len(parsed.content))]
 
     @override
     async def aembed_documents(self, texts: list[str]) -> list[list[float]]:
@@ -102,6 +91,18 @@ class _InMemoryEmbeddings(Embeddings):
         return self.embed_query(text)
 
 
+class _MultimodalEmbeddings(_InMemoryEmbeddings):
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[tuple[MultimodalEmbeddingInput, ...]] = []
+
+    @override
+    def embed_multimodal_documents(self, multimodel_documents: Sequence[Mapping[str, str]]) -> list[list[float]]:
+        parsed = tuple(MultimodalEmbeddingInput.model_validate(document) for document in multimodel_documents)
+        self.calls.append(parsed)
+        return [[0.1] for _ in parsed]
+
+
 class _InMemoryVectorProcessor(BaseVector):
     """Stateful in-memory BaseVector double storing documents and embeddings.
 
@@ -110,7 +111,7 @@ class _InMemoryVectorProcessor(BaseVector):
 
     Postconditions:
         Persists documents across create, add_texts, delete, and search calls
-        and tracks write batches, metadata kwargs, and existence checks.
+        and tracks write batches, parsed write options, and existence checks.
     """
 
     def __init__(self, collection_name: str = "test_collection", *, write_error: Exception | None = None) -> None:
@@ -118,7 +119,7 @@ class _InMemoryVectorProcessor(BaseVector):
         self.documents: dict[str, Document] = {}
         self.embeddings_by_doc_id: dict[str, list[float]] = {}
         self.write_batches: list[tuple[Document, ...]] = []
-        self.write_metadata: list[dict[str, object]] = []
+        self.write_options: list[_VectorWriteOptions] = []
         self.existence_checks: list[str] = []
         self.write_error = write_error
 
@@ -127,12 +128,17 @@ class _InMemoryVectorProcessor(BaseVector):
         return VectorType.QDRANT
 
     @override
-    def create(self, texts: list[Document], embeddings: list[list[float]], **kwargs: object) -> None:
+    def create(
+        self,
+        texts: list[Document],
+        embeddings: list[list[float]],
+        **kwargs: str | bool | int | float | None,
+    ) -> None:
         if self.write_error is not None:
             raise self.write_error
         assert len(texts) == len(embeddings)
         self.write_batches.append(tuple(texts))
-        self.write_metadata.append(dict(kwargs))
+        self.write_options.append(_VectorWriteOptions.model_validate(kwargs))
         for document, embedding in zip(texts, embeddings, strict=True):
             doc_id = (
                 str(document.metadata.get("doc_id", document.page_content))
@@ -143,7 +149,12 @@ class _InMemoryVectorProcessor(BaseVector):
             self.embeddings_by_doc_id[doc_id] = list(embedding)
 
     @override
-    def add_texts(self, documents: list[Document], embeddings: list[list[float]], **kwargs: object) -> None:
+    def add_texts(
+        self,
+        documents: list[Document],
+        embeddings: list[list[float]],
+        **kwargs: str | bool | int | float | None,
+    ) -> None:
         self.create(texts=documents, embeddings=embeddings, **kwargs)
 
     @override
@@ -170,29 +181,51 @@ class _InMemoryVectorProcessor(BaseVector):
         self.delete_by_ids(self.get_ids_by_metadata_field(key, value))
 
     @override
-    def search_by_vector(self, query_vector: list[float], **kwargs: object) -> list[Document]:
+    def search_by_vector(self, query_vector: list[float], **kwargs: str | bool | int | float | None) -> list[Document]:
         matches = [
             document
             for doc_id, document in self.documents.items()
             if self.embeddings_by_doc_id.get(doc_id) == query_vector
         ]
-        top_k = kwargs.get("top_k")
-        if isinstance(top_k, int):
-            return matches[:top_k]
-        return matches
+        options = _VectorSearchOptions.model_validate(kwargs)
+        return matches[: options.top_k] if options.top_k is not None else matches
 
     @override
-    def search_by_full_text(self, query: str, **kwargs: object) -> list[Document]:
+    def search_by_full_text(self, query: str, **kwargs: str | bool | int | float | None) -> list[Document]:
         matches = [document for document in self.documents.values() if query in document.page_content]
-        top_k = kwargs.get("top_k")
-        if isinstance(top_k, int):
-            return matches[:top_k]
-        return matches
+        options = _VectorSearchOptions.model_validate(kwargs)
+        return matches[: options.top_k] if options.top_k is not None else matches
 
     @override
     def delete(self) -> None:
         self.documents.clear()
         self.embeddings_by_doc_id.clear()
+
+
+class _RecordingMultimodalProcessor(_InMemoryVectorProcessor):
+    def __init__(self) -> None:
+        super().__init__()
+        self.create_calls: list[tuple[Document, ...]] = []
+        self.existing_ids: set[str] = set()
+
+    @override
+    def text_exists(self, id: str) -> bool:
+        self.existence_checks.append(id)
+        return id in self.existing_ids
+
+    @override
+    def create(
+        self,
+        texts: list[Document],
+        embeddings: list[list[float]],
+        **kwargs: str | bool | int | float | None,
+    ) -> None:
+        assert len(texts) == len(embeddings)
+        ids = {str(document.metadata["doc_id"]) for document in texts}
+        if ids & self.existing_ids:
+            raise RuntimeError("duplicate primary key")
+        self.existing_ids.update(ids)
+        self.create_calls.append(tuple(texts))
 
 
 def _build_vector(
@@ -203,62 +236,19 @@ def _build_vector(
     dataset: Dataset | None = None,
     session: Session | None = None,
 ) -> Vector:
-    """Construct a real ``Vector`` through ``__init__`` using a stub backend factory.
+    """Construct a real ``Vector`` through ``__init__`` with injected dependencies.
 
-    Preconditions: ``embeddings`` and ``processor`` satisfy the ``Embeddings`` and ``BaseVector``
-    operations exercised by the caller.
+    Preconditions: ``embeddings`` and ``processor`` satisfy ``Embeddings`` and ``BaseVector``.
     Postconditions: returns a ``Vector`` initialized via ``Vector.__init__`` with ``_embeddings``
     bound to ``embeddings``, ``_vector_processor`` bound to ``processor``, ``_dataset`` bound to
     ``dataset`` (or a default dataset), and ``_session`` bound to ``session``.
     """
     resolved_dataset = dataset if dataset is not None else _dataset()
-
-    class _StubVectorFactory(vector_factory_module.AbstractVectorFactory):
-        def init_vector(
-            self,
-            dataset: Dataset,
-            attributes: list[str],
-            embeddings: Embeddings,
-            *,
-            session: Session | None,
-        ) -> BaseVector:
-            return processor
-
-    with patch.object(vector_factory_module.Vector, "get_vector_factory", return_value=_StubVectorFactory):
-        return vector_factory_module.Vector(
-            resolved_dataset,
-            session=session,
-            vector_type=VectorType.QDRANT,
-            embeddings=embeddings,
-        )
-
-
-def _build_multimodal_vector(
-    vector_factory_module: types.ModuleType,
-    *,
-    embeddings: _MultimodalEmbeddings,
-    processor: _RecordingMultimodalProcessor,
-    dataset: Dataset,
-    session: Session | None = None,
-) -> Vector:
-    """Construct a ``Vector`` through ``__init__`` wired to autospecced multimodal test doubles.
-
-    Preconditions: ``embeddings`` and ``processor`` implement the multimodal embedding and
-    recording backend callbacks required by ``Vector.create_multimodal``.
-    Postconditions: returns a ``Vector`` initialized via ``Vector.__init__`` whose embedding and
-    processor ports delegate to ``embeddings`` and ``processor``.
-    """
-    embeddings_port = create_autospec(Embeddings, instance=True, spec_set=True)
-    embeddings_port.embed_multimodal_documents.side_effect = embeddings.embed_multimodal_documents
-    processor_port = create_autospec(BaseVector, instance=True, spec_set=True)
-    processor_port.text_exists.side_effect = processor.text_exists
-    processor_port.create.side_effect = processor.create
-    return _build_vector(
-        vector_factory_module,
-        embeddings=embeddings_port,
-        processor=processor_port,
-        dataset=dataset,
+    return vector_factory_module.Vector(
+        resolved_dataset,
         session=session,
+        embeddings=embeddings,
+        vector_processor=processor,
     )
 
 
@@ -591,7 +581,7 @@ def test_create_batches_texts_and_skips_empty_input(vector_factory_module: types
     assert len(processor.documents) == 1001
     assert vector.text_exists("id-0") is True
     assert vector.text_exists("id-1000") is True
-    assert processor.write_metadata == [{"trace_id": "trace-1"}, {"trace_id": "trace-1"}]
+    assert processor.write_options == [_VectorWriteOptions(trace_id="trace-1"), _VectorWriteOptions(trace_id="trace-1")]
 
     vector.create(texts=None)
     assert len(processor.write_batches) == 2
@@ -639,7 +629,7 @@ def test_create_skips_empty_text_documents_before_embedding(vector_factory_modul
         "id-1": embeddings.embed_query("foo"),
         "id-2": embeddings.embed_query("bar"),
     }
-    assert processor.write_metadata == [{"request_id": "r-1"}]
+    assert processor.write_options == [_VectorWriteOptions(request_id="r-1")]
 
     vector.create(texts=[docs[1], docs[2]])
     assert embeddings.embedded_texts == ["foo", "bar"]
@@ -691,12 +681,12 @@ def test_create_multimodal_filters_missing_uploads(
 
     file_base64 = base64.b64encode(b"abc").decode()
     assert embeddings.multimodal_documents == [
-        [{"content": file_base64, "content_type": "image", "file_id": upload_file.id}]
+        [MultimodalEmbeddingInput(content=file_base64, content_type="image", file_id=upload_file.id)]
     ]
     assert list(processor.documents) == [upload_file.id]
     assert processor.documents[upload_file.id].metadata["document_id"] == upload_file.id
     assert processor.embeddings_by_doc_id[upload_file.id] == [float(len(file_base64))]
-    assert processor.write_metadata == [{"request_id": "r-1"}]
+    assert processor.write_options == [_VectorWriteOptions(request_id="r-1")]
     assert docs[0].metadata["document_id"] == "logical-document"
 
     vector.create_multimodal(file_documents=None)
@@ -756,7 +746,7 @@ def test_create_multimodal_keeps_completed_batches_before_later_local_failure(
 
     embeddings = _MultimodalEmbeddings()
     processor = _RecordingMultimodalProcessor()
-    vector = _build_multimodal_vector(
+    vector = _build_vector(
         vector_factory_module,
         embeddings=embeddings,
         processor=processor,
@@ -805,7 +795,7 @@ def test_create_multimodal_stably_deduplicates_attachment_ids_before_batching(
 
     embeddings = _MultimodalEmbeddings()
     processor = _RecordingMultimodalProcessor()
-    vector = _build_multimodal_vector(
+    vector = _build_vector(
         vector_factory_module,
         embeddings=embeddings,
         processor=processor,
@@ -829,7 +819,7 @@ def test_create_multimodal_supports_image_only_first_write_and_shared_replay(
     attachment_id = str(uuid4())
     embeddings = _MultimodalEmbeddings()
     processor = _RecordingMultimodalProcessor()
-    vector = _build_multimodal_vector(
+    vector = _build_vector(
         vector_factory_module,
         embeddings=embeddings,
         processor=processor,
@@ -878,7 +868,7 @@ def test_add_texts_with_optional_duplicate_check(vector_factory_module: types.Mo
 
     assert list(processor.documents) == ["id-1", "id-2"]
     assert processor.write_batches == [(docs[1],)]
-    assert processor.write_metadata == [{"duplicate_check": True, "flag": True}]
+    assert processor.write_options == [_VectorWriteOptions(duplicate_check=True, flag=True)]
     assert embeddings.embedded_texts == ["b"]
 
     updated_docs = [
@@ -908,7 +898,7 @@ def test_add_texts_skips_empty_text_documents(vector_factory_module: types.Modul
     assert embeddings.embedded_texts == ["keep"]
     assert list(processor.documents) == ["id-1"]
     assert processor.embeddings_by_doc_id == {"id-1": embeddings.embed_query("keep")}
-    assert processor.write_metadata == [{"source": "api"}]
+    assert processor.write_options == [_VectorWriteOptions(source="api")]
 
     vector.add_texts([docs[1]])
     assert embeddings.embedded_texts == ["keep"]
@@ -990,11 +980,11 @@ def test_search_by_file_uses_pre_authorized_file_key(
     assert result == [matching_doc_1]
     assert loaded_keys == ["blob-key"]
     assert embeddings.multimodal_queries == [
-        {
-            "content": expected_b64,
-            "content_type": vector_factory_module.DocType.IMAGE,
-            "file_id": "file-id",
-        }
+        MultimodalEmbeddingInput(
+            content=expected_b64,
+            content_type=vector_factory_module.DocType.IMAGE,
+            file_id="file-id",
+        )
     ]
 
 
