@@ -25,8 +25,10 @@ export function LogSubItemTrigger({
       )}
       {...props}
     >
-      <span aria-hidden className={cn('size-4 shrink-0', icon)} />
-      <span className="flex min-w-0 grow items-center gap-1">{children}</span>
+      <span className="flex min-w-0 grow items-center gap-1.5">
+        <span aria-hidden className={cn('size-4 shrink-0', icon)} />
+        <span className="flex min-w-0 items-center gap-1">{children}</span>
+      </span>
       {meta && <span className="shrink-0 system-sm-regular text-text-tertiary">{meta}</span>}
       <span aria-hidden className="i-ri-arrow-right-line size-4 shrink-0 text-text-tertiary" />
     </button>

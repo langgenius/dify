@@ -173,7 +173,7 @@ const NodePanel = ({
 
   return (
     <div className={cn('px-2 py-1', className)}>
-      <div className={tracingItemClassName}>
+      <div className={tracingItemClassName} data-open={collapseState ? undefined : ''}>
         <Header
           type={hideProcessDetail ? undefined : 'button'}
           aria-expanded={hideProcessDetail ? undefined : !collapseState}
@@ -207,7 +207,7 @@ const NodePanel = ({
             {nodeInfo.title}
           </span>
           {!['running', 'paused'].includes(displayStatus) && !hideInfo && (
-            <div className="shrink-0 system-xs-regular text-text-tertiary">
+            <div className="ms-2 shrink-0 system-xs-regular text-text-tertiary">
               {nodeInfo.execution_metadata?.total_tokens
                 ? `${getTokenCount(nodeInfo.execution_metadata?.total_tokens || 0)} tokens · `
                 : ''}

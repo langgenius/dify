@@ -1,9 +1,9 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
 
-/** Card shared by node traces and the tool calls nested in them. */
+/** Card shared by node traces and the tool calls nested in them; `data-open` marks it expanded. */
 export const tracingItemClassName =
-  'group rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg shadow-xs transition-shadow hover:shadow-md'
+  'group rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg shadow-xs transition-[box-shadow,background-color] hover:shadow-sm not-data-open:hover:bg-components-panel-on-panel-item-bg-hover data-open:border-components-panel-border-subtle data-open:shadow-sm'
 
 export const tracingItemHeaderClassName =
   'flex min-h-8 w-full items-center py-2 ps-1.5 pe-3 text-start'
