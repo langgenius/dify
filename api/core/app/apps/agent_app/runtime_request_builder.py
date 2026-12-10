@@ -106,6 +106,7 @@ class AgentAppRuntimeBuildContext:
     )
     child_tracing: ApplicationTracingContext | None = field(default=None, repr=False)
     app_task_id: str | None = None
+    difyctl_pat_encrypted: str | None = None
 
 
 AgentAppRuntimeToolDefinition = AgentRuntimeToolDefinition
@@ -212,7 +213,11 @@ class AgentAppRuntimeRequestBuilder:
             include_image_references=knowledge_fs_config is not None,
         )
 
-        shell_config = build_shell_layer_config(agent_soul)
+        shell_config = build_shell_layer_config(
+            agent_soul,
+            tenant_id=context.dify_context.tenant_id,
+            difyctl_pat_encrypted=context.difyctl_pat_encrypted,
+        )
         model_config = AgentBackendModelConfig(
             plugin_id=model_plugin_id,
             model_provider=model_provider,

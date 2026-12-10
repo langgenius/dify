@@ -128,13 +128,13 @@ def capture_temporary_configuration(
         knowledge=knowledge,
         knowledge_fs=knowledge_fs,
         knowledge_spaces=tuple(soul.knowledge.spaces),
-        shell=shell,
+        # A difyctl PAT is scoped to the originating Agent run.
+        shell=shell.model_copy(update={"difyctl_token": None}),
         skills=tuple(TemporarySkillAsset(name=skill.name, archive_id=archives[skill.name]) for skill in visible_skills),
         skill_descriptions=visible_skills,
     )
-    return TemporaryCallConfiguration(
-        configuration_id, configuration_kind, _JSON_OBJECT.validate_python(planned.model_dump(mode="json"))
-    )
+    serialized = planned.model_dump(mode="json", exclude={"shell": {"difyctl_token"}})
+    return TemporaryCallConfiguration(configuration_id, configuration_kind, _JSON_OBJECT.validate_python(serialized))
 
 
 def _capture_cipher(secret: bytes) -> AESSIV:

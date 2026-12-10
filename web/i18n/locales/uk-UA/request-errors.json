@@ -6,6 +6,7 @@
   "code.account_not_found": "Обліковий запис не знайдено.",
   "code.account_not_initialized": "Обліковий запис ще не налаштовано. Спочатку завершіть налаштування.",
   "code.account_not_link_tenant": "Обліковий запис не належить до жодного робочого простору.",
+  "code.agent_archived_error": "The archived Agent cannot be modified.",
   "code.agent_build_sandbox_not_found": "Пісочниця для збирання більше недоступна.",
   "code.agent_model_not_configured": "Спочатку налаштуйте модель для Soul агента.",
   "code.agent_name_conflict_error": "Агент із такою назвою вже існує.",

@@ -11,7 +11,7 @@ import pytest
 from fakeredis.aioredis import FakeRedis as AsyncFakeRedis
 
 from dify_agent.protocol.snapshot import SessionSnapshot
-from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot, tool_call_digest
 from dify_agent.layers.prompt import Config as PromptConfig
 from dify_agent.layers.dify_plugin import DifyPluginLLMLayerConfig
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
@@ -653,7 +653,7 @@ def test_create_run_idempotency_rejects_different_request() -> None:
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("normalization", ["defaults", "dict_order", "snapshot_version"])
+@pytest.mark.parametrize("normalization", ["defaults", "dict_order", "snapshot_version", "empty_initial_limits"])
 def test_create_run_idempotency_replays_normalized_requests(normalization: str) -> None:
     async def scenario() -> None:
         payload = _request().model_dump(mode="json")
@@ -663,6 +663,8 @@ def test_create_run_idempotency_replays_normalized_requests(normalization: str) 
         elif normalization == "dict_order":
             payload["metadata"] = {"second": {"b": 2, "a": 1}, "first": True}
             payload["composition"]["layers"][0]["config"] = {"user": "hello", "options": {"b": 2, "a": 1}}
+        elif normalization == "empty_initial_limits":
+            payload["initial_tool_call_limits"] = {}
         else:
             payload["session_snapshot"] = {
                 "schema_version": 1,
@@ -775,7 +777,7 @@ def test_create_run_fingerprint_excludes_the_idempotency_key() -> None:
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("changed_field", ["metadata", "session_snapshot", "layer_order"])
+@pytest.mark.parametrize("changed_field", ["metadata", "session_snapshot", "layer_order", "initial_tool_call_limits"])
 def test_create_run_idempotency_conflicts_when_normalized_payload_changes(changed_field: str) -> None:
     async def scenario() -> None:
         first_request = _request().model_copy(
@@ -790,6 +792,12 @@ def test_create_run_idempotency_conflicts_when_normalized_payload_changes(change
             conflicting.metadata["source"] = "second"
         elif changed_field == "session_snapshot":
             conflicting.session_snapshot = SessionSnapshot(layers={"prompt": {"turn": 2}})
+        elif changed_field == "initial_tool_call_limits":
+            conflicting.initial_tool_call_limits = {
+                tool_call_digest("search"): ToolCallLimitSnapshot(
+                    tool_identity="search", limit=3, used=1, call_ids={tool_call_digest("call-1"): 1}
+                )
+            }
         else:
             conflicting.composition.layers.reverse()
         store = FakeStore()

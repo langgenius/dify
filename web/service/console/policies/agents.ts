@@ -1,11 +1,36 @@
-import type { AgentAppPagination } from '@dify/contracts/api/console/agent/types.gen'
-import type { InfiniteData } from '@tanstack/react-query'
+import type {
+  AgentAppPagination,
+  AgentDifyctlPatResponse,
+} from '@dify/contracts/api/console/agent/types.gen'
+import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 import type { ConsolePolicies, ConsoleQuery } from './types'
 import { getHttpErrorStatus, isNotFoundError } from '@/service/http-error'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { addCreatedKeyToLists, logExportMutationPolicies } from './shared'
 
 export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agent'] {
+  const difyctlPatMutationOptions = {
+    mutationOptions: {
+      onSuccess: async (
+        status: AgentDifyctlPatResponse,
+        variables: { params: { agent_id: string } },
+        _result: unknown,
+        context: { client: QueryClient },
+      ) => {
+        const queryKey = consoleQuery.agent.byAgentId.difyctlPat.get.queryKey({
+          input: { params: variables.params },
+        })
+        if (context.client.isFetching({ queryKey, exact: true }))
+          await context.client.cancelQueries({ queryKey, exact: true })
+        context.client.setQueryData(queryKey, status)
+        // Keep the user's /account PAT management list fresh after issuing, rotating, or revoking an agent PAT.
+        void invalidateQueryKeys(context.client, [
+          consoleQuery.account.personalAccessTokens.get.key(),
+        ])
+      },
+    },
+  }
+
   return {
     post: {
       mutationOptions: {
@@ -23,6 +48,20 @@ export function agentPolicies(consoleQuery: ConsoleQuery): ConsolePolicies['agen
         (params) =>
           consoleQuery.agent.byAgentId.logExports.byTaskId.get.queryKey({ input: { params } }),
       ),
+      difyctlPat: {
+        get: {
+          queryOptions: {
+            // Skip retries on 404 so rolling upgrades against older API servers degrade silently without delay.
+            retry: (failureCount, error) => {
+              if (isNotFoundError(error)) return false
+
+              return failureCount < 3
+            },
+          },
+        },
+        post: difyctlPatMutationOptions,
+        delete: difyctlPatMutationOptions,
+      },
       // Tracing reloads run in the background: a saved status is written into the cache, and
       // the provider dialog closes without waiting for the configs to reload.
       trace: {

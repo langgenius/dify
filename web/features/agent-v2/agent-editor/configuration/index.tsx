@@ -22,6 +22,7 @@ import { AgentOrchestrateBottomActions } from './bottom-actions'
 import { AgentBuildDraftChangedKeysProvider } from './build-draft-changes-context'
 import { AgentCallAgents } from './call-agents'
 import { AgentConfigApiContextProvider } from './config-context'
+import { AgentDifyctlPatCard } from './difyctl-pat'
 import { AgentFiles, AgentTemplateFiles } from './files'
 import { AgentOrchestrateHeader } from './header'
 import { AgentKnowledgeRetrieval } from './knowledge'
@@ -186,6 +187,7 @@ export function AgentConfigurationPanel({
                           </>
                         )}
                         <AgentKnowledgeRetrieval />
+                        {!isTemplatePreview && <AgentDifyctlPatCard />}
                         {!isTemplatePreview && <AgentAdvancedSettings />}
                       </AgentBuildDraftChangedKeysProvider>
                     </AgentOrchestrateAddActionsProvider>

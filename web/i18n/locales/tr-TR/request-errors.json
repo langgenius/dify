@@ -6,6 +6,7 @@
   "code.account_not_found": "Hesap bulunamadı.",
   "code.account_not_initialized": "Hesap henüz kurulmamış. Önce kurulumu tamamlayın.",
   "code.account_not_link_tenant": "Hesap herhangi bir çalışma alanına ait değil.",
+  "code.agent_archived_error": "The archived Agent cannot be modified.",
   "code.agent_build_sandbox_not_found": "Derleme sandbox'ı artık kullanılamıyor.",
   "code.agent_model_not_configured": "Önce Agent'ın Soul'u için modeli yapılandırın.",
   "code.agent_name_conflict_error": "Bu ada sahip bir Agent zaten mevcut.",

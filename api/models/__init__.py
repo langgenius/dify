@@ -140,13 +140,7 @@ from .human_input_v2 import (
     IMSyncIdentitySnapshot,
 )
 from .installed_app_connection import InstalledAppConnectionConfiguration
-from .knowledge_agent import (
-    KnowledgeAgentClient,
-    KnowledgeAgentGrant,
-    KnowledgeAgentGrantSpace,
-    KnowledgeAgentRefreshToken,
-    KnowledgeAgentWorkspaceSetting,
-)
+from .knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
 from .knowledge_fs import (
     AppKnowledgeFSSpaceJoin,
     KnowledgeFSApiCredential,
@@ -231,7 +225,14 @@ from .model import (
     TrialApp,
     UploadFile,
 )
-from .oauth import DatasourceOauthParamConfig, DatasourceProvider, OAuthAccessToken
+from .oauth import (
+    DatasourceOauthParamConfig,
+    DatasourceProvider,
+    OAuthAccessToken,
+    OAuthClient,
+    OAuthGrant,
+    OAuthRefreshToken,
+)
 from .onboarding import AccountStepByStepTourState
 from .personal_access_token import PersonalAccessToken
 from .provider import (
@@ -440,10 +441,7 @@ __all__ = [
     "InstalledApp",
     "InstalledAppConnectionConfiguration",
     "InvitationCode",
-    "KnowledgeAgentClient",
-    "KnowledgeAgentGrant",
     "KnowledgeAgentGrantSpace",
-    "KnowledgeAgentRefreshToken",
     "KnowledgeAgentWorkspaceSetting",
     "KnowledgeFSApiCredential",
     "KnowledgeFSApiCredentialStatus",
@@ -496,6 +494,9 @@ __all__ = [
     "MessageFeedback",
     "MessageFile",
     "OAuthAccessToken",
+    "OAuthClient",
+    "OAuthGrant",
+    "OAuthRefreshToken",
     "OperationLog",
     "PermissionEnum",
     "PersonalAccessToken",

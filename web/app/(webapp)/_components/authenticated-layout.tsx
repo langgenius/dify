@@ -79,6 +79,7 @@ const AuthenticatedApp = ({
   )
   const canAccessApp = webAppAuthEnabled ? userCanAccessApp?.result : true
   const entry = getWebAppEntryState({
+    app: appInfo,
     parameters: appParams,
     loginStatus,
     loginStatusError: Boolean(loginStatusError),

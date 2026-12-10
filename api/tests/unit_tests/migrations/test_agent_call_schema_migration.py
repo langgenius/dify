@@ -142,3 +142,14 @@ def test_schema_round_trip_preserves_existing_runtime_records() -> None:
                 assert connection.execute(sa.select(table)).mappings().one() == sample
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("starting", "pending"),
+    [("a3093tr1207", "b7e4c9a21f58"), ("b7e4c9a21f58", "a3093tr1207")],
+)
+def test_agent_call_and_difyctl_pat_checkpoints_reach_the_same_merge(starting: str, pending: str) -> None:
+    scripts = ScriptDirectory(str(_MIGRATIONS))
+    revisions = scripts.iterate_revisions("f41f02359a7d", starting, implicit_base=True)
+
+    assert [revision.revision for revision in reversed(list(revisions))] == [pending, "f41f02359a7d"]

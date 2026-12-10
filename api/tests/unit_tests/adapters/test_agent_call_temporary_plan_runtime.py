@@ -115,6 +115,7 @@ def _capture(scope: ParentScope, soul: AgentSoulConfig, grant: InheritedToolGran
             {
                 "env": [{"name": "ENV_SECRET", "value": "private-shell-value"}],
                 "secret_refs": [{"name": "HOST_KEY", "ref": "ref-only"}],
+                "difyctl_token": "parent-run-pat",
             }
         ),
         config=DifyConfigLayerConfig(
@@ -202,6 +203,8 @@ def test_capture_requires_opt_in_and_excludes_parent_scratch_configuration(plann
         "private-parent-memory",
         "private-parent-variable",
         "private-parent-default",
+        "difyctl_token",
+        "parent-run-pat",
     ):
         assert marker not in payload
     plan = TemporaryExecutionPlan.model_validate(planned.raw.data)
