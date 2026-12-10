@@ -370,7 +370,7 @@ const GetAutomaticRes = ({
                 <Button
                   className="flex"
                   variant="primary"
-                  onClick={onGenerate}
+                  onClick={() => void onGenerate()}
                   disabled={isLoading}
                 >
                   <span aria-hidden className="i-custom-vender-other-generator size-4" />

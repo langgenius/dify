@@ -109,7 +109,7 @@ export default function AccessRulesBatchAction({
             <AlertDialogCancelButton disabled={isDeleting}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </AlertDialogCancelButton>
-            <AlertDialogConfirmButton loading={isDeleting} onClick={handleDelete}>
+            <AlertDialogConfirmButton loading={isDeleting} onClick={() => void handleDelete()}>
               {t(($) => $['operation.sure'], { ns: 'common' })}
             </AlertDialogConfirmButton>
           </AlertDialogFooter>

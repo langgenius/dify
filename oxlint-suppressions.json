@@ -295,33 +295,13 @@
       "count": 1
     }
   },
-  "web/app/components/access-rules-editor/batch-action.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/api-key/dataset-scope-dialog.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/app-sidebar/app-info/__tests__/app-info-dialogs.spec.tsx": {
     "react/button-has-type": {
       "count": 1
     }
   },
-  "web/app/components/app-sidebar/app-info/app-info-dialogs.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/app-sidebar/app-info/export-app-warning.tsx": {
     "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
-  "web/app/components/app-sidebar/app-info/index.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -339,16 +319,6 @@
     "react/button-has-type": {
       "count": 1
     },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/annotation/add-annotation-modal/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/annotation/batch-action.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -371,18 +341,10 @@
   "web/app/components/app/annotation/index.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/app/annotation/list.tsx": {
     "react/refs": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/annotation/view-annotation-modal/hit-history.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -482,11 +444,6 @@
       "count": 4
     }
   },
-  "web/app/components/app/configuration/config/automatic/get-automatic-res.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/app/configuration/config/automatic/instruction-editor.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -499,11 +456,6 @@
   },
   "web/app/components/app/configuration/config/automatic/result.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/configuration/config/code-generator/get-code-generator-res.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -650,9 +602,6 @@
   "web/app/components/app/log/archived-logs-notice.tsx": {
     "eslint-react/use-state": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/app/log/conversation-detail.tsx": {
@@ -660,11 +609,6 @@
       "count": 1
     },
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/log/index.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },

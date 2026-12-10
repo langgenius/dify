@@ -177,43 +177,46 @@ function Annotation({ appDetail }: AnnotationProps) {
                     checked={annotationConfig?.enabled ?? false}
                     disabled={!annotationConfig?.enabled && isAnnotationQuotaUnavailable}
                     size="md"
-                    onCheckedChange={async (value) => {
-                      if (value) {
-                        if (isAnnotationQuotaUnavailable) return
-                        if (isAnnotationFull) {
-                          setIsShowAnnotationFullModal(true)
-                          return
+                    onCheckedChange={(value) =>
+                      void (async () => {
+                        if (value) {
+                          if (isAnnotationQuotaUnavailable) return
+                          if (isAnnotationFull) {
+                            setIsShowAnnotationFullModal(true)
+                            return
+                          }
+                          setIsShowEdit(true)
+                        } else {
+                          try {
+                            const { job_id: jobId } =
+                              await consoleClient.apps.byAppId.annotationReply.byAction.post({
+                                params: {
+                                  app_id: appDetail.id,
+                                  action: AnnotationEnableStatus.disable,
+                                },
+                                body: {
+                                  score_threshold:
+                                    annotationConfig?.score_threshold ??
+                                    ANNOTATION_DEFAULT.score_threshold,
+                                  // Disabling does not use the embedding model; the API still requires the fields.
+                                  embedding_provider_name:
+                                    annotationConfig?.embedding_model?.embedding_provider_name ??
+                                    '',
+                                  embedding_model_name:
+                                    annotationConfig?.embedding_model?.embedding_model_name ?? '',
+                                },
+                              })
+                            await ensureJobCompleted(jobId, AnnotationEnableStatus.disable)
+                            await fetchAnnotationConfig()
+                          } catch (error) {
+                            toast.error(
+                              getErrorMessage(error) ||
+                                t(($) => $['api.actionFailed'], { ns: 'common' }),
+                            )
+                          }
                         }
-                        setIsShowEdit(true)
-                      } else {
-                        try {
-                          const { job_id: jobId } =
-                            await consoleClient.apps.byAppId.annotationReply.byAction.post({
-                              params: {
-                                app_id: appDetail.id,
-                                action: AnnotationEnableStatus.disable,
-                              },
-                              body: {
-                                score_threshold:
-                                  annotationConfig?.score_threshold ??
-                                  ANNOTATION_DEFAULT.score_threshold,
-                                // Disabling does not use the embedding model; the API still requires the fields.
-                                embedding_provider_name:
-                                  annotationConfig?.embedding_model?.embedding_provider_name ?? '',
-                                embedding_model_name:
-                                  annotationConfig?.embedding_model?.embedding_model_name ?? '',
-                              },
-                            })
-                          await ensureJobCompleted(jobId, AnnotationEnableStatus.disable)
-                          await fetchAnnotationConfig()
-                        } catch (error) {
-                          toast.error(
-                            getErrorMessage(error) ||
-                              t(($) => $['api.actionFailed'], { ns: 'common' }),
-                          )
-                        }
-                      }
-                    }}
+                      })()
+                    }
                   ></Switch>
                   {annotationConfig?.enabled && (
                     <div className="flex items-center ps-1.5 pe-1">

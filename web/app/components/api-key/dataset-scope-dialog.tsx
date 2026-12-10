@@ -145,10 +145,12 @@ function PickerPagination({
         className="w-full"
         loading={query.isFetchingNextPage}
         disabled={query.isFetchingNextPage}
-        onClick={async () => {
-          await query.fetchNextPage()
-          onSettled()
-        }}
+        onClick={() =>
+          void (async () => {
+            await query.fetchNextPage()
+            onSettled()
+          })()
+        }
       >
         {loadMoreLabel}
       </Button>

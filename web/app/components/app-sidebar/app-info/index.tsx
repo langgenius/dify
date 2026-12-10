@@ -22,24 +22,26 @@ export function AppInfoView({ appDetail, expand }: AppInfoViewProps) {
       .then(({ collaborationManager }) => {
         if (disposed) return
 
-        unsubscribe = collaborationManager.onAppMetaUpdate(async () => {
-          try {
-            const res = await consoleClient.apps.byAppId.get({ params: { app_id: appId } })
-            if (disposed) return
-            queryClient.setQueryData(
-              consoleQuery.apps.byAppId.get.queryKey({
-                input: { params: { app_id: appId } },
-              }),
-              (cachedApp) => updateCachedAppMetadata(cachedApp, res),
-            )
-            void invalidateQueryKeys(queryClient, [
-              consoleQuery.apps.get.key(),
-              consoleQuery.apps.starred.get.key(),
-              consoleQuery.apps.recent.get.key(),
-            ])
-          } catch (error) {
-            console.error('failed to refresh app detail from collaboration update:', error)
-          }
+        unsubscribe = collaborationManager.onAppMetaUpdate(() => {
+          void (async () => {
+            try {
+              const res = await consoleClient.apps.byAppId.get({ params: { app_id: appId } })
+              if (disposed) return
+              queryClient.setQueryData(
+                consoleQuery.apps.byAppId.get.queryKey({
+                  input: { params: { app_id: appId } },
+                }),
+                (cachedApp) => updateCachedAppMetadata(cachedApp, res),
+              )
+              void invalidateQueryKeys(queryClient, [
+                consoleQuery.apps.get.key(),
+                consoleQuery.apps.starred.get.key(),
+                consoleQuery.apps.recent.get.key(),
+              ])
+            } catch (error) {
+              console.error('failed to refresh app detail from collaboration update:', error)
+            }
+          })()
         })
       })
       .catch(() => {})

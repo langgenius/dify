@@ -46,7 +46,7 @@ export function AnnotationHitHistory({ appId, annotationId }: AnnotationHitHisto
               t(($) => $['api.actionFailed'], { ns: 'common' }),
             )}
           </p>
-          <Button loading={history.isFetching} onClick={() => history.refetch()}>
+          <Button loading={history.isFetching} onClick={() => void history.refetch()}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
         </div>

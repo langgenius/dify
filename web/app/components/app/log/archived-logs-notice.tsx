@@ -43,7 +43,7 @@ export function ArchivedLogsNotice() {
         <Button
           size="small"
           variant="primary"
-          onClick={() => setSettingsDestination('workflow-log-archives')}
+          onClick={() => void setSettingsDestination('workflow-log-archives')}
         >
           {t(($) => $['archives.notice.action'], { ns: 'appLog' })}
         </Button>

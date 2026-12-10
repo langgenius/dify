@@ -189,7 +189,7 @@ const Logs = ({ appDetail }: ILogsProps) => {
           logs={logs}
           appDetail={appDetail}
           isPlaceholderData={isChatMode ? isChatPlaceholderData : isCompletionPlaceholderData}
-          onRefresh={isChatMode ? mutateChatList : mutateCompletionList}
+          onRefresh={isChatMode ? () => void mutateChatList() : () => void mutateCompletionList()}
         />
         {/* Show Pagination only if the total is more than the limit */}
         {total !== undefined && total > APP_PAGE_LIMIT ? (

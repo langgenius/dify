@@ -65,16 +65,18 @@ export function AppInfoDialogs({ appDetail, handles }: AppInfoDialogsProps) {
             envList={payload}
             isExporting={secretExport.isExporting}
             errorMessage={secretExport.errorMessage}
-            onConfirm={async (includeSecret) => {
-              if (secretExport.isExporting) return
-              const result = await secretExport.exportAppDsl({
-                appId: appDetail.id,
-                appName: appDetail.name,
-                includeSecret,
-                feedback: 'dialog',
-              })
-              if (result.status === 'downloaded') dialog.close()
-            }}
+            onConfirm={(includeSecret) =>
+              void (async () => {
+                if (secretExport.isExporting) return
+                const result = await secretExport.exportAppDsl({
+                  appId: appDetail.id,
+                  appName: appDetail.name,
+                  includeSecret,
+                  feedback: 'dialog',
+                })
+                if (result.status === 'downloaded') dialog.close()
+              })()
+            }
           />
         ) : (
           <ExportAppWarning

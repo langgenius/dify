@@ -136,7 +136,7 @@ function AddAnnotationDialogPopup({
                 <p className="system-sm-regular text-text-destructive">
                   {t(($) => $['api.actionFailed'], { ns: 'common' })}
                 </p>
-                <Button loading={quota.isFetching} onClick={() => quota.refetch()}>
+                <Button loading={quota.isFetching} onClick={() => void quota.refetch()}>
                   {t(($) => $['operation.retry'], { ns: 'common' })}
                 </Button>
               </div>
