@@ -1,9 +1,11 @@
 import type { useWorkflowRun } from '@/app/components/workflow/hooks/use-workflow-run'
 import { act } from '@testing-library/react'
 import { renderWorkflowFlowHook as renderHook } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { createDeferred } from '@/test/deferred'
 import { useChat } from '../../hooks'
 
 type Callbacks = NonNullable<Parameters<ReturnType<typeof useWorkflowRun>['handleRun']>[1]>
+type StopChat = NonNullable<Parameters<typeof useChat>[3]>
 const mocks = vi.hoisted(() => ({ run: vi.fn(), inspect: vi.fn() }))
 beforeEach(() => vi.resetAllMocks())
 
@@ -16,7 +18,8 @@ it.each(['handleStop', 'handleRestart'] as const)(
   '%s aborts an active run, stops its server task and resets iteration counters',
   (operation) => {
     const controller = new AbortController()
-    const stopChat = vi.fn()
+    const pendingStop = createDeferred()
+    const stopChat = vi.fn<StopChat>().mockReturnValue(pendingStop.promise)
     mocks.run.mockImplementation((_params: unknown, callbacks: Callbacks) => {
       callbacks.getAbortController!(controller)
       callbacks.onData!('answer', true, {
@@ -40,11 +43,12 @@ it.each(['handleStop', 'handleRestart'] as const)(
     expect(stopChat).toHaveBeenCalledExactlyOnceWith('task-active')
     expect(result.current.isResponding).toBe(false)
     expect(store.getState()).toMatchObject({ iterTimes: 1, loopTimes: 1 })
+    pendingStop.resolve()
   },
 )
 
 it('does not send an empty task id when stopped before any run', () => {
-  const stopChat = vi.fn()
+  const stopChat = vi.fn<StopChat>().mockResolvedValue(undefined)
   const { result } = renderHook(() => useChat({}, undefined, undefined, stopChat), {
     hooksStoreProps,
   })
