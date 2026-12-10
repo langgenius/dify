@@ -9,17 +9,19 @@ import {
   createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { KnowledgeCardSkeleton } from '@/app/components/base/knowledge-card'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
 import { consoleQuery } from '@/service/console'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { DeleteDatasetConfirmation } from '../delete-dataset-confirmation'
 import DatasetCard from './dataset-card'
 import { useInvalidDatasetList } from './use-dataset-list'
+
+const EMPTY_ON_OPEN_TAG_MANAGEMENT = () => {}
 
 const DATASET_GRID_CLASS_NAME = cn('content-start gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)
 
@@ -49,7 +51,7 @@ const Datasets = ({
   isLoading,
   isPlaceholderData,
   emptyElement,
-  onOpenTagManagement = () => {},
+  onOpenTagManagement = EMPTY_ON_OPEN_TAG_MANAGEMENT,
   stepByStepTourActionMenuHighlightPart,
   stepByStepTourActionMenuOpen,
   stepByStepTourCardTarget,
@@ -149,7 +151,11 @@ const Datasets = ({
         )
       )}
       {!showDatasetSkeleton && !hasAnyDataset && emptyElement}
-      {isFetchingNextPage && <LoadingPlaceholder />}
+      {isFetchingNextPage && (
+        <div className="flex w-full items-center justify-center">
+          <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
+        </div>
+      )}
       <AlertDialog
         handle={deleteDialog}
         onOpenChange={(open, details) => {

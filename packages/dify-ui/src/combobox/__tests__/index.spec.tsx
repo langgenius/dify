@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { describe, expect, it, vi } from 'vite-plus/test'
+import { describe, expect, expectTypeOf, it, vi } from 'vite-plus/test'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { expectA11yThemes } from '../../../test-utils/a11y-test'
@@ -47,7 +47,7 @@ const resourceItems = createComboboxItems(resourceOptions, {
   getLabel: (item) => item.label,
 })
 
-function ComboboxTypeExamples() {
+export function ComboboxTypeExamples() {
   return (
     <React.Fragment>
       <Combobox<string, true, ResourceOption>
@@ -55,10 +55,7 @@ function ComboboxTypeExamples() {
         items={resourceItems}
         value={['workflow']}
         filter={(item, query) => item.label.includes(query)}
-        onValueChange={(value) => {
-          const selectedIds: string[] = value
-          void selectedIds
-        }}
+        onValueChange={(value) => expectTypeOf(value).toEqualTypeOf<string[]>()}
       >
         <ComboboxValue<string, true>>{(value) => value?.join(', ') ?? ''}</ComboboxValue>
         <ComboboxList<ResourceOption>>
@@ -77,8 +74,6 @@ function ComboboxTypeExamples() {
     </React.Fragment>
   )
 }
-
-void ComboboxTypeExamples
 
 const renderWithSafeViewport = (ui: React.ReactNode) =>
   render(<div style={{ minHeight: '100vh', minWidth: '100vw', padding: '240px' }}>{ui}</div>)
