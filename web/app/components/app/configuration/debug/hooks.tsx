@@ -110,7 +110,6 @@ export const useConfigFromDebugContext = () => {
       number_limits: visionConfig.number_limits,
     },
     annotation_reply: annotationConfig,
-    system_parameters: modelConfig.system_parameters,
 
     supportAnnotation: true,
     appId,
@@ -126,7 +125,7 @@ export const useFormattingChangedDispatcher = () => {
   const dispatcher = useCallback(() => {
     eventEmitter?.emit({
       type: ORCHESTRATE_CHANGED,
-    } as any)
+    })
   }, [eventEmitter])
 
   return dispatcher

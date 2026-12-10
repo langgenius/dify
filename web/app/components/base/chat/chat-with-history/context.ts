@@ -6,7 +6,7 @@ import type { Theme } from '../embedded-chatbot/theme/theme'
 import type { Callback, ChatConfig, ChatItemInTree, OnFeedback } from '../types'
 import type { AppConversationData, AppData, AppMeta, ConversationItem } from '@/models/share'
 import { noop } from 'es-toolkit/function'
-import { createContext, useContext } from 'use-context-selector'
+import { createContext, useContextSelector } from 'use-context-selector'
 
 export type ChatWithHistoryContextValue = {
   appMeta?: AppMeta | null
@@ -23,7 +23,7 @@ export type ChatWithHistoryContextValue = {
   handleNewConversationInputsChange: (v: Record<string, any>) => void
   inputsForms: any[]
   handleNewConversation: () => void
-  handleStartChat: (callback?: any) => void
+  handleStartChat: (callback?: () => void) => void
   handleChangeConversation: (conversationId: string) => void
   handlePinConversation: (conversationId: string) => void
   handleUnpinConversation: (conversationId: string) => void
@@ -32,7 +32,8 @@ export type ChatWithHistoryContextValue = {
   handleRenameConversation: (conversationId: string, newName: string, callback: Callback) => void
   handleNewConversationCompleted: (newConversationId: string) => void
   chatShouldReloadKey: string
-  isMobile: boolean
+  conversationSession?: number
+  isBelowSm: boolean
   isInstalledApp: boolean
   appId?: string
   handleFeedback: OnFeedback
@@ -74,7 +75,7 @@ export const ChatWithHistoryContext = createContext<ChatWithHistoryContextValue>
   handleRenameConversation: noop,
   handleNewConversationCompleted: noop,
   chatShouldReloadKey: '',
-  isMobile: false,
+  isBelowSm: false,
   isInstalledApp: false,
   handleFeedback: () => Promise.resolve(),
   currentChatInstanceRef: { current: { handleStop: noop } },
@@ -90,4 +91,4 @@ export const ChatWithHistoryContext = createContext<ChatWithHistoryContextValue>
   initUserVariables: {},
   isNewAgent: false,
 })
-export const useChatWithHistoryContext = () => useContext(ChatWithHistoryContext)
+export const useChatWithHistoryContext = () => useContextSelector(ChatWithHistoryContext, (v) => v)

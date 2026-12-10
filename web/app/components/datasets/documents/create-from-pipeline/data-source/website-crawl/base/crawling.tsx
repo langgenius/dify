@@ -1,6 +1,6 @@
 'use client'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type CrawlingProps = {
@@ -18,11 +18,11 @@ type ItemProps = {
   secondLineWidth: string
 }
 
-const Block = React.memo(({ className }: BlockProps) => {
+const Block = memo(({ className }: BlockProps) => {
   return <div className={cn('bg-text-quaternary opacity-20', className)} />
 })
 
-const Item = React.memo(({ firstLineWidth, secondLineWidth }: ItemProps) => {
+const Item = memo(({ firstLineWidth, secondLineWidth }: ItemProps) => {
   return (
     <div className="flex gap-x-2 px-2 py-1.25">
       <div className="py-0.5">
@@ -41,7 +41,7 @@ const Item = React.memo(({ firstLineWidth, secondLineWidth }: ItemProps) => {
 })
 
 const Crawling = ({ className = '', crawledNum, totalNum }: CrawlingProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetCreation'])
 
   const itemsConfig = [
     {
@@ -82,4 +82,4 @@ const Crawling = ({ className = '', crawledNum, totalNum }: CrawlingProps) => {
     </div>
   )
 }
-export default React.memo(Crawling)
+export default memo(Crawling)

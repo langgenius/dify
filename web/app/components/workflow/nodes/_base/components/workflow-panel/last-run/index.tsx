@@ -1,82 +1,166 @@
 'use client'
-import type { FC } from 'react'
+
 import type { ResultPanelProps } from '@/app/components/workflow/run/result-panel'
 import type { NodeTracing } from '@/types/workflow'
-import { RiLoader2Line } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback, useEffect, useState } from 'react'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { zGetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCapturePath } from '@dify/contracts/api/console/apps/zod.gen'
+import { useQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
+import { memo, useCallback, useEffect, useState } from 'react'
+import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
+import {
+  getExternalAgentInvocationId,
+  isBoundAgentV2Execution,
+  isExternalAgentExecutionForBinding,
+} from '@/app/components/workflow/nodes/agent-v2/execution'
 import ResultPanel from '@/app/components/workflow/run/result-panel'
 import { NodeRunningStatus } from '@/app/components/workflow/types'
-import { useLastRun } from '@/service/use-workflow'
-import { FlowType } from '@/types/common'
+import { lastRunQueryOptions } from '@/service/workflow-queries'
 import NoData from './no-data'
 
-type Props = Readonly<{
-  appId: string
+type Props = {
   nodeId: string
+  externalAgentId?: string | null
+  externalBindingEpoch?: string | null
+  pendingExternalExecutionId?: string
   canSingleRun: boolean
   isRunAfterSingleRun: boolean
   updateNodeRunningStatus: (status: NodeRunningStatus) => void
   nodeInfo?: NodeTracing
   runningStatus?: NodeRunningStatus
   onSingleRunClicked: () => void
+  singleRunDisabledReason?: string
   singleRunResult?: NodeTracing
   isPaused?: boolean
-}> &
-  Partial<ResultPanelProps>
+} & Partial<ResultPanelProps>
 
-const LastRun: FC<Props> = ({
-  appId: _appId,
+const isFinishedStatus = (status?: NodeRunningStatus): status is NodeRunningStatus =>
+  status === NodeRunningStatus.Succeeded || status === NodeRunningStatus.Failed
+
+const LastRun = ({
   nodeId,
+  externalAgentId,
+  externalBindingEpoch,
+  pendingExternalExecutionId,
   canSingleRun,
   isRunAfterSingleRun,
   updateNodeRunningStatus,
   nodeInfo: _nodeInfo,
   runningStatus: oneStepRunRunningStatus,
   onSingleRunClicked,
+  singleRunDisabledReason,
   singleRunResult,
   isPaused,
   ...otherResultPanelProps
-}) => {
-  const configsMap = useHooksStore((s) => s.configsMap)
+}: Props) => {
+  const activeStatuses: readonly NodeRunningStatus[] = [
+    NodeRunningStatus.Running,
+    NodeRunningStatus.NotStart,
+  ]
+
+  const resource = useAtomValue(editorResourceAtom)
   const isOneStepRunSucceed = oneStepRunRunningStatus === NodeRunningStatus.Succeeded
   const isOneStepRunFailed = oneStepRunRunningStatus === NodeRunningStatus.Failed
   // hide page and return to page would lost the oneStepRunRunningStatus
   const [hidePageOneStepFinishedStatus, setHidePageOneStepFinishedStatus] =
-    React.useState<NodeRunningStatus | null>(null)
+    useState<NodeRunningStatus | null>(() =>
+      isFinishedStatus(oneStepRunRunningStatus) ? oneStepRunRunningStatus : null,
+    )
   const [pageHasHide, setPageHasHide] = useState(false)
   const [pageShowed, setPageShowed] = useState(false)
+  const [prevNodeId, setPrevNodeId] = useState(nodeId)
+  const [prevRunningStatus, setPrevRunningStatus] = useState(oneStepRunRunningStatus)
 
-  const hidePageOneStepRunFinished = [
-    NodeRunningStatus.Succeeded,
-    NodeRunningStatus.Failed,
-  ].includes(hidePageOneStepFinishedStatus!)
+  if (prevNodeId !== nodeId) {
+    setPrevNodeId(nodeId)
+    setPrevRunningStatus(oneStepRunRunningStatus)
+    setPageHasHide(false)
+    setPageShowed(false)
+    setHidePageOneStepFinishedStatus(
+      isFinishedStatus(oneStepRunRunningStatus) ? oneStepRunRunningStatus : null,
+    )
+  } else if (prevRunningStatus !== oneStepRunRunningStatus) {
+    setPrevRunningStatus(oneStepRunRunningStatus)
+    const hasStartedNewStatus =
+      pageShowed &&
+      hidePageOneStepFinishedStatus &&
+      oneStepRunRunningStatus &&
+      oneStepRunRunningStatus !== NodeRunningStatus.NotStart
+
+    if (hasStartedNewStatus) {
+      setPageHasHide(false)
+      setPageShowed(false)
+      setHidePageOneStepFinishedStatus(
+        isFinishedStatus(oneStepRunRunningStatus) ? oneStepRunRunningStatus : null,
+      )
+    } else if (isFinishedStatus(oneStepRunRunningStatus)) {
+      setHidePageOneStepFinishedStatus(oneStepRunRunningStatus)
+    }
+  }
+
+  const hidePageOneStepRunFinished = isFinishedStatus(hidePageOneStepFinishedStatus ?? undefined)
   const canRunLastRun =
     !isRunAfterSingleRun ||
     isOneStepRunSucceed ||
     isOneStepRunFailed ||
-    (pageHasHide && hidePageOneStepRunFinished)
-  const {
-    data: lastRunResult,
-    isFetching,
-    error,
-  } = useLastRun(
-    configsMap?.flowType || FlowType.appFlow,
-    configsMap?.flowId || '',
-    nodeId,
-    canRunLastRun,
-  )
-  const hasAuthoritativeLastRun = canRunLastRun && !!lastRunResult
+    (pageHasHide && hidePageOneStepRunFinished) ||
+    oneStepRunRunningStatus === NodeRunningStatus.Paused ||
+    Boolean(singleRunResult && getExternalAgentInvocationId(singleRunResult))
+  const expectedExecutionId = pendingExternalExecutionId
+  const currentSingleRun =
+    externalBindingEpoch &&
+    singleRunResult &&
+    (expectedExecutionId === singleRunResult.id ||
+      (singleRunResult.status !== NodeRunningStatus.Running &&
+        singleRunResult.status !== NodeRunningStatus.Paused))
+      ? singleRunResult
+      : undefined
+  const { data: lastRunResult, isFetching } = useQuery({
+    ...lastRunQueryOptions(resource, nodeId, externalBindingEpoch),
+    enabled: canRunLastRun,
+    select: (execution) => {
+      if (!execution) return execution
+      if (expectedExecutionId) return execution.id === expectedExecutionId ? execution : undefined
+      if (externalBindingEpoch === undefined || execution.id === currentSingleRun?.id)
+        return execution
+      return isExternalAgentExecutionForBinding(execution, externalAgentId, externalBindingEpoch)
+        ? execution
+        : null
+    },
+  })
+  const displayedLastRun =
+    currentSingleRun &&
+    (!lastRunResult ||
+      (currentSingleRun.id !== lastRunResult.id &&
+        (currentSingleRun.created_at ?? 0) >= (lastRunResult.created_at ?? 0)))
+      ? currentSingleRun
+      : lastRunResult
+  const hasAuthoritativeLastRun = canRunLastRun && !!displayedLastRun
+  const hasExternalLastRun =
+    displayedLastRun && Boolean(getExternalAgentInvocationId(displayedLastRun))
   const isRunning =
     !isPaused &&
     (isRunAfterSingleRun
-      ? !hasAuthoritativeLastRun &&
-        [NodeRunningStatus.Running, NodeRunningStatus.NotStart].includes(oneStepRunRunningStatus!)
-      : isFetching)
+      ? !hasAuthoritativeLastRun && activeStatuses.includes(oneStepRunRunningStatus!)
+      : isFetching && !hasExternalLastRun)
 
-  const noLastRun = (error as any)?.status === 404
-  const runResult = (canRunLastRun ? lastRunResult : singleRunResult) || lastRunResult || {}
+  const noLastRun = displayedLastRun === null && !expectedExecutionId
+  const runResult = (canRunLastRun ? displayedLastRun : singleRunResult) || displayedLastRun || {}
+  const lastRunNode = runResult as Partial<NodeTracing>
+  const externalInvocationId = getExternalAgentInvocationId(lastRunNode)
+  const executionTokens = lastRunNode.execution_metadata?.total_tokens
+  const externalAgentCaptureSource =
+    resource.kind === 'app' &&
+    externalInvocationId &&
+    zGetAppsByAppIdExternalAgentInvocationsByInvocationIdTraceCapturePath.safeParse({
+      app_id: resource.appId,
+      invocation_id: externalInvocationId,
+    }).success
+      ? { appId: resource.appId, invocationId: externalInvocationId }
+      : undefined
+  const externalTrace =
+    resource.kind === 'app' && isBoundAgentV2Execution(lastRunNode) && lastRunNode.id
+      ? { appId: resource.appId, kind: 'node' as const, nodeExecutionId: lastRunNode.id }
+      : undefined
 
   let resolvedStatus = (runResult as any).status || otherResultPanelProps.status
   if (isPaused || oneStepRunRunningStatus === NodeRunningStatus.Stopped)
@@ -84,41 +168,25 @@ const LastRun: FC<Props> = ({
   else if (oneStepRunRunningStatus === NodeRunningStatus.Listening)
     resolvedStatus = NodeRunningStatus.Listening
 
-  const resetHidePageStatus = useCallback(() => {
-    setPageHasHide(false)
-    setPageShowed(false)
-    setHidePageOneStepFinishedStatus(null)
-  }, [])
   useEffect(() => {
     if (!pageShowed || !hidePageOneStepFinishedStatus) return
 
     if (!oneStepRunRunningStatus || oneStepRunRunningStatus === NodeRunningStatus.NotStart) {
       updateNodeRunningStatus(hidePageOneStepFinishedStatus)
-      return
     }
-
-    resetHidePageStatus()
-  }, [
-    hidePageOneStepFinishedStatus,
-    oneStepRunRunningStatus,
-    pageShowed,
-    resetHidePageStatus,
-    updateNodeRunningStatus,
-  ])
-
-  useEffect(() => {
-    if ([NodeRunningStatus.Succeeded, NodeRunningStatus.Failed].includes(oneStepRunRunningStatus!))
-      setHidePageOneStepFinishedStatus(oneStepRunRunningStatus!)
-  }, [oneStepRunRunningStatus])
-
-  useEffect(() => {
-    resetHidePageStatus()
-  }, [nodeId, resetHidePageStatus])
+  }, [hidePageOneStepFinishedStatus, oneStepRunRunningStatus, pageShowed, updateNodeRunningStatus])
 
   const handlePageVisibilityChange = useCallback(() => {
-    if (document.visibilityState === 'hidden') setPageHasHide(true)
-    else setPageShowed(true)
-  }, [])
+    if (document.visibilityState === 'hidden') {
+      setPageHasHide(true)
+    } else if (!oneStepRunRunningStatus || oneStepRunRunningStatus === NodeRunningStatus.NotStart) {
+      setPageShowed(true)
+    } else {
+      setPageHasHide(false)
+      setPageShowed(false)
+      if (!isFinishedStatus(oneStepRunRunningStatus)) setHidePageOneStepFinishedStatus(null)
+    }
+  }, [oneStepRunRunningStatus])
   useEffect(() => {
     document.addEventListener('visibilitychange', handlePageVisibilityChange)
 
@@ -127,17 +195,23 @@ const LastRun: FC<Props> = ({
     }
   }, [handlePageVisibilityChange])
 
-  if (isFetching && !isRunAfterSingleRun) {
+  if (isFetching && !isRunAfterSingleRun && !hasExternalLastRun) {
     return (
       <div className="flex h-0 grow flex-col items-center justify-center">
-        <RiLoader2Line className="size-4 animate-spin text-text-tertiary" />
+        <span aria-hidden className="i-ri-loader-2-line size-4 animate-spin text-text-tertiary" />
       </div>
     )
   }
 
   if (isRunning) return <ResultPanel status="running" showSteps={false} />
   if (!isPaused && (noLastRun || !runResult)) {
-    return <NoData canSingleRun={canSingleRun} onSingleRun={onSingleRunClicked} />
+    return (
+      <NoData
+        canSingleRun={canSingleRun}
+        onSingleRun={onSingleRunClicked}
+        disabledReason={singleRunDisabledReason}
+      />
+    )
   }
 
   return (
@@ -147,16 +221,20 @@ const LastRun: FC<Props> = ({
         {...otherResultPanelProps}
         status={resolvedStatus}
         total_tokens={
-          (runResult as any)?.execution_metadata?.total_tokens ||
-          otherResultPanelProps?.total_tokens
+          externalInvocationId
+            ? (executionTokens ?? otherResultPanelProps.total_tokens)
+            : executionTokens || otherResultPanelProps.total_tokens
         }
         created_by={
           (runResult as any)?.created_by_account?.created_by || otherResultPanelProps?.created_by
         }
         nodeInfo={runResult as NodeTracing}
         showSteps={false}
+        externalTrace={externalTrace}
+        externalInvocationId={externalInvocationId}
+        externalAgentCaptureSource={externalAgentCaptureSource}
       />
     </div>
   )
 }
-export default React.memo(LastRun)
+export default memo(LastRun)

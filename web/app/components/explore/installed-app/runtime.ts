@@ -1,7 +1,5 @@
-import type {
-  ExploreAppMetaResponse,
-  Parameters as InstalledAppParametersResponse,
-} from '@dify/contracts/api/console/installed-apps/types.gen'
+import type { ExploreAppMetaResponse } from '@dify/contracts/api/console/installed-apps/types.gen'
+import type { Parameters as InstalledAppParametersResponse } from '@dify/contracts/api/console/trial-apps/types.gen'
 import type { GetWebAppAccessModeRes } from '@dify/contracts/enterprise/types.gen'
 import type { ChatConfig } from '@/app/components/base/chat/types'
 import type { AccessMode } from '@/models/access-control'
@@ -43,6 +41,9 @@ const isUserInputFormItem = (value: unknown): value is ChatConfig['user_input_fo
     'json_object',
   ].some((key) => isRecord(getValue(value, key)))
 }
+
+const normalizeUserInputForm = (items: readonly unknown[]): ChatConfig['user_input_form'] =>
+  items.filter(isUserInputFormItem)
 
 const isModel = (
   value: unknown,
@@ -121,7 +122,7 @@ export const toInstalledAppParameters = (response: InstalledAppParametersRespons
   suggested_questions: response.suggested_questions,
   pre_prompt: '',
   prompt_type: PromptMode.simple,
-  user_input_form: response.user_input_form.filter(isUserInputFormItem),
+  user_input_form: normalizeUserInputForm(response.user_input_form),
   more_like_this: normalizeEnabledConfig(response.more_like_this),
   suggested_questions_after_answer: normalizeSuggestedQuestionsAfterAnswer(
     response.suggested_questions_after_answer,

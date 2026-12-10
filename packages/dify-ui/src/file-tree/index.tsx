@@ -1,19 +1,18 @@
 'use client'
 
 import { Collapsible as BaseCollapsible } from '@base-ui/react/collapsible'
-import { mergeProps } from '@base-ui/react/merge-props'
-import { useRender } from '@base-ui/react/use-render'
 import * as React from 'react'
+import { Badge } from '../badge'
 import { cn } from '../cn'
+import { insetFocusRingClassName } from '../internal/focus'
+import { resolveClassName } from '../internal/resolve-class-name'
+import { mergeProps } from '../merge-props'
+import { useRender } from '../use-render'
 
 const FileTreeLevelContext = React.createContext(1)
 
 function useFileTreeLevel() {
-  return React.useContext(FileTreeLevelContext)
-}
-
-function getLabelText(children: React.ReactNode) {
-  return typeof children === 'string' || typeof children === 'number' ? String(children) : undefined
+  return React.use(FileTreeLevelContext)
 }
 
 function renderGuides(level: number) {
@@ -28,21 +27,30 @@ type FileTreeFileState = {
 
 function fileTreeRowClassName({ className }: { className?: string }) {
   return cn(
-    'group/file-tree-row relative flex h-6 w-full min-w-0 cursor-pointer items-center rounded-md ps-2 pe-1.5 text-start outline-hidden select-none',
-    'hover:bg-state-base-hover focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid',
+    'group/file-tree-row relative flex h-6 w-full min-w-0 items-center rounded-md ps-2 pe-1.5 text-start select-none',
+    'hover:bg-state-base-hover',
+    insetFocusRingClassName,
     'data-selected:bg-state-base-active',
     'data-disabled:cursor-not-allowed data-disabled:opacity-50 data-disabled:hover:bg-transparent',
-    'aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent',
     className,
   )
 }
 
 type FileTreeProps = useRender.ComponentProps<'section'>
 
+/**
+ * A composable hierarchical file list built with Base UI Collapsible.
+ * Renders a `<section>` element.
+ *
+ * Folders are disclosure buttons and files are preview buttons; feature code owns data loading,
+ * routing, and item actions.
+ *
+ * Upstream: [Base UI Collapsible](https://base-ui.com/react/components/collapsible)
+ */
 function FileTree({ render, className, children, ...props }: FileTreeProps) {
   const defaultProps: useRender.ElementProps<'section'> = {
     className: cn('flex min-w-0 flex-col gap-px p-1', className),
-    children: <FileTreeLevelContext.Provider value={1}>{children}</FileTreeLevelContext.Provider>,
+    children: <FileTreeLevelContext value={1}>{children}</FileTreeLevelContext>,
   }
 
   return useRender({
@@ -54,6 +62,10 @@ function FileTree({ render, className, children, ...props }: FileTreeProps) {
 
 type FileTreeListProps = useRender.ComponentProps<'ul'>
 
+/**
+ * The top-level list of folders and files in the tree.
+ * Renders a `<ul>` element.
+ */
 function FileTreeList({ render, className, ...props }: FileTreeListProps) {
   const defaultProps: useRender.ElementProps<'ul'> = {
     className: cn('m-0 flex min-w-0 list-none flex-col gap-px p-0', className),
@@ -66,17 +78,23 @@ function FileTreeList({ render, className, ...props }: FileTreeListProps) {
   })
 }
 
-type FileTreeFolderProps = Omit<BaseCollapsible.Root.Props, 'className' | 'render'> & {
-  className?: string
-  render?: BaseCollapsible.Root.Props['render']
-}
+type FileTreeFolderProps = BaseCollapsible.Root.Props
 
 function FileTreeFolder({ render = <li />, className, ...props }: FileTreeFolderProps) {
-  return <BaseCollapsible.Root render={render} className={cn('min-w-0', className)} {...props} />
+  return (
+    <BaseCollapsible.Root
+      render={render}
+      className={(state) => cn('min-w-0', resolveClassName(className, state))}
+      {...props}
+    />
+  )
 }
 
-type FileTreeFolderTriggerProps = Omit<BaseCollapsible.Trigger.Props, 'className'> & {
-  className?: string
+type FileTreeFolderTriggerProps = BaseCollapsible.Trigger.Props & {
+  /**
+   * The nesting depth of the row, starting at 1, which sets its indentation guides.
+   * Inferred from the surrounding folders when omitted.
+   */
   level?: number
 }
 
@@ -92,9 +110,8 @@ function FileTreeFolderTrigger({
 
   return (
     <BaseCollapsible.Trigger
-      className={fileTreeRowClassName({ className })}
+      className={(state) => fileTreeRowClassName({ className: resolveClassName(className, state) })}
       disabled={disabled}
-      data-disabled={disabled || undefined}
       {...props}
     >
       {renderGuides(level)}
@@ -103,10 +120,7 @@ function FileTreeFolderTrigger({
   )
 }
 
-type FileTreeFolderPanelProps = Omit<BaseCollapsible.Panel.Props, 'className' | 'render'> & {
-  className?: string
-  render?: BaseCollapsible.Panel.Props['render']
-}
+type FileTreeFolderPanelProps = BaseCollapsible.Panel.Props
 
 function FileTreeFolderPanel({
   render = <ul />,
@@ -119,19 +133,33 @@ function FileTreeFolderPanel({
   return (
     <BaseCollapsible.Panel
       render={render}
-      className={cn('m-0 flex min-w-0 list-none flex-col gap-px p-0', className)}
+      className={(state) =>
+        cn('m-0 flex min-w-0 list-none flex-col gap-px p-0', resolveClassName(className, state))
+      }
       {...props}
     >
-      <FileTreeLevelContext.Provider value={level + 1}>{children}</FileTreeLevelContext.Provider>
+      <FileTreeLevelContext value={level + 1}>{children}</FileTreeLevelContext>
     </BaseCollapsible.Panel>
   )
 }
 
 type FileTreeFileProps = Omit<useRender.ComponentProps<'button', FileTreeFileState>, 'type'> & {
+  /**
+   * The nesting depth of the row, starting at 1, which sets its indentation guides.
+   * Inferred from the surrounding folders when omitted.
+   */
   level?: number
+  /**
+   * Whether the file is the currently selected one, marked with `aria-current`.
+   * @default false
+   */
   selected?: boolean
 }
 
+/**
+ * A file row, indented by its nesting level and marked with `aria-current` when selected.
+ * Renders a `<button>` element inside an `<li>`.
+ */
 function FileTreeFile({
   render,
   className,
@@ -175,6 +203,11 @@ function FileTreeFile({
 
 type FileTreeGuideProps = useRender.ComponentProps<'span'>
 
+/**
+ * A decorative vertical line for one indentation level; folder and file rows render these
+ * automatically.
+ * Renders a `<span>` element.
+ */
 function FileTreeGuide({ render, className, ...props }: FileTreeGuideProps) {
   const defaultProps: useRender.ElementProps<'span'> = {
     'aria-hidden': true,
@@ -205,23 +238,36 @@ type FileTreeIconType =
   | 'archive'
 
 const fileTreeIconClassNames: Record<Exclude<FileTreeIconType, 'folder'>, string> = {
-  file: 'i-ri-file-3-fill text-[#A4AABF]',
-  markdown: 'i-ri-markdown-fill text-[#309BEC]',
-  json: 'i-ri-braces-fill text-[#A4AABF]',
-  image: 'i-ri-file-image-fill text-[#00B2EA]',
-  code: 'i-ri-file-code-fill text-[#A4AABF]',
-  database: 'i-ri-database-2-fill text-[#A4AABF]',
-  text: 'i-ri-file-text-fill text-[#6F8BB5]',
-  pdf: 'i-ri-file-pdf-2-fill text-[#EA3434]',
-  table: 'i-ri-file-excel-fill text-[#01AC49]',
-  archive: 'i-ri-file-zip-fill text-[#A4AABF]',
+  file: 'i-dify-ui-ri-file-3-fill text-[#A4AABF]',
+  markdown: 'i-dify-ui-ri-markdown-fill text-[#309BEC]',
+  json: 'i-dify-ui-ri-braces-fill text-[#A4AABF]',
+  image: 'i-dify-ui-ri-file-image-fill text-[#00B2EA]',
+  code: 'i-dify-ui-ri-file-code-fill text-[#A4AABF]',
+  database: 'i-dify-ui-ri-database-2-fill text-[#A4AABF]',
+  text: 'i-dify-ui-ri-file-text-fill text-[#6F8BB5]',
+  pdf: 'i-dify-ui-ri-file-pdf-2-fill text-[#EA3434]',
+  table: 'i-dify-ui-ri-file-excel-fill text-[#01AC49]',
+  archive: 'i-dify-ui-ri-file-zip-fill text-[#A4AABF]',
 }
 
 type FileTreeIconProps = Omit<useRender.ComponentProps<'span'>, 'children'> & {
+  /**
+   * The kind of file the icon represents. `'folder'` switches between closed and open icons with
+   * the surrounding folder.
+   * @default 'file'
+   */
   type?: FileTreeIconType
+  /**
+   * A custom icon that replaces the one chosen by `type`.
+   */
   children?: React.ReactNode
 }
 
+/**
+ * A decorative icon for the file type of a row; folder icons switch between closed and open with
+ * their folder.
+ * Renders a `<span>` element.
+ */
 function FileTreeIcon({ type = 'file', render, className, children, ...props }: FileTreeIconProps) {
   const defaultProps: useRender.ElementProps<'span'> = {
     'aria-hidden': true,
@@ -234,8 +280,8 @@ function FileTreeIcon({ type = 'file', render, className, children, ...props }: 
         {children ??
           (type === 'folder' ? (
             <React.Fragment>
-              <span className="i-ri-folder-line size-4 group-data-panel-open/file-tree-row:hidden" />
-              <span className="i-ri-folder-open-line hidden size-4 text-text-secondary group-data-panel-open/file-tree-row:block" />
+              <span className="i-dify-ui-ri-folder-line size-4 group-data-panel-open/file-tree-row:hidden" />
+              <span className="i-dify-ui-ri-folder-open-line hidden size-4 text-text-secondary group-data-panel-open/file-tree-row:block" />
             </React.Fragment>
           ) : (
             <span className={cn('size-4', fileTreeIconClassNames[type])} />
@@ -252,23 +298,20 @@ function FileTreeIcon({ type = 'file', render, className, children, ...props }: 
 }
 
 type FileTreeLabelProps = useRender.ComponentProps<'span'>
-type FileTreeLabelElementProps = useRender.ElementProps<'span'> & {
-  'data-label'?: string
-}
 
+/**
+ * The name of a row, truncated to fit and emphasized when its file is selected.
+ * Renders a `<span>` element.
+ */
 function FileTreeLabel({ render, className, children, ...props }: FileTreeLabelProps) {
-  const labelText = getLabelText(children)
   const defaultProps = {
-    'data-label': labelText,
     className: cn(
       'w-0 min-w-0 flex-1 truncate rounded-[5px] px-1 py-0.5',
-      labelText &&
-        'after:invisible after:block after:h-0 after:overflow-hidden after:system-sm-medium after:content-[attr(data-label)]',
       'system-sm-regular text-text-secondary group-data-selected/file-tree-row:system-sm-medium group-data-selected/file-tree-row:text-text-primary',
       className,
     ),
     children,
-  } satisfies FileTreeLabelElementProps
+  } satisfies useRender.ElementProps<'span'>
 
   return useRender({
     defaultTagName: 'span',
@@ -279,6 +322,10 @@ function FileTreeLabel({ render, className, children, ...props }: FileTreeLabelP
 
 type FileTreeMetaProps = useRender.ComponentProps<'span'>
 
+/**
+ * Secondary text in a row, such as a size or status, truncated to fit.
+ * Renders a `<span>` element.
+ */
 function FileTreeMeta({ render, className, ...props }: FileTreeMetaProps) {
   const defaultProps: useRender.ElementProps<'span'> = {
     className: cn('min-w-0 shrink truncate system-xs-regular text-text-tertiary', className),
@@ -293,19 +340,12 @@ function FileTreeMeta({ render, className, ...props }: FileTreeMetaProps) {
 
 type FileTreeBadgeProps = useRender.ComponentProps<'span'>
 
-function FileTreeBadge({ render, className, ...props }: FileTreeBadgeProps) {
-  const defaultProps: useRender.ElementProps<'span'> = {
-    className: cn(
-      'ms-1 inline-flex min-w-4 shrink-0 items-center justify-center rounded-[5px] border border-divider-deep bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-tertiary',
-      className,
-    ),
-  }
-
-  return useRender({
-    defaultTagName: 'span',
-    render,
-    props: mergeProps<'span'>(defaultProps, props),
-  })
+/**
+ * A small uppercase tag after the label of a row, such as a count or status.
+ * Renders a `<span>` element.
+ */
+function FileTreeBadge({ className, ...props }: FileTreeBadgeProps) {
+  return <Badge {...props} size="xs" className={cn('ms-1 uppercase', className)} />
 }
 
 export {

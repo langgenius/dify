@@ -4,9 +4,15 @@ import type {
 } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiArrowDownSLine } from '@remixicon/react'
-import { useMemo, useState } from 'react'
+import {
+  Menu,
+  MenuContent,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRadioItemIndicator,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getOperators, isComparisonOperatorNeedTranslate } from './utils'
 
@@ -26,14 +32,13 @@ const ConditionOperator = ({
   value,
   onSelect,
 }: ConditionOperatorProps) => {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
+  const { t } = useTranslation(['workflow', 'workflowLogic'])
 
   const options = useMemo(() => {
     return getOperators(variableType).map((o) => {
       return {
         label: isComparisonOperatorNeedTranslate(o)
-          ? t(($) => $[`${i18nPrefix}.comparisonOperator.${o}`], { ns: 'workflow' })
+          ? t(($) => $[`${i18nPrefix}.comparisonOperator.${o}`], { ns: 'workflowLogic' })
           : o,
         value: o,
       }
@@ -43,43 +48,36 @@ const ConditionOperator = ({
     Array.isArray(value) ? o.value === value[0] : o.value === value,
   )
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
+    <Menu>
+      <MenuTrigger
+        disabled={disabled}
         render={
           <Button
             className={cn('shrink-0', !selectedOption && 'opacity-50', className)}
             size="small"
             variant="ghost"
-            disabled={disabled}
-          >
-            {selectedOption
-              ? selectedOption.label
-              : t(($) => $[`${i18nPrefix}.select`], { ns: 'workflow' })}
-            <RiArrowDownSLine className="size-3.5" />
-          </Button>
+          />
         }
-      />
-      <PopoverContent
-        placement="bottom-end"
-        sideOffset={4}
-        popupClassName="border-none bg-transparent p-0 shadow-none backdrop-blur-none"
       >
-        <div className="rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-1 shadow-lg">
+        {selectedOption
+          ? selectedOption.label
+          : t(($) => $[`${i18nPrefix}.select`], { ns: 'workflowLogic' })}
+        <span aria-hidden className="i-ri-arrow-down-s-line size-3.5" />
+      </MenuTrigger>
+      <MenuContent align="end" sideOffset={4}>
+        <MenuRadioGroup<ComparisonOperator>
+          value={selectedOption?.value}
+          onValueChange={(nextValue) => onSelect(nextValue)}
+        >
           {options.map((option) => (
-            <div
-              key={option.value}
-              className="flex h-7 cursor-pointer items-center rounded-lg px-3 py-1.5 text-[13px] font-medium text-text-secondary hover:bg-state-base-hover"
-              onClick={() => {
-                onSelect(option.value)
-                setOpen(false)
-              }}
-            >
-              {option.label}
-            </div>
+            <MenuRadioItem key={option.value} value={option.value} closeOnClick>
+              <span className="grow">{option.label}</span>
+              <MenuRadioItemIndicator />
+            </MenuRadioItem>
           ))}
-        </div>
-      </PopoverContent>
-    </Popover>
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
   )
 }
 

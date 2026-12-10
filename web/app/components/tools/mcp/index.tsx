@@ -1,43 +1,54 @@
 'use client'
 import type { ComponentProps } from 'react'
 import type { ToolsContentInset } from '../content-inset'
+import type { Collection } from '@/app/components/tools/types'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import {
   AlertDialog,
-  AlertDialogActions,
   AlertDialogCancelButton,
   AlertDialogConfirmButton,
   AlertDialogContent,
   AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
   AlertDialogTitle,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useEffect, useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { useCanManageMCP } from '@/app/components/tools/hooks/use-tool-permissions'
 import ToolCardSkeletonGrid from '@/app/components/tools/provider/tool-card-skeleton'
-import { useAllMCPTools, useDeleteMCP, useUpdateMCP } from '@/service/use-tools'
+import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
 import { toolsContentInsetClassNames, toolsUnifiedContentFrameClassName } from '../content-inset'
+import { selectToolsWithProvider } from '../utils/query-select'
 import NewMCPCard from './create-card'
 import MCPDetailPanel from './detail/provider-detail'
 import MCPModal from './modal'
 import MCPCard from './provider-card'
 
-type Props = Readonly<{
-  providers?: ToolWithProvider[]
+type Props = {
+  providers?: Collection[]
   isLoading?: boolean
   searchText: string
   contentInset?: ToolsContentInset
   createdProviderId?: string
-  onRefresh?: () => Promise<unknown>
   onCreatedProviderHandled?: () => void
   showCreateCard?: boolean
-}>
+}
 
 type MCPModalConfirmPayload = Parameters<ComponentProps<typeof MCPModal>['onConfirm']>[0]
 type MutationResult = {
   result?: string
+}
+type DeleteMCPDialogPayload = {
+  id: string
+  name: string
+  adjacentFocusTargets: HTMLElement[]
 }
 const EMPTY_MCP_TOOLS: ToolWithProvider[] = []
 
@@ -47,16 +58,29 @@ const MCPList = ({
   searchText,
   contentInset = 'default',
   createdProviderId,
-  onRefresh,
   onCreatedProviderHandled,
   showCreateCard = true,
 }: Props) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'tools'])
   const canManageMCP = useCanManageMCP()
-  const fallbackMCPToolsQuery = useAllMCPTools(providers === undefined)
+  const fallbackMCPToolsQuery = useQuery(
+    consoleQuery.workspaces.current.tools.mcp.get.queryOptions({
+      enabled: providers === undefined,
+      select: selectToolsWithProvider,
+    }),
+  )
   const list = providers ?? fallbackMCPToolsQuery.data ?? EMPTY_MCP_TOOLS
   const isLoading = isLoadingProviders ?? fallbackMCPToolsQuery.isLoading
-  const refetch = onRefresh ?? fallbackMCPToolsQuery.refetch
+  const queryClient = useQueryClient()
+  // Refreshes the catalogs after a provider is opened from elsewhere or its tools are fetched.
+  const refreshProviders = useCallback(
+    () =>
+      invalidateQueryKeys(queryClient, [
+        consoleQuery.workspaces.current.toolProviders.get.key(),
+        consoleQuery.workspaces.current.tools.mcp.get.key(),
+      ]),
+    [queryClient],
+  )
   const [isTriggerAuthorize, setIsTriggerAuthorize] = useState<boolean>(false)
 
   const filteredList = useMemo(() => {
@@ -67,21 +91,30 @@ const MCPList = ({
     }) as ToolWithProvider[]
   }, [list, searchText])
 
+  const listRef = useRef<HTMLDivElement>(null)
+  const cardItemsRef = useRef(new Map<string, HTMLDivElement>())
+  const deleteFallbackFocusRef = useRef<HTMLElement | null>(null)
+  const [deleteDialog] = useState(() => createAlertDialogHandle<DeleteMCPDialogPayload>())
   const [currentProviderID, setCurrentProviderID] = useState<string>()
   const [editingProviderID, setEditingProviderID] = useState<string>()
-  const [deletingProviderID, setDeletingProviderID] = useState<string>()
 
   const currentProvider = list.find((provider) => provider.id === currentProviderID)
   const editingProvider = list.find((provider) => provider.id === editingProviderID)
-  const deletingProvider = list.find((provider) => provider.id === deletingProviderID)
-  const detailProvider = editingProvider || deletingProvider ? undefined : currentProvider
-  const { mutateAsync: updateMCP } = useUpdateMCP({})
-  const { mutateAsync: deleteMCP, isPending: isDeleting } = useDeleteMCP({})
+  const detailProvider = editingProvider ? undefined : currentProvider
+  const { mutateAsync: updateMCP } = useMutation(
+    consoleQuery.workspaces.current.toolProvider.mcp.put.mutationOptions(),
+  )
+  const deleteMCPOperation = consoleQuery.workspaces.current.toolProvider.mcp.delete
+  const deleteMutationFilter = { mutationKey: deleteMCPOperation.mutationKey(), exact: true }
+  const {
+    mutate: deleteMCP,
+    isPending: isDeleting,
+    reset: resetDeleteMCP,
+  } = useMutation(deleteMCPOperation.mutationOptions())
 
-  const handleCreate = async (provider: ToolWithProvider) => {
+  const handleCreate = (provider: ToolWithProvider) => {
     if (!canManageMCP) return
 
-    await refetch() // update list
     setCurrentProviderID(provider.id)
     setIsTriggerAuthorize(true)
   }
@@ -93,7 +126,7 @@ const MCPList = ({
 
     const openCreatedProvider = async () => {
       try {
-        await refetch()
+        await refreshProviders()
         if (!isActive) return
 
         setCurrentProviderID(createdProviderId)
@@ -108,7 +141,7 @@ const MCPList = ({
     return () => {
       isActive = false
     }
-  }, [canManageMCP, createdProviderId, onCreatedProviderHandled, refetch])
+  }, [canManageMCP, createdProviderId, onCreatedProviderHandled, refreshProviders])
 
   const handleEdit = (providerID: string) => {
     if (!canManageMCP) return
@@ -120,12 +153,10 @@ const MCPList = ({
     if (!canManageMCP || !editingProvider) return
 
     const res = (await updateMCP({
-      ...form,
-      provider_id: editingProvider.id,
+      body: { ...form, provider_id: editingProvider.id },
     })) as MutationResult
     if (res.result !== 'success') return
 
-    await refetch() // update list
     setCurrentProviderID(editingProvider.id)
     setIsTriggerAuthorize(true)
     setEditingProviderID(undefined)
@@ -133,27 +164,44 @@ const MCPList = ({
 
   const handleDelete = (providerID: string) => {
     if (!canManageMCP) return
+    const provider = list.find((item) => item.id === providerID)
+    if (!provider) return
 
-    setDeletingProviderID(providerID)
+    deleteDialog.openWithPayload({
+      id: provider.id,
+      name: provider.name,
+      adjacentFocusTargets: getAdjacentFocusTargets(
+        cardItemsRef.current.get(providerID),
+        (sibling) => sibling.querySelector<HTMLElement>(':scope > button, :scope > div > button'),
+      ),
+    })
   }
 
-  const handleDeleteConfirm = async () => {
-    if (!canManageMCP || !deletingProvider) return
+  const handleDeleteConfirm = (payload: DeleteMCPDialogPayload) => {
+    if (!canManageMCP || isDeleting || queryClient.isMutating(deleteMutationFilter) > 0) return
 
-    const res = (await deleteMCP(deletingProvider.id)) as MutationResult
-    if (res.result !== 'success') return
+    deleteMCP(
+      { body: { provider_id: payload.id } },
+      {
+        onSuccess: (res) => {
+          if ((res as MutationResult).result !== 'success') return
 
-    await refetch()
-    setCurrentProviderID(undefined)
-    setDeletingProviderID(undefined)
+          setCurrentProviderID((current) => (current === payload.id ? undefined : current))
+          deleteFallbackFocusRef.current = listRef.current
+          deleteDialog.close()
+        },
+      },
+    )
   }
   const contentPaddingClassName = toolsContentInsetClassNames[contentInset]
   const contentFrameClassName = cn(contentPaddingClassName, toolsUnifiedContentFrameClassName)
   return (
     <>
       <div
+        ref={listRef}
+        tabIndex={-1}
         className={cn(
-          'relative grid shrink-0 grid-cols-1 content-start gap-4 pt-2 pb-4 sm:grid-cols-2 md:grid-cols-3',
+          'relative grid shrink-0 grid-cols-1 content-start gap-4 pt-2 pb-4 focus-visible:outline-2 focus-visible:outline-state-accent-solid sm:grid-cols-2 md:grid-cols-3',
           contentFrameClassName,
           isLoading && 'h-[calc(100vh-136px)] overflow-hidden',
         )}
@@ -165,6 +213,10 @@ const MCPList = ({
           filteredList.map((provider, index) => (
             <div
               key={provider.id}
+              ref={(node) => {
+                if (node) cardItemsRef.current.set(provider.id, node)
+                else cardItemsRef.current.delete(provider.id)
+              }}
               data-step-by-step-tour-target={
                 index === 0 ? STEP_BY_STEP_TOUR_TARGETS.integrationMcpFirstCard : undefined
               }
@@ -184,7 +236,7 @@ const MCPList = ({
         <MCPDetailPanel
           detail={detailProvider as ToolWithProvider}
           onHide={() => setCurrentProviderID(undefined)}
-          onUpdate={refetch}
+          onUpdate={refreshProviders}
           onEdit={handleEdit}
           onDelete={handleDelete}
           isTriggerAuthorize={isTriggerAuthorize}
@@ -199,32 +251,61 @@ const MCPList = ({
           onHide={() => setEditingProviderID(undefined)}
         />
       )}
-      {deletingProvider && (
-        <AlertDialog open onOpenChange={(open) => !open && setDeletingProviderID(undefined)}>
-          <AlertDialogContent>
-            <div className="flex flex-col gap-2 px-6 pt-6 pb-4">
-              <AlertDialogTitle className="w-full truncate title-2xl-semi-bold text-text-primary">
-                {t(($) => $['mcp.delete'], { ns: 'tools' })}
-              </AlertDialogTitle>
-              <AlertDialogDescription className="w-full system-md-regular wrap-break-word whitespace-pre-wrap text-text-tertiary">
-                {t(($) => $['mcp.deleteConfirmTitle'], { ns: 'tools', mcp: deletingProvider.name })}
-              </AlertDialogDescription>
-            </div>
-            <AlertDialogActions>
-              <AlertDialogCancelButton>
-                {t(($) => $['operation.cancel'], { ns: 'common' })}
-              </AlertDialogCancelButton>
-              <AlertDialogConfirmButton
-                loading={isDeleting}
-                disabled={isDeleting}
-                onClick={handleDeleteConfirm}
-              >
-                {t(($) => $['operation.confirm'], { ns: 'common' })}
-              </AlertDialogConfirmButton>
-            </AlertDialogActions>
+      <AlertDialog
+        handle={deleteDialog}
+        onOpenChange={(open, eventDetails) => {
+          if (open) {
+            deleteFallbackFocusRef.current = null
+            return
+          }
+          if (
+            eventDetails.reason !== 'imperative-action' &&
+            (isDeleting || queryClient.isMutating(deleteMutationFilter) > 0)
+          ) {
+            eventDetails.cancel()
+          }
+        }}
+        onOpenChangeComplete={(open) => {
+          if (!open) resetDeleteMCP()
+        }}
+      >
+        {({ payload }) => (
+          <AlertDialogContent
+            finalFocus={() => {
+              const fallback = deleteFallbackFocusRef.current
+              if (!fallback) return true
+              const target =
+                payload?.adjacentFocusTargets.find((element) => element.isConnected) ??
+                fallback.querySelector<HTMLElement>(':scope > div > button') ??
+                fallback
+              target.focus({ preventScroll: true })
+              return false
+            }}
+          >
+            {payload && (
+              <>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>{t(($) => $['mcp.delete'], { ns: 'tools' })}</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {t(($) => $['mcp.deleteConfirmTitle'], { ns: 'tools', mcp: payload.name })}
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancelButton disabled={isDeleting}>
+                    {t(($) => $['operation.cancel'], { ns: 'common' })}
+                  </AlertDialogCancelButton>
+                  <AlertDialogConfirmButton
+                    loading={isDeleting}
+                    onClick={() => handleDeleteConfirm(payload)}
+                  >
+                    {t(($) => $['operation.confirm'], { ns: 'common' })}
+                  </AlertDialogConfirmButton>
+                </AlertDialogFooter>
+              </>
+            )}
           </AlertDialogContent>
-        </AlertDialog>
-      )}
+        )}
+      </AlertDialog>
     </>
   )
 }

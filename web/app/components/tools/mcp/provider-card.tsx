@@ -1,5 +1,5 @@
 'use client'
-import type { ToolWithProvider } from '../../workflow/types'
+import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useCallback, useState } from 'react'
@@ -7,18 +7,18 @@ import { useTranslation } from 'react-i18next'
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import { useCanManageMCP } from '@/app/components/tools/hooks/use-tool-permissions'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
-import OperationDropdown from './detail/operation-dropdown'
+import OperationMenu from './detail/operation-menu'
 
-type Props = Readonly<{
+type Props = {
   currentProvider?: ToolWithProvider
   data: ToolWithProvider
   handleSelect: (providerID: string) => void
   onEdit: (providerID: string) => void
   onDelete: (providerID: string) => void
-}>
+}
 
 const MCPCard = ({ currentProvider, data, onEdit, onDelete, handleSelect }: Props) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['tools'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const canManageMCP = useCanManageMCP()
   const isConfigured = data.is_team_authorization && data.tools.length > 0
@@ -45,12 +45,10 @@ const MCPCard = ({ currentProvider, data, onEdit, onDelete, handleSelect }: Prop
         aria-haspopup="dialog"
         aria-expanded={currentProvider?.id === data.id}
         onClick={handleSelectProvider}
-        className="flex w-full cursor-pointer flex-col rounded-xl text-left focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset"
+        className="flex w-full flex-col rounded-xl text-start focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         <div className="flex shrink-0 items-center gap-3 rounded-t-xl p-4">
-          <div className="shrink-0 overflow-hidden rounded-lg border-[0.5px] border-effects-icon-border">
-            <Icon src={data.icon} />
-          </div>
+          <Icon src={data.icon} darkSrc={data.icon_dark} category="mcp" />
           <div className="min-w-0 grow">
             <div className="mb-1 truncate system-md-semibold text-text-secondary" title={data.name}>
               {data.name}
@@ -63,15 +61,15 @@ const MCPCard = ({ currentProvider, data, onEdit, onDelete, handleSelect }: Prop
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-1 rounded-b-xl pt-1.5 pr-2.5 pb-2.5 pl-4">
-          <div className="flex w-0 grow items-center gap-2">
+        <div className="flex items-center gap-1 rounded-b-xl ps-4 pe-2.5 pt-1.5 pb-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             {data.tools.length > 0 && (
-              <div className="shrink-0 system-xs-regular text-text-tertiary">
+              <div className="min-w-0 truncate system-xs-regular text-text-tertiary">
                 {t(($) => $['mcp.toolsCount'], { ns: 'tools', count: data.tools.length })}
               </div>
             )}
             {!data.tools.length && (
-              <div className="shrink-0 system-xs-regular text-text-tertiary">
+              <div className="min-w-0 truncate system-xs-regular text-text-tertiary">
                 {t(($) => $['mcp.noTools'], { ns: 'tools' })}
               </div>
             )}
@@ -87,7 +85,12 @@ const MCPCard = ({ currentProvider, data, onEdit, onDelete, handleSelect }: Prop
               </>
             )}
           </div>
-          {isConfigured && <StatusDot status="success" size="small" className="shrink-0" />}
+          {isConfigured && (
+            <span className="flex shrink-0 items-center">
+              <span className="sr-only">{t(($) => $['mcp.configured'], { ns: 'tools' })}</span>
+              <StatusDot status="success" size="small" />
+            </span>
+          )}
           {!isConfigured && (
             <div className="flex shrink-0 items-center gap-1 rounded-md border border-util-colors-red-red-500 bg-components-badge-bg-red-soft px-1.5 py-0.5 system-xs-medium text-util-colors-red-red-500">
               {t(($) => $['mcp.noConfigured'], { ns: 'tools' })}
@@ -99,11 +102,13 @@ const MCPCard = ({ currentProvider, data, onEdit, onDelete, handleSelect }: Prop
       {canManageMCP && (
         <div
           className={cn(
-            'absolute top-2.5 right-2.5 z-10 hidden group-focus-within:block group-hover:block',
-            isOperationShow && 'block',
+            'absolute inset-e-2.5 top-2.5 z-10',
+            isOperationShow
+              ? 'pointer-events-auto opacity-100'
+              : 'pointer-events-none opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100',
           )}
         >
-          <OperationDropdown
+          <OperationMenu
             inCard
             onOpenChange={setIsOperationShow}
             onEdit={() => onEdit(data.id)}

@@ -12,12 +12,17 @@ from uuid import uuid4
 import pytest
 from flask import Flask, Response
 from pydantic import ValidationError
+from sqlalchemy import inspect, select
+from sqlalchemy.orm import Session, sessionmaker
 
 import controllers.mcp.mcp as module
+from controllers import mcp as mcp_controller
+from enums import DeploymentEdition
 from models.engine import db
 from models.enums import EndUserType
 from models.model import App, AppAnnotationSetting, AppMCPServer, AppModelConfig, EndUser, IconType
 from models.workflow import Workflow, WorkflowType
+from tests.helpers.unit.model_factories import make_end_user
 
 
 @pytest.fixture
@@ -36,15 +41,16 @@ def app() -> Iterator[Flask]:
             Workflow.__table__,
         ):
             table.create(db.engine)
-        yield app
+        with patch.object(module.session_factory, "get_session_maker", return_value=sessionmaker(db.engine)):
+            yield app
 
 
 @pytest.fixture(autouse=True)
-def mock_mcp_ns():
+def mock_mcp_ns(monkeypatch: pytest.MonkeyPatch):
     fake_ns = types.SimpleNamespace()
     fake_ns.payload = None
     fake_ns.models = {}
-    module.mcp_ns = fake_ns
+    monkeypatch.setattr(module, "mcp_ns", fake_ns)
 
 
 @pytest.fixture
@@ -127,14 +133,13 @@ def _app(
 
 
 def _end_user() -> EndUser:
-    end_user = EndUser(
+    return make_end_user(
+        end_user_id=str(uuid4()),
         tenant_id=_TENANT_ID,
         app_id=_APP_ID,
-        type=EndUserType.MCP,
+        end_user_type=EndUserType.MCP,
         session_id=_SERVER_ID,
     )
-    end_user.id = str(uuid4())
-    return end_user
 
 
 class DummyResult:
@@ -208,14 +213,15 @@ class TestMCPAppApi:
 
         post_fn = unwrap(api.post)
 
-        with pytest.raises(module.MCPRequestError):
-            post_fn("server-1")
+        response = post_fn("server-1")
+        assert response.status_code == 202
+        assert response.data == b""
 
     def test_inactive_server(self):
         fake_payload(
             {
                 "jsonrpc": "2.0",
-                "method": "test",
+                "method": "ping",
                 "id": 1,
                 "params": {},
             }
@@ -229,19 +235,25 @@ class TestMCPAppApi:
 
         post_fn = unwrap(api.post)
 
-        with pytest.raises(module.MCPRequestError):
-            post_fn("server-1")
+        response = post_fn("server-1")
+        assert response.status_code == 404
+        assert response.get_json()["error"]["message"] == "Server Not Found"
 
-    def test_invalid_payload(self):
+    def test_invalid_payload(self, mocker):
         fake_payload({"invalid": "data"})
 
         api = module.MCPAppApi()
+        mocker.patch.object(
+            api,
+            "_get_mcp_server_and_app",
+            return_value=(_server(module.AppMCPServerStatus.ACTIVE), _app(module.AppMode.WORKFLOW)),
+        )
         post_fn = unwrap(api.post)
 
         with pytest.raises(ValidationError):
             post_fn("server-1")
 
-    def test_missing_request_id(self):
+    def test_unknown_method_without_request_id_is_ignored(self):
         fake_payload(
             {
                 "jsonrpc": "2.0",
@@ -258,10 +270,11 @@ class TestMCPAppApi:
 
         post_fn = unwrap(api.post)
 
-        with pytest.raises(module.MCPRequestError):
-            post_fn("server-1")
+        response = post_fn("server-1")
+        assert response.status_code == 202
+        assert response.data == b""
 
-    def test_server_not_found(self):
+    def test_server_not_found(self, mocker):
         """Test when MCP server doesn't exist"""
         fake_payload(
             {
@@ -277,17 +290,15 @@ class TestMCPAppApi:
         )
 
         api = module.MCPAppApi()
-        api._get_mcp_server_and_app = MagicMock(
-            side_effect=module.MCPRequestError(module.mcp_types.INVALID_REQUEST, "Server Not Found")
-        )
+        mocker.patch.object(api, "_get_mcp_server_and_app", side_effect=module.MCPServerNotFoundError())
 
         post_fn = unwrap(api.post)
 
-        with pytest.raises(module.MCPRequestError) as exc_info:
-            post_fn("server-1")
-        assert "Server Not Found" in str(exc_info.value)
+        response = post_fn("server-1")
+        assert response.status_code == 404
+        assert response.get_json()["error"]["message"] == "Server Not Found"
 
-    def test_app_not_found(self):
+    def test_app_not_found(self, mocker):
         """Test when app associated with server doesn't exist"""
         fake_payload(
             {
@@ -303,15 +314,13 @@ class TestMCPAppApi:
         )
 
         api = module.MCPAppApi()
-        api._get_mcp_server_and_app = MagicMock(
-            side_effect=module.MCPRequestError(module.mcp_types.INVALID_REQUEST, "App Not Found")
-        )
+        mocker.patch.object(api, "_get_mcp_server_and_app", side_effect=module.MCPServerNotFoundError())
 
         post_fn = unwrap(api.post)
 
-        with pytest.raises(module.MCPRequestError) as exc_info:
-            post_fn("server-1")
-        assert "App Not Found" in str(exc_info.value)
+        response = post_fn("server-1")
+        assert response.status_code == 404
+        assert response.get_json()["error"]["message"] == "Server Not Found"
 
     def test_app_unavailable_no_workflow(self):
         """Test when app has no workflow (ADVANCED_CHAT mode)"""
@@ -469,9 +478,13 @@ class TestMCPAppApi:
 
         post_fn = unwrap(api.post)
 
-        with pytest.raises(module.MCPRequestError) as exc_info:
-            post_fn("server-1")
-        assert "Invalid MCP request" in str(exc_info.value)
+        response = post_fn("server-1")
+        assert response.status_code == 400
+        assert response.get_json() == {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "error": {"code": module.mcp_types.METHOD_NOT_FOUND, "message": "Method not found"},
+        }
 
     def test_validate_server_status_active(self):
         """Test successful server status validation"""
@@ -548,6 +561,61 @@ def _tools_call_payload() -> dict[str, object]:
         "id": 1,
         "params": {"name": "test_app", "arguments": {"query": "test question"}},
     }
+
+
+def test_execution_reloads_attached_orm_objects_after_identity_preflight(
+    app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_model = _app(module.AppMode.CHAT, with_model_config=True)
+    server = _server(module.AppMCPServerStatus.ACTIVE)
+    db.session.add_all([app_model, server])
+    db.session.commit()
+    api = module.MCPAppApi()
+    lookup = api._get_mcp_server_and_app
+    snapshots: list[tuple[module.AppMCPServer, module.App]] = []
+
+    def observe_lookup(code: str, session: Session) -> tuple[module.AppMCPServer, module.App]:
+        pair = lookup(code, session)
+        snapshots.append(pair)
+        return pair
+
+    def process(
+        _mcp_request: module.mcp_types.ClientRequest | module.mcp_types.ClientNotification,
+        _request_id: int | str | None,
+        fresh_app: module.App,
+        fresh_server: module.AppMCPServer,
+        _form: list[module.VariableEntity],
+        session: Session,
+        _protocol: str,
+    ) -> Response:
+        old_server, old_app = snapshots[0]
+        assert inspect(old_server).detached
+        assert inspect(old_app).detached
+        assert fresh_server is not old_server
+        assert fresh_app is not old_app
+        assert inspect(fresh_server).session is session
+        assert inspect(fresh_app).session is session
+        return Response("ok")
+
+    monkeypatch.setattr(api, "_get_mcp_server_and_app", observe_lookup)
+    monkeypatch.setattr(api, "_process_mcp_message", process)
+    fake_payload({"jsonrpc": "2.0", "method": "ping", "id": 1})
+    with app.test_request_context("/"):
+        response = api.post("server-1")
+    assert response.status_code == 200
+    assert len(snapshots) == 2
+
+
+@pytest.mark.usefixtures("app")
+def test_identity_query_does_not_accept_a_server_bound_to_another_tenants_app() -> None:
+    app_model = _app(module.AppMode.CHAT)
+    server = _server(module.AppMCPServerStatus.ACTIVE)
+    server.tenant_id = str(uuid4())
+    db.session.add_all([app_model, server])
+    db.session.commit()
+    with sessionmaker(db.engine).begin() as session:
+        with pytest.raises(module.MCPServerNotFoundError):
+            module.MCPAppApi()._get_mcp_server_and_app("server-1", session)
 
 
 class TestMCPProtocolVersionNegotiationApi:
@@ -696,11 +764,11 @@ class TestMCPProtocolVersionNegotiationApi:
         tool = response.get_json()["result"]["tools"][0]
         assert set(tool) == {"name", "description", "inputSchema"}
 
-    @patch("core.mcp.server.streamable_http.AppGenerateService")
-    def test_tools_call_json_includes_structured_content_for_modern_client(self, mock_app_generate, app):
+    @patch("extensions.ext_application_services.application_services")
+    def test_tools_call_json_includes_structured_content_for_modern_client(self, application_services, app):
         """A 2025-06-18 client receives structuredContent alongside the text content."""
         api = self._make_api()
-        mock_app_generate.generate.return_value = {"answer": "test answer"}
+        application_services.return_value.app_generation.generate.return_value = {"answer": "test answer"}
 
         response = self._post(
             app,
@@ -713,11 +781,11 @@ class TestMCPProtocolVersionNegotiationApi:
         assert result["structuredContent"] == {"answer": "test answer"}
         assert result["content"][0]["text"] == "test answer"
 
-    @patch("core.mcp.server.streamable_http.AppGenerateService")
-    def test_tools_call_json_omits_structured_content_for_legacy_client(self, mock_app_generate, app):
+    @patch("extensions.ext_application_services.application_services")
+    def test_tools_call_json_omits_structured_content_for_legacy_client(self, application_services, app):
         """A 2024-11-05 client receives the pre-upgrade tools/call JSON without structuredContent."""
         api = self._make_api()
-        mock_app_generate.generate.return_value = {"answer": "test answer"}
+        application_services.return_value.app_generation.generate.return_value = {"answer": "test answer"}
 
         response = self._post(
             app,
@@ -729,3 +797,106 @@ class TestMCPProtocolVersionNegotiationApi:
         result = response.get_json()["result"]
         assert "structuredContent" not in result
         assert result["content"][0]["text"] == "test answer"
+
+
+class TestForwardedMCPIdentity:
+    @pytest.fixture
+    def client(self, app, monkeypatch):
+        db.session.add_all(
+            [_app(module.AppMode.CHAT, with_model_config=True), _server(module.AppMCPServerStatus.ACTIVE)]
+        )
+        db.session.commit()
+        monkeypatch.setattr(module, "mcp_ns", mcp_controller.mcp_ns)
+        app.register_blueprint(mcp_controller.bp)
+        return app.test_client()
+
+    @pytest.fixture(autouse=True)
+    def enterprise_edition(self, config_overrides):
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+
+    @pytest.fixture
+    def headers(self):
+        return {module.FORWARDED_IDENTITY_HEADER: "id.token.jwt"}
+
+    @patch("extensions.ext_application_services.application_services")
+    def test_runs_as_verified_user(self, application_services, client, headers):
+        run_as: list[str] = []
+
+        def generate(**kwargs):
+            run_as.append(kwargs["user"].id)
+            return {"answer": "ok"}
+
+        application_services.return_value.app_generation.generate.side_effect = generate
+        with patch.object(
+            module.EnterpriseService, "verify_mcp_identity_token", return_value="alice@example.com"
+        ) as verify:
+            for _ in range(2):
+                response = client.post("/mcp/server/server-1/mcp", json=_tools_call_payload(), headers=headers)
+                assert response.get_json()["result"]["content"][0]["text"] == "ok"
+
+        verify.assert_called_with("id.token.jwt", _APP_ID)
+        users = db.session.scalars(select(EndUser)).all()
+        assert len(users) == 1
+        user = users[0]
+        assert run_as == [user.id, user.id]
+        assert (user.tenant_id, user.app_id, user.type) == (_TENANT_ID, _APP_ID, EndUserType.MCP)
+        assert user.session_id == user.name == "alice@example.com"
+
+    @patch("extensions.ext_application_services.application_services")
+    def test_rejected_identity_does_not_run_tool(self, application_services, client, headers):
+        payload = _tools_call_payload()
+        with patch.object(
+            module.EnterpriseService,
+            "verify_mcp_identity_token",
+            side_effect=module.MCPTokenError("forwarded identity token is invalid or expired"),
+        ):
+            response = client.post("/mcp/server/server-1/mcp", json=payload, headers=headers)
+
+        body = response.get_json()
+        assert body["id"] == payload["id"]
+        assert body["error"]["code"] == module.mcp_types.INVALID_REQUEST
+        assert "forwarded identity token is invalid or expired" in body["error"]["message"]
+        application_services.return_value.app_generation.generate.assert_not_called()
+        assert db.session.scalars(select(EndUser)).all() == []
+
+    @pytest.mark.parametrize("headers", [{}, {module.FORWARDED_IDENTITY_HEADER: ""}])
+    @patch("extensions.ext_application_services.application_services")
+    def test_absent_or_empty_identity_uses_shared_end_user(self, application_services, client, headers):
+        url = "/mcp/server/server-1/mcp"
+        client.post(url, json=_initialize_payload())
+        application_services.return_value.app_generation.generate.side_effect = lambda **kwargs: {
+            "answer": kwargs["user"].session_id
+        }
+
+        with patch.object(module.EnterpriseService, "verify_mcp_identity_token") as verify:
+            response = client.post(url, json=_tools_call_payload(), headers=headers)
+
+        assert response.get_json()["result"]["content"][0]["text"] == _SERVER_ID
+        verify.assert_not_called()
+
+    def test_only_tool_calls_verify_identity(self, client, headers):
+        with patch.object(module.EnterpriseService, "verify_mcp_identity_token") as verify:
+            for payload in (_initialize_payload(), _tools_list_payload()):
+                response = client.post("/mcp/server/server-1/mcp", json=payload, headers=headers)
+                assert "result" in response.get_json()
+        verify.assert_not_called()
+
+    @patch("extensions.ext_application_services.application_services")
+    def test_community_edition_ignores_forwarded_identity(
+        self, application_services, client, headers, config_overrides
+    ):
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
+        run_as: list[str] = []
+
+        def generate(**kwargs):
+            run_as.append(kwargs["user"].session_id)
+            return {"answer": "ok"}
+
+        application_services.return_value.app_generation.generate.side_effect = generate
+        with patch.object(module.EnterpriseService, "verify_mcp_identity_token") as verify:
+            client.post("/mcp/server/server-1/mcp", json=_initialize_payload(), headers=headers)
+            response = client.post("/mcp/server/server-1/mcp", json=_tools_call_payload(), headers=headers)
+
+        assert response.get_json()["result"]["content"][0]["text"] == "ok"
+        verify.assert_not_called()
+        assert run_as == [_SERVER_ID]

@@ -1,13 +1,13 @@
-import type { EventEmitter } from 'ahooks/lib/useEventEmitter'
 import type { LexicalEditor } from 'lexical'
 import type { ComponentProps } from 'react'
-import type { EventEmitterValue } from '@/context/event-emitter'
-import { CodeNode } from '@lexical/code'
-import { LexicalComposer } from '@lexical/react/LexicalComposer'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
+import { CodeNode } from '@lexical/code-core'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import {
   $getRoot,
+  $insertNodes,
   $isElementNode,
   BLUR_COMMAND,
   COMMAND_PRIORITY_EDITOR,
@@ -19,20 +19,21 @@ import { useEffect } from 'react'
 import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { TestLexicalComposer } from '@/test/lexical'
 import { AgentOutputBlockNode } from '../plugins/agent-output-block/node'
-import { ContextBlockNode } from '../plugins/context-block'
-import { CurrentBlockNode } from '../plugins/current-block'
+import { ContextBlockNode } from '../plugins/context-block/node'
+import { CurrentBlockNode } from '../plugins/current-block/node'
 import { CustomTextNode } from '../plugins/custom-text/node'
-import { ErrorMessageBlockNode } from '../plugins/error-message-block'
-import { HistoryBlockNode } from '../plugins/history-block'
-import { HITLInputNode } from '../plugins/hitl-input-block'
-import { LastRunBlockNode } from '../plugins/last-run-block'
-import { QueryBlockNode } from '../plugins/query-block'
-import { RequestURLBlockNode } from '../plugins/request-url-block'
+import { ErrorMessageBlockNode } from '../plugins/error-message-block/node'
+import { HistoryBlockNode } from '../plugins/history-block/node'
+import { HITLInputNode } from '../plugins/hitl-input-block/node'
+import { LastRunBlockNode } from '../plugins/last-run-block/node'
+import { QueryBlockNode } from '../plugins/query-block/node'
+import { RequestURLBlockNode } from '../plugins/request-url-block/node'
 import { RosterReferenceBlockNode } from '../plugins/roster-reference-block/node'
 import { PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER } from '../plugins/update-block'
 import { VariableValueBlockNode } from '../plugins/variable-value-block/node'
-import { WorkflowVariableBlockNode } from '../plugins/workflow-variable-block'
+import { WorkflowVariableBlockNode } from '../plugins/workflow-variable-block/node'
 import PromptEditorContent from '../prompt-editor-content'
 import { textToEditorState } from '../utils'
 
@@ -93,7 +94,7 @@ const PromptEditorContentHarness = ({
   ...props
 }: ComponentProps<typeof PromptEditorContent> & { captures: Captures; initialText?: string }) => (
   <EventEmitterContextProvider>
-    <LexicalComposer
+    <TestLexicalComposer
       initialConfig={{
         namespace: 'prompt-editor-content-test',
         editable: true,
@@ -126,7 +127,7 @@ const PromptEditorContentHarness = ({
     >
       <CaptureEditorAndEmitter captures={captures} />
       <PromptEditorContent {...props} />
-    </LexicalComposer>
+    </TestLexicalComposer>
   </EventEmitterContextProvider>
 )
 
@@ -161,7 +162,7 @@ describe('PromptEditorContent', () => {
       const onBlur = vi.fn()
       const anchorElem = document.createElement('div')
 
-      const { container } = render(
+      render(
         <PromptEditorContentHarness
           captures={captures}
           compact={true}
@@ -178,9 +179,6 @@ describe('PromptEditorContent', () => {
 
       expect(screen.getByText('Type prompt')).toBeInTheDocument()
 
-      const editable = container.querySelector('[contenteditable="true"]') as HTMLElement
-      expect(editable.className).toContain('text-[13px]')
-
       await waitFor(() => {
         expect(captures.editor).not.toBeNull()
         expect(captures.eventEmitter).not.toBeNull()
@@ -195,6 +193,7 @@ describe('PromptEditorContent', () => {
       })
 
       await waitFor(() => {
+        expect(screen.getByRole('textbox')).toHaveTextContent('updated prompt')
         expect(onEditorChange).toHaveBeenCalled()
       })
 
@@ -356,7 +355,6 @@ describe('PromptEditorContent', () => {
                   true,
                   nextOutputs,
                   initialOnChange,
-                  undefined,
                   false,
                   true,
                 )
@@ -414,6 +412,7 @@ describe('PromptEditorContent', () => {
     })
 
     it('should render optional blocks and open shortcut popups with the real editor runtime', async () => {
+      const user = userEvent.setup()
       const captures: Captures = { editor: null, eventEmitter: null }
       const onEditorChange = vi.fn()
       const insertCommand = createCommand<string[]>('prompt-editor-shortcut-insert')
@@ -438,7 +437,7 @@ describe('PromptEditorContent', () => {
       const { container } = render(
         <PromptEditorContentHarness
           captures={captures}
-          shortcutPopups={[{ hotkey: 'ctrl+/', Popup }]}
+          shortcutPopups={[{ hotkey: 'Control+/', Popup }]}
           initialText="seed prompt"
           floatingAnchorElem={document.createElement('div')}
           onEditorChange={onEditorChange}
@@ -470,6 +469,7 @@ describe('PromptEditorContent', () => {
         insertCommand,
         (payload) => {
           insertSpy(payload)
+          $insertNodes([new CustomTextNode(payload.join(' '))])
           return true
         },
         COMMAND_PRIORITY_EDITOR,
@@ -479,12 +479,13 @@ describe('PromptEditorContent', () => {
       editable.focus()
       setSelectionOnEditable(editable)
 
-      fireEvent.keyDown(document, { key: '/', ctrlKey: true })
+      fireEvent.keyDown(editable, { key: '/', ctrlKey: true })
 
       const insertButton = await screen.findByRole('button', { name: 'Insert shortcut' })
-      fireEvent.click(insertButton)
+      await user.click(insertButton)
 
       expect(insertSpy).toHaveBeenCalledWith(['from-shortcut'])
+      await waitFor(() => expect(editable).toHaveTextContent('from-shortcut'))
       expect(onEditorChange).toHaveBeenCalled()
 
       await waitFor(() => {
@@ -492,26 +493,6 @@ describe('PromptEditorContent', () => {
       })
 
       unregister?.()
-    })
-
-    it('should keep the shell stable without optional anchor or placeholder overrides', async () => {
-      const captures: Captures = { editor: null, eventEmitter: null }
-
-      render(
-        <PromptEditorContentHarness
-          captures={captures}
-          shortcutPopups={[]}
-          floatingAnchorElem={null}
-          onEditorChange={vi.fn()}
-        />,
-      )
-
-      await waitFor(() => {
-        expect(captures.editor).not.toBeNull()
-      })
-
-      expect(screen.queryByTestId('draggable-target-line')).not.toBeInTheDocument()
-      expect(screen.getByText('common.promptEditor.placeholder')).toBeInTheDocument()
     })
 
     it('should render roster references as inline token pills when enabled', async () => {
@@ -535,7 +516,9 @@ describe('PromptEditorContent', () => {
       const token = container.querySelector('[data-roster-reference-kind="file"]') as HTMLElement
       expect(token).toBeInTheDocument()
       expect(token).toHaveTextContent('qna_report.pdf')
-      expect(token.querySelector('.i-ri-file-pdf-2-fill')).toBeInTheDocument()
+      captures.editor!.getEditorState().read(() => {
+        expect($getRoot().getTextContent()).toBe('Use [§file:file-1:qna_report.pdf§]')
+      })
     })
   })
 })

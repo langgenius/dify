@@ -1,28 +1,25 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiAddLine } from '@remixicon/react'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import RemoveButton from '@/app/components/workflow/nodes/_base/components/remove-button'
 import BoolValue from './bool-value'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   list: boolean[]
   onChange: (list: boolean[]) => void
-}>
+}
 
-const ArrayValueList: FC<Props> = ({ className, list, onChange }) => {
-  const { t } = useTranslation()
+const ArrayValueList = ({ className, list, onChange }: Props) => {
+  const { t } = useTranslation(['workflow'])
 
   const handleChange = useCallback(
     (index: number) => {
       return (value: boolean) => {
-        const newList = produce(list, (draft: any[]) => {
+        const newList = produce(list, (draft) => {
           draft[index] = value
         })
         onChange(newList)
@@ -44,7 +41,7 @@ const ArrayValueList: FC<Props> = ({ className, list, onChange }) => {
   )
 
   const handleItemAdd = useCallback(() => {
-    const newList = produce(list, (draft: any[]) => {
+    const newList = produce(list, (draft) => {
       draft.push(false)
     })
     onChange(newList)
@@ -56,17 +53,14 @@ const ArrayValueList: FC<Props> = ({ className, list, onChange }) => {
         <div className="flex items-center space-x-1" key={index}>
           <BoolValue value={item} onChange={handleChange(index)} />
 
-          <RemoveButton
-            className="bg-gray-100! p-2! hover:bg-gray-200!"
-            onClick={handleItemRemove(index)}
-          />
+          <RemoveButton onClick={handleItemRemove(index)} />
         </div>
       ))}
       <Button variant="tertiary" className="w-full" onClick={handleItemAdd}>
-        <RiAddLine className="size-4" />
+        <span aria-hidden="true" className="i-ri-add-line size-4" />
         <span>{t(($) => $['chatVariable.modal.addArrayValue'], { ns: 'workflow' })}</span>
       </Button>
     </div>
   )
 }
-export default React.memo(ArrayValueList)
+export default memo(ArrayValueList)

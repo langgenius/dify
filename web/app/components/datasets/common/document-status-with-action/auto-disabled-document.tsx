@@ -1,33 +1,32 @@
 'use client'
-import type { FC } from 'react'
-import { toast } from '@langgenius/dify-ui/toast'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  useAutoDisabledDocuments,
-  useDocumentEnable,
-  useInvalidDisabledDocument,
-} from '@/service/knowledge/use-document'
+import { consoleQuery } from '@/service/console'
 import StatusWithAction from './status-with-action'
 
-type Props = Readonly<{
+type Props = {
   datasetId: string
-}>
+}
 
-const AutoDisabledDocument: FC<Props> = ({ datasetId }) => {
-  const { t } = useTranslation()
-  const { data, isLoading } = useAutoDisabledDocuments(datasetId)
-  const invalidDisabledDocument = useInvalidDisabledDocument()
+const AutoDisabledDocument = ({ datasetId }: Props) => {
+  const { t } = useTranslation(['common', 'dataset'])
+  const autoDisableLogsQuery = consoleQuery.datasets.byDatasetId.autoDisableLogs.get.queryOptions({
+    input: { params: { dataset_id: datasetId } },
+  })
+  const { data, isLoading } = useQuery(autoDisableLogsQuery)
   const documentIds = data?.document_ids
-  const hasDisabledDocument = documentIds && documentIds.length > 0
-  const { mutateAsync: enableDocument } = useDocumentEnable()
-  const handleEnableDocuments = useCallback(async () => {
-    await enableDocument({ datasetId, documentIds })
-    invalidDisabledDocument()
-    toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
-  }, [])
-  if (!hasDisabledDocument || isLoading) return null
+  const { mutateAsync: changeDocumentStatus } = useMutation(
+    consoleQuery.datasets.byDatasetId.documents.status.byAction.batch.patch.mutationOptions(),
+  )
+  if (!documentIds?.length || isLoading) return null
+
+  const handleEnableDocuments = async () => {
+    await changeDocumentStatus({
+      params: { dataset_id: datasetId, action: 'enable' },
+      query: { document_id: documentIds },
+    })
+  }
 
   return (
     <StatusWithAction
@@ -38,4 +37,4 @@ const AutoDisabledDocument: FC<Props> = ({ datasetId }) => {
     />
   )
 }
-export default React.memo(AutoDisabledDocument)
+export default memo(AutoDisabledDocument)

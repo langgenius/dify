@@ -1,25 +1,26 @@
-import type { FC } from 'react'
 import type { Plugin, PluginStatus } from '@/app/components/plugins/types'
-import type { Locale } from '@/i18n-config'
+import type { PluginLanguage } from '@/i18n/metadata'
 import { Button } from '@langgenius/dify-ui/button'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
 import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
+import { toPluginText } from '@/app/components/plugins/install-plugin/utils'
 import { PluginSource } from '@/app/components/plugins/types'
-import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
+import { reportRequestError } from '@/app/query-error-toast'
+import { fetchMarketplacePluginDetail } from '@/features/marketplace/lookups'
 import PluginItem from './plugin-item'
 
 type ErrorPluginItemProps = {
   plugin: PluginStatus
   getIconUrl: (icon: string) => string
-  language: Locale
+  language: PluginLanguage
   onClear: () => void
 }
 
-const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, language, onClear }) => {
-  const { t } = useTranslation()
+const ErrorPluginItem = ({ plugin, getIconUrl, language, onClear }: ErrorPluginItemProps) => {
+  const { t } = useTranslation(['plugin'])
   const source = plugin.source
   const [showInstallModal, setShowInstallModal] = useState(false)
   const [installPayload, setInstallPayload] = useState<{
@@ -35,18 +36,18 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
     const [org, name] = parts
     setIsFetching(true)
     try {
-      const response = await fetchPluginInfoFromMarketPlace({ org: org!, name: name! })
+      const response = await fetchMarketplacePluginDetail({ org: org!, name: name! })
       const info = response.data.plugin
       const manifest: Plugin = {
         plugin_id: plugin.plugin_id,
         type: info.category as Plugin['type'],
-        category: info.category as Plugin['category'],
+        category: info.category,
         name: name!,
         org: org!,
         version: info.latest_version,
         latest_version: info.latest_version,
         latest_package_identifier: info.latest_package_identifier,
-        label: plugin.labels,
+        label: toPluginText(plugin.labels),
         brief: {},
         description: {},
         icon: plugin.icon,
@@ -62,8 +63,8 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
       }
       setInstallPayload({ uniqueIdentifier: info.latest_package_identifier, manifest })
       setShowInstallModal(true)
-    } catch {
-      // silently fail
+    } catch (error) {
+      reportRequestError(error)
     } finally {
       setIsFetching(false)
     }
@@ -128,12 +129,13 @@ const ErrorPluginItem: FC<ErrorPluginItemProps> = ({ plugin, getIconUrl, languag
         action={renderAction()}
         onClear={onClear}
       />
-      {showInstallModal && installPayload && canInstallPlugin && (
+      {installPayload && canInstallPlugin && (
         <PluginInstallPermissionProvider
           canInstallPlugin={canInstallPlugin}
           currentDifyVersion={currentDifyVersion}
         >
           <InstallFromMarketplace
+            open={showInstallModal}
             uniqueIdentifier={installPayload.uniqueIdentifier}
             manifest={installPayload.manifest}
             onClose={() => setShowInstallModal(false)}

@@ -1,5 +1,5 @@
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type ActionsProps = {
@@ -8,7 +8,7 @@ type ActionsProps = {
 }
 
 const Actions = ({ onProcess, runDisabled }: ActionsProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetPipeline'])
 
   return (
     <div className="flex items-center justify-end">
@@ -19,4 +19,4 @@ const Actions = ({ onProcess, runDisabled }: ActionsProps) => {
   )
 }
 
-export default React.memo(Actions)
+export default memo(Actions)

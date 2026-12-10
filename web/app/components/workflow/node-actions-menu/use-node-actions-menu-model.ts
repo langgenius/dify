@@ -1,15 +1,18 @@
 import type { Node } from '@/app/components/workflow/types'
+import { useQuery } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
 import { useEdges } from 'reactflow'
 import { CollectionType } from '@/app/components/tools/types'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
-import { canRunBySingle } from '@/app/components/workflow/utils'
-import { useAllWorkflowTools } from '@/service/use-tools'
-import { canFindTool } from '@/utils'
+import { canRunBySingle } from '@/app/components/workflow/utils/workflow'
+import { consoleQuery } from '@/service/console'
+import { matchesProviderReference } from '@/utils/provider-reference'
 import { useNodesInteractions } from '../hooks/use-nodes-interactions'
 import { useNodeMetaData } from '../hooks/use-nodes-meta-data'
+import { useSingleRunAuthorization } from '../hooks/use-single-run-authorization'
 import { useNodesReadOnly } from '../hooks/use-workflow'
 
 type UseNodeActionsMenuModelParams = {
@@ -32,11 +35,17 @@ export function useNodeActionsMenuModel({
   const { nodesReadOnly } = useNodesReadOnly()
   const canRunWorkflow = useHooksStore((s) => s.accessControl.canRun)
   const nodeMetaData = useNodeMetaData({ id, data } as Node)
-  const { data: workflowTools } = useAllWorkflowTools()
+  const { data: workflowTools } = useQuery(
+    consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+      select: selectToolsWithProvider,
+    }),
+  )
 
   const isChildNode = !!(data.isInIteration || data.isInLoop)
   const canRun = canRunWorkflow && !nodesReadOnly && canRunBySingle(data.type, isChildNode)
   const isSingleRunning = data._singleRunningStatus === NodeRunningStatus.Running
+  const { disabledReason } = useSingleRunAuthorization(id, data)
+  const singleRunDisabledReason = isSingleRunning ? undefined : disabledReason
   const canChangeBlock = !nodeMetaData.isTypeFixed && !nodeMetaData.isUndeletable && !nodesReadOnly
   const sourceHandle = useMemo(() => {
     return edges.find((edge) => edge.target === id)?.sourceHandle || 'source'
@@ -47,13 +56,16 @@ export function useNodeActionsMenuModel({
       data.type === BlockEnum.Tool && data.provider_type === CollectionType.workflow
     if (!isWorkflowTool || !workflowTools || !data.provider_id) return undefined
 
-    const workflowTool = workflowTools.find((item) => canFindTool(item.id, data.provider_id))
+    const workflowTool = workflowTools.find((item) =>
+      matchesProviderReference(item, data.provider_id),
+    )
     if (!workflowTool?.workflow_app_id) return undefined
 
     return `/app/${workflowTool.workflow_app_id}/workflow`
   }, [data.provider_id, data.provider_type, data.type, workflowTools])
 
   const handleRun = useCallback(() => {
+    if (!canRun || singleRunDisabledReason) return
     const store = workflowStore.getState()
     store.setInitShowLastRunTab(true)
     store.setPendingSingleRun({
@@ -62,7 +74,15 @@ export function useNodeActionsMenuModel({
     })
     handleNodeSelect(id)
     onClose()
-  }, [handleNodeSelect, id, isSingleRunning, onClose, workflowStore])
+  }, [
+    canRun,
+    handleNodeSelect,
+    id,
+    isSingleRunning,
+    onClose,
+    singleRunDisabledReason,
+    workflowStore,
+  ])
 
   const handleCopy = useCallback(() => {
     onClose()
@@ -95,6 +115,7 @@ export function useNodeActionsMenuModel({
     id,
     isSingleton: nodeMetaData.isSingleton,
     isSingleRunning,
+    singleRunDisabledReason,
     isUndeletable: nodeMetaData.isUndeletable,
     nodesReadOnly,
     sourceHandle,

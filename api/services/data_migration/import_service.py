@@ -18,6 +18,7 @@ import yaml
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration
 from core.tools.entities.tool_entities import ApiProviderSchemaType, WorkflowToolParameterConfiguration
 from extensions.ext_database import db
@@ -26,7 +27,6 @@ from models import Account, ApiToken, Tenant, TenantAccountJoin, TenantAccountRo
 from models.enums import ApiTokenType
 from models.model import App
 from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider
-from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.app_dsl_service import AppDslService
 from services.data_migration.dependency_discovery_service import DependencyDiscoveryService
 from services.data_migration.entities import (
@@ -48,7 +48,6 @@ from services.tools.api_tools_manage_service import ApiToolManageService
 from services.tools.mcp_tools_manage_service import MCPToolManageService
 from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 from services.workflow_service import WorkflowService
-from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 
 
 @dataclass(frozen=True)
@@ -148,8 +147,25 @@ class MigrationImportService:
 
     target_resolver: ImportTargetResolver
 
-    def __init__(self, *, target_resolver: ImportTargetResolver | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        target_resolver: ImportTargetResolver | None = None,
+        session_factory: sessionmaker[Session] | None = None,
+    ) -> None:
+        """Initialize the import service with optional injected collaborators.
+
+        Preconditions:
+            When provided, ``target_resolver`` is an :class:`ImportTargetResolver`
+            and ``session_factory`` produces SQLAlchemy sessions bound to the target DB.
+
+        Postconditions:
+            ``self.target_resolver`` holds the supplied resolver or a default
+            ``ImportTargetResolver()``; any ``session_factory`` override is stored
+            without performing I/O.
+        """
         self.target_resolver = target_resolver or ImportTargetResolver()
+        self._session_factory = session_factory
 
     def import_package(self, request: ImportRequest, *, session: Session) -> ImportResult:
         target = self.target_resolver.resolve(request, session=session)
@@ -326,11 +342,14 @@ class MigrationImportService:
     ) -> str:
         import_service = AppDslService(session)
         if existing_app is not None:
+            existing_app_id = existing_app.id
+            if dify_config.RBAC_ENABLED:
+                session.commit()
             import_result = import_service.import_app(
                 account=account,
                 import_mode="yaml-content",
                 yaml_content=dsl_content,
-                app_id=existing_app.id,
+                app_id=existing_app_id,
             )
         else:
             import_app_id = app_id if self._should_preserve_source_app_id(options) else None
@@ -500,6 +519,7 @@ class MigrationImportService:
                     custom_disclaimer=self._optional_string(tool_data.get("custom_disclaimer")) or "",
                     labels=labels,
                     icon=icon,
+                    session_factory=self._session_factory,
                 )
                 status = "updated"
             else:
@@ -514,6 +534,7 @@ class MigrationImportService:
                     custom_disclaimer=self._optional_string(tool_data.get("custom_disclaimer")) or "",
                     labels=labels,
                     icon=icon,
+                    session_factory=self._session_factory,
                 )
                 status = "created"
             target_provider = self._find_api_tool_provider(target.tenant_id, provider_name, session=session)
@@ -705,16 +726,17 @@ class MigrationImportService:
             raise MigrationDataError(f"Referenced workflow app was not found in target tenant: {app_id}")
         if app.workflow_id:
             return
-        workflow_service = WorkflowService()
-        with sessionmaker(db.engine).begin() as session:
-            app_in_session = session.get(App, app_id)
-            account_in_session = session.get(Account, account.id)
+        publish_session_factory = self._session_factory or sessionmaker(db.engine)
+        workflow_service = WorkflowService(self._session_factory)
+        with publish_session_factory.begin() as publish_session:
+            app_in_session = publish_session.get(App, app_id)
+            account_in_session = publish_session.get(Account, account.id)
             if app_in_session is None:
                 raise MigrationDataError(f"Referenced workflow app was not found in target tenant: {app_id}")
             if account_in_session is None:
                 raise MigrationDataError(f"Operator account not found: {account.id}")
-            workflow, retirement_candidates = workflow_service.publish_workflow(
-                session=session,
+            workflow = workflow_service.publish_workflow(
+                session=publish_session,
                 app_model=app_in_session,
                 account=account_in_session,
                 marked_name="Migration import",
@@ -723,16 +745,6 @@ class MigrationImportService:
             app_in_session.workflow_id = workflow.id
             app_in_session.updated_by = account.id
             app_in_session.updated_at = naive_utc_now()
-        binding_ids, home_snapshot_ids = WorkflowAgentRetirementService.retire_unowned(
-            tenant_id=target.tenant_id,
-            agent_ids=retirement_candidates,
-            account_id=account.id,
-        )
-        enqueue_agent_resource_collection(
-            tenant_id=target.tenant_id,
-            binding_ids=binding_ids,
-            home_snapshot_ids=home_snapshot_ids,
-        )
 
     def _import_mcp_tools(
         self,

@@ -1,7 +1,11 @@
 import type { EnvironmentDeployment } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { ReactNode } from 'react'
-import type { DeploymentVersion } from '@/app/components/app/deploy/version'
-import { DeploymentStatus } from '@dify/contracts/enterprise-app-deploy/types.gen'
+import type { DeploymentVersion } from '@/app/components/app/deploy/utils/version'
+import {
+  DeploymentOperationStatus,
+  DeploymentOperationType,
+} from '@dify/contracts/enterprise-app-deploy/types.gen'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
@@ -31,31 +35,29 @@ export function PublisherEnvironmentSummarySection({
   onGoToPublish: () => void
   onShowAllVersions: () => void
 }) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['deployments', 'workflow', 'workflowHistory'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const deploymentState = deployment?.deployment
   const deployedVersion = deploymentState?.current_version
-  const isDeploying = deploymentState?.status === DeploymentStatus.DEPLOYMENT_STATUS_DEPLOYING
-  const deployingVersion = deploymentState?.latest_operation?.target_version
+  const latestOperation = deploymentState?.latest_operation
+  const isDeploying =
+    latestOperation?.type === DeploymentOperationType.DEPLOYMENT_OPERATION_TYPE_DEPLOY &&
+    latestOperation.status === DeploymentOperationStatus.DEPLOYMENT_OPERATION_STATUS_IN_PROGRESS
+  const deployingVersion = latestOperation?.target_version
   const deployingVersionName = deployingVersion
     ? getWorkflowVersionName(
         deployingVersion,
-        t(($) => $['versionHistory.defaultName'], { ns: 'workflow' }),
+        t(($) => $['versionHistory.defaultName'], { ns: 'workflowHistory' }),
       )
     : undefined
   const versionsBehind = deploymentState?.versions_behind
   const versionsBehindLabel =
     versionsBehind === undefined
       ? undefined
-      : versionsBehind === 1
-        ? t(($) => $['studio.versionsBehind_one'], {
-            ns: 'deployments',
-            count: versionsBehind,
-          })
-        : t(($) => $['studio.versionsBehind_other'], {
-            ns: 'deployments',
-            count: versionsBehind,
-          })
+      : t(($) => $['studio.versionsBehind'], {
+          ns: 'deployments',
+          count: versionsBehind,
+        })
   const isLatestVersion = Boolean(
     deployedVersion &&
     (latestVersion
@@ -131,30 +133,26 @@ export function PublisherEnvironmentSummarySection({
             <span className="truncate system-sm-semibold text-text-secondary">
               {getWorkflowVersionName(
                 deployedVersion,
-                t(($) => $['versionHistory.defaultName'], { ns: 'workflow' }),
+                t(($) => $['versionHistory.defaultName'], { ns: 'workflowHistory' }),
               )}
             </span>
             {versionsBehindLabel && !isLatestVersion && (
               <Tooltip>
                 <TooltipTrigger
                   render={
-                    <span
-                      role="status"
-                      aria-label={versionsBehindLabel}
-                      className="inline-flex h-4.5 shrink-0 items-center rounded-[5px] border border-util-colors-orange-orange-500 px-1 system-2xs-medium text-util-colors-orange-orange-600"
-                    >
+                    <Badge role="status" aria-label={versionsBehindLabel} tone="warning" size="xs">
                       <span aria-hidden className="i-ri-arrow-up-line size-3" />
                       {versionsBehind}
-                    </span>
+                    </Badge>
                   }
                 />
-                <TooltipContent role="tooltip">{versionsBehindLabel}</TooltipContent>
+                <TooltipContent>{versionsBehindLabel}</TooltipContent>
               </Tooltip>
             )}
             {isLatestVersion && (
-              <span className="inline-flex min-w-4 shrink-0 items-center justify-center rounded-[5px] border border-text-accent bg-components-badge-bg-dimm px-1 py-0.5 system-2xs-medium-uppercase text-text-accent">
+              <Badge tone="accent" size="xs">
                 {t(($) => $['overview.chip.latest'], { ns: 'deployments' })}
-              </span>
+              </Badge>
             )}
           </div>
           {publishedAt !== undefined && publishedBy && (

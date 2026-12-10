@@ -1,6 +1,6 @@
 'use client'
+
 import type { TFunction } from 'i18next'
-import type { FC } from 'react'
 import type { TriggerEvent } from '@/app/components/plugins/types'
 import type { TriggerProviderApiEntity } from '@/app/components/workflow/block-selector/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -13,9 +13,8 @@ import {
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiArrowLeftLine, RiCloseLine } from '@remixicon/react'
+import { Separator } from '@langgenius/dify-ui/separator'
 import { useTranslation } from 'react-i18next'
-import Divider from '@/app/components/base/divider'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import Icon from '@/app/components/plugins/card/base/card-icon'
 import Description from '@/app/components/plugins/card/base/description'
@@ -24,12 +23,13 @@ import { triggerEventParametersToFormSchemas } from '@/app/components/tools/util
 import Field from '@/app/components/workflow/nodes/_base/components/variable/object-child-tree-panel/show/field'
 
 type EventDetailDrawerProps = {
+  open?: boolean
   eventInfo: TriggerEvent
   providerInfo: TriggerProviderApiEntity
   onClose: () => void
 }
 
-const getType = (type: string, t: TFunction) => {
+const getType = (type: string, t: TFunction<['tools']>) => {
   if (type === 'number-input') return t(($) => $['setBuiltInTools.number'], { ns: 'tools' })
   if (type === 'text-input') return t(($) => $['setBuiltInTools.string'], { ns: 'tools' })
   if (type === 'checkbox') return 'boolean'
@@ -64,10 +64,10 @@ const convertSchemaToField = (schema: any): any => {
   return field
 }
 
-export const EventDetailDrawer: FC<EventDetailDrawerProps> = (props) => {
-  const { eventInfo, providerInfo, onClose } = props
+export const EventDetailDrawer = (props: EventDetailDrawerProps) => {
+  const { open = true, eventInfo, providerInfo, onClose } = props
   const language = useLanguage()
-  const { t } = useTranslation()
+  const { t } = useTranslation(['tools', 'common', 'plugin', 'pluginTrigger'])
   const parametersSchemas = triggerEventParametersToFormSchemas(eventInfo.parameters)
 
   // Convert output_schema properties to array for direct rendering
@@ -81,11 +81,11 @@ export const EventDetailDrawer: FC<EventDetailDrawerProps> = (props) => {
 
   return (
     <Drawer
-      open
+      open={open}
       modal
       swipeDirection="right"
-      onOpenChange={(open) => {
-        if (!open) onClose()
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose()
       }}
     >
       <DrawerPortal>
@@ -93,28 +93,34 @@ export const EventDetailDrawer: FC<EventDetailDrawerProps> = (props) => {
         <DrawerViewport>
           <DrawerPopup
             className={cn(
-              'justify-start bg-components-panel-bg! p-0! shadow-xl data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-[calc(100dvh-16px)] data-[swipe-direction=right]:w-100 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)] data-[swipe-direction=right]:rounded-2xl data-[swipe-direction=right]:border-[0.5px] data-[swipe-direction=right]:border-components-panel-border',
+              'justify-start bg-components-panel-bg! p-0! shadow-xl data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:right-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-[calc(100dvh-16px)] data-[swipe-direction=right]:w-100 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)] data-[swipe-direction=right]:rounded-2xl',
             )}
           >
-            <DrawerContent className="flex min-h-0 flex-1 flex-col p-0 pb-0">
+            <DrawerContent>
               <div className="relative border-b border-divider-subtle p-4 pb-3">
-                <div className="absolute top-3 right-3">
+                <div className="absolute inset-e-3 top-3">
                   <IconButton
                     aria-label={t(($) => $['operation.close'], { ns: 'common' })}
                     onClick={onClose}
                   >
-                    <RiCloseLine aria-hidden="true" className="size-4" />
+                    <span aria-hidden="true" className="i-ri-close-line size-4" />
                   </IconButton>
                 </div>
-                <div
-                  className="mb-2 flex cursor-pointer items-center gap-1 system-xs-semibold-uppercase text-text-accent-secondary"
+                <button
+                  type="button"
+                  className="mb-2 flex items-center gap-1 rounded-sm system-xs-semibold-uppercase text-text-accent-secondary outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   onClick={onClose}
                 >
-                  <RiArrowLeftLine className="size-4" />
+                  <span aria-hidden="true" className="i-ri-arrow-left-line size-4" />
                   {t(($) => $['detailPanel.operation.back'], { ns: 'plugin' })}
-                </div>
+                </button>
                 <div className="flex items-center gap-1">
-                  <Icon size="tiny" className="size-6" src={providerInfo.icon!} />
+                  <Icon
+                    size="tiny"
+                    src={providerInfo.icon}
+                    darkSrc={providerInfo.icon_dark}
+                    category="trigger"
+                  />
                   <OrgInfo
                     packageNameClassName="w-auto"
                     orgName={providerInfo.author}
@@ -162,12 +168,12 @@ export const EventDetailDrawer: FC<EventDetailDrawerProps> = (props) => {
                     {t(($) => $['events.item.noParameters'], { ns: 'pluginTrigger' })}
                   </div>
                 )}
-                <Divider className="mt-1 mb-2 h-px" />
+                <Separator className="mt-1 mb-2" />
                 <div className="flex flex-col gap-2">
                   <div className="system-sm-semibold-uppercase text-text-secondary">
                     {t(($) => $['events.output'], { ns: 'pluginTrigger' })}
                   </div>
-                  <div className="relative -left-1.75">
+                  <div className="relative -inset-s-1.75">
                     {outputFields.map((item) => (
                       <Field
                         key={item.name}

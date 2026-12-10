@@ -1,27 +1,18 @@
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
-import type { ReactNode } from 'react'
-import { QueryClient } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import Zendesk from '../index'
+import { Zendesk } from '../index'
 
 // Shared state for mocks
 let mockDeploymentEdition: DeploymentEdition = 'CLOUD'
 let mockZendeskWidgetKey: string | undefined = 'test-key'
 let mockIsProd = false
 let mockNonce: string | null = 'test-nonce'
-let queryClient: QueryClient
-const systemFeaturesQueryKey = ['console', 'system-features']
-const getSystemFeatures = vi.fn()
-
-// Mock react's memo to just return the function
-vi.mock('react', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react')>()
-  return {
-    ...actual,
-    memo: vi.fn((fn) => fn),
-  }
-})
+const mocks = vi.hoisted(() => ({
+  getOptionalSystemFeatures: vi.fn(),
+  headers: vi.fn(),
+  scriptProps: vi.fn(),
+}))
 
 vi.mock('@/config', () => ({
   get ZENDESK_WIDGET_KEY() {
@@ -33,39 +24,23 @@ vi.mock('@/config', () => ({
 }))
 
 vi.mock('@/features/system-features/server', () => ({
-  getSystemFeaturesQueryClient: () => queryClient,
-  systemFeaturesServerQueryOptions: vi.fn(() => ({
-    queryKey: systemFeaturesQueryKey,
-    queryFn: getSystemFeatures,
-    retry: false,
-  })),
+  getOptionalSystemFeatures: mocks.getOptionalSystemFeatures,
 }))
 
 // Mock next/headers
 vi.mock('@/next/headers', () => ({
-  headers: vi.fn(() => ({
-    get: vi.fn((name: string) => {
-      if (name === 'x-nonce') return mockNonce
-      return null
-    }),
-  })),
+  headers: mocks.headers,
 }))
 
-// Mock next/script
-type ScriptProps = {
-  children?: ReactNode
-  id?: string
-  src?: string
+type ZendeskScriptProps = {
   nonce?: string
-  'data-testid'?: string
+  widgetKey: string
 }
-vi.mock('@/next/script', () => ({
-  __esModule: true,
-  default: vi.fn(({ children, id, src, nonce, 'data-testid': testId }: ScriptProps) => (
-    <div data-testid={testId} id={id} data-src={src} data-nonce={nonce}>
-      {children}
-    </div>
-  )),
+vi.mock('../script', () => ({
+  ZendeskScript: (props: ZendeskScriptProps) => {
+    mocks.scriptProps(props)
+    return null
+  },
 }))
 
 describe('Zendesk', () => {
@@ -75,86 +50,55 @@ describe('Zendesk', () => {
     mockZendeskWidgetKey = 'test-key'
     mockIsProd = false
     mockNonce = 'test-nonce'
-    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    getSystemFeatures.mockImplementation(async () => ({
+    mocks.getOptionalSystemFeatures.mockImplementation(async () => ({
       deployment_edition: mockDeploymentEdition,
     }))
+    mocks.headers.mockImplementation(async () => {
+      const requestHeaders = new Headers()
+      if (mockNonce !== null) requestHeaders.set('x-nonce', mockNonce)
+      return requestHeaders
+    })
   })
-
-  // Helper to call the async component
-  const renderZendesk = async () => {
-    const Component = Zendesk as unknown as () => Promise<ReactNode>
-    return await Component()
-  }
 
   it.each(['COMMUNITY', 'ENTERPRISE'] as const)(
     'should render nothing when deployment edition is %s',
     async (deploymentEdition) => {
       mockDeploymentEdition = deploymentEdition
-      const result = await renderZendesk()
+      const result = await Zendesk()
       expect(result).toBeNull()
     },
   )
 
   it('should render nothing when ZENDESK_WIDGET_KEY is missing', async () => {
     mockZendeskWidgetKey = undefined
-    const result = await renderZendesk()
+    const result = await Zendesk()
     expect(result).toBeNull()
-    expect(getSystemFeatures).not.toHaveBeenCalled()
+    expect(mocks.headers).not.toHaveBeenCalled()
+    expect(mocks.getOptionalSystemFeatures).not.toHaveBeenCalled()
   })
 
   it('should render nothing when System Features is unavailable', async () => {
-    getSystemFeatures.mockRejectedValue(new Error('system features unavailable'))
+    mocks.getOptionalSystemFeatures.mockResolvedValue(undefined)
 
-    const result = await renderZendesk()
+    const result = await Zendesk()
 
     expect(result).toBeNull()
   })
 
-  it('should render scripts correctly in non-production environment', async () => {
-    mockIsProd = false
-    const result = await renderZendesk()
-    render(result as React.ReactElement) // result is ReactNode, which render accepts but types might be picky
-
-    const snippet = screen.getByTestId('ze-snippet')
-    expect(snippet).toBeInTheDocument()
-    expect(snippet).toHaveAttribute('id', 'ze-snippet')
-    expect(snippet).toHaveAttribute(
-      'data-src',
-      'https://static.zdassets.com/ekr/snippet.js?key=test-key',
-    )
-    expect(snippet).toHaveAttribute('data-nonce', '')
-
-    const init = screen.getByTestId('ze-init')
-    expect(init).toBeInTheDocument()
-    expect(init).toHaveAttribute('id', 'ze-init')
-    expect(init).toHaveTextContent("window.zE('messenger', 'hide')")
-    expect(init).toHaveAttribute('data-nonce', '')
-  })
-
-  it('should render scripts with nonce in production environment', async () => {
-    mockIsProd = true
-    mockNonce = 'prod-nonce'
-    const result = await renderZendesk()
-    render(result as React.ReactElement)
-
-    const snippet = screen.getByTestId('ze-snippet')
-    expect(snippet).toHaveAttribute('data-nonce', 'prod-nonce')
-
-    const init = screen.getByTestId('ze-init')
-    expect(init).toHaveAttribute('data-nonce', 'prod-nonce')
-  })
-
-  it('should render scripts with empty nonce in production when header is missing', async () => {
-    mockIsProd = true
-    mockNonce = null
-    const result = await renderZendesk()
-    render(result as React.ReactElement)
-
-    const snippet = screen.getByTestId('ze-snippet')
-    expect(snippet).toHaveAttribute('data-nonce', '')
-
-    const init = screen.getByTestId('ze-init')
-    expect(init).toHaveAttribute('data-nonce', '')
-  })
+  it.each([
+    { production: false, header: 'test-nonce', expectedNonce: '' },
+    { production: true, header: 'prod-nonce', expectedNonce: 'prod-nonce' },
+    { production: true, header: null, expectedNonce: '' },
+  ])(
+    'passes the CSP nonce to the widget runtime: %j',
+    async ({ production, header, expectedNonce }) => {
+      mockIsProd = production
+      mockNonce = header
+      render(await Zendesk())
+      expect(mocks.scriptProps).toHaveBeenCalledWith({
+        nonce: expectedNonce,
+        widgetKey: 'test-key',
+      })
+    },
+  )
 })

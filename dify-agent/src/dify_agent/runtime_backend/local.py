@@ -40,12 +40,26 @@ _SAFE_REF_PART = re.compile(r"^[A-Za-z0-9._-]+$")
 _BINDING_REF_SEPARATOR = ":"
 logger = logging.getLogger(__name__)
 
+_RESTORE_HOME_SNAPSHOT_SCRIPT = """\
+import os
+import subprocess
+import sys
+
+snapshot_dir, home_dir = sys.argv[1:]
+try:
+    os.lstat(snapshot_dir)
+except FileNotFoundError:
+    print('home_snapshot_missing')
+else:
+    subprocess.run(['cp', '-a', snapshot_dir + '/.', home_dir + '/'], check=True)
+"""
+
 
 @dataclass(slots=True)
 class LocalHomeSnapshotBackend:
     endpoint: str
     auth_token: str
-    snapshot_root: str = "/home/dify/.dify-agent-home-snapshots"
+    snapshot_root: str = "/home/dify/.snapshots"
     client_factory: ShellctlClientFactory | None = None
 
     async def create_from_runtime(self, *, spec: HomeSnapshotCreateSpec, source: RuntimeLease) -> str:
@@ -111,9 +125,9 @@ class LocalHomeSnapshotBackend:
 class LocalExecutionBindingBackend:
     endpoint: str
     auth_token: str
-    materialized_home_root: str = "/home/dify/.dify-agent-materialized-homes"
-    workspace_root: str = "/home/dify/.dify-agent-workspaces"
-    snapshot_root: str = "/home/dify/.dify-agent-home-snapshots"
+    materialized_home_root: str = "/home/dify"
+    workspace_root: str = "/workspace"
+    snapshot_root: str = "/home/dify/.snapshots"
     client_factory: ShellctlClientFactory | None = None
 
     async def create_binding(self, spec: ExecutionBindingCreateSpec) -> ExecutionBindingAllocation:
@@ -136,11 +150,12 @@ class LocalExecutionBindingBackend:
             f"mkdir -p {shlex.quote(workspace_dir)}" if creates_workspace else f"test -d {shlex.quote(workspace_dir)}"
         )
         setup = ["set -eu"]
-        if snapshot_dir is not None:
-            setup.append(f"test -d {shlex.quote(snapshot_dir)}")
         setup.extend([workspace_setup, f"mkdir -p {shlex.quote(home_dir)}"])
         if snapshot_dir is not None:
-            setup.append(f"cp -a {shlex.quote(snapshot_dir)}/. {shlex.quote(home_dir)}/")
+            setup.append(
+                f"python3 -c {shlex.quote(_RESTORE_HOME_SNAPSHOT_SCRIPT)} "
+                f"{shlex.quote(snapshot_dir)} {shlex.quote(home_dir)}"
+            )
         setup.append(f"chmod 700 {shlex.quote(home_dir)} {shlex.quote(workspace_dir)}")
         script = "\n".join(setup)
         lease = self._control_lease(binding_ref)
@@ -148,6 +163,8 @@ class LocalExecutionBindingBackend:
             result = await run_shellctl_control_command(lease.commands, script)
             if result.exit_code != 0:
                 raise BindingCreateError(result.output)
+            if snapshot_dir is not None and result.output.strip() == "home_snapshot_missing":
+                logger.warning("Local Home Snapshot %r is missing; starting with an empty Home", spec.home_snapshot_ref)
             return ExecutionBindingAllocation(binding_ref=binding_ref, workspace_ref=workspace_ref)
         except BaseException as exc:
             targets = [home_dir]
@@ -238,9 +255,17 @@ class LocalExecutionBindingBackend:
 
     def _control_lease(self, handle: str) -> ShellctlRuntimeLease:
         control_root = _control_root((self.materialized_home_root, self.workspace_root, self.snapshot_root))
+        layout = RuntimeLayout(home_dir=control_root, workspace_dir=control_root)
+        if control_root == "/":
+            # Keep the canonical root-level Workspace separate instead of
+            # broadening the control job's writable layout to the whole filesystem.
+            layout = RuntimeLayout(
+                home_dir=posixpath.commonpath((self.materialized_home_root, self.snapshot_root)),
+                workspace_dir=self.workspace_root,
+            )
         return create_shellctl_lease(
             handle=handle,
-            layout=RuntimeLayout(home_dir=control_root, workspace_dir=control_root),
+            layout=layout,
             entrypoint=self.endpoint,
             token=self.auth_token,
             client_factory=self.client_factory,

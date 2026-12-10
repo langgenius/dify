@@ -1,7 +1,8 @@
 import type { GetWorkspacesCurrentSummaryResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { createStore } from 'jotai'
 import { atom } from 'jotai'
-import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { TEST_WORKSPACE_ID } from './ids'
+import { createSystemFeaturesFixture } from './system-features'
 
 export type ConsoleStateFixture = {
   userProfile?: {
@@ -15,13 +16,11 @@ export type ConsoleStateFixture = {
   currentWorkspace?: Partial<GetWorkspacesCurrentSummaryResponse> | null
   isCurrentWorkspaceManager?: boolean
   isCurrentWorkspaceOwner?: boolean
-  isCurrentWorkspaceEditor?: boolean
   isCurrentWorkspaceDatasetOperator?: boolean
   isLoadingCurrentWorkspace?: boolean
   isLoadingWorkspacePermissionKeys?: boolean
   workspacePermissionKeys?: string[]
   datasetRbacEnabled?: boolean
-  knowledgeFsEnabled?: boolean
   deploymentEdition?: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD'
   brandingEnabled?: boolean
   refreshCurrentWorkspace?: () => void
@@ -32,7 +31,7 @@ type JotaiStore = ReturnType<typeof createStore>
 type ConsoleStateOwner = 'workspace' | 'permission' | 'systemFeatures'
 
 const defaultCurrentWorkspace = {
-  id: 'workspace-1',
+  id: TEST_WORKSPACE_ID,
   name: 'Workspace',
   plan: null,
   credits: null,
@@ -43,7 +42,6 @@ const currentWorkspaceAtom = atom<GetWorkspacesCurrentSummaryResponse>(defaultCu
 const currentWorkspaceIdAtom = atom((get) => get(currentWorkspaceAtom).id)
 const isCurrentWorkspaceManagerAtom = atom(false)
 const isCurrentWorkspaceOwnerAtom = atom(false)
-const isCurrentWorkspaceEditorAtom = atom(false)
 const isCurrentWorkspaceDatasetOperatorAtom = atom(false)
 const currentWorkspaceLoadingAtom = atom(false)
 const refreshCurrentWorkspaceCallbackAtom = atom({ callback: () => {} })
@@ -80,7 +78,6 @@ export const seedRegisteredConsoleStateFixture = (store: JotaiStore) => {
   })
   store.set(isCurrentWorkspaceManagerAtom, state.isCurrentWorkspaceManager ?? false)
   store.set(isCurrentWorkspaceOwnerAtom, state.isCurrentWorkspaceOwner ?? false)
-  store.set(isCurrentWorkspaceEditorAtom, state.isCurrentWorkspaceEditor ?? false)
   store.set(isCurrentWorkspaceDatasetOperatorAtom, state.isCurrentWorkspaceDatasetOperator ?? false)
   store.set(currentWorkspaceLoadingAtom, state.isLoadingCurrentWorkspace ?? false)
   store.set(workspacePermissionKeysAtom, state.workspacePermissionKeys ?? [])
@@ -89,7 +86,6 @@ export const seedRegisteredConsoleStateFixture = (store: JotaiStore) => {
     systemFeaturesAtom,
     createSystemFeaturesFixture({
       rbac_enabled: state.datasetRbacEnabled ?? false,
-      knowledge_fs_enabled: state.knowledgeFsEnabled ?? false,
       deployment_edition: state.deploymentEdition ?? 'COMMUNITY',
       branding: {
         enabled: state.brandingEnabled ?? false,
@@ -110,7 +106,6 @@ export const createWorkspaceStateModuleMock = (getState: ConsoleStateFixtureReso
       currentWorkspace: state.currentWorkspace,
       isCurrentWorkspaceManager: state.isCurrentWorkspaceManager,
       isCurrentWorkspaceOwner: state.isCurrentWorkspaceOwner,
-      isCurrentWorkspaceEditor: state.isCurrentWorkspaceEditor,
       isCurrentWorkspaceDatasetOperator: state.isCurrentWorkspaceDatasetOperator,
       isLoadingCurrentWorkspace: state.isLoadingCurrentWorkspace,
       refreshCurrentWorkspace: state.refreshCurrentWorkspace,
@@ -121,7 +116,6 @@ export const createWorkspaceStateModuleMock = (getState: ConsoleStateFixtureReso
     currentWorkspaceIdAtom,
     isCurrentWorkspaceManagerAtom,
     isCurrentWorkspaceOwnerAtom,
-    isCurrentWorkspaceEditorAtom,
     isCurrentWorkspaceDatasetOperatorAtom,
     currentWorkspaceLoadingAtom,
     refreshCurrentWorkspaceAtom,

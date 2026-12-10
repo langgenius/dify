@@ -1,9 +1,7 @@
 import type { FileEntity } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiArrowRightSLine } from '@remixicon/react'
-import * as React from 'react'
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import FileImageRender from './file-image-render'
@@ -11,7 +9,7 @@ import FileTypeIcon from './file-type-icon'
 import FileItem from './file-uploader-in-attachment/file-item'
 import { getFileAppearanceType } from './utils'
 
-type Props = Readonly<{
+type Props = {
   fileList: {
     varName: string
     list: FileEntity[]
@@ -19,7 +17,7 @@ type Props = Readonly<{
   isExpanded?: boolean
   noBorder?: boolean
   noPadding?: boolean
-}>
+}
 
 const FileListInLog = ({
   fileList,
@@ -27,7 +25,7 @@ const FileListInLog = ({
   noBorder = false,
   noPadding = false,
 }: Props) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['appLog'])
   const [expanded, setExpanded] = useState(isExpanded)
   const fullList = useMemo(() => {
     return fileList.reduce((acc: FileEntity[], { list }) => {
@@ -50,7 +48,7 @@ const FileListInLog = ({
         {expanded && (
           <button
             type="button"
-            className="grow cursor-pointer border-none bg-transparent px-0 py-1 text-left system-xs-semibold-uppercase text-text-secondary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="grow border-none bg-transparent px-0 py-1 text-start system-xs-semibold-uppercase text-text-secondary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             onClick={() => setExpanded(!expanded)}
           >
             {t(($) => $['runDetail.fileListLabel'], { ns: 'appLog' })}
@@ -62,12 +60,12 @@ const FileListInLog = ({
               const { id, name, type, supportFileType, base64Url, url } = file
               const isImageFile = supportFileType === SupportUploadFileTypes.image
               return (
-                <>
+                <Fragment key={id}>
                   {isImageFile && (
                     <Tooltip>
                       <TooltipTrigger
                         render={
-                          <div key={id}>
+                          <div>
                             <FileImageRender className="size-8" imageUrl={base64Url || url || ''} />
                           </div>
                         }
@@ -79,10 +77,7 @@ const FileListInLog = ({
                     <Tooltip>
                       <TooltipTrigger
                         render={
-                          <div
-                            key={id}
-                            className="rounded-md border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-1.5 shadow-xs"
-                          >
+                          <div className="rounded-md border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg p-1.5 shadow-xs">
                             <FileTypeIcon type={getFileAppearanceType(name, type)} size="lg" />
                           </div>
                         }
@@ -90,7 +85,7 @@ const FileListInLog = ({
                       <TooltipContent>{name}</TooltipContent>
                     </Tooltip>
                   )}
-                </>
+                </Fragment>
               )
             })}
           </div>
@@ -98,7 +93,7 @@ const FileListInLog = ({
         <button
           type="button"
           aria-label={t(($) => $['runDetail.fileListDetail'], { ns: 'appLog' })}
-          className="flex cursor-pointer items-center gap-1 border-none bg-transparent p-0 text-left focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+          className="flex items-center gap-1 border-none bg-transparent p-0 text-start focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
           onClick={() => setExpanded(!expanded)}
         >
           {!expanded && (
@@ -106,9 +101,12 @@ const FileListInLog = ({
               {t(($) => $['runDetail.fileListDetail'], { ns: 'appLog' })}
             </div>
           )}
-          <RiArrowRightSLine
-            className={cn('size-4 text-text-tertiary', expanded && 'rotate-90')}
+          <span
             aria-hidden="true"
+            className={cn(
+              'i-ri-arrow-right-s-line size-4 text-text-tertiary',
+              expanded && 'rotate-90',
+            )}
           />
         </button>
       </div>

@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Input } from '@langgenius/dify-ui/input'
 import {
@@ -10,30 +9,38 @@ import {
   NumberFieldIncrement,
   NumberFieldInput,
 } from '@langgenius/dify-ui/number-field'
-import * as React from 'react'
+import { memo } from 'react'
 import Datepicker from '../base/date-picker'
 import { DataType } from '../types'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   label: string
   type: DataType
   value: any
   onChange: (value: any) => void
   readOnly?: boolean
-}>
+}
 
-const InputCombined: FC<Props> = ({
+const InputCombined = ({
   className: configClassName,
   label,
   type,
   value,
   onChange,
   readOnly,
-}) => {
+}: Props) => {
   const className = cn('h-6 grow p-0.5 text-xs')
   if (type === DataType.time) {
-    return <Datepicker label={label} className={className} value={value} onChange={onChange} />
+    return (
+      <Datepicker
+        label={label}
+        className="min-w-0 grow"
+        value={value}
+        onChange={onChange}
+        readOnly={readOnly}
+      />
+    )
   }
 
   if (type === DataType.number) {
@@ -46,7 +53,7 @@ const InputCombined: FC<Props> = ({
           onValueChange={(value) => onChange(value ?? 0)}
         >
           <NumberFieldGroup>
-            <NumberFieldInput aria-label={label} className={cn(className, 'rounded-l-md')} />
+            <NumberFieldInput aria-label={label} className={cn(className, 'rounded-s-md')} />
             <NumberFieldControls className="overflow-hidden">
               <NumberFieldIncrement className="py-0" />
               <NumberFieldDecrement className="py-0" />
@@ -66,4 +73,4 @@ const InputCombined: FC<Props> = ({
     />
   )
 }
-export default React.memo(InputCombined)
+export default memo(InputCombined)

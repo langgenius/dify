@@ -1,10 +1,10 @@
+import type { SchemaDefinitionItemResponse } from '@dify/contracts/api/console/spec/types.gen'
 import type { TFunction } from 'i18next'
 import type { NodeDefault, Var } from '../../types'
-import type { Field, StructuredOutput } from '../llm/types'
+import type { Field } from '../llm/types'
 import type { PluginTriggerNodeType } from './types'
-import type { SchemaTypeDefinition } from '@/service/use-common'
 import { BlockEnum, VarType } from '../../types'
-import { genNodeMetaData } from '../../utils'
+import { genNodeMetaData } from '../../utils/gen-node-meta-data'
 import { VarKindType } from '../_base/types'
 import { Type } from '../llm/types'
 
@@ -40,7 +40,7 @@ const pickItemSchema = (schema: any) => {
 
 const extractSchemaType = (
   schema: any,
-  _schemaTypeDefinitions?: SchemaTypeDefinition[],
+  _schemaTypeDefinitions?: SchemaDefinitionItemResponse[],
 ): string | undefined => {
   if (!schema) return undefined
 
@@ -53,7 +53,7 @@ const extractSchemaType = (
 
 const resolveVarType = (
   schema: any,
-  schemaTypeDefinitions?: SchemaTypeDefinition[],
+  schemaTypeDefinitions?: SchemaDefinitionItemResponse[],
 ): { type: VarType; schemaType?: string } => {
   const schemaType = extractSchemaType(schema, schemaTypeDefinitions)
   const normalizedType = normalizeJsonSchemaType(schema)
@@ -122,14 +122,14 @@ const toFieldType = (normalizedType: string | undefined, schemaType?: string): T
   }
 }
 
-const toArrayItemType = (type: Type): Exclude<Type, Type.array> => {
+const toArrayItemType = (type: Type): Exclude<Type, typeof Type.array> => {
   if (type === Type.array) return Type.object
-  return type as Exclude<Type, Type.array>
+  return type
 }
 
 const convertJsonSchemaToField = (
   schema: any,
-  schemaTypeDefinitions?: SchemaTypeDefinition[],
+  schemaTypeDefinitions?: SchemaDefinitionItemResponse[],
 ): Field => {
   const schemaType = extractSchemaType(schema, schemaTypeDefinitions)
   const normalizedType = normalizeJsonSchemaType(schema)
@@ -177,7 +177,7 @@ const convertJsonSchemaToField = (
 
 const buildOutputVars = (
   schema: Record<string, any>,
-  schemaTypeDefinitions?: SchemaTypeDefinition[],
+  schemaTypeDefinitions?: SchemaDefinitionItemResponse[],
 ): Var[] => {
   if (!schema || typeof schema !== 'object') return []
 
@@ -217,7 +217,7 @@ const buildOutputVars = (
           required: required && required.length > 0 ? required : undefined,
           additionalProperties: false,
         },
-      } as StructuredOutput
+      }
     }
 
     return varItem
@@ -242,7 +242,7 @@ const nodeDefault: NodeDefault<PluginTriggerNodeType> = {
   },
   checkValid(
     payload: PluginTriggerNodeType,
-    t: TFunction<'workflow'>,
+    t: TFunction<['workflow']>,
     moreDataForCheckValid: {
       triggerInputsSchema?: Array<{
         variable: string
@@ -266,8 +266,7 @@ const nodeDefault: NodeDefault<PluginTriggerNodeType> = {
           if (errorMessage) return
 
           const rawParam =
-            payload.event_parameters?.[field.variable] ??
-            (payload.config as Record<string, any> | undefined)?.[field.variable]
+            payload.event_parameters?.[field.variable] ?? payload.config?.[field.variable]
           if (!rawParam) {
             errorMessage = t(($) => $['errorMsg.fieldRequired'], {
               ns: 'workflow',

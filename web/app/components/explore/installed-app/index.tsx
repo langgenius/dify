@@ -1,33 +1,46 @@
 'use client'
+
 import type { AppMode } from '@dify/contracts/api/console/installed-apps/types.gen'
+import type { ReactNode } from 'react'
 import type { AppData } from '@/models/share'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useEffect } from 'react'
-import Loading from '@/app/components/base/loading'
+import { cn } from '@langgenius/dify-ui/cn'
+import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import dynamic from 'next/dynamic'
+import { memo, useEffect } from 'react'
+import AppUnavailable from '@/app/components/base/app-unavailable'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import TextGenerationApp from '@/app/components/share/text-generation'
 import { useWebAppStore } from '@/context/web-app-context'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { AccessMode } from '@/models/access-control'
-import dynamic from '@/next/dynamic'
-import { useGetUserCanAccessApp } from '@/service/access-control/use-app-access-control'
-import { consoleQuery } from '@/service/client'
-import AppUnavailable from '../../base/app-unavailable'
+import { consoleQuery } from '@/service/console'
+import { isNotFoundError } from '@/service/http-error'
 import { toInstalledAppAccessMode, toInstalledAppMeta, toInstalledAppParameters } from './runtime'
 
 const ChatWithHistory = dynamic(() => import('@/app/components/base/chat/chat-with-history'), {
   ssr: false,
 })
 
-const InstalledAppFrame = ({ children }: { children: React.ReactNode }) => (
-  <div className="h-full bg-background-body pt-2 pl-2">{children}</div>
+const InstalledAppFrame = ({ children, embedded }: { children: ReactNode; embedded: boolean }) => (
+  <div className={cn('h-full bg-background-body', !embedded && 'ps-2 pt-2')}>{children}</div>
 )
 
 const installedAppSurfaceClassName =
   'rounded-tr-none rounded-bl-none border-t-4 border-l-4 border-components-chat-input-border'
 
-const InstalledTextGenerationSurface = ({ children }: { children: React.ReactNode }) => (
-  <div className={`h-full overflow-hidden rounded-2xl shadow-md ${installedAppSurfaceClassName}`}>
+const InstalledTextGenerationSurface = ({
+  children,
+  embedded,
+}: {
+  children: ReactNode
+  embedded: boolean
+}) => (
+  <div
+    className={cn(
+      'h-full overflow-hidden',
+      !embedded && `rounded-2xl shadow-md ${installedAppSurfaceClassName}`,
+    )}
+  >
     {children}
   </div>
 )
@@ -51,7 +64,7 @@ const getInstalledAppSurface = (
   }
 }
 
-const InstalledApp = ({ id }: { id: string }) => {
+const InstalledApp = ({ id, embedded = false }: { id: string; embedded?: boolean }) => {
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const webappAuthEnabled = systemFeatures.webapp_auth.enabled
   const {
@@ -71,7 +84,6 @@ const InstalledApp = ({ id }: { id: string }) => {
   const updateWebAppAccessMode = useWebAppStore((s) => s.updateWebAppAccessMode)
   const updateAppParams = useWebAppStore((s) => s.updateAppParams)
   const updateWebAppMeta = useWebAppStore((s) => s.updateWebAppMeta)
-  const updateUserCanAccessApp = useWebAppStore((s) => s.updateUserCanAccessApp)
   const {
     isPending: isPendingWebAppAccessMode,
     data: webAppAccessMode,
@@ -108,12 +120,14 @@ const InstalledApp = ({ id }: { id: string }) => {
     : AccessMode.PUBLIC
   const {
     data: userCanAccessApp,
-    error: useCanAccessAppError,
+    error: accessCheckError,
     isPending: isPendingUserCanAccessApp,
-  } = useGetUserCanAccessApp({
-    appId: installedApp?.app.id,
-    isInstalledApp: true,
-  })
+  } = useQuery(
+    consoleQuery.enterprise.webAppAuth.isUserAllowedToAccessWebApp.queryOptions({
+      input:
+        webappAuthEnabled && installedApp ? { query: { appId: installedApp.app.id } } : skipToken,
+    }),
+  )
 
   useEffect(() => {
     if (!installedApp) {
@@ -141,23 +155,20 @@ const InstalledApp = ({ id }: { id: string }) => {
     if (appParams) updateAppParams(appParams)
     if (appMeta) updateWebAppMeta(appMeta)
     if (resolvedWebAppAccessMode) updateWebAppAccessMode(resolvedWebAppAccessMode)
-    updateUserCanAccessApp(Boolean(userCanAccessApp?.result))
   }, [
     installedApp,
     appMeta,
     appParams,
     updateAppInfo,
     updateAppParams,
-    updateUserCanAccessApp,
     updateWebAppMeta,
-    userCanAccessApp,
     resolvedWebAppAccessMode,
     updateWebAppAccessMode,
   ])
 
   if (appParamsError) {
     return (
-      <InstalledAppFrame>
+      <InstalledAppFrame embedded={embedded}>
         <div className="flex h-full items-center justify-center">
           <AppUnavailable unknownReason={appParamsError.message} />
         </div>
@@ -166,25 +177,25 @@ const InstalledApp = ({ id }: { id: string }) => {
   }
   if (appMetaError) {
     return (
-      <InstalledAppFrame>
+      <InstalledAppFrame embedded={embedded}>
         <div className="flex h-full items-center justify-center">
           <AppUnavailable unknownReason={appMetaError.message} />
         </div>
       </InstalledAppFrame>
     )
   }
-  if (useCanAccessAppError) {
+  if (accessCheckError) {
     return (
-      <InstalledAppFrame>
+      <InstalledAppFrame embedded={embedded}>
         <div className="flex h-full items-center justify-center">
-          <AppUnavailable unknownReason={useCanAccessAppError.message} />
+          <AppUnavailable unknownReason={accessCheckError.message} />
         </div>
       </InstalledAppFrame>
     )
   }
   if (webAppAccessModeError) {
     return (
-      <InstalledAppFrame>
+      <InstalledAppFrame embedded={embedded}>
         <div className="flex h-full items-center justify-center">
           <AppUnavailable unknownReason={webAppAccessModeError.message} />
         </div>
@@ -192,9 +203,9 @@ const InstalledApp = ({ id }: { id: string }) => {
     )
   }
   if (installedAppError) {
-    const isNotFound = installedAppError instanceof Response && installedAppError.status === 404
+    const isNotFound = isNotFoundError(installedAppError)
     return (
-      <InstalledAppFrame>
+      <InstalledAppFrame embedded={embedded}>
         <div className="flex h-full items-center justify-center">
           {isNotFound ? (
             <AppUnavailable code={404} isUnknownReason />
@@ -207,7 +218,7 @@ const InstalledApp = ({ id }: { id: string }) => {
   }
   if (userCanAccessApp && !userCanAccessApp.result) {
     return (
-      <InstalledAppFrame>
+      <InstalledAppFrame embedded={embedded}>
         <div className="flex h-full flex-col items-center justify-center gap-y-2">
           <AppUnavailable className="size-auto" code={403} unknownReason="no permission." />
         </div>
@@ -218,20 +229,19 @@ const InstalledApp = ({ id }: { id: string }) => {
     isPendingInstalledApp ||
     isPendingAppParams ||
     isPendingAppMeta ||
-    (webappAuthEnabled && isPendingWebAppAccessMode) ||
-    isPendingUserCanAccessApp
+    (webappAuthEnabled && (isPendingWebAppAccessMode || isPendingUserCanAccessApp))
   ) {
     return (
-      <InstalledAppFrame>
+      <InstalledAppFrame embedded={embedded}>
         <div className="flex h-full items-center justify-center">
-          <Loading />
+          <LoadingPlaceholder />
         </div>
       </InstalledAppFrame>
     )
   }
   if (!installedApp) {
     return (
-      <InstalledAppFrame>
+      <InstalledAppFrame embedded={embedded}>
         <div className="flex h-full items-center justify-center">
           <AppUnavailable code={404} isUnknownReason />
         </div>
@@ -242,7 +252,7 @@ const InstalledApp = ({ id }: { id: string }) => {
 
   if (surface === 'unsupported') {
     return (
-      <InstalledAppFrame>
+      <InstalledAppFrame embedded={embedded}>
         <div className="flex h-full items-center justify-center">
           <AppUnavailable unknownReason="Unsupported installed app mode." />
         </div>
@@ -251,24 +261,27 @@ const InstalledApp = ({ id }: { id: string }) => {
   }
 
   return (
-    <InstalledAppFrame>
+    <InstalledAppFrame embedded={embedded}>
       {surface === 'chat' && (
         <ChatWithHistory
           installedAppInfo={installedApp}
-          className={`overflow-hidden rounded-2xl shadow-md ${installedAppSurfaceClassName}`}
+          className={cn(
+            'overflow-hidden',
+            !embedded && `rounded-2xl shadow-md ${installedAppSurfaceClassName}`,
+          )}
         />
       )}
       {surface === 'completion' && (
-        <InstalledTextGenerationSurface>
+        <InstalledTextGenerationSurface embedded={embedded}>
           <TextGenerationApp isInstalledApp />
         </InstalledTextGenerationSurface>
       )}
       {surface === 'workflow' && (
-        <InstalledTextGenerationSurface>
-          <TextGenerationApp isWorkflow isInstalledApp />
+        <InstalledTextGenerationSurface embedded={embedded}>
+          <TextGenerationApp isWorkflow isInstalledApp installedAppId={id} />
         </InstalledTextGenerationSurface>
       )}
     </InstalledAppFrame>
   )
 }
-export default React.memo(InstalledApp)
+export default memo(InstalledApp)

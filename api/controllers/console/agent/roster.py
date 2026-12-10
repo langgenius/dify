@@ -1,22 +1,31 @@
+import json
+from dataclasses import asdict, replace
+from http import HTTPStatus
+from typing import Literal, override
 from uuid import UUID
 
 from flask import abort, request
 from flask_restx import Resource
-from pydantic import AliasChoices, BaseModel, Field, field_validator
-from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError, field_validator
+from werkzeug.exceptions import UnprocessableEntity
 
+from controllers.common.rbac import AgentId, RBACCheck, Workspace
 from controllers.common.schema import (
     query_params_from_model,
     query_params_from_request,
     register_response_schema_models,
     register_schema_models,
 )
-from controllers.common.session import with_session
 from controllers.console import console_ns
-from controllers.console.apikey import ApiKeyItem, ApiKeyList, BaseApiKeyListResource, BaseApiKeyResource
+from controllers.console.apikey import (
+    API_KEY_DELETE_ROLES,
+    API_KEY_EDIT_ROLES,
+    api_key_errors,
+    app_api_key_create_errors,
+)
 from controllers.console.app.app import (
     APP_LIST_QUERY_ARRAY_FIELDS,
+    AppListBaseQuery,
     AppListQuery,
 )
 from controllers.console.app.app import (
@@ -31,20 +40,16 @@ from controllers.console.app.app import (
 from controllers.console.app.app import (
     UpdateAppPayload as GenericUpdateAppPayload,
 )
+from controllers.console.app.response import app_detail_response
+from controllers.console.error import ApiKeyLimitExceededHTTPError
+from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
-    RBACResourceScope,
-    account_initialization_required,
-    edit_permission_required,
-    enterprise_license_required,
-    is_admin_or_owner_required,
     model_validate,
     rbac_permission_required,
-    setup_required,
-    with_current_tenant_id,
-    with_current_user,
+    validate_request,
 )
-from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
+from extensions.ext_application_services import application_services
 from fields.agent_fields import (
     AgentConfigDraftSummaryResponse,
     AgentConfigSnapshotDetailResponse,
@@ -59,31 +64,68 @@ from fields.agent_fields import (
     AgentRosterListResponse,
     AgentStatisticSummaryEnvelopeResponse,
 )
+from fields.api_key_fields import ApiKeyItem, ApiKeyList
 from fields.base import ResponseModel
-from libs.datetime_utils import parse_time_range
+from fields.log_export_fields import MAX_LOG_FILTER_IDS
+from libs.external_api import error_responses
 from libs.helper import dump_response
-from libs.login import login_required
-from models import Account
-from models.agent import Agent, AgentStatus
-from models.agent_config_entities import AgentSoulConfig
-from models.enums import ApiTokenType
-from models.model import ApiToken, App, IconType
-from services.agent.composer_service import AgentComposerService
-from services.agent.errors import AgentNotFoundError
-from services.agent.observability_service import (
-    AgentLogQueryParams,
-    AgentObservabilityService,
-    AgentStatisticsQueryParams,
+from machinery.context import RequestContext
+from models.account import TenantAccountRole
+from models.model import IconType
+from services.agent.agent_app_contracts import (
+    AgentAppCopy,
+    AgentAppDetail,
+    AgentAppListPage,
+    AgentAppNameConflictError,
+    AgentAppNotFoundError,
 )
-from services.agent.roster_service import AgentRosterService
-from services.app_service import AppListParams, AppService, CreateAppParams
-from services.enterprise.enterprise_service import EnterpriseService
-from services.entities.agent_entities import ComposerSavePayload, RosterListQuery
-from services.feature_service import FeatureService
+from services.agent.app_composer_store import (
+    AgentComposerAgentMissingError,
+    AgentComposerSnapshotMissingError,
+    AgentPublicationChangedError,
+    AgentPublicationHomeUnavailableError,
+    AgentPublicationModelMissingError,
+)
+from services.agent.errors import (
+    AgentAccessNotReadyError,
+    AgentModelNotConfiguredError,
+    AgentNameConflictError,
+    AgentNotFoundError,
+    AgentVersionConflictError,
+    AgentVersionNotFoundError,
+    InvalidComposerConfigError,
+    PlaintextSecretNotAllowedError,
+)
+from services.agent.observability_contracts import (
+    AgentLogQuery,
+    AgentObservabilityNotFoundError,
+)
+from services.agent.observability_contracts import AgentStatisticsQuery as AgentObservabilityStatisticsQuery
+from services.agent.version_store import (
+    AgentVersionPlanRequiredError,
+    AgentVersionUnavailableError,
+    VersionAgentNotFoundError,
+)
+from services.app_service import CreateAppParams
+from services.entities.agent_entities import RosterListQuery
+from services.entities.app_entities import AppListParams, UpdateAppParams
+from services.entities.log_identity import ConsoleLogIdentitySource
+
+_EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
+
+AgentPublicationStatus = Literal["published", "drafts"]
 
 
 class AgentInviteOptionsQuery(RosterListQuery):
     app_id: str | None = Field(default=None, description="Workflow app id for in-current-workflow markers")
+    tag_ids: list[UUID] = Field(default_factory=list, description="Agent tag IDs; every selected tag must match")
+
+
+class AgentAppListQuery(AppListBaseQuery):
+    publication_status: AgentPublicationStatus | None = Field(
+        default=None,
+        description="Filter by published or draft Agent configuration status",
+    )
 
 
 class AgentIdPath(BaseModel):
@@ -136,28 +178,6 @@ class AgentAppCopyPayload(BaseModel):
         return value.strip()
 
 
-class AgentApiStatusPayload(BaseModel):
-    enable_api: bool = Field(..., description="Enable or disable Agent service API")
-
-
-class AgentApiAccessResponse(BaseModel):
-    access_ready: bool
-    enabled: bool
-    service_api_base_url: str
-    streaming_only: bool = True
-    chat_endpoint: str
-    stop_endpoint: str
-    conversations_endpoint: str
-    messages_endpoint: str
-    files_upload_endpoint: str
-    parameters_endpoint: str
-    info_endpoint: str
-    meta_endpoint: str
-    api_rpm: int
-    api_rph: int
-    api_key_count: int
-
-
 class AgentAppPublishedReferenceResponse(BaseModel):
     app_id: str
     app_name: str
@@ -166,7 +186,9 @@ class AgentAppPublishedReferenceResponse(BaseModel):
     app_icon_background: str | None = None
 
 
-class AgentLogsQuery(BaseModel):
+class AgentLogMessagesQuery(BaseModel):
+    """Read the messages of a log with the common Agent log query filters."""
+
     page: int = Field(default=1, ge=1, description="Page number")
     limit: int = Field(default=20, ge=1, le=100, description="Page size")
     keyword: str | None = Field(default=None, description="Search query, answer, or conversation name")
@@ -220,6 +242,40 @@ class AgentLogsQuery(BaseModel):
             raise ValueError("sort_order must be asc or desc")
         return normalized
 
+    def to_query(self) -> AgentLogQuery:
+        """Convert validated pagination, sorting and filters to the observability input."""
+        return AgentLogQuery(
+            page=self.page,
+            limit=self.limit,
+            keyword=self.keyword,
+            statuses=tuple(self.statuses),
+            sources=tuple(self.sources),
+            sort_by=self.sort_by,
+            sort_order=self.sort_order,
+            start=self.start,
+            end=self.end,
+        )
+
+
+class AgentLogsQuery(AgentLogMessagesQuery):
+    """Add identity filters to the Agent log list query."""
+
+    end_user_ids: list[UUID] = Field(
+        default_factory=list, max_length=MAX_LOG_FILTER_IDS, description="Include logs from these end users"
+    )
+    account_ids: list[UUID] = Field(
+        default_factory=list, max_length=MAX_LOG_FILTER_IDS, description="Include logs from these workspace accounts"
+    )
+
+    @override
+    def to_query(self) -> AgentLogQuery:
+        """Include the selected identities in the observability input for the log list."""
+        return replace(
+            super().to_query(),
+            end_user_ids=tuple(str(end_user_id) for end_user_id in self.end_user_ids),
+            account_ids=tuple(str(account_id) for account_id in self.account_ids),
+        )
+
 
 class AgentStatisticsQuery(BaseModel):
     source: str | None = Field(
@@ -240,7 +296,24 @@ class AgentStatisticsQuery(BaseModel):
         return value
 
 
+class AgentLogIdentitySearchQuery(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    keyword: str = Field(min_length=1, max_length=255, description="Part of an identity label or a full internal ID")
+
+
+class AgentLogIdentityOptionResponse(ResponseModel):
+    id: str
+    label: str
+    source: ConsoleLogIdentitySource
+
+
+class AgentLogIdentitySearchResponse(ResponseModel):
+    data: list[AgentLogIdentityOptionResponse]
+
+
 class AgentAppPartial(GenericAppPartial):
+    permission_keys: list[str]
     app_id: str | None = None
     backing_app_id: str | None = None
     hidden_app_backed: bool = False
@@ -253,6 +326,8 @@ class AgentAppPartial(GenericAppPartial):
 
 
 class AgentAppDetailWithSite(GenericAppDetailWithSite):
+    permission_keys: list[str]
+    bound_agent_id: str | None = None
     app_id: str | None = None
     backing_app_id: str | None = None
     hidden_app_backed: bool = False
@@ -263,43 +338,37 @@ class AgentAppDetailWithSite(GenericAppDetailWithSite):
     access_ready: bool = False
 
 
-class AgentDebugConversationRefreshResponse(BaseModel):
-    debug_conversation_id: str
-    debug_conversation_has_messages: bool = False
-    debug_conversation_message_count: int = 0
-
-
 class AgentPublishPayload(BaseModel):
     version_note: str | None = Field(default=None, description="Optional note for this published Agent version")
 
 
 class AgentPublishResponse(ResponseModel):
     result: str
+    publication_kind: Literal["first", "update"] = Field(
+        description=(
+            "Classifies the publication by whether the Agent had a publish-visible active snapshot before publishing: "
+            "'first' if none existed, otherwise 'update'. This is not a historical first-publish indicator. "
+            "It does not depend on draft edits, Web App or API enablement, or the requesting user's access permissions."
+        )
+    )
     active_config_snapshot_id: str
     active_config_snapshot: AgentConfigSnapshotSummaryResponse | None = None
     draft: AgentConfigDraftSummaryResponse | None = None
 
 
-class AgentBuildDraftCheckoutPayload(BaseModel):
-    force: bool = Field(default=False, description="Overwrite the existing current-user build draft")
-
-
-class AgentBuildDraftResponse(ResponseModel):
-    variant: str
-    draft: AgentConfigDraftSummaryResponse
-    agent_soul: AgentSoulConfig
-
-
-class AgentBuildDraftApplyResponse(BaseModel):
-    result: str
-    draft: dict[str, object]
-
-
-class AgentSimpleResultResponse(BaseModel):
-    result: str
+class AgentPublicationCountsResponse(ResponseModel):
+    published: int = Field(
+        ge=0,
+        description="Published Agent Apps in the current list scope, excluding the publication status filter",
+    )
+    drafts: int = Field(
+        ge=0,
+        description="Draft Agent Apps in the current list scope, excluding the publication status filter",
+    )
 
 
 class AgentAppPagination(GenericAppPagination):
+    publication_counts: AgentPublicationCountsResponse
     data: list[AgentAppPartial] = Field(  # type: ignore[assignment]  # pyrefly: ignore[bad-override-mutable-attribute]
         validation_alias=AliasChoices("items", "data")
     )
@@ -311,9 +380,7 @@ register_schema_models(
     AgentAppUpdatePayload,
     AgentAppCopyPayload,
     AgentPublishPayload,
-    AgentBuildDraftCheckoutPayload,
-    ComposerSavePayload,
-    AgentApiStatusPayload,
+    AgentAppListQuery,
     AgentInviteOptionsQuery,
     AgentLogsQuery,
     AgentStatisticsQuery,
@@ -323,20 +390,17 @@ register_schema_models(
 )
 register_response_schema_models(
     console_ns,
+    AgentPublicationCountsResponse,
     AgentAppPagination,
-    AgentApiAccessResponse,
     AgentAppPublishedReferenceResponse,
     AgentAppDetailWithSite,
     AgentAppPartial,
-    AgentDebugConversationRefreshResponse,
     AgentPublishResponse,
-    AgentBuildDraftResponse,
-    AgentBuildDraftApplyResponse,
-    AgentSimpleResultResponse,
     AgentConfigSnapshotDetailResponse,
     AgentConfigSnapshotListResponse,
     AgentConfigSnapshotRestoreResponse,
     AgentInviteOptionsResponse,
+    AgentLogIdentitySearchResponse,
     AgentLogListResponse,
     AgentLogMessageListResponse,
     AgentLogSourceListResponse,
@@ -346,200 +410,68 @@ register_response_schema_models(
 )
 
 
-def _agent_roster_service(session: Session) -> AgentRosterService:
-    return AgentRosterService(session)
+def _agent_app_detail_response(detail: AgentAppDetail) -> dict[str, object]:
+    """Render detached App and Agent details using the existing Console response schema."""
+    payload = app_detail_response(detail.app).model_dump(mode="json")
+    payload.update(
+        id=detail.agent_id,
+        app_id=detail.app_id,
+        backing_app_id=detail.backing_app_id,
+        hidden_app_backed=detail.hidden_app_backed,
+        debug_conversation_id=detail.debug_conversation_id,
+        debug_conversation_has_messages=detail.debug_conversation_message_count > 0,
+        debug_conversation_message_count=detail.debug_conversation_message_count,
+        role=detail.role,
+        access_ready=detail.access_ready,
+    )
+    return AgentAppDetailWithSite.model_validate(payload).model_dump(mode="json", exclude={"bound_agent_id"})
 
 
-def _serialize_agent_app_detail(
-    session: Session, app_model, *, current_user: Account, agent_id: str | None = None
-) -> dict:
-    """Serialize an Agent App detail using roster-only DTOs.
-
-    `/agent` responses are roster-shaped rather than raw app-shaped: `id`
-    becomes the backing roster Agent id, `app_id` carries the underlying App
-    id, and `role` is injected from the backing roster Agent. Keeping that
-    remap in this serializer lets generated console/agent contracts expose the
-    roster persona fields without widening the shared /apps detail schema.
-    """
-
-    app_model = AppService().get_app(app_model, session=session)
-    if FeatureService.get_system_features().webapp_auth.enabled:
-        app_setting = EnterpriseService.WebAppAuth.get_app_access_mode_by_id(app_id=str(app_model.id))
-        app_model.access_mode = app_setting.access_mode  # type: ignore[attr-defined]
-
-    roster_service = _agent_roster_service(session)
-    payload = AgentAppDetailWithSite.model_validate(
-        app_model,
-        from_attributes=True,
-        context={"session": session},
+def _agent_app_list_response(page: AgentAppListPage) -> dict[str, object]:
+    """Render detached App records with their Agent-specific list fields."""
+    payload = GenericAppPagination.model_validate(
+        {
+            "page": page.page,
+            "limit": page.limit,
+            "total": page.total,
+            "has_more": page.has_more,
+            "data": [item.app for item in page.data],
+        }
     ).model_dump(mode="json")
-    agent = (
-        session.scalar(
-            select(Agent).where(
-                Agent.tenant_id == app_model.tenant_id,
-                Agent.id == agent_id,
-                Agent.status == AgentStatus.ACTIVE,
-            )
-        )
-        if agent_id
-        else roster_service.get_app_backing_agent(tenant_id=app_model.tenant_id, app_id=str(app_model.id))
-    )
-    if not agent:
-        raise AgentNotFoundError()
-    payload.pop("bound_agent_id", None)
-    payload["app_id"] = agent.app_id
-    payload["backing_app_id"] = roster_service.runtime_backing_app_id(agent)
-    payload["hidden_app_backed"] = bool(agent.backing_app_id and agent.backing_app_id != agent.app_id)
-    payload["id"] = agent.id
-    debug_conversation_id = roster_service.get_or_create_build_conversation(
-        tenant_id=app_model.tenant_id,
-        agent_id=agent.id,
-        account_id=current_user.id,
-        commit=False,
-    )
-    message_count = roster_service.count_agent_app_debug_conversation_messages(
-        conversation_id=debug_conversation_id,
-    )
-    payload["debug_conversation_id"] = debug_conversation_id
-    payload["debug_conversation_has_messages"] = message_count > 0
-    payload["debug_conversation_message_count"] = message_count
-    payload["role"] = agent.role or ""
-    payload["access_ready"] = agent_has_workflow_callable_active_snapshot(session=session, agent=agent)
-    return payload
-
-
-def _serialize_agent_app_pagination(session: Session, app_pagination, *, tenant_id: str, current_user: Account) -> dict:
-    """Serialize Agent App lists with roster-shaped items.
-
-    Each item starts from the shared App list shape, then drops
-    `bound_agent_id`, rewrites `id` to the backing roster Agent id, stores the
-    original App id in `app_id`, and injects roster-only `role` when a backing
-    Agent is present.
-    """
-
-    app_ids = [str(app.id) for app in app_pagination.items]
-    roster_service = _agent_roster_service(session)
-    agents_by_app_id = roster_service.load_app_backing_agents_by_app_id(
-        tenant_id=tenant_id,
-        app_ids=app_ids,
-    )
-    active_config_is_published_by_agent_id = roster_service.load_active_config_is_published_by_agent_id(
-        tenant_id=tenant_id,
-        agents=list(agents_by_app_id.values()),
-    )
-    published_references_by_agent_id = roster_service.load_published_references_by_agent_id(
-        tenant_id=tenant_id,
-        agent_ids=[agent.id for agent in agents_by_app_id.values()],
-    )
-    reference_counts_by_agent_id = roster_service.load_reference_counts_by_agent_id(
-        tenant_id=tenant_id,
-        agent_ids=[agent.id for agent in agents_by_app_id.values()],
-    )
-    debug_conversation_ids_by_agent_id = roster_service.load_or_create_build_conversation_ids_by_agent_id(
-        tenant_id=tenant_id,
-        agents=list(agents_by_app_id.values()),
-        account_id=current_user.id,
-    )
-    payload = AgentAppPagination.model_validate(
-        app_pagination,
-        from_attributes=True,
-        context={"session": session},
-    ).model_dump(mode="json")
-    for item in payload["data"]:
-        app_id = item["id"]
+    payload["publication_counts"] = {
+        "published": page.publication_counts.published,
+        "drafts": page.publication_counts.drafts,
+    }
+    for item, record in zip(payload["data"], page.data, strict=True):
         item.pop("bound_agent_id", None)
-        agent = agents_by_app_id.get(app_id)
-        if agent:
-            item["app_id"] = app_id
-            item["backing_app_id"] = agent.backing_app_id or app_id
-            item["hidden_app_backed"] = False
-            item["id"] = agent.id
-            item["debug_conversation_id"] = debug_conversation_ids_by_agent_id.get(agent.id)
-            item["role"] = agent.role or ""
-            item["active_config_is_published"] = active_config_is_published_by_agent_id.get(agent.id, False)
-            item["reference_count"] = reference_counts_by_agent_id.get(agent.id, 0)
-            published_references = published_references_by_agent_id.get(agent.id, [])
-            item["published_reference_count"] = len(published_references)
-            item["published_references"] = [
-                {
-                    "app_id": reference["app_id"],
-                    "app_name": reference["app_name"],
-                    "app_icon_type": reference["app_icon_type"],
-                    "app_icon": reference["app_icon"],
-                    "app_icon_background": reference["app_icon_background"],
-                }
-                for reference in published_references
-            ]
-    return AgentAppPagination.model_validate(payload).model_dump(
-        mode="json",
-        exclude={"data": {"__all__": {"bound_agent_id"}}},
-    )
-
-
-def _resolve_agent_app_model(session: Session, *, tenant_id: str, agent_id: UUID) -> App:
-    return _agent_roster_service(session).get_agent_app_model(tenant_id=tenant_id, agent_id=str(agent_id))
-
-
-def _resolve_agent_runtime_app_model(session: Session, *, tenant_id: str, agent_id: UUID) -> App:
-    return _agent_roster_service(session).get_agent_runtime_app_model(tenant_id=tenant_id, agent_id=str(agent_id))
-
-
-def _agent_api_key_count(session: Session, app_model: App) -> int:
-    return (
-        session.scalar(
-            select(func.count(ApiToken.id)).where(
-                or_(ApiToken.tenant_id == app_model.tenant_id, ApiToken.tenant_id.is_(None)),
-                ApiToken.type == ApiTokenType.APP,
-                ApiToken.app_id == app_model.id,
+        if record.agent_id:
+            item.update(
+                app_id=record.app.id,
+                backing_app_id=record.backing_app_id,
+                hidden_app_backed=False,
+                id=record.agent_id,
+                debug_conversation_id=record.debug_conversation_id,
+                permission_keys=record.permission_keys,
+                role=record.role,
+                active_config_is_published=record.active_config_is_published,
+                reference_count=record.reference_count,
+                published_reference_count=len(record.published_references),
+                published_references=[
+                    {
+                        key: reference[key]
+                        for key in ("app_id", "app_name", "app_icon_type", "app_icon", "app_icon_background")
+                    }
+                    for reference in record.published_references
+                ],
             )
-        )
-        or 0
+    return AgentAppPagination.model_validate(payload).model_dump(
+        mode="json", exclude={"data": {"__all__": {"bound_agent_id"}}}
     )
 
 
-def _agent_app_access_ready(session: Session, app_model: App) -> bool:
-    agent = _agent_roster_service(session).get_app_backing_agent(
-        tenant_id=app_model.tenant_id,
-        app_id=str(app_model.id),
-    )
-    return bool(agent and agent_has_workflow_callable_active_snapshot(session=session, agent=agent))
+def agent_log_query_values(name: str, alias_name: str | None = None) -> list[str]:
+    """Read repeated and indexed Agent log filters, including a supplied legacy alias."""
 
-
-def _serialize_agent_api_access(session: Session, app_model: App) -> dict:
-    base_url = app_model.api_base_url
-    access_ready = _agent_app_access_ready(session, app_model)
-    response = AgentApiAccessResponse(
-        access_ready=access_ready,
-        enabled=bool(app_model.enable_api and access_ready),
-        service_api_base_url=base_url,
-        chat_endpoint=f"{base_url}/chat-messages",
-        stop_endpoint=f"{base_url}/chat-messages/{{task_id}}/stop",
-        conversations_endpoint=f"{base_url}/conversations",
-        messages_endpoint=f"{base_url}/messages",
-        files_upload_endpoint=f"{base_url}/files/upload",
-        parameters_endpoint=f"{base_url}/parameters",
-        info_endpoint=f"{base_url}/info",
-        meta_endpoint=f"{base_url}/meta",
-        api_rpm=app_model.api_rpm or 0,
-        api_rph=app_model.api_rph or 0,
-        api_key_count=_agent_api_key_count(session, app_model),
-    )
-    return response.model_dump(mode="json")
-
-
-def _agent_observability_service(session: Session) -> AgentObservabilityService:
-    return AgentObservabilityService(session)
-
-
-def _parse_observability_time_range(start: str | None, end: str | None, account: Account):
-    timezone = account.timezone or "UTC"
-    try:
-        return parse_time_range(start, end, timezone)
-    except ValueError as exc:
-        abort(400, description=str(exc))
-
-
-def _query_values(name: str, alias_name: str | None = None) -> list[str]:
     def _get_values(field_name: str) -> list[str]:
         values = request.args.getlist(field_name)
         indexed_values: list[tuple[int, list[str]]] = []
@@ -562,17 +494,12 @@ def _query_values(name: str, alias_name: str | None = None) -> list[str]:
 
 @console_ns.route("/agent")
 class AgentAppListApi(Resource):
-    @console_ns.doc(params=query_params_from_model(AppListQuery))
-    @console_ns.response(200, "Agent app list", console_ns.models[AgentAppPagination.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @with_current_user
-    @with_current_tenant_id
-    @with_session
-    def get(self, session: Session, current_tenant_id: str, current_user: Account):
-        args = query_params_from_request(AppListQuery, list_fields=APP_LIST_QUERY_ARRAY_FIELDS)
+    @error_responses(AgentNotFoundError)
+    @console_ns.doc(params=query_params_from_model(AgentAppListQuery))
+    @console_ns.response(HTTPStatus.OK, "Agent app list", console_ns.models[AgentAppPagination.__name__])
+    @console_account_admission()
+    def get(self, context: RequestContext) -> dict[str, object]:
+        args = query_params_from_request(AgentAppListQuery, list_fields=APP_LIST_QUERY_ARRAY_FIELDS)
         params = AppListParams(
             page=args.page,
             limit=args.limit,
@@ -583,35 +510,24 @@ class AgentAppListApi(Resource):
             creator_ids=args.creator_ids,
             is_created_by_me=args.is_created_by_me,
             status="normal",
+            agent_is_published=None if args.publication_status is None else args.publication_status == "published",
         )
+        return _agent_app_list_response(application_services().agent_apps.collection.list_apps(context, params))
 
-        app_pagination = AppService().get_paginate_apps(current_user.id, current_tenant_id, params, session)
-        if app_pagination is None:
-            empty = AgentAppPagination(page=args.page, limit=args.limit, total=0, has_more=False, data=[])
-            return empty.model_dump(mode="json")
-
-        return _serialize_agent_app_pagination(
-            session,
-            app_pagination,
-            tenant_id=current_tenant_id,
-            current_user=current_user,
-        )
-
+    @error_responses(AgentNameConflictError, AgentNotFoundError)
     @console_ns.expect(console_ns.models[AgentAppCreatePayload.__name__])
-    @console_ns.response(201, "Agent app created successfully", console_ns.models[AgentAppDetailWithSite.__name__])
-    @console_ns.response(409, "Agent name already exists")
-    @console_ns.response(403, "Insufficient permissions")
-    @console_ns.response(400, "Invalid request parameters")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @with_current_user
-    @with_current_tenant_id
-    @with_session
+    @console_ns.response(
+        HTTPStatus.CREATED, "Agent app created successfully", console_ns.models[AgentAppDetailWithSite.__name__]
+    )
+    @console_ns.response(HTTPStatus.CONFLICT, "Agent name already exists")
+    @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
+    @console_ns.response(HTTPStatus.BAD_REQUEST, "Invalid request parameters")
+    @console_account_admission(
+        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_CREATE, Workspace())],
+    )
     @model_validate(AgentAppCreatePayload)
-    def post(self, req_data: AgentAppCreatePayload, session: Session, current_tenant_id: str, current_user: Account):
+    def post(self, req_data: AgentAppCreatePayload, context: RequestContext) -> tuple[dict[str, object], int]:
         params = CreateAppParams(
             name=req_data.name,
             description=req_data.description,
@@ -621,584 +537,398 @@ class AgentAppListApi(Resource):
             icon=req_data.icon,
             icon_background=req_data.icon_background,
         )
-
-        app = AppService().create_app(current_tenant_id, params, current_user, session=session)
-        return _serialize_agent_app_detail(session, app, current_user=current_user), 201
+        try:
+            detail = application_services().agent_apps.collection.create(context, params)
+        except AgentAppNotFoundError as exc:
+            raise AgentNotFoundError from exc
+        except AgentAppNameConflictError as exc:
+            raise AgentNameConflictError from exc
+        return _agent_app_detail_response(detail), HTTPStatus.CREATED
 
 
 @console_ns.route("/agent/<uuid:agent_id>")
 class AgentAppApi(Resource):
-    @console_ns.response(200, "Agent app detail", console_ns.models[AgentAppDetailWithSite.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @enterprise_license_required
-    @with_current_user
-    @with_current_tenant_id
-    @with_session
-    def get(self, session: Session, tenant_id: str, current_user: Account, agent_id: UUID):
-        app_model = _resolve_agent_runtime_app_model(session, tenant_id=tenant_id, agent_id=agent_id)
-        return _serialize_agent_app_detail(session, app_model, current_user=current_user, agent_id=str(agent_id))
+    @error_responses(AgentNotFoundError)
+    @console_ns.response(HTTPStatus.OK, "Agent app detail", console_ns.models[AgentAppDetailWithSite.__name__])
+    @console_account_admission(
+        require_valid_enterprise_license=True,
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())],
+    )
+    def get(self, request_context: RequestContext, agent_id: UUID) -> dict[str, object]:
+        """Return the admitted Agent's detail and its Build conversation."""
+        try:
+            detail = application_services().agent_apps.detail.get(request_context, str(agent_id))
+        except AgentAppNotFoundError as exc:
+            raise AgentNotFoundError from exc
+        return _agent_app_detail_response(detail)
 
+    @error_responses(AgentNameConflictError, AgentNotFoundError)
     @console_ns.expect(console_ns.models[AgentAppUpdatePayload.__name__])
-    @console_ns.response(200, "Agent app updated successfully", console_ns.models[AgentAppDetailWithSite.__name__])
-    @console_ns.response(403, "Insufficient permissions")
-    @console_ns.response(400, "Invalid request parameters")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @with_current_user
-    @with_current_tenant_id
-    @with_session
+    @console_ns.response(
+        HTTPStatus.OK, "Agent app updated successfully", console_ns.models[AgentAppDetailWithSite.__name__]
+    )
+    @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
+    @console_ns.response(HTTPStatus.BAD_REQUEST, "Invalid request parameters")
+    @console_account_admission(
+        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
+    )
     @model_validate(AgentAppUpdatePayload)
     def put(
         self,
         req_data: AgentAppUpdatePayload,
-        session: Session,
-        tenant_id: str,
-        current_user: Account,
+        request_context: RequestContext,
         agent_id: UUID,
-    ):
-        app_model = _resolve_agent_app_model(session, tenant_id=tenant_id, agent_id=agent_id)
-        args_dict: AppService.ArgsDict = {
-            "name": req_data.name,
-            "description": req_data.description or "",
-            "icon_type": req_data.icon_type,
-            "icon": req_data.icon or "",
-            "icon_background": req_data.icon_background or "",
-            "use_icon_as_answer_icon": req_data.use_icon_as_answer_icon or False,
-            "max_active_requests": req_data.max_active_requests or 0,
-            "role": req_data.role,
-        }
-        updated = AppService().update_app(app_model, args_dict, session=session)
-        return _serialize_agent_app_detail(session, updated, current_user=current_user)
-
-    @console_ns.response(204, "Agent app deleted successfully")
-    @console_ns.response(403, "Insufficient permissions")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @with_current_tenant_id
-    @with_session
-    def delete(self, session: Session, tenant_id: str, agent_id: UUID):
-        app_model = _resolve_agent_app_model(session, tenant_id=tenant_id, agent_id=agent_id)
-        AppService().delete_app(app_model, session=session)
-        return "", 204
-
-
-@console_ns.route("/agent/<uuid:agent_id>/debug-conversation/refresh")
-class AgentDebugConversationRefreshApi(Resource):
-    @console_ns.response(
-        200,
-        "Agent debug conversation refreshed",
-        console_ns.models[AgentDebugConversationRefreshResponse.__name__],
-    )
-    @console_ns.response(403, "Insufficient permissions")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @with_current_tenant_id
-    @with_session
-    def post(self, session: Session, tenant_id: str, current_user: Account, agent_id: UUID):
-        debug_conversation_id = _agent_roster_service(session).reset_build_conversation(
-            tenant_id=tenant_id,
-            agent_id=str(agent_id),
-            account_id=current_user.id,
+    ) -> dict[str, object]:
+        """Update a roster Agent App and return its current detail."""
+        params = UpdateAppParams(
+            name=req_data.name,
+            description=req_data.description or "",
+            icon_type=req_data.icon_type,
+            icon=req_data.icon or "",
+            icon_background=req_data.icon_background or "",
+            use_icon_as_answer_icon=req_data.use_icon_as_answer_icon or False,
+            max_active_requests=req_data.max_active_requests or 0,
+            role=req_data.role,
         )
-        return AgentDebugConversationRefreshResponse(
-            debug_conversation_id=debug_conversation_id,
-            debug_conversation_has_messages=False,
-            debug_conversation_message_count=0,
-        ).model_dump(mode="json")
+        try:
+            detail = application_services().agent_apps.detail.update(request_context, str(agent_id), params)
+        except AgentAppNotFoundError as exc:
+            raise AgentNotFoundError from exc
+        except AgentAppNameConflictError as exc:
+            raise AgentNameConflictError from exc
+        return _agent_app_detail_response(detail)
+
+    @error_responses(AgentNotFoundError)
+    @console_ns.response(HTTPStatus.NO_CONTENT, "Agent app deleted successfully")
+    @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
+    @console_account_admission(
+        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_DELETE, AgentId())],
+    )
+    def delete(self, request_context: RequestContext, agent_id: UUID) -> tuple[str, int]:
+        """Delete an Agent App and schedule its resource cleanup."""
+        try:
+            application_services().agent_apps.lifecycle.delete(request_context, str(agent_id))
+        except AgentAppNotFoundError as exc:
+            raise AgentNotFoundError from exc
+        return "", HTTPStatus.NO_CONTENT
 
 
 @console_ns.route("/agent/<uuid:agent_id>/publish")
 class AgentPublishApi(Resource):
+    @error_responses(
+        AgentModelNotConfiguredError,
+        AgentNotFoundError,
+        AgentVersionConflictError,
+        AgentVersionNotFoundError,
+        InvalidComposerConfigError,
+        PlaintextSecretNotAllowedError,
+    )
     @console_ns.expect(console_ns.models[AgentPublishPayload.__name__])
-    @console_ns.response(200, "Agent draft published", console_ns.models[AgentPublishResponse.__name__])
-    @console_ns.response(403, "Insufficient permissions")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @with_current_user
-    @with_current_tenant_id
-    @with_session
+    @console_ns.response(HTTPStatus.OK, "Agent draft published", console_ns.models[AgentPublishResponse.__name__])
+    @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
+    @console_account_admission(
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_RELEASE_AND_VERSION, AgentId())],
+    )
     @model_validate(AgentPublishPayload)
-    def post(
-        self,
-        req_data: AgentPublishPayload,
-        session: Session,
-        tenant_id: str,
-        current_user: Account,
-        agent_id: UUID,
-    ):
-        return AgentComposerService.publish_agent_app_draft(
-            session=session,
-            tenant_id=tenant_id,
-            agent_id=str(agent_id),
-            account_id=current_user.id,
-            version_note=req_data.version_note,
-        )
-
-
-@console_ns.route("/agent/<uuid:agent_id>/build-draft/checkout")
-class AgentBuildDraftCheckoutApi(Resource):
-    @console_ns.expect(console_ns.models[AgentBuildDraftCheckoutPayload.__name__])
-    @console_ns.response(200, "Agent build draft checked out", console_ns.models[AgentBuildDraftResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @with_current_user
-    @with_current_tenant_id
-    @with_session(write=False)
-    @model_validate(AgentBuildDraftCheckoutPayload)
-    def post(
-        self,
-        req_data: AgentBuildDraftCheckoutPayload,
-        session: Session,
-        tenant_id: str,
-        current_user: Account,
-        agent_id: UUID,
-    ):
-        return AgentComposerService.checkout_agent_app_build_draft(
-            session=session,
-            tenant_id=tenant_id,
-            agent_id=str(agent_id),
-            account_id=current_user.id,
-            force=req_data.force,
-        )
-
-
-@console_ns.route("/agent/<uuid:agent_id>/build-draft")
-class AgentBuildDraftApi(Resource):
-    @console_ns.response(200, "Agent build draft", console_ns.models[AgentBuildDraftResponse.__name__])
-    @console_ns.response(404, "Agent build draft not found")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @with_current_tenant_id
-    @with_session(write=False)
-    def get(self, session: Session, tenant_id: str, current_user: Account, agent_id: UUID):
-        return AgentComposerService.load_agent_app_build_draft(
-            session=session,
-            tenant_id=tenant_id,
-            agent_id=str(agent_id),
-            account_id=current_user.id,
-        )
-
-    @console_ns.expect(console_ns.models[ComposerSavePayload.__name__])
-    @console_ns.response(200, "Agent build draft saved", console_ns.models[AgentBuildDraftResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @with_current_tenant_id
-    @with_session
-    @model_validate(ComposerSavePayload)
-    def put(
-        self,
-        req_data: ComposerSavePayload,
-        session: Session,
-        tenant_id: str,
-        current_user: Account,
-        agent_id: UUID,
-    ):
-        return AgentComposerService.save_agent_app_build_draft(
-            session=session,
-            tenant_id=tenant_id,
-            agent_id=str(agent_id),
-            account_id=current_user.id,
-            payload=req_data,
-        )
-
-    @console_ns.response(200, "Agent build draft discarded", console_ns.models[AgentSimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @with_current_tenant_id
-    @with_session(write=False)
-    def delete(self, session: Session, tenant_id: str, current_user: Account, agent_id: UUID):
-        return AgentComposerService.discard_agent_app_build_draft(
-            session=session,
-            tenant_id=tenant_id,
-            agent_id=str(agent_id),
-            account_id=current_user.id,
-        )
-
-
-@console_ns.route("/agent/<uuid:agent_id>/build-draft/apply")
-class AgentBuildDraftApplyApi(Resource):
-    @console_ns.response(200, "Agent build draft applied", console_ns.models[AgentBuildDraftApplyResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @with_current_user
-    @with_current_tenant_id
-    @with_session(write=False)
-    def post(self, session: Session, tenant_id: str, current_user: Account, agent_id: UUID):
-        return AgentComposerService.apply_agent_app_build_draft(
-            session=session,
-            tenant_id=tenant_id,
-            agent_id=str(agent_id),
-            account_id=current_user.id,
-        )
+    def post(self, req_data: AgentPublishPayload, context: RequestContext, agent_id: UUID) -> dict[str, object]:
+        """Publish the current shared draft and return the committed version and draft metadata."""
+        try:
+            published = application_services().agent_apps.composer.publish(
+                context, str(agent_id), req_data.version_note
+            )
+        except AgentComposerAgentMissingError as exc:
+            raise AgentNotFoundError from exc
+        except AgentComposerSnapshotMissingError as exc:
+            raise AgentVersionNotFoundError from exc
+        except AgentPublicationModelMissingError as exc:
+            raise AgentModelNotConfiguredError from exc
+        except AgentPublicationChangedError as exc:
+            raise AgentVersionConflictError from exc
+        except AgentPublicationHomeUnavailableError as exc:
+            raise InvalidComposerConfigError("The Agent draft Home snapshot is unavailable.") from exc
+        # The publish endpoint emits the sparse snapshot summary used before the Composer refactor.
+        return dict(asdict(published))
 
 
 @console_ns.route("/agent/<uuid:agent_id>/copy")
 class AgentAppCopyApi(Resource):
+    @error_responses(AgentNameConflictError, AgentNotFoundError, AgentVersionNotFoundError)
     @console_ns.expect(console_ns.models[AgentAppCopyPayload.__name__])
-    @console_ns.response(201, "Agent app copied successfully", console_ns.models[AgentAppDetailWithSite.__name__])
-    @console_ns.response(403, "Insufficient permissions")
-    @console_ns.response(400, "Invalid request parameters")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @with_current_user
-    @with_current_tenant_id
-    @with_session
+    @console_ns.response(
+        HTTPStatus.CREATED, "Agent app copied successfully", console_ns.models[AgentAppDetailWithSite.__name__]
+    )
+    @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
+    @console_ns.response(HTTPStatus.BAD_REQUEST, "Invalid request parameters")
+    @console_account_admission(
+        allowed_roles=_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_CREATE, Workspace())],
+    )
+    @rbac_permission_required(RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId()))
     @model_validate(AgentAppCopyPayload)
     def post(
-        self,
-        req_data: AgentAppCopyPayload,
-        session: Session,
-        tenant_id: str,
-        current_user: Account,
-        agent_id: UUID,
-    ):
-        copied_app = _agent_roster_service(session).duplicate_agent_app(
-            tenant_id=tenant_id,
-            agent_id=str(agent_id),
-            account=current_user,
-            name=req_data.name,
-            description=req_data.description,
-            role=req_data.role,
-            icon_type=req_data.icon_type,
-            icon=req_data.icon,
-            icon_background=req_data.icon_background,
-        )
-        return _serialize_agent_app_detail(session, copied_app, current_user=current_user), 201
-
-
-@console_ns.route("/agent/<uuid:agent_id>/api-access")
-class AgentApiAccessApi(Resource):
-    @console_ns.response(200, "Agent service API access", console_ns.models[AgentApiAccessResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @with_current_tenant_id
-    @with_session(write=False)
-    def get(self, session: Session, tenant_id: str, agent_id: UUID):
-        app_model = _resolve_agent_app_model(session, tenant_id=tenant_id, agent_id=agent_id)
-        return _serialize_agent_api_access(session, app_model)
-
-
-@console_ns.route("/agent/<uuid:agent_id>/api-enable")
-class AgentApiStatusApi(Resource):
-    @console_ns.expect(console_ns.models[AgentApiStatusPayload.__name__])
-    @console_ns.response(200, "Agent service API status updated", console_ns.models[AgentApiAccessResponse.__name__])
-    @console_ns.response(403, "Insufficient permissions")
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @account_initialization_required
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_RELEASE_AND_VERSION)
-    @with_current_tenant_id
-    @with_session
-    @model_validate(AgentApiStatusPayload)
-    def post(self, req_data: AgentApiStatusPayload, session: Session, tenant_id: str, agent_id: UUID):
-        app_model = _resolve_agent_app_model(session, tenant_id=tenant_id, agent_id=agent_id)
-        app_model = AppService().update_app_api_status(app_model, req_data.enable_api, session=session)
-        return _serialize_agent_api_access(session, app_model)
+        self, req_data: AgentAppCopyPayload, context: RequestContext, agent_id: UUID
+    ) -> tuple[dict[str, object], HTTPStatus]:
+        """Copy an admitted roster Agent App and render its committed private detail."""
+        try:
+            detail = application_services().agent_apps.collection.copy(
+                context,
+                str(agent_id),
+                AgentAppCopy(
+                    name=req_data.name,
+                    description=req_data.description,
+                    role=req_data.role,
+                    icon_type=req_data.icon_type,
+                    icon=req_data.icon,
+                    icon_background=req_data.icon_background,
+                ),
+            )
+        except AgentAppNameConflictError as exc:
+            raise AgentNameConflictError from exc
+        except AgentAppNotFoundError as exc:
+            raise AgentNotFoundError from exc
+        except AgentComposerSnapshotMissingError as exc:
+            raise AgentVersionNotFoundError from exc
+        return _agent_app_detail_response(detail), HTTPStatus.CREATED
 
 
 @console_ns.route("/agent/<uuid:agent_id>/api-keys")
-class AgentApiKeyListApi(BaseApiKeyListResource):
-    resource_type = ApiTokenType.APP
-    resource_model = App
-    resource_id_field = "app_id"
-    token_prefix = "app-"
-
+class AgentApiKeyListApi(Resource):
     @console_ns.response(200, "Agent service API keys", console_ns.models[ApiKeyList.__name__])
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @with_current_tenant_id
-    @edit_permission_required
-    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_RELEASE_AND_VERSION)
-    @with_session(write=False)
-    def get(self, session: Session, tenant_id: str, agent_id: UUID) -> dict[str, object]:
-        app_model = _resolve_agent_app_model(session, tenant_id=tenant_id, agent_id=agent_id)
-        return dump_response(ApiKeyList, self._get_api_key_list(str(app_model.id), tenant_id, session=session))
+    @console_account_admission(
+        allowed_roles=API_KEY_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_ACCESS_POINT_VIEW, AgentId())],
+    )
+    def get(self, request_context: RequestContext, agent_id: UUID) -> dict[str, object]:
+        with api_key_errors():
+            keys = application_services().app_api_keys.list_agent_keys(request_context, str(agent_id))
+        return dump_response(ApiKeyList, {"data": keys})
 
+    @error_responses(AgentAccessNotReadyError, ApiKeyLimitExceededHTTPError)
     @console_ns.response(201, "Agent service API key created", console_ns.models[ApiKeyItem.__name__])
     @console_ns.response(400, "Maximum keys exceeded")
-    @with_current_tenant_id
-    @edit_permission_required
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_RELEASE_AND_VERSION)
-    @with_session
-    def post(self, session: Session, tenant_id: str, agent_id: UUID) -> tuple[dict[str, object], int]:
-        app_model = _resolve_agent_app_model(session, tenant_id=tenant_id, agent_id=agent_id)
-        return dump_response(
-            ApiKeyItem,
-            self._create_api_key(str(app_model.id), tenant_id, session=session),
-        ), 201
+    @console_account_admission(
+        allowed_roles=API_KEY_EDIT_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_ACCESS_POINT_MANAGE, AgentId())],
+    )
+    def post(self, request_context: RequestContext, agent_id: UUID) -> tuple[dict[str, object], int]:
+        with app_api_key_create_errors():
+            key = application_services().app_api_keys.create_agent_key(request_context, str(agent_id))
+        return dump_response(ApiKeyItem, key), 201
 
 
 @console_ns.route("/agent/<uuid:agent_id>/api-keys/<uuid:api_key_id>")
-class AgentApiKeyApi(BaseApiKeyResource):
-    resource_type = ApiTokenType.APP
-    resource_model = App
-    resource_id_field = "app_id"
-
+class AgentApiKeyApi(Resource):
     @console_ns.response(204, "Agent service API key deleted")
-    @with_current_user
-    @with_current_tenant_id
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @rbac_permission_required(RBACResourceScope.APP, RBACPermission.APP_RELEASE_AND_VERSION)
-    @with_session
+    @console_account_admission(
+        allowed_roles=API_KEY_DELETE_ROLES,
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_ACCESS_POINT_MANAGE, AgentId())],
+    )
     def delete(
         self,
-        session: Session,
-        tenant_id: str,
-        current_user: Account,
+        request_context: RequestContext,
         agent_id: UUID,
         api_key_id: UUID,
     ) -> tuple[str, int]:
-        app_model = _resolve_agent_app_model(session, tenant_id=tenant_id, agent_id=agent_id)
-        self._delete_api_key(str(app_model.id), str(api_key_id), tenant_id, current_user, session=session)
+        with api_key_errors():
+            application_services().app_api_keys.delete_agent_key(request_context, str(agent_id), str(api_key_id))
         return "", 204
 
 
 @console_ns.route("/agent/invite-options")
 class AgentInviteOptionsApi(Resource):
     @console_ns.doc(params=query_params_from_model(AgentInviteOptionsQuery))
-    @console_ns.response(200, "Agent invite options", console_ns.models[AgentInviteOptionsResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    @with_session(write=False)
-    @model_validate(AgentInviteOptionsQuery)
-    def get(self, req_data: AgentInviteOptionsQuery, session: Session, tenant_id: str):
+    @console_ns.response(HTTPStatus.OK, "Agent invite options", console_ns.models[AgentInviteOptionsResponse.__name__])
+    @console_account_admission()
+    def get(
+        self,
+        context: RequestContext,
+    ) -> dict[str, object]:
+        """Return visible Workflow-callable Agents matching validated tag filters.
+
+        Preconditions: Console admission supplies the active workspace identity.
+        Postconditions: repeated tag_ids are validated as UUIDs and passed with
+        name/pagination filters; the response contains detached Agent tags.
+        """
+        try:
+            req_data = query_params_from_request(AgentInviteOptionsQuery, list_fields=("tag_ids",))
+        except ValidationError as exc:
+            # Preserve this endpoint's existing @model_validate 422 contract
+            # while parsing repeated tag IDs without exposing submitted values.
+            errors = exc.errors(include_url=False, include_input=False, include_context=False)
+            raise UnprocessableEntity(json.dumps(errors)) from None
         return dump_response(
             AgentInviteOptionsResponse,
-            _agent_roster_service(session).list_invite_options(
-                tenant_id=tenant_id,
+            application_services().agent_invite_options.list(
+                context,
                 page=req_data.page,
                 limit=req_data.limit,
                 keyword=req_data.keyword,
                 app_id=req_data.app_id,
+                tag_ids=tuple(str(tag_id) for tag_id in req_data.tag_ids),
             ),
         )
 
 
+def _agent_log_query(model: type[AgentLogMessagesQuery]) -> AgentLogQuery:
+    """Parse repeated and indexed query parameters admitted by the list or detail schema."""
+    query_data: dict[str, object] = dict(request.args.to_dict(flat=True))
+    query_data["sources"] = agent_log_query_values("sources", "source")
+    query_data["statuses"] = agent_log_query_values("statuses", "status")
+    if issubclass(model, AgentLogsQuery):
+        query_data["end_user_ids"] = agent_log_query_values("end_user_ids")
+        query_data["account_ids"] = agent_log_query_values("account_ids")
+    return model.model_validate(query_data).to_query()
+
+
 @console_ns.route("/agent/<uuid:agent_id>/logs")
 class AgentLogsApi(Resource):
+    @error_responses(AgentNotFoundError)
     @console_ns.doc(params=query_params_from_model(AgentLogsQuery))
-    @console_ns.response(200, "Agent logs", console_ns.models[AgentLogListResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @with_current_user
-    @with_current_tenant_id
-    @with_session(write=False)
-    def get(self, session: Session, tenant_id: str, current_user: Account, agent_id: UUID):
-        app_model = _resolve_agent_runtime_app_model(session, tenant_id=tenant_id, agent_id=agent_id)
-        query_data: dict[str, object] = dict(request.args.to_dict(flat=True))
-        query_data["sources"] = _query_values("sources", "source")
-        query_data["statuses"] = _query_values("statuses", "status")
-        query = AgentLogsQuery.model_validate(query_data)
-        start, end = _parse_observability_time_range(query.start, query.end, current_user)
+    @console_ns.response(HTTPStatus.OK, "Agent logs", console_ns.models[AgentLogListResponse.__name__])
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())])
+    def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
+        """Return the admitted Agent's conversation logs."""
+        query = _agent_log_query(AgentLogsQuery)
         try:
-            payload = _agent_observability_service(session).list_logs(
-                app=app_model,
-                agent_id=str(agent_id),
-                params=AgentLogQueryParams(
-                    page=query.page,
-                    limit=query.limit,
-                    keyword=query.keyword,
-                    statuses=tuple(query.statuses),
-                    sources=tuple(query.sources),
-                    sort_by=query.sort_by,
-                    sort_order=query.sort_order,
-                    start=start,
-                    end=end,
-                ),
-            )
+            payload = application_services().agent_observability.list_logs(context, str(agent_id), query)
+        except AgentObservabilityNotFoundError as exc:
+            raise AgentNotFoundError from exc
         except ValueError as exc:
-            abort(400, description=str(exc))
+            abort(HTTPStatus.BAD_REQUEST, description=str(exc))
         return dump_response(AgentLogListResponse, payload)
+
+
+@console_ns.route("/agent/<uuid:agent_id>/logs/identity-options")
+class AgentLogIdentityOptionsApi(Resource):
+    @error_responses(AgentNotFoundError)
+    @console_ns.doc("search_agent_log_identities", params=query_params_from_model(AgentLogIdentitySearchQuery))
+    @console_ns.response(
+        HTTPStatus.OK, "Matching identities", console_ns.models[AgentLogIdentitySearchResponse.__name__]
+    )
+    @console_ns.response(HTTPStatus.UNPROCESSABLE_ENTITY, "Invalid keyword")
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())])
+    def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
+        """Return matching identities with visible logs in the admitted Agent's WebApp or Workflow sources."""
+        query = validate_request(AgentLogIdentitySearchQuery)
+        try:
+            matches = application_services().agent_observability.search_log_identities(
+                context, str(agent_id), keyword=query.keyword
+            )
+        except AgentObservabilityNotFoundError as exc:
+            raise AgentNotFoundError from exc
+        return dump_response(AgentLogIdentitySearchResponse, {"data": matches})
 
 
 @console_ns.route("/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages")
 class AgentLogMessagesApi(Resource):
-    @console_ns.doc(params=query_params_from_model(AgentLogsQuery))
-    @console_ns.response(200, "Agent log messages", console_ns.models[AgentLogMessageListResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @with_current_user
-    @with_current_tenant_id
-    @with_session(write=False)
-    def get(self, session: Session, tenant_id: str, current_user: Account, agent_id: UUID, conversation_id: UUID):
-        app_model = _resolve_agent_runtime_app_model(session, tenant_id=tenant_id, agent_id=agent_id)
-        query_data: dict[str, object] = dict(request.args.to_dict(flat=True))
-        query_data["sources"] = _query_values("sources", "source")
-        query_data["statuses"] = _query_values("statuses", "status")
-        query = AgentLogsQuery.model_validate(query_data)
-        start, end = _parse_observability_time_range(query.start, query.end, current_user)
+    @error_responses(AgentNotFoundError)
+    @console_ns.doc(params=query_params_from_model(AgentLogMessagesQuery))
+    @console_ns.response(HTTPStatus.OK, "Agent log messages", console_ns.models[AgentLogMessageListResponse.__name__])
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())])
+    def get(self, context: RequestContext, agent_id: UUID, conversation_id: UUID) -> dict[str, object]:
+        """Return the admitted Agent's messages for a conversation."""
+        query = _agent_log_query(AgentLogMessagesQuery)
         try:
-            payload = _agent_observability_service(session).list_log_messages(
-                app=app_model,
-                agent_id=str(agent_id),
-                conversation_id=str(conversation_id),  # pyrefly: ignore[unnecessary-type-conversion]
-                params=AgentLogQueryParams(
-                    page=query.page,
-                    limit=query.limit,
-                    keyword=query.keyword,
-                    statuses=tuple(query.statuses),
-                    sources=tuple(query.sources),
-                    sort_by=query.sort_by,
-                    sort_order=query.sort_order,
-                    start=start,
-                    end=end,
-                ),
+            payload = application_services().agent_observability.list_log_messages(
+                context, str(agent_id), str(conversation_id), query
             )
+        except AgentObservabilityNotFoundError as exc:
+            raise AgentNotFoundError from exc
         except ValueError as exc:
-            abort(400, description=str(exc))
+            abort(HTTPStatus.BAD_REQUEST, description=str(exc))
         return dump_response(AgentLogMessageListResponse, payload)
 
 
 @console_ns.route("/agent/<uuid:agent_id>/log-sources")
 class AgentLogSourcesApi(Resource):
-    @console_ns.response(200, "Agent log sources", console_ns.models[AgentLogSourceListResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @with_current_user
-    @with_current_tenant_id
-    @with_session(write=False)
-    def get(self, session: Session, tenant_id: str, current_user: Account, agent_id: UUID):
-        app_model = _resolve_agent_runtime_app_model(session, tenant_id=tenant_id, agent_id=agent_id)
-        payload = _agent_observability_service(session).list_log_sources(app=app_model, agent_id=str(agent_id))
+    @error_responses(AgentNotFoundError)
+    @console_ns.response(HTTPStatus.OK, "Agent log sources", console_ns.models[AgentLogSourceListResponse.__name__])
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())])
+    def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
+        """Return the admitted Agent's available log sources."""
+        try:
+            payload = application_services().agent_observability.list_log_sources(context, str(agent_id))
+        except AgentObservabilityNotFoundError as exc:
+            raise AgentNotFoundError from exc
         return dump_response(AgentLogSourceListResponse, payload)
 
 
 @console_ns.route("/agent/<uuid:agent_id>/statistics/summary")
 class AgentStatisticsSummaryApi(Resource):
+    @error_responses(AgentNotFoundError)
     @console_ns.doc(params=query_params_from_model(AgentStatisticsQuery))
     @console_ns.response(
-        200,
+        HTTPStatus.OK,
         "Agent monitoring summary and chart data",
         console_ns.models[AgentStatisticSummaryEnvelopeResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @with_current_user
-    @with_current_tenant_id
-    @with_session(write=False)
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_MONITOR, AgentId())])
     @model_validate(AgentStatisticsQuery)
-    def get(
-        self,
-        req_data: AgentStatisticsQuery,
-        session: Session,
-        tenant_id: str,
-        current_user: Account,
-        agent_id: UUID,
-    ):
-        app_model = _resolve_agent_runtime_app_model(session, tenant_id=tenant_id, agent_id=agent_id)
-        timezone = current_user.timezone or "UTC"
-        start, end = _parse_observability_time_range(req_data.start, req_data.end, current_user)
+    def get(self, req_data: AgentStatisticsQuery, context: RequestContext, agent_id: UUID) -> dict[str, object]:
+        """Return Agent monitoring data using the admitted account's timezone."""
         try:
-            payload = _agent_observability_service(session).get_statistics_summary(
-                app=app_model,
-                agent_id=str(agent_id),
-                params=AgentStatisticsQueryParams(source=req_data.source, start=start, end=end, timezone=timezone),
+            payload = application_services().agent_observability.statistics(
+                context,
+                str(agent_id),
+                AgentObservabilityStatisticsQuery(source=req_data.source, start=req_data.start, end=req_data.end),
             )
+        except AgentObservabilityNotFoundError as exc:
+            raise AgentNotFoundError from exc
         except ValueError as exc:
-            abort(400, description=str(exc))
+            abort(HTTPStatus.BAD_REQUEST, description=str(exc))
         return dump_response(AgentStatisticSummaryEnvelopeResponse, payload)
 
 
 @console_ns.route("/agent/<uuid:agent_id>/versions")
 class AgentRosterVersionsApi(Resource):
-    @console_ns.response(200, "Agent versions", console_ns.models[AgentConfigSnapshotListResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @with_current_tenant_id
-    @with_session(write=False)
-    def get(self, session: Session, tenant_id: str, agent_id: UUID):
-        return dump_response(
-            AgentConfigSnapshotListResponse,
-            {"data": _agent_roster_service(session).list_agent_versions(tenant_id=tenant_id, agent_id=str(agent_id))},
-        )
+    @error_responses(AgentNotFoundError)
+    @console_ns.response(HTTPStatus.OK, "Agent versions", console_ns.models[AgentConfigSnapshotListResponse.__name__])
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_RELEASE_AND_VERSION, AgentId())])
+    def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
+        try:
+            versions = application_services().agent_versions.list_versions(context, str(agent_id))
+        except VersionAgentNotFoundError as exc:
+            raise AgentNotFoundError from exc
+        return dump_response(AgentConfigSnapshotListResponse, {"data": versions})
 
 
 @console_ns.route("/agent/<uuid:agent_id>/versions/<uuid:version_id>")
 class AgentRosterVersionDetailApi(Resource):
-    @console_ns.response(200, "Agent version detail", console_ns.models[AgentConfigSnapshotDetailResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @with_current_tenant_id
-    @with_session(write=False)
-    def get(self, session: Session, tenant_id: str, agent_id: UUID, version_id: UUID):
-        return dump_response(
-            AgentConfigSnapshotDetailResponse,
-            _agent_roster_service(session).get_agent_version_detail(
-                tenant_id=tenant_id,
-                agent_id=str(agent_id),
-                version_id=str(version_id),
-            ),
-        )
+    @error_responses(AgentNotFoundError, AgentVersionNotFoundError)
+    @console_ns.response(
+        HTTPStatus.OK, "Agent version detail", console_ns.models[AgentConfigSnapshotDetailResponse.__name__]
+    )
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_RELEASE_AND_VERSION, AgentId())])
+    def get(self, context: RequestContext, agent_id: UUID, version_id: UUID) -> dict[str, object]:
+        try:
+            version = application_services().agent_versions.get_version(context, str(agent_id), str(version_id))
+        except VersionAgentNotFoundError as exc:
+            raise AgentNotFoundError from exc
+        except AgentVersionUnavailableError as exc:
+            raise AgentVersionNotFoundError from exc
+        return dump_response(AgentConfigSnapshotDetailResponse, version)
 
 
 @console_ns.route("/agent/<uuid:agent_id>/versions/<uuid:version_id>/restore")
 class AgentRosterVersionRestoreApi(Resource):
-    @console_ns.response(200, "Agent version restored", console_ns.models[AgentConfigSnapshotRestoreResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACResourceScope.WORKSPACE, RBACPermission.AGENT_MANAGE, resource_required=False)
-    @with_current_user
-    @with_current_tenant_id
-    @with_session
-    def post(self, session: Session, tenant_id: str, current_user: Account, agent_id: UUID, version_id: UUID):
-        return dump_response(
-            AgentConfigSnapshotRestoreResponse,
-            _agent_roster_service(session).restore_agent_version(
-                tenant_id=tenant_id,
-                agent_id=str(agent_id),
-                version_id=str(version_id),
-                account_id=current_user.id,
-            ),
-        )
+    @error_responses(AgentNotFoundError, AgentVersionNotFoundError)
+    @console_ns.response(
+        HTTPStatus.OK, "Agent version restored", console_ns.models[AgentConfigSnapshotRestoreResponse.__name__]
+    )
+    @console_account_admission(
+        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
+        rbac_checks=[RBACCheck(RBACPermission.AGENT_RELEASE_AND_VERSION, AgentId())],
+    )
+    def post(self, context: RequestContext, agent_id: UUID, version_id: UUID) -> dict[str, object]:
+        try:
+            restored = application_services().agent_versions.restore_version(context, str(agent_id), str(version_id))
+        except VersionAgentNotFoundError as exc:
+            raise AgentNotFoundError from exc
+        except AgentVersionUnavailableError as exc:
+            raise AgentVersionNotFoundError from exc
+        except AgentVersionPlanRequiredError:
+            abort(HTTPStatus.FORBIDDEN, description="This feature requires a paid plan.")
+        return dump_response(AgentConfigSnapshotRestoreResponse, restored)

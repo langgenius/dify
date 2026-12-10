@@ -1,44 +1,38 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiDownloadLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useCSVDownloader } from 'react-papaparse'
+import { downloadCsv } from '@/utils/csv'
 
 type IResDownloadProps = {
-  isMobile: boolean
+  compact: boolean
   values: Record<string, string>[]
 }
 
-const ResDownload: FC<IResDownloadProps> = ({ isMobile, values }) => {
-  const { t } = useTranslation()
-  const { CSVDownloader, Type } = useCSVDownloader()
+const ResDownload = ({ compact, values }: IResDownloadProps) => {
+  const { t } = useTranslation(['common'])
+
+  const handleDownload = () => {
+    downloadCsv({ data: values, fileName: 'result' })
+  }
+
+  if (compact) {
+    return (
+      <IconButton
+        aria-label={t(($) => $['operation.download'], { ns: 'common' })}
+        onClick={handleDownload}
+      >
+        <span aria-hidden="true" className="i-ri-download-line size-4" />
+      </IconButton>
+    )
+  }
 
   return (
-    <CSVDownloader
-      className="block cursor-pointer"
-      type={Type.Link}
-      filename="result"
-      bom={true}
-      config={{
-        // delimiter: ';',
-      }}
-      data={values}
-    >
-      {isMobile && (
-        <IconButton aria-label={t(($) => $['operation.download'], { ns: 'common' })}>
-          <RiDownloadLine aria-hidden="true" className="size-4" />
-        </IconButton>
-      )}
-      {!isMobile && (
-        <Button>
-          <RiDownloadLine className="size-4" />
-          <span>{t(($) => $['operation.download'], { ns: 'common' })}</span>
-        </Button>
-      )}
-    </CSVDownloader>
+    <Button onClick={handleDownload}>
+      <span aria-hidden="true" className="i-ri-download-line size-4" />
+      <span>{t(($) => $['operation.download'], { ns: 'common' })}</span>
+    </Button>
   )
 }
-export default React.memo(ResDownload)
+export default memo(ResDownload)

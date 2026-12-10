@@ -1,188 +1,128 @@
 'use client'
 import type { MeterTone } from '@langgenius/dify-ui/meter'
-import type { ComponentType, FC, ReactNode } from 'react'
+import type { BillingQuota } from '../quota'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Meter, MeterIndicator, MeterTrack } from '@langgenius/dify-ui/meter'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
-import { Infotip } from '@/app/components/base/infotip'
-import { NUM_INFINITE } from '../config'
+import {
+  UsageCard,
+  UsageCardHeader,
+  UsageCardHelp,
+  UsageCardHint,
+  UsageCardIcon,
+  UsageCardLabel,
+  UsageCardMeter,
+  UsageCardTrack,
+  UsageCardValue,
+} from './usage-card'
 
-type Props = Readonly<{
+type Props = {
   className?: string
-  Icon: ComponentType<{ className?: string }>
+  iconClassName?: string
   name: string
   tooltip?: string
-  usage: number
-  total: number
+  quota: BillingQuota
+  unlimitedText?: string
   unit?: string
-  unitPosition?: 'inline' | 'suffix'
-  resetHint?: string
-  resetInDays?: number
-  hideIcon?: boolean
   // Props for the 50MB threshold display logic
   storageMode?: boolean
   storageThreshold?: number
   storageTooltip?: string
   isSandboxPlan?: boolean
   usageUnknown?: boolean
-}>
+}
 
-const UsageInfo: FC<Props> = ({
+export function UsageInfo({
   className,
-  Icon,
+  iconClassName,
   name,
   tooltip,
-  usage,
-  total,
-  unit,
-  unitPosition = 'suffix',
-  resetHint,
-  resetInDays,
-  hideIcon = false,
+  quota,
+  unlimitedText,
+  unit = '',
   storageMode = false,
   storageThreshold = 50,
   storageTooltip,
   isSandboxPlan = false,
   usageUnknown = false,
-}) => {
-  const { t } = useTranslation()
+}: Props) {
+  const { t } = useTranslation(['billing'])
+  const { usage, limit, resetInDays } = quota
 
-  const isBelowThreshold = !usageUnknown && storageMode && usage < storageThreshold
-  const isSandboxFull = !usageUnknown && storageMode && isSandboxPlan && usage >= storageThreshold
+  const isUnlimited = limit === 'unlimited'
+  const isStorageThresholdShown = !usageUnknown && !isUnlimited && storageMode
+  const isBelowThreshold = isStorageThresholdShown && usage < storageThreshold
+  const isSandboxFull = isStorageThresholdShown && isSandboxPlan && usage >= storageThreshold
+  const storageHelp = isStorageThresholdShown ? storageTooltip : undefined
 
-  // Single source of truth: sandbox full is visually clamped to 100%; all other
-  // determinate cases show the real percent capped at 100. Tone derives from
-  // this, so we never need a separate tone override.
-  const rawPercent = total > 0 ? (usage / total) * 100 : 0
-  const effectivePercent = isSandboxFull ? 100 : Math.min(rawPercent, 100)
-  const tone: MeterTone =
-    effectivePercent >= 100 ? 'error' : effectivePercent >= 80 ? 'warning' : 'neutral'
-
-  const isUnlimited = total === NUM_INFINITE
-  let totalDisplay: string | number = isUnlimited
+  const shownUsage = isSandboxFull ? storageThreshold : usage
+  const shownTotal = isUnlimited
     ? t(($) => $['plansCommon.unlimited'], { ns: 'billing' })
-    : total
-  if (!isUnlimited && unit && unitPosition === 'inline') totalDisplay = `${total}${unit}`
-  const showUnit = !!unit && !isUnlimited && unitPosition === 'suffix'
+    : isSandboxFull
+      ? `${storageThreshold} ${unit}`
+      : `${limit}${unit}`
   const resetText =
-    resetHint ??
-    (typeof resetInDays === 'number'
+    typeof resetInDays === 'number'
       ? t(($) => $['usagePage.resetsIn'], { ns: 'billing', count: resetInDays })
-      : undefined)
+      : undefined
 
-  const rightInfo: ReactNode = resetText ? (
-    <div className="ml-auto flex-1 text-right system-xs-regular text-text-tertiary">
-      {resetText}
-    </div>
-  ) : showUnit ? (
-    <div className="ml-auto system-xs-medium text-text-tertiary">{unit}</div>
-  ) : null
-
-  const usageDisplay: ReactNode = (() => {
-    if (usageUnknown) return <span>--</span>
-
-    if (storageMode) {
-      if (isSandboxFull) {
-        return (
-          <div className="flex items-center gap-1">
-            <span>{storageThreshold}</span>
-            <span className="system-md-regular text-text-quaternary">/</span>
-            <span>
-              {storageThreshold} {unit}
-            </span>
-          </div>
-        )
-      }
-      if (isBelowThreshold) {
-        return (
-          <div className="flex items-center gap-1">
-            <span>&lt; {storageThreshold}</span>
-            {!isSandboxPlan && (
-              <>
-                <span className="system-md-regular text-text-quaternary">/</span>
-                <span>{totalDisplay}</span>
-              </>
-            )}
-            {isSandboxPlan && <span>{unit}</span>}
-          </div>
-        )
-      }
-      return (
-        <div className="flex items-center gap-1">
-          <span>{usage}</span>
-          <span className="system-md-regular text-text-quaternary">/</span>
-          <span>{totalDisplay}</span>
-        </div>
-      )
-    }
-
-    return (
-      <div className="flex items-center gap-1">
-        <span>{usage}</span>
-        <span className="system-md-regular text-text-quaternary">/</span>
-        <span>{totalDisplay}</span>
-      </div>
-    )
-  })()
-
-  const bar: ReactNode = isBelowThreshold ? (
-    // Decorative "< N MB" placeholder — not a meter, not a progressbar.
-    <div aria-hidden="true" className="overflow-hidden rounded-md bg-components-progress-bar-bg">
-      <div
-        className={cn(
-          'h-1 rounded-md bg-progress-bar-indeterminate-stripe',
-          isSandboxPlan ? 'w-full' : 'w-7.5',
-        )}
-      />
-    </div>
-  ) : (
-    <Meter value={effectivePercent} max={100} aria-label={name}>
-      <MeterTrack>
-        <MeterIndicator tone={tone} />
-      </MeterTrack>
-    </Meter>
-  )
-
-  const wrapWithStorageTooltip = (children: ReactNode) => {
-    if (!usageUnknown && storageMode && storageTooltip) {
-      return (
-        <Tooltip>
-          <TooltipTrigger render={<div className="cursor-default">{children}</div>} />
-          <TooltipContent className="w-50 max-w-50">{storageTooltip}</TooltipContent>
-        </Tooltip>
-      )
-    }
-    return children
-  }
+  // Zero count quotas have no remaining capacity; storage keeps its separate limit convention.
+  const isZeroQuota = !storageMode && limit === 0
+  const meterMax = isSandboxFull ? storageThreshold : isUnlimited || limit <= 0 ? 1 : limit
+  const meterValue = isSandboxFull || isZeroQuota ? meterMax : usage
+  const ratio = meterValue / meterMax
+  const tone: MeterTone = ratio >= 1 ? 'error' : ratio >= 0.8 ? 'warning' : 'neutral'
 
   return (
-    <div
-      role="group"
-      aria-label={name}
-      className={cn('flex flex-col gap-2 rounded-xl bg-components-panel-bg p-4', className)}
-    >
-      {!hideIcon && Icon && <Icon className="size-4 text-text-tertiary" />}
-      <dl className="flex flex-col gap-2">
-        <dt className="flex items-center gap-1 system-xs-medium text-text-tertiary">
-          {name}
-          {tooltip && (
-            <Infotip aria-label={tooltip} popupClassName="w-[180px] max-w-[180px]">
-              {tooltip}
-            </Infotip>
-          )}
-        </dt>
-        <dd
-          data-testid="billing-quota-value"
-          className="flex items-center gap-1 system-md-semibold text-text-primary"
-        >
-          {wrapWithStorageTooltip(usageDisplay)}
-          {rightInfo}
-        </dd>
-      </dl>
-      {!usageUnknown && wrapWithStorageTooltip(bar)}
-    </div>
+    <UsageCard className={className}>
+      {iconClassName ? <UsageCardIcon className={iconClassName} /> : null}
+      <UsageCardHeader>
+        <UsageCardLabel>{name}</UsageCardLabel>
+        {tooltip || storageHelp ? (
+          <UsageCardHelp>
+            {tooltip ? <p>{tooltip}</p> : null}
+            {storageHelp ? <p>{storageHelp}</p> : null}
+          </UsageCardHelp>
+        ) : null}
+      </UsageCardHeader>
+      <UsageCardValue>
+        {usageUnknown ? (
+          <span>--</span>
+        ) : isUnlimited ? (
+          <span>{unlimitedText ?? shownTotal}</span>
+        ) : (
+          <div className="flex items-center gap-1">
+            <span>{isBelowThreshold ? `< ${storageThreshold}` : shownUsage}</span>
+            {isBelowThreshold && isSandboxPlan ? (
+              <span>{unit}</span>
+            ) : (
+              <>
+                <span className="system-md-regular text-text-quaternary">/</span>
+                <span>{shownTotal}</span>
+              </>
+            )}
+          </div>
+        )}
+        {resetText ? <UsageCardHint>{resetText}</UsageCardHint> : null}
+      </UsageCardValue>
+      {usageUnknown ? null : isBelowThreshold ? (
+        <UsageCardTrack>
+          <div
+            className={cn(
+              'h-1 rounded-md bg-progress-bar-indeterminate-stripe',
+              isSandboxPlan ? 'w-full' : 'w-7.5',
+            )}
+          />
+        </UsageCardTrack>
+      ) : isUnlimited ? (
+        <UsageCardTrack />
+      ) : (
+        <UsageCardMeter
+          value={meterValue}
+          max={meterMax}
+          tone={tone}
+          aria-valuetext={`${shownUsage} / ${shownTotal}`}
+        />
+      )}
+    </UsageCard>
   )
 }
-export default React.memo(UsageInfo)

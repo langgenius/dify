@@ -1,35 +1,24 @@
 type DocumentProcessingPriority = 'standard' | 'priority' | 'top-priority'
+type WorkflowExecutionSpeed = 'standard' | 'faster' | 'priority'
+
+type PlanQuota = {
+  count: number
+  perMonth: boolean
+}
 
 export type PlanInfo = {
   level: number
   price: number
-  modelProviders: string
-  teamWorkspace: number
+  messageRequest: PlanQuota
+  appRuns: number | 'unlimited'
   teamMembers: number
   buildApps: number
   documents: number
   vectorSpace: string
-  documentsUploadQuota: number
   documentsRequestQuota: number
-  apiRateLimit: number
   documentProcessingPriority: DocumentProcessingPriority
-  logHistory: number
-  messageRequest: number
-  triggerEvents: number
-  annotatedResponse: number
-}
-
-export type UsagePlanInfo = {
-  buildApps: number
-  teamMembers: number
-  annotatedResponse: number
-  documentsUploadQuota: number
-  apiRateLimit: number
-  triggerEvents: number
-  vectorSpace: number
-}
-
-export type UsageResetInfo = {
-  apiRateLimit?: number | null
-  triggerEvents?: number | null
+  triggerEvents: PlanQuota | 'unlimited'
+  workflowExecution: WorkflowExecutionSpeed
+  logHistory: number | 'unlimited'
+  appRequestRateLimit: number
 }

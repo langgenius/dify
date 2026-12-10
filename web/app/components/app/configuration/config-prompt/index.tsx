@@ -1,22 +1,20 @@
 'use client'
-import type { FC } from 'react'
+
+import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
 import type { PromptItem, PromptVariable } from '@/models/debug'
-import type { AppModeEnum } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiAddLine } from '@remixicon/react'
 import { produce } from 'immer'
-import * as React from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
-import AdvancedMessageInput from '@/app/components/app/configuration/config-prompt/advanced-prompt-input'
 import { MAX_PROMPT_MESSAGE_LENGTH } from '@/config'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { PromptRole } from '@/models/debug'
 import { ModelModeType } from '@/types/app'
+import AdvancedMessageInput from './advanced-prompt-input'
 import SimplePromptInput from './simple-prompt-input'
 
 export type IPromptProps = {
-  mode: AppModeEnum
+  mode: ConfigurationAppMode
   promptTemplate: string
   promptVariables: PromptVariable[]
   readonly?: boolean
@@ -27,7 +25,7 @@ export type IPromptProps = {
   onChange?: (prompt: string, promptVariables: PromptVariable[]) => void
 }
 
-const Prompt: FC<IPromptProps> = ({
+const Prompt = ({
   mode,
   promptTemplate,
   promptVariables,
@@ -37,8 +35,8 @@ const Prompt: FC<IPromptProps> = ({
   editorHeight,
   noResize,
   onChange,
-}) => {
-  const { t } = useTranslation()
+}: IPromptProps) => {
+  const { t } = useTranslation(['appDebug'])
 
   const {
     isAdvancedMode,
@@ -47,7 +45,7 @@ const Prompt: FC<IPromptProps> = ({
     modelModeType,
     dataSets,
     hasSetBlockStatus,
-  } = useContext(ConfigContext)
+  } = useDebugConfigurationContext()
 
   const handleMessageTypeChange = (index: number, role: PromptRole) => {
     const newPrompt = produce(currentAdvancedPrompt as PromptItem[], (draft) => {
@@ -102,7 +100,7 @@ const Prompt: FC<IPromptProps> = ({
   }
 
   const isContextMissing = dataSets.length > 0 && !hasSetBlockStatus.context
-  const [isHideContextMissTip, setIsHideContextMissTip] = React.useState(false)
+  const [isHideContextMissTip, setIsHideContextMissTip] = useState(false)
 
   if (!isAdvancedMode) {
     return (
@@ -159,7 +157,7 @@ const Prompt: FC<IPromptProps> = ({
       {modelModeType === ModelModeType.chat &&
         (currentAdvancedPrompt as PromptItem[]).length < MAX_PROMPT_MESSAGE_LENGTH && (
           <Button onClick={handleAddMessage} className="mt-3 w-full">
-            <RiAddLine className="size-4" />
+            <span aria-hidden="true" className="i-ri-add-line size-4" />
             <div>{t(($) => $['promptMode.operation.addMessage'], { ns: 'appDebug' })}</div>
           </Button>
         )}
@@ -167,4 +165,4 @@ const Prompt: FC<IPromptProps> = ({
   )
 }
 
-export default React.memo(Prompt)
+export default memo(Prompt)

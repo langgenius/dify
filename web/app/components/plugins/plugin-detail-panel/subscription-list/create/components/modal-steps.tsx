@@ -1,13 +1,13 @@
 'use client'
+import type { RefObject } from 'react'
 import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
 import type {
   TriggerLogEntity,
   TriggerSubscriptionBuilder,
 } from '@/app/components/workflow/block-selector/types'
-import { RiLoader2Line } from '@remixicon/react'
-import * as React from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BaseForm } from '@/app/components/base/form/components/base'
+import BaseForm from '@/app/components/base/form/components/base/base-form'
 import { FormTypeEnum } from '@/app/components/base/form/types'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'
 import LogViewer from '../../log-viewer'
@@ -41,7 +41,7 @@ type MultiStepsProps = {
 }
 
 export const MultiSteps = ({ currentStep }: MultiStepsProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['pluginTrigger'])
   return (
     <div className="mb-6 flex w-1/3 items-center gap-2">
       <StatusStep
@@ -59,7 +59,7 @@ export const MultiSteps = ({ currentStep }: MultiStepsProps) => {
 
 type VerifyStepContentProps = {
   apiKeyCredentialsSchema: SchemaItem[]
-  apiKeyCredentialsFormRef: React.RefObject<FormRefObject | null>
+  apiKeyCredentialsFormRef: RefObject<FormRefObject | null>
   onChange: () => void
 }
 
@@ -85,14 +85,14 @@ export const VerifyStepContent = ({
 }
 
 type SubscriptionFormProps = {
-  subscriptionFormRef: React.RefObject<FormRefObject | null>
+  subscriptionFormRef: RefObject<FormRefObject | null>
   endpoint?: string
 }
 
 const SubscriptionForm = ({ subscriptionFormRef, endpoint }: SubscriptionFormProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['pluginTrigger'])
 
-  const formSchemas = React.useMemo(
+  const formSchemas = useMemo(
     () => [
       {
         name: 'subscription_name',
@@ -128,7 +128,7 @@ const SubscriptionForm = ({ subscriptionFormRef, endpoint }: SubscriptionFormPro
   )
 }
 
-const normalizeFormType = (type: FormTypeEnum | string): FormTypeEnum => {
+const normalizeFormType = (type: string): FormTypeEnum => {
   if (Object.values(FormTypeEnum).includes(type as FormTypeEnum)) return type as FormTypeEnum
 
   const TYPE_MAP: Record<string, FormTypeEnum> = {
@@ -146,7 +146,7 @@ const normalizeFormType = (type: FormTypeEnum | string): FormTypeEnum => {
 
 type AutoParametersFormProps = {
   schemas: SchemaItem[]
-  formRef: React.RefObject<FormRefObject | null>
+  formRef: RefObject<FormRefObject | null>
   pluginId: string
   provider: string
   credentialId: string
@@ -159,12 +159,10 @@ const AutoParametersForm = ({
   provider,
   credentialId,
 }: AutoParametersFormProps) => {
-  const formSchemas = React.useMemo(
+  const formSchemas = useMemo(
     () =>
       schemas.map((schema) => {
-        const normalizedType = normalizeFormType(
-          (schema.type || FormTypeEnum.textInput) as FormTypeEnum | string,
-        )
+        const normalizedType = normalizeFormType(schema.type || FormTypeEnum.textInput)
         return {
           ...schema,
           tooltip: schema.description,
@@ -203,7 +201,7 @@ const AutoParametersForm = ({
 
 type ManualPropertiesSectionProps = {
   schemas: SchemaItem[]
-  formRef: React.RefObject<FormRefObject | null>
+  formRef: RefObject<FormRefObject | null>
   onChange: () => void
   logs: TriggerLogEntity[]
   pluginName: string
@@ -216,9 +214,9 @@ const ManualPropertiesSection = ({
   logs,
   pluginName,
 }: ManualPropertiesSectionProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['pluginTrigger'])
 
-  const formSchemas = React.useMemo(
+  const formSchemas = useMemo(
     () =>
       schemas.map((schema) => ({
         ...schema,
@@ -250,7 +248,7 @@ const ManualPropertiesSection = ({
 
         <div className="mb-1 flex items-center justify-center gap-1 rounded-lg bg-background-section p-3">
           <div className="size-3.5">
-            <RiLoader2Line className="size-full animate-spin" />
+            <span aria-hidden="true" className="i-ri-loader-2-line size-full animate-spin" />
           </div>
           <div className="system-xs-regular text-text-tertiary">
             {t(($) => $['modal.manual.logs.loading'], { ns: 'pluginTrigger', pluginName })}
@@ -265,11 +263,11 @@ const ManualPropertiesSection = ({
 type ConfigurationStepContentProps = {
   createType: SupportedCreationMethods
   subscriptionBuilder?: TriggerSubscriptionBuilder
-  subscriptionFormRef: React.RefObject<FormRefObject | null>
+  subscriptionFormRef: RefObject<FormRefObject | null>
   autoCommonParametersSchema: SchemaItem[]
-  autoCommonParametersFormRef: React.RefObject<FormRefObject | null>
+  autoCommonParametersFormRef: RefObject<FormRefObject | null>
   manualPropertiesSchema: SchemaItem[]
-  manualPropertiesFormRef: React.RefObject<FormRefObject | null>
+  manualPropertiesFormRef: RefObject<FormRefObject | null>
   onManualPropertiesChange: () => void
   logs: TriggerLogEntity[]
   pluginId: string

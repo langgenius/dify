@@ -1,8 +1,9 @@
 import { useTranslation } from 'react-i18next'
-import { IndexMethodEnum, RetrievalSearchMethodEnum } from '../types'
+import { IndexingType as IndexMethodEnum } from '@/models/datasets'
+import { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
 
 export const useSettingsDisplay = () => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['dataset', 'datasetCreation', 'datasetSettings'])
 
   return {
     [IndexMethodEnum.QUALIFIED]: t(($) => $['stepTwo.qualified'], { ns: 'datasetCreation' }),

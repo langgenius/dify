@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Node, NodeOutPutVar, Var } from '../../../types'
 import type {
   Condition,
@@ -17,14 +16,15 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
-  SelectContent,
   SelectItem,
   SelectItemText,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import { RiAddLine } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '../../../types'
 import { useGetAvailableVars } from '../../variable-assigner/hooks'
@@ -32,7 +32,7 @@ import { SUB_VARIABLES } from './../default'
 import ConditionAdd from './condition-add'
 import ConditionList from './condition-list'
 
-type Props = Readonly<{
+type Props = {
   isSubVariable?: boolean
   conditionId?: string
   conditions: Condition[]
@@ -49,9 +49,11 @@ type Props = Readonly<{
   nodeId: string
   availableNodes: Node[]
   availableVars: NodeOutPutVar[]
-}>
+}
 
-const ConditionWrap: FC<Props> = ({
+export type ConditionWrapProps = Props
+
+const ConditionWrap = ({
   isSubVariable,
   conditionId,
   conditions,
@@ -68,8 +70,8 @@ const ConditionWrap: FC<Props> = ({
   handleToggleSubVariableConditionLogicalOperator,
   availableNodes = [],
   availableVars = [],
-}) => {
-  const { t } = useTranslation()
+}: Props) => {
+  const { t } = useTranslation(['workflowLogic'])
 
   const getAvailableVars = useGetAvailableVars()
 
@@ -115,16 +117,17 @@ const ConditionWrap: FC<Props> = ({
                 }
                 isSubVariable={isSubVariable}
                 availableVars={availableVars}
+                renderConditionWrap={renderConditionWrap}
               />
             </div>
           )}
 
           <div
             className={cn(
-              'flex items-center justify-between pr-7.5',
+              'flex items-center justify-between pe-7.5',
               !conditions.length && !isSubVariable && 'mt-1',
               !conditions.length && isSubVariable && 'mt-2',
-              conditions.length > 1 && !isSubVariable && 'ml-15',
+              conditions.length > 1 && !isSubVariable && 'ms-15',
             )}
           >
             {isSubVariable ? (
@@ -141,17 +144,23 @@ const ConditionWrap: FC<Props> = ({
                   className="border-0 bg-transparent p-0 hover:bg-transparent focus-visible:bg-transparent [&>*:last-child]:hidden"
                 >
                   <Button size="small" disabled={readOnly}>
-                    <RiAddLine className="size-3.5" />
-                    {t(($) => $['nodes.ifElse.addSubVariable'], { ns: 'workflow' })}
+                    <span aria-hidden="true" className="i-ri-add-line size-3.5" />
+                    {t(($) => $['nodes.ifElse.addSubVariable'], { ns: 'workflowLogic' })}
                   </Button>
                 </SelectTrigger>
-                <SelectContent popupClassName="w-[165px]" listClassName="max-h-none p-1">
-                  {subVarOptions.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      <SelectItemText>{option.name}</SelectItemText>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
+                <SelectPortal>
+                  <SelectPositioner>
+                    <SelectPopup className="w-41.25">
+                      <SelectList className="max-h-none p-1">
+                        {subVarOptions.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            <SelectItemText>{option.name}</SelectItemText>
+                          </SelectItem>
+                        ))}
+                      </SelectList>
+                    </SelectPopup>
+                  </SelectPositioner>
+                </SelectPortal>
               </Select>
             ) : (
               <ConditionAdd
@@ -167,4 +176,10 @@ const ConditionWrap: FC<Props> = ({
   )
 }
 
-export default React.memo(ConditionWrap)
+const MemoConditionWrap = memo(ConditionWrap)
+
+function renderConditionWrap(props: ConditionWrapProps) {
+  return <MemoConditionWrap {...props} />
+}
+
+export default MemoConditionWrap

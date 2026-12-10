@@ -2,6 +2,7 @@ from collections.abc import Generator
 from datetime import timedelta
 from typing import override
 
+from azure.core.exceptions import ResourceNotFoundError
 from azure.identity import ChainedTokenCredential, DefaultAzureCredential
 from azure.storage.blob import AccountSasPermissions, BlobServiceClient, ResourceTypes, generate_account_sas
 
@@ -82,14 +83,28 @@ class AzureBlobStorage(BaseStorage):
         return blob.exists()
 
     @override
-    def delete(self, filename: str):
+    def delete(self, filename: str) -> None:
         if not self.bucket_name:
             return
 
         client = self._sync_client()
 
-        blob_container = client.get_container_client(container=self.bucket_name)
-        blob_container.delete_blob(filename)
+        try:
+            blob_container = client.get_container_client(container=self.bucket_name)
+            blob_container.delete_blob(filename)
+        except ResourceNotFoundError:
+            # Storage deletion is idempotent. Callers use it for retryable
+            # compensation after an ambiguous provisioning response.
+            return
+
+    @override
+    def scan(self, path: str, files: bool = True, directories: bool = False) -> list[str]:
+        if not self.bucket_name:
+            raise ValueError("Azure bucket name is not configured.")
+        container = self._sync_client().get_container_client(container=self.bucket_name)
+        # ItemPaged follows continuation tokens automatically.
+        keys = (blob.name for blob in container.list_blobs(name_starts_with=path))
+        return self._filter_scan_keys(keys, files, directories)
 
     def _sync_client(self):
         if self.account_key == "managedidentity":

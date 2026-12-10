@@ -1,35 +1,35 @@
-import type { GetAccountProfileResponse } from '@dify/contracts/api/console/account/types.gen'
 import type { UserProfileWithMeta } from './client'
+import { ORPCError } from '@orpc/client'
 import { queryOptions } from '@tanstack/react-query'
-import {
-  getServerConsoleRequestHeaders,
-  resolveServerConsoleApiUrl,
-  serverConsoleQuery,
-} from '@/service/server'
+import { redirect } from '@/next/navigation'
+import { consoleClient, consoleQuery } from '@/service/console'
+import { getBootstrapRedirectPath } from '@/service/http-error'
+import '@/service/console/server'
 
-const ACCOUNT_PROFILE_PATH = '/account/profile'
+export const redirectForBootstrapError = (error: unknown) => {
+  if (!(error instanceof ORPCError)) return
+  const destination = getBootstrapRedirectPath(error.code)
+  if (destination) redirect(destination)
+}
 
 export const serverUserProfileQueryOptions = () =>
-  queryOptions<UserProfileWithMeta>({
-    queryKey: serverConsoleQuery.account.profile.get.queryKey(),
-    queryFn: async () => {
-      const profileUrl = resolveServerConsoleApiUrl(ACCOUNT_PROFILE_PATH)
-      if (!profileUrl) throw new Error('Server account profile URL is not configured')
-
-      const response = await fetch(profileUrl, {
-        method: 'GET',
-        headers: await getServerConsoleRequestHeaders(),
-        cache: 'no-store',
+  queryOptions({
+    queryKey: consoleQuery.account.profile.get.key({ type: 'query' }),
+    queryFn: async ({ signal }): Promise<UserProfileWithMeta> => {
+      let responseHeaders: Headers | undefined
+      const profile = await consoleClient.account.profile.get(undefined, {
+        signal,
+        context: {
+          onResponseHeaders: (headers) => {
+            responseHeaders = headers
+          },
+        },
       })
-
-      if (!response.ok) throw response
-
-      const profile: GetAccountProfileResponse = await response.clone().json()
       return {
         profile,
         meta: {
-          currentVersion: response.headers.get('x-version'),
-          currentEnv: response.headers.get('x-env'),
+          currentVersion: responseHeaders?.get('x-version') ?? null,
+          currentEnv: responseHeaders?.get('x-env') ?? null,
         },
       }
     },

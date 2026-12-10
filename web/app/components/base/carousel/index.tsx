@@ -1,216 +1,172 @@
-/* oxlint-disable eslint-react/set-state-in-effect */
-import type { UseEmblaCarouselType } from 'embla-carousel-react'
+import type { ComponentProps, HTMLAttributes, ReactNode, Ref } from 'react'
+import type { CarouselApi, CarouselContextValue, CarouselProps } from './context'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import Autoplay from 'embla-carousel-autoplay'
 import Fade from 'embla-carousel-fade'
 import useEmblaCarousel from 'embla-carousel-react'
-import * as React from 'react'
+import { useCallback, useImperativeHandle, useSyncExternalStore } from 'react'
+import { CarouselContext, useCarousel } from './context'
 
-type CarouselApi = UseEmblaCarouselType[1]
-type UseCarouselParameters = Parameters<typeof useEmblaCarousel>
-type CarouselOptions = UseCarouselParameters[0]
-type CarouselPlugin = UseCarouselParameters[1]
+const getSelectedIndex = (api: NonNullable<CarouselApi>) => api.selectedScrollSnap()
+const getCanScrollPrev = (api: NonNullable<CarouselApi>) => api.canScrollPrev()
+const getCanScrollNext = (api: NonNullable<CarouselApi>) => api.canScrollNext()
 
-type CarouselProps = Readonly<{
-  opts?: CarouselOptions
-  plugins?: CarouselPlugin
-  orientation?: 'horizontal' | 'vertical'
-}>
-
-type CarouselContextValue = {
-  carouselRef: ReturnType<typeof useEmblaCarousel>[0]
-  api: ReturnType<typeof useEmblaCarousel>[1]
-  scrollPrev: () => void
-  scrollNext: () => void
-  selectedIndex: number
-  canScrollPrev: boolean
-  canScrollNext: boolean
-} & CarouselProps
-
-const CarouselContext = React.createContext<CarouselContextValue | null>(null)
-
-function useCarousel() {
-  const context = React.useContext(CarouselContext)
-
-  if (!context) throw new Error('useCarousel must be used within a <Carousel />')
-
-  return context
+function useEmblaValue<T>(
+  api: CarouselApi,
+  getValue: (api: NonNullable<CarouselApi>) => T,
+  fallback: T,
+): T {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (!api) return () => {}
+      api.on('reInit', onStoreChange)
+      api.on('select', onStoreChange)
+      return () => {
+        api.off('reInit', onStoreChange)
+        api.off('select', onStoreChange)
+      }
+    },
+    [api],
+  )
+  const getSnapshot = useCallback(() => (api ? getValue(api) : fallback), [api, fallback, getValue])
+  return useSyncExternalStore(subscribe, getSnapshot, () => fallback)
 }
 
-type TCarousel = {
-  Content: typeof CarouselContent
-  Item: typeof CarouselItem
-  Previous: typeof CarouselPrevious
-  Next: typeof CarouselNext
-  Dot: typeof CarouselDot
-  Plugin: typeof CarouselPlugins
-} & React.ForwardRefExoticComponent<
-  React.HTMLAttributes<HTMLDivElement> & CarouselProps & React.RefAttributes<CarouselContextValue>
->
+function Carousel({
+  ref,
+  orientation = 'horizontal',
+  opts,
+  plugins,
+  className,
+  children,
+  ...props
+}: HTMLAttributes<HTMLDivElement> & CarouselProps & { ref?: Ref<CarouselContextValue> }) {
+  const direction = useDirection()
+  const [carouselRef, api] = useEmblaCarousel(
+    { direction, ...opts, axis: orientation === 'horizontal' ? 'x' : 'y' },
+    plugins,
+  )
+  const selectedIndex = useEmblaValue(api, getSelectedIndex, 0)
+  const canScrollPrev = useEmblaValue(api, getCanScrollPrev, false)
+  const canScrollNext = useEmblaValue(api, getCanScrollNext, false)
 
-const Carousel: TCarousel = React.forwardRef(
-  ({ orientation = 'horizontal', opts, plugins, className, children, ...props }, ref) => {
-    const [carouselRef, api] = useEmblaCarousel(
-      { ...opts, axis: orientation === 'horizontal' ? 'x' : 'y' },
-      plugins,
-    )
-    const [canScrollPrev, setCanScrollPrev] = React.useState(false)
-    const [canScrollNext, setCanScrollNext] = React.useState(false)
-    const [selectedIndex, setSelectedIndex] = React.useState(0)
+  const scrollPrev = useCallback(() => {
+    api?.scrollPrev()
+  }, [api])
 
-    const scrollPrev = React.useCallback(() => {
-      api?.scrollPrev()
-    }, [api])
+  const scrollNext = useCallback(() => {
+    api?.scrollNext()
+  }, [api])
 
-    const scrollNext = React.useCallback(() => {
-      api?.scrollNext()
-    }, [api])
+  useImperativeHandle(ref, () => ({
+    carouselRef,
+    api,
+    opts,
+    orientation,
+    scrollPrev,
+    scrollNext,
+    selectedIndex,
+    canScrollPrev,
+    canScrollNext,
+  }))
 
-    React.useEffect(() => {
-      if (!api) return
+  return (
+    <CarouselContext
+      value={{
+        carouselRef,
+        api,
+        opts,
+        orientation,
+        scrollPrev,
+        scrollNext,
+        selectedIndex,
+        canScrollPrev,
+        canScrollNext,
+      }}
+    >
+      <div
+        ref={carouselRef}
+        // onKeyDownCapture={handleKeyDown}
+        className={cn('relative overflow-hidden', className)}
+        role="region"
+        aria-roledescription="carousel"
+        {...props}
+      >
+        {children}
+      </div>
+    </CarouselContext>
+  )
+}
 
-      const onSelect = (api: CarouselApi) => {
-        if (!api) return
+function CarouselContent({ ref, className, ...props }: ComponentProps<'div'>) {
+  const { orientation } = useCarousel()
 
-        setSelectedIndex(api.selectedScrollSnap())
-        setCanScrollPrev(api.canScrollPrev())
-        setCanScrollNext(api.canScrollNext())
-      }
+  return (
+    <div
+      ref={ref}
+      className={cn('flex', orientation === 'vertical' && 'flex-col', className)}
+      {...props}
+    />
+  )
+}
 
-      onSelect(api)
-      api.on('reInit', onSelect)
-      api.on('select', onSelect)
+function CarouselItem({ ref, className, ...props }: ComponentProps<'div'>) {
+  return (
+    <div
+      ref={ref}
+      role="group"
+      aria-roledescription="slide"
+      className={cn('min-w-0 shrink-0 grow-0 basis-full', className)}
+      {...props}
+    />
+  )
+}
 
-      return () => {
-        api?.off('select', onSelect)
-      }
-    }, [api])
+type CarouselActionProps = {
+  ref?: Ref<HTMLButtonElement>
+  children?: ReactNode
+} & Omit<HTMLAttributes<HTMLButtonElement>, 'disabled' | 'onClick'>
 
-    React.useImperativeHandle(ref, () => ({
-      carouselRef,
-      api,
-      opts,
-      orientation,
-      scrollPrev,
-      scrollNext,
-      selectedIndex,
-      canScrollPrev,
-      canScrollNext,
-    }))
+function CarouselPrevious({ ref, children, ...props }: CarouselActionProps) {
+  const { scrollPrev, canScrollPrev } = useCarousel()
 
+  return (
+    <button ref={ref} {...props} disabled={!canScrollPrev} onClick={scrollPrev}>
+      {children}
+    </button>
+  )
+}
+
+function CarouselNext({ ref, children, ...props }: CarouselActionProps) {
+  const { scrollNext, canScrollNext } = useCarousel()
+
+  return (
+    <button ref={ref} {...props} disabled={!canScrollNext} onClick={scrollNext}>
+      {children}
+    </button>
+  )
+}
+
+function CarouselDot({ ref, children, ...props }: CarouselActionProps) {
+  const { api, selectedIndex } = useCarousel()
+
+  return api?.slideNodes().map((_, index) => {
     return (
-      <CarouselContext.Provider
-        value={{
-          carouselRef,
-          api,
-          opts,
-          orientation,
-          scrollPrev,
-          scrollNext,
-          selectedIndex,
-          canScrollPrev,
-          canScrollNext,
+      <button
+        key={index}
+        ref={ref}
+        {...props}
+        data-state={index === selectedIndex ? 'active' : 'inactive'}
+        onClick={() => {
+          api.scrollTo(index)
         }}
       >
-        <div
-          ref={carouselRef}
-          // onKeyDownCapture={handleKeyDown}
-          className={cn('relative overflow-hidden', className)}
-          role="region"
-          aria-roledescription="carousel"
-          {...props}
-        >
-          {children}
-        </div>
-      </CarouselContext.Provider>
-    )
-  },
-) as TCarousel
-Carousel.displayName = 'Carousel'
-
-const CarouselContent = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
-  ({ className, ...props }, ref) => {
-    const { orientation } = useCarousel()
-
-    return (
-      <div
-        ref={ref}
-        className={cn('flex', orientation === 'vertical' && 'flex-col', className)}
-        {...props}
-      />
-    )
-  },
-)
-CarouselContent.displayName = 'CarouselContent'
-
-const CarouselItem = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
-  ({ className, ...props }, ref) => {
-    return (
-      <div
-        ref={ref}
-        role="group"
-        aria-roledescription="slide"
-        className={cn('min-w-0 shrink-0 grow-0 basis-full', className)}
-        {...props}
-      />
-    )
-  },
-)
-CarouselItem.displayName = 'CarouselItem'
-
-type CarouselActionProps = Readonly<{
-  children?: React.ReactNode
-}> &
-  Omit<React.HTMLAttributes<HTMLButtonElement>, 'disabled' | 'onClick'>
-
-const CarouselPrevious = React.forwardRef<HTMLButtonElement, CarouselActionProps>(
-  ({ children, ...props }, ref) => {
-    const { scrollPrev, canScrollPrev } = useCarousel()
-
-    return (
-      <button ref={ref} {...props} disabled={!canScrollPrev} onClick={scrollPrev}>
         {children}
       </button>
     )
-  },
-)
-CarouselPrevious.displayName = 'CarouselPrevious'
-
-const CarouselNext = React.forwardRef<HTMLButtonElement, CarouselActionProps>(
-  ({ children, ...props }, ref) => {
-    const { scrollNext, canScrollNext } = useCarousel()
-
-    return (
-      <button ref={ref} {...props} disabled={!canScrollNext} onClick={scrollNext}>
-        {children}
-      </button>
-    )
-  },
-)
-CarouselNext.displayName = 'CarouselNext'
-
-const CarouselDot = React.forwardRef<HTMLButtonElement, CarouselActionProps>(
-  ({ children, ...props }, ref) => {
-    const { api, selectedIndex } = useCarousel()
-
-    return api?.slideNodes().map((_, index) => {
-      return (
-        <button
-          key={index}
-          ref={ref}
-          {...props}
-          data-state={index === selectedIndex ? 'active' : 'inactive'}
-          onClick={() => {
-            api.scrollTo(index)
-          }}
-        >
-          {children}
-        </button>
-      )
-    })
-  },
-)
-CarouselDot.displayName = 'CarouselDot'
+  })
+}
 
 const CarouselPlugins = {
   Autoplay,
@@ -224,4 +180,4 @@ Carousel.Next = CarouselNext
 Carousel.Dot = CarouselDot
 Carousel.Plugin = CarouselPlugins
 
-export { Carousel, useCarousel }
+export { Carousel }

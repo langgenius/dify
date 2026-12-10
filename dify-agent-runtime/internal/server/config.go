@@ -1,9 +1,11 @@
 package server
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -21,12 +23,17 @@ const (
 	DefaultTerminateGraceSeconds         = 10.0
 	DefaultGCIntervalSeconds             = 60.0
 	DefaultGCFinishedJobRetentionSeconds = 300.0
-	DefaultPollInterval                  = 50 * time.Millisecond
+	DefaultPollInterval                  = 5 * time.Millisecond
+	DefaultMaxPollInterval               = 50 * time.Millisecond
 	DefaultPipeMonitorInterval           = 1 * time.Second
 	DefaultPipeReadyTimeout              = 10 * time.Second
 	DefaultSQLiteBusyTimeoutMs           = 5000
 	DefaultAuthTokenEnv                  = "SHELLCTL_AUTH_TOKEN"
 	HealthStatus                         = "ok"
+	DefaultSnapshotTimeoutSeconds        = 45.0
+	SnapshotTimeoutEnv                   = "SHELLCTL_SNAPSHOT_TIMEOUT"
+	defaultWorkspaceDir                  = "/workspace"
+	workspaceDirEnv                      = "SHELLCTL_WORKSPACE_DIR"
 )
 
 // Config holds runtime configuration for the shellctl server.
@@ -49,18 +56,30 @@ type Config struct {
 	MaxOutputLimitBytes          int
 	DefaultTerminateGraceSeconds float64
 	PollInterval                 time.Duration
+	MaxPollInterval              time.Duration
 	PipeMonitorInterval          time.Duration
 	PipeReadyTimeout             time.Duration
 	SQLiteBusyTimeoutMs          int
 	SanitizePtyCommand           []string
 	RunnerExitCommand            []string
+	SnapshotTimeout              time.Duration
+	WorkspaceDir                 string
 }
 
 // DefaultConfig returns a Config with sensible defaults.
-func DefaultConfig() *Config {
+func DefaultConfig() (*Config, error) {
 	homeDir, _ := os.UserHomeDir()
 	stateDir := defaultStateDir()
 	runtimeDir := filepath.Join(stateDir, "runtime")
+
+	snapshotTimeout, err := parseSnapshotTimeout(os.Getenv(SnapshotTimeoutEnv))
+	if err != nil {
+		return nil, err
+	}
+	workspaceDir := os.Getenv(workspaceDirEnv)
+	if workspaceDir == "" {
+		workspaceDir = defaultWorkspaceDir
+	}
 
 	cfg := &Config{
 		Listen:                       DefaultListen,
@@ -80,11 +99,14 @@ func DefaultConfig() *Config {
 		MaxOutputLimitBytes:          MaxOutputLimitBytes,
 		DefaultTerminateGraceSeconds: DefaultTerminateGraceSeconds,
 		PollInterval:                 DefaultPollInterval,
+		MaxPollInterval:              DefaultMaxPollInterval,
 		PipeMonitorInterval:          DefaultPipeMonitorInterval,
 		PipeReadyTimeout:             DefaultPipeReadyTimeout,
 		SQLiteBusyTimeoutMs:          DefaultSQLiteBusyTimeoutMs,
 		SanitizePtyCommand:           []string{"shellctl-sanitize-pty"},
 		RunnerExitCommand:            []string{"shellctl-runner-exit"},
+		SnapshotTimeout:              snapshotTimeout,
+		WorkspaceDir:                 workspaceDir,
 	}
 
 	// Auth token from environment if not set explicitly
@@ -92,7 +114,7 @@ func DefaultConfig() *Config {
 		cfg.AuthToken = os.Getenv(DefaultAuthTokenEnv)
 	}
 
-	return cfg
+	return cfg, nil
 }
 
 // JobsDir returns the path to the jobs artifact directory.
@@ -115,6 +137,11 @@ func (c *Config) RunnerPath() string {
 	return filepath.Join(c.RuntimeDir, "bin", "shellctl-runner")
 }
 
+// ProxySocket returns the path to the shared UDS reverse proxy socket.
+func (c *Config) ProxySocket() string {
+	return filepath.Join(c.RuntimeDir, "proxy.sock")
+}
+
 func defaultStateDir() string {
 	if runtime.GOOS == "darwin" {
 		home, _ := os.UserHomeDir()
@@ -125,4 +152,19 @@ func defaultStateDir() string {
 	}
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".local", "share", "shellctl")
+}
+
+func parseSnapshotTimeout(raw string) (time.Duration, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return time.Duration(DefaultSnapshotTimeoutSeconds * float64(time.Second)), nil
+	}
+	timeout, err := time.ParseDuration(trimmed)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", SnapshotTimeoutEnv, err)
+	}
+	if timeout <= 0 {
+		return 0, fmt.Errorf("%s: must be positive, got %q", SnapshotTimeoutEnv, trimmed)
+	}
+	return timeout, nil
 }

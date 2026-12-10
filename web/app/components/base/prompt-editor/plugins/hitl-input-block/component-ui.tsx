@@ -1,14 +1,11 @@
 'use client'
-import type { FC } from 'react'
-import type { WorkflowNodesMap } from '../workflow-variable-block/node'
+import type { WorkflowNodesMap } from '../../types'
 import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/types'
 import type { Type } from '@/app/components/workflow/nodes/llm/types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   createDefaultParagraphFormInput,
@@ -16,7 +13,6 @@ import {
   isParagraphFormInput,
   isSelectFormInput,
 } from '@/app/components/workflow/nodes/human-input/types'
-import { VariableX } from '../../../icons/src/vender/workflow'
 import InputField from './input-field'
 import VariableBlock from './variable-block'
 
@@ -38,7 +34,7 @@ type HITLInputComponentUIProps = {
   readonly?: boolean
 }
 
-const HITLInputComponentUI: FC<HITLInputComponentUIProps> = ({
+const HITLInputComponentUI = ({
   nodeId,
   varName,
   formInput,
@@ -52,28 +48,31 @@ const HITLInputComponentUI: FC<HITLInputComponentUIProps> = ({
   conversationVariables,
   ragVariables,
   readonly,
-}) => {
-  const { t } = useTranslation()
+}: HITLInputComponentUIProps) => {
+  const { t } = useTranslation(['appDebug', 'common', 'workflow', 'workflowHumanInput'])
   const resolvedFormInput = formInput || createDefaultParagraphFormInput(varName)
   const paragraphDefault = isParagraphFormInput(resolvedFormInput)
     ? resolvedFormInput.default
     : null
-  const [isShowEditModal, { setTrue: showEditModal, setFalse: hideEditModal }] = useBoolean(false)
-
-  useEffect(() => {
-    if (readonly) hideEditModal()
-  }, [hideEditModal, readonly])
+  const [isShowEditModal, setIsShowEditModal] = useState(false)
+  const hideEditModal = useCallback(() => setIsShowEditModal(false), [])
+  const [prevReadonly, setPrevReadonly] = useState(readonly)
+  if (prevReadonly !== readonly) {
+    setPrevReadonly(readonly)
+    if (readonly) setIsShowEditModal(false)
+  }
 
   // Lexical delegate the click make it unable to add click by the method of react
   const editBtnRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const editBtn = editBtnRef.current
-    if (editBtn) editBtn.addEventListener('click', showEditModal)
+    const handleEditClick = () => setIsShowEditModal(true)
+    if (editBtn) editBtn.addEventListener('click', handleEditClick)
 
     return () => {
-      if (editBtn) editBtn.removeEventListener('click', showEditModal)
+      if (editBtn) editBtn.removeEventListener('click', handleEditClick)
     }
-  }, [showEditModal])
+  }, [readonly])
 
   const removeBtnRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -84,7 +83,7 @@ const HITLInputComponentUI: FC<HITLInputComponentUIProps> = ({
     return () => {
       if (removeBtn) removeBtn.removeEventListener('click', removeHandler)
     }
-  }, [onRemove, varName])
+  }, [onRemove, varName, readonly])
 
   const handleChange = useCallback(
     (newPayload: FormInputItem) => {
@@ -124,7 +123,7 @@ const HITLInputComponentUI: FC<HITLInputComponentUIProps> = ({
 
     if (isSelectFormInput(resolvedFormInput)) {
       if (resolvedFormInput.option_source.type === 'variable')
-        return t(($) => $[`${i18nPrefix}.variable`], { ns: 'workflow' })
+        return t(($) => $[`${i18nPrefix}.variable`], { ns: 'workflowHumanInput' })
       return resolvedFormInput.option_source.value.join(', ') || inputTypeLabel
     }
 
@@ -132,16 +131,16 @@ const HITLInputComponentUI: FC<HITLInputComponentUIProps> = ({
   }, [inputTypeLabel, paragraphDefault?.value, resolvedFormInput, t])
 
   return (
-    <div className="group relative flex h-8 w-full items-center rounded-lg border-[1.5px] border-components-input-border-active bg-background-default-hover pr-0.5 pl-1.5 select-none">
-      <div className="absolute -top-3 left-2.5">
+    <div className="group relative flex h-8 w-full items-center rounded-lg border-[1.5px] border-components-input-border-active bg-background-default-hover ps-1.5 pe-0.5 select-none">
+      <div className="absolute inset-s-2.5 -top-3">
         <div className="absolute bottom-1 h-[1.5px] w-full bg-background-default-subtle"></div>
         <div className="relative flex items-center space-x-0.5 px-1 text-text-accent-light-mode-only">
-          <VariableX className="size-3" />
+          <span aria-hidden className="i-custom-vender-workflow-variable-x size-3" />
           <div className="system-xs-medium">{varName}</div>
         </div>
       </div>
 
-      <div className="flex w-full items-center gap-x-2 pr-5">
+      <div className="flex w-full items-center gap-x-2 pe-5">
         <div className="min-w-0 grow">
           {variableSelector ? (
             <VariableBlock
@@ -183,27 +182,26 @@ const HITLInputComponentUI: FC<HITLInputComponentUIProps> = ({
         )}
       </div>
 
-      {isShowEditModal && (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open) hideEditModal()
-          }}
-        >
-          <DialogContent className="w-full max-w-93 overflow-hidden! border-none p-0! text-left align-middle">
-            <InputField
-              nodeId={nodeId}
-              isEdit
-              payload={formInput}
-              unavailableVariableNames={unavailableVariableNames}
-              onChange={handleChange}
-              onCancel={hideEditModal}
-            />
-          </DialogContent>
-        </Dialog>
-      )}
+      <Dialog
+        open={isShowEditModal}
+        disablePointerDismissal
+        onOpenChange={(open) => {
+          if (!open) hideEditModal()
+        }}
+      >
+        <DialogContent className="w-93">
+          <InputField
+            nodeId={nodeId}
+            isEdit
+            payload={formInput}
+            unavailableVariableNames={unavailableVariableNames}
+            onChange={handleChange}
+            onCancel={hideEditModal}
+          />
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
 
-export default React.memo(HITLInputComponentUI)
+export default memo(HITLInputComponentUI)

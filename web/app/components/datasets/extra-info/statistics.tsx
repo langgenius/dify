@@ -1,7 +1,6 @@
-import type { RelatedAppResponse } from '@/models/datasets'
+import type { RelatedAppListResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiInformation2Line } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import LinkedAppsPanel from '@/app/components/base/linked-apps-panel'
 import NoLinkedAppsPanel from '../no-linked-apps-panel'
@@ -9,11 +8,11 @@ import NoLinkedAppsPanel from '../no-linked-apps-panel'
 type StatisticsProps = {
   expand: boolean
   documentCount?: number
-  relatedApps?: RelatedAppResponse
+  relatedApps?: RelatedAppListResponse
 }
 
 const Statistics = ({ expand, documentCount, relatedApps }: StatisticsProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common'])
 
   const relatedAppsTotal = relatedApps?.total
   const hasRelatedApps = relatedApps?.data && relatedApps.data.length > 0
@@ -42,21 +41,22 @@ const Statistics = ({ expand, documentCount, relatedApps }: StatisticsProps) => 
             render={
               <button
                 type="button"
-                className="flex max-w-full cursor-pointer items-center gap-x-0.5 rounded-sm system-2xs-medium-uppercase text-text-tertiary outline-hidden hover:text-text-secondary focus-visible:ring-1 focus-visible:ring-components-input-border-hover"
+                className="flex max-w-full items-center gap-x-0.5 rounded-sm system-2xs-medium-uppercase text-text-tertiary hover:text-text-secondary"
               >
                 <span className="truncate">
                   {t(($) => $['datasetMenus.relatedApp'], { ns: 'common' })}
                 </span>
-                <RiInformation2Line className="size-3 shrink-0" />
+                <span aria-hidden="true" className="i-ri-information-2-line size-3 shrink-0" />
               </button>
             }
           />
           <PopoverContent
-            placement="top-start"
-            popupClassName="border-0 bg-transparent p-0 shadow-none"
+            side="top"
+            align="start"
+            className="border-0 bg-transparent p-0 shadow-none"
           >
             {hasRelatedApps ? (
-              <LinkedAppsPanel relatedApps={relatedApps.data} isMobile={!expand} />
+              <LinkedAppsPanel relatedApps={relatedApps.data} compact={!expand} />
             ) : (
               <NoLinkedAppsPanel />
             )}
@@ -67,4 +67,4 @@ const Statistics = ({ expand, documentCount, relatedApps }: StatisticsProps) => 
   )
 }
 
-export default React.memo(Statistics)
+export default memo(Statistics)

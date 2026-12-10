@@ -1,4 +1,4 @@
-import type { NodeOutPutVar, Var } from '@/app/components/workflow/types'
+import type { Var } from '@/app/components/workflow/types'
 import { VarType } from '@/app/components/workflow/types'
 import {
   filterReferenceVars,
@@ -74,7 +74,7 @@ describe('var-reference-vars helpers', () => {
           nodeId: 'node-a',
           vars: [
             { variable: 'valid_name', type: VarType.string },
-            { variable: 'invalid-key', type: VarType.string },
+            { variable: 'invalid_another-key', type: VarType.string },
           ],
         },
         {
@@ -82,13 +82,34 @@ describe('var-reference-vars helpers', () => {
           nodeId: 'node-b',
           vars: [{ variable: 'another_value', type: VarType.string }],
         },
-      ] as NodeOutPutVar[],
+      ],
       'another',
     )
 
     expect(vars).toHaveLength(1)
     expect(vars[0]!.title).toBe('Node B')
     expect(vars[0]!.vars).toEqual([expect.objectContaining({ variable: 'another_value' })])
+  })
+
+  it('rejects unsupported variable selectors after resolving their scope', () => {
+    const resolve = (itemData: Var) =>
+      getValueSelector({
+        itemData,
+        isSupportFileVar: true,
+        isFile: itemData.type === VarType.file,
+        isSys: false,
+        isEnv: itemData.variable.startsWith('env.'),
+        isChatVar: false,
+        nodeId: 'source',
+        objPath: [],
+        filterVar: (variable, selector) =>
+          variable.type === VarType.string && selector[0] === 'env',
+      })
+
+    expect(resolve({ variable: 'env.label', type: VarType.string })).toEqual(['env', 'label'])
+    expect(resolve({ variable: 'env.payload', type: VarType.object })).toBeUndefined()
+    expect(resolve({ variable: 'asset', type: VarType.file })).toBeUndefined()
+    expect(resolve({ variable: 'label', type: VarType.string })).toBeUndefined()
   })
 
   it('should keep parent vars when search text matches a child variable', () => {
@@ -110,7 +131,7 @@ describe('var-reference-vars helpers', () => {
           nodeId: 'node-b',
           vars: [{ variable: 'other_value', type: VarType.string }],
         },
-      ] as NodeOutPutVar[],
+      ],
       'child',
     )
 

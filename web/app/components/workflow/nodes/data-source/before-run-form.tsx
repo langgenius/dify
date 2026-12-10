@@ -1,9 +1,7 @@
 'use client'
-import type { FC } from 'react'
 import type { CustomRunFormProps } from './types'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import LocalFile from '@/app/components/datasets/documents/create-from-pipeline/data-source/local-file'
 import OnlineDocuments from '@/app/components/datasets/documents/create-from-pipeline/data-source/online-documents'
@@ -20,9 +18,9 @@ import { DatasourceType } from '@/models/pipeline'
 import PanelWrap from '../_base/components/before-run-form/panel-wrap'
 import useBeforeRunForm from './hooks/use-before-run-form'
 
-const BeforeRunForm: FC<CustomRunFormProps> = (props) => {
+const BeforeRunForm = (props: CustomRunFormProps) => {
   const { nodeId, payload, onCancel } = props
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'workflow'])
   const dataSourceStore = useDataSourceStore()
 
   const {
@@ -94,7 +92,7 @@ const BeforeRunForm: FC<CustomRunFormProps> = (props) => {
             onClick={handleRunWithSyncDraft}
             variant="primary"
             loading={isPending}
-            disabled={isPending || startRunBtnDisabled}
+            disabled={startRunBtnDisabled}
           >
             {t(($) => $['singleRun.startRun'], { ns: 'workflow' })}
           </Button>
@@ -112,4 +110,4 @@ const BeforeRunFormWrapper = (props: CustomRunFormProps) => {
   )
 }
 
-export default React.memo(BeforeRunFormWrapper)
+export default memo(BeforeRunFormWrapper)

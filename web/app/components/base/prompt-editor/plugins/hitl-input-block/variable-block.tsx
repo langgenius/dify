@@ -1,9 +1,11 @@
-import type { UpdateWorkflowNodesMapPayload } from '../workflow-variable-block'
-import type { WorkflowNodesMap } from '../workflow-variable-block/node'
+import type { WorkflowNodesMap } from '../../types'
+import type { UpdateWorkflowNodesMapPayload } from '../workflow-variable-block/commands'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import {
   PreviewCard,
-  PreviewCardContent,
+  PreviewCardPopup,
+  PreviewCardPortal,
+  PreviewCardPositioner,
   PreviewCardTrigger,
 } from '@langgenius/dify-ui/preview-card'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
@@ -19,11 +21,12 @@ import {
   isSystemVar,
 } from '@/app/components/workflow/nodes/_base/components/variable/utils'
 import VarFullPathPanel from '@/app/components/workflow/nodes/_base/components/variable/var-full-path-panel'
-import { VariableLabelInEditor } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
+import VariableLabelInEditor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-label-in-editor'
 import { Type } from '@/app/components/workflow/nodes/llm/types'
-import { isExceptionVariable } from '@/app/components/workflow/utils'
-import { UPDATE_WORKFLOW_NODES_MAP } from '../workflow-variable-block'
-import { HITLInputNode } from './node'
+import { isExceptionVariable } from '@/app/components/workflow/utils/variable'
+import { hasRegisteredNodeType } from '../../utils'
+import { UPDATE_WORKFLOW_NODES_MAP } from '../workflow-variable-block/commands'
+import { HITL_INPUT_NODE_TYPE } from './commands'
 
 type HITLInputVariableBlockComponentProps = {
   variables: string[]
@@ -42,7 +45,7 @@ const HITLInputVariableBlockComponent = ({
   conversationVariables,
   ragVariables,
 }: HITLInputVariableBlockComponentProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'])
   const [editor] = useLexicalComposerContext()
   const variablesLength = variables.length
   const isRagVar = isRagVariableVar(variables)
@@ -54,7 +57,7 @@ const HITLInputVariableBlockComponent = ({
   })()
   const [localWorkflowNodesMap, setLocalWorkflowNodesMap] =
     useState<WorkflowNodesMap>(workflowNodesMap)
-  const node = localWorkflowNodesMap![variables[isRagVar ? 1 : 0]!]
+  const node = localWorkflowNodesMap[variables[isRagVar ? 1 : 0]!]
 
   const isException = isExceptionVariable(varName, node?.type)
   const variableValid = useMemo(() => {
@@ -88,7 +91,7 @@ const HITLInputVariableBlockComponent = ({
   }, [variables, node, environmentVariables, conversationVariables, isRagVar, ragVariables])
 
   useEffect(() => {
-    if (!editor.hasNodes([HITLInputNode]))
+    if (!hasRegisteredNodeType(editor, HITL_INPUT_NODE_TYPE))
       throw new Error('HITLInputNodePlugin: HITLInputNode not registered on editor')
 
     return mergeRegister(
@@ -96,7 +99,8 @@ const HITLInputVariableBlockComponent = ({
         UPDATE_WORKFLOW_NODES_MAP,
         (payload: UpdateWorkflowNodesMapPayload) => {
           setLocalWorkflowNodesMap(payload.workflowNodesMap)
-          return true
+          // Every rendered variable block must receive this broadcast update.
+          return false
         },
         COMMAND_PRIORITY_EDITOR,
       ),
@@ -121,21 +125,25 @@ const HITLInputVariableBlockComponent = ({
   return (
     <PreviewCard>
       <PreviewCardTrigger delay={300} closeDelay={200} render={<div>{Item}</div>} />
-      <PreviewCardContent popupClassName="border-0 bg-transparent p-0 shadow-none">
-        <VarFullPathPanel
-          nodeName={node.title}
-          path={variables.slice(1)}
-          varType={
-            getVarType
-              ? getVarType({
-                  nodeId: variables[0]!,
-                  valueSelector: variables,
-                })
-              : Type.string
-          }
-          nodeType={node?.type}
-        />
-      </PreviewCardContent>
+      <PreviewCardPortal>
+        <PreviewCardPositioner>
+          <PreviewCardPopup>
+            <VarFullPathPanel
+              nodeName={node.title}
+              path={variables.slice(1)}
+              varType={
+                getVarType
+                  ? getVarType({
+                      nodeId: variables[0]!,
+                      valueSelector: variables,
+                    })
+                  : Type.string
+              }
+              nodeType={node?.type}
+            />
+          </PreviewCardPopup>
+        </PreviewCardPositioner>
+      </PreviewCardPortal>
     </PreviewCard>
   )
 }

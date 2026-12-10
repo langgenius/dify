@@ -1,5 +1,5 @@
-import type { SortType } from '@/service/datasets'
-import { useDebounce } from 'ahooks'
+import type { SortType } from '@/app/components/datasets/documents/status-filter'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useCallback, useState } from 'react'
 import { normalizeStatusForQuery, sanitizeStatusValue } from '../status-filter'
 import { useDocumentListQueryState } from './use-document-list-query-state'
@@ -8,7 +8,7 @@ export function useDocumentsPageState() {
   const { query, updateQuery } = useDocumentListQueryState()
 
   const inputValue = query.keyword
-  const debouncedSearchValue = useDebounce(query.keyword, { wait: 500 })
+  const debouncedSearchValue = useDebouncedValue(query.keyword, 500)
 
   const statusFilterValue = sanitizeStatusValue(query.status)
   const sortValue = query.sort
@@ -57,10 +57,9 @@ export function useDocumentsPageState() {
   }, [statusFilterValue, updateQuery])
 
   const handleSortChange = useCallback(
-    (value: string) => {
-      const next = value as SortType
-      if (next === sortValue) return
-      updateQuery({ sort: next, page: 1 })
+    (value: SortType) => {
+      if (value === sortValue) return
+      updateQuery({ sort: value, page: 1 })
     },
     [sortValue, updateQuery],
   )

@@ -4,15 +4,18 @@ from typing import override
 
 import numpy as np
 
+from core.credit_usage import CreditUsageCreatedBy
+from core.model_context import with_credit_usage_created_by
 from core.model_manager import ModelManager
 from core.rag.datasource.keyword.jieba.jieba_keyword_table_handler import JiebaKeywordTableHandler
 from core.rag.embedding.cached_embedding import CacheEmbedding
 from core.rag.index_processor.constant.doc_type import DocType
 from core.rag.index_processor.constant.query_type import QueryType
 from core.rag.models.document import Document
-from core.rag.rerank.entity.weight import VectorSetting, Weights
+from core.rag.rerank.entity.weight import Weights
 from core.rag.rerank.rerank_base import BaseRerankRunner
 from graphon.model_runtime.entities.model_entities import ModelType
+from services.knowledge.entities.retrieval_settings import VectorSetting
 
 
 class WeightRerankRunner(BaseRerankRunner):
@@ -39,28 +42,45 @@ class WeightRerankRunner(BaseRerankRunner):
         :return:
         """
         unique_documents = []
-        doc_ids = set()
+        document_identities: set[tuple[str | None, str]] = set()
         for document in documents:
-            if (
-                document.provider == "dify"
-                and document.metadata is not None
-                and document.metadata["doc_id"] not in doc_ids
-            ):
-                # weight rerank only support text documents
-                if not document.metadata.get("doc_type") or document.metadata.get("doc_type") == DocType.TEXT:
-                    doc_ids.add(document.metadata["doc_id"])
-                    unique_documents.append(document)
-            else:
-                if document not in unique_documents:
-                    unique_documents.append(document)
+            if document.provider == "dify" and document.metadata is not None and document.metadata.get("doc_id"):
+                if query_type == QueryType.TEXT_QUERY and document.metadata.get("doc_type") not in {None, DocType.TEXT}:
+                    continue
+                source_dataset_id = document.metadata.get("_retrieval_source_dataset_id")
+                if source_dataset_id is None:
+                    source_dataset_id = document.metadata.get("dataset_id")
+                identity = (
+                    str(source_dataset_id) if source_dataset_id is not None else None,
+                    str(document.metadata["doc_id"]),
+                )
+                if identity in document_identities:
+                    continue
+                document_identities.add(identity)
+                unique_documents.append(document)
+            elif document not in unique_documents:
+                unique_documents.append(document)
 
         documents = unique_documents
+
+        if query_type == QueryType.IMAGE_QUERY:
+            documents = [
+                document
+                for document in documents
+                if document.metadata is not None
+                and (score := document.metadata.get("score")) is not None
+                and (score_threshold is None or score >= score_threshold)
+            ]
+            documents.sort(key=lambda document: document.metadata["score"], reverse=True)
+            return documents[:top_n] if top_n else documents
 
         query_scores = self._calculate_keyword_score(query, documents)
         query_vector_scores = self._calculate_cosine(self.tenant_id, query, documents, self.weights.vector_setting)
 
         rerank_documents = []
-        for document, query_score, query_vector_score in zip(documents, query_scores, query_vector_scores):
+        for document, query_score, query_vector_score in zip(
+            documents, query_scores, query_vector_scores, strict=False
+        ):
             score = (
                 self.weights.vector_setting.vector_weight * query_vector_score
                 + self.weights.keyword_setting.keyword_weight * query_score
@@ -151,33 +171,38 @@ class WeightRerankRunner(BaseRerankRunner):
 
         return similarities
 
+    @with_credit_usage_created_by(CreditUsageCreatedBy.KNOWLEDGE_RETRIEVAL)
     def _calculate_cosine(
         self, tenant_id: str, query: str, documents: list[Document], vector_setting: VectorSetting
     ) -> list[float]:
         """
-        Calculate Cosine scores
+        Calculate cosine scores, resolving the query vector only for unscored documents.
         :param query: search query
         :param documents: documents for reranking
 
         :return:
         """
         query_vector_scores = []
-
-        model_manager = ModelManager.for_tenant(tenant_id=tenant_id)
-
-        embedding_model = model_manager.get_model_instance(
-            tenant_id=tenant_id,
-            provider=vector_setting.embedding_provider_name,
-            model_type=ModelType.TEXT_EMBEDDING,
-            model=vector_setting.embedding_model_name,
-        )
-        cache_embedding = CacheEmbedding(embedding_model)
-        query_vector = cache_embedding.embed_query(query)
+        query_vector: list[float] | None = None
         for document in documents:
             # calculate cosine similarity
             if document.metadata and "score" in document.metadata:
                 query_vector_scores.append(document.metadata["score"])
             else:
+                if query_vector is None:
+                    query_vector = CacheEmbedding.get_cached_query_embedding(
+                        vector_setting.embedding_provider_name, vector_setting.embedding_model_name, query
+                    )
+                    if query_vector is None:
+                        model_manager = ModelManager.for_tenant(tenant_id=tenant_id)
+                        embedding_model = model_manager.get_model_instance(
+                            tenant_id=tenant_id,
+                            provider=vector_setting.embedding_provider_name,
+                            model_type=ModelType.TEXT_EMBEDDING,
+                            model=vector_setting.embedding_model_name,
+                        )
+                        query_vector = CacheEmbedding(embedding_model).embed_query(query)
+
                 # transform to NumPy
                 vec1 = np.array(query_vector)
                 vec2 = np.array(document.vector)

@@ -1,5 +1,5 @@
 import logging
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -22,6 +22,10 @@ from graphon.model_runtime.entities.model_entities import ModelFeature, ModelPro
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from models.model import App, Conversation, Message
 
+if TYPE_CHECKING:
+    from core.app.apps.workflow_app_runner import WorkflowRunDriver
+    from services.knowledge.retrieval.retrieval import KnowledgeRetriever
+
 logger = logging.getLogger(__name__)
 
 
@@ -29,6 +33,15 @@ class AgentChatAppRunner(AppRunner):
     """
     Agent Application Runner
     """
+
+    def __init__(
+        self,
+        *,
+        execution_driver: "WorkflowRunDriver",
+        knowledge_retrieval: "KnowledgeRetriever",
+    ) -> None:
+        self._execution_driver = execution_driver
+        self._knowledge_retrieval = knowledge_retrieval
 
     def run(
         self,
@@ -159,16 +172,6 @@ class AgentChatAppRunner(AppRunner):
             memory=memory,
         )
 
-        # check hosting moderation
-        hosting_moderation_result = self.check_hosting_moderation(
-            application_generate_entity=application_generate_entity,
-            queue_manager=queue_manager,
-            prompt_messages=prompt_messages,
-        )
-
-        if hosting_moderation_result:
-            return
-
         agent_entity = app_config.agent
         assert agent_entity is not None
 
@@ -225,6 +228,8 @@ class AgentChatAppRunner(AppRunner):
             raise ValueError(f"Invalid agent strategy: {agent_entity.strategy}")
 
         runner = runner_cls(
+            execution_driver=self._execution_driver,
+            knowledge_retrieval=self._knowledge_retrieval,
             session=session,
             tenant_id=app_config.tenant_id,
             application_generate_entity=application_generate_entity,

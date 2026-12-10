@@ -1,19 +1,15 @@
 import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
+import { marketplaceQuery } from '@/service/marketplace'
+import { createMarketplacePluginFixture } from '@/test/fixtures/plugin'
 
-const getMarketplacePluginsByCollectionId = vi.hoisted(() => vi.fn())
-const getMarketplaceCollectionsAndPlugins = vi.hoisted(() => vi.fn())
+const collectionPlugins = vi.hoisted(() => vi.fn())
 
-vi.mock('@/service/base', () => ({
-  postMarketplace: vi.fn(),
-}))
-
-vi.mock('../utils', () => ({
-  getFormattedPlugin: (plugin: unknown) => plugin,
-  getMarketplaceCollectionsAndPlugins,
-  getMarketplacePluginsByCollectionId,
-}))
+vi.mock('@/service/marketplace', async (importOriginal) => {
+  const { withMarketplaceResponses } = await import('@/test/marketplace-service')
+  return withMarketplaceResponses(await importOriginal(), { collectionPlugins })
+})
 
 const createWrapper = () => {
   const queryClient = new QueryClient({
@@ -28,13 +24,17 @@ const createWrapper = () => {
   return { Wrapper, queryClient }
 }
 
+const collectionPluginsResponse = (pluginId: string) => ({
+  data: { plugins: [createMarketplacePluginFixture({ plugin_id: pluginId })] },
+})
+
 describe('useMarketplacePluginsByCollectionId', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
   it('should show loading while the first collection request is pending', async () => {
-    getMarketplacePluginsByCollectionId.mockImplementation(() => new Promise(() => {}))
+    collectionPlugins.mockImplementation(() => new Promise(() => {}))
     const { useMarketplacePluginsByCollectionId } = await import('../hooks')
     const { Wrapper } = createWrapper()
     const { result } = renderHook(
@@ -43,20 +43,24 @@ describe('useMarketplacePluginsByCollectionId', () => {
     )
 
     await waitFor(() => {
-      expect(getMarketplacePluginsByCollectionId).toHaveBeenCalledTimes(1)
+      expect(collectionPlugins).toHaveBeenCalledTimes(1)
     })
 
+    expect(collectionPlugins).toHaveBeenCalledWith(
+      { params: { collectionId: '__model-settings-pinned-models' }, body: {} },
+      expect.anything(),
+    )
     expect(result.current.isLoading).toBe(true)
   })
 
   it('should retain collection results while refreshing cached data', async () => {
     let resolveRefresh: (() => void) | undefined
-    getMarketplacePluginsByCollectionId
-      .mockResolvedValueOnce([{ plugin_id: 'cached-plugin', type: 'plugin' }])
+    collectionPlugins
+      .mockResolvedValueOnce(collectionPluginsResponse('cached-plugin'))
       .mockImplementationOnce(
         () =>
-          new Promise<{ plugin_id: string; type: string }[]>((resolve) => {
-            resolveRefresh = () => resolve([{ plugin_id: 'refreshed-plugin', type: 'plugin' }])
+          new Promise((resolve) => {
+            resolveRefresh = () => resolve(collectionPluginsResponse('refreshed-plugin'))
           }),
       )
 
@@ -66,20 +70,21 @@ describe('useMarketplacePluginsByCollectionId', () => {
       () => useMarketplacePluginsByCollectionId('__model-settings-pinned-models'),
       { wrapper: Wrapper },
     )
+    const pluginIds = () => result.current.plugins.map((plugin) => plugin.plugin_id)
 
     await waitFor(() => {
-      expect(result.current.plugins).toEqual([{ plugin_id: 'cached-plugin', type: 'plugin' }])
+      expect(pluginIds()).toEqual(['cached-plugin'])
     })
 
     act(() => {
-      void queryClient.invalidateQueries({ queryKey: ['marketplaceCollectionPlugins'] })
+      void queryClient.invalidateQueries({ queryKey: marketplaceQuery.collectionPlugins.key() })
     })
 
     await waitFor(() => {
-      expect(getMarketplacePluginsByCollectionId).toHaveBeenCalledTimes(2)
+      expect(collectionPlugins).toHaveBeenCalledTimes(2)
     })
 
-    expect(result.current.plugins).toEqual([{ plugin_id: 'cached-plugin', type: 'plugin' }])
+    expect(pluginIds()).toEqual(['cached-plugin'])
     expect(result.current.isLoading).toBe(false)
 
     await act(async () => {
@@ -87,65 +92,7 @@ describe('useMarketplacePluginsByCollectionId', () => {
     })
 
     await waitFor(() => {
-      expect(result.current.plugins).toEqual([{ plugin_id: 'refreshed-plugin', type: 'plugin' }])
-    })
-  })
-})
-
-describe('useMarketplaceCollectionsAndPlugins', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-  })
-
-  it('should retain collection results while refreshing cached data', async () => {
-    let resolveRefresh: (() => void) | undefined
-    getMarketplaceCollectionsAndPlugins
-      .mockResolvedValueOnce({
-        marketplaceCollections: [{ id: 'cached-collection' }],
-        marketplaceCollectionPluginsMap: {},
-      })
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            resolveRefresh = () =>
-              resolve({
-                marketplaceCollections: [{ id: 'refreshed-collection' }],
-                marketplaceCollectionPluginsMap: {},
-              })
-          }),
-      )
-
-    const { useMarketplaceCollectionsAndPlugins } = await import('../hooks')
-    const { Wrapper, queryClient } = createWrapper()
-    const { result } = renderHook(() => useMarketplaceCollectionsAndPlugins(), {
-      wrapper: Wrapper,
-    })
-
-    act(() => {
-      result.current.queryMarketplaceCollectionsAndPlugins()
-    })
-
-    await waitFor(() => {
-      expect(result.current.marketplaceCollections).toEqual([{ id: 'cached-collection' }])
-    })
-
-    act(() => {
-      void queryClient.invalidateQueries({ queryKey: ['marketplaceCollectionsAndPlugins'] })
-    })
-
-    await waitFor(() => {
-      expect(getMarketplaceCollectionsAndPlugins).toHaveBeenCalledTimes(2)
-    })
-
-    expect(result.current.marketplaceCollections).toEqual([{ id: 'cached-collection' }])
-    expect(result.current.isLoading).toBe(false)
-
-    await act(async () => {
-      resolveRefresh?.()
-    })
-
-    await waitFor(() => {
-      expect(result.current.marketplaceCollections).toEqual([{ id: 'refreshed-collection' }])
+      expect(pluginIds()).toEqual(['refreshed-plugin'])
     })
   })
 })

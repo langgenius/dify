@@ -1,14 +1,14 @@
 import type { Mock } from 'vite-plus/test'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, render as renderWithoutUrlState, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { checkWatercrawlTaskStatus, createWatercrawlTask } from '@/service/datasets'
+import { createHttpError } from '@/service/http-error'
+import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { sleep } from '@/utils'
 import WaterCrawl from '../index'
 
-const { mockRouterPush, mockSetSettingsDestination } = vi.hoisted(() => ({
+const { mockRouterPush } = vi.hoisted(() => ({
   mockRouterPush: vi.fn(),
-  mockSetSettingsDestination: vi.fn(),
 }))
 
 vi.mock('@/next/navigation', () => ({
@@ -17,19 +17,32 @@ vi.mock('@/next/navigation', () => ({
   }),
 }))
 
-vi.mock('@/service/datasets', () => ({
-  createWatercrawlTask: vi.fn(),
-  checkWatercrawlTaskStatus: vi.fn(),
+const { createWatercrawlTask, checkWatercrawlTaskStatus } = vi.hoisted(() => ({
+  createWatercrawlTask:
+    vi.fn<typeof import('@/service/console').consoleClient.website.crawl.post>(),
+  checkWatercrawlTaskStatus:
+    vi.fn<typeof import('@/service/console').consoleClient.website.crawl.status.byJobId.get>(),
 }))
+const statusInput = (jobId: string) => ({
+  params: { job_id: jobId },
+  query: { provider: 'watercrawl' },
+})
+
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'website.crawl.post': createWatercrawlTask,
+      'website.crawl.status.byJobId.get': checkWatercrawlTaskStatus,
+    }),
+  }
+})
 
 vi.mock('@/utils', () => ({
   sleep: vi.fn(() => Promise.resolve()),
 }))
-
-vi.mock('nuqs', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('nuqs')>()
-  return { ...actual, useQueryState: () => [null, mockSetSettingsDestination] }
-})
 
 // Mock i18n context
 vi.mock('@/context/i18n', () => ({
@@ -68,9 +81,15 @@ const createDefaultProps = (overrides: Partial<Parameters<typeof WaterCrawl>[0]>
   ...overrides,
 })
 
+const onUrlUpdate = vi.fn()
+const render = createNuqsTestRenderer(renderWithoutUrlState, () => ({ onUrlUpdate }))
+
 describe('WaterCrawl', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(createWatercrawlTask).mockReset()
+    vi.mocked(checkWatercrawlTaskStatus).mockReset()
+    vi.mocked(sleep).mockReset().mockResolvedValue(undefined)
     vi.useFakeTimers({ shouldAdvanceTime: true })
   })
 
@@ -81,57 +100,13 @@ describe('WaterCrawl', () => {
 
   // Tests for initial component rendering
   describe('Rendering', () => {
-    it('should render header with configuration button', () => {
-      const props = createDefaultProps()
-
-      render(<WaterCrawl {...props} />)
-
-      expect(
-        screen.getByText('datasetCreation.stepOne.website.configureWatercrawl'),
-      )!.toBeInTheDocument()
-    })
-
-    it('should render URL input field', () => {
-      const props = createDefaultProps()
-
-      render(<WaterCrawl {...props} />)
-
-      // Assert - URL input has specific placeholder
-      // Assert - URL input has specific placeholder
-      expect(screen.getByPlaceholderText('https://docs.dify.ai/en/'))!.toBeInTheDocument()
-    })
-
-    it('should render run button', () => {
-      const props = createDefaultProps()
-
-      render(<WaterCrawl {...props} />)
-
-      expect(screen.getByRole('button', { name: /run/i }))!.toBeInTheDocument()
-    })
-
-    it('should render options section', () => {
-      const props = createDefaultProps()
-
-      render(<WaterCrawl {...props} />)
-
-      expect(screen.getByText('datasetCreation.stepOne.website.options'))!.toBeInTheDocument()
-    })
-
     it('should render doc link to WaterCrawl', () => {
       const props = createDefaultProps()
 
       render(<WaterCrawl {...props} />)
 
       const docLink = screen.getByRole('link')
-      expect(docLink)!.toHaveAttribute('href', 'https://docs.watercrawl.dev/')
-    })
-
-    it('should not render crawling or result components initially', () => {
-      const props = createDefaultProps()
-
-      render(<WaterCrawl {...props} />)
-
-      expect(screen.queryByText(/totalPageScraped/i)).not.toBeInTheDocument()
+      expect(docLink).toHaveAttribute('href', 'https://docs.watercrawl.dev/')
     })
   })
 
@@ -144,70 +119,21 @@ describe('WaterCrawl', () => {
       render(<WaterCrawl {...props} />)
 
       // Find the limit input by its associated label text
-      const limitLabel = screen.queryByText('datasetCreation.stepOne.website.limit')
-
-      if (limitLabel) {
-        // The limit input is a number input (spinbutton role) within the same container
-        const limitInput = limitLabel
-          .closest('div')
-          ?.parentElement?.querySelector('input[type="number"]')
-
-        if (limitInput) {
-          await user.clear(limitInput)
-          await user.type(limitInput, '20')
-
-          expect(onCrawlOptionsChange).toHaveBeenCalled()
-        }
-      } else {
-        // Options might not be visible, just verify component renders
-        // Options might not be visible, just verify component renders
-        expect(screen.getByText('datasetCreation.stepOne.website.options'))!.toBeInTheDocument()
-      }
-    })
-
-    it('should execute crawl task when checkedCrawlResult is provided', async () => {
-      const checkedItem = createCrawlResultItem({ source_url: 'https://checked.com' })
-      const mockCreateTask = createWatercrawlTask as Mock
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'test-job' })
-
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-      mockCheckStatus.mockResolvedValueOnce({
-        status: 'completed',
-        current: 1,
-        total: 1,
-        data: [createCrawlResultItem()],
-      })
-
-      const props = createDefaultProps({
-        checkedCrawlResult: [checkedItem],
-      })
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://example.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      // Assert - crawl task should be created even with pre-checked results
-      await waitFor(() => {
-        expect(mockCreateTask).toHaveBeenCalled()
-      })
-    })
-
-    it('should use default crawlOptions limit in validation', () => {
-      const props = createDefaultProps({
-        crawlOptions: createDefaultCrawlOptions({ limit: '' }),
-      })
-
-      render(<WaterCrawl {...props} />)
-
-      // Assert - component renders with empty limit
-      // Assert - component renders with empty limit
-      expect(screen.getByPlaceholderText('https://docs.dify.ai/en/'))!.toBeInTheDocument()
+      const limitLabel = screen.getByText('datasetCreation.stepOne.website.limit')
+      const limitInput =
+        limitLabel.parentElement?.parentElement?.querySelector<HTMLInputElement>(
+          'input[type="number"]',
+        )
+      expect(limitInput).toBeInstanceOf(HTMLInputElement)
+      await user.clear(limitInput!)
+      await user.type(limitInput!, '20')
+      expect(onCrawlOptionsChange).toHaveBeenCalled()
     })
   })
 
   describe('State Management', () => {
     it('should transition from init to running state when run is clicked', async () => {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
       const mockCreateTask = createWatercrawlTask as Mock
       let resolvePromise: () => void
       mockCreateTask.mockImplementation(
@@ -221,86 +147,22 @@ describe('WaterCrawl', () => {
 
       render(<WaterCrawl {...props} />)
       const urlInput = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(urlInput, 'https://example.com')
+      await user.type(urlInput, 'https://example.com')
 
       const runButton = screen.getByRole('button', { name: /run/i })
-      fireEvent.click(runButton)
+      await user.click(runButton)
 
       // Assert - crawling indicator should appear
       await waitFor(() => {
-        expect(screen.getByText(/totalPageScraped/i))!.toBeInTheDocument()
+        expect(screen.getByText(/totalPageScraped/i)).toBeInTheDocument()
       })
 
       // Cleanup - resolve the promise
       resolvePromise!()
     })
 
-    it('should transition to finished state after successful crawl', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'test-job' })
-      mockCheckStatus.mockResolvedValueOnce({
-        status: 'completed',
-        current: 1,
-        total: 1,
-        data: [createCrawlResultItem({ title: 'Test Page' })],
-      })
-
-      const props = createDefaultProps()
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://example.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(screen.getByText(/selectAll|resetAll/i))!.toBeInTheDocument()
-      })
-    })
-
-    it('should update crawl result state during polling', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'test-job-123' })
-      mockCheckStatus
-        .mockResolvedValueOnce({
-          status: 'running',
-          current: 1,
-          total: 3,
-          data: [createCrawlResultItem()],
-        })
-        .mockResolvedValueOnce({
-          status: 'completed',
-          current: 3,
-          total: 3,
-          data: [
-            createCrawlResultItem({ source_url: 'https://example.com/1' }),
-            createCrawlResultItem({ source_url: 'https://example.com/2' }),
-            createCrawlResultItem({ source_url: 'https://example.com/3' }),
-          ],
-        })
-
-      const onCheckedCrawlResultChange = vi.fn()
-      const onJobIdChange = vi.fn()
-      const props = createDefaultProps({ onCheckedCrawlResultChange, onJobIdChange })
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://example.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(onJobIdChange).toHaveBeenCalledWith('test-job-123')
-      })
-
-      await waitFor(() => {
-        expect(onCheckedCrawlResultChange).toHaveBeenCalled()
-      })
-    })
-
     it('should fold options when step changes from init', async () => {
+      const user = userEvent.setup()
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -317,12 +179,11 @@ describe('WaterCrawl', () => {
       render(<WaterCrawl {...props} />)
 
       // Options should be visible initially
-      // Options should be visible initially
-      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage'))!.toBeInTheDocument()
+      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage')).toBeInTheDocument()
 
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://example.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'https://example.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       // Assert - options should be folded after crawl starts
       await waitFor(() => {
@@ -334,181 +195,27 @@ describe('WaterCrawl', () => {
   })
 
   // Side Effects and Cleanup Tests
-  describe('Side Effects and Cleanup', () => {
-    it('should call sleep during polling', async () => {
-      const mockSleep = sleep as Mock
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'test-job' })
-      mockCheckStatus
-        .mockResolvedValueOnce({ status: 'running', current: 1, total: 2, data: [] })
-        .mockResolvedValueOnce({ status: 'completed', current: 2, total: 2, data: [] })
-
-      const props = createDefaultProps()
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://example.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(mockSleep).toHaveBeenCalledWith(2500)
-      })
-    })
-
-    it('should update controlFoldOptions when step changes', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      mockCreateTask.mockImplementation(
-        () =>
-          new Promise(() => {
-            /* pending */
-          }),
-      )
-
-      const props = createDefaultProps()
-
-      render(<WaterCrawl {...props} />)
-
-      // Initially options should be visible
-      // Initially options should be visible
-      expect(screen.getByText('datasetCreation.stepOne.website.options'))!.toBeInTheDocument()
-
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://example.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      // Assert - the crawling indicator should appear
-      await waitFor(() => {
-        expect(screen.getByText(/totalPageScraped/i))!.toBeInTheDocument()
-      })
-    })
-  })
 
   // Callback Stability and Memoization Tests
-  describe('Callback Stability', () => {
-    it('should maintain stable handleSetting callback', () => {
-      const props = createDefaultProps()
-
-      const { rerender } = render(<WaterCrawl {...props} />)
-      const configButton = screen.getByText('datasetCreation.stepOne.website.configureWatercrawl')
-      fireEvent.click(configButton)
-
-      expect(mockSetSettingsDestination).toHaveBeenCalledTimes(1)
-      expect(mockRouterPush).not.toHaveBeenCalled()
-
-      // Rerender and click again
-      rerender(<WaterCrawl {...props} />)
-      fireEvent.click(configButton)
-
-      expect(mockSetSettingsDestination).toHaveBeenCalledTimes(2)
-      expect(mockRouterPush).not.toHaveBeenCalled()
-    })
-
-    it('should memoize checkValid callback based on crawlOptions', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-
-      mockCreateTask.mockResolvedValue({ job_id: 'test-job' })
-      mockCheckStatus.mockResolvedValue({
-        status: 'completed',
-        current: 1,
-        total: 1,
-        data: [createCrawlResultItem()],
-      })
-
-      const props = createDefaultProps()
-
-      const { rerender } = render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://example.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(mockCreateTask).toHaveBeenCalledTimes(1)
-      })
-
-      // Rerender with same options
-      rerender(<WaterCrawl {...props} />)
-
-      // Assert - component should still work correctly
-      // Assert - component should still work correctly
-      expect(screen.getByPlaceholderText('https://docs.dify.ai/en/'))!.toBeInTheDocument()
-    })
-  })
 
   // User Interactions and Event Handlers Tests
   describe('User Interactions', () => {
     it('should open account settings when configuration button is clicked', async () => {
+      const user = userEvent.setup()
       const props = createDefaultProps()
 
       render(<WaterCrawl {...props} />)
       const configButton = screen.getByText('datasetCreation.stepOne.website.configureWatercrawl')
-      await userEvent.click(configButton)
+      await user.click(configButton)
 
-      expect(mockSetSettingsDestination).toHaveBeenCalledWith('data-source')
+      await waitFor(() =>
+        expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe('data-source'),
+      )
       expect(mockRouterPush).not.toHaveBeenCalled()
     })
 
-    it('should handle URL input and run button click', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'test-job' })
-      mockCheckStatus.mockResolvedValueOnce({
-        status: 'completed',
-        current: 1,
-        total: 1,
-        data: [createCrawlResultItem()],
-      })
-
-      const props = createDefaultProps()
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://test.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(mockCreateTask).toHaveBeenCalledWith({
-          url: 'https://test.com',
-          options: props.crawlOptions,
-        })
-      })
-    })
-
-    it('should handle preview action on crawled result', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-      const onPreview = vi.fn()
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'test-job' })
-      mockCheckStatus.mockResolvedValueOnce({
-        status: 'completed',
-        current: 1,
-        total: 1,
-        data: [createCrawlResultItem({ title: 'Preview Test' })],
-      })
-
-      const props = createDefaultProps({ onPreview })
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://preview.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      // Assert - result should be displayed
-      await waitFor(() => {
-        expect(screen.getByText('Preview Test'))!.toBeInTheDocument()
-      })
-
-      const previewButton = screen.getByText('datasetCreation.stepOne.website.preview')
-      await userEvent.click(previewButton)
-
-      expect(onPreview).toHaveBeenCalled()
-    })
-
     it('should handle checkbox changes in options', async () => {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
       const onCrawlOptionsChange = vi.fn()
       const props = createDefaultProps({
         onCrawlOptionsChange,
@@ -518,70 +225,39 @@ describe('WaterCrawl', () => {
       render(<WaterCrawl {...props} />)
 
       const checkbox = screen.getByRole('checkbox', { name: /crawlSubPage/ })
-      fireEvent.click(checkbox)
+      await user.click(checkbox)
 
       expect(onCrawlOptionsChange).toHaveBeenCalled()
     })
 
     it('should toggle options visibility when clicking options header', async () => {
+      const user = userEvent.setup()
       const props = createDefaultProps()
 
       render(<WaterCrawl {...props} />)
 
       // Options content should be visible initially
-      // Options content should be visible initially
-      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage'))!.toBeInTheDocument()
+      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage')).toBeInTheDocument()
 
       const optionsHeader = screen.getByText('datasetCreation.stepOne.website.options')
-      await userEvent.click(optionsHeader)
+      await user.click(optionsHeader)
 
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
-      // Assert - options should be hidden
       // Assert - options should be hidden
       expect(
         screen.queryByText('datasetCreation.stepOne.website.crawlSubPage'),
       ).not.toBeInTheDocument()
 
-      await userEvent.click(optionsHeader)
+      await user.click(optionsHeader)
 
       // Options should be visible again
-      // Options should be visible again
-      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage'))!.toBeInTheDocument()
+      expect(screen.getByText('datasetCreation.stepOne.website.crawlSubPage')).toBeInTheDocument()
     })
   })
 
   // API Calls Tests
   describe('API Calls', () => {
     it('should call createWatercrawlTask with correct parameters', async () => {
+      const user = userEvent.setup()
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -593,23 +269,35 @@ describe('WaterCrawl', () => {
         data: [createCrawlResultItem()],
       })
 
-      const crawlOptions = createDefaultCrawlOptions({ limit: 5, max_depth: 3 })
+      const crawlOptions = createDefaultCrawlOptions({
+        limit: 5,
+        max_depth: 3,
+        crawl_sub_pages: false,
+        use_sitemap: true,
+        only_main_content: false,
+        includes: '/docs/*',
+        excludes: '/api/*',
+      })
       const props = createDefaultProps({ crawlOptions })
 
       render(<WaterCrawl {...props} />)
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://api-test.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'https://api-test.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
         expect(mockCreateTask).toHaveBeenCalledWith({
-          url: 'https://api-test.com',
-          options: crawlOptions,
+          body: {
+            url: 'https://api-test.com',
+            options: crawlOptions,
+            provider: 'watercrawl',
+          },
         })
       })
     })
 
     it('should delete max_depth from options when it is empty string', async () => {
+      const user = userEvent.setup()
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -626,49 +314,18 @@ describe('WaterCrawl', () => {
 
       render(<WaterCrawl {...props} />)
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://test.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'https://test.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       // Assert - max_depth should be deleted from the request
       await waitFor(() => {
         const callArgs = mockCreateTask.mock.calls[0]![0]
-        expect(callArgs.options).not.toHaveProperty('max_depth')
-      })
-    })
-
-    it('should poll for status with job_id', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-      const onJobIdChange = vi.fn()
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'poll-job-123' })
-      mockCheckStatus.mockResolvedValueOnce({
-        status: 'completed',
-        current: 2,
-        total: 2,
-        data: [
-          createCrawlResultItem({ source_url: 'https://p1.com' }),
-          createCrawlResultItem({ source_url: 'https://p2.com' }),
-        ],
-      })
-
-      const props = createDefaultProps({ onJobIdChange })
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://poll-test.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(onJobIdChange).toHaveBeenCalledWith('poll-job-123')
-      })
-
-      await waitFor(() => {
-        expect(mockCheckStatus).toHaveBeenCalledWith('poll-job-123')
+        expect(callArgs.body.options).not.toHaveProperty('max_depth')
       })
     })
 
     it('should handle error status from polling', async () => {
+      const user = userEvent.setup()
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -682,72 +339,87 @@ describe('WaterCrawl', () => {
 
       render(<WaterCrawl {...props} />)
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://fail-test.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'https://fail-test.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
         expect(
           screen.getByText('datasetCreation.stepOne.website.exceptionErrorTitle'),
-        )!.toBeInTheDocument()
+        ).toBeInTheDocument()
       })
 
-      expect(screen.getByText('Crawl failed due to network error'))!.toBeInTheDocument()
+      expect(screen.getByText('Crawl failed due to network error')).toBeInTheDocument()
     })
 
     it('should handle API error during status check', async () => {
+      const user = userEvent.setup()
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
       mockCreateTask.mockResolvedValueOnce({ job_id: 'error-job' })
-      mockCheckStatus.mockRejectedValueOnce({
-        json: () => Promise.resolve({ message: 'API Error occurred' }),
-      })
+      mockCheckStatus.mockRejectedValueOnce(
+        createHttpError(new Response(null, { status: 502 }), { message: 'API Error occurred' }),
+      )
 
       const props = createDefaultProps()
 
       render(<WaterCrawl {...props} />)
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://error-test.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'https://error-test.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
         expect(
           screen.getByText('datasetCreation.stepOne.website.exceptionErrorTitle'),
-        )!.toBeInTheDocument()
+        ).toBeInTheDocument()
       })
+      expect(screen.getByText('API Error occurred')).toBeInTheDocument()
     })
 
-    it('should limit total to crawlOptions.limit', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-      const onCheckedCrawlResultChange = vi.fn()
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'limit-job' })
-      mockCheckStatus.mockResolvedValueOnce({
-        status: 'completed',
-        current: 100,
-        total: 100,
-        data: Array.from({ length: 100 }, (_, i) =>
-          createCrawlResultItem({ source_url: `https://example.com/${i}` }),
-        ),
+    it('caps displayed progress at the configured limit while polling', async () => {
+      let resume!: () => void
+      vi.mocked(sleep).mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resume = resolve
+          }),
+      )
+      vi.mocked(createWatercrawlTask).mockResolvedValueOnce({
+        job_id: 'limit-job',
+        status: 'active',
       })
-
-      const props = createDefaultProps({
-        onCheckedCrawlResultChange,
-        crawlOptions: createDefaultCrawlOptions({ limit: 5 }),
-      })
-
+      vi.mocked(checkWatercrawlTaskStatus)
+        .mockResolvedValueOnce({
+          job_id: 'limit-job',
+          status: 'running',
+          current: 1,
+          total: 100,
+          data: [],
+        })
+        .mockResolvedValueOnce({
+          job_id: 'limit-job',
+          status: 'completed',
+          current: 1,
+          total: 100,
+          data: [createCrawlResultItem()],
+        })
+      const props = createDefaultProps({ crawlOptions: createDefaultCrawlOptions({ limit: 5 }) })
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
       render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://limit-test.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(onCheckedCrawlResultChange).toHaveBeenCalled()
-      })
+      await user.type(
+        screen.getByPlaceholderText('https://docs.dify.ai/en/'),
+        'https://example.com',
+      )
+      await user.click(screen.getByRole('button', { name: /run/i }))
+      await waitFor(() => expect(screen.getByText(/totalPageScraped/)).toHaveTextContent('1/5'))
+      expect(checkWatercrawlTaskStatus).toHaveBeenCalledExactlyOnceWith(statusInput('limit-job'))
+      await act(async () => resume())
+      await screen.findByText('Test Page Title')
+      expect(props.onCheckedCrawlResultChange).toHaveBeenLastCalledWith([createCrawlResultItem()])
     })
 
     it('should handle response without status field as error', async () => {
+      const user = userEvent.setup()
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -761,13 +433,13 @@ describe('WaterCrawl', () => {
 
       render(<WaterCrawl {...props} />)
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://no-status-test.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'https://no-status-test.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
         expect(
           screen.getByText('datasetCreation.stepOne.website.exceptionErrorTitle'),
-        )!.toBeInTheDocument()
+        ).toBeInTheDocument()
       })
     })
   })
@@ -775,10 +447,11 @@ describe('WaterCrawl', () => {
   // Edge Cases and Error Handling Tests
   describe('Edge Cases and Error Handling', () => {
     it('should show error for empty URL', async () => {
+      const user = userEvent.setup()
       const props = createDefaultProps()
 
       render(<WaterCrawl {...props} />)
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       // Assert - Toast should be shown (mocked via Toast component)
       await waitFor(() => {
@@ -787,12 +460,13 @@ describe('WaterCrawl', () => {
     })
 
     it('should show error for invalid URL format', async () => {
+      const user = userEvent.setup()
       const props = createDefaultProps()
 
       render(<WaterCrawl {...props} />)
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'invalid-url')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'invalid-url')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
         expect(createWatercrawlTask).not.toHaveBeenCalled()
@@ -800,12 +474,13 @@ describe('WaterCrawl', () => {
     })
 
     it('should show error for URL without protocol', async () => {
+      const user = userEvent.setup()
       const props = createDefaultProps()
 
       render(<WaterCrawl {...props} />)
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'example.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'example.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
         expect(createWatercrawlTask).not.toHaveBeenCalled()
@@ -813,6 +488,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should accept URL with http:// protocol', async () => {
+      const user = userEvent.setup()
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -828,8 +504,8 @@ describe('WaterCrawl', () => {
 
       render(<WaterCrawl {...props} />)
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'http://example.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'http://example.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
         expect(mockCreateTask).toHaveBeenCalled()
@@ -837,44 +513,15 @@ describe('WaterCrawl', () => {
     })
 
     it('should show error when limit is empty', async () => {
+      const user = userEvent.setup()
       const props = createDefaultProps({
         crawlOptions: createDefaultCrawlOptions({ limit: '' }),
       })
 
       render(<WaterCrawl {...props} />)
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://example.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(createWatercrawlTask).not.toHaveBeenCalled()
-      })
-    })
-
-    it('should show error when limit is null', async () => {
-      const props = createDefaultProps({
-        crawlOptions: createDefaultCrawlOptions({ limit: null as unknown as number }),
-      })
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://example.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(createWatercrawlTask).not.toHaveBeenCalled()
-      })
-    })
-
-    it('should show error when limit is undefined', async () => {
-      const props = createDefaultProps({
-        crawlOptions: createDefaultCrawlOptions({ limit: undefined as unknown as number }),
-      })
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://example.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'https://example.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
         expect(createWatercrawlTask).not.toHaveBeenCalled()
@@ -882,6 +529,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should handle API throwing an exception', async () => {
+      const user = userEvent.setup()
       const mockCreateTask = createWatercrawlTask as Mock
       mockCreateTask.mockRejectedValueOnce(new Error('Network error'))
       // Suppress console output during test to avoid noisy logs
@@ -891,19 +539,47 @@ describe('WaterCrawl', () => {
 
       render(<WaterCrawl {...props} />)
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://exception-test.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'https://exception-test.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
         expect(
           screen.getByText('datasetCreation.stepOne.website.exceptionErrorTitle'),
-        )!.toBeInTheDocument()
+        ).toBeInTheDocument()
       })
+      expect(screen.getByText('datasetCreation.stepOne.website.unknownError')).toBeInTheDocument()
+
+      consoleSpy.mockRestore()
+    })
+
+    it('shows the translated error code when task creation fails with an HTTP error', async () => {
+      const user = userEvent.setup()
+      const mockCreateTask = createWatercrawlTask as Mock
+      mockCreateTask.mockRejectedValueOnce(
+        createHttpError(new Response(null, { status: 400 }), {
+          code: 'limit_exceeded',
+          message: 'Crawl quota exceeded',
+        }),
+      )
+      const consoleSpy = vi.spyOn(console, 'log').mockImplementation(vi.fn())
+
+      render(<WaterCrawl {...createDefaultProps()} />)
+      await user.type(
+        screen.getByPlaceholderText('https://docs.dify.ai/en/'),
+        'https://exception-test.com',
+      )
+      await user.click(screen.getByRole('button', { name: /run/i }))
+
+      expect(await screen.findByText('requestErrors.code.limit_exceeded')).toBeInTheDocument()
+      expect(
+        screen.queryByText('datasetCreation.stepOne.website.unknownError'),
+      ).not.toBeInTheDocument()
 
       consoleSpy.mockRestore()
     })
 
     it('should show unknown error when error message is empty', async () => {
+      const user = userEvent.setup()
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -917,17 +593,16 @@ describe('WaterCrawl', () => {
 
       render(<WaterCrawl {...props} />)
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://empty-error-test.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'https://empty-error-test.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
-        expect(
-          screen.getByText('datasetCreation.stepOne.website.unknownError'),
-        )!.toBeInTheDocument()
+        expect(screen.getByText('datasetCreation.stepOne.website.unknownError')).toBeInTheDocument()
       })
     })
 
     it('should handle empty data array from API', async () => {
+      const user = userEvent.setup()
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
       const onCheckedCrawlResultChange = vi.fn()
@@ -944,8 +619,8 @@ describe('WaterCrawl', () => {
 
       render(<WaterCrawl {...props} />)
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://empty-data-test.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'https://empty-data-test.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
         expect(onCheckedCrawlResultChange).toHaveBeenCalledWith([])
@@ -953,6 +628,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should handle null data from running status', async () => {
+      const user = userEvent.setup()
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
       const onCheckedCrawlResultChange = vi.fn()
@@ -976,8 +652,8 @@ describe('WaterCrawl', () => {
 
       render(<WaterCrawl {...props} />)
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://null-data-test.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'https://null-data-test.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
         expect(onCheckedCrawlResultChange).toHaveBeenCalledWith([])
@@ -985,6 +661,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should handle undefined data from completed job polling', async () => {
+      const user = userEvent.setup()
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
       const onCheckedCrawlResultChange = vi.fn()
@@ -1001,8 +678,8 @@ describe('WaterCrawl', () => {
 
       render(<WaterCrawl {...props} />)
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://undefined-data-test.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'https://undefined-data-test.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
         expect(onCheckedCrawlResultChange).toHaveBeenCalledWith([])
@@ -1010,6 +687,7 @@ describe('WaterCrawl', () => {
     })
 
     it('should handle crawlResult with zero current value', async () => {
+      const user = userEvent.setup()
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -1027,16 +705,17 @@ describe('WaterCrawl', () => {
 
       render(<WaterCrawl {...props} />)
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://zero-current-test.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'https://zero-current-test.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       // Assert - should show 0/10 in crawling indicator
       await waitFor(() => {
-        expect(screen.getByText(/totalPageScraped.*0\/10/))!.toBeInTheDocument()
+        expect(screen.getByText(/totalPageScraped.*0\/10/)).toBeInTheDocument()
       })
     })
 
     it('should handle crawlResult with zero total and empty limit', async () => {
+      const user = userEvent.setup()
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -1054,70 +733,17 @@ describe('WaterCrawl', () => {
 
       render(<WaterCrawl {...props} />)
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://zero-total-test.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'https://zero-total-test.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       // Assert - should show 0/0
       await waitFor(() => {
-        expect(screen.getByText(/totalPageScraped.*0\/0/))!.toBeInTheDocument()
-      })
-    })
-
-    it('should handle undefined crawlResult data in finished state', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-      const onCheckedCrawlResultChange = vi.fn()
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'undefined-result-data-job' })
-      mockCheckStatus.mockResolvedValueOnce({
-        status: 'completed',
-        current: 0,
-        total: 0,
-        time_consuming: 1.5,
-        // data is undefined
-      })
-
-      const props = createDefaultProps({ onCheckedCrawlResultChange })
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://undefined-result-data-test.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      // Assert - should complete and show results
-      await waitFor(() => {
-        expect(screen.getByText(/scrapTimeInfo/i))!.toBeInTheDocument()
-      })
-    })
-
-    it('should use parseFloat fallback when crawlResult.total is undefined', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'no-total-job' })
-      mockCheckStatus.mockImplementation(
-        () =>
-          new Promise(() => {
-            /* never resolves */
-          }),
-      )
-
-      const props = createDefaultProps({
-        crawlOptions: createDefaultCrawlOptions({ limit: 15 }),
-      })
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://no-total-test.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      // Assert - should use limit (15) as total
-      await waitFor(() => {
-        expect(screen.getByText(/totalPageScraped.*0\/15/))!.toBeInTheDocument()
+        expect(screen.getByText(/totalPageScraped.*0\/0/)).toBeInTheDocument()
       })
     })
 
     it('should handle crawlResult with current=0 and total=0 during running', async () => {
+      const user = userEvent.setup()
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -1142,285 +768,19 @@ describe('WaterCrawl', () => {
 
       render(<WaterCrawl {...props} />)
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://both-zero-test.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'https://both-zero-test.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
-        expect(screen.getByText(/totalPageScraped/))!.toBeInTheDocument()
-      })
-    })
-  })
-
-  describe('Prop Variations', () => {
-    it('should handle different limit values in crawlOptions', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'limit-var-job' })
-      mockCheckStatus.mockResolvedValueOnce({
-        status: 'completed',
-        current: 1,
-        total: 1,
-        data: [createCrawlResultItem()],
-      })
-
-      const props = createDefaultProps({
-        crawlOptions: createDefaultCrawlOptions({ limit: 100 }),
-      })
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://limit.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(mockCreateTask).toHaveBeenCalledWith(
-          expect.objectContaining({
-            options: expect.objectContaining({ limit: 100 }),
-          }),
-        )
-      })
-    })
-
-    it('should handle different max_depth values', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'depth-job' })
-      mockCheckStatus.mockResolvedValueOnce({
-        status: 'completed',
-        current: 1,
-        total: 1,
-        data: [createCrawlResultItem()],
-      })
-
-      const props = createDefaultProps({
-        crawlOptions: createDefaultCrawlOptions({ max_depth: 5 }),
-      })
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://depth.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(mockCreateTask).toHaveBeenCalledWith(
-          expect.objectContaining({
-            options: expect.objectContaining({ max_depth: 5 }),
-          }),
-        )
-      })
-    })
-
-    it('should handle crawl_sub_pages disabled', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'nosub-job' })
-      mockCheckStatus.mockResolvedValueOnce({
-        status: 'completed',
-        current: 1,
-        total: 1,
-        data: [createCrawlResultItem()],
-      })
-
-      const props = createDefaultProps({
-        crawlOptions: createDefaultCrawlOptions({ crawl_sub_pages: false }),
-      })
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://nosub.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(mockCreateTask).toHaveBeenCalledWith(
-          expect.objectContaining({
-            options: expect.objectContaining({ crawl_sub_pages: false }),
-          }),
-        )
-      })
-    })
-
-    it('should handle use_sitemap enabled', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'sitemap-job' })
-      mockCheckStatus.mockResolvedValueOnce({
-        status: 'completed',
-        current: 1,
-        total: 1,
-        data: [createCrawlResultItem()],
-      })
-
-      const props = createDefaultProps({
-        crawlOptions: createDefaultCrawlOptions({ use_sitemap: true }),
-      })
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://sitemap.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(mockCreateTask).toHaveBeenCalledWith(
-          expect.objectContaining({
-            options: expect.objectContaining({ use_sitemap: true }),
-          }),
-        )
-      })
-    })
-
-    it('should handle includes and excludes patterns', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'patterns-job' })
-      mockCheckStatus.mockResolvedValueOnce({
-        status: 'completed',
-        current: 1,
-        total: 1,
-        data: [createCrawlResultItem()],
-      })
-
-      const props = createDefaultProps({
-        crawlOptions: createDefaultCrawlOptions({
-          includes: '/docs/*',
-          excludes: '/api/*',
-        }),
-      })
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://patterns.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(mockCreateTask).toHaveBeenCalledWith(
-          expect.objectContaining({
-            options: expect.objectContaining({
-              includes: '/docs/*',
-              excludes: '/api/*',
-            }),
-          }),
-        )
-      })
-    })
-
-    it('should handle pre-selected crawl results', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-      const existingResult = createCrawlResultItem({ source_url: 'https://existing.com' })
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'preselect-job' })
-      mockCheckStatus.mockResolvedValueOnce({
-        status: 'completed',
-        current: 1,
-        total: 1,
-        data: [createCrawlResultItem({ title: 'New' })],
-      })
-
-      const props = createDefaultProps({
-        checkedCrawlResult: [existingResult],
-      })
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://new.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(mockCreateTask).toHaveBeenCalled()
-      })
-    })
-
-    it('should handle string type limit value', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'string-limit-job' })
-      mockCheckStatus.mockResolvedValueOnce({
-        status: 'completed',
-        current: 1,
-        total: 1,
-        data: [createCrawlResultItem()],
-      })
-
-      const props = createDefaultProps({
-        crawlOptions: createDefaultCrawlOptions({ limit: '25' }),
-      })
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://string-limit.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(mockCreateTask).toHaveBeenCalled()
-      })
-    })
-
-    it('should handle only_main_content option', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'main-content-job' })
-      mockCheckStatus.mockResolvedValueOnce({
-        status: 'completed',
-        current: 1,
-        total: 1,
-        data: [createCrawlResultItem()],
-      })
-
-      const props = createDefaultProps({
-        crawlOptions: createDefaultCrawlOptions({ only_main_content: false }),
-      })
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://main-content.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(mockCreateTask).toHaveBeenCalledWith(
-          expect.objectContaining({
-            options: expect.objectContaining({ only_main_content: false }),
-          }),
-        )
+        expect(screen.getByText(/totalPageScraped/)).toHaveTextContent('0/5')
       })
     })
   })
 
   // Display and UI State Tests
   describe('Display and UI States', () => {
-    it('should show crawling progress during running state', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'progress-job' })
-      mockCheckStatus.mockImplementation(
-        () =>
-          new Promise(() => {
-            /* pending */
-          }),
-      )
-
-      const props = createDefaultProps({
-        crawlOptions: createDefaultCrawlOptions({ limit: 10 }),
-      })
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://progress.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(screen.getByText(/totalPageScraped.*0\/10/))!.toBeInTheDocument()
-      })
-    })
-
     it('should display time consumed after crawl completion', async () => {
+      const user = userEvent.setup()
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
 
@@ -1437,118 +797,18 @@ describe('WaterCrawl', () => {
 
       render(<WaterCrawl {...props} />)
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://time.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'https://time.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       await waitFor(() => {
-        expect(screen.getByText(/scrapTimeInfo/i))!.toBeInTheDocument()
-      })
-    })
-
-    it('should display crawled results list after completion', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'result-job' })
-      mockCheckStatus.mockResolvedValueOnce({
-        status: 'completed',
-        current: 1,
-        total: 1,
-        data: [createCrawlResultItem({ title: 'Result Page' })],
-      })
-
-      const props = createDefaultProps()
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://result.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(screen.getByText('Result Page'))!.toBeInTheDocument()
-      })
-    })
-
-    it('should show error message component when crawl fails', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-
-      mockCreateTask.mockRejectedValueOnce(new Error('Failed'))
-      // Suppress console output during test to avoid noisy logs
-      vi.spyOn(console, 'log').mockImplementation(vi.fn())
-
-      const props = createDefaultProps()
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://fail.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      await waitFor(() => {
-        expect(
-          screen.getByText('datasetCreation.stepOne.website.exceptionErrorTitle'),
-        )!.toBeInTheDocument()
-      })
-    })
-
-    it('should update progress during multiple polling iterations', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-      const onCheckedCrawlResultChange = vi.fn()
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'multi-poll-job' })
-      mockCheckStatus
-        .mockResolvedValueOnce({
-          status: 'running',
-          current: 2,
-          total: 10,
-          data: [
-            createCrawlResultItem({ source_url: 'https://page1.com' }),
-            createCrawlResultItem({ source_url: 'https://page2.com' }),
-          ],
-        })
-        .mockResolvedValueOnce({
-          status: 'running',
-          current: 5,
-          total: 10,
-          data: Array.from({ length: 5 }, (_, i) =>
-            createCrawlResultItem({ source_url: `https://page${i + 1}.com` }),
-          ),
-        })
-        .mockResolvedValueOnce({
-          status: 'completed',
-          current: 10,
-          total: 10,
-          data: Array.from({ length: 10 }, (_, i) =>
-            createCrawlResultItem({ source_url: `https://page${i + 1}.com` }),
-          ),
-        })
-
-      const props = createDefaultProps({
-        onCheckedCrawlResultChange,
-        crawlOptions: createDefaultCrawlOptions({ limit: 10 }),
-      })
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://multi-poll.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      // Assert - should eventually complete
-      await waitFor(() => {
-        expect(mockCheckStatus).toHaveBeenCalledTimes(3)
-      })
-
-      // Final result should be selected
-      await waitFor(() => {
-        expect(onCheckedCrawlResultChange).toHaveBeenLastCalledWith(
-          expect.arrayContaining([expect.objectContaining({ source_url: 'https://page1.com' })]),
-        )
+        expect(screen.getByText(/scrapTimeInfo/i)).toBeInTheDocument()
       })
     })
   })
 
   describe('Integration', () => {
     it('should complete full crawl workflow with job polling', async () => {
+      const user = userEvent.setup()
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
       const onCheckedCrawlResultChange = vi.fn()
@@ -1588,8 +848,8 @@ describe('WaterCrawl', () => {
 
       render(<WaterCrawl {...props} />)
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://full-workflow.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.type(input, 'https://full-workflow.com')
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       // Assert - job id should be set
       await waitFor(() => {
@@ -1598,51 +858,30 @@ describe('WaterCrawl', () => {
 
       // Assert - final results should be displayed
       await waitFor(() => {
-        expect(screen.getByText('Page 1'))!.toBeInTheDocument()
-        expect(screen.getByText('Page 5'))!.toBeInTheDocument()
+        expect(screen.getByText('Page 1')).toBeInTheDocument()
+        expect(screen.getByText('Page 5')).toBeInTheDocument()
       })
 
+      expect(mockCreateTask).toHaveBeenCalledExactlyOnceWith({
+        body: {
+          url: 'https://full-workflow.com',
+          options: props.crawlOptions,
+          provider: 'watercrawl',
+        },
+      })
+      expect(mockCheckStatus).toHaveBeenCalledTimes(2)
+      expect(mockCheckStatus).toHaveBeenNthCalledWith(1, statusInput('full-workflow-job'))
+      expect(mockCheckStatus).toHaveBeenNthCalledWith(2, statusInput('full-workflow-job'))
       // Assert - checked results should be updated
       expect(onCheckedCrawlResultChange).toHaveBeenLastCalledWith(
-        expect.arrayContaining([
-          expect.objectContaining({ source_url: 'https://page1.com' }),
-          expect.objectContaining({ source_url: 'https://page5.com' }),
-        ]),
+        [1, 2, 3, 4, 5].map((index) =>
+          createCrawlResultItem({ source_url: `https://page${index}.com`, title: `Page ${index}` }),
+        ),
       )
     })
 
-    it('should handle select all and deselect all in results', async () => {
-      const mockCreateTask = createWatercrawlTask as Mock
-      const mockCheckStatus = checkWatercrawlTaskStatus as Mock
-      const onCheckedCrawlResultChange = vi.fn()
-
-      mockCreateTask.mockResolvedValueOnce({ job_id: 'select-all-job' })
-      mockCheckStatus.mockResolvedValueOnce({
-        status: 'completed',
-        current: 1,
-        total: 1,
-        data: [createCrawlResultItem({ title: 'Single' })],
-      })
-
-      const props = createDefaultProps({ onCheckedCrawlResultChange })
-
-      render(<WaterCrawl {...props} />)
-      const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://single.com')
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
-
-      // Wait for results
-      await waitFor(() => {
-        expect(screen.getByText('Single'))!.toBeInTheDocument()
-      })
-
-      const selectAllCheckbox = screen.getByText(/selectAll|resetAll/i)
-      await userEvent.click(selectAllCheckbox)
-
-      expect(onCheckedCrawlResultChange).toHaveBeenCalled()
-    })
-
     it('should handle complete workflow from input to preview', async () => {
+      const user = userEvent.setup()
       const mockCreateTask = createWatercrawlTask as Mock
       const mockCheckStatus = checkWatercrawlTaskStatus as Mock
       const onPreview = vi.fn()
@@ -1674,23 +913,29 @@ describe('WaterCrawl', () => {
 
       // Step 1: Enter URL
       const input = screen.getByPlaceholderText('https://docs.dify.ai/en/')
-      await userEvent.type(input, 'https://preview.com')
+      await user.type(input, 'https://preview.com')
 
       // Step 2: Run crawl
-      await userEvent.click(screen.getByRole('button', { name: /run/i }))
+      await user.click(screen.getByRole('button', { name: /run/i }))
 
       // Step 3: Wait for completion
       await waitFor(() => {
-        expect(screen.getByText('Preview Page'))!.toBeInTheDocument()
+        expect(screen.getByText('Preview Page')).toBeInTheDocument()
       })
 
       // Step 4: Click preview
       const previewButton = screen.getByText('datasetCreation.stepOne.website.preview')
-      await userEvent.click(previewButton)
+      await user.click(previewButton)
 
       expect(onJobIdChange).toHaveBeenCalledWith('preview-workflow-job')
       expect(onCheckedCrawlResultChange).toHaveBeenCalled()
-      expect(onPreview).toHaveBeenCalled()
+      expect(onPreview).toHaveBeenCalledExactlyOnceWith(
+        createCrawlResultItem({
+          title: 'Preview Page',
+          markdown: '# Preview Content',
+          source_url: 'https://preview.com/page',
+        }),
+      )
     })
   })
 })

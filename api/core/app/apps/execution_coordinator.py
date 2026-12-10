@@ -7,8 +7,8 @@ from collections.abc import Callable
 from enum import Enum, auto
 
 from configs import dify_config
-from extensions.ext_redis import redis_client
-from graphon.graph_engine.manager import GraphEngineManager
+from extensions.ext_redis import RedisClientWrapper, redis_client
+from graphon.engine.command import AbortCommand, RedisChannel
 
 logger = logging.getLogger(__name__)
 
@@ -20,11 +20,75 @@ class AppExecutionState(Enum):
     TERMINAL = auto()
 
 
-def set_app_task_stop_flag(task_id: str) -> None:
+def app_task_command_channel_key(task_id: str) -> str:
+    """Redis key of the GraphEngine command channel for one app task."""
+    return f"workflow:{task_id}:commands"
+
+
+def app_task_stop_flag_key(task_id: str) -> str:
+    """Redis key of the legacy generate-task stop flag."""
+    return f"generate_task_stopped:{task_id}"
+
+
+def send_abort_command(task_id: str, reason: str | None = None, *, redis: RedisClientWrapper | None = None) -> None:
+    """Send an abort command to ``task_id``, using the global Redis client when none is injected."""
     if not task_id:
         return
 
-    redis_client.setex(f"generate_task_stopped:{task_id}", 600, 1)
+    try:
+        RedisChannel(redis if redis is not None else redis_client, app_task_command_channel_key(task_id)).send_command(
+            AbortCommand(reason=reason or "User requested stop")
+        )
+    except Exception:
+        # The legacy stop flag remains the fallback when Redis is unavailable.
+        logger.exception("Failed to send Engine abort command for task %s", task_id)
+
+
+def set_app_task_stop_flag(task_id: str, *, redis: RedisClientWrapper | None = None) -> None:
+    if not task_id:
+        return
+
+    client = redis if redis is not None else redis_client
+    client.setex(app_task_stop_flag_key(task_id), 600, 1)
+
+
+def is_app_task_stop_flag_set(task_id: str) -> bool:
+    """Return whether the legacy Redis stop flag is currently armed."""
+    if not task_id:
+        return False
+
+    return redis_client.get(app_task_stop_flag_key(task_id)) is not None
+
+
+def clear_app_task_cancellation_signals(task_id: str) -> None:
+    """Discard cancellation signals left over from earlier attempts of one task.
+
+    Both cancellation channels are keyed by task ID and outlive the attempt that
+    armed them: the stop flag lives for 600 seconds and a queued ``AbortCommand``
+    for an hour, and neither is consumed while no engine is running. A resumed
+    workflow deliberately reuses the paused run's task ID, so without this reset
+    it inherits those signals and aborts itself as soon as it starts. Call this
+    only when starting a new attempt that is meant to run, never mid-execution.
+    """
+    if not task_id:
+        return
+
+    try:
+        redis_client.delete(app_task_stop_flag_key(task_id))
+    except Exception:
+        logger.exception("Failed to clear stop flag for app task %s", task_id)
+
+    channel_key = app_task_command_channel_key(task_id)
+    try:
+        discarded = RedisChannel(redis_client, channel_key).fetch_commands()
+        if discarded:
+            logger.info(
+                "Discarded %s stale GraphEngine command(s) for app task %s",
+                len(discarded),
+                task_id,
+            )
+    except Exception:
+        logger.exception("Failed to clear pending GraphEngine commands for app task %s", task_id)
 
 
 class AppExecutionCoordinator:
@@ -158,14 +222,7 @@ class AppExecutionCoordinator:
                 self._attempt_id,
             )
 
-        try:
-            GraphEngineManager(redis_client).send_stop_command(self._task_id, reason=reason)
-        except Exception:
-            logger.exception(
-                "Failed to send stop command for app execution task=%s attempt=%s",
-                self._task_id,
-                self._attempt_id,
-            )
+        send_abort_command(self._task_id, reason=reason)
 
     def _detach_watchdog_locked(self) -> threading.Timer | None:
         watchdog = self._watchdog

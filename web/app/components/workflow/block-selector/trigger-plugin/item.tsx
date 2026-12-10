@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { TriggerPluginActionPreviewCardHandle } from './action-item'
 import type {
   TriggerDefaultValue,
@@ -13,16 +12,12 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
-import { RiArrowDownSLine, RiArrowRightSLine } from '@remixicon/react'
-import * as React from 'react'
-import { useMemo, useRef } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CollectionType } from '@/app/components/tools/types'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { useGetLanguage } from '@/context/i18n'
-import useTheme from '@/hooks/use-theme'
-import { Theme } from '@/types/app'
 import { basePath } from '@/utils/var'
 import { BlockSelectorRow } from '../block-selector-row'
 import TriggerPluginActionItem from './action-item'
@@ -39,39 +34,36 @@ const normalizeProviderIcon = (icon?: TriggerWithProvider['icon']) => {
   return icon
 }
 
-type Props = Readonly<{
+type Props = {
   className?: string
   payload: TriggerWithProvider
   hasSearchText: boolean
   previewCardHandle: TriggerPluginActionPreviewCardHandle
   onSelect: (type: BlockEnum, trigger?: TriggerDefaultValue) => void
   disabled?: boolean
-}>
+}
 
-const TriggerPluginItem: FC<Props> = ({
+const TriggerPluginItem = ({
   className,
   payload,
   hasSearchText,
   previewCardHandle,
   onSelect,
   disabled = false,
-}) => {
-  const { t } = useTranslation()
+}: Props) => {
+  const { t } = useTranslation(['workflow'])
   const language = useGetLanguage()
-  const { theme } = useTheme()
   const notShowProvider = payload.type === CollectionType.workflow
   const actions = payload.events
   const hasAction = !notShowProvider
-  const [isFold, setIsFold] = React.useState<boolean>(true)
-  const [isFoldHasSearchText, setIsFoldHasSearchText] = React.useState(hasSearchText)
+  const [isFold, setIsFold] = useState<boolean>(true)
+  const [isFoldHasSearchText, setIsFoldHasSearchText] = useState(hasSearchText)
   const ref = useRef(null)
 
   if (isFoldHasSearchText !== hasSearchText) {
     setIsFoldHasSearchText(hasSearchText)
     setIsFold(!hasSearchText)
   }
-
-  const FoldIcon = isFold ? RiArrowRightSLine : RiArrowDownSLine
 
   const groupName = useMemo(() => {
     if (payload.type === CollectionType.builtIn) return payload.author
@@ -91,16 +83,13 @@ const TriggerPluginItem: FC<Props> = ({
     if (!payload.icon_dark) return undefined
     return normalizeProviderIcon(payload.icon_dark) ?? payload.icon_dark
   }, [payload.icon_dark])
-  const providerIcon = useMemo<TriggerWithProvider['icon']>(() => {
-    if (theme === Theme.dark && normalizedIconDark) return normalizedIconDark
-    return normalizedIcon
-  }, [normalizedIcon, normalizedIconDark, theme])
   const providerWithResolvedIcon = useMemo(
     () => ({
       ...payload,
-      icon: providerIcon,
+      icon: normalizedIcon,
+      icon_dark: normalizedIconDark,
     }),
-    [payload, providerIcon],
+    [payload, normalizedIcon, normalizedIconDark],
   )
 
   return (
@@ -143,27 +132,31 @@ const TriggerPluginItem: FC<Props> = ({
         >
           <div className="flex min-w-0 grow items-center">
             <BlockIcon
-              className="mr-2 shrink-0"
+              className="me-2 shrink-0"
               type={BlockEnum.TriggerPlugin}
               size="sm"
-              toolIcon={providerIcon}
+              toolIcon={normalizedIcon}
+              toolIconDark={normalizedIconDark}
             />
             <div className="flex min-w-0 flex-1 items-center text-sm text-text-primary">
               <span className="max-w-50 truncate">
                 {notShowProvider ? actions[0]?.label[language] : payload.label[language]}
               </span>
-              <span className="ml-2 truncate system-xs-regular text-text-quaternary">
+              <span className="ms-2 truncate system-xs-regular text-text-quaternary">
                 {groupName}
               </span>
             </div>
           </div>
 
-          <div className="ml-2 flex items-center">
+          <div className="ms-2 flex items-center">
             {hasAction && (
-              <FoldIcon
+              <span
+                aria-hidden="true"
                 className={cn(
                   'size-4 shrink-0 text-text-tertiary group-hover/item:text-text-tertiary',
-                  isFold && 'text-text-quaternary',
+                  isFold
+                    ? 'i-ri-arrow-right-s-line text-text-quaternary'
+                    : 'i-ri-arrow-down-s-line',
                 )}
               />
             )}
@@ -171,7 +164,7 @@ const TriggerPluginItem: FC<Props> = ({
         </BlockSelectorRow>
 
         {!notShowProvider && hasAction && !isFold && (
-          <ScrollArea className="relative max-h-60 overflow-hidden">
+          <ScrollArea className="max-h-60 overflow-hidden">
             <ScrollAreaViewport
               aria-label={t(($) => $['tabs.allTriggers'], { ns: 'workflow' })}
               className="max-h-60 overscroll-contain"
@@ -200,4 +193,4 @@ const TriggerPluginItem: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(TriggerPluginItem)
+export default memo(TriggerPluginItem)

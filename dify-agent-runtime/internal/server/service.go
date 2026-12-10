@@ -2,8 +2,11 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +14,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/langgenius/dify/dify-agent-runtime/internal/envvar"
+	"github.com/langgenius/dify/dify-agent-runtime/internal/jobmode"
+	"github.com/langgenius/dify/dify-agent-runtime/internal/tunnel"
 )
 
 // Service is the core job lifecycle manager backed by SQLite and tmux.
@@ -18,7 +25,9 @@ type Service struct {
 	config       *Config
 	db           *DB
 	tmux         *TmuxController
+	tunnels      *tunnel.Manager
 	startingJobs map[string]bool
+	suspend      suspendLatch
 	mu           sync.Mutex
 	cancelGC     context.CancelFunc
 	cancelMon    context.CancelFunc
@@ -29,6 +38,7 @@ func NewService(config *Config) *Service {
 	return &Service{
 		config:       config,
 		tmux:         NewTmuxController(config),
+		tunnels:      tunnel.NewManager(config.RuntimeDir),
 		startingJobs: make(map[string]bool),
 	}
 }
@@ -44,7 +54,7 @@ func (s *Service) Initialize() error {
 	return s.GCOnce()
 }
 
-// PrepareRuntime sets up directories, DB schema, runner script, and tmux server.
+// PrepareRuntime sets up directories, tunnel proxy, DB schema, runner script, and tmux server.
 func (s *Service) PrepareRuntime() error {
 	if err := os.MkdirAll(s.config.StateDir, 0700); err != nil {
 		return err
@@ -60,22 +70,35 @@ func (s *Service) PrepareRuntime() error {
 		return err
 	}
 
+	if err := s.tunnels.Start(); err != nil {
+		return err
+	}
+
 	db, err := OpenDB(s.config.DBPath(), s.config.SQLiteBusyTimeoutMs)
 	if err != nil {
+		_ = s.tunnels.Close()
 		return err
 	}
 	s.db = db
 
 	if err := s.db.InitSchema(); err != nil {
+		_ = s.tunnels.Close()
 		return err
 	}
 
 	s.installRunner()
-	return s.tmux.StartServer()
+	if err := s.tmux.StartServer(); err != nil {
+		_ = s.tunnels.Close()
+		return err
+	}
+	return nil
 }
 
-// Shutdown stops background goroutines and closes the database.
+// Shutdown closes active tunnels, stops background goroutines, and closes the database.
 func (s *Service) Shutdown() {
+	if s.tunnels != nil {
+		_ = s.tunnels.Close()
+	}
 	if s.cancelGC != nil {
 		s.cancelGC()
 	}
@@ -85,6 +108,30 @@ func (s *Service) Shutdown() {
 	if s.db != nil {
 		_ = s.db.Close()
 	}
+}
+
+// CreateTunnel allocates a new reverse tunnel and returns its public tunnel_id.
+func (s *Service) CreateTunnel() (string, error) {
+	if s.tunnels == nil {
+		return "", NewServerError(503, "tunnel_unavailable", "Tunnel manager is not initialized")
+	}
+	return s.tunnels.Create()
+}
+
+// ServeTunnelStream attaches a WebSocket stream to tunnelID.
+func (s *Service) ServeTunnelStream(w http.ResponseWriter, r *http.Request, tunnelID string) error {
+	if s.tunnels == nil {
+		return tunnel.ErrTunnelNotFound
+	}
+	return s.tunnels.ServeStream(w, r, tunnelID)
+}
+
+// DeleteTunnel closes and removes a tunnel idempotently.
+func (s *Service) DeleteTunnel(tunnelID string) error {
+	if s.tunnels == nil {
+		return nil
+	}
+	return s.tunnels.Delete(tunnelID)
 }
 
 // StartBackgroundGC starts the periodic GC goroutine.
@@ -105,7 +152,9 @@ func (s *Service) StartBackgroundGC() {
 	}()
 }
 
-// StartBackgroundPipeMonitor starts the periodic pipe health check goroutine.
+// StartBackgroundPipeMonitor periodically reconciles mode-aware runtime state:
+// PTY pane pipe/drain state, and stdio session state plus completion
+// materialization from exit artifacts.
 func (s *Service) StartBackgroundPipeMonitor() {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancelMon = cancel
@@ -131,6 +180,31 @@ func (s *Service) RunJob(req *RunJobRequest) (*JobResult, error) {
 		log.Printf("RunJob: resolveCwd failed: %v", err)
 		return nil, err
 	}
+
+	// Validate req.TunnelID before s.suspend.admit() so an unknown or closed
+	// tunnel ID does not interrupt an in-flight suspension save.
+	var tunnelTokenPath string
+	jobEnv := req.Env
+	if req.TunnelID != "" {
+		var ok bool
+		if s.tunnels != nil {
+			tunnelTokenPath, ok = s.tunnels.TokenPath(req.TunnelID)
+		}
+		if !ok {
+			return nil, NewServerError(404, "tunnel_not_found", fmt.Sprintf("Unknown or closed tunnel id: %s", req.TunnelID))
+		}
+		copied := make(map[string]string, len(req.Env)+1)
+		maps.Copy(copied, req.Env)
+		copied[envvar.EnvAgentStubAPIBaseURL] = "unix://" + s.config.ProxySocket() + "?tunnel=" + req.TunnelID
+		delete(copied, envvar.EnvAgentStubAuthJWE)
+		jobEnv = copied
+	}
+
+	started, err := s.suspend.admit()
+	if err != nil {
+		return nil, err
+	}
+	defer started()
 
 	cols := s.config.DefaultTerminalCols
 	rows := s.config.DefaultTerminalRows
@@ -173,15 +247,16 @@ func (s *Service) RunJob(req *RunJobRequest) (*JobResult, error) {
 		s.cleanupStarting(jobID, jobDir)
 		return nil, err
 	}
-	envJSON := "{}"
-	if req.Env != nil {
-		pairs := make([]string, 0, len(req.Env))
-		for k, v := range req.Env {
-			pairs = append(pairs, fmt.Sprintf("%q:%q", k, v))
+	envJSON := []byte("{}")
+	if len(jobEnv) > 0 {
+		encoded, err := json.Marshal(jobEnv)
+		if err != nil {
+			s.cleanupStarting(jobID, jobDir)
+			return nil, err
 		}
-		envJSON = "{" + strings.Join(pairs, ",") + "}"
+		envJSON = encoded
 	}
-	if err := os.WriteFile(envPath, []byte(envJSON), 0600); err != nil {
+	if err := os.WriteFile(envPath, envJSON, 0600); err != nil {
 		s.cleanupStarting(jobID, jobDir)
 		return nil, err
 	}
@@ -194,6 +269,7 @@ func (s *Service) RunJob(req *RunJobRequest) (*JobResult, error) {
 		JobID:        jobID,
 		ScriptPath:   fmt.Sprintf("jobs/%s/script", jobID),
 		OutputPath:   fmt.Sprintf("jobs/%s/output.log", jobID),
+		Mode:         req.Mode,
 		Cwd:          cwd,
 		TerminalCols: cols,
 		TerminalRows: rows,
@@ -220,9 +296,10 @@ func (s *Service) RunJob(req *RunJobRequest) (*JobResult, error) {
 		Target:      StatusStarting,
 	})
 
-	// Create tmux session and enable output pipe
+	// Start the mode-specific runtime: PTY manages pane piping and drain, while
+	// stdio tracks the session and materializes completion from exit artifacts.
 	log.Printf("RunJob [%s]: starting job, cwd=%s", jobID, cwd)
-	startErr := s.startJob(jobID, jobDir, cwd, cols, rows)
+	startErr := s.startJob(jobID, jobDir, cwd, cols, rows, req.Mode, tunnelTokenPath)
 	if startErr != nil {
 		log.Printf("RunJob [%s]: start failed: %v", jobID, startErr)
 		reason := "start_failed"
@@ -242,6 +319,9 @@ func (s *Service) RunJob(req *RunJobRequest) (*JobResult, error) {
 	delete(s.startingJobs, jobID)
 	s.mu.Unlock()
 
+	// The job is durably recorded now; admission tracking ends before the wait.
+	started()
+
 	// Wait for initial output
 	return s.WaitJob(jobID, &WaitJobRequest{
 		Offset:           0,
@@ -251,24 +331,34 @@ func (s *Service) RunJob(req *RunJobRequest) (*JobResult, error) {
 	})
 }
 
-func (s *Service) startJob(jobID, jobDir, cwd string, cols, rows int) error {
+// hasActiveJobs reports whether any job is in a non-terminal state. It is
+// read once, when a fenced suspension save asks for admission, so it adds no
+// DB dependency to existing flows.
+func (s *Service) hasActiveJobs() (bool, error) {
+	jobs, err := s.db.ListJobs([]JobStatusName{StatusCreated, StatusStarting, StatusRunning})
+	return len(jobs) > 0, err
+}
+
+func (s *Service) startJob(jobID, jobDir, cwd string, cols, rows int, mode jobmode.Mode, tunnelTokenPath string) error {
 	log.Printf("startJob [%s]: creating tmux session", jobID)
-	if err := s.tmux.CreateJobSession(jobID, jobDir, cwd, cols, rows); err != nil {
+	if err := s.tmux.CreateJobSession(jobID, jobDir, cwd, cols, rows, mode, tunnelTokenPath); err != nil {
 		log.Printf("startJob [%s]: tmux session failed: %v", jobID, err)
 		return err
 	}
 
 	pipeReadyPath := filepath.Join(jobDir, ".pipe-ready")
-	log.Printf("startJob [%s]: enabling output pipe", jobID)
-	if err := s.tmux.EnableOutputPipe(jobID, jobDir, pipeReadyPath); err != nil {
-		log.Printf("startJob [%s]: pipe-pane failed: %v", jobID, err)
-		return err
-	}
+	if mode == jobmode.PTY {
+		log.Printf("startJob [%s]: enabling output pipe", jobID)
+		if err := s.tmux.EnableOutputPipe(jobID, jobDir, pipeReadyPath); err != nil {
+			log.Printf("startJob [%s]: pipe-pane failed: %v", jobID, err)
+			return err
+		}
 
-	// Wait for pipe ready handshake
-	if err := s.waitForPipeReady(jobID, pipeReadyPath); err != nil {
-		log.Printf("startJob [%s]: pipe-ready timeout: %v", jobID, err)
-		return err
+		// Wait for pipe ready handshake
+		if err := s.waitForPipeReady(jobID, pipeReadyPath); err != nil {
+			log.Printf("startJob [%s]: pipe-ready timeout: %v", jobID, err)
+			return err
+		}
 	}
 
 	// Open start gate
@@ -285,8 +375,9 @@ func (s *Service) startJob(jobID, jobDir, cwd string, cols, rows int) error {
 		RequireExitCodeNull: true,
 	})
 
-	// Clean up ready file
-	_ = os.Remove(pipeReadyPath)
+	if mode == jobmode.PTY {
+		_ = os.Remove(pipeReadyPath)
+	}
 	return nil
 }
 
@@ -339,6 +430,11 @@ func (s *Service) WaitJob(jobID string, req *WaitJobRequest) (*JobResult, error)
 		now := time.Now()
 		lastGrowthAt = &now
 	}
+
+	// Poll with exponential backoff: start tight so short jobs return with low
+	// latency, then grow the interval up to MaxPollInterval so long/idle waits
+	// stop spawning a tmux liveness probe (fork) every few milliseconds.
+	pollInterval := s.config.PollInterval
 
 	for {
 		view, err := s.GetJobStatus(jobID)
@@ -402,7 +498,8 @@ func (s *Service) WaitJob(jobID string, req *WaitJobRequest) (*JobResult, error)
 			return s.jobResultFromView(view, row, window), nil
 		}
 
-		time.Sleep(s.config.PollInterval)
+		time.Sleep(pollInterval)
+		pollInterval = min(pollInterval*2, s.config.MaxPollInterval)
 	}
 }
 
@@ -425,11 +522,15 @@ func (s *Service) TailJob(jobID string, outputLimit int) (*JobResult, error) {
 
 // GetJobStatus materializes the current status from SQLite + live tmux state.
 func (s *Service) GetJobStatus(jobID string) (*JobStatusView, error) {
-	sessionExists, pipeActive, err := s.liveRuntimeState(jobID)
+	row, err := s.db.GetJob(jobID)
 	if err != nil {
 		return nil, err
 	}
-	return s.materializeStatusView(jobID, sessionExists, pipeActive)
+	sessionExists, pipeActive, err := s.liveRuntimeState(row)
+	if err != nil {
+		return nil, err
+	}
+	return s.materializeStatusView(row, sessionExists, pipeActive)
 }
 
 // ListJobs returns recent jobs, optionally filtered by status.
@@ -473,6 +574,13 @@ func (s *Service) SendInput(jobID string, req *InputJobRequest) (*JobResult, err
 	}
 	if view.Done {
 		return nil, NewServerError(409, "job_not_running", fmt.Sprintf("Job %s is already terminal", jobID))
+	}
+	row, err := s.db.GetJob(jobID)
+	if err != nil {
+		return nil, err
+	}
+	if row.Mode == jobmode.Stdio {
+		return nil, NewServerError(409, "input_unsupported", "stdio jobs do not support input")
 	}
 
 	if err := s.tmux.SendInput(jobID, req.Text); err != nil {
@@ -594,7 +702,8 @@ func (s *Service) GCOnce() error {
 	return nil
 }
 
-// CheckRunningJobsPipeHealth fails running jobs whose pipe died.
+// CheckRunningJobsPipeHealth reconciles PTY pane pipe/drain state and stdio
+// session state, materializing completion from exit artifacts.
 func (s *Service) CheckRunningJobsPipeHealth() {
 	rows, _ := s.db.ListJobs([]JobStatusName{StatusRunning})
 	for _, row := range rows {
@@ -602,12 +711,8 @@ func (s *Service) CheckRunningJobsPipeHealth() {
 	}
 }
 
-func (s *Service) materializeStatusView(jobID string, sessionExists bool, pipeActive *bool) (*JobStatusView, error) {
-	row, err := s.db.GetJob(jobID)
-	if err != nil {
-		return nil, err
-	}
-
+func (s *Service) materializeStatusView(row *JobRow, sessionExists bool, pipeActive *bool) (*JobStatusView, error) {
+	jobID := row.JobID
 	status := row.Status
 
 	if status.IsTerminal() {
@@ -631,14 +736,14 @@ func (s *Service) materializeStatusView(jobID string, sessionExists bool, pipeAc
 		}); err == nil {
 			row = r
 		}
-	} else if exit := s.drainedNormalExitMetadata(jobID); exit != nil {
-		// Recover from drained exit artifacts
+	} else if exit := s.completedExitMetadata(row); exit != nil {
+		// Recover from mode-specific completed exit artifacts.
 		_ = s.db.RecordRunnerExit(jobID, exit.exitCode, exit.endedAt)
 		if r, err := s.db.GetJob(jobID); err == nil {
 			row = r
 		}
 	} else if sessionExists {
-		if pipeActive != nil && !*pipeActive {
+		if row.Mode == jobmode.PTY && pipeActive != nil && !*pipeActive {
 			s.mu.Lock()
 			isStarting := s.startingJobs[jobID]
 			s.mu.Unlock()
@@ -670,7 +775,7 @@ func (s *Service) materializeStatusView(jobID string, sessionExists bool, pipeAc
 		}
 	} else {
 		// No session
-		if s.normalExitCommitPending(jobID) {
+		if s.normalExitCommitPending(row) {
 			// Wait for pipe drain finalizer
 		} else {
 			s.mu.Lock()
@@ -694,15 +799,18 @@ func (s *Service) materializeStatusView(jobID string, sessionExists bool, pipeAc
 	return s.statusViewFromRow(row), nil
 }
 
-func (s *Service) liveRuntimeState(jobID string) (bool, *bool, error) {
-	exists, err := s.tmux.SessionExists(JobSessionName(jobID))
+func (s *Service) liveRuntimeState(row *JobRow) (bool, *bool, error) {
+	exists, err := s.tmux.SessionExists(row.SessionName)
 	if err != nil {
 		return false, nil, err
 	}
 	if !exists {
 		return false, nil, nil
 	}
-	active, err := s.tmux.IsOutputPipeActive(jobID)
+	if row.Mode == jobmode.Stdio {
+		return true, nil, nil
+	}
+	active, err := s.tmux.IsOutputPipeActive(row.JobID)
 	if err != nil {
 		return false, nil, err
 	}
@@ -717,13 +825,16 @@ type exitMetadata struct {
 	endedAt  string
 }
 
-func (s *Service) drainedNormalExitMetadata(jobID string) *exitMetadata {
-	jobDir := filepath.Join(s.config.JobsDir(), jobID)
+func (s *Service) completedExitMetadata(row *JobRow) *exitMetadata {
+	jobDir := filepath.Join(s.config.JobsDir(), row.JobID)
 	drainedPath := filepath.Join(jobDir, ".pipe-drained")
 	exitCodePath := filepath.Join(jobDir, "runner-exit-code")
 	endedAtPath := filepath.Join(jobDir, "runner-ended-at")
 
-	if !fileExists(drainedPath) || !fileExists(exitCodePath) || !fileExists(endedAtPath) {
+	if row.Mode == jobmode.PTY && !fileExists(drainedPath) {
+		return nil
+	}
+	if !fileExists(exitCodePath) || !fileExists(endedAtPath) {
 		return nil
 	}
 
@@ -750,8 +861,11 @@ func (s *Service) drainedNormalExitMetadata(jobID string) *exitMetadata {
 	return &exitMetadata{exitCode: code, endedAt: endedAtStr}
 }
 
-func (s *Service) normalExitCommitPending(jobID string) bool {
-	jobDir := filepath.Join(s.config.JobsDir(), jobID)
+func (s *Service) normalExitCommitPending(row *JobRow) bool {
+	if row.Mode != jobmode.PTY {
+		return false
+	}
+	jobDir := filepath.Join(s.config.JobsDir(), row.JobID)
 	return fileExists(filepath.Join(jobDir, "runner-exit-code")) &&
 		fileExists(filepath.Join(jobDir, "runner-ended-at")) &&
 		!fileExists(filepath.Join(jobDir, ".pipe-drained")) &&

@@ -1,5 +1,261 @@
-saveExact: true
-catalogMode: prefer
+allowBuilds:
+  '@parcel/watcher': false
+  # i18next-resources-for-ts uses the published SWC native binaries.
+  '@swc/core': false
+  esbuild: false
+  sharp: false
+  # workerd ships its binary through platform-specific optional dependencies.
+  workerd: false
+autoDedupe: true
+autoInstallPeers: false
+blockExoticSubdeps: true
+catalog:
+  '@amplitude/analytics-browser': 2.50.1
+  '@amplitude/plugin-session-replay-browser': 1.38.2
+  '@arethetypeswrong/core': 0.18.5
+  '@axe-core/playwright': 4.14.1
+  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
+  '@base-ui/react': 1.9.0
+  '@cloudflare/vite-plugin': 2.0.0-rc.7
+  '@copilotkit/aimock': 1.49.0
+  '@cucumber/cucumber': 13.3.0
+  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
+  '@daypicker/react': 10.0.2
+  '@egoist/tailwindcss-icons': 1.9.2
+  '@eslint-react/eslint-plugin': 5.30.7
+  '@eslint/markdown': 9.0.0
+  '@floating-ui/react': 0.27.20
+  '@fontsource-variable/inter': 5.3.0
+  '@formatjs/intl-localematcher': 0.10.3
+  '@hey-api/openapi-ts': 0.99.0
+  '@hono/node-server': 2.1.11
+  '@iconify-json/logos': 1.2.21
+  '@iconify-json/ri': 1.2.10
+  '@iconify/utils': 3.1.7
+  '@lexical/code-core': 0.53.0
+  '@lexical/link': 0.53.0
+  '@lexical/list': 0.53.0
+  '@lexical/react': 0.53.0
+  '@lexical/selection': 0.53.0
+  '@lexical/text': 0.53.0
+  '@lexical/utils': 0.53.0
+  '@mediabunny/mp3-encoder': 1.66.5
+  '@monaco-editor/react': 4.7.0
+  '@napi-rs/keyring': 2.1.2
+  '@orpc/client': 1.17.0
+  '@orpc/contract': 1.17.0
+  '@orpc/json-schema': 1.17.0
+  '@orpc/openapi': 1.17.0
+  '@orpc/openapi-client': 1.17.0
+  '@orpc/server': 1.17.0
+  '@orpc/standard-server': 1.17.0
+  '@orpc/tanstack-query': 1.17.0
+  '@orpc/zod': 1.17.0
+  '@pierre/highlights': 0.6.0
+  '@playwright/test': 1.65.1
+  # Keep v10 for self-hosted Sentry compatibility; v11 requires server >=26.4.2 (#43035).
+  '@sentry/react': 10.78.0
+  '@shadcn/lint': 0.2.5
+  '@streamdown/math': 1.0.4
+  '@svgdotjs/svg.js': 3.2.8
+  '@t3-oss/env-core': 0.13.11
+  '@t3-oss/env-nextjs': 0.13.11
+  '@tailwindcss/postcss': 4.3.5
+  '@tailwindcss/vite': 4.3.5
+  '@tanstack/eslint-plugin-query': 5.108.4
+  '@tanstack/form-core': 1.33.6
+  '@tanstack/query-core': 5.108.4
+  '@tanstack/react-form': 1.33.6
+  '@tanstack/react-hotkeys': 0.29.6
+  '@tanstack/react-query': 5.108.4
+  '@tanstack/react-router': 1.170.46
+  '@tanstack/react-start': 1.170.0
+  '@tanstack/react-virtual': 3.14.30
+  '@testing-library/dom': 10.4.2
+  '@testing-library/jest-dom': 8.0.0
+  '@testing-library/react': 16.3.3
+  '@testing-library/user-event': 14.6.13
+  '@tsslint/cli': 3.1.4
+  '@tsslint/compat-eslint': 3.1.4
+  '@tsslint/config': 3.1.4
+  '@types/estree-jsx': 1.0.5
+  '@types/hast': 3.0.5
+  '@types/js-cookie': 3.0.6
+  '@types/lockfile': 1.0.4
+  '@types/mdast': 4.0.4
+  '@types/mdx': 2.0.14
+  '@types/negotiator': 0.6.5
+  # Match the supported Node 24 runtime instead of exposing newer Node APIs.
+  '@types/node': 24.19.4
+  '@types/picomatch': 4.0.3
+  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
+  '@types/react': 19.3.3
+  '@types/react-dom': 19.3.0
+  '@types/sortablejs': 1.15.9
+  '@typescript-eslint/parser': 8.74.0
+  '@typescript-eslint/utils': 8.74.0
+  '@vitejs/plugin-react': 6.3.0
+  '@vitejs/plugin-rsc': 0.5.40
+  '@vitest/browser-playwright': 5.1.1
+  '@vitest/coverage-v8': 5.1.1
+  '@xmldom/xmldom': 0.9.12
+  abcjs: 6.7.3
+  agentation: 3.1.2
+  ajv: 8.20.0
+  axe-core: 4.14.1
+  bowser: 2.15.1
+  c12: 4.0.0-rc.4
+  cf: 1.0.0-rc.6
+  chokidar: 6.0.0
+  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
+  class-variance-authority: 0.7.1
+  code-inspector-plugin: 2.0.9
+  concurrently: 10.0.7
+  copy-to-clipboard: 4.0.2
+  cron-parser: 5.10.7
+  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
+  date-fns: 4.4.0
+  dayjs: 1.11.23
+  decimal.js: 10.6.0
+  dompurify: 3.5.0
+  echarts: 6.1.0
+  echarts-for-react: 3.1.0
+  elkjs: 0.12.2
+  embla-carousel-autoplay: 8.6.0
+  embla-carousel-fade: 8.6.0
+  embla-carousel-react: 8.6.0
+  es-module-lexer: 3.0.5
+  es-toolkit: 1.53.2
+  eslint: 10.16.0
+  eslint-config-flat-gitignore: 2.4.0
+  eslint-markdown: 0.23.0
+  eslint-plugin-better-tailwindcss: 4.11.0
+  eslint-plugin-jsonc: 3.4.2
+  eslint-plugin-markdown-preferences: 0.44.0
+  eslint-plugin-n: 18.6.0
+  eslint-plugin-no-barrel-files: 2.3.0
+  eslint-plugin-perfectionist: 5.14.0
+  eslint-plugin-pnpm: 1.9.1
+  eslint-plugin-regexp: 3.3.3
+  eslint-plugin-yml: 3.10.1
+  eventsource-parser: 4.1.3
+  fast-deep-equal: 3.1.3
+  foxact: 0.3.12
+  fumadocs-core: 16.19.9
+  fumadocs-mdx: 15.6.5
+  fumadocs-typescript: 5.6.3
+  fuse.js: 7.5.0
+  happy-dom: 21.0.4
+  hono: 4.13.23
+  html-entities: 2.6.0
+  html-to-image: 1.11.13
+  i18next: 27.2.10
+  i18next-resources-for-ts: 2.1.2
+  i18next-resources-to-backend: 1.3.0
+  iconify-import-svg: 0.2.0
+  immer: 11.2.14
+  import-meta-resolve: 4.2.0
+  jotai: 3.0.2
+  jotai-scope: 0.12.2
+  jotai-tanstack-query: 0.11.0
+  js-cookie: 3.0.8
+  js-yaml: 5.5.0
+  jsonc-eslint-parser: 3.3.2
+  jsonschema: 1.5.0
+  katex: 0.19.1
+  knip: 6.49.0
+  ky: 2.2.0
+  lexical: 0.53.0
+  lockfile: 1.0.4
+  loro-crdt: 1.19.1
+  mdast-util-from-markdown: 2.1.0
+  mdast-util-mdx: 3.0.0
+  mediabunny: 1.66.5
+  mime: 4.1.2
+  mitt: 3.0.1
+  motion: 14.14.0
+  negotiator: 1.1.0
+  next: 16.4.6
+  next-themes: 0.4.6
+  nuqs: 2.10.3
+  open: 11.0.4
+  pele: 1.13.0
+  picocolors: 1.1.1
+  picomatch: 4.0.7
+  pinyin-pro: 3.29.5
+  playwright: 1.65.1
+  postcss: 8.5.34
+  publint: 0.3.25
+  qrcode.react: 4.2.0
+  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
+  react: 19.3.1
+  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
+  react-dom: 19.3.1
+  react-easy-crop: 6.2.5
+  react-i18next: 18.0.3
+  react-papaparse: 4.4.0
+  react-pdf-highlighter: 8.0.0-rc.0
+  react-server-dom-webpack: 19.3.1
+  react-sortablejs: 6.1.4
+  react-textarea-autosize: 8.5.9
+  reactflow: 11.11.4
+  remark-breaks: 4.0.0
+  remark-directive: 4.0.0
+  scheduler: 0.28.0
+  server-only: 0.0.1
+  sharp: 0.35.6
+  socket.io-client: 4.8.4
+  sortablejs: 1.15.7
+  streamdown: 2.8.1
+  string-ts: 2.4.0
+  svgo: 4.1.0
+  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- dify-ui publishes ranges from public-dify-ui.
+  tailwindcss: 4.3.5
+  tldts: 7.6.3
+  tsrs: 7.1.0-beta.tsrs4
+  # JavaScript Compiler API for codegen/lint/i18n tools; type checks still use tsrs.
+  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item -- Compiler API tools require TS 6; the mapper uses TS 7.1.
+  typescript: npm:@typescript/typescript6@6.0.2
+  uglify-js: 3.19.3
+  undici: 8.14.0
+  unist-util-visit: 5.2.0
+  use-context-selector: 2.0.0
+  uuid: 14.0.3
+  verkit: 0.5.0
+  vfile: 6.0.3
+  vinext: 1.4.7
+  # The workspace uses Vite Plus; the SDK's public peer targets official Vite.
+  # eslint-disable-next-line pnpm/yaml-no-duplicate-catalog-item
+  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
+  vite-plugin-inspect: 12.1.0
+  vite-plus: 1.8.0
+  vitest: 5.1.1
+  vitest-browser-react: 2.3.0
+  vitest-canvas-mock: 1.2.0
+  wrangler: 4.171.0
+  yaml: 2.9.1
+  zod: 4.6.7
+  zundo: 2.3.0
+  zustand: 5.1.0
+catalogMode: strict
+catalogPrune: true
+catalogs:
+  public-dify-ui:
+    '@base-ui/react': ~1.9.0
+    '@base-ui/utils': ^0.5.0
+    '@date-fns/tz': ^1.5.0
+    '@daypicker/react': ^10.0.2
+    '@types/react': ^19.3.0
+    class-variance-authority: ^0.7.1
+    cn: ^0.5.2
+    date-fns: ^4.4.0
+    react: ^19.3.0
+    react-dom: ^19.3.0
+    tailwindcss: ^4.3.0
+  public-vite:
+    vite: ^8.3.8
+  ts71:
+    typescript: 7.1.0-beta
 dedupeDirectDeps: true
 engineStrict: true
 minimumReleaseAge: 0
@@ -8,22 +264,51 @@ minimumReleaseAgeExclude:
   - '@voidzero-dev/*'
   - oxlint
   - '@oxlint/*'
-  - oxlint-tsgolint
-  - '@oxlint-tsgolint/*'
+  - tsrs
+  - '@tsrs/*'
   - oxfmt
   - '@oxfmt/*'
   - vitest
   - '@vitest/*'
-verifyDepsBeforeRun: install
 optimisticRepeatInstall: true
-allowBuilds:
-  '@parcel/watcher': false
-  canvas: false
-  esbuild: false
-  sharp: false
-autoInstallPeers: false
-blockExoticSubdeps: true
+overrides:
+  # Inspector terminals are unused; click-to-source does not need a native PTY.
+  '@code-inspector/core@2.0.9>node-pty:optional': '-'
+  # Keep Streamdown's math renderer aligned with the application's KaTeX stylesheet.
+  '@streamdown/math@1.0.4>katex': 0.19.1
+  '@tsslint/cli>minimatch': 11.0.9
+  '@tsslint/config>minimatch': 11.0.9
+  '@tsslint/core>minimatch': 11.0.9
+  eslint-plugin-no-barrel-files>minimatch: 11.0.9
+  fflate@>=0.7.0 <0.7.5: 0.7.5
+  # The ESM SVG importer uses the unchanged synchronous APIs; tools v5 removes extract-zip.
+  iconify-import-svg>@iconify/tools: 5.0.14
+  js-yaml@<=4.3.1: ^4.3.2
+  # micromark math still declares vulnerable KaTeX 0.16; verify its HTML compiler separately.
+  micromark-extension-math>katex: 0.19.1
+  # PDF previews render in the browser and do not need PDF.js's native Node canvas.
+  'pdfjs-dist@4.4.168>canvas:optional': '-'
+  'rehype-katex@7.0.1>katex': 0.19.1
+  vite@*: 'catalog:'
+  vitest@*: 'catalog:'
+packages:
+  - web
+  - e2e
+  - sdks/nodejs-client
+  - packages/*
+  - cli
+patchedDependencies:
+  # Use TanStack's skipToken as queryFn for skipToken inputs, so a caller's `enabled` cannot
+  # re-enable a skipped query, and give skipped queries their own key (middleapi/orpc#2210).
+  # Drop when an oRPC release ships both; see web/service/console/__tests__/skip-token.spec.ts.
+  '@orpc/tanstack-query@1.17.0': patches/@orpc__tanstack-query@1.17.0.patch
+peerDependencyRules:
+  allowAny:
+    - vitest
+  allowedVersions:
+    vitest: '*'
 resolutionMode: time-based
+saveExact: true
 shellEmulator: true
 strictDepBuilds: true
 trustPolicy: no-downgrade
@@ -31,250 +316,7 @@ trustPolicyExclude:
   - chokidar@4.0.3
   - reselect@5.1.1
   - semver@6.3.1
-packages:
-  - web
-  - e2e
-  - sdks/nodejs-client
-  - packages/*
-  - cli
-overrides:
-  '@babel/core@<=7.29.0': ^7.29.1
-  '@lexical/code': npm:lexical-code-no-prism@0.41.0
-  canvas: ^3.2.3
-  esbuild@<0.27.2: 0.27.2
-  esbuild@>=0.17.0 <0.28.1: ^0.28.2
-  esbuild@>=0.27.3 <0.28.1: ^0.28.2
-  is-core-module: npm:@nolyfill/is-core-module@^1.0.39
-  js-yaml@<=4.1.1: ^4.1.2
-  picomatch@>=4.0.0 <4.0.4: 4.0.5
-  postcss-selector-parser@>=6.0.0 <6.1.3: 6.1.4
-  postcss-selector-parser@>=7.0.0 <7.1.3: 7.1.5
-  postcss@<8.5.10: ^8.5.10
-  rollup@>=4.0.0 <4.59.0: 4.62.4
-  safer-buffer: npm:@nolyfill/safer-buffer@^1.0.44
-  side-channel: npm:@nolyfill/side-channel@^1.0.44
-  solid-js: 1.9.14
-  string-width: ~8.2.2
-  tar@<=7.5.15: ^7.5.16
-  vite: 'catalog:'
-  vitest: 'catalog:'
-  ws@>=8.0.0 <8.20.1: ^8.21.3
-  yaml@>=2.0.0 <2.8.3: 2.9.0
-  yauzl@<3.2.1: 3.2.1
-catalog:
-  '@amplitude/analytics-browser': 2.45.6
-  '@amplitude/plugin-session-replay-browser': 1.33.8
-  '@axe-core/playwright': 4.13.0
-  '@base-ui/react': 1.7.0
-  '@chromatic-com/storybook': 5.3.0
-  '@cucumber/cucumber': 13.2.1
-  '@egoist/tailwindcss-icons': 1.9.2
-  '@emoji-mart/data': 1.2.1
-  '@eslint-community/eslint-plugin-eslint-comments': 4.7.2
-  '@eslint-react/eslint-plugin': 5.18.6
-  '@eslint/markdown': 8.0.3
-  '@floating-ui/react': 0.27.20
-  '@formatjs/intl-localematcher': 0.8.13
-  '@heroicons/react': 2.2.0
-  '@hey-api/openapi-ts': 0.98.2
-  '@hono/node-server': 2.1.1
-  '@iconify-json/heroicons': 1.2.3
-  '@iconify-json/ri': 1.2.10
-  '@lexical/code': 0.47.0
-  '@lexical/link': 0.47.0
-  '@lexical/list': 0.47.0
-  '@lexical/react': 0.47.0
-  '@lexical/selection': 0.47.0
-  '@lexical/text': 0.47.0
-  '@lexical/utils': 0.47.0
-  '@mdx-js/loader': 3.1.1
-  '@mdx-js/react': 3.1.1
-  '@mdx-js/rollup': 3.1.1
-  '@mediabunny/mp3-encoder': 1.53.1
-  '@monaco-editor/react': 4.7.0
-  '@napi-rs/keyring': 1.3.0
-  '@next/mdx': 16.3.0
-  '@orpc/client': 1.15.0
-  '@orpc/contract': 1.15.0
-  '@orpc/openapi-client': 1.15.0
-  '@orpc/tanstack-query': 1.15.0
-  '@playwright/test': 1.62.1
-  '@remixicon/react': 4.9.0
-  '@rgrove/parse-xml': 4.2.3
-  '@sentry/react': 10.70.0
-  '@storybook/addon-a11y': 10.5.8
-  '@storybook/addon-docs': 10.5.8
-  '@storybook/addon-links': 10.5.8
-  '@storybook/addon-onboarding': 10.5.8
-  '@storybook/addon-themes': 10.5.8
-  '@storybook/addon-vitest': 10.5.8
-  '@storybook/nextjs-vite': 10.5.8
-  '@storybook/react': 10.5.8
-  '@storybook/react-vite': 10.5.8
-  '@streamdown/math': 1.0.2
-  '@svgdotjs/svg.js': 3.2.8
-  '@t3-oss/env-core': 0.13.11
-  '@t3-oss/env-nextjs': 0.13.11
-  '@tailwindcss/postcss': 4.3.3
-  '@tailwindcss/typography': 0.5.20
-  '@tailwindcss/vite': 4.3.3
-  '@tanstack/eslint-plugin-query': 5.101.4
-  '@tanstack/form-core': 1.33.5
-  '@tanstack/query-core': 5.101.4
-  '@tanstack/react-form': 1.33.5
-  '@tanstack/react-hotkeys': 0.10.0
-  '@tanstack/react-query': 5.101.4
-  '@tanstack/react-virtual': 3.14.9
-  '@testing-library/dom': 10.4.1
-  '@testing-library/jest-dom': 6.9.1
-  '@testing-library/react': 16.3.2
-  '@testing-library/user-event': 14.6.4
-  '@tsslint/cli': 3.1.4
-  '@tsslint/compat-eslint': 3.1.4
-  '@tsslint/config': 3.1.4
-  '@types/js-cookie': 3.0.6
-  '@types/lockfile': 1.0.4
-  '@types/negotiator': 0.6.5
-  '@types/node': 25.9.5
-  '@types/qs': 6.15.1
-  '@types/react': 19.2.18
-  '@types/react-dom': 19.2.4
-  '@types/sortablejs': 1.15.9
-  '@typescript-eslint/parser': 8.67.0
-  '@typescript/native': npm:typescript@7.0.2
-  '@vitejs/plugin-react': 6.0.5
-  '@vitejs/plugin-rsc': 0.5.34
-  '@vitest/browser-playwright': 4.1.10
-  '@vitest/coverage-v8': 4.1.10
-  abcjs: 6.7.0
-  agentation: 3.0.2
-  ahooks: 3.9.7
-  c12: 4.0.0-beta.5
-  chokidar: 5.0.0
-  class-variance-authority: 0.7.1
-  cli-table3: 0.6.5
-  clsx: 2.1.1
-  code-inspector-plugin: 1.6.6
-  concurrently: 10.0.4
-  copy-to-clipboard: 4.0.2
-  cron-parser: 5.6.2
-  dayjs: 1.11.21
-  decimal.js: 10.6.0
-  dompurify: 3.4.13
-  echarts: 6.1.0
-  echarts-for-react: 3.0.6
-  elkjs: 0.11.1
-  embla-carousel-autoplay: 8.6.0
-  embla-carousel-fade: 8.6.0
-  embla-carousel-react: 8.6.0
-  emoji-mart: 5.6.0
-  es-toolkit: 1.50.0
-  eslint: 10.8.1
-  eslint-markdown: 0.12.1
-  eslint-plugin-antfu: 3.2.3
-  eslint-plugin-better-tailwindcss: 4.7.0
-  eslint-plugin-command: 3.5.3
-  eslint-plugin-erasable-syntax-only: 0.4.2
-  eslint-plugin-hyoban: 0.14.1
-  eslint-plugin-jsdoc: 63.3.3
-  eslint-plugin-jsonc: 3.4.1
-  eslint-plugin-markdown-preferences: 0.41.1
-  eslint-plugin-n: 18.3.0
-  eslint-plugin-no-barrel-files: 1.3.1
-  eslint-plugin-perfectionist: 5.10.1
-  eslint-plugin-pnpm: 1.8.0
-  eslint-plugin-regexp: 3.1.1
-  eslint-plugin-storybook: 10.5.8
-  eslint-plugin-toml: 1.5.0
-  eslint-plugin-unicorn: 71.1.0
-  eslint-plugin-yml: 3.8.1
-  eventsource-parser: 3.1.1
-  fast-deep-equal: 3.1.3
-  foxact: 0.3.8
-  fuse.js: 7.5.0
-  happy-dom: 20.11.2
-  hast-util-to-jsx-runtime: 2.3.6
-  hono: 4.13.2
-  html-entities: 2.6.0
-  html-to-image: 1.11.13
-  i18next: 26.3.6
-  i18next-resources-to-backend: 1.2.3
-  iconify-import-svg: 0.2.0
-  immer: 11.1.16
-  jotai: 2.20.2
-  jotai-scope: 0.11.0
-  jotai-tanstack-query: 0.11.0
-  js-cookie: 3.0.8
-  js-yaml: 5.2.3
-  jsonschema: 1.5.0
-  katex: 0.17.0
-  knip: 6.32.2
-  ky: 2.0.2
-  lexical: 0.47.0
-  lockfile: 1.0.4
-  loro-crdt: 1.14.1
-  mediabunny: 1.53.1
-  mermaid: 11.16.1
-  mime: 4.1.0
-  mitt: 3.0.1
-  motion: 12.43.0
-  negotiator: 1.0.0
-  next: 16.3.0
-  next-themes: 0.4.6
-  nuqs: 2.9.5
-  open: 11.0.1
-  ora: 9.4.1
-  picocolors: 1.1.1
-  pinyin-pro: 3.29.1
-  playwright: 1.62.1
-  postcss: 8.5.26
-  qrcode.react: 4.2.0
-  qs: 6.15.3
-  react: 19.2.8
-  react-dom: 19.2.8
-  react-easy-crop: 6.2.3
-  react-i18next: 17.0.11
-  react-papaparse: 4.4.0
-  react-pdf-highlighter: 8.0.0-rc.0
-  react-server-dom-webpack: 19.2.8
-  react-sortablejs: 6.1.4
-  react-textarea-autosize: 8.5.9
-  reactflow: 11.11.4
-  remark-breaks: 4.0.0
-  remark-directive: 4.0.0
-  scheduler: 0.27.0
-  server-only: 0.0.1
-  shiki: 4.4.2
-  socket.io-client: 4.8.3
-  sortablejs: 1.15.7
-  std-semver: 1.0.8
-  storybook: 10.5.8
-  streamdown: 2.5.0
-  string-ts: 2.3.1
-  tailwind-merge: 3.6.0
-  tailwindcss: 4.3.3
-  tldts: 7.4.10
-  tsx: 4.23.12
-  typescript: npm:@typescript/typescript6@6.0.2
-  uglify-js: 3.19.3
-  undici: 7.29.0
-  unist-util-visit: 5.1.0
-  use-context-selector: 2.0.0
-  uuid: 14.0.1
-  vinext: 1.0.0-beta.5
-  vite: npm:@voidzero-dev/vite-plus-core@0.2.9
-  vite-plugin-inspect: 12.0.2
-  vite-plus: 0.2.9
-  vitest: 4.1.10
-  vitest-browser-react: 2.2.0
-  vitest-canvas-mock: 1.1.5
-  zod: 4.4.3
-  zundo: 2.3.0
-  zustand: 5.0.15
-peerDependencyRules:
-  allowAny:
-    - vite
-    - vitest
-  allowedVersions:
-    vite: '*'
-    vitest: '*'
+  # tsrs is published by oxc-project GitHub Actions with npm provenance; pnpm
+  # reports a downgrade against the historical publisher of this package name.
+  - tsrs@7.1.0-beta.tsrs4
+verifyDepsBeforeRun: install

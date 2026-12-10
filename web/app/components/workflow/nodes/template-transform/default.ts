@@ -3,7 +3,7 @@ import type { NodeDefault } from '../../types'
 import type { TemplateTransformNodeType } from './types'
 import { BlockClassification } from '@/app/components/workflow/block-selector/types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { genNodeMetaData } from '@/app/components/workflow/utils'
+import { genNodeMetaData } from '@/app/components/workflow/utils/gen-node-meta-data'
 
 const i18nPrefix = 'errorMsg'
 
@@ -19,7 +19,7 @@ const nodeDefault: NodeDefault<TemplateTransformNodeType> = {
     template: '',
     variables: [],
   },
-  checkValid(payload: TemplateTransformNodeType, t: TFunction<'workflow'>) {
+  checkValid(payload: TemplateTransformNodeType, t: TFunction<['workflow']>) {
     let errorMessages = ''
     const { template, variables } = payload
 

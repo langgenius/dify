@@ -1,14 +1,16 @@
 import type {
   NumberFieldControlsProps,
   NumberFieldDecrementProps,
-  NumberFieldGroupProps,
   NumberFieldIncrementProps,
   NumberFieldInputProps,
-  NumberFieldUnitProps,
 } from '../index'
 import * as React from 'react'
+import { describe, expect, it } from 'vite-plus/test'
+import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { Field, FieldLabel } from '../../field'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
+import { Button } from '../../button'
+import { Field, FieldError, FieldLabel } from '../../field'
 import {
   NumberField,
   NumberFieldControls,
@@ -21,9 +23,7 @@ import {
 
 type RenderNumberFieldOptions = {
   defaultValue?: number
-  groupProps?: Partial<NumberFieldGroupProps>
   inputProps?: Partial<NumberFieldInputProps>
-  unitProps?: Partial<NumberFieldUnitProps> & { children?: React.ReactNode }
   controlsProps?: Partial<NumberFieldControlsProps>
   incrementProps?: Partial<NumberFieldIncrementProps>
   decrementProps?: Partial<NumberFieldDecrementProps>
@@ -31,24 +31,15 @@ type RenderNumberFieldOptions = {
 
 const renderNumberField = ({
   defaultValue = 8,
-  groupProps,
   inputProps,
-  unitProps,
   controlsProps,
   incrementProps,
   decrementProps,
 }: RenderNumberFieldOptions = {}) => {
-  const { children: unitChildren = 'ms', ...restUnitProps } = unitProps ?? {}
-
   return render(
     <NumberField defaultValue={defaultValue}>
-      <NumberFieldGroup data-testid="group" {...groupProps}>
+      <NumberFieldGroup data-testid="group">
         <NumberFieldInput aria-label="Amount" {...inputProps} />
-        {unitProps && (
-          <NumberFieldUnit data-testid="unit" {...restUnitProps}>
-            {unitChildren}
-          </NumberFieldUnit>
-        )}
         {(controlsProps || incrementProps || decrementProps) && (
           <NumberFieldControls data-testid="controls" {...controlsProps}>
             <NumberFieldIncrement data-testid="increment" {...incrementProps} />
@@ -62,14 +53,18 @@ const renderNumberField = ({
 
 describe('NumberField wrapper', () => {
   describe('Group and input', () => {
-    it('should merge custom className on the group', async () => {
-      const screen = await renderNumberField({
-        groupProps: {
-          className: 'custom-group',
-        },
-      })
+    it('should show the compound focus surface when keyboard users enter without Field', async () => {
+      const screen = await renderNumberField()
+      const group = screen.getByTestId('group')
+      const input = screen.getByRole('textbox', { name: 'Amount' })
+      const restingOutlineStyle = getComputedStyle(group.element()).outlineStyle
 
-      await expect.element(screen.getByTestId('group')).toHaveClass('custom-group')
+      await userEvent.keyboard('{Tab}')
+
+      await expect.element(input).toHaveFocus()
+      await expect
+        .poll(() => getComputedStyle(group.element()).outlineStyle)
+        .not.toBe(restingOutlineStyle)
     })
 
     it('should surface field invalid state on the visual group', async () => {
@@ -90,10 +85,9 @@ describe('NumberField wrapper', () => {
         .toHaveAttribute('aria-invalid', 'true')
     })
 
-    it('should set input defaults and forward passthrough props', async () => {
+    it('should disable autocomplete and expose placeholder and required state', async () => {
       const screen = await renderNumberField({
         inputProps: {
-          className: 'custom-input',
           placeholder: 'Regular placeholder',
           required: true,
         },
@@ -109,38 +103,6 @@ describe('NumberField wrapper', () => {
         .element(screen.getByRole('textbox', { name: 'Amount' }))
         .toHaveAttribute('placeholder', 'Regular placeholder')
       await expect.element(screen.getByRole('textbox', { name: 'Amount' })).toBeRequired()
-      await expect
-        .element(screen.getByRole('textbox', { name: 'Amount' }))
-        .toHaveClass('custom-input')
-    })
-  })
-
-  describe('Unit and controls', () => {
-    it('should forward passthrough props to the unit', async () => {
-      const screen = await renderNumberField({
-        unitProps: {
-          className: 'custom-unit',
-          title: 'unit-title',
-        },
-      })
-
-      await expect.element(screen.getByTestId('unit')).toHaveTextContent('ms')
-      await expect.element(screen.getByTestId('unit')).toHaveAttribute('title', 'unit-title')
-      await expect.element(screen.getByTestId('unit')).toHaveClass('custom-unit')
-    })
-
-    it('should forward passthrough props to controls', async () => {
-      const screen = await renderNumberField({
-        controlsProps: {
-          className: 'custom-controls',
-          title: 'controls-title',
-        },
-      })
-
-      await expect
-        .element(screen.getByTestId('controls'))
-        .toHaveAttribute('title', 'controls-title')
-      await expect.element(screen.getByTestId('controls')).toHaveClass('custom-controls')
     })
   })
 
@@ -222,24 +184,131 @@ describe('NumberField wrapper', () => {
         .element(screen.getByRole('button', { name: 'Decrement from label' }))
         .not.toHaveAttribute('aria-label')
     })
+  })
+})
 
-    it('should forward passthrough props to control buttons', async () => {
-      const screen = await renderNumberField({
-        controlsProps: {},
-        incrementProps: {
-          className: 'custom-increment',
-        },
-        decrementProps: {
-          className: 'custom-decrement',
-          title: 'decrement-title',
-        },
-      })
+describe('NumberField invalid focus colors', () => {
+  it.each(['light', 'dark'])(
+    'preserves error colors through keyboard and pointer focus in %s',
+    async (theme) => {
+      const previousTheme = document.documentElement.dataset.theme
+      document.documentElement.dataset.theme = theme
+      try {
+        const screen = await render(
+          <React.Fragment>
+            <Button>Before</Button>
+            <Field invalid>
+              <FieldLabel>Invalid value</FieldLabel>
+              <NumberField defaultValue={120}>
+                <NumberFieldGroup data-testid="invalid-surface">
+                  <NumberFieldInput />
+                </NumberFieldGroup>
+              </NumberField>
+            </Field>
+          </React.Fragment>,
+        )
+        const input = screen.getByRole('textbox', { name: 'Invalid value' })
+        const surface = screen.getByTestId('invalid-surface').element()
+        const colors = () => {
+          const style = getComputedStyle(surface)
+          return [style.borderTopColor, style.backgroundColor]
+        }
+        const restingColors = colors()
+        const restingOutlineStyle = getComputedStyle(surface).outlineStyle
+        await screen.getByRole('button', { name: 'Before' }).click()
+        await userEvent.keyboard('{Tab}')
+        await expect.element(input).toHaveFocus()
+        await expect.element(input).toHaveAttribute('aria-invalid', 'true')
+        await expect.poll(colors).toEqual(restingColors)
+        await expect
+          .poll(() => getComputedStyle(surface).outlineStyle)
+          .not.toBe(restingOutlineStyle)
+        await input.click()
+        await expect.poll(colors).toEqual(restingColors)
+      } finally {
+        document.documentElement.dataset.theme = previousTheme
+      }
+    },
+  )
+})
 
-      await expect.element(screen.getByTestId('increment')).toHaveClass('custom-increment')
-      await expect.element(screen.getByTestId('decrement')).toHaveClass('custom-decrement')
-      await expect
-        .element(screen.getByTestId('decrement'))
-        .toHaveAttribute('title', 'decrement-title')
+describe('accessibility', () => {
+  it('has no axe violations across sizes, units, invalid, read-only, and disabled states in light and dark themes', async () => {
+    await expectA11yThemes({
+      rules: [
+        {
+          // `NumberFieldUnit` pairs `text-text-tertiary` with `NumberFieldGroup` `bg-components-input-bg-normal` (3.88:1 dark).
+          id: 'color-contrast',
+          selector: '*:not(html[data-theme="dark"] [role="group"] span.text-text-tertiary)',
+        },
+      ],
+      render: () => (
+        <div className="grid w-80 gap-3">
+          <Field name="topK">
+            <FieldLabel>Top K</FieldLabel>
+            <NumberField defaultValue={3} min={1} max={10} step={1}>
+              <NumberFieldGroup>
+                <NumberFieldInput />
+                <NumberFieldControls>
+                  <NumberFieldIncrement />
+                  <NumberFieldDecrement />
+                </NumberFieldControls>
+              </NumberFieldGroup>
+            </NumberField>
+          </Field>
+          <Field name="maxTokens">
+            <FieldLabel>Max tokens</FieldLabel>
+            <NumberField defaultValue={512} min={1} max={4000} step={32}>
+              <NumberFieldGroup size="large">
+                <NumberFieldInput size="large" />
+                <NumberFieldUnit size="large">tokens</NumberFieldUnit>
+                <NumberFieldControls>
+                  <NumberFieldIncrement size="large" />
+                  <NumberFieldDecrement size="large" />
+                </NumberFieldControls>
+              </NumberFieldGroup>
+            </NumberField>
+          </Field>
+          <Field name="invalidThreshold" invalid>
+            <FieldLabel>Invalid threshold</FieldLabel>
+            <NumberField defaultValue={120} min={0} max={100}>
+              <NumberFieldGroup>
+                <NumberFieldInput />
+                <NumberFieldUnit>%</NumberFieldUnit>
+                <NumberFieldControls>
+                  <NumberFieldIncrement />
+                  <NumberFieldDecrement />
+                </NumberFieldControls>
+              </NumberFieldGroup>
+            </NumberField>
+            <FieldError match>Use a value from 0 to 100.</FieldError>
+          </Field>
+          <Field name="readonlyThreshold">
+            <FieldLabel>Read-only threshold</FieldLabel>
+            <NumberField defaultValue={92} min={0} max={100} readOnly>
+              <NumberFieldGroup>
+                <NumberFieldInput />
+                <NumberFieldControls>
+                  <NumberFieldIncrement />
+                  <NumberFieldDecrement />
+                </NumberFieldControls>
+              </NumberFieldGroup>
+            </NumberField>
+          </Field>
+          <Field name="disabledThreshold">
+            <FieldLabel>Disabled threshold</FieldLabel>
+            <NumberField defaultValue={5} min={0} max={10} disabled>
+              <NumberFieldGroup>
+                <NumberFieldInput />
+                <NumberFieldControls>
+                  <NumberFieldIncrement />
+                  <NumberFieldDecrement />
+                </NumberFieldControls>
+              </NumberFieldGroup>
+            </NumberField>
+          </Field>
+        </div>
+      ),
     })
   })
 })

@@ -1,36 +1,31 @@
 'use client'
-import type { FC } from 'react'
-import type { StructuredOutput } from '../../../../../llm/types'
-import * as React from 'react'
-import { useTranslation } from 'react-i18next'
+import { memo } from 'react'
 import Field from './field'
 
-type Props = Readonly<{
-  payload: StructuredOutput
+type Props = {
+  payload: { schema: unknown }
   rootClassName?: string
-}>
+}
 
-const ShowPanel: FC<Props> = ({ payload, rootClassName }) => {
-  const { t } = useTranslation()
-  const schema = {
-    ...payload,
-    schema: {
-      ...payload.schema,
-      description: t(($) => $['structOutput.LLMResponse'], { ns: 'app' }),
-    },
-  }
+const ShowPanel = ({ payload, rootClassName }: Props) => {
+  const schema = payload.schema
+  if (!schema || typeof schema !== 'object' || !('properties' in schema)) return null
+  const properties = schema.properties
+  if (!properties || typeof properties !== 'object' || Array.isArray(properties)) return null
+  const required = 'required' in schema && Array.isArray(schema.required) ? schema.required : []
+
   return (
-    <div className="relative -left-1.75">
-      {Object.keys(schema.schema.properties!).map((name) => (
+    <div className="relative -inset-s-1.75">
+      {Object.entries(properties).map(([name, field]: [string, unknown]) => (
         <Field
           key={name}
           name={name}
-          payload={schema.schema.properties![name]!}
-          required={!!schema.schema.required?.includes(name)}
+          payload={field}
+          required={required.includes(name)}
           rootClassName={rootClassName}
         />
       ))}
     </div>
   )
 }
-export default React.memo(ShowPanel)
+export default memo(ShowPanel)

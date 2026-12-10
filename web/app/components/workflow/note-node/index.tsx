@@ -1,8 +1,7 @@
 import type { NodeProps } from 'reactflow'
 import type { NoteNodeType } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useClickAway } from 'ahooks'
-import { memo, useRef } from 'react'
+import { memo, useEffect, useEffectEvent, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodeDataUpdate } from '../hooks/use-node-data-update'
 import { useNodesInteractions } from '../hooks/use-nodes-interactions'
@@ -10,7 +9,9 @@ import NodeResizer from '../nodes/_base/components/node-resizer'
 import { useStore } from '../store/workflow'
 import { THEME_MAP } from './constants'
 import { useNote } from './hooks'
-import { NoteEditor, NoteEditorContextProvider, NoteEditorToolbar } from './note-editor'
+import { NoteEditorContextProvider } from './note-editor/context'
+import NoteEditor from './note-editor/editor'
+import NoteEditorToolbar from './note-editor/toolbar'
 
 const Icon = () => {
   return (
@@ -27,23 +28,41 @@ const Icon = () => {
 }
 
 const NoteNode = ({ id, data }: NodeProps<NoteNodeType>) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'])
   const controlPromptEditorRerenderKey = useStore((s) => s.controlPromptEditorRerenderKey)
-  const setHistoryShortcutsEnabled = useStore((s) => s.setHistoryShortcutsEnabled)
   const ref = useRef<HTMLDivElement | null>(null)
   const theme = data.theme
   const { handleThemeChange, handleEditorChange, handleShowAuthorChange } = useNote(id)
   const { handleNodesCopy, handleNodesDuplicate, handleNodeDelete } = useNodesInteractions()
   const { handleNodeDataUpdateWithSyncDraft } = useNodeDataUpdate()
 
-  useClickAway(() => {
+  const handleDeselect = useEffectEvent(() => {
     handleNodeDataUpdateWithSyncDraft({ id, data: { selected: false } })
-  }, ref)
+  })
+
+  // NoteNode is a ReactFlow canvas node (not an overlay), so listen for outside clicks
+  // only while selected to dismiss its floating toolbar and selection ring.
+  useEffect(() => {
+    if (!data.selected) return
+
+    const handleDocumentClick = (event: MouseEvent) => {
+      const nodeElement = ref.current
+      if (!nodeElement) return
+      if (event.composedPath().includes(nodeElement)) return
+      if (event.target instanceof Node && nodeElement.contains(event.target)) return
+      handleDeselect()
+    }
+
+    document.addEventListener('click', handleDocumentClick)
+    return () => {
+      document.removeEventListener('click', handleDocumentClick)
+    }
+  }, [data.selected])
 
   return (
     <div
       className={cn(
-        'relative flex flex-col rounded-md border shadow-xs hover:shadow-md',
+        'group relative flex flex-col rounded-md border shadow-xs hover:shadow-md',
         THEME_MAP[theme]!.bg,
         data.selected ? THEME_MAP[theme]!.border : 'border-black/5',
       )}
@@ -88,9 +107,8 @@ const NoteNode = ({ id, data }: NodeProps<NoteNodeType>) => {
             <div className={cn(data.selected && 'nodrag nopan nowheel cursor-text')}>
               <NoteEditor
                 containerElement={ref.current}
-                placeholder={t(($) => $['nodes.note.editor.placeholder'], { ns: 'workflow' }) || ''}
+                placeholder={t(($) => $['nodes.note.editor.placeholder'], { ns: 'workflow' })}
                 onChange={handleEditorChange}
-                setHistoryShortcutsEnabled={setHistoryShortcutsEnabled}
               />
             </div>
           </div>

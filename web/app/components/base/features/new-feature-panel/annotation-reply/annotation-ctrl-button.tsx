@@ -1,88 +1,77 @@
 'use client'
-import type { FC } from 'react'
+import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { toast } from '@langgenius/dify-ui/toast'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiEditLine, RiFileEditLine } from '@remixicon/react'
-import * as React from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { useModalContext } from '@/context/modal-context'
-import { useProviderContext } from '@/context/provider-context'
-import { addAnnotation } from '@/service/annotation'
+import AnnotationFullContent from '@/app/components/billing/annotation-full/modal'
+import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
+import { toast } from '@/app/notifications'
+import { consoleQuery } from '@/service/console'
 
-type Props = Readonly<{
+type AnnotationCtrlButtonProps = {
   appId: string
   messageId?: string
-  cached: boolean
   query: string
   answer: string
   onAdded: (annotationId: string, authorName: string) => void
-  onEdit: () => void
-}>
-const AnnotationCtrlButton: FC<Props> = ({
-  cached,
+}
+export default function AnnotationCtrlButton({
   query,
   answer,
   appId,
   messageId,
   onAdded,
-  onEdit,
-}) => {
-  const { t } = useTranslation()
-  const { plan, enableBilling } = useProviderContext()
-  const isAnnotationFull =
-    enableBilling && plan.usage.annotatedResponse >= plan.total.annotatedResponse
-  const { setShowAnnotationFullModal } = useModalContext()
-  const handleAdd = async () => {
-    if (isAnnotationFull) {
-      setShowAnnotationFullModal()
-      return
-    }
-    const res = await addAnnotation(appId, {
-      message_id: messageId,
-      question: query,
-      answer,
-    })
-    toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }) as string)
-    onAdded(res.id, res.account?.name ?? '')
+}: AnnotationCtrlButtonProps) {
+  const { t } = useTranslation(['appDebug', 'common'])
+  const { data: annotationQuota } = useQuery(
+    consoleQuery.features.get.queryOptions({
+      select: (data) => getCountQuota(data.annotation_quota_limit),
+    }),
+  )
+  const isAnnotationQuotaUnavailable = annotationQuota === undefined
+  const isAnnotationFull = annotationQuota !== undefined && isQuotaReached(annotationQuota)
+  // The mutation's cache policy refreshes the annotation list, its export and the quota.
+  const creation = useMutation(consoleQuery.apps.byAppId.annotations.post.mutationOptions())
+  if (!answer) return null
+
+  const handleAdd = () => {
+    creation.mutate(
+      {
+        params: { app_id: appId },
+        body: { message_id: messageId, question: query, answer },
+      },
+      {
+        onSuccess: (res) => {
+          toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }) as string)
+          // The create response does not include the author.
+          onAdded(res.id, '')
+        },
+      },
+    )
   }
-  return (
-    <>
-      {cached && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <IconButton
-                aria-label={t(($) => $['feature.annotation.edit'], { ns: 'appDebug' })}
-                onClick={onEdit}
-              >
-                <RiEditLine aria-hidden className="size-4" />
-              </IconButton>
-            }
-          />
-          <TooltipContent>
-            {t(($) => $['feature.annotation.edit'], { ns: 'appDebug' })}
-          </TooltipContent>
-        </Tooltip>
-      )}
-      {!cached && answer && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <IconButton
-                aria-label={t(($) => $['feature.annotation.add'], { ns: 'appDebug' })}
-                onClick={handleAdd}
-              >
-                <RiFileEditLine aria-hidden className="size-4" />
-              </IconButton>
-            }
-          />
-          <TooltipContent>
-            {t(($) => $['feature.annotation.add'], { ns: 'appDebug' })}
-          </TooltipContent>
-        </Tooltip>
-      )}
-    </>
+  const label = t(($) => $['feature.annotation.add'], { ns: 'appDebug' })
+  const button = (
+    <IconButton
+      aria-label={label}
+      disabled={isAnnotationQuotaUnavailable}
+      onClick={isAnnotationFull ? undefined : handleAdd}
+    >
+      <span aria-hidden className="i-ri-file-edit-line size-4" />
+    </IconButton>
+  )
+  const action = (
+    <Tooltip>
+      <TooltipTrigger render={isAnnotationFull ? <DialogTrigger render={button} /> : button} />
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+  return isAnnotationFull ? (
+    <Dialog>
+      {action}
+      <AnnotationFullContent />
+    </Dialog>
+  ) : (
+    action
   )
 }
-export default React.memo(AnnotationCtrlButton)

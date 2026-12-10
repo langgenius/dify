@@ -1,10 +1,10 @@
-import type { ComponentType } from 'react'
-import type { HybridSearchModeEnum, RetrievalSearchMethodEnum } from '../../types'
+import type { RerankingModeEnum as HybridSearchModeEnum } from '@/models/datasets'
+import type { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
 
 export type Option = {
   id: RetrievalSearchMethodEnum
-  icon: ComponentType<any>
-  title: any
+  iconClassName: string
+  title: React.ReactNode
   description: string
   effectColor?: string
   showEffectColor?: boolean

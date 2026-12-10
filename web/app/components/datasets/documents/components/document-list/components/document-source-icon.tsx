@@ -1,43 +1,41 @@
-import type { FC } from 'react'
-import type {
-  LegacyDataSourceInfo,
-  LocalFileInfo,
-  OnlineDocumentInfo,
-  OnlineDriveInfo,
-  SimpleDocumentDetail,
-} from '@/models/datasets'
-import { RiGlobalLine } from '@remixicon/react'
-import * as React from 'react'
+import type { DocumentWithSegmentsResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import { memo } from 'react'
 import FileTypeIcon from '@/app/components/base/file-uploader/file-type-icon'
 import NotionIcon from '@/app/components/base/notion-icon'
 import { extensionToFileType } from '@/app/components/datasets/hit-testing/utils/extension-to-file-type'
 import { DataSourceType } from '@/models/datasets'
 import { DatasourceType } from '@/models/pipeline'
+import {
+  getLocalFileExtension,
+  getNotionPageIcon,
+  getOnlineDriveFileName,
+  getUploadFileExtension,
+} from '../../../document-source'
 
 type DocumentSourceIconProps = {
-  doc: SimpleDocumentDetail
+  doc: DocumentWithSegmentsResponse
   fileType?: string
 }
 
-const isLocalFile = (dataSourceType: DataSourceType | DatasourceType) => {
+const isLocalFile = (dataSourceType?: string | null) => {
   return dataSourceType === DatasourceType.localFile || dataSourceType === DataSourceType.FILE
 }
 
-const isOnlineDocument = (dataSourceType: DataSourceType | DatasourceType) => {
+const isOnlineDocument = (dataSourceType?: string | null) => {
   return (
     dataSourceType === DatasourceType.onlineDocument || dataSourceType === DataSourceType.NOTION
   )
 }
 
-const isWebsiteCrawl = (dataSourceType: DataSourceType | DatasourceType) => {
-  return dataSourceType === DatasourceType.websiteCrawl || dataSourceType === DataSourceType.WEB
+const isWebsiteCrawl = (dataSourceType?: string | null) => {
+  return dataSourceType === DatasourceType.websiteCrawl
 }
 
-const isOnlineDrive = (dataSourceType: DataSourceType | DatasourceType) => {
+const isOnlineDrive = (dataSourceType?: string | null) => {
   return dataSourceType === DatasourceType.onlineDrive
 }
 
-const isCreateFromRAGPipeline = (createdFrom: string) => {
+const isCreateFromRAGPipeline = (createdFrom?: string | null) => {
   return createdFrom === 'rag-pipeline'
 }
 
@@ -48,17 +46,13 @@ const getFileExtension = (fileName: string): string => {
   return parts[parts.length - 1]!.toLowerCase()
 }
 
-const DocumentSourceIcon: FC<DocumentSourceIconProps> = React.memo(({ doc, fileType }) => {
+const DocumentSourceIcon = memo(({ doc, fileType }: DocumentSourceIconProps) => {
   if (isOnlineDocument(doc.data_source_type)) {
     return (
       <NotionIcon
-        className="mr-1.5"
+        className="me-1.5"
         type="page"
-        src={
-          isCreateFromRAGPipeline(doc.created_from)
-            ? (doc.data_source_info as OnlineDocumentInfo).page.page_icon
-            : (doc.data_source_info as LegacyDataSourceInfo).notion_page_icon
-        }
+        src={getNotionPageIcon(doc.data_source_info, isCreateFromRAGPipeline(doc.created_from))}
       />
     )
   }
@@ -68,10 +62,10 @@ const DocumentSourceIcon: FC<DocumentSourceIconProps> = React.memo(({ doc, fileT
       <FileTypeIcon
         type={extensionToFileType(
           isCreateFromRAGPipeline(doc.created_from)
-            ? (doc?.data_source_info as LocalFileInfo)?.extension
-            : ((doc?.data_source_info as LegacyDataSourceInfo)?.upload_file?.extension ?? fileType),
+            ? (getLocalFileExtension(doc.data_source_info) ?? '')
+            : (getUploadFileExtension(doc.data_source_info) ?? fileType ?? ''),
         )}
-        className="mr-1.5"
+        className="me-1.5"
       />
     )
   }
@@ -80,15 +74,15 @@ const DocumentSourceIcon: FC<DocumentSourceIconProps> = React.memo(({ doc, fileT
     return (
       <FileTypeIcon
         type={extensionToFileType(
-          getFileExtension((doc?.data_source_info as unknown as OnlineDriveInfo)?.name),
+          getFileExtension(getOnlineDriveFileName(doc.data_source_info) ?? ''),
         )}
-        className="mr-1.5"
+        className="me-1.5"
       />
     )
   }
 
   if (isWebsiteCrawl(doc.data_source_type)) {
-    return <RiGlobalLine className="mr-1.5 size-4" />
+    return <span aria-hidden="true" className="me-1.5 i-ri-global-line size-4" />
   }
 
   return null

@@ -1,12 +1,11 @@
 import type { NodeKey, SerializedLexicalNode } from 'lexical'
 import { DecoratorNode } from 'lexical'
+import { ERROR_MESSAGE_BLOCK_NODE_TYPE } from './commands'
 import ErrorMessageBlockComponent from './component'
-
-type SerializedNode = SerializedLexicalNode
 
 export class ErrorMessageBlockNode extends DecoratorNode<React.JSX.Element> {
   static override getType(): string {
-    return 'error-message-block'
+    return ERROR_MESSAGE_BLOCK_NODE_TYPE
   }
 
   static override clone(node: ErrorMessageBlockNode): ErrorMessageBlockNode {
@@ -41,10 +40,10 @@ export class ErrorMessageBlockNode extends DecoratorNode<React.JSX.Element> {
     return node
   }
 
-  override exportJSON(): SerializedNode {
+  override exportJSON(): SerializedLexicalNode {
     return {
+      ...super.exportJSON(),
       type: 'error-message-block',
-      version: 1,
     }
   }
 

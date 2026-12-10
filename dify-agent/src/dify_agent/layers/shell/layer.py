@@ -2,26 +2,23 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
+from contextlib import AsyncExitStack
 import json
 import logging
 import re
 from dataclasses import dataclass, field
-from typing import ClassVar, NotRequired, Protocol, TypedDict, runtime_checkable
+from typing import ClassVar, NotRequired, Protocol, TypedDict, override, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, field_validator, model_validator
-from pydantic_ai import Tool
-from typing_extensions import Self, override
+from pydantic_ai import RunContext
+from pydantic_ai.capabilities import AbstractCapability, CapabilityOrdering
+from pydantic_ai.capabilities.abstract import WrapRunHandler
+from pydantic_ai.messages import ToolReturn
+from pydantic_ai.run import AgentRunResult
+from pydantic_ai.toolsets import FunctionToolset
+from typing_extensions import Self
 
-from agenton.layers import (
-    EmptyRuntimeState,
-    LayerDeps,
-    NoLayerDeps,
-    PlainLayer,
-    PydanticAILayer,
-    PydanticAIPrompt,
-    PydanticAITool,
-)
 from dify_agent.adapters.shell.protocols import (
     CompleteShellCommandResult,
     ShellCommandProtocol,
@@ -29,13 +26,14 @@ from dify_agent.adapters.shell.protocols import (
     ShellPromptObservation,
 )
 from dify_agent.agent_stub.protocol import AGENT_STUB_AUTH_JWE_ENV_VAR
-from dify_agent.agent_stub.shell_env import ShellAgentStubTokenFactory, build_shell_agent_stub_env
+from dify_agent.agent_stub.shell_env import build_shell_agent_stub_env
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
-from dify_agent.layers.runtime.layer import DifyRuntimeLayer
-from dify_agent.layers.shell.configs import DIFY_SHELL_LAYER_TYPE_ID, DifyShellLayerConfig
+from dify_agent.layers.runtime.layer import Capability as RuntimeCapability
+from dify_agent.runtime.context import Deps
+from dify_agent.layers.shell.configs import DifyShellLayerConfig
 from dify_agent.layers.shell.output_text import normalized_output_text, utf8_prefix, utf8_suffix
 from dify_agent.runtime.command_runner import execute_complete_with_commands
-from dify_agent.runtime_backend import RuntimeLease
+from dify_agent.runtime_backend import BindingLostError, RuntimeLease
 
 
 logger = logging.getLogger(__name__)
@@ -108,9 +106,10 @@ Installed CLI:
 
 Filesystem spaces:
 
-- `$HOME` is the system space.
-- The current working directory (`cwd`) is the temporary working space. Relative paths resolve from here.
-- Store temporary files under `<cwd>/.tmp` (normally `./.tmp`). Do not use `/tmp`.
+- `$HOME` is the system space for reusable tools and state.
+- The current working directory (`cwd`) is the active Workspace and temporary working space.
+- Relative paths and the standard temp environment variables (`TMPDIR`, `TMP`, and `TEMP`) resolve directly to `cwd`.
+- Do not use `/tmp`.
 
 shell_run script rules:
 
@@ -119,7 +118,7 @@ shell_run script rules:
 
 Tips:
 
-- Python 3.12, uv, pip, Node.js, pnpm, and pnx are preinstalled in the local sandbox.
+- Python 3.13, uv, pip, Node.js, pnpm, and pnx are preinstalled in the local sandbox.
 - For one-off Python dependencies, prefer a uv script with a PEP 723 dependency header or:
   `uv run --with <package> python <script-or--c>`.
 - For reusable Python CLI tools, use `uv tool install <tool>`; installed commands land in `$HOME/.local/bin`.
@@ -138,7 +137,7 @@ Example shell_run script:
 [begin script]
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
-# requires-python = ">=3.12"
+# requires-python = ">=3.13"
 # dependencies = [
 #   "httpx==0.28.1",
 #   "rich>=13.8.0",
@@ -161,6 +160,12 @@ _DEFAULT_WORKING_LOCATION_PROMPT = """Working location:
 - Changes in `$HOME` or `cwd` do not update the saved Agent state."""
 _SHELL_LAYER_SUFFIX_PROMPT = """Environment variables may contain API keys, tokens, or credentials.
 You may refer to environment variable names when needed."""
+_DIFYCTL_GUIDANCE_PROMPT = """Dify CLI (difyctl):
+
+- Always invoke via `dify-agent difyctl <args...>` (never run bare `difyctl`). Authentication and the default workspace are injected automatically over the reverse tunnel; do not run `login`, `logout`, or `use server`.
+- Always pass `--json`. Discover available server operations and schemas with `dify-agent difyctl help --json` and `dify-agent difyctl help <words> --json`. Confirm with the user before destructive operations.
+- If an API call returns `403`, this Agent's Personal Access Token does not have permission for that workspace or app. Tell the user to grant access on their account's Personal Access Tokens page; do not attempt to log in again.
+- Full usage guidelines and topic references are available read-only at `/usr/local/share/dify-agent/skills/difyctl/SKILL.md` and sibling `references/` (such as `operations.md`, `build-workflow.md`, `plugins.md`, `workspace-skills.md`). Read them on demand for complex tasks (e.g. authoring Workflow DSL, handling streaming `hints` / human-input pauses, or plugin management), replacing `difyctl` command prefixes with `dify-agent difyctl` (ignore MCP and `setup.md`)."""
 
 
 class ShellToolErrorObservation(TypedDict):
@@ -168,16 +173,16 @@ class ShellToolErrorObservation(TypedDict):
     job_id: NotRequired[str]
 
 
-type ShellRunToolResult = str | ShellToolErrorObservation
+type ShellRunToolResult = str | ShellToolErrorObservation | ToolReturn
 type ShellInterruptToolResult = str | ShellToolErrorObservation
 
 
-class DifyShellLayerDeps(LayerDeps):
-    execution_context: PlainLayer[NoLayerDeps, DifyExecutionContextLayerConfig, EmptyRuntimeState] | None  # pyright: ignore[reportUninitializedInstanceVariable]
-    runtime: DifyRuntimeLayer  # pyright: ignore[reportUninitializedInstanceVariable]
+class Config(DifyShellLayerConfig):
+    pass
 
 
-class DifyShellRuntimeState(BaseModel):
+class State(BaseModel):
+    initialized: bool = False
     job_ids: list[str] = Field(default_factory=list)
     job_offsets: dict[str, NonNegativeInt] = Field(default_factory=dict)
 
@@ -202,140 +207,250 @@ class DifyShellRuntimeState(BaseModel):
 CompleteRemoteCommandResult = CompleteShellCommandResult
 
 
-@dataclass(slots=True)
-class DifyShellLayer(PydanticAILayer[DifyShellLayerDeps, object, DifyShellLayerConfig, DifyShellRuntimeState]):
-    """Expose Shell tools over the active RuntimeLease without owning it.
+class Capability(AbstractCapability[Deps]):
+    """Own one ShellSession, negotiate its Agent Stub channel, and clean jobs on every outcome."""
 
-    Create optionally bootstraps configured CLI tools in the lease's Workspace.
-    Suspend and delete best-effort remove tracked shellctl jobs, then clear job
-    ids and offsets so they do not persist across requests. Commands, files,
-    Home, and cwd come only from ``DifyRuntimeLayer.lease``. Persistent Binding
-    and Workspace lifecycle remains exclusively owned by Dify API.
+    def __init__(self, name: str):
+        self.id = name
+        self.name = name
+
+    @override
+    def get_ordering(self) -> CapabilityOrdering:
+        return CapabilityOrdering(wrapped_by=[RuntimeCapability], requires=[RuntimeCapability])
+
+    @override
+    def get_instructions(self):
+        return self._instructions
+
+    def _instructions(self, ctx: RunContext[Deps]) -> str:
+        session = ctx.deps.resources.shells[self.name]
+        return f"{session.build_prefix_prompt()}\n\n{_SHELL_LAYER_SUFFIX_PROMPT}"
+
+    @override
+    def get_toolset(self) -> FunctionToolset[Deps]:
+        toolset = FunctionToolset[Deps](id=self.name, sequential=True)
+
+        @toolset.tool(name="shell_run")
+        async def shell_run(
+            ctx: RunContext[Deps], script: str, timeout: float = DEFAULT_TIMEOUT_SECONDS
+        ) -> ShellRunToolResult:
+            """Start a shell job and return its output and status."""
+            return await ctx.deps.resources.shells[self.name]._tool_run(script, timeout)
+
+        @toolset.tool(name="shell_wait")
+        async def shell_wait(
+            ctx: RunContext[Deps], job_id: str, timeout: float = DEFAULT_TIMEOUT_SECONDS
+        ) -> ShellRunToolResult:
+            """Wait for output or completion from an existing shell job."""
+            return await ctx.deps.resources.shells[self.name]._tool_wait(job_id, timeout)
+
+        @toolset.tool(name="shell_input")
+        async def shell_input(
+            ctx: RunContext[Deps], job_id: str, text: str, timeout: float = DEFAULT_TIMEOUT_SECONDS
+        ) -> ShellRunToolResult:
+            """Send stdin to a shell job and wait for its next output."""
+            return await ctx.deps.resources.shells[self.name]._tool_input(job_id, text, timeout)
+
+        @toolset.tool(name="shell_interrupt")
+        async def shell_interrupt(
+            ctx: RunContext[Deps], job_id: str, grace_seconds: float = DEFAULT_TERMINATE_GRACE_SECONDS
+        ) -> ShellInterruptToolResult:
+            """Interrupt a running shell job and return its final status."""
+            return await ctx.deps.resources.shells[self.name]._tool_interrupt(job_id, grace_seconds)
+
+        return toolset
+
+    @override
+    async def wrap_run(self, ctx: RunContext[Deps], *, handler: WrapRunHandler) -> AgentRunResult:
+        session = ShellSession(self.name, ctx.deps)
+        ctx.deps.resources.shells[self.name] = session
+        try:
+            # Teardown invariant: tracked shell jobs are deleted first while the
+            # reverse tunnel is still open, then ``channel_stack`` closes the
+            # tunnel before the enclosing ``RuntimeCapability`` releases the lease.
+            async with AsyncExitStack() as channel_stack:
+                execution_context = session._resolve_execution_context()
+                services = ctx.deps.services
+                should_negotiate_tunnel = execution_context is not None and (
+                    services.agent_stub_channel_mode == "tunnel"
+                    or (services.agent_stub_channel_mode == "auto" and services.embedded_agent_stub_app is not None)
+                )
+                if should_negotiate_tunnel and execution_context is not None:
+                    # Lazy server-only imports preserve client-safe module import boundaries.
+                    from dify_agent.agent_stub.server.tokens.agent_stub import (
+                        AGENT_STUB_TOKEN_SCOPE_CONNECT,
+                        AgentStubPrincipal,
+                    )
+                    from dify_agent.agent_stub.tunnel.channel import open_agent_stub_channel
+
+                    direct_available = (
+                        services.agent_stub_channel_mode != "tunnel"
+                        and services.agent_stub_api_base_url is not None
+                        and services.agent_stub_token_factory is not None
+                    )
+                    resolved_execution_context = execution_context
+                    resolved_difyctl_token = session.config.difyctl_token
+
+                    # Read live ``session.agent_stub_session_id`` on each inbound stream
+                    # so KnowledgeFS session rotation takes effect without reconnecting;
+                    # ``token_id=""`` is filled by ``AgentStubTunnelClient`` as ``tunnel:<id>``.
+                    def resolve_principal() -> AgentStubPrincipal:
+                        return AgentStubPrincipal(
+                            execution_context=resolved_execution_context,
+                            session_id=session.agent_stub_session_id,
+                            scope=[AGENT_STUB_TOKEN_SCOPE_CONNECT],
+                            token_id="",
+                            difyctl_token=resolved_difyctl_token,
+                        )
+
+                    session.agent_stub_tunnel_id = await channel_stack.enter_async_context(
+                        open_agent_stub_channel(
+                            channel_mode=services.agent_stub_channel_mode,
+                            lease=session._require_resource(),
+                            embedded_asgi_app=services.embedded_agent_stub_app,
+                            principal_resolver=resolve_principal,
+                            direct_available=direct_available,
+                        )
+                    )
+                try:
+                    state = session.runtime_state
+                    if not state.initialized:
+                        script = _workspace_bootstrap_script(session.config)
+                        if script:
+                            result = await session._run_internal_script_complete(
+                                script, cwd=session._require_workspace_cwd()
+                            )
+                            if result.exit_code != 0 or not result.output_complete:
+                                raise RuntimeError(
+                                    f"Failed to bootstrap shell workspace: {result.status} exit_code={result.exit_code}"
+                                )
+                        state.initialized = True
+                        session.save_state(state)
+                    return await handler()
+                finally:
+                    try:
+                        await session._delete_tracked_jobs_best_effort(session.runtime_state.job_ids)
+                    finally:
+                        session._clear_tracked_jobs()
+                        session.agent_stub_tunnel_id = None
+        finally:
+            ctx.deps.resources.shells.pop(self.name, None)
+
+
+@dataclass(slots=True)
+class ShellSession:
+    """Run-scoped shell operations over borrowed lease and canonical JSON state.
+
+    Capabilities and tools share this live command adapter, never copied Config
+    or State models. Shell tools run sequentially because offsets and tokens
+    share one session. Binding and Workspace retirement remain API-owned.
     """
 
-    type_id: ClassVar[str | None] = DIFY_SHELL_LAYER_TYPE_ID
-
-    config: DifyShellLayerConfig
-    shell_redact_patterns: list[str] = field(default_factory=list)
-    agent_stub_api_base_url: str | None = None
-    agent_stub_token_factory: ShellAgentStubTokenFactory | None = None
+    name: str
+    deps: Deps
+    # Active reverse-tunnel id negotiated by ShellCapability.wrap_run (None in direct mode).
+    agent_stub_tunnel_id: str | None = field(default=None, init=False, repr=False)
+    # KnowledgeFS installs these hooks for the run so CLI results reach the
+    # model through a trusted side channel instead of untrusted shell output.
+    agent_stub_session_id: str | None = field(default=None, init=False, repr=False)
+    knowledge_observation: Callable[[str], Awaitable[str | ToolReturn]] | None = field(
+        default=None, init=False, repr=False
+    )
+    knowledge_lease_lost: Callable[[], Awaitable[None]] | None = field(default=None, init=False, repr=False)
     _job_agent_stub_tokens: dict[str, str] = field(default_factory=dict, init=False, repr=False)
 
-    @classmethod
-    @override
-    def from_config(cls, config: DifyShellLayerConfig) -> Self:
-        del config
-        raise TypeError("DifyShellLayer requires server-injected settings and must use a provider factory.")
-
-    @classmethod
-    def from_config_with_settings(
-        cls,
-        config: DifyShellLayerConfig,
-        *,
-        shell_redact_patterns: list[str] | None = None,
-        agent_stub_api_base_url: str | None = None,
-        agent_stub_token_factory: ShellAgentStubTokenFactory | None = None,
-    ) -> Self:
-        return cls(
-            config=config,
-            shell_redact_patterns=shell_redact_patterns or [],
-            agent_stub_api_base_url=agent_stub_api_base_url,
-            agent_stub_token_factory=agent_stub_token_factory,
-        )
+    @property
+    def config(self) -> Config:
+        return Config.model_validate(self.deps.layers[self.name]["config"])
 
     @property
-    @override
-    def prefix_prompts(self) -> Sequence[PydanticAIPrompt[object]]:
-        return [self._build_prefix_prompt]
+    def runtime_state(self) -> State:
+        return State.model_validate(self.deps.layers[self.name]["state"])
 
     @property
-    @override
-    def suffix_prompts(self) -> Sequence[PydanticAIPrompt[object]]:
-        return [_shell_layer_suffix_prompt]
-
-    @property
-    @override
-    def tools(self) -> Sequence[PydanticAITool[object]]:
-        return [
-            Tool(self._tool_run, name="shell_run"),
-            Tool(self._tool_wait, name="shell_wait"),
-            Tool(self._tool_input, name="shell_input"),
-            Tool(self._tool_interrupt, name="shell_interrupt"),
-        ]
-
-    def _build_prefix_prompt(self) -> str:
-        execution_context = self.deps.execution_context
-        is_build_draft = (
-            execution_context is not None and execution_context.config.agent_config_version_kind == "build_draft"
+    def has_agent_stub_channel(self) -> bool:
+        """Return True when an active reverse tunnel or allowed direct Agent Stub channel is available."""
+        if self.agent_stub_tunnel_id is not None:
+            return True
+        if self.deps.services.agent_stub_channel_mode == "tunnel":
+            return False
+        return (
+            self.deps.services.agent_stub_api_base_url is not None
+            and self.deps.services.agent_stub_token_factory is not None
         )
-        working_location_prompt = (
-            _BUILD_DRAFT_WORKING_LOCATION_PROMPT if is_build_draft else _DEFAULT_WORKING_LOCATION_PROMPT
-        )
-        return f"{_SHELL_LAYER_PREFIX_PROMPT}\n\n{working_location_prompt}"
 
-    @override
-    async def on_context_create(self) -> None:
-        bootstrap_script = _workspace_bootstrap_script(self.config)
-        if not bootstrap_script:
-            return
-        result = await self._run_internal_script_complete(bootstrap_script, cwd=self._require_workspace_cwd())
-        if result.exit_code != 0 or not result.output_complete:
-            raise RuntimeError(
-                f"Failed to bootstrap shell workspace {self._require_workspace_cwd()}: "
-                f"{result.status} exit_code={result.exit_code}"
-            )
+    def save_state(self, state: State) -> None:
+        self.deps.layers[self.name]["state"] = state.model_dump(mode="json")
 
-    @override
-    async def on_context_resume(self) -> None:
-        _ = self._require_resource()
+    def _resolve_execution_context(self) -> DifyExecutionContextLayerConfig | None:
+        context_name = self.config.execution_context
+        if not context_name:
+            return None
+        return DifyExecutionContextLayerConfig.model_validate(self.deps.layers[context_name]["config"])
 
-    @override
-    async def on_context_suspend(self) -> None:
-        await self._delete_tracked_jobs_best_effort(self.runtime_state.job_ids)
-        self._clear_tracked_jobs()
-
-    @override
-    async def on_context_delete(self) -> None:
-        await self._delete_tracked_jobs_best_effort(self.runtime_state.job_ids)
-        self._clear_tracked_jobs()
+    def build_prefix_prompt(self) -> str:
+        context = self._resolve_execution_context()
+        is_build_draft = context is not None and context.agent_config_version_kind == "build_draft"
+        working = _BUILD_DRAFT_WORKING_LOCATION_PROMPT if is_build_draft else _DEFAULT_WORKING_LOCATION_PROMPT
+        sections = [_SHELL_LAYER_PREFIX_PROMPT, working]
+        if self.config.difyctl_token and self.agent_stub_tunnel_id is not None:
+            sections.append(_DIFYCTL_GUIDANCE_PROMPT)
+        return "\n\n".join(sections)
 
     async def _tool_run(self, script: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> ShellRunToolResult:
+        """Start a shell job in the current workspace and return its output and status."""
+
         try:
-            env = self._build_shell_command_env(include_agent_stub_env=True)
-            agent_stub_token = env.get(AGENT_STUB_AUTH_JWE_ENV_VAR)
+            tunnel_id = self.agent_stub_tunnel_id
+            if tunnel_id is not None:
+                env = self._build_shell_command_env(include_agent_stub_env=False)
+                agent_stub_token: str | None = None
+            else:
+                env = self._build_shell_command_env(include_agent_stub_env=True)
+                agent_stub_token = env.get(AGENT_STUB_AUTH_JWE_ENV_VAR)
             result = await self._require_resource().commands.run(
                 _wrap_user_script(script, self.config),
                 cwd=self._require_workspace_cwd(),
                 env=env,
                 timeout=timeout,
+                tunnel_id=tunnel_id,
             )
+            # Register the remote job before observing output so cancellation during
+            # a tail request still leaves cleanup with its job and redaction token.
+            self._remember_job_id(result.job_id)
+            self._remember_job_offset(result.job_id, 0)
+            if agent_stub_token is not None and not result.done:
+                self._job_agent_stub_tokens[result.job_id] = agent_stub_token
             observation = await render_prompt_observation_from_result(
                 self._require_resource().commands,
                 result,
                 edge_bytes=_SHELL_OUTPUT_PROMPT_EDGE_BYTES,
             )
-            self._remember_job_id(result.job_id)
             self._remember_job_offset(result.job_id, observation.offset)
             if agent_stub_token is not None and not result.done:
                 self._job_agent_stub_tokens[result.job_id] = agent_stub_token
             else:
                 self._job_agent_stub_tokens.pop(result.job_id, None)
-            return _tagged_shell_observation(
-                _metadata_dict(
-                    job_id=result.job_id,
-                    status=result.status,
-                    done=result.done,
-                    exit_code=result.exit_code,
-                    output_path=observation.output_path,
-                ),
-                self._redact_output(observation.text, sensitive_values=(agent_stub_token,)),
+            return await self._observe_knowledge(
+                _tagged_shell_observation(
+                    _metadata_dict(
+                        job_id=result.job_id,
+                        status=result.status,
+                        done=result.done,
+                        exit_code=result.exit_code,
+                        output_path=observation.output_path,
+                    ),
+                    self._redact_output(observation.text, sensitive_values=(agent_stub_token,)),
+                )
             )
         except (RuntimeError, ValueError) as exc:
-            return _tool_error_from_exception(exc)
+            return await self._known_tool_error(exc)
         except Exception as exc:
             return _tool_unexpected_error("shell_run", exc)
 
     async def _tool_wait(self, job_id: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> ShellRunToolResult:
+        """Wait for more output or completion from an existing shell job."""
+
         try:
             offset = self._tracked_offset(job_id)
             result = await self._require_resource().commands.wait(job_id, offset=offset, timeout=timeout)
@@ -352,22 +467,26 @@ class DifyShellLayer(PydanticAILayer[DifyShellLayerDeps, object, DifyShellLayerC
             )
             if result.done:
                 self._job_agent_stub_tokens.pop(job_id, None)
-            return _tagged_shell_observation(
-                _metadata_dict(
-                    job_id=result.job_id,
-                    status=result.status,
-                    done=result.done,
-                    exit_code=result.exit_code,
-                    output_path=observation.output_path,
-                ),
-                redacted_output,
+            return await self._observe_knowledge(
+                _tagged_shell_observation(
+                    _metadata_dict(
+                        job_id=result.job_id,
+                        status=result.status,
+                        done=result.done,
+                        exit_code=result.exit_code,
+                        output_path=observation.output_path,
+                    ),
+                    redacted_output,
+                )
             )
         except (RuntimeError, ValueError) as exc:
-            return _tool_error_from_exception(exc, job_id=job_id)
+            return await self._known_tool_error(exc, job_id=job_id)
         except Exception as exc:
             return _tool_unexpected_error("shell_wait", exc, job_id=job_id)
 
     async def _tool_input(self, job_id: str, text: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> ShellRunToolResult:
+        """Send text to a running shell job and wait for its next output."""
+
         try:
             offset = self._tracked_offset(job_id)
             result = await self._require_resource().commands.input(job_id, text, offset=offset, timeout=timeout)
@@ -384,18 +503,20 @@ class DifyShellLayer(PydanticAILayer[DifyShellLayerDeps, object, DifyShellLayerC
             )
             if result.done:
                 self._job_agent_stub_tokens.pop(job_id, None)
-            return _tagged_shell_observation(
-                _metadata_dict(
-                    job_id=result.job_id,
-                    status=result.status,
-                    done=result.done,
-                    exit_code=result.exit_code,
-                    output_path=observation.output_path,
-                ),
-                redacted_output,
+            return await self._observe_knowledge(
+                _tagged_shell_observation(
+                    _metadata_dict(
+                        job_id=result.job_id,
+                        status=result.status,
+                        done=result.done,
+                        exit_code=result.exit_code,
+                        output_path=observation.output_path,
+                    ),
+                    redacted_output,
+                )
             )
         except (RuntimeError, ValueError) as exc:
-            return _tool_error_from_exception(exc, job_id=job_id)
+            return await self._known_tool_error(exc, job_id=job_id)
         except Exception as exc:
             return _tool_unexpected_error("shell_input", exc, job_id=job_id)
 
@@ -404,6 +525,8 @@ class DifyShellLayer(PydanticAILayer[DifyShellLayerDeps, object, DifyShellLayerC
         job_id: str,
         grace_seconds: float = DEFAULT_TERMINATE_GRACE_SECONDS,
     ) -> ShellInterruptToolResult:
+        """Interrupt a running shell job and return its final status."""
+
         try:
             self._ensure_tracked_job(job_id)
             result = await self._require_resource().commands.interrupt(job_id, grace_seconds=grace_seconds)
@@ -450,16 +573,23 @@ class DifyShellLayer(PydanticAILayer[DifyShellLayerDeps, object, DifyShellLayerC
         max_output_bytes: int = _REMOTE_COMPLETE_OUTPUT_MAX_BYTES,
         inject_agent_stub_env: bool = False,
     ) -> CompleteRemoteCommandResult:
+        tunnel_id = self.agent_stub_tunnel_id if inject_agent_stub_env else None
+        if tunnel_id is not None:
+            env = self._build_shell_command_env(include_agent_stub_env=False)
+        else:
+            env = self._build_shell_command_env(
+                include_agent_stub_env=inject_agent_stub_env,
+                require_agent_stub_env=inject_agent_stub_env,
+            )
         return await execute_complete_with_commands(
             self._require_resource().commands,
             script,
             cwd=self._require_workspace_cwd(),
-            env=self._build_shell_command_env(
-                include_agent_stub_env=inject_agent_stub_env,
-                require_agent_stub_env=inject_agent_stub_env,
-            ),
+            env=env,
             timeout=timeout,
             max_output_bytes=max_output_bytes,
+            mode="stdio",
+            tunnel_id=tunnel_id,
         )
 
     async def run_remote_script(
@@ -488,10 +618,14 @@ class DifyShellLayer(PydanticAILayer[DifyShellLayerDeps, object, DifyShellLayerC
             env=self._build_shell_command_env(include_agent_stub_env=False),
             timeout=DEFAULT_TIMEOUT_SECONDS,
             max_output_bytes=_REMOTE_COMPLETE_OUTPUT_MAX_BYTES,
+            mode="stdio",
         )
 
     def _require_resource(self) -> RuntimeLease:
-        return self.deps.runtime.lease
+        lease = self.deps.resources.leases.get(self.config.runtime)
+        if lease is None:
+            raise RuntimeError("Shell requires an active Runtime lease.")
+        return lease
 
     def _require_workspace_cwd(self) -> str:
         return self._require_resource().layout.workspace_dir
@@ -507,12 +641,14 @@ class DifyShellLayer(PydanticAILayer[DifyShellLayerDeps, object, DifyShellLayerC
     def _remember_job_id(self, job_id: str) -> None:
         if job_id in self.runtime_state.job_ids:
             return
-        self.runtime_state.job_ids = [*self.runtime_state.job_ids, job_id]
+        state = self.runtime_state
+        state.job_ids = [*state.job_ids, job_id]
+        self.save_state(state)
 
     def _remember_job_offset(self, job_id: str, offset: int) -> None:
-        job_offsets = dict(self.runtime_state.job_offsets)
-        job_offsets[job_id] = offset
-        self.runtime_state.job_offsets = job_offsets
+        state = self.runtime_state
+        state.job_offsets = {**state.job_offsets, job_id: offset}
+        self.save_state(state)
 
     async def _delete_tracked_jobs_best_effort(self, job_ids: Sequence[str]) -> None:
         commands = self._require_resource().commands
@@ -527,8 +663,10 @@ class DifyShellLayer(PydanticAILayer[DifyShellLayerDeps, object, DifyShellLayerC
                 )
 
     def _clear_tracked_jobs(self) -> None:
-        self.runtime_state.job_offsets = {}
-        self.runtime_state.job_ids = []
+        state = self.runtime_state
+        state.job_offsets = {}
+        state.job_ids = []
+        self.save_state(state)
         self._job_agent_stub_tokens.clear()
 
     def _build_shell_command_env(
@@ -539,16 +677,20 @@ class DifyShellLayer(PydanticAILayer[DifyShellLayerDeps, object, DifyShellLayerC
     ) -> dict[str, str]:
         env = _shell_config_env(self.config)
         env["HOME"] = self._require_resource().layout.home_dir
+        execution_context = self._resolve_execution_context()
+        if execution_context is not None and execution_context.tenant_id:
+            env["DIFY_AGENT_WORKSPACE_ID"] = execution_context.tenant_id
         if not include_agent_stub_env:
             return env
-        execution_context_layer = self.deps.execution_context
-        execution_context = execution_context_layer.config if execution_context_layer is not None else None
+        if self.deps.services.agent_stub_channel_mode == "tunnel":
+            if require_agent_stub_env:
+                raise RuntimeError("Agent Stub reverse tunnel is required in tunnel channel mode.")
+            return env
         agent_stub_env = build_shell_agent_stub_env(
-            agent_stub_api_base_url=self.agent_stub_api_base_url,
-            agent_stub_drive_ref=self.config.agent_stub_drive_ref,
+            agent_stub_api_base_url=self.deps.services.agent_stub_api_base_url,
             execution_context=execution_context,
-            token_factory=self.agent_stub_token_factory,
-            session_id=None,
+            token_factory=self.deps.services.agent_stub_token_factory,
+            session_id=self.agent_stub_session_id,
         )
         if agent_stub_env is None:
             if not require_agent_stub_env:
@@ -556,6 +698,14 @@ class DifyShellLayer(PydanticAILayer[DifyShellLayerDeps, object, DifyShellLayerC
             raise RuntimeError("Agent Stub environment injection is not available for this shell session.")
         env.update(agent_stub_env)
         return env
+
+    async def _observe_knowledge(self, observation: str) -> str | ToolReturn:
+        return await self.knowledge_observation(observation) if self.knowledge_observation else observation
+
+    async def _known_tool_error(self, exc: Exception, *, job_id: str | None = None) -> ShellToolErrorObservation:
+        if isinstance(exc, BindingLostError) and self.knowledge_lease_lost:
+            await self.knowledge_lease_lost()
+        return _tool_error_from_exception(exc, job_id=job_id)
 
     def _redact_output(self, text: str, *, sensitive_values: Sequence[str | None] = ()) -> str:
         """Redact sensitive content from shell output before the model sees it.
@@ -577,7 +727,7 @@ class DifyShellLayer(PydanticAILayer[DifyShellLayerDeps, object, DifyShellLayerC
             if value and len(value) > 8:
                 text = text.replace(value, "***")
         # Server-level + per-agent regex patterns.
-        for pattern in (*self.shell_redact_patterns, *self.config.redact_patterns):
+        for pattern in (*self.deps.services.shell_redact_patterns, *self.config.redact_patterns):
             text = re.sub(pattern, "***", text)
         return text
 
@@ -611,10 +761,6 @@ async def render_prompt_observation_from_result(
         truncated_in_middle=result.truncated or output_exceeds_edge_budget,
     )
     return ShellPromptObservation(text=text, output_path=output_path, offset=offset)
-
-
-def _shell_layer_suffix_prompt() -> str:
-    return _SHELL_LAYER_SUFFIX_PROMPT
 
 
 def _metadata_dict(
@@ -728,10 +874,11 @@ def _tagged_shell_observation(metadata: dict[str, object], output: str) -> str:
 
 
 __all__ = [
+    "Config",
+    "State",
+    "Capability",
+    "ShellSession",
     "CompleteRemoteCommandResult",
-    "DifyShellLayer",
-    "DifyShellLayerDeps",
-    "DifyShellRuntimeState",
     "DEFAULT_TERMINATE_GRACE_SECONDS",
     "DEFAULT_TIMEOUT_SECONDS",
     "render_prompt_observation_from_result",

@@ -1,236 +1,358 @@
-import { screen } from '@testing-library/react'
-import { render } from '@/test/console/render'
+import type {
+  AppDetailWithSite,
+  AppMode,
+  WorkflowResponse,
+  WorkflowTriggerResponse,
+} from '@dify/contracts/api/console/apps/types.gen'
+import type { ReactElement } from 'react'
+import type { PublishedWorkflow } from '../shared/utils'
+import { ORPCError } from '@orpc/client'
+import { screen, waitFor, within } from '@testing-library/react'
+import { consoleQuery } from '@/service/console'
+import { appWorkflowQueryOptions } from '@/service/workflow-queries'
+import { renderWithConsoleQuery as renderWithConsole } from '@/test/console/query-data'
+import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
+import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
+import { createTestQueryClient } from '@/test/query-client'
 import { BuiltInAccessPoints } from '../built-in-access-points'
 
-const mocks = vi.hoisted(() => ({
-  appInfo: {
-    id: 'app-1',
-    mode: 'workflow',
-    enable_site: false,
-    enable_api: false,
-    permission_keys: [],
-  } as Record<string, unknown>,
-  workflow: {
-    data: null as Record<string, unknown> | null,
-    isPending: false,
-  },
-  webCard: vi.fn(),
-  apiCard: vi.fn(),
-  capabilities: {
-    canEdit: false,
-    canDeploy: true,
-    canReleaseAndVersion: false,
-  },
-  mcpCard: vi.fn(),
-  triggerCard: vi.fn(),
+const fetchPublishedWorkflow = vi.hoisted(() => vi.fn<() => Promise<PublishedWorkflow>>())
+
+vi.mock('@/context/i18n', () => ({
+  useDocLink: () => (path: string) => `https://docs.example.test${path}`,
 }))
 
-vi.mock('react-i18next', async () => {
-  const { createReactI18nextMock } = await import('@/test/i18n-mock')
-  return createReactI18nextMock()
-})
-
-vi.mock('@tanstack/react-query', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tanstack/react-query')>()
+// boundary: published workflow retrieval is the network boundary for this availability coordinator.
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    useSuspenseQuery: () => ({
-      data: {
-        webapp_auth: { enabled: true },
-      },
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'apps.byAppId.workflows.publish.get': fetchPublishedWorkflow,
+      'enterprise.webAppAuth.getWebAppWhitelistSubjects': () => ({ groups: [], members: [] }),
+      'enterprise.webAppAuth.isUserAllowedToAccessWebApp': () => ({ result: true }),
     }),
   }
 })
 
-vi.mock('jotai', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('jotai')>()
-  return {
-    ...actual,
-    useAtomValue: () => undefined,
-  }
+// These independently tested dialogs do not own card availability or permission state.
+vi.mock('@/app/components/app/overview/customize', () => ({
+  CustomizeDialog: ({ disabled }: { disabled?: boolean }) => (
+    <button type="button" disabled={disabled}>
+      Customize
+    </button>
+  ),
+}))
+
+vi.mock('@/app/components/app/overview/settings', () => ({
+  SettingsDialog: ({ disabled }: { disabled?: boolean }) => (
+    <button type="button" disabled={disabled}>
+      Settings
+    </button>
+  ),
+}))
+
+vi.mock('@/app/components/app/overview/workflow-launch-dialog', () => ({
+  WorkflowLaunchDialog: () => null,
+}))
+
+const startWorkflow = createWorkflowResponseFixture({
+  graph: { nodes: [{ id: 'start', data: { type: 'start' } }], edges: [] },
 })
 
-vi.mock('@/app/components/app/store', () => ({
-  useStore: (selector: (state: Record<string, unknown>) => unknown) =>
-    selector({ appDetail: mocks.appInfo }),
-}))
+const triggerWorkflow = createWorkflowResponseFixture({
+  graph: { nodes: [{ id: 'trigger', data: { type: 'trigger-webhook' } }], edges: [] },
+})
 
-vi.mock('@/context/i18n', () => ({
-  useDocLink: () => (path: string) => path,
-}))
+const publishedTrigger: WorkflowTriggerResponse = {
+  id: 'trigger-1',
+  trigger_type: 'trigger-webhook',
+  title: 'Published webhook',
+  node_id: 'trigger',
+  provider_name: 'Webhook',
+  icon: '',
+  status: 'enabled',
+  created_at: '2026-10-20T00:00:00Z',
+  updated_at: '2026-10-20T00:00:00Z',
+}
 
-vi.mock('@/service/use-workflow', () => ({
-  useAppWorkflow: () => mocks.workflow,
-}))
+let appInfo: AppDetailWithSite
+let triggers: WorkflowTriggerResponse[]
+let publishedWorkflow: WorkflowResponse | undefined
 
-vi.mock('@/utils/permission', () => ({
-  getAppACLCapabilities: () => mocks.capabilities,
-}))
+function createAppInfo(mode: AppMode = 'workflow', overrides: Partial<AppDetailWithSite> = {}) {
+  return createAppDetailFixture({
+    id: 'app-1',
+    mode,
+    enable_site: false,
+    enable_api: false,
+    site: createAppSiteFixture(),
+    permission_keys: [],
+    ...overrides,
+  })
+}
 
-vi.mock('../shared/use-access-point-actions', () => ({
-  useAccessPointActions: () => ({
-    changeApiStatus: vi.fn(),
-    changeSiteStatus: vi.fn(),
-    handleResult: vi.fn(),
-    refreshAppDetail: vi.fn(),
-    regenerateSiteCode: vi.fn(),
-    saveSiteConfig: vi.fn(),
-  }),
-}))
+function render(ui: ReactElement) {
+  const queryClient = createTestQueryClient()
+  queryClient.setQueryData(
+    consoleQuery.apps.byAppId.get.queryKey({ input: { params: { app_id: 'app-1' } } }),
+    appInfo,
+  )
+  queryClient.setQueryData(
+    consoleQuery.apps.byAppId.server.get.queryKey({
+      input: { params: { app_id: 'app-1' } },
+    }),
+    {
+      id: '',
+      server_code: '',
+      name: '',
+      description: '',
+      parameters: {},
+      status: 'inactive',
+    },
+  )
+  queryClient.setQueryData(consoleQuery.workspaces.current.triggers.get.queryKey({ input: {} }), [])
+  queryClient.setQueryData(
+    consoleQuery.apps.byAppId.triggers.get.queryKey({
+      input: { params: { app_id: 'app-1' } },
+    }),
+    { data: triggers },
+  )
+  queryClient.setQueryData(
+    consoleQuery.apps.byResourceId.apiKeys.get.queryKey({
+      input: { params: { resource_id: 'app-1' } },
+    }),
+    { data: [] },
+  )
+  if (publishedWorkflow)
+    queryClient.setQueryData(appWorkflowQueryOptions('app-1').queryKey, publishedWorkflow)
+  return renderWithConsole(ui, {
+    queryClient,
+    currentWorkspace: { id: 'workspace-1', role: 'owner' },
+    systemFeatures: { webapp_auth: { enabled: false }, rbac_enabled: true },
+  })
+}
 
-vi.mock('../built-in-access-points/web-app-card', () => ({
-  WebAppAccessPointCard: (props: Record<string, unknown>) => {
-    mocks.webCard(props)
-    return null
-  },
-}))
+function renderAccessPoints(
+  permissions: {
+    canDeploy?: boolean
+    canManageAccessPoint?: boolean
+    canReleaseAndVersion?: boolean
+  } = {},
+) {
+  return render(
+    <BuiltInAccessPoints
+      canViewLayout
+      appId="app-1"
+      canDeploy={permissions.canDeploy ?? true}
+      canManageAccessPoint={permissions.canManageAccessPoint ?? true}
+      canReleaseAndVersion={permissions.canReleaseAndVersion ?? true}
+    />,
+  )
+}
 
-vi.mock('../built-in-access-points/service-api-card', () => ({
-  ServiceApiAccessPointCard: (props: Record<string, unknown>) => {
-    mocks.apiCard(props)
-    return null
-  },
-}))
+const forbidden = () => new ORPCError('forbidden', { status: 403, message: 'Forbidden' })
+const pending = () => new Promise<PublishedWorkflow>(() => {})
 
-vi.mock('../built-in-access-points/mcp-card', () => ({
-  MCPAccessPointCard: (props: Record<string, unknown>) => {
-    mocks.mcpCard(props)
-    return null
-  },
-}))
-
-vi.mock('../built-in-access-points/trigger-card', () => ({
-  TriggerAccessPointCard: (props: Record<string, unknown>) => {
-    mocks.triggerCard(props)
-    return null
-  },
-}))
+const getCards = () => ({
+  web: screen.getByRole('region', { name: /agentDetail\.access\.webApp\.title/ }),
+  api: screen.getByRole('region', { name: /agentDetail\.access\.serviceApi\.title/ }),
+  mcp: screen.getByRole('region', { name: /mcp\.server\.title/ }),
+  trigger: screen.queryByRole('region', { name: /settings\.trigger/ }),
+})
 
 describe('BuiltInAccessPoints', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
-    mocks.appInfo = {
-      id: 'app-1',
-      mode: 'workflow',
-      enable_site: false,
-      enable_api: false,
-      permission_keys: [],
-    }
-    mocks.workflow = {
-      data: null,
-      isPending: false,
-    }
-    mocks.capabilities = {
-      canEdit: false,
-      canDeploy: true,
-      canReleaseAndVersion: false,
-    }
+    appInfo = createAppInfo()
+    triggers = []
+    publishedWorkflow = undefined
+    // The backend answers an unpublished app with a null body.
+    fetchPublishedWorkflow.mockResolvedValue(null)
   })
 
-  it('renders the unpublished state across all access point cards', () => {
-    render(<BuiltInAccessPoints appId="app-1" />)
+  it('renders the unpublished state across all access point cards', async () => {
+    renderAccessPoints({ canManageAccessPoint: false, canReleaseAndVersion: false })
 
-    expect(screen.getByText('deployments.studio.accessPoint.noPublishedTitle')).toBeInTheDocument()
-    expect(mocks.webCard).toHaveBeenCalledWith(
-      expect.objectContaining({ availability: 'unavailable', canDeploy: true, canEdit: false }),
-    )
-    expect(mocks.apiCard).toHaveBeenCalledWith(
-      expect.objectContaining({ availability: 'unavailable', canManage: false }),
-    )
-    expect(mocks.mcpCard).toHaveBeenCalledTimes(1)
-    expect(mocks.triggerCard).toHaveBeenCalledWith(
-      expect.objectContaining({ availability: 'unavailable', canEdit: false }),
-    )
+    expect(
+      await screen.findByText('deployments.studio.accessPoint.noPublishedTitle'),
+    ).toBeInTheDocument()
+    const cards = getCards()
+    expect(cards.trigger).toBeInTheDocument()
+    for (const card of [cards.web, cards.api, cards.mcp, cards.trigger!])
+      expect(
+        within(card).getAllByText('deployments.health.ENVIRONMENT_STATUS_FAILED').length,
+      ).toBeGreaterThan(0)
+    expect(
+      screen.getByRole('button', { name: 'deployments.studio.accessPoint.goToPublish' }),
+    ).toBeDisabled()
   })
 
   it('keeps Trigger unavailable when no trigger node is published', () => {
-    mocks.workflow = {
-      data: {
-        graph: {
-          nodes: [{ data: { type: 'start' } }],
-        },
-      },
-      isPending: false,
-    }
-
-    render(<BuiltInAccessPoints appId="app-1" />)
+    publishedWorkflow = startWorkflow
+    renderAccessPoints({ canManageAccessPoint: false, canReleaseAndVersion: false })
 
     expect(
       screen.queryByText('deployments.studio.accessPoint.noPublishedTitle'),
     ).not.toBeInTheDocument()
-    expect(mocks.webCard).toHaveBeenCalledWith(
-      expect.objectContaining({ availability: 'available', workflow: mocks.workflow.data }),
-    )
-    expect(mocks.apiCard).toHaveBeenCalledWith(
-      expect.objectContaining({ availability: 'available' }),
-    )
-    expect(mocks.triggerCard).toHaveBeenCalledWith(
-      expect.objectContaining({ availability: 'unavailable' }),
-    )
+    const cards = getCards()
+    expect(
+      within(cards.web).queryByText('deployments.health.ENVIRONMENT_STATUS_FAILED'),
+    ).not.toBeInTheDocument()
+    expect(
+      within(cards.api).queryByText('deployments.health.ENVIRONMENT_STATUS_FAILED'),
+    ).not.toBeInTheDocument()
+    expect(
+      within(cards.trigger!).getByText('deployments.health.ENVIRONMENT_STATUS_FAILED'),
+    ).toBeInTheDocument()
   })
 
-  it('does not use edit permission to manage the Service API', () => {
-    mocks.capabilities = {
-      canEdit: true,
-      canDeploy: true,
-      canReleaseAndVersion: false,
-    }
+  it('keeps an unpublished Chatflow unavailable without showing a Trigger card', async () => {
+    appInfo = createAppInfo('advanced-chat', { enable_site: true, enable_api: true })
+    renderAccessPoints()
 
-    render(<BuiltInAccessPoints appId="app-1" />)
-
-    expect(mocks.apiCard).toHaveBeenCalledWith(expect.objectContaining({ canManage: false }))
+    expect(
+      await screen.findByText('deployments.studio.accessPoint.noPublishedTitle'),
+    ).toBeInTheDocument()
+    const cards = getCards()
+    expect(cards.trigger).not.toBeInTheDocument()
+    for (const card of [cards.web, cards.api, cards.mcp])
+      expect(
+        within(card).getAllByText('deployments.health.ENVIRONMENT_STATUS_FAILED').length,
+      ).toBeGreaterThan(0)
   })
 
-  it('highlights only the targeted built-in access point card', () => {
-    render(<BuiltInAccessPoints appId="app-1" highlightedAccessPoint="mcp" />)
+  it('shows Chatflow access points as loading while the published workflow is pending', async () => {
+    appInfo = createAppInfo('advanced-chat', { enable_site: true, enable_api: true })
+    fetchPublishedWorkflow.mockImplementation(pending)
+    renderAccessPoints()
 
-    expect(mocks.webCard).toHaveBeenCalledWith(expect.objectContaining({ highlighted: false }))
-    expect(mocks.apiCard).toHaveBeenCalledWith(expect.objectContaining({ highlighted: false }))
-    expect(mocks.mcpCard).toHaveBeenCalledWith(expect.objectContaining({ highlighted: true }))
-    expect(mocks.triggerCard).toHaveBeenCalledWith(expect.objectContaining({ highlighted: false }))
+    const cards = getCards()
+    expect(cards.trigger).not.toBeInTheDocument()
+    await waitFor(() => {
+      for (const card of [cards.web, cards.api]) expect(card).toHaveAttribute('aria-busy', 'true')
+    })
+    for (const card of [cards.web, cards.api])
+      expect(
+        within(card).queryByText('deployments.health.ENVIRONMENT_STATUS_FAILED'),
+      ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('deployments.studio.accessPoint.noPublishedTitle'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('shows Chatflow access points as unavailable when loading the published workflow fails', async () => {
+    appInfo = createAppInfo('advanced-chat', { enable_site: true, enable_api: true })
+    fetchPublishedWorkflow.mockRejectedValue(forbidden())
+    renderAccessPoints()
+
+    const cards = getCards()
+    expect(cards.trigger).not.toBeInTheDocument()
+    await waitFor(() => {
+      for (const card of [cards.web, cards.api]) expect(card).not.toHaveAttribute('aria-busy')
+    })
+    for (const card of [cards.web, cards.api])
+      expect(
+        within(card).getAllByText('deployments.health.ENVIRONMENT_STATUS_FAILED').length,
+      ).toBeGreaterThan(0)
+    expect(
+      screen.queryByText('deployments.studio.accessPoint.noPublishedTitle'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('shows Chatflow access points as available when the workflow is published', async () => {
+    appInfo = createAppInfo('advanced-chat', { enable_site: true, enable_api: true })
+    publishedWorkflow = startWorkflow
+    renderAccessPoints()
+
+    const cards = getCards()
+    expect(cards.trigger).not.toBeInTheDocument()
+    await waitFor(() => {
+      for (const card of [cards.web, cards.api]) expect(card).not.toHaveAttribute('aria-busy')
+    })
+    for (const card of [cards.web, cards.api])
+      expect(
+        within(card).queryByText('deployments.health.ENVIRONMENT_STATUS_FAILED'),
+      ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('deployments.studio.accessPoint.noPublishedTitle'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('enables access point management controls only with permission', () => {
+    publishedWorkflow = startWorkflow
+    const { rerender } = renderAccessPoints({ canManageAccessPoint: false })
+
+    expect(
+      screen.getByRole('switch', { name: 'appOverview.overview.appInfo.title' }),
+    ).toHaveAttribute('aria-disabled', 'true')
+    expect(
+      screen.getByRole('switch', { name: 'appOverview.overview.apiInfo.title' }),
+    ).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('switch', { name: 'tools.mcp.server.title' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+
+    rerender(
+      <BuiltInAccessPoints
+        canViewLayout
+        appId="app-1"
+        canDeploy
+        canManageAccessPoint
+        canReleaseAndVersion
+      />,
+    )
+    expect(
+      screen.getByRole('switch', { name: 'appOverview.overview.appInfo.title' }),
+    ).not.toHaveAttribute('aria-disabled', 'true')
+    expect(
+      screen.getByRole('switch', { name: 'appOverview.overview.apiInfo.title' }),
+    ).not.toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('switch', { name: 'tools.mcp.server.title' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
   })
 
   it('enables Trigger and disables the other access points in trigger mode', () => {
-    mocks.workflow = {
-      data: {
-        graph: {
-          nodes: [{ data: { type: 'trigger-webhook' } }],
-        },
-      },
-      isPending: false,
-    }
+    publishedWorkflow = triggerWorkflow
+    triggers = [publishedTrigger]
+    renderAccessPoints()
 
-    render(<BuiltInAccessPoints appId="app-1" />)
-
-    expect(mocks.webCard).toHaveBeenCalledWith(
-      expect.objectContaining({ availability: 'unavailable' }),
-    )
-    expect(mocks.apiCard).toHaveBeenCalledWith(
-      expect.objectContaining({ availability: 'unavailable' }),
-    )
-    expect(mocks.mcpCard).toHaveBeenCalledWith(
-      expect.objectContaining({ triggerModeDisabled: true }),
-    )
-    expect(mocks.triggerCard).toHaveBeenCalledWith(
-      expect.objectContaining({ availability: 'available' }),
-    )
+    const cards = getCards()
+    for (const card of [cards.web, cards.api, cards.mcp])
+      expect(
+        within(card).getAllByText('deployments.health.ENVIRONMENT_STATUS_FAILED').length,
+      ).toBeGreaterThan(0)
+    expect(cards.trigger).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Published webhook' })).toBeChecked()
     expect(
       screen.getByText('deployments.studio.accessPoint.triggerExclusiveNotice'),
     ).toBeInTheDocument()
   })
 
   it('keeps all cards visible while the published workflow is loading', () => {
-    mocks.workflow = {
-      data: null,
-      isPending: true,
-    }
+    fetchPublishedWorkflow.mockImplementation(pending)
+    renderAccessPoints()
 
-    render(<BuiltInAccessPoints appId="app-1" />)
+    const cards = getCards()
+    for (const card of [cards.web, cards.api, cards.mcp, cards.trigger!])
+      expect(card).toHaveAttribute('aria-busy', 'true')
+  })
 
-    expect(mocks.webCard).toHaveBeenCalledWith(expect.objectContaining({ availability: 'loading' }))
-    expect(mocks.apiCard).toHaveBeenCalledWith(expect.objectContaining({ availability: 'loading' }))
-    expect(mocks.triggerCard).toHaveBeenCalledWith(
-      expect.objectContaining({ availability: 'loading' }),
-    )
+  it('does not show the unpublished card when loading the published workflow fails', async () => {
+    fetchPublishedWorkflow.mockRejectedValue(forbidden())
+    renderAccessPoints()
+
+    const { web } = getCards()
+    await waitFor(() => expect(web).not.toHaveAttribute('aria-busy'))
+    expect(
+      within(web).getAllByText('deployments.health.ENVIRONMENT_STATUS_FAILED').length,
+    ).toBeGreaterThan(0)
+
+    expect(
+      screen.queryByText('deployments.studio.accessPoint.noPublishedTitle'),
+    ).not.toBeInTheDocument()
   })
 })

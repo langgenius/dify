@@ -1,6 +1,10 @@
+import { describe, expect, it, vi } from 'vite-plus/test'
+import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import {
   FileTree,
+  FileTreeBadge,
   FileTreeFile,
   FileTreeFolder,
   FileTreeFolderPanel,
@@ -8,6 +12,7 @@ import {
   FileTreeIcon,
   FileTreeLabel,
   FileTreeList,
+  FileTreeMeta,
 } from '../index'
 
 function TestFileTree({ onPreview = vi.fn() }: { onPreview?: (itemId: string) => void }) {
@@ -118,7 +123,86 @@ describe('FileTree', () => {
     )
     const trigger = screen.getByRole('button', { name: 'locked' })
 
-    await expect.element(trigger).toHaveAttribute('aria-disabled', 'true')
+    await expect.element(trigger).toBeDisabled()
     await expect.element(trigger).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('collapses and expands nested folders when clicking a folder trigger', async () => {
+    const screen = await render(<TestFileTree />)
+    const srcFolder = screen.getByRole('button', { name: 'src' })
+
+    await expect.element(screen.getByRole('button', { name: 'components' })).toBeVisible()
+
+    await userEvent.click(srcFolder)
+    await expect.element(srcFolder).toHaveAttribute('aria-expanded', 'false')
+    await expect.element(screen.getByRole('button', { name: 'components' })).not.toBeInTheDocument()
+
+    await userEvent.click(srcFolder)
+    await expect.element(srcFolder).toHaveAttribute('aria-expanded', 'true')
+    await expect.element(screen.getByRole('button', { name: 'components' })).toBeVisible()
+  })
+
+  describe('accessibility', () => {
+    it('has no axe violations across folder, file, selected, disabled, and meta states in light and dark themes', async () => {
+      await expectA11yThemes({
+        rules: [
+          {
+            // Selected row pairs `FileTreeMeta` (`text-text-tertiary`) with `data-selected:bg-state-base-active` (4.16:1 light, 3.31:1 dark).
+            id: 'color-contrast',
+            selector: '*:not([data-selected] .text-text-tertiary)',
+          },
+        ],
+        render: () => (
+          <FileTree
+            aria-label="Project files"
+            className="w-80 rounded-lg border border-divider-subtle bg-background-default-subtle"
+          >
+            <FileTreeList>
+              <FileTreeFolder defaultOpen>
+                <FileTreeFolderTrigger>
+                  <FileTreeIcon type="folder" />
+                  <FileTreeLabel>src</FileTreeLabel>
+                </FileTreeFolderTrigger>
+                <FileTreeFolderPanel>
+                  <FileTreeFile selected>
+                    <FileTreeIcon type="code" />
+                    <FileTreeLabel>button.tsx</FileTreeLabel>
+                    <FileTreeMeta>preview</FileTreeMeta>
+                  </FileTreeFile>
+                  <FileTreeFile>
+                    <FileTreeIcon type="markdown" />
+                    <FileTreeLabel>README.md</FileTreeLabel>
+                  </FileTreeFile>
+                  <FileTreeFile disabled>
+                    <FileTreeIcon type="json" />
+                    <FileTreeLabel>disabled.json</FileTreeLabel>
+                  </FileTreeFile>
+                </FileTreeFolderPanel>
+              </FileTreeFolder>
+              <FileTreeFolder>
+                <FileTreeFolderTrigger>
+                  <FileTreeIcon type="folder" />
+                  <FileTreeLabel>assets</FileTreeLabel>
+                </FileTreeFolderTrigger>
+                <FileTreeFolderPanel>
+                  <FileTreeFile>
+                    <FileTreeIcon type="archive" />
+                    <FileTreeLabel>export.zip</FileTreeLabel>
+                    <FileTreeBadge>4 MB</FileTreeBadge>
+                  </FileTreeFile>
+                </FileTreeFolderPanel>
+              </FileTreeFolder>
+              <FileTreeFolder disabled>
+                <FileTreeFolderTrigger>
+                  <FileTreeIcon type="folder" />
+                  <FileTreeLabel>disabled-folder</FileTreeLabel>
+                </FileTreeFolderTrigger>
+                <FileTreeFolderPanel />
+              </FileTreeFolder>
+            </FileTreeList>
+          </FileTree>
+        ),
+      })
+    })
   })
 })

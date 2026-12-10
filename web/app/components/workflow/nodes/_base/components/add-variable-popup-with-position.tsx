@@ -1,56 +1,70 @@
 import type { ValueSelector, Var, VarType } from '../../../types'
-import { useClickAway } from 'ahooks'
-import { memo, useCallback, useMemo, useRef } from 'react'
+import {
+  Popover,
+  PopoverPopup,
+  PopoverPortal,
+  PopoverPositioner,
+} from '@langgenius/dify-ui/popover'
+import { useAtomValue } from 'jotai'
+import { memo, useCallback, useMemo, useState } from 'react'
+import { useStore as useReactFlowStore } from 'reactflow'
+import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { useNodeDataUpdate } from '../../../hooks/use-node-data-update'
-import { useIsChatMode, useWorkflow } from '../../../hooks/use-workflow'
+import { useWorkflow } from '../../../hooks/use-workflow'
 import { useWorkflowVariables } from '../../../hooks/use-workflow-variables'
-import { useStore } from '../../../store'
+import { useStore } from '../../../store/workflow'
 import { useVariableAssigner } from '../../variable-assigner/hooks'
 import { filterVar } from '../../variable-assigner/utils'
 import AddVariablePopup from './add-variable-popup'
 
 type AddVariablePopupWithPositionProps = {
   nodeId: string
-  nodeData: any
 }
-const AddVariablePopupWithPosition = ({ nodeId, nodeData }: AddVariablePopupWithPositionProps) => {
-  const ref = useRef<HTMLDivElement>(null)
+const AddVariablePopupWithPosition = ({ nodeId }: AddVariablePopupWithPositionProps) => {
+  const [anchorElement, setAnchorElement] = useState<HTMLDivElement | null>(null)
+  const canvasElement = useReactFlowStore((state) => state.domNode)
   const showAssignVariablePopup = useStore((s) => s.showAssignVariablePopup)
   const setShowAssignVariablePopup = useStore((s) => s.setShowAssignVariablePopup)
+  const [retainedPopup, setRetainedPopup] = useState(() => showAssignVariablePopup)
   const { handleNodeDataUpdate } = useNodeDataUpdate()
   const { handleAddVariableInAddVariablePopupWithPosition } = useVariableAssigner()
-  const isChatMode = useIsChatMode()
+  const isChatflow = useAtomValue(isChatflowAtom)
   const { getBeforeNodesInSameBranch } = useWorkflow()
   const { getNodeAvailableVars } = useWorkflowVariables()
 
+  if (showAssignVariablePopup && showAssignVariablePopup !== retainedPopup) {
+    setRetainedPopup(showAssignVariablePopup)
+  }
+
+  const activePopup = showAssignVariablePopup ?? retainedPopup
+
   const outputType = useMemo(() => {
-    if (!showAssignVariablePopup) return ''
+    if (!activePopup) return ''
 
-    const groupEnabled =
-      showAssignVariablePopup.variableAssignerNodeData.advanced_settings?.group_enabled
+    const groupEnabled = activePopup.variableAssignerNodeData.advanced_settings?.group_enabled
 
-    if (!groupEnabled) return showAssignVariablePopup.variableAssignerNodeData.output_type
+    if (!groupEnabled) return activePopup.variableAssignerNodeData.output_type
 
-    const group = showAssignVariablePopup.variableAssignerNodeData.advanced_settings?.groups.find(
-      (group) => group.groupId === showAssignVariablePopup.variableAssignerNodeHandleId,
+    const group = activePopup.variableAssignerNodeData.advanced_settings?.groups.find(
+      (group) => group.groupId === activePopup.variableAssignerNodeHandleId,
     )
     return group?.output_type || ''
-  }, [showAssignVariablePopup])
+  }, [activePopup])
   const availableVars = useMemo(() => {
-    if (!showAssignVariablePopup) return []
+    if (!activePopup) return []
 
     return getNodeAvailableVars({
-      parentNode: showAssignVariablePopup.parentNode,
+      parentNode: activePopup.parentNode,
       beforeNodes: [
-        ...getBeforeNodesInSameBranch(showAssignVariablePopup.nodeId),
+        ...getBeforeNodesInSameBranch(activePopup.nodeId),
         {
-          id: showAssignVariablePopup.nodeId,
-          data: showAssignVariablePopup.nodeData,
+          id: activePopup.nodeId,
+          data: activePopup.nodeData,
         } as any,
       ],
       hideEnv: true,
-      hideChatVar: !isChatMode,
-      isChatMode,
+      hideChatVar: !isChatflow,
+      isChatflow,
       filterVar: filterVar(outputType as VarType),
     })
       .map((node) => ({
@@ -60,32 +74,28 @@ const AddVariablePopupWithPosition = ({ nodeId, nodeData }: AddVariablePopupWith
           : node.vars,
       }))
       .filter((item) => item.vars.length > 0)
-  }, [
-    showAssignVariablePopup,
-    getNodeAvailableVars,
-    getBeforeNodesInSameBranch,
-    isChatMode,
-    outputType,
-  ])
+  }, [activePopup, getNodeAvailableVars, getBeforeNodesInSameBranch, isChatflow, outputType])
 
-  useClickAway(() => {
-    if (nodeData._holdAddVariablePopup) {
-      handleNodeDataUpdate({
-        id: nodeId,
-        data: {
-          _holdAddVariablePopup: false,
-        },
-      })
-    } else {
-      handleNodeDataUpdate({
-        id: nodeId,
-        data: {
-          _showAddVariablePopup: false,
-        },
-      })
-      setShowAssignVariablePopup(undefined)
-    }
-  }, ref)
+  const handleDismiss = useCallback(() => {
+    handleNodeDataUpdate({
+      id: nodeId,
+      data: {
+        _holdAddVariablePopup: false,
+      },
+    })
+    setShowAssignVariablePopup(undefined)
+  }, [handleNodeDataUpdate, nodeId, setShowAssignVariablePopup])
+
+  const handleCloseComplete = useCallback(() => {
+    setRetainedPopup(undefined)
+    handleNodeDataUpdate({
+      id: nodeId,
+      data: {
+        _showAddVariablePopup: false,
+        _holdAddVariablePopup: false,
+      },
+    })
+  }, [handleNodeDataUpdate, nodeId])
 
   const handleAddVariable = useCallback(
     (value: ValueSelector, varDetail: Var) => {
@@ -102,19 +112,43 @@ const AddVariablePopupWithPosition = ({ nodeId, nodeData }: AddVariablePopupWith
     [showAssignVariablePopup, handleAddVariableInAddVariablePopupWithPosition],
   )
 
-  if (!showAssignVariablePopup) return null
-
   return (
-    <div
-      className="absolute z-10"
-      style={{
-        left: showAssignVariablePopup.x,
-        top: showAssignVariablePopup.y,
-      }}
-      ref={ref}
-    >
-      <AddVariablePopup availableVars={availableVars} onSelect={handleAddVariable} />
-    </div>
+    <>
+      {activePopup && (
+        <div
+          ref={setAnchorElement}
+          className="pointer-events-none absolute"
+          style={{
+            left: activePopup.x,
+            top: activePopup.y,
+          }}
+        />
+      )}
+      <Popover
+        open={Boolean(showAssignVariablePopup)}
+        modal={false}
+        onOpenChange={(nextOpen, details) => {
+          if (!nextOpen && details.reason !== 'focus-out') handleDismiss()
+        }}
+        onOpenChangeComplete={(nextOpen) => {
+          if (!nextOpen) handleCloseComplete()
+        }}
+      >
+        {anchorElement && (
+          <PopoverPortal>
+            <PopoverPositioner anchor={anchorElement} side="bottom" align="start" sideOffset={0}>
+              <PopoverPopup initialFocus={false} finalFocus={false}>
+                <AddVariablePopup
+                  availableVars={availableVars}
+                  keyboardTarget={canvasElement}
+                  onSelect={handleAddVariable}
+                />
+              </PopoverPopup>
+            </PopoverPositioner>
+          </PopoverPortal>
+        )}
+      </Popover>
+    </>
   )
 }
 

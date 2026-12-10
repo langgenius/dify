@@ -1,18 +1,20 @@
 'use client'
 
-import type { AccessPolicyWithBindings } from '@/models/access-control'
+import type { AccessPolicy } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { AccessRule } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import AccessRuleRowMenu from './access-rule-row-menu'
 
 type AccessRuleRowProps = {
-  rule: AccessPolicyWithBindings
+  rule: AccessRule
   canManage: boolean
   className?: string
   showMenu?: boolean
-  onView?: (rule: AccessPolicyWithBindings) => void
-  onEdit?: (rule: AccessPolicyWithBindings) => void
+  onView?: (rule: AccessRule) => void
+  onEdit?: (rule: AccessRule) => void
+  onDelete: (policy: AccessPolicy) => void
 }
 
 const AccessRuleRow = ({
@@ -22,11 +24,12 @@ const AccessRuleRow = ({
   showMenu = true,
   onView,
   onEdit,
+  onDelete,
 }: AccessRuleRowProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['permission'])
   const { policy } = rule
   const description =
-    policy.description.trim() || t(($) => $['accessRule.noDescription'], { ns: 'permission' })
+    policy.description?.trim() || t(($) => $['accessRule.noDescription'], { ns: 'permission' })
 
   const handleView = useCallback(() => onView?.(rule), [onView, rule])
   const handleEdit = useCallback(() => onEdit?.(rule), [onEdit, rule])
@@ -40,7 +43,12 @@ const AccessRuleRow = ({
         <p className="system-xs-regular leading-4 text-text-tertiary">{description}</p>
       </div>
       {showMenu && canManage && (
-        <AccessRuleRowMenu onView={handleView} onEdit={handleEdit} rule={policy} />
+        <AccessRuleRowMenu
+          onView={handleView}
+          onEdit={handleEdit}
+          onDelete={onDelete}
+          rule={policy}
+        />
       )}
     </div>
   )

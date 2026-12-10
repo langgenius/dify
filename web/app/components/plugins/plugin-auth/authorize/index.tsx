@@ -11,6 +11,8 @@ import AddOAuthButton from './add-oauth-button'
 
 type AuthorizeProps = {
   pluginPayload: PluginPayload
+  /** Label for the single-method authorization action. */
+  buttonText?: string
   theme?: 'primary' | 'secondary'
   showDivider?: boolean
   canOAuth?: boolean
@@ -27,6 +29,7 @@ type AuthorizeProps = {
 }
 const Authorize = ({
   pluginPayload,
+  buttonText,
   theme = 'primary',
   showDivider = true,
   canOAuth,
@@ -35,14 +38,14 @@ const Authorize = ({
   notAllowCustomCredential,
   onApiKeyClick,
 }: AuthorizeProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['plugin'])
   const { canCreateCredential } = useCredentialPermissions()
 
   const oAuthButtonProps: AddOAuthButtonProps = useMemo(() => {
     if (theme === 'secondary') {
       return {
         buttonText: !canApiKey
-          ? t(($) => $['auth.useOAuthAuth'], { ns: 'plugin' })
+          ? (buttonText ?? t(($) => $['auth.useOAuthAuth'], { ns: 'plugin' }))
           : t(($) => $['auth.addOAuth'], { ns: 'plugin' }),
         buttonVariant: 'secondary',
         className: 'hover:bg-components-button-secondary-bg',
@@ -55,11 +58,11 @@ const Authorize = ({
 
     return {
       buttonText: !canApiKey
-        ? t(($) => $['auth.useOAuthAuth'], { ns: 'plugin' })
+        ? (buttonText ?? t(($) => $['auth.useOAuthAuth'], { ns: 'plugin' }))
         : t(($) => $['auth.addOAuth'], { ns: 'plugin' }),
       pluginPayload,
     }
-  }, [canApiKey, theme, pluginPayload, t])
+  }, [buttonText, canApiKey, theme, pluginPayload, t])
 
   const apiKeyButtonProps: AddApiKeyButtonProps = useMemo(() => {
     if (theme === 'secondary') {
@@ -67,20 +70,20 @@ const Authorize = ({
         pluginPayload,
         buttonVariant: 'secondary',
         buttonText: !canOAuth
-          ? t(($) => $['auth.useApiAuth'], { ns: 'plugin' })
-          : t(($) => $['auth.addApi'], { ns: 'plugin' }),
+          ? (buttonText ?? t(($) => $['auth.useApiAuth'], { ns: 'plugin' }))
+          : t(($) => $['auth.common.addApiKey'], { ns: 'plugin' }),
         onClick: onApiKeyClick,
       }
     }
     return {
       pluginPayload,
       buttonText: !canOAuth
-        ? t(($) => $['auth.useApiAuth'], { ns: 'plugin' })
-        : t(($) => $['auth.addApi'], { ns: 'plugin' }),
+        ? (buttonText ?? t(($) => $['auth.useApiAuth'], { ns: 'plugin' }))
+        : t(($) => $['auth.common.addApiKey'], { ns: 'plugin' }),
       buttonVariant: !canOAuth ? 'primary' : 'secondary-accent',
       onClick: onApiKeyClick,
     }
-  }, [canOAuth, theme, pluginPayload, t, onApiKeyClick])
+  }, [buttonText, canOAuth, theme, pluginPayload, t, onApiKeyClick])
 
   const OAuthButton = useMemo(() => {
     const Item = (
@@ -131,19 +134,17 @@ const Authorize = ({
   }, [notAllowCustomCredential, apiKeyButtonProps, canCreateCredential, onUpdate, t])
 
   return (
-    <>
-      <div className="flex items-center space-x-1.5">
-        {canOAuth && OAuthButton}
-        {showDivider && canOAuth && canApiKey && (
-          <div className="flex shrink-0 flex-col items-center justify-between system-2xs-medium-uppercase text-text-tertiary">
-            <div className="h-2 w-px bg-divider-subtle"></div>
-            or
-            <div className="h-2 w-px bg-divider-subtle"></div>
-          </div>
-        )}
-        {canApiKey && ApiKeyButton}
-      </div>
-    </>
+    <div className="flex items-center space-x-1.5">
+      {canOAuth && OAuthButton}
+      {showDivider && canOAuth && canApiKey && (
+        <div className="flex shrink-0 flex-col items-center justify-between system-2xs-medium-uppercase text-text-tertiary">
+          <div className="h-2 w-px bg-divider-subtle"></div>
+          or
+          <div className="h-2 w-px bg-divider-subtle"></div>
+        </div>
+      )}
+      {canApiKey && ApiKeyButton}
+    </div>
   )
 }
 

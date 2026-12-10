@@ -1,42 +1,53 @@
-import type { Placement, PopoverTriggerProps } from '@langgenius/dify-ui/popover'
-import type { CSSProperties, KeyboardEvent, MouseEventHandler } from 'react'
+import type { RagPipelineDatasourceProviderResponse } from '@dify/contracts/api/console/rag/types.gen'
 import type {
-  CommonNodeType,
-  NodeDefault,
-  OnNodeAdd,
-  OnSelectBlock,
-  ToolWithProvider,
-} from '../types'
+  PopoverChangeEventDetails,
+  PopoverPopupProps,
+  PopoverPositionerProps,
+  PopoverProps,
+  PopoverTriggerProps,
+} from '@langgenius/dify-ui/popover'
+import type { CSSProperties, KeyboardEvent, MouseEventHandler, Ref } from 'react'
+import type { CommonNodeType, NodeDefault, OnNodeAdd, OnSelectBlock } from '../types'
 import type { TabType } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import {
   Popover,
   PopoverClose,
-  PopoverContent,
+  PopoverPopup,
+  PopoverPortal,
+  PopoverPositioner,
   PopoverTitle,
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
-import { memo, useCallback, useMemo, useRef, useState } from 'react'
+import { useAtomValue } from 'jotai'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import {
+  editorAppIdAtom,
+  editorResourceKindAtom,
+} from '@/app/components/workflow/editor-resource/state'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
-import { FlowType } from '@/types/common'
+import { collaborationManager } from '../collaboration/core/collaboration-manager'
 import TipPopup from '../operator/tip-popup'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import { BlockEnum, isTriggerNode } from '../types'
 import { useTabs } from './hooks'
 import { BlockSelectorPanels } from './tabs'
 
-export type BlockSelectorProps = {
+export type BlockSelectorProps = Pick<
+  PopoverPositionerProps,
+  'alignOffset' | 'side' | 'align' | 'sideOffset'
+> & {
+  modal?: PopoverProps['modal']
+  finalFocus?: PopoverPopupProps['finalFocus']
+  triggerRef?: Ref<HTMLButtonElement>
   open?: boolean
-  onOpenChange?: (open: boolean) => void
+  onOpenChange?: (open: boolean, details?: PopoverChangeEventDetails) => void
   onSelect: OnSelectBlock
   trigger?: NonNullable<PopoverTriggerProps['render']>
   triggerTooltip?: string
-  placement?: Placement
-  sideOffset?: number
-  alignOffset?: number
   triggerStyle?: CSSProperties
   triggerClassName?: string
   triggerAriaLabel?: string
@@ -44,7 +55,7 @@ export type BlockSelectorProps = {
   availableBlocksTypes?: BlockEnum[]
   disabled?: boolean
   blocks?: NodeDefault[]
-  dataSources?: ToolWithProvider[]
+  dataSources?: RagPipelineDatasourceProviderResponse[]
   noBlocks?: boolean
   noTools?: boolean
   standalonePanel?: TabType
@@ -62,7 +73,11 @@ function BlockSelector({
   onSelect,
   trigger,
   triggerTooltip,
-  placement = 'right',
+  triggerRef,
+  modal = 'trap-focus',
+  finalFocus,
+  side = 'right',
+  align,
   sideOffset,
   alignOffset,
   triggerClassName,
@@ -84,18 +99,24 @@ function BlockSelector({
   snippetInsertPayload,
   isolateKeyboardEvents = false,
 }: BlockSelectorProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'workflow'])
   const [localOpen, setLocalOpen] = useState(false)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const appId = useAtomValue(editorAppIdAtom)
+  const [isGraphReady, setIsGraphReady] = useState(() =>
+    collaborationManager.canApplyLocalGraphMutation(),
+  )
+  const selectorDisabled = disabled || (appId !== undefined && !isGraphReady)
+  useEffect(() => collaborationManager.onGraphReadyChange(setIsGraphReady), [])
   const open = openFromProps === undefined ? localOpen : openFromProps
   const handleOpenChange = useCallback(
-    (newOpen: boolean) => {
-      if (newOpen && disabled) return
+    (newOpen: boolean, details?: PopoverChangeEventDetails) => {
+      if (newOpen && selectorDisabled) return
 
       setLocalOpen(newOpen)
-      if (onOpenChange) onOpenChange(newOpen)
+      if (onOpenChange) onOpenChange(newOpen, details)
     },
-    [disabled, onOpenChange],
+    [selectorDisabled, onOpenChange],
   )
 
   const handleTrigger = useCallback<MouseEventHandler<HTMLElement>>((e) => {
@@ -107,11 +128,11 @@ function BlockSelector({
 
   const handleSelect = useCallback<OnSelectBlock>(
     (type, pluginDefaultValue) => {
-      if (disabled) return
+      if (selectorDisabled) return
       handleOpenChange(false)
       onSelect(type, pluginDefaultValue)
     },
-    [disabled, handleOpenChange, onSelect],
+    [selectorDisabled, handleOpenChange, onSelect],
   )
 
   const handlePopupKeyDown = useCallback(
@@ -123,19 +144,22 @@ function BlockSelector({
 
   const triggerControl = trigger ? (
     <PopoverTrigger
+      ref={triggerRef}
       aria-label={triggerAriaLabel}
-      disabled={disabled}
+      disabled={selectorDisabled}
+      className={triggerClassName}
       render={trigger}
       onClick={handleTrigger}
     />
   ) : (
     <PopoverTrigger
-      disabled={disabled}
+      ref={triggerRef}
+      disabled={selectorDisabled}
       render={
         <IconButton
           aria-label={t(($) => $['common.addBlock'], { ns: 'workflow' })}
           variant="primary"
-          size="xs"
+          size="md"
           className={cn('z-10 rounded-full', triggerClassName)}
           style={triggerStyle}
         >
@@ -152,51 +176,56 @@ function BlockSelector({
   )
 
   return (
-    <Popover modal="trap-focus" open={open} onOpenChange={handleOpenChange}>
+    <Popover modal={modal} open={open} onOpenChange={handleOpenChange}>
       {triggerWithTooltip}
-      <PopoverContent
-        placement={placement}
-        sideOffset={sideOffset}
-        alignOffset={alignOffset}
-        positionerProps={{ positionMethod: 'fixed' }}
-        popupClassName="border-none bg-transparent shadow-none"
-        popupProps={{
-          initialFocus: searchInputRef,
-          onClick: handlePopupClick,
-          ...(isolateKeyboardEvents ? { onKeyDown: handlePopupKeyDown } : {}),
-        }}
-      >
-        <PopoverTitle className="sr-only">
-          {t(($) => $['common.addBlock'], { ns: 'workflow' })}
-        </PopoverTitle>
-        <div
-          className={cn(
-            'w-100 min-w-0 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg',
-            popupClassName,
-          )}
+      <PopoverPortal>
+        <PopoverPositioner
+          side={side}
+          align={align}
+          sideOffset={sideOffset}
+          alignOffset={alignOffset}
+          positionMethod="fixed"
         >
-          <BlockSelectorContent
-            standalonePanel={standalonePanel}
-            searchInputRef={searchInputRef}
-            blocks={blocks}
-            onSelect={handleSelect}
-            onRequestClose={() => handleOpenChange(false)}
-            availableBlocksTypes={availableBlocksTypes}
-            dataSources={dataSources}
-            noBlocks={noBlocks}
-            noTools={noTools}
-            showStartTab={showStartTab}
-            defaultActiveTab={defaultActiveTab}
-            ignoreNodeIds={ignoreNodeIds}
-            forceEnableStartTab={forceEnableStartTab}
-            allowUserInputSelection={allowUserInputSelection}
-            snippetInsertPayload={snippetInsertPayload}
-          />
-        </div>
-        <PopoverClose className="sr-only" tabIndex={-1}>
-          {t(($) => $['operation.close'], { ns: 'common' })}
-        </PopoverClose>
-      </PopoverContent>
+          <PopoverPopup
+            initialFocus={searchInputRef}
+            finalFocus={finalFocus}
+            className="border-none bg-transparent shadow-none"
+            onClick={handlePopupClick}
+            onKeyDown={isolateKeyboardEvents ? handlePopupKeyDown : undefined}
+          >
+            <PopoverTitle className="sr-only">
+              {t(($) => $['common.addBlock'], { ns: 'workflow' })}
+            </PopoverTitle>
+            <div
+              className={cn(
+                'w-100 min-w-0 overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg',
+                popupClassName,
+              )}
+            >
+              <BlockSelectorContent
+                standalonePanel={standalonePanel}
+                searchInputRef={searchInputRef}
+                blocks={blocks}
+                onSelect={handleSelect}
+                onRequestClose={() => handleOpenChange(false)}
+                availableBlocksTypes={availableBlocksTypes}
+                dataSources={dataSources}
+                noBlocks={noBlocks}
+                noTools={noTools}
+                showStartTab={showStartTab}
+                defaultActiveTab={defaultActiveTab}
+                ignoreNodeIds={ignoreNodeIds}
+                forceEnableStartTab={forceEnableStartTab}
+                allowUserInputSelection={allowUserInputSelection}
+                snippetInsertPayload={snippetInsertPayload}
+              />
+            </div>
+            <PopoverClose className="sr-only" tabIndex={-1}>
+              {t(($) => $['operation.close'], { ns: 'common' })}
+            </PopoverClose>
+          </PopoverPopup>
+        </PopoverPositioner>
+      </PopoverPortal>
     </Popover>
   )
 }
@@ -221,7 +250,7 @@ type BlockSelectorContentProps = Pick<
   searchInputRef: React.RefObject<HTMLInputElement | null>
 }
 
-function BlockSelectorContent({
+export function BlockSelectorContent({
   allowUserInputSelection,
   availableBlocksTypes,
   blocks: blocksFromProps,
@@ -239,14 +268,14 @@ function BlockSelectorContent({
   standalonePanel,
 }: BlockSelectorContentProps) {
   const nodes = useNodes()
-  const flowType = useHooksStore((state) => state.configsMap?.flowType)
+  const resourceKind = useAtomValue(editorResourceKindAtom)
   const availableNodesMetaData = useHooksStore((state) => state.availableNodesMetaData)
   const fallbackDataSources = useStore((state) => state.dataSourceList)
   const blocks = useMemo(() => {
     if (blocksFromProps) return blocksFromProps
 
     return (availableNodesMetaData?.nodes ?? []).filter((block) => {
-      return ![
+      const excludedBlockTypes: readonly BlockEnum[] = [
         BlockEnum.Start,
         BlockEnum.StartPlaceholder,
         BlockEnum.DataSource,
@@ -254,7 +283,9 @@ function BlockSelectorContent({
         BlockEnum.IterationStart,
         BlockEnum.LoopStart,
         BlockEnum.DataSourceEmpty,
-      ].includes(block.metaData.type)
+      ]
+
+      return !excludedBlockTypes.includes(block.metaData.type)
     })
   }, [availableNodesMetaData?.nodes, blocksFromProps])
   const dataSources = dataSourcesFromProps ?? fallbackDataSources ?? []
@@ -281,12 +312,12 @@ function BlockSelectorContent({
 
     return result
   }, [filteredNodes])
-  const disableStartTab = flowType === FlowType.snippet
+  const disableStartTab = resourceKind === 'snippet'
   const { initialTab, tabs } = useTabs({
     noBlocks,
     noSources: !dataSources.length,
     noTools,
-    noSnippets: flowType === FlowType.snippet,
+    noSnippets: resourceKind === 'snippet',
     noStart: !showStartTab,
     defaultActiveTab,
     hasStartPlaceholderNode,

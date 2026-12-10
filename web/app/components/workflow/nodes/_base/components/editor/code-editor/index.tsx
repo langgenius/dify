@@ -1,54 +1,43 @@
 'use client'
-import type { FC } from 'react'
+import type { OnMount } from '@monaco-editor/react'
+import type { JSX, ReactNode } from 'react'
+import type { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import Editor, { loader } from '@monaco-editor/react'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { getFilesInLogs } from '@/app/components/base/file-uploader/utils'
-import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
-import useTheme from '@/hooks/use-theme'
-import { Theme } from '@/types/app'
-import { basePath } from '@/utils/var'
+import { useResolvedTheme } from '@/features/theme/hooks'
 import Base from '../base'
+import LazyMonacoEditor from './lazy-monaco-editor'
+import { languageMap, serializeCodeEditorValue } from './utils'
 import './style.css'
-
-// load file from local instead of cdn https://github.com/suren-atoyan/monaco-react/issues/482
-if (typeof window !== 'undefined')
-  loader.config({ paths: { vs: `${window.location.origin}${basePath}/vs` } })
 
 const CODE_EDITOR_LINE_HEIGHT = 18
 
-export type Props = Readonly<{
+export type Props = {
   nodeId?: string
   value?: string | object
-  placeholder?: React.JSX.Element | string
+  placeholder?: JSX.Element | string
   onChange?: (value: string) => void
-  title?: string | React.JSX.Element
+  title?: string | JSX.Element
   language: CodeLanguage
-  headerRight?: React.JSX.Element
+  headerRight?: JSX.Element
   readOnly?: boolean
   isJSONStringifyBeauty?: boolean
   height?: number
   isInNode?: boolean
-  onMount?: (editor: any, monaco: any) => void
+  onMount?: OnMount
   noWrapper?: boolean
   isExpand?: boolean
   showFileList?: boolean
   onGenerated?: (value: string) => void
   showCodeGenerator?: boolean
   className?: string
-  tip?: React.JSX.Element
-  footer?: React.ReactNode
-}>
-
-export const languageMap = {
-  [CodeLanguage.javascript]: 'javascript',
-  [CodeLanguage.python3]: 'python',
-  [CodeLanguage.json]: 'json',
+  tip?: JSX.Element
+  footer?: ReactNode
 }
 
-const CodeEditor: FC<Props> = ({
+const CodeEditor = ({
   nodeId,
   value = '',
   placeholder = '',
@@ -69,12 +58,12 @@ const CodeEditor: FC<Props> = ({
   className,
   tip,
   footer,
-}) => {
-  const [isFocus, setIsFocus] = React.useState(false)
-  const [isMounted, setIsMounted] = React.useState(false)
+}: Props) => {
+  const [isFocus, setIsFocus] = useState(false)
+  const [isMounted, setIsMounted] = useState(false)
   const minHeight = height || 200
   const [editorContentHeight, setEditorContentHeight] = useState(56)
-  const { theme: appTheme } = useTheme()
+  const appTheme = useResolvedTheme()
   const valueRef = useRef(value)
   useEffect(() => {
     valueRef.current = value
@@ -85,7 +74,15 @@ const CodeEditor: FC<Props> = ({
     return []
   }, [value])
 
-  const editorRef = useRef<any>(null)
+  const editorRef = useRef<{ getContentHeight: () => number } | null>(null)
+  const resizeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => {
+    return () => {
+      clearTimeout(resizeTimer.current)
+      resizeTimer.current = undefined
+    }
+  }, [])
+
   const resizeEditorToContent = () => {
     if (editorRef.current) {
       const contentHeight = editorRef.current.getContentHeight() // Math.max(, minHeight)
@@ -94,13 +91,16 @@ const CodeEditor: FC<Props> = ({
   }
 
   const handleEditorChange = (value: string | undefined) => {
+    if (resizeTimer.current === undefined) {
+      resizeTimer.current = setTimeout(() => {
+        resizeTimer.current = undefined
+        resizeEditorToContent()
+      }, 10)
+    }
     onChange(value || '')
-    setTimeout(() => {
-      resizeEditorToContent()
-    }, 10)
   }
 
-  const handleEditorDidMount = (editor: any, monaco: any) => {
+  const handleEditorDidMount: OnMount = (editor, monaco) => {
     editorRef.current = editor
     resizeEditorToContent()
 
@@ -111,36 +111,28 @@ const CodeEditor: FC<Props> = ({
       setIsFocus(false)
     })
 
-    monaco.editor.setTheme(appTheme === Theme.light ? 'light' : 'vs-dark') // Fix: sometimes not load the default theme
+    monaco.editor.setTheme(appTheme === 'light' ? 'light' : 'vs-dark') // Fix: sometimes not load the default theme
 
     onMount?.(editor, monaco)
     setIsMounted(true)
   }
 
-  const outPutValue = (() => {
-    if (!isJSONStringifyBeauty) return value as string
-    try {
-      return JSON.stringify(value as object, null, 2)
-    } catch {
-      return value as string
-    }
-  })()
+  const outPutValue = serializeCodeEditorValue(value, isJSONStringifyBeauty)
 
   const theme = useMemo(() => {
-    if (appTheme === Theme.light) return 'light'
+    if (appTheme === 'light') return 'light'
     return 'vs-dark'
   }, [appTheme])
 
   const main = (
     <>
       {/* https://www.npmjs.com/package/@monaco-editor/react */}
-      <Editor
+      <LazyMonacoEditor
         // className='min-h-full' // h-full
         // language={language === CodeLanguage.javascript ? 'javascript' : 'python'}
         language={languageMap[language] || 'javascript'}
         theme={isMounted ? theme : 'default-theme'} // sometimes not load the default theme
         value={outPutValue}
-        loading={<span className="text-text-primary">Loading...</span>}
         onChange={handleEditorChange}
         // https://microsoft.github.io/monaco-editor/typedoc/interfaces/editor.IEditorOptions.html
         options={{
@@ -162,7 +154,7 @@ const CodeEditor: FC<Props> = ({
         onMount={handleEditorDidMount}
       />
       {!outPutValue && !isFocus && (
-        <div className="pointer-events-none absolute top-0 left-9 text-[13px] leading-4.5 font-normal text-components-input-text-placeholder">
+        <div className="pointer-events-none absolute inset-s-9 top-0 text-[13px] leading-4.5 font-normal text-components-input-text-placeholder">
           {placeholder}
         </div>
       )}
@@ -205,4 +197,4 @@ const CodeEditor: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(CodeEditor)
+export default memo(CodeEditor)

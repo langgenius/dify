@@ -1,140 +1,179 @@
 'use client'
 import type { Plugin } from '@/app/components/plugins/types'
-import { Button } from '@langgenius/dify-ui/button'
-import { useBoolean } from 'ahooks'
-import { useTheme } from 'next-themes'
-import * as React from 'react'
-import { useMemo } from 'react'
-import { useLocale, useTranslation } from '#i18n'
+import { Button, buttonVariants } from '@langgenius/dify-ui/button'
+import { memo, useCallback, useMemo, useState } from 'react'
+import { useTranslation } from '#i18n'
 import Card from '@/app/components/plugins/card'
 import CardMoreInfo from '@/app/components/plugins/card/card-more-info'
 import { useTags } from '@/app/components/plugins/hooks'
 import { useOptionalPluginInstallPermission } from '@/app/components/plugins/install-plugin/hooks/use-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
+import { useGetLanguage } from '@/context/i18n'
+import { getPluginDetailPath } from '@/features/marketplace/links'
+import { renderI18nObject } from '@/i18n/metadata'
 import Link from '@/next/link'
-import { getPluginDetailLinkInMarketplace, getPluginLinkInMarketplace } from '../utils'
+import { trackMarketplaceSiteCardClick } from '@/utils/marketplace-site-track'
+import MarketplaceDetailDialog from '../detail-dialog'
+import { useMarketplaceDetailNavigation } from '../use-detail-navigation'
 
 type CardWrapperProps = {
   plugin: Plugin
   showInstallButton?: boolean
   isInstalled?: boolean
   linkToMarketplaceDetail?: boolean
+  section?: string
 }
-const CardWrapperComponent = ({
+const CardWrapperContent = ({
   plugin,
   showInstallButton,
   isInstalled = false,
   linkToMarketplaceDetail = false,
-}: CardWrapperProps) => {
-  const { t } = useTranslation()
-  const { theme } = useTheme()
-  const [
-    isShowInstallFromMarketplace,
-    { setTrue: showInstallFromMarketplace, setFalse: hideInstallFromMarketplace },
-  ] = useBoolean(false)
+  section = 'list',
+  externalDetailHref,
+}: CardWrapperProps & { externalDetailHref?: string }) => {
+  const { t } = useTranslation(['plugin'])
+  const locale = useGetLanguage()
+  const [isShowInstallFromMarketplace, setIsShowInstallFromMarketplace] = useState(false)
+  const hideInstallFromMarketplace = useCallback(() => setIsShowInstallFromMarketplace(false), [])
+  const [isShowMarketplaceDetail, setIsShowMarketplaceDetail] = useState(false)
   const { canInstallPlugin } = useOptionalPluginInstallPermission()
-  const locale = useLocale()
   const { getTagLabel } = useTags()
-
-  // Memoize marketplace link params to prevent unnecessary re-renders
-  const marketplaceLinkParams = useMemo(
-    () => ({
-      language: locale,
-      theme,
-    }),
-    [locale, theme],
-  )
+  const pluginLabel = renderI18nObject(plugin.label, locale) || plugin.name
 
   // Memoize tag labels to prevent recreating array on every render
   const tagLabels = useMemo(
     () => plugin.tags.map((tag) => getTagLabel(tag.name)),
     [plugin.tags, getTagLabel],
   )
-  const handleOpenMarketplaceDetail = () => {
-    window.open(
-      getPluginLinkInMarketplace(plugin, marketplaceLinkParams),
-      '_blank',
-      'noopener,noreferrer',
+  const showInstallAction = !!showInstallButton && canInstallPlugin
+  const cardBody = (
+    <Card
+      key={plugin.name}
+      payload={plugin}
+      variant="marketplace"
+      footer={
+        <CardMoreInfo downloadCount={plugin.install_count} tags={tagLabels} variant="marketplace" />
+      }
+    />
+  )
+
+  if (linkToMarketplaceDetail) {
+    const itemId = `${plugin.org}/${plugin.name}`
+
+    return (
+      <Link
+        href={getPluginDetailPath(plugin)}
+        className="block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+        onClick={() => {
+          trackMarketplaceSiteCardClick({
+            itemId,
+            itemType: 'plugin',
+            itemName: pluginLabel,
+            section,
+          })
+        }}
+      >
+        <div className="group relative rounded-xl" data-marketplace-card={plugin.plugin_id}>
+          {cardBody}
+        </div>
+      </Link>
     )
   }
-  const showInstallAction = !!showInstallButton && canInstallPlugin
 
-  if (showInstallAction) {
-    return (
-      <div className="group relative cursor-pointer rounded-xl">
-        <Card
-          key={plugin.name}
-          payload={plugin}
-          variant="marketplace"
-          footer={
-            <CardMoreInfo
-              downloadCount={plugin.install_count}
-              tags={tagLabels}
-              variant="marketplace"
-            />
-          }
+  return (
+    <div
+      className="group relative cursor-pointer rounded-xl"
+      data-marketplace-card={plugin.plugin_id}
+    >
+      {externalDetailHref ? (
+        <a
+          href={externalDetailHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={pluginLabel}
+          className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         />
-        <div className="pointer-events-none absolute right-[-0.5px] bottom-[-0.5px] left-[-0.5px] z-10 flex items-center gap-2 rounded-b-xl bg-linear-to-t from-components-panel-on-panel-item-bg-hover from-60% to-background-gradient-mask-transparent px-4 pt-8 pb-4 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
+      ) : (
+        <button
+          type="button"
+          aria-label={pluginLabel}
+          className="absolute inset-0 z-[1] rounded-xl outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+          onClick={() => setIsShowMarketplaceDetail(true)}
+        />
+      )}
+      {cardBody}
+      {showInstallAction && (
+        <div className="pointer-events-none absolute inset-s-[-0.5px] inset-e-[-0.5px] bottom-[-0.5px] z-10 flex items-center gap-2 rounded-b-xl bg-linear-to-t from-components-panel-on-panel-item-bg-hover from-60% to-background-gradient-mask-transparent px-4 pt-8 pb-4 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
           <Button
             variant={isInstalled ? 'secondary' : 'primary'}
             className="min-w-0 flex-1 shadow-md"
             disabled={isInstalled}
-            onClick={isInstalled ? undefined : showInstallFromMarketplace}
+            onClick={(event) => {
+              event.stopPropagation()
+              if (!isInstalled) setIsShowInstallFromMarketplace(true)
+            }}
           >
             {isInstalled
               ? t(($) => $['task.installed'], { ns: 'plugin' })
               : t(($) => $['detailPanel.operation.install'], { ns: 'plugin' })}
           </Button>
-          <Button
-            className="min-w-0 flex-1 shadow-xs backdrop-blur-[5px]"
-            onClick={handleOpenMarketplaceDetail}
-          >
-            {t(($) => $['detailPanel.operation.detail'], { ns: 'plugin' })}
-            <span aria-hidden className="i-ri-arrow-right-up-line size-4" />
-          </Button>
+          {externalDetailHref ? (
+            <a
+              href={externalDetailHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonVariants({
+                className: 'min-w-0 flex-1 shadow-xs backdrop-blur-[5px]',
+              })}
+            >
+              {t(($) => $['detailPanel.operation.detail'], { ns: 'plugin' })}
+            </a>
+          ) : (
+            <Button
+              className="min-w-0 flex-1 shadow-xs backdrop-blur-[5px]"
+              onClick={(event) => {
+                event.stopPropagation()
+                setIsShowMarketplaceDetail(true)
+              }}
+            >
+              {t(($) => $['detailPanel.operation.detail'], { ns: 'plugin' })}
+            </Button>
+          )}
         </div>
-        {isShowInstallFromMarketplace && (
-          <InstallFromMarketplace
-            manifest={plugin}
-            uniqueIdentifier={plugin.latest_package_identifier}
-            onClose={hideInstallFromMarketplace}
-            onSuccess={hideInstallFromMarketplace}
-          />
-        )}
-      </div>
-    )
-  }
-
-  const card = (
-    <div className="group relative rounded-xl">
-      <Card
-        key={plugin.name}
-        payload={plugin}
-        variant="marketplace"
-        footer={
-          <CardMoreInfo
-            downloadCount={plugin.install_count}
-            tags={tagLabels}
-            variant="marketplace"
-          />
-        }
+      )}
+      {!externalDetailHref && (
+        <MarketplaceDetailDialog
+          isInstalled={isInstalled}
+          open={isShowMarketplaceDetail}
+          plugin={plugin}
+          onOpenChange={setIsShowMarketplaceDetail}
+        />
+      )}
+      <InstallFromMarketplace
+        open={isShowInstallFromMarketplace}
+        manifest={plugin}
+        uniqueIdentifier={plugin.latest_package_identifier}
+        onClose={hideInstallFromMarketplace}
+        onSuccess={hideInstallFromMarketplace}
       />
     </div>
   )
+}
 
-  if (!linkToMarketplaceDetail) return card
+function DifyCardWrapper(props: CardWrapperProps) {
+  const navigation = useMarketplaceDetailNavigation()
+  return <CardWrapperContent {...props} externalDetailHref={navigation.pluginHref(props.plugin)} />
+}
 
-  return (
-    <Link
-      href={getPluginDetailLinkInMarketplace(plugin)}
-      className="block rounded-xl focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-    >
-      {card}
-    </Link>
+function CardWrapperComponent(props: CardWrapperProps) {
+  return props.linkToMarketplaceDetail ? (
+    <CardWrapperContent {...props} />
+  ) : (
+    <DifyCardWrapper {...props} />
   )
 }
 
 // Memoize the component to prevent unnecessary re-renders when props haven't changed
-const CardWrapper = React.memo(CardWrapperComponent)
+const CardWrapper = memo(CardWrapperComponent)
 
 export default CardWrapper

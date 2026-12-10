@@ -3,7 +3,7 @@ import type { NodeDefault } from '../../types'
 import type { DocExtractorNodeType } from './types'
 import { BlockClassification } from '@/app/components/workflow/block-selector/types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { genNodeMetaData } from '@/app/components/workflow/utils'
+import { genNodeMetaData } from '@/app/components/workflow/utils/gen-node-meta-data'
 
 const i18nPrefix = 'errorMsg'
 
@@ -19,7 +19,7 @@ const nodeDefault: NodeDefault<DocExtractorNodeType> = {
     variable_selector: [],
     is_array_file: false,
   },
-  checkValid(payload: DocExtractorNodeType, t: TFunction<'workflow'>) {
+  checkValid(payload: DocExtractorNodeType, t: TFunction<['workflow']>) {
     let errorMessages = ''
     const { variable_selector: variable } = payload
 

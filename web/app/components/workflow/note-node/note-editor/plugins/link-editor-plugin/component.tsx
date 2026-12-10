@@ -1,10 +1,13 @@
-import { flip, FloatingPortal, offset, shift, useFloating } from '@floating-ui/react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiEditLine, RiExternalLinkLine, RiLinkUnlinkM } from '@remixicon/react'
-import { useClickAway } from 'ahooks'
+import {
+  Popover,
+  PopoverPopup,
+  PopoverPortal,
+  PopoverPositioner,
+} from '@langgenius/dify-ui/popover'
 import { escape } from 'es-toolkit/string'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore } from '../../store'
 import { useLink } from './hooks'
@@ -13,62 +16,76 @@ type LinkEditorComponentProps = {
   containerElement: HTMLDivElement | null
 }
 const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => {
-  const { t } = useTranslation()
-  const { handleSaveLink, handleUnlink } = useLink()
+  const { t } = useTranslation(['common', 'workflow'])
+  const { handleSaveLink, handleUnlink, restoreEditorFocus } = useLink()
   const selectedLinkUrl = useStore((s) => s.selectedLinkUrl)
   const linkAnchorElement = useStore((s) => s.linkAnchorElement)
   const linkOperatorShow = useStore((s) => s.linkOperatorShow)
-  const setLinkAnchorElement = useStore((s) => s.setLinkAnchorElement)
+  const dismissLinkEditor = useStore((s) => s.dismissLinkEditor)
   const setLinkOperatorShow = useStore((s) => s.setLinkOperatorShow)
   const [url, setUrl] = useState(selectedLinkUrl)
-  const floatingRef = useRef<HTMLDivElement | null>(null)
-  const { refs, floatingStyles, elements } = useFloating({
-    placement: 'top',
-    middleware: [offset(4), shift(), flip()],
-  })
-
+  const [prevSelectedLinkUrl, setPrevSelectedLinkUrl] = useState(selectedLinkUrl)
+  if (prevSelectedLinkUrl !== selectedLinkUrl) {
+    setPrevSelectedLinkUrl(selectedLinkUrl)
+    setUrl(selectedLinkUrl)
+  }
+  const focusUrlInput = useCallback((node: HTMLInputElement | null) => {
+    node?.focus()
+  }, [])
   const handleCancelLinkEdit = useCallback(() => {
     if (!linkOperatorShow && !selectedLinkUrl) {
       handleUnlink()
       return
     }
 
-    setLinkAnchorElement()
-    setLinkOperatorShow(false)
-  }, [handleUnlink, linkOperatorShow, selectedLinkUrl, setLinkAnchorElement, setLinkOperatorShow])
-
-  useClickAway(() => {
-    handleCancelLinkEdit()
-  }, [floatingRef, linkAnchorElement])
-
-  useEffect(() => {
-    setUrl(selectedLinkUrl)
-  }, [selectedLinkUrl])
-
-  useEffect(() => {
-    if (linkAnchorElement) refs.setReference(linkAnchorElement)
-  }, [linkAnchorElement, refs])
+    dismissLinkEditor()
+  }, [handleUnlink, linkOperatorShow, selectedLinkUrl, dismissLinkEditor])
 
   return (
-    <>
-      {elements.reference && (
-        <FloatingPortal root={containerElement}>
-          <div
+    <Popover
+      open={!!linkAnchorElement}
+      onOpenChange={(open, details) => {
+        if (open) return
+        if (
+          details.reason === 'outside-press' &&
+          details.event instanceof Event &&
+          details.event.target instanceof Node &&
+          linkAnchorElement?.contains(details.event.target)
+        ) {
+          details.cancel()
+          return
+        }
+        if (details.reason === 'focus-out') {
+          details.cancel()
+          return
+        }
+        handleCancelLinkEdit()
+        if (details.reason === 'escape-key') restoreEditorFocus()
+      }}
+    >
+      <PopoverPortal container={containerElement}>
+        <PopoverPositioner
+          anchor={linkAnchorElement}
+          side="top"
+          sideOffset={4}
+          positionMethod="fixed"
+          collisionPadding={0}
+          collisionAvoidance={{ side: 'flip', align: 'shift' }}
+          className="z-10"
+        >
+          <PopoverPopup
+            initialFocus={false}
+            finalFocus={false}
             className={cn(
-              'nodrag nopan z-10 inline-flex w-max items-center rounded-md border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg',
+              'nodrag nopan inline-flex w-max items-center rounded-md border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg',
               !linkOperatorShow && 'p-1 shadow-md',
               linkOperatorShow && 'p-0.5 system-xs-medium text-text-tertiary shadow-sm',
             )}
-            style={floatingStyles}
-            ref={(node) => {
-              refs.setFloating(node)
-              floatingRef.current = node
-            }}
           >
             {!linkOperatorShow && (
               <>
                 <input
-                  className="mr-0.5 h-6 w-49 appearance-none rounded-xs bg-transparent p-1 text-[13px] text-components-input-text-filled outline-hidden"
+                  className="me-0.5 h-6 w-49 appearance-none rounded-xs bg-transparent p-1 text-[13px] text-components-input-text-filled outline-hidden"
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
                   onKeyDown={(e) => {
@@ -76,17 +93,10 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
                       e.preventDefault()
                       e.stopPropagation()
                       if (url) handleSaveLink(url)
-                      return
-                    }
-
-                    if (e.key === 'Escape') {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      handleCancelLinkEdit()
                     }
                   }}
-                  placeholder={t(($) => $['nodes.note.editor.enterUrl'], { ns: 'workflow' }) || ''}
-                  autoFocus
+                  placeholder={t(($) => $['nodes.note.editor.enterUrl'], { ns: 'workflow' })}
+                  ref={focusUrlInput}
                 />
                 <Button
                   variant="primary"
@@ -106,8 +116,8 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  <RiExternalLinkLine className="mr-1 size-3" />
-                  <div className="mr-1">
+                  <span aria-hidden="true" className="me-1 i-ri-external-link-line size-3" />
+                  <div className="me-1">
                     {t(($) => $['nodes.note.editor.openLink'], { ns: 'workflow' })}
                   </div>
                   <div title={escape(url)} className="max-w-35 truncate text-text-accent">
@@ -115,29 +125,33 @@ const LinkEditorComponent = ({ containerElement }: LinkEditorComponentProps) => 
                   </div>
                 </a>
                 <div className="mx-1 h-3.5 w-px bg-divider-regular"></div>
-                <div
-                  className="mr-0.5 flex h-6 cursor-pointer items-center rounded-md px-2 hover:bg-state-base-hover"
+                <Button
+                  variant="ghost"
+                  size="small"
+                  className="me-0.5 px-2 text-text-tertiary"
                   onClick={(e) => {
                     e.stopPropagation()
                     setLinkOperatorShow(false)
                   }}
                 >
-                  <RiEditLine className="mr-1 size-3" />
+                  <span aria-hidden className="i-ri-edit-line size-3" />
                   {t(($) => $['operation.edit'], { ns: 'common' })}
-                </div>
-                <div
-                  className="flex h-6 cursor-pointer items-center rounded-md px-2 hover:bg-state-base-hover"
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="small"
+                  className="px-2 text-text-tertiary"
                   onClick={handleUnlink}
                 >
-                  <RiLinkUnlinkM className="mr-1 size-3" />
+                  <span aria-hidden className="i-ri-link-unlink-m size-3" />
                   {t(($) => $['nodes.note.editor.unlink'], { ns: 'workflow' })}
-                </div>
+                </Button>
               </>
             )}
-          </div>
-        </FloatingPortal>
-      )}
-    </>
+          </PopoverPopup>
+        </PopoverPositioner>
+      </PopoverPortal>
+    </Popover>
   )
 }
 

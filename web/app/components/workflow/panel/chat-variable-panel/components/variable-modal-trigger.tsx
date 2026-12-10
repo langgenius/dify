@@ -1,24 +1,24 @@
 'use client'
+import type { SetStateAction } from 'react'
 import type { ConversationVariable } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiAddLine } from '@remixicon/react'
-import * as React from 'react'
+import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import VariableModal from '@/app/components/workflow/panel/chat-variable-panel/components/variable-modal'
+import VariableModal from './variable-modal'
 
-type Props = Readonly<{
+type Props = {
   open: boolean
-  setOpen: (value: React.SetStateAction<boolean>) => void
+  setOpen: (value: SetStateAction<boolean>) => void
   showTip: boolean
   chatVar?: ConversationVariable
   onClose: () => void
   onSave: (env: ConversationVariable) => void
-}>
+}
 
 const VariableModalTrigger = ({ open, setOpen, showTip, chatVar, onClose, onSave }: Props) => {
-  const { t } = useTranslation()
-  const handleOpenChange = React.useCallback(
+  const { t } = useTranslation(['workflow'])
+  const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
       setOpen(nextOpen)
       if (!nextOpen) onClose()
@@ -31,7 +31,7 @@ const VariableModalTrigger = ({ open, setOpen, showTip, chatVar, onClose, onSave
       <PopoverTrigger
         render={
           <Button variant="primary">
-            <RiAddLine className="size-4" />
+            <span aria-hidden="true" className="i-ri-add-line size-4" />
             <span className="system-sm-medium">
               {t(($) => $['chatVariable.button'], { ns: 'workflow' })}
             </span>
@@ -39,10 +39,10 @@ const VariableModalTrigger = ({ open, setOpen, showTip, chatVar, onClose, onSave
         }
       />
       <PopoverContent
-        placement="left-start"
-        sideOffset={8}
+        side="left"
+        align="start"
         alignOffset={showTip ? -278 : -48}
-        popupClassName="border-none bg-transparent shadow-none"
+        className="border-none bg-transparent shadow-none"
       >
         <VariableModal
           chatVar={chatVar}

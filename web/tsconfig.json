@@ -1,24 +1,28 @@
 {
   "extends": "@dify/tsconfig/nextjs.json",
   "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "allowJs": true,
     "incremental": true,
     "paths": {
       "@/*": ["./*"],
       "~@/*": ["./*"]
     },
     "resolveJsonModule": true,
-    "types": ["vitest/globals", "node"],
-    "allowImportingTsExtensions": true,
-    "allowJs": true
+    "types": ["vite-plus/test/globals", "vite-plus/test/matchers", "node"]
   },
   "include": [
     "next-env.d.ts",
-    ".storybook/**/*.ts",
-    ".storybook/**/*.tsx",
     "**/*.ts",
     "**/*.tsx",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"
   ],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules"],
+  "contentMappers": [
+    {
+      "package": "@dify/openapi-content-mapper",
+      "extensions": [".openapi", ".openapi-source", ".openapi-types"]
+    }
+  ]
 }

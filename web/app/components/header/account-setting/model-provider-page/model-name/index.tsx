@@ -1,39 +1,35 @@
-import type { FC, PropsWithChildren } from 'react'
+import type { PropsWithChildren } from 'react'
 import type { ModelSelectorModel } from '../model-selector/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
-import { renderI18nObject } from '@/i18n-config'
+import { renderI18nObject } from '@/i18n/metadata'
 import { useLanguage } from '../hooks'
-import ModelBadge from '../model-badge'
 import FeatureIcon from '../model-selector/feature-icon'
 import { modelTypeFormat, sizeFormat } from '../utils'
 
 type ModelNameProps = PropsWithChildren<{
   modelItem?: ModelSelectorModel
+  nameId?: string
   className?: string
   nameClassName?: string
   showModelType?: boolean
-  modelTypeClassName?: string
   showMode?: boolean
-  modeClassName?: string
   showFeatures?: boolean
   showFeaturesLabel?: boolean
-  featuresClassName?: string
   showContextSize?: boolean
 }>
-const ModelName: FC<ModelNameProps> = ({
+const ModelName = ({
   modelItem,
+  nameId,
   className,
   nameClassName,
   showModelType,
-  modelTypeClassName,
   showMode,
-  modeClassName,
   showFeatures,
   showFeaturesLabel,
-  featuresClassName,
   showContextSize,
   children,
-}) => {
+}: ModelNameProps) => {
   const language = useLanguage()
 
   if (!modelItem) return null
@@ -47,31 +43,22 @@ const ModelName: FC<ModelNameProps> = ({
         className,
       )}
     >
-      <span className={cn('truncate', nameClassName)} title={label}>
+      <span id={nameId} className={cn('truncate', nameClassName)} title={label}>
         {label}
       </span>
       <span className="flex items-center gap-0.5">
         {!!(showModelType && modelItem.model_type) && (
-          <ModelBadge className={modelTypeClassName}>
-            {modelTypeFormat(modelItem.model_type)}
-          </ModelBadge>
+          <Badge>{modelTypeFormat(modelItem.model_type)}</Badge>
         )}
         {!!(modelItem.model_properties.mode && showMode) && (
-          <ModelBadge className={modeClassName}>
-            {(modelItem.model_properties.mode as string).toLocaleUpperCase()}
-          </ModelBadge>
+          <Badge>{(modelItem.model_properties.mode as string).toLocaleUpperCase()}</Badge>
         )}
         {!!(showContextSize && modelItem.model_properties.context_size) && (
-          <ModelBadge>{sizeFormat(modelItem.model_properties.context_size as number)}</ModelBadge>
+          <Badge>{sizeFormat(modelItem.model_properties.context_size as number)}</Badge>
         )}
         {showFeatures &&
           modelItem.features?.map((feature) => (
-            <FeatureIcon
-              key={feature}
-              feature={feature}
-              className={featuresClassName}
-              showFeaturesLabel={showFeaturesLabel}
-            />
+            <FeatureIcon key={feature} feature={feature} showFeaturesLabel={showFeaturesLabel} />
           ))}
       </span>
       {children}

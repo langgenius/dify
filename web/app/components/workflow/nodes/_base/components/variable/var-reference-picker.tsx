@@ -1,11 +1,9 @@
 'use client'
-import type { FC } from 'react'
+
+import type { ReactNode } from 'react'
+import type { FormInputSchema } from '../form-input-item.helpers'
 import type { HoverPopup } from './var-reference-picker.trigger'
-import type {
-  CredentialFormSchema,
-  CredentialFormSchemaSelect,
-  FormOption,
-} from '@/app/components/header/account-setting/model-provider-page/declarations'
+import type { CredentialFormSchemaSelect } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Tool } from '@/app/components/tools/types'
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
 import type {
@@ -18,20 +16,22 @@ import type {
 } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useAtomValue } from 'jotai'
+import { isValidElement, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes, useReactFlow, useStoreApi } from 'reactflow'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 // import type { BaseResource, BaseResourceProvider } from '@/app/components/workflow/nodes/_base/types'
-import { VarType as VarKindType } from '@/app/components/workflow/nodes/tool/types'
-import { useStore as useWorkflowStore } from '@/app/components/workflow/store'
+import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
+import { useStore as useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { isExceptionVariable } from '@/app/components/workflow/utils'
-import { useFetchDynamicOptions } from '@/service/use-plugins'
-import { useIsChatMode } from '../../../../hooks/use-workflow'
+import { isExceptionVariable } from '@/app/components/workflow/utils/variable'
+import { consoleQuery } from '@/service/console'
+import { selectDynamicOptions } from '@/service/plugin-list-queries'
 import { useWorkflowVariables } from '../../../../hooks/use-workflow-variables'
 import useAvailableVarList from '../../hooks/use-available-var-list'
 import { removeFileVars, varTypeToStructType } from './utils'
@@ -56,7 +56,7 @@ import VarReferencePopup from './var-reference-popup'
 
 const TRIGGER_DEFAULT_WIDTH = 227
 
-type Props = Readonly<{
+type Props = {
   className?: string
   nodeId: string
   isShowNodeName?: boolean
@@ -72,9 +72,9 @@ type Props = Readonly<{
   availableNodes?: Node[]
   availableVars?: NodeOutPutVar[]
   isAddBtnTrigger?: boolean
-  trigger?: React.ReactNode
+  trigger?: ReactNode
   isJustShowValue?: boolean
-  schema?: Partial<CredentialFormSchema>
+  schema?: Partial<Omit<FormInputSchema, 'default'>>
   valueTypePlaceHolder?: string
   isInTable?: boolean
   onRemove?: () => void
@@ -86,11 +86,11 @@ type Props = Readonly<{
   currentTool?: Tool
   currentProvider?: ToolWithProvider | TriggerWithProvider
   preferSchemaType?: boolean
-}>
+}
 
 const DEFAULT_VALUE_SELECTOR: Props['value'] = []
 
-const VarReferencePicker: FC<Props> = ({
+const VarReferencePicker = ({
   nodeId,
   readonly,
   className,
@@ -120,11 +120,11 @@ const VarReferencePicker: FC<Props> = ({
   currentTool,
   currentProvider,
   preferSchemaType,
-}) => {
-  const { t } = useTranslation()
+}: Props) => {
+  const { t } = useTranslation(['workflow'] as const)
   const store = useStoreApi()
   const nodes = useNodes<CommonNodeType>()
-  const isChatMode = useIsChatMode()
+  const isChatflow = useAtomValue(isChatflowAtom)
   const isWorkflowDataLoaded = useWorkflowStore((s) => s.isWorkflowDataLoaded)
   const { getCurrentVariableType } = useWorkflowVariables()
   const { availableVars, availableNodesWithParent: availableNodes } = useAvailableVarList(nodeId, {
@@ -146,6 +146,7 @@ const VarReferencePicker: FC<Props> = ({
   const isInLoop = !!node?.data.isInLoop
   const loopNode = isInLoop ? (nodes.find((n) => n.id === node?.parentId) ?? null) : null
 
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const triggerRef = useRef<HTMLDivElement>(null)
   const [triggerWidth, setTriggerWidth] = useState(TRIGGER_DEFAULT_WIDTH)
   useEffect(() => {
@@ -274,7 +275,7 @@ const VarReferencePicker: FC<Props> = ({
     parentNode: isInIteration ? iterationNode : loopNode,
     valueSelector: value as ValueSelector,
     availableNodes,
-    isChatMode,
+    isChatflow,
     isConstant: !!isConstant,
     preferSchemaType,
   })
@@ -323,28 +324,24 @@ const VarReferencePicker: FC<Props> = ({
     return null
   }, [isValidVar, isShowAPart, hasValue, t, outputVarNode?.title, outputVarNode?.type, value, type])
 
-  const [dynamicOptions, setDynamicOptions] = useState<FormOption[] | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
-  const { mutateAsync: fetchDynamicOptions } = useFetchDynamicOptions(
-    currentProvider?.plugin_id || '',
-    currentProvider?.name || '',
-    currentTool?.name || '',
-    (schema as CredentialFormSchemaSelect)?.variable || '',
-    'tool',
+  const canFetchDynamicOptions =
+    schema?.type === FormTypeEnum.dynamicSelect && !!currentTool && !!currentProvider
+  const { data: dynamicOptions = null, isLoading } = useQuery(
+    consoleQuery.workspaces.current.plugin.parameters.dynamicOptions.get.queryOptions({
+      input: canFetchDynamicOptions
+        ? {
+            query: {
+              plugin_id: currentProvider.plugin_id || '',
+              provider: currentProvider.name || '',
+              action: currentTool.name || '',
+              parameter: (schema as CredentialFormSchemaSelect)?.variable || '',
+              provider_type: 'tool',
+            },
+          }
+        : skipToken,
+      select: selectDynamicOptions,
+    }),
   )
-  const handleFetchDynamicOptions = useCallback(async () => {
-    if (schema?.type !== FormTypeEnum.dynamicSelect || !currentTool || !currentProvider) return
-    setIsLoading(true)
-    try {
-      const data = await fetchDynamicOptions()
-      setDynamicOptions(data?.options || [])
-    } finally {
-      setIsLoading(false)
-    }
-  }, [currentProvider, currentTool, fetchDynamicOptions, schema?.type])
-  useEffect(() => {
-    handleFetchDynamicOptions()
-  }, [handleFetchDynamicOptions])
 
   const schemaWithDynamicSelect = useMemo(
     () => getDynamicSelectSchema({ dynamicOptions, isLoading, schema, value }),
@@ -358,7 +355,7 @@ const VarReferencePicker: FC<Props> = ({
 
   const triggerPlaceholder =
     placeholder ?? t(($) => $['common.setVarValuePlaceholder'], { ns: 'workflow' })
-  const resolvedTrigger = React.isValidElement(trigger) ? trigger : <div>{trigger}</div>
+  const resolvedTrigger = isValidElement(trigger) ? trigger : <div>{trigger}</div>
 
   return (
     <div className={cn(className)}>
@@ -419,13 +416,14 @@ const VarReferencePicker: FC<Props> = ({
           />
         )}
         <PopoverContent
-          placement={isAddBtnTrigger ? 'bottom-end' : 'bottom-start'}
-          sideOffset={0}
-          className="mt-1"
-          popupClassName="border-none bg-transparent p-0 shadow-none backdrop-blur-none"
+          initialFocus={searchInputRef}
+          align={isAddBtnTrigger ? 'end' : 'start'}
+          sideOffset={4}
+          className="border-none bg-transparent p-0 shadow-none backdrop-blur-none"
         >
           {!isConstant && (
             <VarReferencePopup
+              searchInputRef={searchInputRef}
               vars={outputVars}
               popupFor={popupFor}
               onChange={handleVarReferenceChange}
@@ -439,4 +437,4 @@ const VarReferencePicker: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(VarReferencePicker)
+export default memo(VarReferencePicker)

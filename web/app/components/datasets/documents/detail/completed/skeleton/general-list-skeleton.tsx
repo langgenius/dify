@@ -1,6 +1,6 @@
 import { CheckboxSkeleton } from '@langgenius/dify-ui/checkbox'
-import * as React from 'react'
-import Divider from '@/app/components/base/divider'
+import { Separator } from '@langgenius/dify-ui/separator'
+import { memo } from 'react'
 import {
   SkeletonContainer,
   SkeletonPoint,
@@ -8,7 +8,7 @@ import {
   SkeletonRow,
 } from '@/app/components/base/skeleton'
 
-export const CardSkelton = React.memo(() => {
+export const CardSkelton = memo(() => {
   return (
     <SkeletonContainer className="gap-y-0 p-1 pb-2">
       <SkeletonContainer className="gap-y-0.5 px-2 pt-1.5">
@@ -49,7 +49,7 @@ CardSkelton.displayName = 'CardSkelton'
 const GeneralListSkeleton = () => {
   return (
     <div className="relative z-10 flex grow flex-col overflow-y-hidden">
-      <div className="absolute top-0 left-0 z-20 size-full bg-dataset-chunk-list-mask-bg" />
+      <div className="absolute inset-s-0 top-0 z-20 size-full bg-dataset-chunk-list-mask-bg" />
       {Array.from({ length: 10 }).map((_, index) => {
         return (
           <div key={index} className="flex items-start gap-x-2">
@@ -58,7 +58,11 @@ const GeneralListSkeleton = () => {
               <CardSkelton />
               {index !== 9 && (
                 <div className="w-full px-3">
-                  <Divider type="horizontal" className="my-1 bg-divider-subtle" />
+                  <Separator
+                    decorative
+                    orientation="horizontal"
+                    className="my-1 h-[0.5px] bg-divider-subtle"
+                  />
                 </div>
               )}
             </div>
@@ -69,4 +73,4 @@ const GeneralListSkeleton = () => {
   )
 }
 
-export default React.memo(GeneralListSkeleton)
+export default memo(GeneralListSkeleton)

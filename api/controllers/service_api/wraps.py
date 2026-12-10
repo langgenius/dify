@@ -1,6 +1,4 @@
-import inspect
 import logging
-import time
 from collections.abc import Callable
 from enum import StrEnum, auto
 from functools import wraps
@@ -8,30 +6,36 @@ from typing import Protocol, cast, overload
 
 from flask import current_app, request
 from flask_login import user_logged_in
-from flask_restx import Resource
 from flask_restx.utils import merge
 from pydantic import BaseModel
 from sqlalchemy import select
-from sqlalchemy.orm import sessionmaker
-from werkzeug.exceptions import Forbidden, NotFound, ServiceUnavailable, Unauthorized
+from werkzeug.exceptions import Forbidden, Unauthorized
 
-from configs import dify_config
+from controllers.common.access_response import MISSING_BEARER_MESSAGE
+from controllers.common.errors import UnauthorizedError
+from controllers.common.resource_access_token_errors import resource_access_token_errors
 from controllers.service_api.schema import (
     USER_FETCH_FROM_ATTR,
     USER_FORM_PARAM,
     USER_QUERY_PARAM,
     USER_REQUIRED_ATTR,
 )
-from enums import CloudPlan, DeploymentEdition
+from extensions.ext_application_services import application_services
 from extensions.ext_database import db
-from extensions.ext_redis import redis_client
 from libs.login import current_user
 from models import Account, Tenant, TenantAccountJoin, TenantStatus
-from models.dataset import Dataset, RateLimitLog
-from models.model import ApiToken, App
-from services.api_token_service import ApiTokenCache, fetch_token_with_single_flight, record_token_usage
-from services.end_user_service import EndUserService
-from services.feature_service import FeatureService
+from models.model import ApiToken, EndUser
+from services.api_token_service import (
+    ApiTokenCache,
+    ApiTokenInvalidError,
+    CachedApiToken,
+    fetch_token_with_single_flight,
+    record_token_usage,
+)
+from services.app_definition_query_service import ServiceApiEndUserAuthError
+from services.app_service import AppService
+from services.auth.resource_access_token_contracts import is_resource_access_token
+from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +71,7 @@ DATASET_TOKEN_AUTH_RESPONSES = {
 }
 
 
-def _document_app_token_contract(view_func: Callable[..., object], fetch_user_arg: FetchUserArg | None) -> None:
+def document_app_token_contract(view_func: Callable[..., object], fetch_user_arg: FetchUserArg | None) -> None:
     doc: dict[str, object] = {"responses": APP_TOKEN_FORBIDDEN_RESPONSE}
     if fetch_user_arg is not None:
         setattr(view_func, USER_FETCH_FROM_ATTR, fetch_user_arg.fetch_from.name)
@@ -102,9 +106,21 @@ def validate_app_token[**P, R](
     def decorator(view_func: Callable[P, R]) -> Callable[P, R]:
         @wraps(view_func)
         def decorated_view(*args: P.args, **kwargs: P.kwargs) -> R:
-            api_token = validate_and_get_api_token("app")
-
-            app_model = db.session.get(App, api_token.app_id)
+            auth_token = peek_service_api_bearer_token()
+            if auth_token and is_resource_access_token(auth_token):
+                with resource_access_token_errors():
+                    grant = application_services().resource_access_tokens.resolve_app_for_service_api(
+                        token=auth_token,
+                        requested_app_id=request.headers.get("X-Dify-App-ID"),
+                    )
+                app_model = AppService.get_app_in_workspace(
+                    tenant_id=grant.tenant_id,
+                    app_id=next(iter(grant.app_ids)),
+                    session=db.session(),
+                )
+            else:
+                api_token = validate_and_get_api_token("app")
+                app_model = AppService.get_app_by_id(api_token.app_id, session=db.session())
             if not app_model:
                 raise Forbidden("The app no longer exists.")
 
@@ -122,29 +138,15 @@ def validate_app_token[**P, R](
 
             kwargs["app_model"] = app_model
 
-            # If caller needs end-user context, attach EndUser to current_user
             if fetch_user_arg:
-                user_id = None
-                match fetch_user_arg.fetch_from:
-                    case WhereisUserArg.QUERY:
-                        user_id = request.args.get("user")
-                    case WhereisUserArg.JSON:
-                        user_id = request.get_json().get("user")
-                    case WhereisUserArg.FORM:
-                        user_id = request.form.get("user")
-
-                if not user_id and fetch_user_arg.required:
-                    raise ValueError("Arg user must be provided.")
-
-                if user_id:
-                    user_id = str(user_id)
-
-                end_user = EndUserService.get_or_create_end_user(app_model, user_id)
-                kwargs["end_user"] = end_user
-
-                # Set EndUser as current logged-in user for flask_login.current_user
-                current_app.login_manager._update_request_context_with_user(end_user)  # type: ignore
-                user_logged_in.send(current_app._get_current_object(), user=end_user)  # type: ignore
+                # End-user provisioning and the handler open their own sessions; the
+                # request-scoped session must not keep a pooled connection across them.
+                _release_request_session_connection()
+                kwargs["end_user"] = resolve_service_api_end_user(
+                    tenant_id=app_model.tenant_id,
+                    app_id=app_model.id,
+                    fetch_user_arg=fetch_user_arg,
+                )
             else:
                 # For service API without end-user context, ensure an Account is logged in
                 # so services relying on current_account_with_tenant() work correctly.
@@ -166,10 +168,11 @@ def validate_app_token[**P, R](
                     user_logged_in.send(current_app._get_current_object(), user=current_user)  # type: ignore
                 else:
                     raise Unauthorized("Tenant owner account not found or tenant is not active.")
+                _release_request_session_connection()
 
             return view_func(*args, **kwargs)
 
-        _document_app_token_contract(decorated_view, fetch_user_arg)
+        document_app_token_contract(decorated_view, fetch_user_arg)
         return decorated_view
 
     if view is None:
@@ -178,187 +181,73 @@ def validate_app_token[**P, R](
         return decorator(view)
 
 
-def cloud_edition_billing_resource_check[**P, R](
-    resource: str,
-    api_token_type: str,
-) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    def interceptor(view: Callable[P, R]):
-        def decorated(*args: P.args, **kwargs: P.kwargs):
-            api_token = validate_and_get_api_token(api_token_type)
-            if resource == "vector_space":
-                if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
-                    return view(*args, **kwargs)
+def _release_request_session_connection() -> None:
+    """Return the request-scoped session's pooled connection while keeping its loaded rows usable.
 
-                vector_space = FeatureService.get_vector_space(api_token.tenant_id)
-                if vector_space.usage_unknown:
-                    features = FeatureService.get_features(api_token.tenant_id, exclude_vector_space=True)
-                    if features.billing.enabled and features.billing.subscription.plan == CloudPlan.SANDBOX:
-                        raise ServiceUnavailable(
-                            "Unable to verify vector space usage right now. Please try again later."
-                        )
-                if 0 < vector_space.limit <= vector_space.size:
-                    raise Forbidden("The capacity of the vector space has reached the limit of your subscription.")
-                return view(*args, **kwargs)
+    Invariant: legacy app-token admission must not hold a pooled connection while another
+    session is opened for the same request. Each in-flight request would otherwise need two
+    connections at once, and once concurrent requests reach the pool capacity every
+    connection is held by a request waiting for a second one, so all of them time out.
 
-            features = FeatureService.get_features(api_token.tenant_id, exclude_vector_space=True)
-
-            if features.billing.enabled:
-                members = features.members
-                apps = features.apps
-                documents_upload_quota = features.documents_upload_quota
-
-                if resource == "members" and 0 < members.limit <= members.size:
-                    raise Forbidden("The number of members has reached the limit of your subscription.")
-                elif resource == "apps" and 0 < apps.limit <= apps.size:
-                    raise Forbidden("The number of apps has reached the limit of your subscription.")
-                elif resource == "documents" and 0 < documents_upload_quota.limit <= documents_upload_quota.size:
-                    raise Forbidden("The number of documents has reached the limit of your subscription.")
-                else:
-                    return view(*args, **kwargs)
-
-            return view(*args, **kwargs)
-
-        return decorated
-
-    return interceptor
+    Precondition: the request-scoped session holds only admission reads and no pending writes.
+    Postcondition: the session is outside a transaction and its connection is back in the
+    pool; ``App``, ``Tenant`` and ``Account`` rows loaded during admission stay attached and
+    unexpired, so handlers read them without a new query. The session's ``expire_on_commit``
+    setting is restored on success and on failure.
+    """
+    session = db.session()
+    expire_on_commit = session.expire_on_commit
+    session.expire_on_commit = False
+    try:
+        session.commit()
+    finally:
+        session.expire_on_commit = expire_on_commit
 
 
-def cloud_edition_billing_knowledge_limit_check[**P, R](
-    resource: str,
-    api_token_type: str,
-) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    def interceptor(view: Callable[P, R]):
-        @wraps(view)
-        def decorated(*args: P.args, **kwargs: P.kwargs):
-            api_token = validate_and_get_api_token(api_token_type)
-            features = FeatureService.get_features(api_token.tenant_id, exclude_vector_space=True)
-            if features.billing.enabled:
-                if resource == "add_segment":
-                    if features.billing.subscription.plan == CloudPlan.SANDBOX:
-                        raise Forbidden(
-                            "To unlock this feature and elevate your Dify experience, please upgrade to a paid plan."
-                        )
-                else:
-                    return view(*args, **kwargs)
+def resolve_service_api_end_user(*, tenant_id: str, app_id: str, fetch_user_arg: FetchUserArg) -> EndUser:
+    """Resolve an admitted app's API user only when its publication permits impersonation.
 
-            return view(*args, **kwargs)
+    Both admission paths reject personal tool authentication with 403 before
+    parsing user input, provisioning an EndUser, or updating Flask login state.
+    On success, retain the existing user parsing, provisioning and login behavior.
+    """
+    services = application_services()
+    try:
+        services.app_definitions.require_service_api_end_user_access(tenant_id, app_id)
+    except ServiceApiEndUserAuthError as error:
+        raise Forbidden(str(error)) from error
 
-        return decorated
+    user_id = None
+    match fetch_user_arg.fetch_from:
+        case WhereisUserArg.QUERY:
+            user_id = request.args.get("user")
+        case WhereisUserArg.JSON:
+            user_id = request.get_json().get("user")
+        case WhereisUserArg.FORM:
+            user_id = request.form.get("user")
 
-    return interceptor
+    if not user_id and fetch_user_arg.required:
+        raise ValueError("Arg user must be provided.")
+    if user_id:
+        user_id = str(user_id)
 
-
-def cloud_edition_billing_rate_limit_check[**P, R](
-    resource: str,
-    api_token_type: str,
-) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    def interceptor(view: Callable[P, R]):
-        @wraps(view)
-        def decorated(*args: P.args, **kwargs: P.kwargs):
-            api_token = validate_and_get_api_token(api_token_type)
-
-            if resource == "knowledge":
-                knowledge_rate_limit = FeatureService.get_knowledge_rate_limit(api_token.tenant_id)
-                if knowledge_rate_limit.enabled:
-                    current_time = int(time.time() * 1000)
-                    key = f"rate_limit_{api_token.tenant_id}"
-
-                    redis_client.zadd(key, {current_time: current_time})
-
-                    redis_client.zremrangebyscore(key, 0, current_time - 60000)
-
-                    request_count = redis_client.zcard(key)
-
-                    if request_count > knowledge_rate_limit.limit:
-                        # add ratelimit record
-                        rate_limit_log = RateLimitLog(
-                            tenant_id=api_token.tenant_id,
-                            subscription_plan=knowledge_rate_limit.subscription_plan,
-                            operation="knowledge",
-                        )
-                        with sessionmaker(bind=db.engine, expire_on_commit=False).begin() as session:
-                            session.add(rate_limit_log)
-                        raise Forbidden(
-                            "Sorry, you have reached the knowledge base request rate limit of your subscription."
-                        )
-            return view(*args, **kwargs)
-
-        return decorated
-
-    return interceptor
+    end_user = services.app_scoped_end_users.commands.get_or_create_end_user(tenant_id, app_id, user_id)
+    current_app.login_manager._update_request_context_with_user(end_user)  # type: ignore
+    user_logged_in.send(current_app._get_current_object(), user=end_user)  # type: ignore
+    return end_user
 
 
-def validate_dataset_token[R](view: Callable[..., R]) -> Callable[..., R]:
-    positional_parameters = [
-        parameter
-        for parameter in inspect.signature(view).parameters.values()
-        if parameter.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
-    ]
-    expects_bound_instance = bool(positional_parameters and positional_parameters[0].name in {"self", "cls"})
-
-    @wraps(view)
-    def decorated(*args: object, **kwargs: object) -> R:
-        api_token = validate_and_get_api_token("dataset")
-
-        # Flask may pass URL path parameters positionally, so inspect both kwargs and args.
-        dataset_id = kwargs.get("dataset_id")
-
-        if not dataset_id and args:
-            potential_id = args[0]
-            try:
-                str_id = str(potential_id)
-                if len(str_id) == 36 and str_id.count("-") == 4:
-                    dataset_id = str_id
-            except Exception:
-                logger.exception("Failed to parse dataset_id from positional args")
-
-        if dataset_id:
-            dataset_id = str(dataset_id)
-            dataset = db.session.scalar(
-                select(Dataset)
-                .where(
-                    Dataset.id == dataset_id,
-                    Dataset.tenant_id == api_token.tenant_id,
-                )
-                .limit(1)
-            )
-            if not dataset:
-                raise NotFound("Dataset not found.")
-            if not dataset.enable_api:
-                raise Forbidden("Dataset api access is not enabled.")
-
-        tenant_account_join = db.session.execute(
-            select(Tenant, TenantAccountJoin).where(
-                Tenant.id == api_token.tenant_id,
-                TenantAccountJoin.tenant_id == Tenant.id,
-                TenantAccountJoin.role.in_(["owner"]),
-                Tenant.status == TenantStatus.NORMAL,
-            )
-        ).one_or_none()  # TODO: only owner information is required, so only one is returned.
-        if tenant_account_join:
-            tenant, ta = tenant_account_join
-            account = db.session.get(Account, ta.account_id)
-            # Login admin
-            if account:
-                account.set_current_tenant_with_session(tenant, session=db.session())
-                current_app.login_manager._update_request_context_with_user(account)  # type: ignore
-                user_logged_in.send(current_app._get_current_object(), user=current_user)  # type: ignore
-            else:
-                raise Unauthorized("Tenant owner account does not exist.")
-        else:
-            raise Unauthorized("Tenant does not exist.")
-
-        if expects_bound_instance:
-            if not args:
-                raise TypeError("validate_dataset_token expected a bound resource instance.")
-            return view(args[0], api_token.tenant_id, *args[1:], **kwargs)
-
-        return view(api_token.tenant_id, *args, **kwargs)
-
-    return decorated
+def check_knowledge_rate_limit(api_token: ApiToken | CachedApiToken) -> None:
+    """Enforce the cloud knowledge request limit for the token's workspace."""
+    if api_token.tenant_id is None:
+        raise UnauthorizedError("Tenant id is required for this token.")
+    try:
+        enforce_knowledge_rate_limit(api_token.tenant_id)
+    except KnowledgeRateLimitExceededError as error:
+        raise Forbidden(str(error)) from error
 
 
-def validate_and_get_api_token(scope: str | None = None):
+def validate_and_get_api_token(scope: str | None = None) -> ApiToken | CachedApiToken:
     """
     Validate and get API token with Redis caching.
 
@@ -369,15 +258,7 @@ def validate_and_get_api_token(scope: str | None = None):
     The last_used_at field is updated asynchronously via Celery task
     to avoid blocking the request.
     """
-    auth_header = request.headers.get("Authorization")
-    if auth_header is None or " " not in auth_header:
-        raise Unauthorized("Authorization header must be provided and start with 'Bearer'")
-
-    auth_scheme, auth_token = auth_header.split(None, 1)
-    auth_scheme = auth_scheme.lower()
-
-    if auth_scheme != "bearer":
-        raise Unauthorized("Authorization scheme must be 'Bearer'")
+    auth_token = extract_service_api_bearer_token()
 
     # Try to get token from cache first
     # Returns a CachedApiToken (plain Python object), not a SQLAlchemy model
@@ -386,24 +267,28 @@ def validate_and_get_api_token(scope: str | None = None):
         logger.debug("Token validation served from cache for scope: %s", scope)
         # Record usage in Redis for later batch update (no Celery task per request)
         record_token_usage(auth_token, scope)
-        return cast(ApiToken, cached_token)
+        return cached_token
 
     # Cache miss - use Redis lock for single-flight mode
     # This ensures only one request queries DB for the same token concurrently
-    return fetch_token_with_single_flight(auth_token, scope)
+    try:
+        return fetch_token_with_single_flight(auth_token, scope)
+    except ApiTokenInvalidError as error:
+        raise UnauthorizedError(str(error)) from error
 
 
-class DatasetApiResource(Resource):
-    __apidoc__ = {"responses": DATASET_TOKEN_AUTH_RESPONSES}
+def extract_service_api_bearer_token() -> str:
+    auth_token = peek_service_api_bearer_token()
+    if auth_token is None:
+        raise UnauthorizedError(MISSING_BEARER_MESSAGE)
+    return auth_token
 
-    method_decorators = [validate_dataset_token]
 
-    def get_dataset(self, dataset_id: str, tenant_id: str) -> Dataset:
-        dataset = db.session.scalar(
-            select(Dataset).where(Dataset.id == dataset_id, Dataset.tenant_id == tenant_id).limit(1)
-        )
-
-        if not dataset:
-            raise NotFound("Dataset not found.")
-
-        return dataset
+def peek_service_api_bearer_token() -> str | None:
+    # Match the Gateway's HTTP SP/HTAB parser for both API keys and resource
+    # access tokens. Unicode whitespace must not bypass policy identity lookup.
+    auth_header = request.headers.get("Authorization") or ""
+    auth_parts = [part for part in auth_header.replace("\t", " ").split(" ") if part]
+    if len(auth_parts) != 2 or auth_parts[0].lower() != "bearer":
+        return None
+    return auth_parts[1]

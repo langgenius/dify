@@ -1,6 +1,5 @@
 'use client'
 
-import type { KeyboardEvent } from 'react'
 import type { Collection } from './types'
 import type { ToolCategory } from '@/app/components/integrations/routes'
 import type { CardPayload } from '@/app/components/plugins/card'
@@ -10,9 +9,9 @@ import Card from '@/app/components/plugins/card'
 import CardMoreInfo from '@/app/components/plugins/card/card-more-info'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
-import CustomCreateCard from '@/app/components/tools/provider/custom-create-card'
-import WorkflowToolEmpty from '@/app/components/tools/provider/empty'
-import ToolCardSkeletonGrid from '@/app/components/tools/provider/tool-card-skeleton'
+import CustomCreateCard from './provider/custom-create-card'
+import WorkflowToolEmpty from './provider/empty'
+import ToolCardSkeletonGrid from './provider/tool-card-skeleton'
 import { getToolType } from './utils'
 
 const getCollectionPluginIdentity = (collection: Collection) => {
@@ -61,8 +60,6 @@ const collectionToCardPayload = (collection: Collection): CardPayload => {
     from: collection.plugin_id ? 'marketplace' : 'package',
   }
 }
-
-const isKeyboardSelectEvent = (event: KeyboardEvent) => event.key === 'Enter' || event.key === ' '
 
 export function ToolProviderGrid({
   activeTab,
@@ -133,22 +130,16 @@ export function ToolProviderGrid({
             />
           )}
           {collections.map((collection, index) => (
-            <div
+            <button
               key={collection.id}
-              role="button"
-              tabIndex={0}
-              aria-pressed={currentProviderId === collection.id}
+              type="button"
+              aria-current={currentProviderId === collection.id ? 'true' : undefined}
               data-step-by-step-tour-target={index === 0 ? stepByStepTourTarget : undefined}
               className={cn(
+                'block w-full appearance-none border-0 bg-transparent p-0 text-start',
                 useCustomToolGrid && 'min-w-0',
                 useIntegrationsCard && !useCustomToolGrid && 'min-w-0',
               )}
-              onKeyDown={(event) => {
-                if (!isKeyboardSelectEvent(event)) return
-
-                event.preventDefault()
-                onSelectProvider(collection.id)
-              }}
               onClick={() => onSelectProvider(collection.id)}
             >
               {useIntegrationsCard ? (
@@ -161,7 +152,6 @@ export function ToolProviderGrid({
               ) : (
                 <Card
                   className={cn(
-                    'cursor-pointer',
                     currentProviderId === collection.id &&
                       'border-[1.5px] border-components-option-card-option-selected-border',
                   )}
@@ -174,7 +164,7 @@ export function ToolProviderGrid({
                   }
                 />
               )}
-            </div>
+            </button>
           ))}
           {showWorkflowEmptyState && (
             <div

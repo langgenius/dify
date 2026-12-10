@@ -3,6 +3,30 @@
 import { oc } from '@orpc/contract'
 import * as z from 'zod'
 import {
+  zArchivedDocumentImmutableError,
+  zChildChunkDeleteIndexError,
+  zChildChunkIndexingError,
+  zCompletionRequestError,
+  zDatasetAccessDeniedError,
+  zDatasetConcurrentUpdateError,
+  zDatasetNameDuplicateError,
+  zDocumentAlreadyFinishedError,
+  zDocumentIndexingError,
+  zEvaluationConfigInvalidError,
+  zEvaluationDatasetInvalidError,
+  zEvaluationFrameworkNotConfiguredError,
+  zEvaluationMaxConcurrentRunsError,
+  zIndexingEstimateError,
+  zInvalidActionError,
+  zInvalidMetadataError,
+  zKnowledgeFsUpgradeModelsUnavailableError,
+  zMaxKeysExceededError,
+  zModelCurrentlyNotSupportError,
+  zPaidPlanRequiredError,
+  zProviderNotInitializeError,
+  zProviderQuotaExceededError,
+} from './zod.gen.ts'
+import {
   zDeleteDatasetsApiKeysByApiKeyIdPath,
   zDeleteDatasetsApiKeysByApiKeyIdResponse,
   zDeleteDatasetsByDatasetIdDocumentsByDocumentIdPath,
@@ -15,6 +39,7 @@ import {
   zDeleteDatasetsByDatasetIdDocumentsByDocumentIdSegmentsQuery,
   zDeleteDatasetsByDatasetIdDocumentsByDocumentIdSegmentsResponse,
   zDeleteDatasetsByDatasetIdDocumentsPath,
+  zDeleteDatasetsByDatasetIdDocumentsQuery,
   zDeleteDatasetsByDatasetIdDocumentsResponse,
   zDeleteDatasetsByDatasetIdMetadataByMetadataIdPath,
   zDeleteDatasetsByDatasetIdMetadataByMetadataIdResponse,
@@ -47,8 +72,6 @@ import {
   zGetDatasetsByDatasetIdDocumentsByDocumentIdPipelineExecutionLogResponse,
   zGetDatasetsByDatasetIdDocumentsByDocumentIdQuery,
   zGetDatasetsByDatasetIdDocumentsByDocumentIdResponse,
-  zGetDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBatchImportPath,
-  zGetDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBatchImportResponse,
   zGetDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBySegmentIdChildChunksPath,
   zGetDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBySegmentIdChildChunksQuery,
   zGetDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBySegmentIdChildChunksResponse,
@@ -64,8 +87,27 @@ import {
   zGetDatasetsByDatasetIdDocumentsResponse,
   zGetDatasetsByDatasetIdErrorDocsPath,
   zGetDatasetsByDatasetIdErrorDocsResponse,
+  zGetDatasetsByDatasetIdEvaluationFilesByFileIdPath,
+  zGetDatasetsByDatasetIdEvaluationFilesByFileIdResponse,
+  zGetDatasetsByDatasetIdEvaluationLogsPath,
+  zGetDatasetsByDatasetIdEvaluationLogsQuery,
+  zGetDatasetsByDatasetIdEvaluationLogsResponse,
+  zGetDatasetsByDatasetIdEvaluationMetricsPath,
+  zGetDatasetsByDatasetIdEvaluationMetricsQuery,
+  zGetDatasetsByDatasetIdEvaluationMetricsResponse,
+  zGetDatasetsByDatasetIdEvaluationPath,
+  zGetDatasetsByDatasetIdEvaluationResponse,
+  zGetDatasetsByDatasetIdEvaluationRunsByRunIdPath,
+  zGetDatasetsByDatasetIdEvaluationRunsByRunIdQuery,
+  zGetDatasetsByDatasetIdEvaluationRunsByRunIdResponse,
+  zGetDatasetsByDatasetIdFileScanPolicyPath,
+  zGetDatasetsByDatasetIdFileScanPolicyResponse,
   zGetDatasetsByDatasetIdIndexingStatusPath,
   zGetDatasetsByDatasetIdIndexingStatusResponse,
+  zGetDatasetsByDatasetIdKnowledgeFsUpgradesByJobIdPath,
+  zGetDatasetsByDatasetIdKnowledgeFsUpgradesByJobIdResponse,
+  zGetDatasetsByDatasetIdKnowledgeFsUpgradesPath,
+  zGetDatasetsByDatasetIdKnowledgeFsUpgradesResponse,
   zGetDatasetsByDatasetIdMetadataPath,
   zGetDatasetsByDatasetIdMetadataResponse,
   zGetDatasetsByDatasetIdNotionSyncPath,
@@ -74,6 +116,7 @@ import {
   zGetDatasetsByDatasetIdPermissionPartUsersPath,
   zGetDatasetsByDatasetIdPermissionPartUsersResponse,
   zGetDatasetsByDatasetIdQueriesPath,
+  zGetDatasetsByDatasetIdQueriesQuery,
   zGetDatasetsByDatasetIdQueriesResponse,
   zGetDatasetsByDatasetIdRelatedAppsPath,
   zGetDatasetsByDatasetIdRelatedAppsResponse,
@@ -88,6 +131,7 @@ import {
   zGetDatasetsExternalKnowledgeApiByExternalKnowledgeApiIdUseCheckResponse,
   zGetDatasetsExternalKnowledgeApiQuery,
   zGetDatasetsExternalKnowledgeApiResponse,
+  zGetDatasetsKnowledgeFsUpgradeJobsResponse,
   zGetDatasetsMetadataBuiltInResponse,
   zGetDatasetsProcessRuleQuery,
   zGetDatasetsProcessRuleResponse,
@@ -97,8 +141,6 @@ import {
   zGetDatasetsRetrievalSettingByVectorTypeResponse,
   zGetDatasetsRetrievalSettingResponse,
   zPatchDatasetsByDatasetIdBody,
-  zPatchDatasetsByDatasetIdDocumentsByDocumentIdProcessingByActionPath,
-  zPatchDatasetsByDatasetIdDocumentsByDocumentIdProcessingByActionResponse,
   zPatchDatasetsByDatasetIdDocumentsByDocumentIdProcessingPausePath,
   zPatchDatasetsByDatasetIdDocumentsByDocumentIdProcessingPauseResponse,
   zPatchDatasetsByDatasetIdDocumentsByDocumentIdProcessingResumePath,
@@ -116,6 +158,7 @@ import {
   zPatchDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBySegmentIdPath,
   zPatchDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBySegmentIdResponse,
   zPatchDatasetsByDatasetIdDocumentsStatusByActionBatchPath,
+  zPatchDatasetsByDatasetIdDocumentsStatusByActionBatchQuery,
   zPatchDatasetsByDatasetIdDocumentsStatusByActionBatchResponse,
   zPatchDatasetsByDatasetIdMetadataByMetadataIdBody,
   zPatchDatasetsByDatasetIdMetadataByMetadataIdPath,
@@ -125,10 +168,8 @@ import {
   zPatchDatasetsExternalKnowledgeApiByExternalKnowledgeApiIdBody,
   zPatchDatasetsExternalKnowledgeApiByExternalKnowledgeApiIdPath,
   zPatchDatasetsExternalKnowledgeApiByExternalKnowledgeApiIdResponse,
+  zPostDatasetsApiKeysBody,
   zPostDatasetsApiKeysResponse,
-  zPostDatasetsBatchImportStatusByJobIdBody,
-  zPostDatasetsBatchImportStatusByJobIdPath,
-  zPostDatasetsBatchImportStatusByJobIdResponse,
   zPostDatasetsBody,
   zPostDatasetsByDatasetIdApiKeysByStatusPath,
   zPostDatasetsByDatasetIdApiKeysByStatusResponse,
@@ -156,12 +197,28 @@ import {
   zPostDatasetsByDatasetIdDocumentsMetadataResponse,
   zPostDatasetsByDatasetIdDocumentsPath,
   zPostDatasetsByDatasetIdDocumentsResponse,
+  zPostDatasetsByDatasetIdEvaluationRunBody,
+  zPostDatasetsByDatasetIdEvaluationRunPath,
+  zPostDatasetsByDatasetIdEvaluationRunResponse,
+  zPostDatasetsByDatasetIdEvaluationRunsByRunIdCancelPath,
+  zPostDatasetsByDatasetIdEvaluationRunsByRunIdCancelResponse,
+  zPostDatasetsByDatasetIdEvaluationRunsByRunIdRetryPath,
+  zPostDatasetsByDatasetIdEvaluationRunsByRunIdRetryResponse,
+  zPostDatasetsByDatasetIdEvaluationTemplateDownloadPath,
+  zPostDatasetsByDatasetIdEvaluationTemplateDownloadQuery,
+  zPostDatasetsByDatasetIdEvaluationTemplateDownloadResponse,
   zPostDatasetsByDatasetIdExternalHitTestingBody,
   zPostDatasetsByDatasetIdExternalHitTestingPath,
   zPostDatasetsByDatasetIdExternalHitTestingResponse,
   zPostDatasetsByDatasetIdHitTestingBody,
   zPostDatasetsByDatasetIdHitTestingPath,
   zPostDatasetsByDatasetIdHitTestingResponse,
+  zPostDatasetsByDatasetIdKnowledgeFsUpgradesBody,
+  zPostDatasetsByDatasetIdKnowledgeFsUpgradesByJobIdPath,
+  zPostDatasetsByDatasetIdKnowledgeFsUpgradesByJobIdResponse,
+  zPostDatasetsByDatasetIdKnowledgeFsUpgradesHeaders,
+  zPostDatasetsByDatasetIdKnowledgeFsUpgradesPath,
+  zPostDatasetsByDatasetIdKnowledgeFsUpgradesResponse,
   zPostDatasetsByDatasetIdMetadataBody,
   zPostDatasetsByDatasetIdMetadataBuiltInByActionPath,
   zPostDatasetsByDatasetIdMetadataBuiltInByActionResponse,
@@ -186,7 +243,13 @@ import {
   zPutDatasetsByDatasetIdDocumentsByDocumentIdMetadataBody,
   zPutDatasetsByDatasetIdDocumentsByDocumentIdMetadataPath,
   zPutDatasetsByDatasetIdDocumentsByDocumentIdMetadataResponse,
-} from './zod.gen'
+  zPutDatasetsByDatasetIdEvaluationBody,
+  zPutDatasetsByDatasetIdEvaluationPath,
+  zPutDatasetsByDatasetIdEvaluationResponse,
+  zPutDatasetsByDatasetIdFileScanPolicyBody,
+  zPutDatasetsByDatasetIdFileScanPolicyPath,
+  zPutDatasetsByDatasetIdFileScanPolicyResponse,
+} from './zod.gen.ts'
 
 /**
  * Get dataset API base information
@@ -248,7 +311,9 @@ export const post = oc
     path: '/datasets/api-keys',
     tags: ['console'],
   })
+  .input(z.object({ body: zPostDatasetsApiKeysBody }))
   .output(zPostDatasetsApiKeysResponse)
+  .errors({ max_keys_exceeded: { status: 400, data: zMaxKeysExceededError } })
 
 export const apiKeys = {
   get: get2,
@@ -267,25 +332,8 @@ export const get3 = oc
   .input(z.object({ params: zGetDatasetsBatchImportStatusByJobIdPath }))
   .output(zGetDatasetsBatchImportStatusByJobIdResponse)
 
-export const post2 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'postDatasetsBatchImportStatusByJobId',
-    path: '/datasets/batch_import_status/{job_id}',
-    tags: ['console'],
-  })
-  .input(
-    z.object({
-      body: zPostDatasetsBatchImportStatusByJobIdBody,
-      params: zPostDatasetsBatchImportStatusByJobIdPath,
-    }),
-  )
-  .output(zPostDatasetsBatchImportStatusByJobIdResponse)
-
 export const byJobId = {
   get: get3,
-  post: post2,
 }
 
 export const batchImportStatus = {
@@ -295,7 +343,7 @@ export const batchImportStatus = {
 /**
  * Create external knowledge dataset
  */
-export const post3 = oc
+export const post2 = oc
   .route({
     description: 'Create external knowledge dataset',
     inputStructure: 'detailed',
@@ -307,9 +355,10 @@ export const post3 = oc
   })
   .input(z.object({ body: zPostDatasetsExternalBody }))
   .output(zPostDatasetsExternalResponse)
+  .errors({ dataset_name_duplicate: { status: 409, data: zDatasetNameDuplicateError } })
 
 export const external = {
-  post: post3,
+  post: post2,
 }
 
 /**
@@ -342,6 +391,7 @@ export const delete2 = oc
   })
   .input(z.object({ params: zDeleteDatasetsExternalKnowledgeApiByExternalKnowledgeApiIdPath }))
   .output(zDeleteDatasetsExternalKnowledgeApiByExternalKnowledgeApiIdResponse)
+  .errors({ dataset_name_duplicate: { status: 409, data: zDatasetNameDuplicateError } })
 
 /**
  * Get external knowledge API template details
@@ -357,6 +407,7 @@ export const get5 = oc
   })
   .input(z.object({ params: zGetDatasetsExternalKnowledgeApiByExternalKnowledgeApiIdPath }))
   .output(zGetDatasetsExternalKnowledgeApiByExternalKnowledgeApiIdResponse)
+  .errors({ dataset_name_duplicate: { status: 409, data: zDatasetNameDuplicateError } })
 
 /**
  * Update external knowledge API template
@@ -377,6 +428,7 @@ export const patch = oc
     }),
   )
   .output(zPatchDatasetsExternalKnowledgeApiByExternalKnowledgeApiIdResponse)
+  .errors({ dataset_name_duplicate: { status: 409, data: zDatasetNameDuplicateError } })
 
 export const byExternalKnowledgeApiId = {
   delete: delete2,
@@ -397,13 +449,13 @@ export const get6 = oc
     path: '/datasets/external-knowledge-api',
     tags: ['console'],
   })
-  .input(z.object({ query: zGetDatasetsExternalKnowledgeApiQuery.optional() }))
+  .input(z.object({ query: zGetDatasetsExternalKnowledgeApiQuery.optional() }).optional())
   .output(zGetDatasetsExternalKnowledgeApiResponse)
 
 /**
  * Create external knowledge API template
  */
-export const post4 = oc
+export const post3 = oc
   .route({
     description: 'Create external knowledge API template',
     inputStructure: 'detailed',
@@ -415,17 +467,18 @@ export const post4 = oc
   })
   .input(z.object({ body: zPostDatasetsExternalKnowledgeApiBody }))
   .output(zPostDatasetsExternalKnowledgeApiResponse)
+  .errors({ dataset_name_duplicate: { status: 409, data: zDatasetNameDuplicateError } })
 
 export const externalKnowledgeApi = {
   get: get6,
-  post: post4,
+  post: post3,
   byExternalKnowledgeApiId,
 }
 
 /**
  * Estimate dataset indexing cost
  */
-export const post5 = oc
+export const post4 = oc
   .route({
     description: 'Estimate dataset indexing cost',
     inputStructure: 'detailed',
@@ -436,15 +489,20 @@ export const post5 = oc
   })
   .input(z.object({ body: zPostDatasetsIndexingEstimateBody }))
   .output(zPostDatasetsIndexingEstimateResponse)
+  .errors({
+    dataset_access_denied: { status: 403, data: zDatasetAccessDeniedError },
+    indexing_estimate_error: { status: 500, data: zIndexingEstimateError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  })
 
 export const indexingEstimate = {
-  post: post5,
+  post: post4,
 }
 
 /**
  * Initialize dataset with documents
  */
-export const post6 = oc
+export const post5 = oc
   .route({
     description: 'Initialize dataset with documents',
     inputStructure: 'detailed',
@@ -455,12 +513,31 @@ export const post6 = oc
   })
   .input(z.object({ body: zPostDatasetsInitBody }))
   .output(zPostDatasetsInitResponse)
+  .errors({
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+  })
 
 export const init = {
-  post: post6,
+  post: post5,
 }
 
 export const get7 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getDatasetsKnowledgeFsUpgradeJobs',
+    path: '/datasets/knowledge-fs-upgrade-jobs',
+    tags: ['console'],
+  })
+  .output(zGetDatasetsKnowledgeFsUpgradeJobsResponse)
+
+export const knowledgeFsUpgradeJobs = {
+  get: get7,
+}
+
+export const get8 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -471,14 +548,14 @@ export const get7 = oc
   .output(zGetDatasetsMetadataBuiltInResponse)
 
 export const builtIn = {
-  get: get7,
+  get: get8,
 }
 
 export const metadata = {
   builtIn,
 }
 
-export const post7 = oc
+export const post6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -488,15 +565,19 @@ export const post7 = oc
   })
   .input(z.object({ body: zPostDatasetsNotionIndexingEstimateBody }))
   .output(zPostDatasetsNotionIndexingEstimateResponse)
+  .errors({
+    indexing_estimate_error: { status: 500, data: zIndexingEstimateError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  })
 
 export const notionIndexingEstimate = {
-  post: post7,
+  post: post6,
 }
 
 /**
  * Get dataset document processing rules
  */
-export const get8 = oc
+export const get9 = oc
   .route({
     description: 'Get dataset document processing rules',
     inputStructure: 'detailed',
@@ -505,17 +586,17 @@ export const get8 = oc
     path: '/datasets/process-rule',
     tags: ['console'],
   })
-  .input(z.object({ query: zGetDatasetsProcessRuleQuery.optional() }))
+  .input(z.object({ query: zGetDatasetsProcessRuleQuery.optional() }).optional())
   .output(zGetDatasetsProcessRuleResponse)
 
 export const processRule = {
-  get: get8,
+  get: get9,
 }
 
 /**
  * Get mock dataset retrieval settings by vector type
  */
-export const get9 = oc
+export const get10 = oc
   .route({
     description: 'Get mock dataset retrieval settings by vector type',
     inputStructure: 'detailed',
@@ -528,13 +609,13 @@ export const get9 = oc
   .output(zGetDatasetsRetrievalSettingByVectorTypeResponse)
 
 export const byVectorType = {
-  get: get9,
+  get: get10,
 }
 
 /**
  * Get dataset retrieval settings
  */
-export const get10 = oc
+export const get11 = oc
   .route({
     description: 'Get dataset retrieval settings',
     inputStructure: 'detailed',
@@ -546,11 +627,11 @@ export const get10 = oc
   .output(zGetDatasetsRetrievalSettingResponse)
 
 export const retrievalSetting = {
-  get: get10,
+  get: get11,
   byVectorType,
 }
 
-export const post8 = oc
+export const post7 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -562,7 +643,7 @@ export const post8 = oc
   .output(zPostDatasetsByDatasetIdApiKeysByStatusResponse)
 
 export const byStatus = {
-  post: post8,
+  post: post7,
 }
 
 export const apiKeys2 = {
@@ -572,7 +653,7 @@ export const apiKeys2 = {
 /**
  * Get dataset auto disable logs
  */
-export const get11 = oc
+export const get12 = oc
   .route({
     description: 'Get dataset auto disable logs',
     inputStructure: 'detailed',
@@ -585,10 +666,10 @@ export const get11 = oc
   .output(zGetDatasetsByDatasetIdAutoDisableLogsResponse)
 
 export const autoDisableLogs = {
-  get: get11,
+  get: get12,
 }
 
-export const get12 = oc
+export const get13 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -598,12 +679,18 @@ export const get12 = oc
   })
   .input(z.object({ params: zGetDatasetsByDatasetIdBatchByBatchIndexingEstimatePath }))
   .output(zGetDatasetsByDatasetIdBatchByBatchIndexingEstimateResponse)
+  .errors({
+    dataset_access_denied: { status: 403, data: zDatasetAccessDeniedError },
+    document_already_finished: { status: 400, data: zDocumentAlreadyFinishedError },
+    indexing_estimate_error: { status: 500, data: zIndexingEstimateError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  })
 
 export const indexingEstimate2 = {
-  get: get12,
+  get: get13,
 }
 
-export const get13 = oc
+export const get14 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -615,7 +702,7 @@ export const get13 = oc
   .output(zGetDatasetsByDatasetIdBatchByBatchIndexingStatusResponse)
 
 export const indexingStatus = {
-  get: get13,
+  get: get14,
 }
 
 export const byBatch = {
@@ -632,7 +719,7 @@ export const batch = {
  *
  * Download selected dataset documents as a single ZIP archive (upload-file only)
  */
-export const post9 = oc
+export const post8 = oc
   .route({
     description: 'Download selected dataset documents as a single ZIP archive (upload-file only)',
     inputStructure: 'detailed',
@@ -651,7 +738,7 @@ export const post9 = oc
   .output(zPostDatasetsByDatasetIdDocumentsDownloadZipResponse)
 
 export const downloadZip = {
-  post: post9,
+  post: post8,
 }
 
 /**
@@ -662,7 +749,7 @@ export const downloadZip = {
  * (indexing_technique must be 'high_quality' and summary_index_setting.enable must be true),
  * then asynchronously generates summary indexes for the provided documents.
  */
-export const post10 = oc
+export const post9 = oc
   .route({
     description:
       "Generate summary index for documents\nThis endpoint checks if the dataset configuration supports summary generation\n(indexing_technique must be 'high_quality' and summary_index_setting.enable must be true),\nthen asynchronously generates summary indexes for the provided documents.",
@@ -682,10 +769,10 @@ export const post10 = oc
   .output(zPostDatasetsByDatasetIdDocumentsGenerateSummaryResponse)
 
 export const generateSummary = {
-  post: post10,
+  post: post9,
 }
 
-export const post11 = oc
+export const post10 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -703,7 +790,7 @@ export const post11 = oc
   .output(zPostDatasetsByDatasetIdDocumentsMetadataResponse)
 
 export const metadata2 = {
-  post: post11,
+  post: post10,
 }
 
 export const patch2 = oc
@@ -714,8 +801,14 @@ export const patch2 = oc
     path: '/datasets/{dataset_id}/documents/status/{action}/batch',
     tags: ['console'],
   })
-  .input(z.object({ params: zPatchDatasetsByDatasetIdDocumentsStatusByActionBatchPath }))
+  .input(
+    z.object({
+      params: zPatchDatasetsByDatasetIdDocumentsStatusByActionBatchPath,
+      query: zPatchDatasetsByDatasetIdDocumentsStatusByActionBatchQuery.optional(),
+    }),
+  )
   .output(zPatchDatasetsByDatasetIdDocumentsStatusByActionBatchResponse)
+  .errors({ invalid_action: { status: 400, data: zInvalidActionError } })
 
 export const batch2 = {
   patch: patch2,
@@ -732,7 +825,7 @@ export const status = {
 /**
  * Get a signed download URL for a dataset document's original uploaded file
  */
-export const get14 = oc
+export const get15 = oc
   .route({
     description: "Get a signed download URL for a dataset document's original uploaded file",
     inputStructure: 'detailed',
@@ -745,13 +838,13 @@ export const get14 = oc
   .output(zGetDatasetsByDatasetIdDocumentsByDocumentIdDownloadResponse)
 
 export const download = {
-  get: get14,
+  get: get15,
 }
 
 /**
  * Estimate document indexing cost
  */
-export const get15 = oc
+export const get16 = oc
   .route({
     description: 'Estimate document indexing cost',
     inputStructure: 'detailed',
@@ -762,15 +855,21 @@ export const get15 = oc
   })
   .input(z.object({ params: zGetDatasetsByDatasetIdDocumentsByDocumentIdIndexingEstimatePath }))
   .output(zGetDatasetsByDatasetIdDocumentsByDocumentIdIndexingEstimateResponse)
+  .errors({
+    dataset_access_denied: { status: 403, data: zDatasetAccessDeniedError },
+    document_already_finished: { status: 400, data: zDocumentAlreadyFinishedError },
+    indexing_estimate_error: { status: 500, data: zIndexingEstimateError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  })
 
 export const indexingEstimate3 = {
-  get: get15,
+  get: get16,
 }
 
 /**
  * Get document indexing status
  */
-export const get16 = oc
+export const get17 = oc
   .route({
     description: 'Get document indexing status',
     inputStructure: 'detailed',
@@ -783,7 +882,7 @@ export const get16 = oc
   .output(zGetDatasetsByDatasetIdDocumentsByDocumentIdIndexingStatusResponse)
 
 export const indexingStatus2 = {
-  get: get16,
+  get: get17,
 }
 
 /**
@@ -810,7 +909,7 @@ export const metadata3 = {
   put,
 }
 
-export const get17 = oc
+export const get18 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -820,16 +919,20 @@ export const get17 = oc
   })
   .input(z.object({ params: zGetDatasetsByDatasetIdDocumentsByDocumentIdNotionSyncPath }))
   .output(zGetDatasetsByDatasetIdDocumentsByDocumentIdNotionSyncResponse)
+  .errors({
+    archived_document_immutable: { status: 403, data: zArchivedDocumentImmutableError },
+    dataset_access_denied: { status: 403, data: zDatasetAccessDeniedError },
+  })
 
 export const sync = {
-  get: get17,
+  get: get18,
 }
 
 export const notion = {
   sync,
 }
 
-export const get18 = oc
+export const get19 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -841,7 +944,7 @@ export const get18 = oc
   .output(zGetDatasetsByDatasetIdDocumentsByDocumentIdPipelineExecutionLogResponse)
 
 export const pipelineExecutionLog = {
-  get: get18,
+  get: get19,
 }
 
 /**
@@ -859,6 +962,10 @@ export const patch3 = oc
   })
   .input(z.object({ params: zPatchDatasetsByDatasetIdDocumentsByDocumentIdProcessingPausePath }))
   .output(zPatchDatasetsByDatasetIdDocumentsByDocumentIdProcessingPauseResponse)
+  .errors({
+    archived_document_immutable: { status: 403, data: zArchivedDocumentImmutableError },
+    document_indexing: { status: 400, data: zDocumentIndexingError },
+  })
 
 export const pause = {
   patch: patch3,
@@ -879,37 +986,21 @@ export const patch4 = oc
   })
   .input(z.object({ params: zPatchDatasetsByDatasetIdDocumentsByDocumentIdProcessingResumePath }))
   .output(zPatchDatasetsByDatasetIdDocumentsByDocumentIdProcessingResumeResponse)
+  .errors({
+    archived_document_immutable: { status: 403, data: zArchivedDocumentImmutableError },
+    document_indexing: { status: 400, data: zDocumentIndexingError },
+  })
 
 export const resume = {
   patch: patch4,
 }
 
-/**
- * Update document processing status (pause/resume)
- */
-export const patch5 = oc
-  .route({
-    description: 'Update document processing status (pause/resume)',
-    inputStructure: 'detailed',
-    method: 'PATCH',
-    operationId: 'patchDatasetsByDatasetIdDocumentsByDocumentIdProcessingByAction',
-    path: '/datasets/{dataset_id}/documents/{document_id}/processing/{action}',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zPatchDatasetsByDatasetIdDocumentsByDocumentIdProcessingByActionPath }))
-  .output(zPatchDatasetsByDatasetIdDocumentsByDocumentIdProcessingByActionResponse)
-
-export const byAction2 = {
-  patch: patch5,
-}
-
 export const processing = {
   pause,
   resume,
-  byAction: byAction2,
 }
 
-export const post12 = oc
+export const post11 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -926,10 +1017,10 @@ export const post12 = oc
   .output(zPostDatasetsByDatasetIdDocumentsByDocumentIdRenameResponse)
 
 export const rename = {
-  post: post12,
+  post: post11,
 }
 
-export const patch6 = oc
+export const patch5 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PATCH',
@@ -944,12 +1035,16 @@ export const patch6 = oc
     }),
   )
   .output(zPatchDatasetsByDatasetIdDocumentsByDocumentIdSegmentByActionResponse)
+  .errors({
+    invalid_action: { status: 400, data: zInvalidActionError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  })
 
-export const byAction3 = {
-  patch: patch6,
+export const byAction2 = {
+  patch: patch5,
 }
 
-export const post13 = oc
+export const post12 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -964,24 +1059,14 @@ export const post13 = oc
     }),
   )
   .output(zPostDatasetsByDatasetIdDocumentsByDocumentIdSegmentResponse)
+  .errors({ provider_not_initialize: { status: 400, data: zProviderNotInitializeError } })
 
 export const segment = {
-  post: post13,
-  byAction: byAction3,
+  post: post12,
+  byAction: byAction2,
 }
 
-export const get19 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBatchImport',
-    path: '/datasets/{dataset_id}/documents/{document_id}/segments/batch_import',
-    tags: ['console'],
-  })
-  .input(z.object({ params: zGetDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBatchImportPath }))
-  .output(zGetDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBatchImportResponse)
-
-export const post14 = oc
+export const post13 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -998,8 +1083,7 @@ export const post14 = oc
   .output(zPostDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBatchImportResponse)
 
 export const batchImport = {
-  get: get19,
-  post: post14,
+  post: post13,
 }
 
 export const delete3 = oc
@@ -1021,8 +1105,9 @@ export const delete3 = oc
   .output(
     zDeleteDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBySegmentIdChildChunksByChildChunkIdResponse,
   )
+  .errors({ child_chunk_delete_index_error: { status: 500, data: zChildChunkDeleteIndexError } })
 
-export const patch7 = oc
+export const patch6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PATCH',
@@ -1041,10 +1126,11 @@ export const patch7 = oc
   .output(
     zPatchDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBySegmentIdChildChunksByChildChunkIdResponse,
   )
+  .errors({ child_chunk_indexing_error: { status: 500, data: zChildChunkIndexingError } })
 
 export const byChildChunkId = {
   delete: delete3,
-  patch: patch7,
+  patch: patch6,
 }
 
 export const get20 = oc
@@ -1064,7 +1150,7 @@ export const get20 = oc
   )
   .output(zGetDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBySegmentIdChildChunksResponse)
 
-export const patch8 = oc
+export const patch7 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PATCH',
@@ -1079,8 +1165,9 @@ export const patch8 = oc
     }),
   )
   .output(zPatchDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBySegmentIdChildChunksResponse)
+  .errors({ child_chunk_indexing_error: { status: 500, data: zChildChunkIndexingError } })
 
-export const post15 = oc
+export const post14 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1095,11 +1182,15 @@ export const post15 = oc
     }),
   )
   .output(zPostDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBySegmentIdChildChunksResponse)
+  .errors({
+    child_chunk_indexing_error: { status: 500, data: zChildChunkIndexingError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  })
 
 export const childChunks = {
   get: get20,
-  patch: patch8,
-  post: post15,
+  patch: patch7,
+  post: post14,
   byChildChunkId,
 }
 
@@ -1117,7 +1208,7 @@ export const delete4 = oc
   )
   .output(zDeleteDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBySegmentIdResponse)
 
-export const patch9 = oc
+export const patch8 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PATCH',
@@ -1132,10 +1223,14 @@ export const patch9 = oc
     }),
   )
   .output(zPatchDatasetsByDatasetIdDocumentsByDocumentIdSegmentsBySegmentIdResponse)
+  .errors({
+    invalid_action: { status: 400, data: zInvalidActionError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+  })
 
 export const bySegmentId = {
   delete: delete4,
-  patch: patch9,
+  patch: patch8,
   childChunks,
 }
 
@@ -1225,6 +1320,10 @@ export const get23 = oc
   })
   .input(z.object({ params: zGetDatasetsByDatasetIdDocumentsByDocumentIdWebsiteSyncPath }))
   .output(zGetDatasetsByDatasetIdDocumentsByDocumentIdWebsiteSyncResponse)
+  .errors({
+    archived_document_immutable: { status: 403, data: zArchivedDocumentImmutableError },
+    invalid_action: { status: 400, data: zInvalidActionError },
+  })
 
 export const websiteSync = {
   get: get23,
@@ -1261,6 +1360,7 @@ export const get24 = oc
     }),
   )
   .output(zGetDatasetsByDatasetIdDocumentsByDocumentIdResponse)
+  .errors({ invalid_metadata: { status: 400, data: zInvalidMetadataError } })
 
 export const byDocumentId = {
   delete: delete6,
@@ -1288,7 +1388,12 @@ export const delete7 = oc
     successStatus: 204,
     tags: ['console'],
   })
-  .input(z.object({ params: zDeleteDatasetsByDatasetIdDocumentsPath }))
+  .input(
+    z.object({
+      params: zDeleteDatasetsByDatasetIdDocumentsPath,
+      query: zDeleteDatasetsByDatasetIdDocumentsQuery.optional(),
+    }),
+  )
   .output(zDeleteDatasetsByDatasetIdDocumentsResponse)
 
 /**
@@ -1311,7 +1416,7 @@ export const get25 = oc
   )
   .output(zGetDatasetsByDatasetIdDocumentsResponse)
 
-export const post16 = oc
+export const post15 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1326,11 +1431,16 @@ export const post16 = oc
     }),
   )
   .output(zPostDatasetsByDatasetIdDocumentsResponse)
+  .errors({
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+  })
 
 export const documents = {
   delete: delete7,
   get: get25,
-  post: post16,
+  post: post15,
   downloadZip,
   generateSummary,
   metadata: metadata2,
@@ -1357,10 +1467,242 @@ export const errorDocs = {
   get: get26,
 }
 
+export const get27 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getDatasetsByDatasetIdEvaluationFilesByFileId',
+    path: '/datasets/{dataset_id}/evaluation/files/{file_id}',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zGetDatasetsByDatasetIdEvaluationFilesByFileIdPath }))
+  .output(zGetDatasetsByDatasetIdEvaluationFilesByFileIdResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
+
+export const byFileId = {
+  get: get27,
+}
+
+export const files = {
+  byFileId,
+}
+
+export const get28 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getDatasetsByDatasetIdEvaluationLogs',
+    path: '/datasets/{dataset_id}/evaluation/logs',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zGetDatasetsByDatasetIdEvaluationLogsPath,
+      query: zGetDatasetsByDatasetIdEvaluationLogsQuery.optional(),
+    }),
+  )
+  .output(zGetDatasetsByDatasetIdEvaluationLogsResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
+
+export const logs = {
+  get: get28,
+}
+
+export const get29 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getDatasetsByDatasetIdEvaluationMetrics',
+    path: '/datasets/{dataset_id}/evaluation/metrics',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zGetDatasetsByDatasetIdEvaluationMetricsPath,
+      query: zGetDatasetsByDatasetIdEvaluationMetricsQuery.optional(),
+    }),
+  )
+  .output(zGetDatasetsByDatasetIdEvaluationMetricsResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
+
+export const metrics = {
+  get: get29,
+}
+
+export const post16 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postDatasetsByDatasetIdEvaluationRun',
+    path: '/datasets/{dataset_id}/evaluation/run',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPostDatasetsByDatasetIdEvaluationRunBody,
+      params: zPostDatasetsByDatasetIdEvaluationRunPath,
+    }),
+  )
+  .output(zPostDatasetsByDatasetIdEvaluationRunResponse)
+  .errors({
+    evaluation_config_invalid: { status: 400, data: zEvaluationConfigInvalidError },
+    evaluation_dataset_invalid: { status: 400, data: zEvaluationDatasetInvalidError },
+    evaluation_framework_not_configured: {
+      status: 400,
+      data: zEvaluationFrameworkNotConfiguredError,
+    },
+    evaluation_max_concurrent_runs: { status: 429, data: zEvaluationMaxConcurrentRunsError },
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  })
+
+export const run = {
+  post: post16,
+}
+
+export const post17 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postDatasetsByDatasetIdEvaluationRunsByRunIdCancel',
+    path: '/datasets/{dataset_id}/evaluation/runs/{run_id}/cancel',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zPostDatasetsByDatasetIdEvaluationRunsByRunIdCancelPath }))
+  .output(zPostDatasetsByDatasetIdEvaluationRunsByRunIdCancelResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
+
+export const cancel = {
+  post: post17,
+}
+
+/**
+ * Retry a scoped dataset evaluation using the current caller identity
+ */
+export const post18 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postDatasetsByDatasetIdEvaluationRunsByRunIdRetry',
+    path: '/datasets/{dataset_id}/evaluation/runs/{run_id}/retry',
+    summary: 'Retry a scoped dataset evaluation using the current caller identity',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zPostDatasetsByDatasetIdEvaluationRunsByRunIdRetryPath }))
+  .output(zPostDatasetsByDatasetIdEvaluationRunsByRunIdRetryResponse)
+  .errors({
+    evaluation_config_invalid: { status: 400, data: zEvaluationConfigInvalidError },
+    evaluation_dataset_invalid: { status: 400, data: zEvaluationDatasetInvalidError },
+    evaluation_framework_not_configured: {
+      status: 400,
+      data: zEvaluationFrameworkNotConfiguredError,
+    },
+    evaluation_max_concurrent_runs: { status: 429, data: zEvaluationMaxConcurrentRunsError },
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  })
+
+export const retry = {
+  post: post18,
+}
+
+export const get30 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getDatasetsByDatasetIdEvaluationRunsByRunId',
+    path: '/datasets/{dataset_id}/evaluation/runs/{run_id}',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zGetDatasetsByDatasetIdEvaluationRunsByRunIdPath,
+      query: zGetDatasetsByDatasetIdEvaluationRunsByRunIdQuery.optional(),
+    }),
+  )
+  .output(zGetDatasetsByDatasetIdEvaluationRunsByRunIdResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
+
+export const byRunId = {
+  get: get30,
+  cancel,
+  retry,
+}
+
+export const runs = {
+  byRunId,
+}
+
+export const post19 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postDatasetsByDatasetIdEvaluationTemplateDownload',
+    path: '/datasets/{dataset_id}/evaluation/template/download',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      params: zPostDatasetsByDatasetIdEvaluationTemplateDownloadPath,
+      query: zPostDatasetsByDatasetIdEvaluationTemplateDownloadQuery.optional(),
+    }),
+  )
+  .output(zPostDatasetsByDatasetIdEvaluationTemplateDownloadResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
+
+export const download2 = {
+  post: post19,
+}
+
+export const template = {
+  download: download2,
+}
+
+export const get31 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getDatasetsByDatasetIdEvaluation',
+    path: '/datasets/{dataset_id}/evaluation',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zGetDatasetsByDatasetIdEvaluationPath }))
+  .output(zGetDatasetsByDatasetIdEvaluationResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
+
+export const put2 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'PUT',
+    operationId: 'putDatasetsByDatasetIdEvaluation',
+    path: '/datasets/{dataset_id}/evaluation',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPutDatasetsByDatasetIdEvaluationBody,
+      params: zPutDatasetsByDatasetIdEvaluationPath,
+    }),
+  )
+  .output(zPutDatasetsByDatasetIdEvaluationResponse)
+  .errors({
+    evaluation_config_invalid: { status: 400, data: zEvaluationConfigInvalidError },
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
+  })
+
+export const evaluation = {
+  get: get31,
+  put: put2,
+  files,
+  logs,
+  metrics,
+  run,
+  runs,
+  template,
+}
+
 /**
  * Test external knowledge retrieval for dataset
  */
-export const post17 = oc
+export const post20 = oc
   .route({
     description: 'Test external knowledge retrieval for dataset',
     inputStructure: 'detailed',
@@ -1376,15 +1718,56 @@ export const post17 = oc
     }),
   )
   .output(zPostDatasetsByDatasetIdExternalHitTestingResponse)
+  .errors({ dataset_access_denied: { status: 403, data: zDatasetAccessDeniedError } })
 
 export const externalHitTesting = {
-  post: post17,
+  post: post20,
+}
+
+/**
+ * Get the malware scan policy of a Classic Knowledge Base
+ */
+export const get32 = oc
+  .route({
+    description: 'Get the malware scan policy of a Classic Knowledge Base',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getDatasetsByDatasetIdFileScanPolicy',
+    path: '/datasets/{dataset_id}/file-scan-policy',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zGetDatasetsByDatasetIdFileScanPolicyPath }))
+  .output(zGetDatasetsByDatasetIdFileScanPolicyResponse)
+
+/**
+ * Set the malware scan policy of a Classic Knowledge Base
+ */
+export const put3 = oc
+  .route({
+    description: 'Set the malware scan policy of a Classic Knowledge Base',
+    inputStructure: 'detailed',
+    method: 'PUT',
+    operationId: 'putDatasetsByDatasetIdFileScanPolicy',
+    path: '/datasets/{dataset_id}/file-scan-policy',
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPutDatasetsByDatasetIdFileScanPolicyBody,
+      params: zPutDatasetsByDatasetIdFileScanPolicyPath,
+    }),
+  )
+  .output(zPutDatasetsByDatasetIdFileScanPolicyResponse)
+
+export const fileScanPolicy = {
+  get: get32,
+  put: put3,
 }
 
 /**
  * Test dataset knowledge retrieval
  */
-export const post18 = oc
+export const post21 = oc
   .route({
     description: 'Test dataset knowledge retrieval',
     inputStructure: 'detailed',
@@ -1400,15 +1783,21 @@ export const post18 = oc
     }),
   )
   .output(zPostDatasetsByDatasetIdHitTestingResponse)
+  .errors({
+    completion_request_error: { status: 400, data: zCompletionRequestError },
+    model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
+    provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
+    provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+  })
 
 export const hitTesting = {
-  post: post18,
+  post: post21,
 }
 
 /**
  * Get dataset indexing status
  */
-export const get27 = oc
+export const get33 = oc
   .route({
     description: 'Get dataset indexing status',
     inputStructure: 'detailed',
@@ -1421,10 +1810,79 @@ export const get27 = oc
   .output(zGetDatasetsByDatasetIdIndexingStatusResponse)
 
 export const indexingStatus3 = {
-  get: get27,
+  get: get33,
 }
 
-export const post19 = oc
+export const get34 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getDatasetsByDatasetIdKnowledgeFsUpgradesByJobId',
+    path: '/datasets/{dataset_id}/knowledge-fs-upgrades/{job_id}',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zGetDatasetsByDatasetIdKnowledgeFsUpgradesByJobIdPath }))
+  .output(zGetDatasetsByDatasetIdKnowledgeFsUpgradesByJobIdResponse)
+
+export const post22 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postDatasetsByDatasetIdKnowledgeFsUpgradesByJobId',
+    path: '/datasets/{dataset_id}/knowledge-fs-upgrades/{job_id}',
+    successStatus: 202,
+    tags: ['console'],
+  })
+  .input(z.object({ params: zPostDatasetsByDatasetIdKnowledgeFsUpgradesByJobIdPath }))
+  .output(zPostDatasetsByDatasetIdKnowledgeFsUpgradesByJobIdResponse)
+
+export const byJobId2 = {
+  get: get34,
+  post: post22,
+}
+
+export const get35 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getDatasetsByDatasetIdKnowledgeFsUpgrades',
+    path: '/datasets/{dataset_id}/knowledge-fs-upgrades',
+    tags: ['console'],
+  })
+  .input(z.object({ params: zGetDatasetsByDatasetIdKnowledgeFsUpgradesPath }))
+  .output(zGetDatasetsByDatasetIdKnowledgeFsUpgradesResponse)
+
+export const post23 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postDatasetsByDatasetIdKnowledgeFsUpgrades',
+    path: '/datasets/{dataset_id}/knowledge-fs-upgrades',
+    successStatus: 202,
+    tags: ['console'],
+  })
+  .input(
+    z.object({
+      body: zPostDatasetsByDatasetIdKnowledgeFsUpgradesBody,
+      headers: zPostDatasetsByDatasetIdKnowledgeFsUpgradesHeaders,
+      params: zPostDatasetsByDatasetIdKnowledgeFsUpgradesPath,
+    }),
+  )
+  .output(zPostDatasetsByDatasetIdKnowledgeFsUpgradesResponse)
+  .errors({
+    knowledge_fs_upgrade_models_unavailable: {
+      status: 422,
+      data: zKnowledgeFsUpgradeModelsUnavailableError,
+    },
+  })
+
+export const knowledgeFsUpgrades = {
+  get: get35,
+  post: post23,
+  byJobId: byJobId2,
+}
+
+export const post24 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1436,12 +1894,12 @@ export const post19 = oc
   .input(z.object({ params: zPostDatasetsByDatasetIdMetadataBuiltInByActionPath }))
   .output(zPostDatasetsByDatasetIdMetadataBuiltInByActionResponse)
 
-export const byAction4 = {
-  post: post19,
+export const byAction3 = {
+  post: post24,
 }
 
 export const builtIn2 = {
-  byAction: byAction4,
+  byAction: byAction3,
 }
 
 export const delete8 = oc
@@ -1456,7 +1914,7 @@ export const delete8 = oc
   .input(z.object({ params: zDeleteDatasetsByDatasetIdMetadataByMetadataIdPath }))
   .output(zDeleteDatasetsByDatasetIdMetadataByMetadataIdResponse)
 
-export const patch10 = oc
+export const patch9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PATCH',
@@ -1474,10 +1932,10 @@ export const patch10 = oc
 
 export const byMetadataId = {
   delete: delete8,
-  patch: patch10,
+  patch: patch9,
 }
 
-export const get28 = oc
+export const get36 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1488,7 +1946,7 @@ export const get28 = oc
   .input(z.object({ params: zGetDatasetsByDatasetIdMetadataPath }))
   .output(zGetDatasetsByDatasetIdMetadataResponse)
 
-export const post20 = oc
+export const post25 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1506,13 +1964,13 @@ export const post20 = oc
   .output(zPostDatasetsByDatasetIdMetadataResponse)
 
 export const metadata4 = {
-  get: get28,
-  post: post20,
+  get: get36,
+  post: post25,
   builtIn: builtIn2,
   byMetadataId,
 }
 
-export const get29 = oc
+export const get37 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1522,9 +1980,13 @@ export const get29 = oc
   })
   .input(z.object({ params: zGetDatasetsByDatasetIdNotionSyncPath }))
   .output(zGetDatasetsByDatasetIdNotionSyncResponse)
+  .errors({
+    archived_document_immutable: { status: 403, data: zArchivedDocumentImmutableError },
+    dataset_access_denied: { status: 403, data: zDatasetAccessDeniedError },
+  })
 
 export const sync2 = {
-  get: get29,
+  get: get37,
 }
 
 export const notion2 = {
@@ -1534,7 +1996,7 @@ export const notion2 = {
 /**
  * Get dataset permission user list
  */
-export const get30 = oc
+export const get38 = oc
   .route({
     description: 'Get dataset permission user list',
     inputStructure: 'detailed',
@@ -1547,13 +2009,13 @@ export const get30 = oc
   .output(zGetDatasetsByDatasetIdPermissionPartUsersResponse)
 
 export const permissionPartUsers = {
-  get: get30,
+  get: get38,
 }
 
 /**
  * Get dataset query history
  */
-export const get31 = oc
+export const get39 = oc
   .route({
     description: 'Get dataset query history',
     inputStructure: 'detailed',
@@ -1562,17 +2024,22 @@ export const get31 = oc
     path: '/datasets/{dataset_id}/queries',
     tags: ['console'],
   })
-  .input(z.object({ params: zGetDatasetsByDatasetIdQueriesPath }))
+  .input(
+    z.object({
+      params: zGetDatasetsByDatasetIdQueriesPath,
+      query: zGetDatasetsByDatasetIdQueriesQuery.optional(),
+    }),
+  )
   .output(zGetDatasetsByDatasetIdQueriesResponse)
 
 export const queries = {
-  get: get31,
+  get: get39,
 }
 
 /**
  * Get applications related to dataset
  */
-export const get32 = oc
+export const get40 = oc
   .route({
     description: 'Get applications related to dataset',
     inputStructure: 'detailed',
@@ -1585,13 +2052,13 @@ export const get32 = oc
   .output(zGetDatasetsByDatasetIdRelatedAppsResponse)
 
 export const relatedApps = {
-  get: get32,
+  get: get40,
 }
 
 /**
  * retry document
  */
-export const post21 = oc
+export const post26 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -1608,15 +2075,16 @@ export const post21 = oc
     }),
   )
   .output(zPostDatasetsByDatasetIdRetryResponse)
+  .errors({ invalid_action: { status: 400, data: zInvalidActionError } })
 
-export const retry = {
-  post: post21,
+export const retry2 = {
+  post: post26,
 }
 
 /**
  * Check if dataset is in use
  */
-export const get33 = oc
+export const get41 = oc
   .route({
     description: 'Check if dataset is in use',
     inputStructure: 'detailed',
@@ -1629,7 +2097,7 @@ export const get33 = oc
   .output(zGetDatasetsByDatasetIdUseCheckResponse)
 
 export const useCheck2 = {
-  get: get33,
+  get: get41,
 }
 
 export const delete9 = oc
@@ -1647,7 +2115,7 @@ export const delete9 = oc
 /**
  * Get dataset details
  */
-export const get34 = oc
+export const get42 = oc
   .route({
     description: 'Get dataset details',
     inputStructure: 'detailed',
@@ -1662,7 +2130,7 @@ export const get34 = oc
 /**
  * Update dataset details
  */
-export const patch11 = oc
+export const patch10 = oc
   .route({
     description: 'Update dataset details',
     inputStructure: 'detailed',
@@ -1673,31 +2141,33 @@ export const patch11 = oc
   })
   .input(z.object({ body: zPatchDatasetsByDatasetIdBody, params: zPatchDatasetsByDatasetIdPath }))
   .output(zPatchDatasetsByDatasetIdResponse)
+  .errors({ dataset_concurrent_update: { status: 409, data: zDatasetConcurrentUpdateError } })
 
 export const byDatasetId = {
   delete: delete9,
-  get: get34,
-  patch: patch11,
+  get: get42,
+  patch: patch10,
   apiKeys: apiKeys2,
   autoDisableLogs,
   batch,
   documents,
   errorDocs,
+  evaluation,
   externalHitTesting,
+  fileScanPolicy,
   hitTesting,
   indexingStatus: indexingStatus3,
+  knowledgeFsUpgrades,
   metadata: metadata4,
   notion: notion2,
   permissionPartUsers,
   queries,
   relatedApps,
-  retry,
+  retry: retry2,
   useCheck: useCheck2,
 }
 
 /**
- * Delete an API key for a dataset
- *
  * Delete an API key for a dataset
  */
 export const delete10 = oc
@@ -1708,7 +2178,6 @@ export const delete10 = oc
     operationId: 'deleteDatasetsByResourceIdApiKeysByApiKeyId',
     path: '/datasets/{resource_id}/api-keys/{api_key_id}',
     successStatus: 204,
-    summary: 'Delete an API key for a dataset',
     tags: ['console'],
   })
   .input(z.object({ params: zDeleteDatasetsByResourceIdApiKeysByApiKeyIdPath }))
@@ -1720,17 +2189,14 @@ export const byApiKeyId2 = {
 
 /**
  * Get all API keys for a dataset
- *
- * Get all API keys for a dataset
  */
-export const get35 = oc
+export const get43 = oc
   .route({
     description: 'Get all API keys for a dataset',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getDatasetsByResourceIdApiKeys',
     path: '/datasets/{resource_id}/api-keys',
-    summary: 'Get all API keys for a dataset',
     tags: ['console'],
   })
   .input(z.object({ params: zGetDatasetsByResourceIdApiKeysPath }))
@@ -1738,10 +2204,8 @@ export const get35 = oc
 
 /**
  * Create a new API key for a dataset
- *
- * Create a new API key for a dataset
  */
-export const post22 = oc
+export const post27 = oc
   .route({
     description: 'Create a new API key for a dataset',
     inputStructure: 'detailed',
@@ -1749,15 +2213,15 @@ export const post22 = oc
     operationId: 'postDatasetsByResourceIdApiKeys',
     path: '/datasets/{resource_id}/api-keys',
     successStatus: 201,
-    summary: 'Create a new API key for a dataset',
     tags: ['console'],
   })
   .input(z.object({ params: zPostDatasetsByResourceIdApiKeysPath }))
   .output(zPostDatasetsByResourceIdApiKeysResponse)
+  .errors({ max_keys_exceeded: { status: 400, data: zMaxKeysExceededError } })
 
 export const apiKeys3 = {
-  get: get35,
-  post: post22,
+  get: get43,
+  post: post27,
   byApiKeyId: byApiKeyId2,
 }
 
@@ -1768,7 +2232,7 @@ export const byResourceId = {
 /**
  * Get list of datasets
  */
-export const get36 = oc
+export const get44 = oc
   .route({
     description: 'Get list of datasets',
     inputStructure: 'detailed',
@@ -1777,13 +2241,13 @@ export const get36 = oc
     path: '/datasets',
     tags: ['console'],
   })
-  .input(z.object({ query: zGetDatasetsQuery.optional() }))
+  .input(z.object({ query: zGetDatasetsQuery.optional() }).optional())
   .output(zGetDatasetsResponse)
 
 /**
  * Create a new dataset
  */
-export const post23 = oc
+export const post28 = oc
   .route({
     description: 'Create a new dataset',
     inputStructure: 'detailed',
@@ -1795,10 +2259,11 @@ export const post23 = oc
   })
   .input(z.object({ body: zPostDatasetsBody }))
   .output(zPostDatasetsResponse)
+  .errors({ dataset_name_duplicate: { status: 409, data: zDatasetNameDuplicateError } })
 
 export const datasets = {
-  get: get36,
-  post: post23,
+  get: get44,
+  post: post28,
   apiBaseInfo,
   apiKeys,
   batchImportStatus,
@@ -1806,6 +2271,7 @@ export const datasets = {
   externalKnowledgeApi,
   indexingEstimate,
   init,
+  knowledgeFsUpgradeJobs,
   metadata,
   notionIndexingEstimate,
   processRule,

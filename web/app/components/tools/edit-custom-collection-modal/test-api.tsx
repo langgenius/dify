@@ -1,5 +1,5 @@
 'use client'
-import type { FC } from 'react'
+import type { ApiProviderSchemaType } from '@dify/contracts/api/console/workspaces/types.gen'
 import type {
   Credential,
   CustomCollectionBackend,
@@ -10,46 +10,89 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   Drawer,
   DrawerBackdrop,
-  DrawerCloseButton,
+  DrawerClose,
   DrawerContent,
   DrawerPopup,
   DrawerPortal,
   DrawerTitle,
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
-import { RiSettings2Line } from '@remixicon/react'
-import * as React from 'react'
-import { useState } from 'react'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { Input } from '@langgenius/dify-ui/input'
+import { useMutation } from '@tanstack/react-query'
+import { memo, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Input from '@/app/components/base/input'
+import { useLocale } from '#i18n'
 import { AuthType } from '@/app/components/tools/types'
-import { useLocale } from '@/context/i18n'
-import { getLanguage } from '@/i18n-config/language'
-import { testAPIAvailable } from '@/service/tools'
+import { getPluginLanguage } from '@/i18n/metadata'
+import { consoleQuery } from '@/service/console'
 import ConfigCredentials from './config-credentials'
 
-type Props = Readonly<{
+type Props = {
+  open?: boolean
   positionCenter?: boolean
   customCollection: CustomCollectionBackend
   tool: CustomParamSchema
   onHide: () => void
-}>
+}
 
-const TestApi: FC<Props> = ({ positionCenter, customCollection, tool, onHide }) => {
-  const { t } = useTranslation()
-  const locale = useLocale()
-  const language = getLanguage(locale)
-  const [credentialsModalShow, setCredentialsModalShow] = useState(false)
-  const [tempCredential, setTempCredential] = React.useState<Credential>(
-    customCollection.credentials,
+const TestApi = ({ open = true, positionCenter, customCollection, tool, onHide }: Props) => {
+  return (
+    <Drawer
+      open={open}
+      modal
+      disablePointerDismissal
+      swipeDirection="right"
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onHide()
+      }}
+    >
+      <DrawerPortal>
+        <DrawerBackdrop forceRender />
+        <DrawerViewport>
+          <DrawerPopup
+            className={cn(
+              'data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-150 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)] data-[swipe-direction=right]:rounded-xl data-[swipe-direction=right]:ring-divider-subtle',
+              positionCenter
+                ? 'data-[swipe-direction=right]:right-[max(0.5rem,calc(50%-300px))]'
+                : 'data-[swipe-direction=right]:right-2',
+            )}
+          >
+            <DrawerContent>
+              <TestApiContent
+                positionCenter={positionCenter}
+                customCollection={customCollection}
+                tool={tool}
+              />
+            </DrawerContent>
+          </DrawerPopup>
+        </DrawerViewport>
+      </DrawerPortal>
+    </Drawer>
   )
-  const [testing, setTesting] = useState(false)
+}
+
+function TestApiContent({
+  positionCenter,
+  customCollection,
+  tool,
+}: Omit<Props, 'open' | 'onHide'>) {
+  const { t } = useTranslation(['common', 'tools'])
+  const parameterId = useId()
+  const locale = useLocale()
+  const language = getPluginLanguage(locale)
+  const [credentialsModalShow, setCredentialsModalShow] = useState(false)
+  const [tempCredential, setTempCredential] = useState<Credential>(customCollection.credentials)
   const [result, setResult] = useState<string>('')
   const { operation_id: toolName, parameters } = tool
   const [parametersValue, setParametersValue] = useState<Record<string, string>>({})
-  const handleTest = async () => {
+  const { mutate: testApi, isPending: testing } = useMutation(
+    consoleQuery.workspaces.current.toolProvider.api.test.pre.post.mutationOptions({
+      onSuccess: (response) => setResult(response.error || response.result || ''),
+    }),
+  )
+  const handleTest = () => {
     if (testing) return
-    setTesting(true)
     // clone test schema
     const credentials = JSON.parse(JSON.stringify(tempCredential)) as Credential
     if (credentials.auth_type === AuthType.none) {
@@ -61,150 +104,134 @@ const TestApi: FC<Props> = ({ positionCenter, customCollection, tool, onHide }) 
       provider_name: customCollection.provider,
       tool_name: toolName,
       credentials,
-      schema_type: customCollection.schema_type,
+      schema_type: customCollection.schema_type as ApiProviderSchemaType,
       schema: customCollection.schema,
       parameters: parametersValue,
     }
-    const res = (await testAPIAvailable(data)) as any
-    setResult(res.error || res.result)
-    setTesting(false)
+    testApi({ body: data })
   }
 
   return (
     <>
-      <Drawer
-        open
-        modal
-        disablePointerDismissal
-        swipeDirection="right"
-        onOpenChange={(open) => {
-          if (!open) onHide()
+      <div className="shrink-0 border-b border-divider-regular py-4">
+        <div className="flex h-6 items-center justify-between ps-6 pe-5">
+          <DrawerTitle className="min-w-0 truncate system-xl-semibold text-text-primary">
+            {`${t(($) => $['test.title'], { ns: 'tools' })}  ${toolName}`}
+          </DrawerTitle>
+          <DrawerClose
+            render={
+              <IconButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} size="md">
+                <span aria-hidden="true" className="i-ri-close-line size-4" />
+              </IconButton>
+            }
+          />
+        </div>
+      </div>
+      <form
+        className="min-h-0 flex-1 overflow-y-auto px-6 pt-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          handleTest()
         }}
       >
-        <DrawerPortal>
-          <DrawerBackdrop forceRender />
-          <DrawerViewport>
-            <DrawerPopup
-              className={cn(
-                'data-[swipe-direction=right]:top-2 data-[swipe-direction=right]:bottom-2 data-[swipe-direction=right]:h-auto data-[swipe-direction=right]:w-150 data-[swipe-direction=right]:max-w-[calc(100vw-1rem)] data-[swipe-direction=right]:rounded-xl data-[swipe-direction=right]:border-r-[0.5px] data-[swipe-direction=right]:border-divider-subtle',
-                positionCenter
-                  ? 'data-[swipe-direction=right]:right-[max(0.5rem,calc(50%-300px))]'
-                  : 'data-[swipe-direction=right]:right-2',
-              )}
+        <div className="space-y-4">
+          <div>
+            <div className="py-2 system-sm-medium text-text-primary">
+              {t(($) => $['createTool.authMethod.title'], { ns: 'tools' })}
+            </div>
+            <button
+              type="button"
+              className="flex h-9 w-full items-center justify-between rounded-lg bg-components-input-bg-normal px-2.5 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+              onClick={() => setCredentialsModalShow(true)}
             >
-              <DrawerContent className="flex min-h-0 flex-1 flex-col p-0 pb-0">
-                <div className="shrink-0 border-b border-divider-regular py-4">
-                  <div className="flex h-6 items-center justify-between pr-5 pl-6">
-                    <DrawerTitle className="min-w-0 truncate system-xl-semibold text-text-primary">
-                      {`${t(($) => $['test.title'], { ns: 'tools' })}  ${toolName}`}
-                    </DrawerTitle>
-                    <DrawerCloseButton
-                      aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-                      className="size-6 rounded-md"
-                    />
-                  </div>
-                </div>
-                <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-2">
-                  <div className="space-y-4">
-                    <div>
-                      <div className="py-2 system-sm-medium text-text-primary">
-                        {t(($) => $['createTool.authMethod.title'], { ns: 'tools' })}
-                      </div>
-                      <div
-                        className="flex h-9 cursor-pointer items-center justify-between rounded-lg bg-components-input-bg-normal px-2.5"
-                        onClick={() => setCredentialsModalShow(true)}
-                      >
-                        <div className="system-xs-regular text-text-primary">
-                          {t(($) => $[`createTool.authMethod.types.${tempCredential.auth_type}`], {
-                            ns: 'tools',
-                          })}
-                        </div>
-                        <RiSettings2Line className="size-4 text-text-secondary" />
-                      </div>
-                    </div>
+              <span className="system-xs-regular text-text-primary">
+                {t(($) => $[`createTool.authMethod.types.${tempCredential.auth_type}`], {
+                  ns: 'tools',
+                })}
+              </span>
+              <span
+                aria-hidden="true"
+                className="i-ri-settings-2-line size-4 text-text-secondary"
+              />
+            </button>
+          </div>
 
-                    <div>
-                      <div className="py-2 system-sm-medium text-text-primary">
-                        {t(($) => $['test.parametersValue'], { ns: 'tools' })}
-                      </div>
-                      <div className="rounded-lg border border-divider-regular">
-                        <table className="w-full body-xs-regular text-text-secondary">
-                          <thead className="text-text-tertiary uppercase">
-                            <tr className="border-b border-divider-regular">
-                              <th className="p-2 pl-3 font-medium">
-                                {t(($) => $['test.parameters'], { ns: 'tools' })}
-                              </th>
-                              <th className="p-2 pl-3 font-medium">
-                                {t(($) => $['test.value'], { ns: 'tools' })}
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {parameters.map((item, index) => (
-                              <tr
-                                key={index}
-                                className="border-b border-divider-regular last:border-0"
-                              >
-                                <td className="py-2 pr-2.5 pl-3">{item.label[language]}</td>
-                                <td className="">
-                                  <Input
-                                    value={parametersValue[item.name] || ''}
-                                    onChange={(e) =>
-                                      setParametersValue({
-                                        ...parametersValue,
-                                        [item.name]: e.target.value,
-                                      })
-                                    }
-                                    type="text"
-                                    className="!hover:border-transparent !hover:bg-transparent !focus:border-transparent !focus:bg-transparent border-transparent! bg-transparent!"
-                                  />
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-                  <Button
-                    variant="primary"
-                    className="mt-4 h-10 w-full"
-                    loading={testing}
-                    disabled={testing}
-                    onClick={handleTest}
-                  >
-                    {t(($) => $['test.title'], { ns: 'tools' })}
-                  </Button>
-                  <div className="mt-6">
-                    <div className="flex items-center space-x-3">
-                      <div className="system-xs-semibold text-text-tertiary">
-                        {t(($) => $['test.testResult'], { ns: 'tools' })}
-                      </div>
-                      <div className="bg-[rgb(243, 244, 246)] h-px w-0 grow"></div>
-                    </div>
-                    <div className="mt-2 h-50 overflow-x-hidden overflow-y-auto rounded-lg bg-components-input-bg-normal px-3 py-2 system-xs-regular text-text-secondary">
-                      {result || (
-                        <span className="text-text-quaternary">
-                          {t(($) => $['test.testResultPlaceholder'], { ns: 'tools' })}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </DrawerContent>
-            </DrawerPopup>
-          </DrawerViewport>
-        </DrawerPortal>
-      </Drawer>
-      {credentialsModalShow && (
-        <ConfigCredentials
-          positionCenter={positionCenter}
-          credential={tempCredential}
-          onChange={setTempCredential}
-          onHide={() => setCredentialsModalShow(false)}
-        />
-      )}
+          <div>
+            <div className="py-2 system-sm-medium text-text-primary">
+              {t(($) => $['test.parametersValue'], { ns: 'tools' })}
+            </div>
+            <div className="rounded-lg border border-divider-regular">
+              <table className="w-full body-xs-regular text-text-secondary">
+                <thead className="text-text-tertiary uppercase">
+                  <tr className="border-b border-divider-regular">
+                    <th className="p-2 ps-3 font-medium">
+                      {t(($) => $['test.parameters'], { ns: 'tools' })}
+                    </th>
+                    <th className="p-2 ps-3 font-medium">
+                      {t(($) => $['test.value'], { ns: 'tools' })}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {parameters.map((item, index) => (
+                    <tr key={index} className="border-b border-divider-regular last:border-0">
+                      <td className="py-2 ps-3 pe-2.5">
+                        <label htmlFor={`${parameterId}-${item.name}`}>
+                          {item.label[language]}
+                        </label>
+                      </td>
+                      <td className="">
+                        <Input
+                          id={`${parameterId}-${item.name}`}
+                          name={item.name}
+                          value={parametersValue[item.name] || ''}
+                          onValueChange={(value) =>
+                            setParametersValue({
+                              ...parametersValue,
+                              [item.name]: value,
+                            })
+                          }
+                          type="text"
+                          className="bg-transparent"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <Button variant="primary" className="mt-4 h-10 w-full" loading={testing} type="submit">
+          {t(($) => $['test.title'], { ns: 'tools' })}
+        </Button>
+        <div className="mt-6">
+          <div className="flex items-center space-x-3">
+            <div className="system-xs-semibold text-text-tertiary">
+              {t(($) => $['test.testResult'], { ns: 'tools' })}
+            </div>
+            <div className="h-px w-0 grow"></div>
+          </div>
+          <div
+            role="status"
+            className="mt-2 h-50 overflow-x-hidden overflow-y-auto rounded-lg bg-components-input-bg-normal px-3 py-2 system-xs-regular text-text-secondary"
+          >
+            {result || (
+              <span className="text-text-quaternary">
+                {t(($) => $['test.testResultPlaceholder'], { ns: 'tools' })}
+              </span>
+            )}
+          </div>
+        </div>
+      </form>
+      <ConfigCredentials
+        open={credentialsModalShow}
+        positionCenter={positionCenter}
+        credential={tempCredential}
+        onChange={setTempCredential}
+        onHide={() => setCredentialsModalShow(false)}
+      />
     </>
   )
 }
-export default React.memo(TestApi)
+export default memo(TestApi)

@@ -1,34 +1,35 @@
 'use client'
 import type { ButtonProps } from '@langgenius/dify-ui/button'
-import type { Placement } from '@langgenius/dify-ui/popover'
 import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
-import { useDebugKey } from '@/service/use-plugins'
+import { consoleQuery } from '@/service/console'
 import KeyValueItem from '../base/key-value-item'
 import { PluginSidecarPanel } from './plugin-sidecar-panel'
 
 const i18nPrefix = 'debugInfo'
 
 type DebugInfoProps = {
-  popupPlacement?: Placement
   triggerClassName?: string
   triggerContent?: ReactNode
   triggerVariant?: ButtonProps['variant']
 }
 
 function DebugInfo({
-  popupPlacement = 'bottom',
   triggerClassName,
   triggerContent,
   triggerVariant = 'secondary',
 }: DebugInfoProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['plugin'])
   const docLink = useDocLink()
-  const { data: info, isLoading } = useDebugKey()
+  const { data: info, isLoading } = useQuery(
+    consoleQuery.workspaces.current.plugin.debuggingKey.get.queryOptions(),
+  )
   const title = t(($) => $[`${i18nPrefix}.title`], { ns: 'plugin' })
   const trigger = triggerContent ?? <span aria-hidden className="i-ri-bug-line size-4" />
   const triggerClassNames = cn(
@@ -58,27 +59,22 @@ function DebugInfo({
           </Button>
         }
       />
-      <PopoverContent
-        placement={popupPlacement}
-        popupClassName="border-0 bg-transparent p-0 shadow-none"
-      >
+      <PopoverContent side="top" align="start" className="border-0 bg-transparent p-0 shadow-none">
         <PluginSidecarPanel
           title={title}
           footer={
             <div className="flex w-full shrink-0 flex-col items-start">
               <div className="flex w-full shrink-0 items-center justify-end gap-2 px-4 pt-2 pb-4">
                 <div className="flex min-w-0 flex-1 items-center gap-1">
-                  <a
+                  <TextLink
                     href={docLink(
                       '/develop-plugin/features-and-specs/plugin-types/remote-debug-a-plugin',
                     )}
                     target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex cursor-pointer items-center gap-1 rounded-xs system-xs-regular text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                    className="system-xs-regular"
                   >
-                    <span>{t(($) => $[`${i18nPrefix}.viewDocs`], { ns: 'plugin' })}</span>
-                    <span aria-hidden className="i-ri-arrow-right-up-line size-3" />
-                  </a>
+                    {t(($) => $[`${i18nPrefix}.viewDocs`], { ns: 'plugin' })}
+                  </TextLink>
                 </div>
               </div>
             </div>

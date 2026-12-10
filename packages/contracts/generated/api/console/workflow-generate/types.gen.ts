@@ -22,6 +22,52 @@ export type WorkflowGenerateResponse = {
   mode?: 'advanced-chat' | 'workflow' | null
 }
 
+export type WorkflowGenerateRejectedResponse = {
+  error: string
+  errors: Array<WorkflowGenerateErrorResponse>
+}
+
+export type CompletionRequestError = ErrorResponse & {
+  code: 'completion_request_error'
+  status: 400
+}
+
+export type ModelCurrentlyNotSupportError = ErrorResponse & {
+  code: 'model_currently_not_support'
+  status: 400
+}
+
+export type ProviderNotInitializeError = ErrorResponse & {
+  code: 'provider_not_initialize'
+  status: 400
+}
+
+export type ProviderQuotaExceededError = ErrorResponse & {
+  code: 'provider_quota_exceeded'
+  status: 400
+}
+
+export type ErrorResponse = {
+  code: string
+  details?: {
+    [key: string]: unknown
+  }
+  message: string
+  params?: string
+  status: number
+}
+
+export type WorkflowInstructionImprovePayload = {
+  instruction: string
+  language?: string | null
+  mode?: 'advanced-chat' | 'workflow'
+}
+
+export type WorkflowInstructionImproveResponse = {
+  changed: boolean
+  instruction: string
+}
+
 export type WorkflowGenerateStreamEventResponse =
   | WorkflowGeneratePlanEventResponse
   | WorkflowGenerateResultEventResponse
@@ -112,7 +158,9 @@ export type WorkflowGenerateErrorCode =
   | 'EMPTY_PLAN'
   | 'GRAPH_CYCLE'
   | 'INSTRUCTION_TOO_LONG'
+  | 'INVALID_BRANCH_HANDLE'
   | 'INVALID_CONTAINER'
+  | 'INVALID_HTTP_BODY'
   | 'INVALID_JSON'
   | 'INVALID_SCHEMA'
   | 'MISSING_START'
@@ -147,9 +195,17 @@ export type PostWorkflowGenerateData = {
 }
 
 export type PostWorkflowGenerateErrors = {
-  400: unknown
-  402: unknown
+  400:
+    | WorkflowGenerateRejectedResponse
+    | CompletionRequestError
+    | ModelCurrentlyNotSupportError
+    | ProviderNotInitializeError
+    | ProviderQuotaExceededError
+    | ErrorResponse
+  default: ErrorResponse
 }
+
+export type PostWorkflowGenerateError = PostWorkflowGenerateErrors[keyof PostWorkflowGenerateErrors]
 
 export type PostWorkflowGenerateResponses = {
   200: WorkflowGenerateResponse
@@ -157,6 +213,28 @@ export type PostWorkflowGenerateResponses = {
 
 export type PostWorkflowGenerateResponse =
   PostWorkflowGenerateResponses[keyof PostWorkflowGenerateResponses]
+
+export type PostWorkflowGenerateImproveData = {
+  body: WorkflowInstructionImprovePayload
+  path?: never
+  query?: never
+  url: '/workflow-generate/improve'
+}
+
+export type PostWorkflowGenerateImproveErrors = {
+  400: ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostWorkflowGenerateImproveError =
+  PostWorkflowGenerateImproveErrors[keyof PostWorkflowGenerateImproveErrors]
+
+export type PostWorkflowGenerateImproveResponses = {
+  200: WorkflowInstructionImproveResponse
+}
+
+export type PostWorkflowGenerateImproveResponse =
+  PostWorkflowGenerateImproveResponses[keyof PostWorkflowGenerateImproveResponses]
 
 export type PostWorkflowGenerateStreamData = {
   body: WorkflowGeneratePayload
@@ -166,8 +244,12 @@ export type PostWorkflowGenerateStreamData = {
 }
 
 export type PostWorkflowGenerateStreamErrors = {
-  400: unknown
+  400: WorkflowGenerateRejectedResponse | ErrorResponse
+  default: ErrorResponse
 }
+
+export type PostWorkflowGenerateStreamError =
+  PostWorkflowGenerateStreamErrors[keyof PostWorkflowGenerateStreamErrors]
 
 export type PostWorkflowGenerateStreamResponses = {
   200: WorkflowGenerateStreamEventResponse
@@ -184,8 +266,12 @@ export type PostWorkflowGenerateSuggestionsData = {
 }
 
 export type PostWorkflowGenerateSuggestionsErrors = {
-  400: unknown
+  400: ErrorResponse
+  default: ErrorResponse
 }
+
+export type PostWorkflowGenerateSuggestionsError =
+  PostWorkflowGenerateSuggestionsErrors[keyof PostWorkflowGenerateSuggestionsErrors]
 
 export type PostWorkflowGenerateSuggestionsResponses = {
   200: WorkflowInstructionSuggestionsResponse

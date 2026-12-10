@@ -1,10 +1,8 @@
 'use client'
-import type { FC } from 'react'
 import type { Props as EditorProps } from '.'
 import type { NodeOutPutVar, Variable } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import VarReferenceVars from '@/app/components/workflow/nodes/_base/components/variable/var-reference-vars'
@@ -12,20 +10,20 @@ import Editor from '.'
 
 const TO_WINDOW_OFFSET = 8
 
-type Props = Readonly<{
+type Props = {
   availableVars: NodeOutPutVar[]
   varList: Variable[]
   onAddVar?: (payload: Variable) => void
-}> &
-  EditorProps
+} & EditorProps
 
-const CodeEditor: FC<Props> = ({ availableVars, varList, onAddVar, ...editorProps }) => {
-  const { t } = useTranslation()
+const CodeEditor = ({ availableVars, varList, onAddVar, ...editorProps }: Props) => {
+  const { t } = useTranslation(['workflow'])
 
   const isLeftBraceRef = useRef(false)
 
   const editorRef = useRef(null)
   const monacoRef = useRef(null)
+  const [keyboardTarget, setKeyboardTarget] = useState<HTMLElement | null>(null)
 
   const popupRef = useRef<HTMLDivElement>(null)
   const [isShowVarPicker, setIsShowVarPicker] = useState(false)
@@ -53,25 +51,28 @@ const CodeEditor: FC<Props> = ({ availableVars, varList, onAddVar, ...editorProp
     }
   }
 
-  useEffect(() => {
-    if (isShowVarPicker && popupRef.current) {
-      const windowWidth = window.innerWidth
-      const { width, height } = popupRef.current!.getBoundingClientRect()
-      const newPopupPosition = { ...popupPosition }
-      if (popupPosition.x + width > windowWidth - TO_WINDOW_OFFSET)
-        newPopupPosition.x = windowWidth - width - TO_WINDOW_OFFSET
+  useLayoutEffect(() => {
+    const popup = popupRef.current
+    if (!isShowVarPicker || !popup) return
 
-      if (popupPosition.y + height > window.innerHeight - TO_WINDOW_OFFSET)
-        newPopupPosition.y = window.innerHeight - height - TO_WINDOW_OFFSET
+    const { width, height } = popup.getBoundingClientRect()
+    const nextX =
+      popupPosition.x + width > window.innerWidth - TO_WINDOW_OFFSET
+        ? window.innerWidth - width - TO_WINDOW_OFFSET
+        : popupPosition.x
+    const nextY =
+      popupPosition.y + height > window.innerHeight - TO_WINDOW_OFFSET
+        ? window.innerHeight - height - TO_WINDOW_OFFSET
+        : popupPosition.y
 
-      if (newPopupPosition.x !== popupPosition.x || newPopupPosition.y !== popupPosition.y)
-        setPopupPosition(newPopupPosition)
-    }
+    popup.style.left = `${nextX}px`
+    popup.style.top = `${nextY}px`
   }, [isShowVarPicker, popupPosition])
 
   const onEditorMounted = (editor: any, monaco: any) => {
     editorRef.current = editor
     monacoRef.current = monaco
+    setKeyboardTarget(editor.getDomNode())
     editor.onDidChangeCursorPosition(handleCursorPositionChange)
   }
 
@@ -144,13 +145,13 @@ const CodeEditor: FC<Props> = ({ availableVars, varList, onAddVar, ...editorProp
       <Editor
         {...editorProps}
         onMount={onEditorMounted}
-        placeholder={t(($) => $['common.jinjaEditorPlaceholder'], { ns: 'workflow' })!}
+        placeholder={t(($) => $['common.jinjaEditorPlaceholder'], { ns: 'workflow' })}
       />
       {isShowVarPicker &&
         createPortal(
           <div
             ref={popupRef}
-            className="fixed z-50 w-57 space-y-1 rounded-lg border border-components-panel-border bg-components-panel-bg p-1 shadow-lg"
+            className="fixed w-57 space-y-1 rounded-lg border border-components-panel-border bg-components-panel-bg p-1 shadow-lg"
             style={{
               top: popupPosition.y,
               left: popupPosition.x,
@@ -158,6 +159,7 @@ const CodeEditor: FC<Props> = ({ availableVars, varList, onAddVar, ...editorProp
           >
             <VarReferenceVars
               hideSearch
+              keyboardTarget={keyboardTarget}
               vars={availableVars}
               onChange={handleSelectVar}
               isSupportFileVar={false}
@@ -168,4 +170,4 @@ const CodeEditor: FC<Props> = ({ availableVars, varList, onAddVar, ...editorProp
     </div>
   )
 }
-export default React.memo(CodeEditor)
+export default memo(CodeEditor)

@@ -3,7 +3,6 @@ import logging
 import os
 import platform
 import socket
-from typing import Union
 
 from configs import dify_config
 from dify_app import DifyApp
@@ -24,6 +23,7 @@ def init_app(app: DifyApp):
     from opentelemetry.sdk.trace.export import (
         BatchSpanProcessor,
         ConsoleSpanExporter,
+        SpanExporter,
     )
     from opentelemetry.sdk.trace.sampling import ParentBasedTraceIdRatio
     from opentelemetry.semconv._incubating.attributes.deployment_attributes import (  # type: ignore[import-untyped]
@@ -49,11 +49,16 @@ def init_app(app: DifyApp):
     from opentelemetry.trace import set_tracer_provider
 
     from extensions.otel.instrumentation import init_instruments
+    from extensions.otel.parser.base import should_include_content
+    from extensions.otel.redaction import ContentRedactingSpanExporter
     from extensions.otel.runtime import setup_context_propagation, shutdown_tracer
+    from services.moderation_tracing import configure_moderation_tracing
 
+    include_content = should_include_content()
+    configure_moderation_tracing(include_content=include_content)
     setup_context_propagation()
     # Initialize OpenTelemetry
-    # Follow Semantic Convertions 1.32.0 to define resource attributes
+    # Follow Semantic Conventions 1.32.0 to define resource attributes
     resource = Resource(
         attributes={
             SERVICE_NAME: dify_config.APPLICATION_NAME,
@@ -73,8 +78,8 @@ def init_app(app: DifyApp):
     provider = TracerProvider(resource=resource, sampler=sampler)
 
     set_tracer_provider(provider)
-    exporter: Union[GRPCSpanExporter, HTTPSpanExporter, ConsoleSpanExporter]
-    metric_exporter: Union[GRPCMetricExporter, HTTPMetricExporter, ConsoleMetricExporter]
+    exporter: GRPCSpanExporter | HTTPSpanExporter | ConsoleSpanExporter
+    metric_exporter: GRPCMetricExporter | HTTPMetricExporter | ConsoleMetricExporter
     protocol = (dify_config.OTEL_EXPORTER_OTLP_PROTOCOL or "").lower()
     if dify_config.OTEL_EXPORTER_TYPE == "otlp":
         if protocol == "grpc":
@@ -119,9 +124,10 @@ def init_app(app: DifyApp):
         exporter = ConsoleSpanExporter()
         metric_exporter = ConsoleMetricExporter()
 
+    span_exporter: SpanExporter = exporter if include_content else ContentRedactingSpanExporter(exporter)
     provider.add_span_processor(
         BatchSpanProcessor(
-            exporter,
+            span_exporter,
             max_queue_size=dify_config.OTEL_MAX_QUEUE_SIZE,
             schedule_delay_millis=dify_config.OTEL_BATCH_EXPORT_SCHEDULE_DELAY,
             max_export_batch_size=dify_config.OTEL_MAX_EXPORT_BATCH_SIZE,

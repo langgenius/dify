@@ -5,11 +5,10 @@ import type { CardVariant } from './use-credential-panel-state'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Warning from '@/app/components/base/icons/src/vender/line/alertsAndFeedback/Warning'
 import ModelAuthDropdown from './model-auth-dropdown'
 import SystemQuotaCard from './system-quota-card'
 import { useChangeProviderPriority } from './use-change-provider-priority'
-import { isDestructiveVariant, useCredentialPanelState } from './use-credential-panel-state'
+import { isDestructiveVariant, useCredentialPanel } from './use-credential-panel-state'
 
 type CredentialPanelProps = {
   provider: ModelProviderSummaryResponse | ModelProvider
@@ -17,12 +16,12 @@ type CredentialPanelProps = {
 
 type CredentialPanelContentProps = {
   provider: ModelProviderSummaryResponse | ModelProvider
-  state: ReturnType<typeof useCredentialPanelState>
+  state: ReturnType<typeof useCredentialPanel>
   isChangingPriority: boolean
   onChangePriority: (key: PreferredProviderTypeEnum) => void
   renderActions?: (props: {
     provider: ModelProviderSummaryResponse | ModelProvider
-    state: ReturnType<typeof useCredentialPanelState>
+    state: ReturnType<typeof useCredentialPanel>
     isChangingPriority: boolean
     onChangePriority: (key: PreferredProviderTypeEnum) => void
   }) => ReactNode
@@ -75,8 +74,7 @@ const CredentialPanelContent = ({
 }
 
 const CredentialPanel = ({ provider }: CredentialPanelProps) => {
-  // oxlint-disable-next-line eslint-react/use-state -- This is a domain hook, not React's useState.
-  const credentialPanelInfo = useCredentialPanelState(provider)
+  const credentialPanelInfo = useCredentialPanel(provider)
   const { isChangingPriority, handleChangePriority } = useChangeProviderPriority(provider)
 
   return (
@@ -99,16 +97,21 @@ const TEXT_LABEL_KEYS = {
 } as const satisfies Partial<Record<CardVariant, string>>
 
 function TextLabel({ variant }: { variant: CardVariant }) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['modelProvider'])
   const isDestructive = isDestructiveVariant(variant)
   const labelKey = TEXT_LABEL_KEYS[variant as keyof typeof TEXT_LABEL_KEYS]
 
   return (
     <>
       <span className={isDestructive ? 'text-text-destructive' : 'text-text-secondary'}>
-        {t(($) => $[labelKey], { ns: 'common' })}
+        {t(($) => $[labelKey], { ns: 'modelProvider' })}
       </span>
-      {variant === 'credits-fallback' && <Warning className="size-3 shrink-0 text-text-warning" />}
+      {variant === 'credits-fallback' && (
+        <span
+          aria-hidden
+          className="i-custom-vender-line-alertsAndFeedback-warning size-3 shrink-0 text-text-warning"
+        />
+      )}
     </>
   )
 }
@@ -133,7 +136,12 @@ function CredentialStatus({
       >
         {credentialName}
       </span>
-      {showWarning && <Warning className="ml-auto size-3 shrink-0 text-text-warning" />}
+      {showWarning && (
+        <span
+          aria-hidden
+          className="ms-auto i-custom-vender-line-alertsAndFeedback-warning size-3 shrink-0 text-text-warning"
+        />
+      )}
     </>
   )
 }

@@ -2,15 +2,18 @@ import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/
 import type { HumanInputFormValue } from '@/types/workflow'
 import {
   Select,
-  SelectContent,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
-import { FileList } from '@/app/components/base/file-uploader'
+import { memo } from 'react'
+import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
 import { Markdown } from '@/app/components/base/markdown'
 import {
@@ -71,14 +74,20 @@ const SubmittedContentItem = ({ content, formInputFields, values }: SubmittedCon
           >
             <SelectValue />
           </SelectTrigger>
-          <SelectContent listClassName="max-h-[140px] overflow-y-auto">
-            {field.option_source.value.map((option) => (
-              <SelectItem key={option} value={option}>
-                <SelectItemText>{option}</SelectItemText>
-                <SelectItemIndicator />
-              </SelectItem>
-            ))}
-          </SelectContent>
+          <SelectPortal>
+            <SelectPositioner>
+              <SelectPopup>
+                <SelectList className="max-h-35 overflow-y-auto">
+                  {field.option_source.value.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      <SelectItemText>{option}</SelectItemText>
+                      <SelectItemIndicator />
+                    </SelectItem>
+                  ))}
+                </SelectList>
+              </SelectPopup>
+            </SelectPositioner>
+          </SelectPortal>
         </Select>
       </div>
     )
@@ -115,4 +124,4 @@ const SubmittedContentItem = ({ content, formInputFields, values }: SubmittedCon
   return null
 }
 
-export default React.memo(SubmittedContentItem)
+export default memo(SubmittedContentItem)

@@ -1,16 +1,16 @@
+import type { ProviderWithModelsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { TFunction } from 'i18next'
 import type { KnowledgeBaseNodeType } from '../types'
-import type {
-  Model,
-  ModelItem,
-} from '@/app/components/header/account-setting/model-provider-page/declarations'
+import type { ModelItem } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import {
   ConfigurationMethodEnum,
   ModelStatusEnum,
   ModelTypeEnum,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
+import { IndexingType as IndexMethodEnum } from '@/models/datasets'
 import { withSelectorKey } from '@/test/i18n-mock'
-import { ChunkStructureEnum, IndexMethodEnum, RetrievalSearchMethodEnum } from '../types'
+import { RETRIEVE_METHOD as RetrievalSearchMethodEnum } from '@/types/app'
+import { ChunkStructureEnum } from '../types'
 import {
   getKnowledgeBaseValidationIssue,
   getKnowledgeBaseValidationMessage,
@@ -18,9 +18,10 @@ import {
   KnowledgeBaseValidationIssueCode,
 } from '../utils'
 
-const makeEmbeddingModelList = (status: ModelStatusEnum): Model[] => {
+const makeEmbeddingModelList = (status: ModelStatusEnum): ProviderWithModelsResponse[] => {
   return [
     {
+      tenant_id: 'test-workspace',
       provider: 'openai',
       icon_small: { en_US: '', zh_Hans: '' },
       label: { en_US: 'OpenAI', zh_Hans: 'OpenAI' },
@@ -35,7 +36,7 @@ const makeEmbeddingModelList = (status: ModelStatusEnum): Model[] => {
           load_balancing_enabled: false,
         },
       ],
-      status,
+      status: 'active',
     },
   ]
 }
@@ -206,7 +207,7 @@ describe('knowledge-base validation issue', () => {
 describe('knowledge-base validation messaging', () => {
   const t = withSelectorKey(
     (key: string, _options?: Record<string, unknown>) => key,
-  ) as unknown as TFunction
+  ) as unknown as TFunction<['common', 'workflow', 'modelProvider']>
 
   it.each([
     [

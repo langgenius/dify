@@ -1,16 +1,25 @@
+import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
 import type { ModelAndParameter } from '../configuration/debug/types'
-import type { InputVar, Variable } from '@/app/components/workflow/types'
-import type { PublishWorkflowParams } from '@/types/workflow'
+import type { WorkflowToolOutputVariable } from '@/app/components/tools/types'
+import type { InputVar } from '@/app/components/workflow/types'
+import type { PublishWorkflowParams, WorkflowKind } from '@/types/workflow'
 
 export type AppPublisherPublishParams = ModelAndParameter | PublishWorkflowParams
 
+export type AppPublisherPublishOptions = {
+  showSuccessToast?: boolean
+}
+
 type AppPublisherPublishHandler =
-  | ((params?: AppPublisherPublishParams) => Promise<unknown> | unknown)
-  | ((params?: unknown) => Promise<unknown> | unknown)
+  | ((params?: AppPublisherPublishParams, options?: AppPublisherPublishOptions) => unknown)
+  | ((params?: unknown, options?: AppPublisherPublishOptions) => unknown)
 
-type AppPublisherRestoreHandler = () => Promise<unknown> | unknown
+type AppPublisherRestoreHandler = () => unknown
 
-export type AppPublisherProps = {
+type AppPublisherWorkflowKindChangeHandler = (targetKind: WorkflowKind) => unknown
+
+export type AppPublisherProps = Pick<PopoverContentProps, 'alignOffset'> & {
+  appId: string
   disabled?: boolean
   publishDisabled?: boolean
   publishedAt?: number
@@ -20,16 +29,18 @@ export type AppPublisherProps = {
   multipleModelConfigs?: ModelAndParameter[]
   /** modelAndParameter is passed when debugWithMultipleModel is true */
   onPublish?: AppPublisherPublishHandler
+  onPublishEvaluation?: AppPublisherPublishHandler
+  onConvertWorkflowKind?: AppPublisherWorkflowKindChangeHandler
+  workflowKindChangePending?: boolean
   onRestore?: AppPublisherRestoreHandler
   onToggle?: (state: boolean) => void
-  crossAxisOffset?: number
   toolPublished?: boolean
   inputs?: InputVar[]
-  outputs?: Variable[]
+  outputs?: WorkflowToolOutputVariable[]
   onRefreshData?: () => void
   workflowToolAvailable?: boolean
+  hasEndUserAuthTools?: boolean
   missingStartNode?: boolean
   hasTriggerNode?: boolean
   startNodeLimitExceeded?: boolean
-  hasHumanInputNode?: boolean
 }

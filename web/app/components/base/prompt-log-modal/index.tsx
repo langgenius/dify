@@ -1,66 +1,72 @@
-import type { FC } from 'react'
 import type { IChatItem } from '@/app/components/base/chat/chat/type'
-import { useClickAway } from 'ahooks'
-import { useEffect, useRef, useState } from 'react'
+import { Dialog, DialogPopup, DialogPortal, DialogTitle } from '@langgenius/dify-ui/dialog'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CopyFeedbackNew } from '@/app/components/base/copy-feedback'
+import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import Card from './card'
 
 type PromptLogModalProps = {
+  open?: boolean
   currentLogItem?: IChatItem
   width: number
   onCancel: () => void
 }
-const PromptLogModal: FC<PromptLogModalProps> = ({ currentLogItem, width, onCancel }) => {
-  const { t } = useTranslation()
-  const ref = useRef(null)
-  const [mounted, setMounted] = useState(false)
+const PromptLogModal = ({ open, currentLogItem, width, onCancel }: PromptLogModalProps) => {
+  const { t } = useTranslation(['common'])
+  const hasLog = Boolean(currentLogItem?.log)
+  const isDialogOpen = (open ?? true) && hasLog
+  const [retainedLogItem, setRetainedLogItem] = useState<IChatItem | undefined>(() =>
+    isDialogOpen ? currentLogItem : undefined,
+  )
 
-  useClickAway(() => {
-    if (mounted) onCancel()
-  }, ref)
+  if (isDialogOpen && currentLogItem && currentLogItem !== retainedLogItem) {
+    setRetainedLogItem(currentLogItem)
+  }
 
-  useEffect(() => {
-    setMounted(true)
-  }, [])
-
-  if (!currentLogItem || !currentLogItem.log) return null
+  const activeLog = retainedLogItem?.log
 
   return (
-    <div
-      className="relative z-10 flex flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl"
-      style={{
-        width: 480,
-        position: 'fixed',
-        top: 56 + 8,
-        left: 8 + (width - 480),
-        bottom: 16,
+    <Dialog
+      open={isDialogOpen && Boolean(activeLog)}
+      modal={false}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onCancel()
       }}
-      ref={ref}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) setRetainedLogItem(undefined)
+      }}
     >
-      <div className="flex h-14 shrink-0 items-center justify-between border-b border-divider-regular pr-5 pl-6">
-        <div className="text-base font-semibold text-text-primary">PROMPT LOG</div>
-        <div className="flex items-center">
-          {currentLogItem.log?.length === 1 && (
-            <>
-              <CopyFeedbackNew className="size-6" content={currentLogItem.log[0]!.text} />
-              <div className="mx-2.5 h-3.5 w-px bg-divider-regular" />
-            </>
-          )}
-          <button
-            type="button"
-            aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            onClick={onCancel}
-            className="flex size-6 cursor-pointer items-center justify-center rounded-md border-none bg-transparent p-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-components-button-secondary-accent-border"
-          >
-            <span className="i-ri-close-line size-4 text-text-tertiary" aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-      <div className="grow overflow-y-auto p-2">
-        <Card log={currentLogItem.log} />
-      </div>
-    </div>
+      <DialogPortal>
+        <DialogPopup
+          initialFocus={false}
+          className="fixed top-16 bottom-4 flex w-120 flex-col rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl"
+          style={{
+            left: 8 + (width - 480),
+          }}
+        >
+          <div className="flex h-14 shrink-0 items-center justify-between border-b border-divider-regular ps-6 pe-5">
+            <DialogTitle>PROMPT LOG</DialogTitle>
+            <div className="flex items-center">
+              {activeLog?.length === 1 && (
+                <>
+                  <CopyFeedback content={activeLog[0]!.text} />
+                  <div className="mx-2.5 h-3.5 w-px bg-divider-regular" />
+                </>
+              )}
+              <button
+                type="button"
+                aria-label={t(($) => $['operation.close'], { ns: 'common' })}
+                onClick={onCancel}
+                className="flex size-6 items-center justify-center rounded-md border-none bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-components-button-secondary-accent-border focus-visible:outline-solid"
+              >
+                <span className="i-ri-close-line size-4 text-text-tertiary" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+          <div className="grow overflow-y-auto p-2">{activeLog && <Card log={activeLog} />}</div>
+        </DialogPopup>
+      </DialogPortal>
+    </Dialog>
   )
 }
 

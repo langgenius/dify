@@ -8,7 +8,6 @@ import {
   SelectItemText,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
 import { useState } from 'react'
 
 type Props<T extends string> = {
@@ -44,10 +43,10 @@ const VariableTypeSelector = <T extends string>({
       onOpenChange={setOpen}
       onValueChange={handleValueChange}
     >
-      <SelectTrigger className="h-auto w-full max-w-none cursor-pointer rounded-none bg-transparent p-0 hover:bg-transparent focus-visible:bg-transparent data-popup-open:bg-transparent [&>*:last-child]:hidden">
+      <SelectTrigger className="h-auto w-full max-w-none rounded-none bg-transparent p-0 hover:bg-transparent focus-visible:bg-transparent data-popup-open:bg-transparent [&>*:last-child]:hidden">
         <div
           className={cn(
-            'flex w-full cursor-pointer items-center px-2',
+            'flex w-full items-center px-2',
             !inCell &&
               'rounded-lg bg-components-input-bg-normal py-1 hover:bg-state-base-hover-alt',
             inCell && 'py-0.5 hover:bg-state-base-hover',
@@ -64,22 +63,19 @@ const VariableTypeSelector = <T extends string>({
             {value}
           </div>
           <span
-            className="ml-0.5 i-ri-arrow-down-s-line size-4 text-text-quaternary"
+            className="ms-0.5 i-ri-arrow-down-s-line size-4 text-text-quaternary"
             aria-hidden="true"
           />
         </div>
       </SelectTrigger>
-      <SelectContent
-        placement="bottom-start"
-        popupClassName={cn('bg-components-panel-bg-blur', popupClassName)}
-      >
+      <SelectContent className={cn('bg-components-panel-bg-blur', popupClassName)}>
         {list.map((item) => (
           <SelectItem
             key={item}
             value={item}
-            className="h-auto gap-2 py-1.5 pr-2 pl-3 system-md-regular font-normal"
+            className="h-auto gap-2 py-1.5 system-md-regular font-normal"
           >
-            <SelectItemText className="px-0 system-md-regular text-text-secondary">
+            <SelectItemText className="system-md-regular text-text-secondary">
               {item}
             </SelectItemText>
             <SelectItemIndicator />

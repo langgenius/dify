@@ -1,7 +1,7 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AddChunks } from '@/app/components/base/icons/src/vender/knowledge'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import Line from './line'
 
@@ -10,7 +10,7 @@ type InstructionProps = {
 }
 
 const Instruction = ({ className }: InstructionProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'])
   const docLink = useDocLink()
 
   return (
@@ -21,11 +21,14 @@ const Instruction = ({ className }: InstructionProps) => {
       )}
     >
       <div className="relative flex size-10 items-center justify-center rounded-[10px] border-[0.5px] border-components-card-border bg-components-card-bg shadow-lg backdrop-blur-[5px]">
-        <AddChunks className="size-5 text-text-accent" />
-        <Line className="absolute -bottom-19 -left-px" type="vertical" />
-        <Line className="absolute -right-px -bottom-19" type="vertical" />
-        <Line className="absolute -top-px -right-46" type="horizontal" />
-        <Line className="absolute -right-46 -bottom-px" type="horizontal" />
+        <span
+          aria-hidden
+          className="i-custom-vender-knowledge-add-chunks size-5 text-text-accent"
+        />
+        <Line className="absolute -inset-s-px -bottom-19" type="vertical" />
+        <Line className="absolute -inset-e-px -bottom-19" type="vertical" />
+        <Line className="absolute -inset-e-46 -top-px" type="horizontal" />
+        <Line className="absolute -inset-e-46 -bottom-px" type="horizontal" />
       </div>
       <div className="flex flex-col gap-y-1">
         <div className="system-sm-medium text-text-secondary">
@@ -35,18 +38,16 @@ const Instruction = ({ className }: InstructionProps) => {
           <p className="text-text-tertiary">
             {t(($) => $['nodes.knowledgeBase.chunkStructureTip.message'], { ns: 'workflow' })}
           </p>
-          <a
+          <TextLink
             href={docLink('/use-dify/knowledge/create-knowledge/chunking-and-cleaning-text')}
             target="_blank"
-            rel="noopener noreferrer"
-            className="text-text-accent"
           >
             {t(($) => $['nodes.knowledgeBase.chunkStructureTip.learnMore'], { ns: 'workflow' })}
-          </a>
+          </TextLink>
         </div>
       </div>
     </div>
   )
 }
 
-export default React.memo(Instruction)
+export default memo(Instruction)

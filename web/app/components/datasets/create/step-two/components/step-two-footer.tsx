@@ -1,8 +1,6 @@
 'use client'
 
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiArrowLeftLine } from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
 
 type StepTwoFooterProps = {
@@ -13,23 +11,23 @@ type StepTwoFooterProps = {
   onCancel?: () => void
 }
 
-export const StepTwoFooter: FC<StepTwoFooterProps> = ({
+export const StepTwoFooter = ({
   isSetting,
   isCreating,
   onPrevious,
   onCreate,
   onCancel,
-}) => {
-  const { t } = useTranslation()
+}: StepTwoFooterProps) => {
+  const { t } = useTranslation(['datasetCreation'])
 
   if (!isSetting) {
     return (
-      <div className="mt-8 flex items-center py-2">
+      <div className="mt-8 flex flex-wrap items-center gap-y-2 py-2">
         <Button onClick={onPrevious}>
-          <RiArrowLeftLine className="size-4" />
+          <span aria-hidden="true" className="i-ri-arrow-left-line size-4" />
           {t(($) => $['stepTwo.previousStep'], { ns: 'datasetCreation' })}
         </Button>
-        <Button className="ml-auto" loading={isCreating} variant="primary" onClick={onCreate}>
+        <Button className="ms-auto" loading={isCreating} variant="primary" onClick={onCreate}>
           {t(($) => $['stepTwo.nextStep'], { ns: 'datasetCreation' })}
         </Button>
       </div>
@@ -37,11 +35,11 @@ export const StepTwoFooter: FC<StepTwoFooterProps> = ({
   }
 
   return (
-    <div className="mt-8 flex items-center py-2">
+    <div className="mt-8 flex flex-wrap items-center gap-y-2 py-2">
       <Button loading={isCreating} variant="primary" onClick={onCreate}>
         {t(($) => $['stepTwo.save'], { ns: 'datasetCreation' })}
       </Button>
-      <Button className="ml-2" onClick={onCancel}>
+      <Button className="ms-2" onClick={onCancel}>
         {t(($) => $['stepTwo.cancel'], { ns: 'datasetCreation' })}
       </Button>
     </div>

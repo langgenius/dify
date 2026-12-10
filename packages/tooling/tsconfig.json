@@ -1,0 +1,9 @@
+{
+  "extends": "@dify/tsconfig/node.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "allowJs": false,
+    "types": ["node", "vite/client"]
+  },
+  "include": ["**/*.ts"]
+}

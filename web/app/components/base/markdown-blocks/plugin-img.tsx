@@ -1,12 +1,14 @@
-import type { SimplePluginInfo } from '../markdown/streamdown-wrapper'
+import type { SimplePluginInfo } from '@/app/components/base/markdown/streamdown-wrapper'
 /**
  * @fileoverview Img component for rendering <img> tags in Markdown.
  * Extracted from the main markdown renderer for modularity.
  * Uses the ImageGallery component to display images.
  */
-import { memo, useEffect, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { memo, useMemo } from 'react'
 import ImageGallery from '@/app/components/base/image-gallery'
-import { usePluginReadmeAsset } from '@/service/use-plugins'
+import { useObjectUrl } from '@/hooks/use-object-url'
+import { pluginAssetQueryOptions } from './plugin-asset-query'
 import { getMarkdownImageURL } from './utils'
 
 type ImgProps = {
@@ -16,25 +18,8 @@ type ImgProps = {
 
 export const PluginImg = memo<ImgProps>(({ src, pluginInfo }) => {
   const { pluginUniqueIdentifier, pluginId } = pluginInfo || {}
-  const { data: assetData } = usePluginReadmeAsset({
-    plugin_unique_identifier: pluginUniqueIdentifier,
-    file_name: src,
-  })
-  const [blobUrl, setBlobUrl] = useState<string>()
-
-  useEffect(() => {
-    if (!assetData) {
-      setBlobUrl(undefined)
-      return
-    }
-
-    const objectUrl = URL.createObjectURL(assetData)
-    setBlobUrl(objectUrl)
-
-    return () => {
-      URL.revokeObjectURL(objectUrl)
-    }
-  }, [assetData])
+  const { data: assetData } = useQuery(pluginAssetQueryOptions(src, pluginUniqueIdentifier))
+  const blobUrl = useObjectUrl(assetData)
 
   const imageUrl = useMemo(() => {
     if (blobUrl) return blobUrl
@@ -46,7 +31,7 @@ export const PluginImg = memo<ImgProps>(({ src, pluginInfo }) => {
 
   return (
     <div className="markdown-img-wrapper">
-      <ImageGallery srcs={srcs} />
+      <ImageGallery key={JSON.stringify([pluginUniqueIdentifier, imageUrl])} srcs={srcs} />
     </div>
   )
 })

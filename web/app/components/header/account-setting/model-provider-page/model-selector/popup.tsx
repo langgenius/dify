@@ -1,3 +1,4 @@
+import type { ModelProviderSummaryListResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ModelSelectorPreviewPayload } from './popup-item'
 import type {
   ModelSelectorModel,
@@ -6,28 +7,27 @@ import type {
   ModelSelectorValue,
 } from './types'
 import type { ModelProviderQuotaGetPaid } from '@/types/model-provider'
+import { Badge } from '@langgenius/dify-ui/badge'
 import {
   createPreviewCardHandle,
   PreviewCard,
   PreviewCardContent,
 } from '@langgenius/dify-ui/preview-card'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useTheme } from 'next-themes'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import checkTaskStatus from '@/app/components/plugins/install-plugin/base/check-task-status'
 import useRefreshPluginList from '@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list'
 import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
-import { PluginCategoryEnum } from '@/app/components/plugins/types'
-import { useProviderContext } from '@/context/provider-context'
+import { PluginCategoryEnum, TaskStatus } from '@/app/components/plugins/types'
+import { reportRequestError } from '@/app/query-error-toast'
+import { useMarketplace } from '@/features/marketplace/client'
+import { fetchMarketplacePluginDetail } from '@/features/marketplace/lookups'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { renderI18nObject } from '@/i18n-config'
-import { consoleQuery } from '@/service/client'
-import { fetchPluginInfoFromMarketPlace } from '@/service/plugins'
-import { useInstallPackageFromMarketPlace } from '@/service/use-plugins'
+import { renderI18nObject } from '@/i18n/metadata'
+import { consoleQuery } from '@/service/console'
 import { CustomConfigurationStatusEnum, ModelFeatureEnum, ModelTypeEnum } from '../declarations'
 import { useLanguage } from '../hooks'
-import ModelBadge from '../model-badge'
 import ModelIcon from '../model-icon'
 import CreditsExhaustedAlert from '../provider-added-card/model-auth-dropdown/credits-exhausted-alert'
 import { useTrialCredits } from '../provider-added-card/use-trial-credits'
@@ -51,6 +51,9 @@ import {
   ShowIncompatibleModelsButton,
 } from './popup-layout'
 
+const EMPTY_MODEL_PROVIDERS: ModelProviderSummaryListResponse['data'] = []
+const EMPTY_MODEL_PROVIDER_PLUGINS: ModelProviderSummaryListResponse['plugins'] = {}
+
 export type PopupProps = {
   defaultModel?: ModelSelectorValue
   inputValue: string
@@ -59,10 +62,9 @@ export type PopupProps = {
   onOpenProviderSettings?: () => void
   modelPredicate?: ModelSelectorModelPredicate
   modelSuggestionPredicate?: ModelSelectorModelPredicate
-  onConfigureEmptyState?: () => void
+  onConfigureEmptyState: () => void
   onInputValueChange: (value: string) => void
   onSelect: (provider: string, model: ModelSelectorModel) => void
-  onOpenMarketplace?: () => void
   onHide: () => void
 }
 function Popup({
@@ -76,28 +78,26 @@ function Popup({
   onConfigureEmptyState,
   onInputValueChange,
   onSelect,
-  onOpenMarketplace,
   onHide,
 }: PopupProps) {
-  const { t } = useTranslation()
-  const { theme } = useTheme()
+  const { t } = useTranslation(['common', 'modelProvider'])
   const language = useLanguage()
-  const previewCardHandle = useMemo(
-    () => createPreviewCardHandle<ModelSelectorPreviewPayload>(),
-    [],
-  )
+  const [previewCardHandle] = useState(() => createPreviewCardHandle<ModelSelectorPreviewPayload>())
   const [marketplaceCollapsed, setMarketplaceCollapsed] = useState(false)
   const [showIncompatibleModels, setShowIncompatibleModels] = useState(false)
-  const { modelProviders, modelProviderPlugins = {} } = useProviderContext()
-  const { data: enableMarketplace } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (systemFeatures) => systemFeatures.enable_marketplace,
-  })
+  const { data: providerSummary } = useQuery(
+    consoleQuery.workspaces.current.modelProviders.summary.get.queryOptions(),
+  )
+  const modelProviders = providerSummary?.data ?? EMPTY_MODEL_PROVIDERS
+  const modelProviderPlugins = providerSummary?.plugins ?? EMPTY_MODEL_PROVIDER_PLUGINS
+  const marketplace = useMarketplace()
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: ({ deployment_edition }) => deployment_edition,
   })
-  const { mutateAsync: installPackageFromMarketPlace } = useInstallPackageFromMarketPlace()
+  const { mutateAsync: installPackageFromMarketPlace } = useMutation(
+    consoleQuery.workspaces.current.plugin.install.marketplace.post.mutationOptions(),
+  )
   const { refreshPluginList } = useRefreshPluginList()
   const { canInstallPlugin } = useWorkspacePluginInstallPermission()
   const [installingProvider, setInstallingProvider] = useState<ModelProviderQuotaGetPaid | null>(
@@ -115,16 +115,16 @@ function Popup({
     [modelProviders],
   )
   const aiCreditVisibleProviders = useMemo(() => {
-    if (!enableMarketplace || isCreditsExhausted) return new Set<string>()
+    if (!marketplace || isCreditsExhausted) return new Set<string>()
 
     return new Set(
       modelProviders
         .filter((provider) => providerSupportsCredits(provider, trialModels, deploymentEdition))
         .map((provider) => provider.provider),
     )
-  }, [deploymentEdition, enableMarketplace, isCreditsExhausted, modelProviders, trialModels])
+  }, [deploymentEdition, marketplace, isCreditsExhausted, modelProviders, trialModels])
   const showCreditsExhaustedAlert =
-    enableMarketplace &&
+    marketplace !== null &&
     isCreditsExhausted &&
     modelProviders.some((provider) =>
       providerSupportsCredits(provider, trialModels, deploymentEdition),
@@ -141,28 +141,43 @@ function Popup({
 
   const handleInstallPlugin = useCallback(
     async (key: ModelProviderQuotaGetPaid) => {
-      if (!enableMarketplace || !canInstallPlugin || installingProvider) return
+      if (!marketplace || !canInstallPlugin || installingProvider) return
       const pluginId = providerKeyToPluginId[key]
       const [org, name] = pluginId.split('/')
       if (!org || !name) return
       setInstallingProvider(key)
       try {
-        const pluginInfo = await fetchPluginInfoFromMarketPlace({ org, name })
+        const pluginInfo = await fetchMarketplacePluginDetail({ org, name })
         const uniqueIdentifier = pluginInfo.data.plugin.latest_package_identifier
         if (!uniqueIdentifier) return
-        const { all_installed, task_id } = await installPackageFromMarketPlace(uniqueIdentifier)
+        const { all_installed, task_id } = await installPackageFromMarketPlace({
+          body: { plugin_unique_identifiers: [uniqueIdentifier] },
+        })
         if (!all_installed) {
           const { check } = checkTaskStatus()
-          await check({ taskId: task_id, pluginUniqueIdentifier: uniqueIdentifier })
+          let status: TaskStatus
+          try {
+            ;({ status } = await check({
+              taskId: task_id,
+              pluginUniqueIdentifier: uniqueIdentifier,
+            }))
+          } catch (error) {
+            // The install request is a mutation and reports its own failure; the status poll is not.
+            reportRequestError(error)
+            return
+          }
+          if (status !== TaskStatus.success) return
         }
         refreshPluginList({ category: PluginCategoryEnum.model })
-      } catch {
+      } catch (error) {
+        // The marketplace lookup is a plain request; the install mutation already reported itself.
+        reportRequestError(error)
       } finally {
         setInstallingProvider(null)
       }
     },
     [
-      enableMarketplace,
+      marketplace,
       canInstallPlugin,
       installPackageFromMarketPlace,
       installingProvider,
@@ -231,7 +246,7 @@ function Popup({
   const shouldShowModelPredicateReveal = !!modelPredicate
 
   const marketplaceProviders = useMemo(() => {
-    if (!enableMarketplace) return []
+    if (!marketplace) return []
 
     const installedPluginIds = new Set(
       Object.values(modelProviderPlugins).map((plugin) => plugin.plugin_id),
@@ -239,12 +254,12 @@ function Popup({
     return MODEL_PROVIDER_QUOTA_GET_PAID.filter(
       (key) => !installedPluginIds.has(providerKeyToPluginId[key]),
     )
-  }, [enableMarketplace, modelProviderPlugins])
+  }, [marketplace, modelProviderPlugins])
 
   const searchStatus =
     !filteredModelList.length && installedModelList.length > 0
       ? t(($) => $['modelProvider.selector.noModelFoundForSearch'], {
-          ns: 'common',
+          ns: 'modelProvider',
           query: inputValue,
         })
       : null
@@ -256,7 +271,9 @@ function Popup({
     <>
       <ModelSelectorSearchHeader inputValue={inputValue} onInputValueChange={onInputValueChange} />
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <ModelSelectorScrollBody label={t(($) => $['modelProvider.models'], { ns: 'common' })}>
+        <ModelSelectorScrollBody
+          label={t(($) => $['modelProvider.models'], { ns: 'modelProvider' })}
+        >
           {showCreditsExhaustedAlert && (
             <CreditsExhaustedAlert hasApiKeyFallback={hasApiKeyFallback} />
           )}
@@ -277,7 +294,7 @@ function Popup({
           </div>
           <div className="pb-1">
             {!filteredModelList.length && !installedModelList.length && (
-              <ModelSelectorEmptyState onConfigure={onConfigureEmptyState ?? onHide} />
+              <ModelSelectorEmptyState onConfigure={onConfigureEmptyState} />
             )}
             <div
               role="status"
@@ -298,16 +315,15 @@ function Popup({
                 onClick={() => setShowIncompatibleModels((value) => !value)}
               />
             )}
-            {enableMarketplace && (
+            {marketplace && (
               <MarketplaceSection
+                marketplace={marketplace}
                 marketplaceProviders={marketplaceProviders}
                 marketplaceCollapsed={marketplaceCollapsed}
                 installingProvider={installingProvider}
                 canInstallPlugin={canInstallPlugin}
-                theme={theme}
                 onMarketplaceCollapsedChange={setMarketplaceCollapsed}
                 onInstallPlugin={handleInstallPlugin}
-                onOpenMarketplace={onOpenMarketplace}
               />
             )}
           </div>
@@ -321,7 +337,7 @@ function Popup({
           <ModelSelectorPreviewCard
             capabilitiesLabel={t(($) => $['model.capabilities'], { ns: 'common' })}
             language={language}
-            payload={payload as ModelSelectorPreviewPayload | undefined}
+            payload={payload}
           />
         )}
       </PreviewCard>
@@ -343,11 +359,16 @@ function ModelSelectorPreviewCard({
   if (!payload) return null
 
   const { provider, modelItem } = payload
+  const modelTypesWithCapabilities: ModelTypeEnum[] = [
+    ModelTypeEnum.textGeneration,
+    ModelTypeEnum.textEmbedding,
+    ModelTypeEnum.rerank,
+  ]
 
   return (
     <PreviewCardContent
-      placement="right"
-      popupClassName="w-[206px] bg-components-panel-bg-blur p-3 shadow-none backdrop-blur-xs"
+      side="right"
+      className="w-51.5 bg-components-panel-bg-blur p-3 shadow-none backdrop-blur-xs"
     >
       <div className="flex flex-col gap-1">
         <div className="flex flex-col items-start gap-2">
@@ -357,21 +378,15 @@ function ModelSelectorPreviewCard({
           </div>
         </div>
         <div className="flex flex-wrap gap-1">
-          {!!modelItem.model_type && (
-            <ModelBadge>{modelTypeFormat(modelItem.model_type)}</ModelBadge>
-          )}
+          {!!modelItem.model_type && <Badge>{modelTypeFormat(modelItem.model_type)}</Badge>}
           {!!modelItem.model_properties.mode && (
-            <ModelBadge>
-              {(modelItem.model_properties.mode as string).toLocaleUpperCase()}
-            </ModelBadge>
+            <Badge>{(modelItem.model_properties.mode as string).toLocaleUpperCase()}</Badge>
           )}
           {!!modelItem.model_properties.context_size && (
-            <ModelBadge>{sizeFormat(modelItem.model_properties.context_size as number)}</ModelBadge>
+            <Badge>{sizeFormat(modelItem.model_properties.context_size as number)}</Badge>
           )}
         </div>
-        {[ModelTypeEnum.textGeneration, ModelTypeEnum.textEmbedding, ModelTypeEnum.rerank].includes(
-          modelItem.model_type as ModelTypeEnum,
-        ) &&
+        {modelTypesWithCapabilities.includes(modelItem.model_type as ModelTypeEnum) &&
           modelItem.features?.some((feature) =>
             [
               ModelFeatureEnum.vision,

@@ -6,14 +6,15 @@ import type {
   AccessControlSubjectsStatus,
 } from '@/app/components/app/app-access-control/specific-groups-or-members'
 import type { AccessControlAccount, AccessControlGroup } from '@/models/access-control'
-import { toast } from '@langgenius/dify-ui/toast'
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AccessControlForm } from '@/app/components/app/app-access-control/access-control-form'
+import { toast } from '@/app/notifications'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { AccessMode, SubjectType } from '@/models/access-control'
-import { consoleQuery } from '@/service/client'
+import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 
 const EMPTY_SUBJECTS: AccessControlSubjects = {
   groups: [],
@@ -42,8 +43,7 @@ function EnvironmentAccessControlContainer({
   onClose,
   onConfirm,
 }: EnvironmentAccessControlProps) {
-  const { t } = useTranslation()
-  const queryClient = useQueryClient()
+  const { t } = useTranslation(['app', 'common'])
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const [accessMode, setAccessMode] = useState<AccessMode>(initialAccessMode)
   const [subjectsDraft, setSubjectsDraft] = useState<AccessControlSubjects>()
@@ -51,10 +51,6 @@ function EnvironmentAccessControlContainer({
     app_id: appId,
     environment_id: environmentId,
   }
-  const siteQueryOptions =
-    consoleQuery.enterprise.appDeploy.accessService.getEnvironmentSite.queryOptions({
-      input: { params },
-    })
   const subjectsQueryOptions =
     consoleQuery.enterprise.appDeploy.accessService.getEnvironmentWebAppSubjects.queryOptions({
       input: { params },
@@ -78,12 +74,12 @@ function EnvironmentAccessControlContainer({
   const updateAccessModeMutation = useMutation(
     consoleQuery.enterprise.appDeploy.accessService.updateEnvironmentWebAppAccessMode.mutationOptions(
       {
-        onSuccess: (updatedSite) => {
-          queryClient.setQueryData(siteQueryOptions.queryKey, updatedSite)
-          void queryClient.invalidateQueries({ queryKey: subjectsQueryOptions.queryKey })
-        },
-        onError: () => {
-          toast.error(t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }))
+        meta: { errorToast: false },
+        onError: (error) => {
+          toast.error(
+            getErrorMessage(error) ??
+              t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
+          )
         },
       },
     ),
@@ -163,7 +159,7 @@ function normalizeEnvironmentSubjects(subjects: EnvironmentWebAppSubject[]) {
       const name = subject.account_data?.name
       const email = subject.account_data?.email
       const avatar = subject.account_data?.avatar ?? ''
-      if (id && name && email) members.push({ id, name, email, avatar, avatarUrl: avatar })
+      if (id && name && email) members.push({ id, name, email, avatar })
     }
   })
 

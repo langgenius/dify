@@ -42,6 +42,13 @@ class JobStatusName(StrEnum):
     LOST = "lost"
 
 
+class JobMode(StrEnum):
+    """Standard-stream wiring used to execute a shellctl job."""
+
+    PTY = "pty"
+    STDIO = "stdio"
+
+
 TERMINAL_JOB_STATUSES = frozenset(
     {
         JobStatusName.EXITED,
@@ -108,10 +115,17 @@ class DeleteJobResponse(ShellctlModel):
     deleted: bool = True
 
 
+class CreateTunnelResponse(ShellctlModel):
+    """Response body for `POST /v1/tunnels`."""
+
+    tunnel_id: str
+
+
 class HealthResponse(ShellctlModel):
     """Public health check response."""
 
     status: str = DEFAULT_HEALTH_STATUS
+    capabilities: list[str] = Field(default_factory=list)
 
 
 class ErrorDetail(ShellctlModel):
@@ -139,9 +153,11 @@ class RunJobRequest(ShellctlModel):
     cwd: str | None = None
     env: dict[str, str] | None = None
     terminal: TerminalSize | None = None
+    mode: JobMode = JobMode.PTY
     timeout: float = Field(default=DEFAULT_TIMEOUT_SECONDS, gt=0, le=SHELL_TOOL_HARD_TIMEOUT_SECONDS)
     output_limit: int = Field(default=DEFAULT_OUTPUT_LIMIT_BYTES, ge=1, le=MAX_OUTPUT_LIMIT_BYTES)
     idle_flush_seconds: float = Field(default=DEFAULT_IDLE_FLUSH_SECONDS, ge=0, le=30)
+    tunnel_id: str | None = None
 
     @field_validator("env")
     @classmethod
@@ -195,12 +211,14 @@ class TerminateJobRequest(ShellctlModel):
 
 __all__ = [
     "TERMINAL_JOB_STATUSES",
+    "CreateTunnelResponse",
     "DeleteJobResponse",
     "ErrorDetail",
     "ErrorResponse",
     "HealthResponse",
     "InputJobRequest",
     "JobInfo",
+    "JobMode",
     "JobResult",
     "JobStatusName",
     "JobStatusView",

@@ -1,10 +1,8 @@
 import type { OnlineDriveFile } from '@/models/pipeline'
-import { RadioGroup } from '@langgenius/dify-ui/radio'
-import { RiLoader2Line } from '@remixicon/react'
-import * as React from 'react'
-import { useEffect, useRef } from 'react'
+import { RadioGroup } from '@langgenius/dify-ui/radio-group'
+import { memo, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import Loading from '@/app/components/base/loading'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useDataSourceStore } from '../../../store'
 import EmptyFolder from './empty-folder'
 import EmptySearchResult from './empty-search-result'
@@ -31,7 +29,7 @@ const List = ({
   isLoading,
   supportBatchUpload,
 }: FileListProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['appApi', 'datasetPipeline'])
   const anchorRef = useRef<HTMLDivElement>(null)
   const observerRef = useRef<IntersectionObserver>(null)
   const dataSourceStore = useDataSourceStore()
@@ -58,7 +56,7 @@ const List = ({
   const isPartialLoading = isLoading && fileList.length > 0
   const isEmptyFolder = !isLoading && fileList.length === 0 && keywords.length === 0
   const isSearchResultEmpty = !isLoading && fileList.length === 0 && keywords.length > 0
-  const selectedFileId = selectedFileIds[0]
+  const selectedFileId = selectedFileIds[0] ?? ''
   const handleRadioChange = (fileId: string) => {
     const selectedFile = fileList.find((file) => file.id === fileId)
     if (selectedFile) handleSelectFile(selectedFile)
@@ -79,7 +77,7 @@ const List = ({
 
   return (
     <div className="grow overflow-hidden p-1 pt-0">
-      {isAllLoading && <Loading type="app" />}
+      {isAllLoading && <LoadingPlaceholder className="h-full" />}
       {isEmptyFolder && <EmptyFolder />}
       {isSearchResultEmpty && <EmptySearchResult onResetKeywords={handleResetKeywords} />}
       {fileList.length > 0 && (
@@ -105,7 +103,7 @@ const List = ({
               aria-live="polite"
               aria-label={t(($) => $.loading, { ns: 'appApi' })}
             >
-              <RiLoader2Line className="animation-spin size-4 text-text-tertiary" />
+              <span aria-hidden="true" className="i-ri-loader-2-line size-4 text-text-tertiary" />
             </div>
           )}
           <div ref={anchorRef} className="h-0" />
@@ -115,4 +113,4 @@ const List = ({
   )
 }
 
-export default React.memo(List)
+export default memo(List)

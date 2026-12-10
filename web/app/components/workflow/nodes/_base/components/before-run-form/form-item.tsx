@@ -1,8 +1,9 @@
 'use client'
-import type { FC } from 'react'
 import type { InputVar } from '../../../../types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Input } from '@langgenius/dify-ui/input'
+import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
 import {
   Select,
   SelectContent,
@@ -13,20 +14,14 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { RiDeleteBinLine } from '@remixicon/react'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useEffect, useId, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FileUploaderInAttachmentWrapper } from '@/app/components/base/file-uploader'
-import { Line3 } from '@/app/components/base/icons/src/public/common'
-import { BubbleX } from '@/app/components/base/icons/src/vender/line/others'
-import { Variable02 } from '@/app/components/base/icons/src/vender/solid/development'
+import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import TextGenerationImageUploader from '@/app/components/base/image-uploader/text-generation-image-uploader'
-import Input from '@/app/components/base/input'
 import { FILE_EXTS } from '@/app/components/base/prompt-editor/constants'
 import { VarBlockIcon } from '@/app/components/workflow/block-icon'
-import { useHooksStore } from '@/app/components/workflow/hooks-store'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { Resolution, TransferMethod } from '@/types/app'
 import { BlockEnum, InputVarType, SupportUploadFileTypes } from '../../../../types'
 import { CodeLanguage } from '../../../code/types'
@@ -34,27 +29,37 @@ import CodeEditor from '../editor/code-editor'
 import TextEditor from '../editor/text-editor'
 import BoolInput from './bool-input'
 
-type Props = Readonly<{
+type Props = {
   payload: InputVar
   value: any
   onChange: (value: any) => void
   className?: string
-  autoFocus?: boolean
+  focusOnMount?: boolean
   inStepRun?: boolean
-}>
+}
 
-const FormItem: FC<Props> = ({
+const FormItem = ({
   payload,
   value,
   onChange,
   className,
-  autoFocus,
+  focusOnMount,
   inStepRun = false,
-}) => {
-  const { t } = useTranslation()
+}: Props) => {
+  const collectionInputTypes: readonly InputVarType[] = [
+    InputVarType.contexts,
+    InputVarType.iterator,
+  ]
+
+  const { t } = useTranslation(['appDebug', 'common', 'workflow'])
+  const labelId = useId()
   const { type } = payload
-  const fileSettings = useHooksStore((s) => s.configsMap?.fileSettings)
-  const jsonSchemaPlaceholder = React.useMemo(() => {
+  const focusTargetRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
+  useEffect(() => {
+    if (focusOnMount) focusTargetRef.current?.focus()
+  }, [focusOnMount, type])
+  const fileSettings = useHooksStore((s) => s.fileSettings)
+  const jsonSchemaPlaceholder = useMemo(() => {
     const schema = (payload as any)?.json_schema
     if (!schema) return ''
     return typeof schema === 'string' ? schema : JSON.stringify(schema, null, 2)
@@ -99,15 +104,25 @@ const FormItem: FC<Props> = ({
               >
                 {nodeName}
               </div>
-              <Line3 className="mr-0.5"></Line3>
+              <span aria-hidden className="me-0.5 i-custom-public-common-line-3 h-3 w-1.25" />
             </div>
           )}
           <div className="flex items-center text-primary-600">
-            {!isChatVar && <Variable02 className="size-3.5" />}
-            {isChatVar && <BubbleX className="size-3.5 text-util-colors-teal-teal-700" />}
+            {!isChatVar && (
+              <span
+                aria-hidden
+                className="i-custom-vender-solid-development-variable-02 size-3.5"
+              />
+            )}
+            {isChatVar && (
+              <span
+                aria-hidden
+                className="i-custom-vender-line-others-bubble-x size-3.5 text-util-colors-teal-teal-700"
+              />
+            )}
             <div
               className={cn(
-                'ml-0.5 max-w-37.5 truncate text-xs font-medium',
+                'ms-0.5 max-w-37.5 truncate text-xs font-medium',
                 isChatVar && 'text-text-secondary',
               )}
               title={variable}
@@ -122,7 +137,7 @@ const FormItem: FC<Props> = ({
   })()
 
   const isBooleanType = type === InputVarType.checkbox
-  const isArrayLikeType = [InputVarType.contexts, InputVarType.iterator].includes(type)
+  const isArrayLikeType = collectionInputTypes.includes(type)
   const isContext = type === InputVarType.contexts
   const isIterator = type === InputVarType.iterator
   const isIteratorItemFile = isIterator && payload.isFileItem
@@ -144,7 +159,7 @@ const FormItem: FC<Props> = ({
     <div className={cn(className)}>
       {!isArrayLikeType && !isBooleanType && (
         <div className="mb-1 flex h-6 items-center gap-1 system-sm-semibold text-text-secondary">
-          <div className="truncate">
+          <div id={labelId} className="truncate">
             {typeof payload.label === 'object' ? nodeKey : payload.label}
           </div>
           {payload.hide === true ? (
@@ -163,30 +178,47 @@ const FormItem: FC<Props> = ({
       <div className="grow">
         {type === InputVarType.textInput && (
           <Input
+            ref={(el) => {
+              focusTargetRef.current = el
+            }}
+            name={payload.variable}
+            aria-labelledby={labelId}
             value={value || ''}
-            onChange={(e) => onChange(e.target.value)}
+            onValueChange={(value) => onChange(value)}
             placeholder={typeof payload.label === 'object' ? payload.label.variable : payload.label}
-            autoFocus={autoFocus}
           />
         )}
 
         {type === InputVarType.number && (
-          <Input
-            type="number"
-            value={value || ''}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder={typeof payload.label === 'object' ? payload.label.variable : payload.label}
-            autoFocus={autoFocus}
-          />
+          <NumberField
+            step="any"
+            name={payload.variable}
+            value={value == null || value === '' ? null : Number(value)}
+            onValueChange={(value) => onChange(value)}
+          >
+            <NumberFieldGroup>
+              <NumberFieldInput
+                ref={(el) => {
+                  focusTargetRef.current = el
+                }}
+                aria-labelledby={labelId}
+                placeholder={
+                  typeof payload.label === 'object' ? payload.label.variable : payload.label
+                }
+              />
+            </NumberFieldGroup>
+          </NumberField>
         )}
 
         {type === InputVarType.paragraph && (
           <Textarea
-            aria-label={typeof payload.label === 'object' ? payload.label.variable : payload.label}
+            ref={(el) => {
+              focusTargetRef.current = el
+            }}
+            aria-labelledby={labelId}
             value={value || ''}
             onValueChange={(value) => onChange(value)}
             placeholder={typeof payload.label === 'object' ? payload.label.variable : payload.label}
-            autoFocus={autoFocus}
           />
         )}
 
@@ -338,11 +370,15 @@ const FormItem: FC<Props> = ({
                 value={item}
                 title={<span>JSON</span>}
                 headerRight={
-                  (value as any).length > 1 ? (
-                    <RiDeleteBinLine
+                  value.length > 1 ? (
+                    <button
+                      type="button"
+                      aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+                      className="me-1 flex text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       onClick={handleArrayItemRemove(index)}
-                      className="mr-1 size-3.5 cursor-pointer text-text-tertiary"
-                    />
+                    >
+                      <span aria-hidden="true" className="i-ri-delete-bin-line size-3.5" />
+                    </button>
                   ) : undefined
                 }
                 language={CodeLanguage.json}
@@ -366,11 +402,15 @@ const FormItem: FC<Props> = ({
                 }
                 onChange={handleArrayItemChange(index)}
                 headerRight={
-                  (value as any).length > 1 ? (
-                    <RiDeleteBinLine
+                  value.length > 1 ? (
+                    <button
+                      type="button"
+                      aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
+                      className="me-1 flex text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                       onClick={handleArrayItemRemove(index)}
-                      className="mr-1 size-3.5 cursor-pointer text-text-tertiary"
-                    />
+                    >
+                      <span aria-hidden="true" className="i-ri-delete-bin-line size-3.5" />
+                    </button>
                   ) : undefined
                 }
               />
@@ -381,4 +421,4 @@ const FormItem: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(FormItem)
+export default memo(FormItem)

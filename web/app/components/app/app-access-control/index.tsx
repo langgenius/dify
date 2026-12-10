@@ -6,15 +6,15 @@ import type {
   AccessControlSubjectsStatus,
 } from './specific-groups-or-members'
 import type { Subject } from '@/models/access-control'
-import { toast } from '@langgenius/dify-ui/toast'
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import { skipToken, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from '@/app/notifications'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { AccessMode, isAccessMode, SubjectType } from '@/models/access-control'
-import { useAppWhiteListSubjects } from '@/service/access-control'
-import { consoleQuery } from '@/service/client'
+import { consoleQuery } from '@/service/console'
 import { AccessControlForm } from './access-control-form'
+import { selectWhitelistSubjects } from './whitelist-subjects'
 
 const EMPTY_SUBJECTS: AccessControlSubjects = {
   groups: [],
@@ -32,7 +32,7 @@ export default function AccessControl(props: AccessControlProps) {
 }
 
 function AppAccessControlContainer({ app, onClose, onConfirm }: AccessControlProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['app'])
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const [accessMode, setAccessMode] = useState(
     () =>
@@ -40,9 +40,14 @@ function AppAccessControlContainer({ app, onClose, onConfirm }: AccessControlPro
       AccessMode.SPECIFIC_GROUPS_MEMBERS,
   )
   const [subjectsDraft, setSubjectsDraft] = useState<AccessControlSubjects>()
-  const subjectsQuery = useAppWhiteListSubjects(
-    app.id,
-    accessMode === AccessMode.SPECIFIC_GROUPS_MEMBERS,
+  const subjectsQuery = useQuery(
+    consoleQuery.enterprise.webAppAuth.getWebAppWhitelistSubjects.queryOptions({
+      input:
+        accessMode === AccessMode.SPECIFIC_GROUPS_MEMBERS
+          ? { query: { appId: app.id } }
+          : skipToken,
+      select: selectWhitelistSubjects,
+    }),
   )
   const subjects = subjectsDraft ?? subjectsQuery.data ?? EMPTY_SUBJECTS
   const subjectsStatus: AccessControlSubjectsStatus =

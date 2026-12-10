@@ -1,20 +1,16 @@
-import type { FC } from 'react'
-import type { VersionHistoryPanelProps } from '@/app/components/workflow/panel/version-history-panel'
-import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useEffect, useRef } from 'react'
+import type { VersionHistoryPanelProps } from './version-history-panel'
+import dynamic from 'next/dynamic'
+import { memo, useCallback, useEffect } from 'react'
 import { useStore as useReactflow } from 'reactflow'
 import { useShallow } from 'zustand/react/shallow'
-import dynamic from '@/next/dynamic'
-import { Panel as NodePanel } from '../nodes'
-import { useStore } from '../store'
+import NodePanel from '../nodes/panel'
+import { useStore } from '../store/workflow'
 import EnvPanel from './env-panel'
+import { getPreviewPanelMaxWidth } from './panel-width'
 
-const VersionHistoryPanel = dynamic(
-  () => import('@/app/components/workflow/panel/version-history-panel'),
-  {
-    ssr: false,
-  },
-)
+const VersionHistoryPanel = dynamic(() => import('./version-history-panel'), {
+  ssr: false,
+})
 
 export type PanelProps = {
   components?: {
@@ -35,50 +31,42 @@ const getEntryWidth = (entry: ResizeObserverEntry, element: HTMLElement): number
   return element.getBoundingClientRect().width
 }
 
-const useResizeObserver = (callback: (width: number) => void) => {
-  const elementRef = useRef<HTMLDivElement>(null)
-  const widthRef = useRef<number | undefined>(undefined)
-  const animationFrameRef = useRef<number | undefined>(undefined)
+const useResizeObserver = (callback: (width: number) => void) =>
+  useCallback(
+    (element: HTMLDivElement | null) => {
+      if (!element) return
 
-  useEffect(() => {
-    const element = elementRef.current
-    if (!element) return
+      let lastWidth: number | undefined
+      let animationFrame: number | undefined
 
-    widthRef.current = undefined
+      const updateWidth = (width: number) => {
+        if (lastWidth === width) return
 
-    const updateWidth = (width: number) => {
-      if (widthRef.current === width) return
+        lastWidth = width
+        if (animationFrame !== undefined) cancelAnimationFrame(animationFrame)
 
-      widthRef.current = width
-      if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current)
-
-      animationFrameRef.current = requestAnimationFrame(() => {
-        animationFrameRef.current = undefined
-        callback(width)
-      })
-    }
-
-    const resizeObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) updateWidth(getEntryWidth(entry, element))
-    })
-
-    resizeObserver.observe(element)
-
-    const initialWidth = element.getBoundingClientRect().width
-    updateWidth(initialWidth)
-
-    return () => {
-      if (animationFrameRef.current) {
-        cancelAnimationFrame(animationFrameRef.current)
-        animationFrameRef.current = undefined
+        animationFrame = requestAnimationFrame(() => {
+          animationFrame = undefined
+          callback(width)
+        })
       }
-      resizeObserver.disconnect()
-    }
-  }, [callback])
-  return elementRef
-}
 
-const Panel: FC<PanelProps> = ({ components, versionHistoryPanelProps }) => {
+      const resizeObserver = new ResizeObserver((entries) => {
+        for (const entry of entries) updateWidth(getEntryWidth(entry, element))
+      })
+
+      resizeObserver.observe(element)
+      updateWidth(element.getBoundingClientRect().width)
+
+      return () => {
+        if (animationFrame !== undefined) cancelAnimationFrame(animationFrame)
+        resizeObserver.disconnect()
+      }
+    },
+    [callback],
+  )
+
+const Panel = ({ components, versionHistoryPanelProps }: PanelProps) => {
   const selectedNode = useReactflow(
     useShallow((s) => {
       const nodes = s.getNodes()
@@ -102,19 +90,10 @@ const Panel: FC<PanelProps> = ({ components, versionHistoryPanelProps }) => {
   const previewPanelWidth = useStore((s) => s.previewPanelWidth)
   const setPreviewPanelWidth = useStore((s) => s.setPreviewPanelWidth)
 
-  // When a node is selected and the NodePanel appears, if the current width
-  // of preview/otherPanel is too large, it may result in the total width of
-  // the two panels exceeding the workflowCanvasWidth, causing the NodePanel
-  // to be pushed out. Here we check and, if necessary, reduce the previewPanelWidth
-  // to "workflowCanvasWidth - 400 (minimum NodePanel width) - 400 (minimum canvas space)",
-  // while still ensuring that previewPanelWidth ≥ 400.
-
   useEffect(() => {
-    if (!selectedNode || !workflowCanvasWidth) return
+    if (!workflowCanvasWidth) return
 
-    const reservedCanvasWidth = 400 // Reserve the minimum visible width for the canvas
-    const minNodePanelWidth = 400
-    const maxAllowed = Math.max(workflowCanvasWidth - reservedCanvasWidth - minNodePanelWidth, 400)
+    const maxAllowed = getPreviewPanelMaxWidth(workflowCanvasWidth, !!selectedNode)
 
     if (previewPanelWidth > maxAllowed) setPreviewPanelWidth(maxAllowed)
   }, [selectedNode, workflowCanvasWidth, previewPanelWidth, setPreviewPanelWidth])
@@ -131,7 +110,7 @@ const Panel: FC<PanelProps> = ({ components, versionHistoryPanelProps }) => {
       ref={rightPanelRef}
       data-workflow-right-panel
       tabIndex={-1}
-      className={cn('absolute top-14 right-0 bottom-1 z-10 flex outline-hidden')}
+      className="pointer-events-auto relative isolate flex outline-hidden"
       key={`${isRestoring}`}
     >
       {components?.left}

@@ -1,49 +1,49 @@
 import type { currentVarType } from './panel'
 import type { GenRes } from '@/service/debug'
-import { buttonVariants } from '@langgenius/dify-ui/button'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { IconButton, iconButtonVariants } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useBoolean } from 'ahooks'
+import { noop } from '@tanstack/react-query'
 import { produce } from 'immer'
-import { useCallback, useMemo } from 'react'
+import { useAtomValue } from 'jotai'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import GetAutomaticResModal from '@/app/components/app/configuration/config/automatic/get-automatic-res'
-import Badge from '@/app/components/base/badge'
-import CopyFeedback from '@/app/components/base/copy-feedback'
-import Loading from '@/app/components/base/loading'
+import GetCodeGeneratorResModal from '@/app/components/app/configuration/config/code-generator/get-code-generator-res'
+import { CopyFeedback } from '@/app/components/base/copy-feedback'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER } from '@/app/components/base/prompt-editor/plugins/update-block'
 import BlockIcon from '@/app/components/workflow/block-icon'
-import { VariableIconWithColor } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
+import { getEditorResourceId } from '@/app/components/workflow/editor-resource/resource'
+import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
+import VariableIconWithColor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-icon-with-color'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
-import { AppModeEnum } from '@/types/app'
 import { VarInInspectType } from '@/types/workflow'
-import GetCodeGeneratorResModal from '../../app/configuration/config/code-generator/get-code-generator-res'
-import { PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER } from '../../base/prompt-editor/plugins/update-block'
-import { useHooksStore } from '../hooks-store'
 import useCurrentVars from '../hooks/use-inspect-vars-crud'
 import { useNodesInteractions } from '../hooks/use-nodes-interactions'
-import { useToolIcon } from '../hooks/use-tool-icon'
+import { useToolIconSources } from '../hooks/use-tool-icon'
 import useNodeCrud from '../nodes/_base/hooks/use-node-crud'
 import useNodeInfo from '../nodes/_base/hooks/use-node-info'
 import { CodeLanguage } from '../nodes/code/types'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import { BlockEnum } from '../types'
 import Empty from './empty'
+import styles from './panel.module.css'
 import ValueContent from './value-content'
 
-type Props = Readonly<{
+type Props = {
   nodeId: string
   currentNodeVar?: currentVarType
   handleOpenMenu: () => void
   isValueFetching?: boolean
-}>
+}
 
 const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Props) => {
-  const { t } = useTranslation()
-  const bottomPanelWidth = useStore((s) => s.bottomPanelWidth)
+  const { t } = useTranslation(['common', 'workflowDebug', 'appGeneration'])
   const setShowVariableInspectPanel = useStore((s) => s.setShowVariableInspectPanel)
   const setCurrentFocusNodeId = useStore((s) => s.setCurrentFocusNodeId)
-  const toolIcon = useToolIcon(currentNodeVar?.nodeData)
+  const toolIcons = useToolIconSources(currentNodeVar?.nodeData)
   const isTruncated = currentNodeVar?.var.is_truncated
   const fullContent = currentNodeVar?.var.full_content
 
@@ -51,12 +51,12 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
 
   const handleValueChange = (varId: string, value: any) => {
     if (!currentNodeVar) return
-    editInspectVarValue(currentNodeVar.nodeId, varId, value)
+    void editInspectVarValue(currentNodeVar.nodeId, varId, value).catch(noop)
   }
 
   const resetValue = () => {
     if (!currentNodeVar) return
-    resetToLastRunVar(currentNodeVar.nodeId, currentNodeVar.var.id)
+    void resetToLastRunVar(currentNodeVar.nodeId, currentNodeVar.var.id).catch(noop)
   }
 
   const handleClose = () => {
@@ -78,7 +78,8 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
     return String(value)
   }
 
-  const configsMap = useHooksStore((s) => s.configsMap)
+  const resource = useAtomValue(editorResourceAtom)
+  const resourceId = getEditorResourceId(resource)
   const { eventEmitter } = useEventEmitterContextContext()
   const { handleNodeSelect } = useNodesInteractions()
   const { node } = useNodeInfo(nodeId)
@@ -86,22 +87,24 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
   const blockType = node?.data?.type
   const isCodeBlock = blockType === BlockEnum.Code
   const canShowPromptGenerator = [BlockEnum.LLM, BlockEnum.Code].includes(blockType)
+  const promptTemplate = node?.data?.prompt_template
+  const llmPromptText = Array.isArray(promptTemplate)
+    ? (promptTemplate[0]?.text ?? '')
+    : (promptTemplate?.text ?? '')
+  const codeText = node?.data?.code
   const currentPrompt = useMemo(() => {
     if (!canShowPromptGenerator) return ''
-    if (blockType === BlockEnum.LLM)
-      return node?.data?.prompt_template?.text || node?.data?.prompt_template?.[0].text
+    if (blockType === BlockEnum.LLM) return llmPromptText
 
-    if (blockType === BlockEnum.Code) return node?.data?.code
-  }, [canShowPromptGenerator])
+    if (blockType === BlockEnum.Code) return codeText
+  }, [canShowPromptGenerator, blockType, llmPromptText, codeText])
 
-  const [
-    isShowPromptGenerator,
-    { setTrue: doShowPromptGenerator, setFalse: handleHidePromptGenerator },
-  ] = useBoolean(false)
+  const [isShowPromptGenerator, setIsShowPromptGenerator] = useState(false)
+  const handleHidePromptGenerator = useCallback(() => setIsShowPromptGenerator(false), [])
   const handleShowPromptGenerator = useCallback(() => {
     handleNodeSelect(nodeId)
-    doShowPromptGenerator()
-  }, [doShowPromptGenerator, handleNodeSelect, nodeId])
+    setIsShowPromptGenerator(true)
+  }, [handleNodeSelect, nodeId])
 
   const handleUpdatePrompt = useCallback(
     (res: GenRes) => {
@@ -124,10 +127,10 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
         type: PROMPT_EDITOR_UPDATE_VALUE_BY_EVENT_EMITTER,
         instanceId: `${nodeId}-chat-workflow-llm-prompt-editor`,
         payload: res.modified,
-      } as any)
+      })
       handleHidePromptGenerator()
     },
-    [setInputs, blockType, nodeId, node?.data, handleHidePromptGenerator],
+    [setInputs, blockType, nodeId, node?.data, eventEmitter, handleHidePromptGenerator],
   )
 
   const displaySchemaType = currentNodeVar?.var.schemaType
@@ -138,15 +141,13 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
     <div className={cn('flex h-full flex-col')}>
       {/* header */}
       <div className="flex shrink-0 items-center justify-between gap-1 px-2 pt-2">
-        {bottomPanelWidth < 488 && (
-          <IconButton
-            aria-label={t(($) => $['debug.variableInspect.title'], { ns: 'workflow' })}
-            className="shrink-0"
-            onClick={handleOpenMenu}
-          >
-            <span aria-hidden className="i-ri-menu-line size-4" />
-          </IconButton>
-        )}
+        <IconButton
+          aria-label={t(($) => $['debug.variableInspect.title'], { ns: 'workflowDebug' })}
+          className={styles.menuTrigger}
+          onClick={handleOpenMenu}
+        >
+          <span aria-hidden className="i-ri-menu-line size-4" />
+        </IconButton>
         <div className="flex w-0 grow items-center gap-1">
           {currentNodeVar?.var && (
             <>
@@ -158,7 +159,7 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
                 ] as VarInInspectType[]
               ).includes(currentNodeVar.nodeType as VarInInspectType) && (
                 <VariableIconWithColor
-                  variableCategory={currentNodeVar.nodeType as VarInInspectType}
+                  variableCategory={currentNodeVar.nodeType}
                   className="size-4"
                 />
               )}
@@ -170,7 +171,7 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
                       className="shrink-0"
                       type={currentNodeVar.nodeType as BlockEnum}
                       size="xs"
-                      toolIcon={toolIcon}
+                      {...toolIcons}
                     />
                     <div className="shrink-0 system-sm-regular text-text-secondary">
                       {currentNodeVar.title}
@@ -184,7 +185,7 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
               >
                 {currentNodeVar.var.name}
               </div>
-              <div className="ml-1 shrink-0 space-x-2 system-xs-medium text-text-tertiary">
+              <div className="ms-1 shrink-0 space-x-2 system-xs-medium text-text-tertiary">
                 <span>{`${currentNodeVar.var.value_type}${displaySchemaType}`}</span>
                 {isTruncated && (
                   <>
@@ -206,19 +207,23 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
                 <Tooltip>
                   <TooltipTrigger
                     render={
-                      <div
-                        className="cursor-pointer rounded-md p-1 hover:bg-state-accent-active"
+                      <button
+                        type="button"
+                        aria-label={t(($) => $['generate.optimizePromptTooltip'], {
+                          ns: 'appGeneration',
+                        })}
+                        className="rounded-md p-1 hover:bg-state-accent-active focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                         onClick={handleShowPromptGenerator}
                       >
                         <span
                           aria-hidden
                           className="i-ri-sparkling-fill size-4 text-components-input-border-active-prompt-1"
                         />
-                      </div>
+                      </button>
                     }
                   />
                   <TooltipContent>
-                    {t(($) => $['generate.optimizePromptTooltip'], { ns: 'appDebug' })}
+                    {t(($) => $['generate.optimizePromptTooltip'], { ns: 'appGeneration' })}
                   </TooltipContent>
                 </Tooltip>
               )}
@@ -228,32 +233,30 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
                     render={
                       <a
                         aria-label={t(($) => $['debug.variableInspect.exportToolTip'], {
-                          ns: 'workflow',
+                          ns: 'workflowDebug',
                         })}
                         href={fullContent?.download_url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className={buttonVariants({
-                          variant: 'ghost',
-                          size: 'small',
-                          className:
-                            'size-6 rounded-lg p-0 text-text-tertiary hover:bg-state-base-hover hover:text-text-secondary',
-                        })}
+                        className={iconButtonVariants({ size: 'md' })}
                       >
                         <span aria-hidden className="i-ri-file-download-fill size-4" />
                       </a>
                     }
                   />
                   <TooltipContent>
-                    {t(($) => $['debug.variableInspect.exportToolTip'], { ns: 'workflow' })}
+                    {t(($) => $['debug.variableInspect.exportToolTip'], { ns: 'workflowDebug' })}
                   </TooltipContent>
                 </Tooltip>
               )}
               {!isTruncated && currentNodeVar.var.edited && (
                 <Badge>
-                  <span className="mr-[4.5px] ml-[2.5px] h-0.75 w-0.75 rounded-sm bg-text-accent-secondary"></span>
-                  <span className="system-2xs-semibold-uupercase">
-                    {t(($) => $['debug.variableInspect.edited'], { ns: 'workflow' })}
+                  <span
+                    aria-hidden
+                    className="ms-[2.5px] me-[4.5px] h-0.75 w-0.75 rounded-sm bg-text-accent-secondary"
+                  />
+                  <span>
+                    {t(($) => $['debug.variableInspect.edited'], { ns: 'workflowDebug' })}
                   </span>
                 </Badge>
               )}
@@ -265,7 +268,7 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
                       render={
                         <IconButton
                           aria-label={t(($) => $['debug.variableInspect.reset'], {
-                            ns: 'workflow',
+                            ns: 'workflowDebug',
                           })}
                           onClick={resetValue}
                         >
@@ -274,7 +277,7 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
                       }
                     />
                     <TooltipContent>
-                      {t(($) => $['debug.variableInspect.reset'], { ns: 'workflow' })}
+                      {t(($) => $['debug.variableInspect.reset'], { ns: 'workflowDebug' })}
                     </TooltipContent>
                   </Tooltip>
                 )}
@@ -286,7 +289,7 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
                       render={
                         <IconButton
                           aria-label={t(($) => $['debug.variableInspect.resetConversationVar'], {
-                            ns: 'workflow',
+                            ns: 'workflowDebug',
                           })}
                           onClick={handleClear}
                         >
@@ -296,7 +299,7 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
                     />
                     <TooltipContent>
                       {t(($) => $['debug.variableInspect.resetConversationVar'], {
-                        ns: 'workflow',
+                        ns: 'workflowDebug',
                       })}
                     </TooltipContent>
                   </Tooltip>
@@ -319,7 +322,7 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
         {!currentNodeVar?.var && <Empty />}
         {isValueFetching && (
           <div className="flex h-full items-center justify-center">
-            <Loading />
+            <LoadingPlaceholder />
           </div>
         )}
         {currentNodeVar?.var && !isValueFetching && (
@@ -335,9 +338,9 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
         (isCodeBlock ? (
           <GetCodeGeneratorResModal
             isShow
-            mode={AppModeEnum.CHAT}
+            modelMode="chat"
             onClose={handleHidePromptGenerator}
-            flowId={configsMap?.flowId || ''}
+            flowId={resourceId || ''}
             nodeId={nodeId}
             currentCode={currentPrompt}
             codeLanguages={node?.data?.code_languages || CodeLanguage.python3}
@@ -345,11 +348,11 @@ const Right = ({ nodeId, currentNodeVar, handleOpenMenu, isValueFetching }: Prop
           />
         ) : (
           <GetAutomaticResModal
-            mode={AppModeEnum.CHAT}
+            modelMode="chat"
             isShow
             onClose={handleHidePromptGenerator}
             onFinished={handleUpdatePrompt}
-            flowId={configsMap?.flowId || ''}
+            flowId={resourceId || ''}
             nodeId={nodeId}
             currentPrompt={currentPrompt}
           />

@@ -2,7 +2,7 @@ import type { AgentLogItem, AgentLogItemWithChildren, NodeTracing } from '@/type
 import { cloneDeep } from 'es-toolkit/object'
 import { BlockEnum } from '@/app/components/workflow/types'
 
-const supportedAgentLogNodes = [BlockEnum.Agent, BlockEnum.Tool]
+const supportedAgentLogNodes: BlockEnum[] = [BlockEnum.Agent, BlockEnum.Tool]
 
 const remove = (node: AgentLogItemWithChildren, removeId: string) => {
   let { children } = node
@@ -103,7 +103,7 @@ const listToTree = (logs: AgentLogItem[]) => {
   itemsById.forEach((item) => {
     const hasParent = !!item.parent_id
     if (!hasParent) {
-      const itemId = item.message_id || (item as any).id
+      const itemId = item.message_id || item.id
       const children = childrenById.get(itemId)
       if (children && children.length > 0) item.children = children
 
@@ -113,7 +113,7 @@ const listToTree = (logs: AgentLogItem[]) => {
 
   // Add children property to all items that have children
   itemsById.forEach((item) => {
-    const itemId = item.message_id || (item as any).id
+    const itemId = item.message_id || item.id
     const children = childrenById.get(itemId)
     if (children && children.length > 0) item.children = children
   })

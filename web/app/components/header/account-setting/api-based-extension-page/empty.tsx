@@ -1,9 +1,10 @@
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { useDocLink } from '@/context/i18n'
 
 export function Empty() {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common'])
   const docLink = useDocLink()
 
   return (
@@ -21,15 +22,13 @@ export function Empty() {
         <div className="system-xs-regular text-text-primary">
           {t(($) => $['apiBasedExtension.title'], { ns: 'common' })}
         </div>
-        <a
-          className="flex items-center gap-1 system-xs-regular text-text-accent"
+        <TextLink
+          className="system-xs-regular"
           href={docLink('/use-dify/workspace/api-extension/api-extension')}
           target="_blank"
-          rel="noopener noreferrer"
         >
           {t(($) => $['apiBasedExtension.link'], { ns: 'common' })}
-          <span aria-hidden className="i-ri-external-link-line size-3" />
-        </a>
+        </TextLink>
       </div>
     </div>
   )

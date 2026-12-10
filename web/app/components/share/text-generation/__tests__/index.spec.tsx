@@ -1,224 +1,267 @@
-import type { TextGenerationRunControl } from '../types'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import type { WebAppEntryState } from '../../webapp-entry'
+import { act, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { onTestFinished } from 'vite-plus/test'
+import { useWebAppStore } from '@/context/web-app-context'
 import { AccessMode } from '@/models/access-control'
+import { AppSourceType, sendCompletionMessage, sendWorkflowMessage } from '@/service/share'
+import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { createChatConfigFixture } from '@/test/fixtures/chat'
+import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
+import { WebAppEntryContext } from '../../webapp-entry'
 import TextGeneration from '../index'
 
-const {
-  mockMode,
-  mockMedia,
-  mockAppStateRef,
-  mockBatchStateRef,
-  sidebarPropsSpy,
-  resultPanelPropsSpy,
-  mockSetIsCallBatchAPI,
-  mockResetBatchExecution,
-  mockHandleRunBatch,
-} = vi.hoisted(() => ({
-  mockMode: { value: 'create' },
-  mockMedia: { value: 'pc' },
-  mockAppStateRef: { value: null as unknown },
-  mockBatchStateRef: { value: null as unknown },
-  sidebarPropsSpy: vi.fn(),
-  resultPanelPropsSpy: vi.fn(),
-  mockSetIsCallBatchAPI: vi.fn(),
-  mockResetBatchExecution: vi.fn(),
-  mockHandleRunBatch: vi.fn(),
-}))
-
-vi.mock('@/hooks/use-breakpoints', () => ({
-  MediaType: {
-    mobile: 'mobile',
-    pc: 'pc',
-    tablet: 'tablet',
-  },
-  default: () => mockMedia.value,
+const { searchParams } = vi.hoisted(() => ({
+  searchParams: new URLSearchParams(),
 }))
 
 vi.mock('@/next/navigation', () => ({
-  useSearchParams: () => ({
-    get: (key: string) => (key === 'mode' ? mockMode.value : null),
+  useSearchParams: () => searchParams,
+  usePathname: () => '/completion/share-code',
+  useParams: () => ({ token: 'share-code' }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}))
+
+vi.mock('@/i18n/client', () => ({ changeLanguage: vi.fn().mockResolvedValue(undefined) }))
+vi.mock('@/app/components/base/amplitude/web-app-event', () => ({ trackWebAppEvent: vi.fn() }))
+
+vi.mock('@/service/share', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/share')>()),
+  fetchSavedMessage: vi.fn().mockResolvedValue({ data: [] }),
+  sendCompletionMessage: vi.fn().mockResolvedValue(undefined),
+  sendWorkflowMessage: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock('react-papaparse', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-papaparse')>()),
+  useCSVDownloader: () => ({
+    CSVDownloader: ({ children }: { children: ReactNode }) => <>{children}</>,
+    Type: { Link: 'link' },
   }),
 }))
 
-vi.mock('@/app/components/base/loading', () => ({
-  default: ({ type }: { type: string }) => <div data-testid="loading-app">{type}</div>,
-}))
+function renderGeneration({
+  ready = true,
+  installed = false,
+  workflow = false,
+  entry = null,
+}: {
+  ready?: boolean
+  installed?: boolean
+  workflow?: boolean
+  entry?: WebAppEntryState | null
+} = {}) {
+  if (ready) {
+    useWebAppStore.setState({
+      appInfo: {
+        app_id: 'app-1',
+        mode: workflow ? 'workflow' : 'completion',
+        custom_config: null,
+        site: { title: 'Generator', description: 'Description', default_language: 'en-US' },
+      },
+      appParams: createChatConfigFixture({
+        user_input_form: [
+          {
+            'text-input': {
+              label: 'Name',
+              variable: 'name',
+              required: true,
+              max_length: 48,
+              default: '',
+              hide: false,
+            },
+          },
+        ],
+      }),
+      webAppAccessMode: AccessMode.PUBLIC,
+    })
+  }
+  return renderWithConsoleQuery(
+    <WebAppEntryContext value={entry}>
+      <TextGeneration isInstalledApp={installed} isWorkflow={workflow} />
+    </WebAppEntryContext>,
+    {
+      systemFeatures: { branding: { enabled: false, workspace_logo: '' } },
+    },
+  )
+}
 
-vi.mock('../hooks/use-text-generation-app-state', () => ({
-  useTextGenerationAppState: () => mockAppStateRef.value,
-}))
-
-vi.mock('../hooks/use-text-generation-batch', () => ({
-  useTextGenerationBatch: () => mockBatchStateRef.value,
-}))
-
-vi.mock('../text-generation-sidebar', () => ({
-  default: (props: {
-    currentTab: string
-    onRunOnceSend: () => void
-    onBatchSend: (data: string[][]) => void
-  }) => {
-    sidebarPropsSpy(props)
-    return (
-      <div data-testid="sidebar">
-        <span data-testid="sidebar-current-tab">{props.currentTab}</span>
-        <button type="button" onClick={props.onRunOnceSend}>
-          run-once
-        </button>
-        <button type="button" onClick={() => props.onBatchSend([['name'], ['Alice']])}>
-          run-batch
-        </button>
-      </div>
-    )
-  },
-}))
-
-vi.mock('../text-generation-result-panel', () => ({
-  default: (props: {
-    allTaskList: unknown[]
-    controlSend: number
-    controlStopResponding: number
-    isShowResultPanel: boolean
-    onRunControlChange: (value: TextGenerationRunControl | null) => void
-    onRunStart: () => void
-  }) => {
-    resultPanelPropsSpy(props)
-    return (
-      <div data-testid="result-panel">
-        <span data-testid="show-result">{props.isShowResultPanel ? 'shown' : 'hidden'}</span>
-        <span data-testid="control-send">{String(props.controlSend)}</span>
-        <span data-testid="control-stop">{String(props.controlStopResponding)}</span>
-        <span data-testid="task-count">{String(props.allTaskList.length)}</span>
-        <button
-          type="button"
-          onClick={() => props.onRunControlChange({ isStopping: false, onStop: vi.fn() })}
-        >
-          set-run-control
-        </button>
-        <button type="button" onClick={props.onRunStart}>
-          start-run
-        </button>
-      </div>
-    )
-  },
-}))
-
-const createAppState = (overrides: Record<string, unknown> = {}) => ({
-  accessMode: AccessMode.PUBLIC,
-  appId: 'app-1',
-  appSourceType: 'webApp',
-  customConfig: {
-    remove_webapp_brand: false,
-    replace_webapp_logo: '',
-  },
-  handleRemoveSavedMessage: vi.fn(),
-  handleSaveMessage: vi.fn(),
-  moreLikeThisConfig: { enabled: true },
-  promptConfig: {
-    prompt_template: '',
-    prompt_variables: [{ key: 'name', name: 'Name', type: 'string', required: true }],
-  },
-  savedMessages: [],
-  siteInfo: {
-    title: 'Generator',
-    description: 'Description',
-  },
-  systemFeatures: {},
-  textToSpeechConfig: { enabled: true },
-  visionConfig: { enabled: false },
-  ...overrides,
-})
-
-const createBatchState = (overrides: Record<string, unknown> = {}) => ({
-  allFailedTaskList: [],
-  allSuccessTaskList: [],
-  allTaskList: [],
-  allTasksRun: true,
-  controlRetry: 0,
-  exportRes: [],
-  handleCompleted: vi.fn(),
-  handleRetryAllFailedTask: vi.fn(),
-  handleRunBatch: (data: string[][], options: { onStart: () => void }) => {
-    mockHandleRunBatch(data, options)
-    options.onStart()
-    return true
-  },
-  isCallBatchAPI: false,
-  noPendingTask: true,
-  resetBatchExecution: () => mockResetBatchExecution(),
-  setIsCallBatchAPI: (value: boolean) => mockSetIsCallBatchAPI(value),
-  showTaskList: [],
-  ...overrides,
+beforeEach(() => {
+  searchParams.delete('mode')
+  window.history.replaceState({}, '', '/')
 })
 
 describe('TextGeneration', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
-    vi.useFakeTimers()
-    mockMode.value = 'create'
-    mockMedia.value = 'pc'
-    mockAppStateRef.value = createAppState()
-    mockBatchStateRef.value = createBatchState()
+    useWebAppStore.setState(useWebAppStore.getInitialState(), true)
+    const stopGuard = guardUnexpectedFetch()
+    onTestFinished(stopGuard)
   })
 
-  afterEach(() => {
-    vi.useRealTimers()
+  it('shows loading until app metadata is ready', () => {
+    renderGeneration({ ready: false })
+    expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
   })
 
-  it('should render the loading state until app state is ready', () => {
-    mockAppStateRef.value = createAppState({ appId: '', siteInfo: null, promptConfig: null })
-
-    render(<TextGeneration />)
-
-    expect(screen.getByTestId('loading-app')).toHaveTextContent('app')
-  })
-
-  it('should fall back to create mode for unsupported query params', () => {
-    mockMode.value = 'unsupported'
-
-    render(<TextGeneration isInstalledApp />)
-
-    expect(screen.getByTestId('sidebar-current-tab')).toHaveTextContent('create')
-    expect(sidebarPropsSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        currentTab: 'create',
-        isInstalledApp: true,
-        isPC: true,
-      }),
+  it('falls back to the create tab for an unsupported mode in an installed app', async () => {
+    searchParams.set('mode', 'unsupported')
+    renderGeneration({ installed: true })
+    expect(
+      await screen.findByRole('tab', { name: 'share.generation.tabs.create' }),
+    ).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('textbox', { name: 'Name' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'share.generation.tabs.batch' })).toHaveAttribute(
+      'aria-selected',
+      'false',
     )
   })
 
-  it('should orchestrate a run-once request and reveal the result panel', async () => {
-    render(<TextGeneration />)
-
-    fireEvent.click(screen.getByRole('button', { name: 'run-once' }))
-
+  it('runs the entered inputs and displays the streamed completion', async () => {
+    const user = userEvent.setup()
+    renderGeneration()
+    await user.type(await screen.findByRole('textbox', { name: 'Name' }), 'Alice')
+    await user.click(screen.getByRole('button', { name: 'share.generation.run' }))
+    await waitFor(() =>
+      expect(sendCompletionMessage).toHaveBeenCalledWith(
+        { inputs: { name: 'Alice' } },
+        expect.any(Object),
+        AppSourceType.webApp,
+        'app-1',
+      ),
+    )
+    expect(screen.getByRole('progressbar', { name: 'common.loading' })).toBeInTheDocument()
+    const handlers = vi.mocked(sendCompletionMessage).mock.calls[0]![1]
     act(() => {
-      vi.runAllTimers()
+      handlers.onData?.('Hello Alice', false, { messageId: 'message-1', taskId: 'task-1' })
+      void handlers.onCompleted?.()
     })
-
-    expect(mockSetIsCallBatchAPI).toHaveBeenCalledWith(false)
-    expect(mockResetBatchExecution).toHaveBeenCalledTimes(1)
-    expect(screen.getByTestId('show-result')).toHaveTextContent('shown')
-    expect(Number(screen.getByTestId('control-send').textContent)).toBeGreaterThan(0)
+    expect(await screen.findByText('Hello Alice')).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
   })
 
-  it('should orchestrate batch runs through the batch hook and expose the result panel', async () => {
-    mockMode.value = 'batch'
-
-    render(<TextGeneration />)
-
-    fireEvent.click(screen.getByRole('button', { name: 'run-batch' }))
-
-    act(() => {
-      vi.runAllTimers()
-    })
-
-    expect(mockHandleRunBatch).toHaveBeenCalledWith(
-      [['name'], ['Alice']],
-      expect.objectContaining({ onStart: expect.any(Function) }),
+  it('runs accepted CSV rows through the batch owner and renders their results', async () => {
+    const user = userEvent.setup()
+    searchParams.set('mode', 'batch')
+    renderGeneration()
+    const batch = await screen.findByRole('tabpanel', { name: 'share.generation.tabs.batch' })
+    await user.upload(
+      batch.querySelector<HTMLInputElement>('input[type="file"]')!,
+      new File(['Name\nAlice'], 'rows.csv', { type: 'text/csv' }),
     )
-    expect(screen.getByTestId('show-result')).toHaveTextContent('shown')
-    expect(Number(screen.getByTestId('control-stop').textContent)).toBeGreaterThan(0)
+    await waitFor(() =>
+      expect(within(batch).getByRole('button', { name: 'share.generation.run' })).toBeEnabled(),
+    )
+    await user.click(within(batch).getByRole('button', { name: 'share.generation.run' }))
+    await waitFor(() =>
+      expect(sendCompletionMessage).toHaveBeenCalledWith(
+        { inputs: { name: 'Alice' } },
+        expect.any(Object),
+        AppSourceType.webApp,
+        'app-1',
+      ),
+    )
+    expect(screen.getByText('share.generation.executions:{"num":1}')).toBeInTheDocument()
+    const handlers = vi.mocked(sendCompletionMessage).mock.calls[0]![1]
+    act(() => {
+      handlers.onData?.('Batch result for Alice', false, {
+        messageId: 'message-1',
+        taskId: 'task-1',
+      })
+      void handlers.onCompleted?.()
+    })
+    expect(await screen.findByText('Batch result for Alice')).toBeInTheDocument()
+    expect(within(batch).getByRole('button', { name: 'share.generation.run' })).toBeEnabled()
+  })
+})
+
+describe('Workflow connections entry', () => {
+  it('requires explicit connection confirmation and only persists the checked selection with a real Workflow run', async () => {
+    window.history.replaceState({}, '', '/workflow/share-code')
+    const user = userEvent.setup()
+    const id = '11111111-1111-4111-8111-111111111111'
+    const revision = '22222222-2222-4222-8222-222222222222'
+    const checkedRevision = '33333333-3333-4333-8333-333333333333'
+    const connection = {
+      id,
+      name: 'Personal GitHub',
+      provider: 'langgenius/github/github',
+      account_label: null,
+      credential_type: 'api-key',
+      credential_status: 'connected',
+      expires_at: null,
+      created_at: 1,
+      updated_at: 1,
+      last_active_at: 1,
+    }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const request = new Request(input, init)
+      const path = new URL(request.url).pathname
+      if (path.endsWith('/connections/configuration'))
+        return Response.json({ connections: { source: connection } })
+      if (path.endsWith('/connections/preflight'))
+        return Response.json({
+          connection_revision: checkedRevision,
+          ready: true,
+          connections: [{ node_id: 'source', connection_id: id, status: 'connected', check: null }],
+        })
+      if (path.endsWith('/connections'))
+        return Response.json({ data: [connection], has_more: false, next_cursor: null })
+      throw new Error(`Unexpected request: ${request.method} ${path}`)
+    })
+    renderGeneration({
+      workflow: true,
+      entry: {
+        status: 'connections-pending',
+        account: 'authenticated',
+        canRun: false,
+        showSignIn: false,
+        parameters: {
+          account_login_enabled: true,
+          console_web_url: 'https://account.example',
+          allow_anonymous_end_user_auth: false,
+          connection_revision: revision,
+          requires_end_user_connections: true,
+          connection_requirements: [
+            {
+              node_id: 'source',
+              node_ids: ['source'],
+              provider: connection.provider,
+              provider_label: 'GitHub',
+              verified: false,
+              allowed_credential_types: ['api-key'],
+              plugin_unique_identifier: 'langgenius/github:1.0.0@digest',
+              title: 'Research',
+              purpose: 'Look up repositories',
+              icon: '/github.svg',
+              icon_dark: null,
+            },
+          ],
+        },
+      },
+    })
+    const start = await screen.findByRole('button', {
+      name: 'share.connections.setup.startUsingApp',
+    })
+    await waitFor(() => expect(start).toBeEnabled())
+    expect(sendWorkflowMessage).not.toHaveBeenCalled()
+    expect(screen.queryByRole('textbox', { name: 'Name' })).not.toBeInTheDocument()
+    await user.click(start)
+    expect(sendWorkflowMessage).not.toHaveBeenCalled()
+    await user.type(await screen.findByRole('textbox', { name: 'Name' }), 'Alice')
+    await user.click(screen.getByRole('button', { name: 'share.generation.run' }))
+    await waitFor(() =>
+      expect(sendWorkflowMessage).toHaveBeenCalledExactlyOnceWith(
+        {
+          inputs: { name: 'Alice' },
+          connection_revision: checkedRevision,
+          connections: { source: id },
+        },
+        expect.any(Object),
+        AppSourceType.webApp,
+        'app-1',
+      ),
+    )
   })
 })

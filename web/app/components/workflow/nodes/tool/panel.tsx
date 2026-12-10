@@ -1,25 +1,26 @@
-import type { FC } from 'react'
 import type { ToolNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
-import * as React from 'react'
+import { useAtomValue } from 'jotai'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Loading from '@/app/components/base/loading'
-import Field from '@/app/components/workflow/nodes/_base/components/field'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
 import OutputVars, { VarItem } from '@/app/components/workflow/nodes/_base/components/output-vars'
 import StructureOutputItem from '@/app/components/workflow/nodes/_base/components/variable/object-child-tree-panel/show'
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 import { wrapStructuredVarItem } from '@/app/components/workflow/utils/tool'
 import Split from '../_base/components/split'
 import useMatchSchemaType, {
   getMatchedSchemaType,
 } from '../_base/components/variable/use-match-schema-type'
+import { getToolAuthorizationTab } from './authorization-config'
 import ToolForm from './components/tool-form'
 import useConfig from './hooks/use-config'
 
 const i18nPrefix = 'nodes.tool'
 
-const Panel: FC<NodePanelProps<ToolNodeType>> = ({ id, data }) => {
-  const { t } = useTranslation()
+const Panel = ({ id, data }: NodePanelProps<ToolNodeType>) => {
+  const { t } = useTranslation(['workflow'] as const)
   const {
     readOnly,
     inputs,
@@ -36,28 +37,26 @@ const Panel: FC<NodePanelProps<ToolNodeType>> = ({ id, data }) => {
     currTool,
   } = useConfig(id, data)
 
-  const [collapsed, setCollapsed] = React.useState(false)
-  const pipelineId = useStore((s) => s.pipelineId)
+  const [collapsed, setCollapsed] = useState(false)
+  const resourceKind = useAtomValue(editorResourceKindAtom)
   const setShowInputFieldPanel = useStore((s) => s.setShowInputFieldPanel)
   const { schemaTypeDefinitions } = useMatchSchemaType()
+  const showToolForm = !isShowAuthBtn || getToolAuthorizationTab(inputs) !== 'workspace-auth'
 
   if (isLoading) {
     return (
       <div className="flex h-50 items-center justify-center">
-        <Loading />
+        <LoadingPlaceholder />
       </div>
     )
   }
 
   return (
     <div className="pt-2">
-      {!isShowAuthBtn && (
+      {showToolForm && (
         <div className="relative">
           {toolInputVarSchema.length > 0 && (
-            <Field
-              className="px-4"
-              title={t(($) => $[`${i18nPrefix}.inputVars`], { ns: 'workflow' })}
-            >
+            <div className="px-4">
               <ToolForm
                 readOnly={readOnly}
                 nodeId={id}
@@ -66,10 +65,10 @@ const Panel: FC<NodePanelProps<ToolNodeType>> = ({ id, data }) => {
                 onChange={setInputVar}
                 currentProvider={currCollection}
                 currentTool={currTool}
-                showManageInputField={!!pipelineId}
+                showManageInputField={resourceKind === 'knowledge-pipeline'}
                 onManageInputField={() => setShowInputFieldPanel?.(true)}
               />
-            </Field>
+            </div>
           )}
 
           {toolInputVarSchema.length > 0 && toolSettingSchema.length > 0 && (
@@ -89,6 +88,8 @@ const Panel: FC<NodePanelProps<ToolNodeType>> = ({ id, data }) => {
                   schema={toolSettingSchema as any}
                   value={toolSettingValue}
                   onChange={setToolSettingValue}
+                  currentProvider={currCollection}
+                  currentTool={currTool}
                 />
               </OutputVars>
               <Split />
@@ -146,4 +147,4 @@ const Panel: FC<NodePanelProps<ToolNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

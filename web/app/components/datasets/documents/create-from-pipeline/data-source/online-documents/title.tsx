@@ -1,4 +1,4 @@
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type TitleProps = {
@@ -6,7 +6,7 @@ type TitleProps = {
 }
 
 const Title = ({ name }: TitleProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetPipeline'])
 
   return (
     <div className="px-1.25 py-1 system-sm-medium text-text-secondary">
@@ -15,4 +15,4 @@ const Title = ({ name }: TitleProps) => {
   )
 }
 
-export default React.memo(Title)
+export default memo(Title)

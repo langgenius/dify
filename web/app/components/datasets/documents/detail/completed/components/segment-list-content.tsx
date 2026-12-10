@@ -1,33 +1,37 @@
 'use client'
-import type { FC } from 'react'
-import type { ChildChunkDetail, SegmentDetailModel } from '@/models/datasets'
+import type {
+  ChildChunkResponse,
+  SegmentResponse,
+} from '@dify/contracts/api/console/datasets/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
 import ChildSegmentList from '../child-segment-list'
 import SegmentCard from '../segment-card'
 import SegmentList from '../segment-list'
 
 type FullDocModeContentProps = {
-  segments: SegmentDetailModel[]
-  childSegments: ChildChunkDetail[]
+  segments: SegmentResponse[]
+  childSegments: ChildChunkResponse[]
   isLoadingSegmentList: boolean
   isLoadingChildSegmentList: boolean
+  isPlaceholderChildSegmentList?: boolean
   currSegmentId?: string
-  onClickCard: (detail: SegmentDetailModel, isEditMode?: boolean) => void
+  onClickCard: (detail: SegmentResponse, isEditMode?: boolean) => void
   onDeleteChildChunk: (segmentId: string, childChunkId: string) => Promise<void>
   handleInputChange: (value: string) => void
   handleAddNewChildChunk: (parentChunkId: string) => void
-  onClickSlice: (detail: ChildChunkDetail) => void
+  onClickSlice: (detail: ChildChunkResponse) => void
   archived?: boolean
   childChunkTotal: number
   inputValue: string
   onClearFilter: () => void
 }
 
-export const FullDocModeContent: FC<FullDocModeContentProps> = ({
+export const FullDocModeContent = ({
   segments,
   childSegments,
   isLoadingSegmentList,
   isLoadingChildSegmentList,
+  isPlaceholderChildSegmentList,
   currSegmentId,
   onClickCard,
   onDeleteChildChunk,
@@ -38,7 +42,7 @@ export const FullDocModeContent: FC<FullDocModeContentProps> = ({
   childChunkTotal,
   inputValue,
   onClearFilter,
-}) => {
+}: FullDocModeContentProps) => {
   const firstSegment = segments[0]
 
   return (
@@ -58,7 +62,7 @@ export const FullDocModeContent: FC<FullDocModeContentProps> = ({
         }}
       />
       <ChildSegmentList
-        parentChunkId={firstSegment?.id!}
+        parentChunkId={firstSegment?.id ?? ''}
         onDelete={onDeleteChildChunk}
         childChunks={childSegments}
         handleInputChange={handleInputChange}
@@ -69,6 +73,7 @@ export const FullDocModeContent: FC<FullDocModeContentProps> = ({
         inputValue={inputValue}
         onClearFilter={onClearFilter}
         isLoading={isLoadingSegmentList || isLoadingChildSegmentList}
+        isPlaceholderData={isPlaceholderChildSegmentList}
       />
     </div>
   )
@@ -78,21 +83,23 @@ type GeneralModeContentProps = {
   segmentListRef: React.RefObject<HTMLDivElement | null>
   embeddingAvailable: boolean
   isLoadingSegmentList: boolean
-  segments: SegmentDetailModel[]
+  isPlaceholderSegmentList?: boolean
+  segments: SegmentResponse[]
   onChangeSwitch: (enable: boolean, segId?: string) => Promise<void>
   onDelete: (segId?: string) => Promise<void>
-  onClickCard: (detail: SegmentDetailModel, isEditMode?: boolean) => void
+  onClickCard: (detail: SegmentResponse, isEditMode?: boolean) => void
   archived?: boolean
   onDeleteChildChunk: (segmentId: string, childChunkId: string) => Promise<void>
   handleAddNewChildChunk: (parentChunkId: string) => void
-  onClickSlice: (detail: ChildChunkDetail) => void
+  onClickSlice: (detail: ChildChunkResponse) => void
   onClearFilter: () => void
 }
 
-export const GeneralModeContent: FC<GeneralModeContentProps> = ({
+export const GeneralModeContent = ({
   segmentListRef,
   embeddingAvailable,
   isLoadingSegmentList,
+  isPlaceholderSegmentList,
   segments,
   onChangeSwitch,
   onDelete,
@@ -102,12 +109,13 @@ export const GeneralModeContent: FC<GeneralModeContentProps> = ({
   handleAddNewChildChunk,
   onClickSlice,
   onClearFilter,
-}) => {
+}: GeneralModeContentProps) => {
   return (
     <SegmentList
       ref={segmentListRef}
       embeddingAvailable={embeddingAvailable}
       isLoading={isLoadingSegmentList}
+      isPlaceholderData={isPlaceholderSegmentList}
       items={segments}
       onChangeSwitch={onChangeSwitch}
       onDelete={onDelete}

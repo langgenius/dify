@@ -1,4 +1,5 @@
 import type { StateCreator } from 'zustand'
+import type { IChatItem } from '@/app/components/base/chat/chat/type'
 
 export type WorkflowContextMenuTarget =
   | { type: 'panel' }
@@ -7,10 +8,14 @@ export type WorkflowContextMenuTarget =
   | { type: 'edge'; edgeId: string }
 
 export type PanelSliceShape = {
+  messageLogItem?: IChatItem & { workflow_run_id: string }
+  setMessageLogItem: (item?: IChatItem) => void
   panelWidth: number
   setPanelWidth: (width: number) => void
   showFeaturesPanel: boolean
   setShowFeaturesPanel: (showFeaturesPanel: boolean) => void
+  checklistOpen: boolean
+  setChecklistOpen: (open: boolean) => void
   showWorkflowVersionHistoryPanel: boolean
   setShowWorkflowVersionHistoryPanel: (showWorkflowVersionHistoryPanel: boolean) => void
   showInputsPanel: boolean
@@ -34,11 +39,23 @@ export type PanelSliceShape = {
 }
 
 export const createPanelSlice: StateCreator<PanelSliceShape> = (set) => ({
+  messageLogItem: undefined,
+  setMessageLogItem: (item) => {
+    if (!item) {
+      set({ messageLogItem: undefined })
+      return
+    }
+    if (item.workflow_run_id) {
+      set({ messageLogItem: { ...item, workflow_run_id: item.workflow_run_id } })
+    }
+  },
   panelWidth: 420,
   setPanelWidth: (width) =>
     set((state) => (state.panelWidth === width ? state : { panelWidth: width })),
   showFeaturesPanel: false,
   setShowFeaturesPanel: (showFeaturesPanel) => set(() => ({ showFeaturesPanel })),
+  checklistOpen: false,
+  setChecklistOpen: (checklistOpen) => set({ checklistOpen }),
   showWorkflowVersionHistoryPanel: false,
   setShowWorkflowVersionHistoryPanel: (showWorkflowVersionHistoryPanel) =>
     set(() => ({ showWorkflowVersionHistoryPanel })),

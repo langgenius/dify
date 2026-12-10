@@ -1,23 +1,21 @@
 'use client'
-import type { FC } from 'react'
 import type { CrawlOptions } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import CheckboxWithLabel from '../base/checkbox-with-label'
 import Field from '../base/field'
 
 const I18N_PREFIX = 'stepOne.website'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   payload: CrawlOptions
   onChange: (payload: CrawlOptions) => void
-}>
+}
 
-const Options: FC<Props> = ({ className = '', payload, onChange }) => {
-  const { t } = useTranslation()
+const Options = ({ className = '', payload, onChange }: Props) => {
+  const { t } = useTranslation(['datasetCreation'])
 
   const handleChange = useCallback(
     (key: keyof CrawlOptions) => {
@@ -53,7 +51,7 @@ const Options: FC<Props> = ({ className = '', payload, onChange }) => {
           value={payload.max_depth}
           onChange={handleChange('max_depth')}
           isNumber
-          tooltip={t(($) => $[`${I18N_PREFIX}.maxDepthTooltip`], { ns: 'datasetCreation' })!}
+          tooltip={t(($) => $[`${I18N_PREFIX}.maxDepthTooltip`], { ns: 'datasetCreation' })}
         />
       </div>
 
@@ -82,4 +80,4 @@ const Options: FC<Props> = ({ className = '', payload, onChange }) => {
     </div>
   )
 }
-export default React.memo(Options)
+export default memo(Options)

@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type {
   FormValue,
   ModelFeatureEnum,
@@ -6,17 +5,19 @@ import type {
 import type { ModelSelectorValue } from '@/app/components/header/account-setting/model-provider-page/model-selector/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent } from '@langgenius/dify-ui/popover'
-import { toast } from '@langgenius/dify-ui/toast'
-import { useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ModelStatusEnum,
   ModelTypeEnum,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { useModelList } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { ModelSettingsTrigger } from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal/model-settings-trigger'
 import { SplitModelSelector } from '@/app/components/header/account-setting/model-provider-page/model-selector'
+import { toast } from '@/app/notifications'
+import { consoleQuery } from '@/service/console'
 import { fetchAndMergeValidCompletionParams } from '@/utils/completion-params'
+import { getErrorMessage } from '@/utils/error-message'
 import LLMParamsPanel from './llm-params-panel'
 import TTSParamsPanel from './tts-params-panel'
 
@@ -40,7 +41,7 @@ type PluginModelValue = Record<string, unknown> & {
   voice?: string
 }
 
-const ModelParameterModal: FC<ModelParameterModalProps> = ({
+const ModelParameterModal = ({
   popupClassName,
   isAdvancedMode,
   value,
@@ -48,9 +49,8 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
   readonly,
   isInWorkflow,
   scope = ModelTypeEnum.textGeneration,
-}) => {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
+}: ModelParameterModalProps) => {
+  const { t } = useTranslation(['common', 'modelProvider'])
   const scopeArray = scope.split('&')
   const scopeFeatures = useMemo((): ModelFeatureEnum[] => {
     if (scopeArray.includes('all')) return []
@@ -69,12 +69,42 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
       .map((item) => item as ModelFeatureEnum)
   }, [scopeArray])
 
-  const { data: textGenerationList } = useModelList(ModelTypeEnum.textGeneration)
-  const { data: textEmbeddingList } = useModelList(ModelTypeEnum.textEmbedding)
-  const { data: rerankList } = useModelList(ModelTypeEnum.rerank)
-  const { data: moderationList } = useModelList(ModelTypeEnum.moderation)
-  const { data: sttList } = useModelList(ModelTypeEnum.speech2text)
-  const { data: ttsList } = useModelList(ModelTypeEnum.tts)
+  const { data: textGenerationList = [] } = useQuery(
+    consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
+      input: { params: { model_type: ModelTypeEnum.textGeneration } },
+      select: (response) => response.data,
+    }),
+  )
+  const { data: textEmbeddingList = [] } = useQuery(
+    consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
+      input: { params: { model_type: ModelTypeEnum.textEmbedding } },
+      select: (response) => response.data,
+    }),
+  )
+  const { data: rerankList = [] } = useQuery(
+    consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
+      input: { params: { model_type: ModelTypeEnum.rerank } },
+      select: (response) => response.data,
+    }),
+  )
+  const { data: moderationList = [] } = useQuery(
+    consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
+      input: { params: { model_type: ModelTypeEnum.moderation } },
+      select: (response) => response.data,
+    }),
+  )
+  const { data: sttList = [] } = useQuery(
+    consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
+      input: { params: { model_type: ModelTypeEnum.speech2text } },
+      select: (response) => response.data,
+    }),
+  )
+  const { data: ttsList = [] } = useQuery(
+    consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryOptions({
+      input: { params: { model_type: ModelTypeEnum.tts } },
+      select: (response) => response.data,
+    }),
+  )
 
   const scopedModelList = useMemo(() => {
     if (scopeArray.includes('all')) {
@@ -140,11 +170,11 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
         const keys = Object.keys(removedDetails || {})
         if (keys.length) {
           toast.warning(
-            `${t(($) => $['modelProvider.parametersInvalidRemoved'], { ns: 'common' })}: ${keys.map((k) => `${k} (${removedDetails[k]})`).join(', ')}`,
+            `${t(($) => $['modelProvider.parametersInvalidRemoved'], { ns: 'modelProvider' })}: ${keys.map((k) => `${k} (${removedDetails[k]})`).join(', ')}`,
           )
         }
-      } catch {
-        toast.error(t(($) => $.error, { ns: 'common' }))
+      } catch (error) {
+        toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
       }
     }
 
@@ -154,7 +184,7 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
       model_type,
       ...(model_type === ModelTypeEnum.textGeneration
         ? {
-            mode: targetModelItem?.model_properties.mode as string,
+            mode: targetModelItem?.model_properties.mode,
             completion_params: nextCompletionParams,
           }
         : {}),
@@ -184,13 +214,7 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
     value?.provider && value.model ? { provider: value.provider, model: value.model } : undefined
   const hasSelectedModel = !!selectedModel
   return (
-    <Popover
-      open={open}
-      onOpenChange={(newOpen) => {
-        if (readonly && newOpen) return
-        setOpen(newOpen)
-      }}
-    >
+    <Popover>
       <div className="relative">
         <div className="isolate flex h-8 min-w-74 items-center gap-px rounded-lg">
           <SplitModelSelector
@@ -207,9 +231,10 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
           />
         </div>
         <PopoverContent
-          placement={isInWorkflow ? 'left' : 'bottom-end'}
+          side={isInWorkflow ? 'left' : 'bottom'}
+          align={isInWorkflow ? 'center' : 'end'}
           sideOffset={4}
-          popupClassName={cn(popupClassName, 'w-97.25 rounded-2xl')}
+          className={cn(popupClassName, 'w-97.25 rounded-2xl')}
         >
           <div className="max-h-105 overflow-y-auto p-4 pt-3">
             {currentModel?.model_type === ModelTypeEnum.textGeneration && selectedModel && (

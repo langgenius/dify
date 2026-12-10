@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { HeaderItem } from '../headers-input'
 import { useTranslation } from 'react-i18next'
 import HeadersInput from '../headers-input'
@@ -10,8 +9,8 @@ type HeadersSectionProps = {
   isCreate: boolean
 }
 
-const HeadersSection: FC<HeadersSectionProps> = ({ headers, onHeadersChange, isCreate }) => {
-  const { t } = useTranslation()
+const HeadersSection = ({ headers, onHeadersChange, isCreate }: HeadersSectionProps) => {
+  const { t } = useTranslation(['tools'])
 
   return (
     <div>

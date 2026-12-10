@@ -1,29 +1,29 @@
 'use client'
-import type { FC } from 'react'
 import type { KeyValue } from '../../../types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
-  SelectContent,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '@/app/components/workflow/types'
 import VarReferencePicker from '../../../../_base/components/variable/var-reference-picker'
 import InputItem from './input-item'
-// import Input from '@/app/components/base/input'
 
 const i18nPrefix = 'nodes.http'
 
-type Props = Readonly<{
+type Props = {
   instanceId: string
   className?: string
   nodeId: string
@@ -37,9 +37,9 @@ type Props = Readonly<{
   isSupportFile?: boolean
   keyNotSupportVar?: boolean
   insertVarTipToLeft?: boolean
-}>
+}
 
-const KeyValueItem: FC<Props> = ({
+const KeyValueItem = ({
   instanceId,
   className,
   nodeId,
@@ -53,8 +53,8 @@ const KeyValueItem: FC<Props> = ({
   isSupportFile,
   keyNotSupportVar,
   insertVarTipToLeft,
-}) => {
-  const { t } = useTranslation()
+}: Props) => {
+  const { t } = useTranslation(['workflowIntegrations'])
   const hasValuePayload = payload.type === 'file' ? !!payload.file?.length : !!payload.value
 
   const handleChange = useCallback(
@@ -80,18 +80,20 @@ const KeyValueItem: FC<Props> = ({
   )
 
   const filterOnlyFileVariable = (varPayload: Var) => {
-    return [VarType.file, VarType.arrayFile].includes(varPayload.type)
+    const fileVariableTypes: readonly VarType[] = [VarType.file, VarType.arrayFile]
+
+    return fileVariableTypes.includes(varPayload.type)
   }
 
-  const handleValueContainerClick = useCallback(() => {
-    if (isLastItem && hasValuePayload) onAdd()
-  }, [hasValuePayload, isLastItem, onAdd])
+  const handleValueContainerFocus = useCallback(() => {
+    if (!readonly && isLastItem && hasValuePayload) onAdd()
+  }, [hasValuePayload, isLastItem, onAdd, readonly])
 
   return (
     // group class name is for hover row show remove button
     <div className={cn(className, 'group flex min-h-7 border-t border-divider-regular')}>
       <div
-        className={cn('shrink-0 border-r border-divider-regular', isSupportFile ? 'w-35' : 'w-1/2')}
+        className={cn('shrink-0 border-e border-divider-regular', isSupportFile ? 'w-35' : 'w-1/2')}
       >
         {!keyNotSupportVar ? (
           <InputItem
@@ -100,45 +102,51 @@ const KeyValueItem: FC<Props> = ({
             value={payload.key}
             onChange={handleChange('key')}
             hasRemove={false}
-            placeholder={t(($) => $[`${i18nPrefix}.key`], { ns: 'workflow' })!}
+            placeholder={t(($) => $[`${i18nPrefix}.key`], { ns: 'workflowIntegrations' })}
             readOnly={readonly}
             insertVarTipToLeft={insertVarTipToLeft}
           />
         ) : (
           <input
-            className="appearance-none rounded-none border-none bg-transparent system-sm-regular outline-hidden hover:bg-components-input-bg-hover focus:bg-gray-100! focus:ring-0"
+            className="appearance-none rounded-none border-none bg-transparent system-sm-regular text-text-primary outline-hidden placeholder:text-components-input-text-placeholder hover:bg-components-input-bg-hover focus:bg-components-input-bg-active!"
             value={payload.key}
             onChange={(e) => handleChange('key')(e.target.value)}
           />
         )}
       </div>
       {isSupportFile && (
-        <div className="w-17.5 shrink-0 border-r border-divider-regular">
+        <div className="w-17.5 shrink-0 border-e border-divider-regular">
           <Select
             value={payload.type ?? 'text'}
             onValueChange={(value) => value && handleChange('type')(value)}
             readOnly={readonly}
           >
             <SelectTrigger
-              aria-label={t(($) => $[`${i18nPrefix}.type`], { ns: 'workflow' })}
+              aria-label={t(($) => $[`${i18nPrefix}.type`], { ns: 'workflowIntegrations' })}
               className="h-7 rounded-none bg-transparent text-text-primary hover:bg-state-base-hover focus-visible:bg-state-base-hover data-popup-open:bg-state-base-hover"
             >
               <SelectValue />
             </SelectTrigger>
-            <SelectContent popupClassName="w-[80px]" listClassName="min-w-0">
-              <SelectItem value="text">
-                <SelectItemText>text</SelectItemText>
-                <SelectItemIndicator />
-              </SelectItem>
-              <SelectItem value="file">
-                <SelectItemText>file</SelectItemText>
-                <SelectItemIndicator />
-              </SelectItem>
-            </SelectContent>
+            <SelectPortal>
+              <SelectPositioner>
+                <SelectPopup className="w-20">
+                  <SelectList className="min-w-0">
+                    <SelectItem value="text">
+                      <SelectItemText>text</SelectItemText>
+                      <SelectItemIndicator />
+                    </SelectItem>
+                    <SelectItem value="file">
+                      <SelectItemText>file</SelectItemText>
+                      <SelectItemIndicator />
+                    </SelectItem>
+                  </SelectList>
+                </SelectPopup>
+              </SelectPositioner>
+            </SelectPortal>
           </Select>
         </div>
       )}
-      <div className={cn(isSupportFile ? 'grow' : 'w-1/2')} onClick={handleValueContainerClick}>
+      <div className={cn(isSupportFile ? 'grow' : 'w-1/2')} onFocus={handleValueContainerFocus}>
         {isSupportFile && payload.type === 'file' ? (
           <VarReferencePicker
             nodeId={nodeId}
@@ -157,7 +165,7 @@ const KeyValueItem: FC<Props> = ({
             onChange={handleChange('value')}
             hasRemove={!readonly && canRemove}
             onRemove={onRemove}
-            placeholder={t(($) => $[`${i18nPrefix}.value`], { ns: 'workflow' })!}
+            placeholder={t(($) => $[`${i18nPrefix}.value`], { ns: 'workflowIntegrations' })}
             readOnly={readonly}
             isSupportFile={isSupportFile}
             insertVarTipToLeft={insertVarTipToLeft}
@@ -167,4 +175,4 @@ const KeyValueItem: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(KeyValueItem)
+export default memo(KeyValueItem)

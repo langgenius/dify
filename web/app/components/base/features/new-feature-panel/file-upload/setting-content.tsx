@@ -2,8 +2,7 @@ import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import type { UploadFileSetting } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import { FILE_EXTS } from '@/app/components/base/prompt-editor/constants'
@@ -16,7 +15,7 @@ type SettingContentProps = {
   onChange?: OnFeaturesChange
 }
 const SettingContent = ({ imageUpload, onClose, onChange }: SettingContentProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'fileUpload'])
   const featuresStore = useFeaturesStore()
   const file = useFeatures((state) => state.features.file)
   const fileSettingPayload = useMemo(() => {
@@ -55,13 +54,13 @@ const SettingContent = ({ imageUpload, onClose, onChange }: SettingContentProps)
       <div className="mb-4 flex items-center justify-between">
         <div className="system-xl-semibold text-text-primary">
           {!imageUpload
-            ? t(($) => $['feature.fileUpload.modalTitle'], { ns: 'appDebug' })
-            : t(($) => $['feature.imageUpload.modalTitle'], { ns: 'appDebug' })}
+            ? t(($) => $['feature.fileUpload.modalTitle'], { ns: 'fileUpload' })
+            : t(($) => $['feature.imageUpload.modalTitle'], { ns: 'fileUpload' })}
         </div>
         <button
           type="button"
           aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-          className="cursor-pointer border-none bg-transparent p-1 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+          className="border-none bg-transparent p-1 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
           onClick={onClose}
         >
           <span className="i-ri-close-line size-4 text-text-tertiary" aria-hidden="true" />
@@ -75,7 +74,7 @@ const SettingContent = ({ imageUpload, onClose, onChange }: SettingContentProps)
         onChange={(p: UploadFileSetting) => setTempPayload(p)}
       />
       <div className="mt-4 flex items-center justify-end">
-        <Button onClick={onClose} className="mr-2">
+        <Button onClick={onClose} className="me-2">
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </Button>
         <Button
@@ -90,4 +89,4 @@ const SettingContent = ({ imageUpload, onClose, onChange }: SettingContentProps)
   )
 }
 
-export default React.memo(SettingContent)
+export default memo(SettingContent)

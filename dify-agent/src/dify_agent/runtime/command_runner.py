@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import Literal
@@ -10,6 +11,7 @@ from dify_agent.adapters.shell.protocols import (
     CompleteShellCommandResult,
     ShellCommandProtocol,
     ShellCommandResult,
+    ShellExecutionMode,
 )
 from dify_agent.layers.shell.output_text import utf8_prefix
 
@@ -26,6 +28,8 @@ async def execute_complete_with_commands(
     env: dict[str, str] | None,
     timeout: float,
     max_output_bytes: int,
+    mode: ShellExecutionMode,
+    tunnel_id: str | None = None,
 ) -> CompleteShellCommandResult:
     """Run a command to completion with bounded output and deterministic cleanup."""
 
@@ -36,7 +40,14 @@ async def execute_complete_with_commands(
     captured_bytes = 0
     incomplete_reason: Literal["output_limit", "timeout"] | None = None
     try:
-        result = await commands.run(script, cwd=cwd, env=env, timeout=_remaining_time(deadline))
+        result = await commands.run(
+            script,
+            cwd=cwd,
+            env=env,
+            timeout=_remaining_time(deadline),
+            mode=mode,
+            tunnel_id=tunnel_id,
+        )
         job_id = result.job_id
         while True:
             remaining_bytes = max(max_output_bytes - captured_bytes, 0)
@@ -49,16 +60,25 @@ async def execute_complete_with_commands(
             if captured_bytes >= max_output_bytes and (result.truncated or not result.done):
                 incomplete_reason = "output_limit"
                 break
-            if result.truncated:
-                result = await commands.read_output(result.job_id, offset=result.offset)
-                continue
-            if result.done:
+            if not result.truncated and result.done:
                 break
             remaining_time = _remaining_time(deadline)
             if remaining_time <= 0.0:
                 incomplete_reason = "timeout"
                 break
-            result = await commands.wait(result.job_id, offset=result.offset, timeout=remaining_time)
+            if result.truncated:
+                # Output replay has no provider timeout argument.
+                read_timeout = asyncio.timeout(remaining_time)
+                try:
+                    async with read_timeout:
+                        result = await commands.read_output(result.job_id, offset=result.offset)
+                except TimeoutError:
+                    if not read_timeout.expired():
+                        raise
+                    incomplete_reason = "timeout"
+                    break
+            else:
+                result = await commands.wait(result.job_id, offset=result.offset, timeout=remaining_time)
 
         final_status = result.status
         final_done = result.done

@@ -1,23 +1,22 @@
-import type { FC } from 'react'
-import type { ChildChunkDetail, ChunkingMode } from '@/models/datasets'
+import type { ChildChunkResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { ChunkingMode } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiCloseLine, RiCollapseDiagonalLine, RiExpandDiagonalLine } from '@remixicon/react'
-import * as React from 'react'
-import { useMemo, useState } from 'react'
+import { Separator } from '@langgenius/dify-ui/separator'
+import { memo, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Divider from '@/app/components/base/divider'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { formatNumber } from '@/utils/format'
 import { formatTime } from '@/utils/time'
+import { useDocumentContext } from '../context'
 import { ActionButtons } from './common/action-buttons'
 import ChunkContent from './common/chunk-content'
 import Dot from './common/dot'
 import { SegmentIndexTag } from './common/segment-index-tag'
-import { useSegmentListContext } from './index'
+import { useSegmentListContext } from './segment-list-context'
 
 type IChildSegmentDetailProps = {
   chunkId: string
-  childChunkInfo?: Partial<ChildChunkDetail> & { id: string }
+  childChunkInfo?: Partial<ChildChunkResponse> & { id: string }
   onUpdate: (segmentId: string, childChunkId: string, content: string) => void
   onCancel: () => void
   docForm: ChunkingMode
@@ -26,14 +25,16 @@ type IChildSegmentDetailProps = {
 /**
  * Show all the contents of the segment
  */
-const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
+const ChildSegmentDetail = ({
   chunkId,
   childChunkInfo,
   onUpdate,
   onCancel,
   docForm,
-}) => {
-  const { t } = useTranslation()
+}: IChildSegmentDetailProps) => {
+  const editorRef = useRef<HTMLDivElement>(null)
+  const { t } = useTranslation(['common', 'datasetDocuments'])
+  const canEdit = useDocumentContext((s) => s.canEdit)
   const [content, setContent] = useState(childChunkInfo?.content || '')
   const { eventEmitter } = useEventEmitterContextContext()
   const [loading, setLoading] = useState(false)
@@ -56,7 +57,7 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
   const wordCountText = useMemo(() => {
     const count = content.length
     return `${formatNumber(count)} ${t(($) => $['segment.characters'], { ns: 'datasetDocuments', count })}`
-  }, [content.length])
+  }, [content.length, t])
 
   const EditTimeText = useMemo(() => {
     const timeText = formatTime({
@@ -64,19 +65,21 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
       dateFormat: `${t(($) => $['segment.dateTimeFormat'], { ns: 'datasetDocuments' })}`,
     })
     return `${t(($) => $['segment.editedAt'], { ns: 'datasetDocuments' })} ${timeText}`
-  }, [childChunkInfo?.updated_at])
+  }, [childChunkInfo?.updated_at, t])
 
   return (
-    <div className="flex h-full flex-col">
+    <div ref={editorRef} className="flex h-full flex-col">
       <div
         className={cn(
           'flex items-center justify-between',
-          fullScreen ? 'border border-divider-subtle py-3 pr-4 pl-6' : 'pt-3 pr-3 pl-4',
+          fullScreen ? 'border border-divider-subtle py-3 ps-6 pe-4' : 'ps-4 pe-3 pt-3',
         )}
       >
         <div className="flex flex-col">
           <div className="system-xl-semibold text-text-primary">
-            {t(($) => $['segment.editChildChunk'], { ns: 'datasetDocuments' })}
+            {t(($) => $[canEdit ? 'segment.editChildChunk' : 'segment.chunkDetail'], {
+              ns: 'datasetDocuments',
+            })}
           </div>
           <div className="flex items-center gap-x-2">
             <SegmentIndexTag
@@ -90,15 +93,16 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
           </div>
         </div>
         <div className="flex items-center">
-          {fullScreen && (
+          {canEdit && fullScreen && (
             <>
               <ActionButtons
+                target={editorRef}
                 handleCancel={handleCancel}
                 handleSave={handleSave}
                 loading={loading}
                 isChildChunk={true}
               />
-              <Divider type="vertical" className="mr-2 ml-4 h-3.5 bg-divider-regular" />
+              <Separator orientation="vertical" className="ms-4 me-2 h-3.5" />
             </>
           )}
           <button
@@ -106,34 +110,41 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
             aria-label={t(($) => $[fullScreen ? 'operation.zoomOut' : 'operation.zoomIn'], {
               ns: 'common',
             })}
-            className="mr-1 flex size-8 cursor-pointer items-center justify-center border-none bg-transparent p-1.5"
+            className="me-1 flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={toggleFullScreen}
           >
             {fullScreen ? (
-              <RiCollapseDiagonalLine className="size-4 text-text-tertiary" aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className="i-ri-collapse-diagonal-line size-4 text-text-tertiary"
+              />
             ) : (
-              <RiExpandDiagonalLine className="size-4 text-text-tertiary" aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className="i-ri-expand-diagonal-line size-4 text-text-tertiary"
+              />
             )}
           </button>
           <button
             type="button"
             aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-            className="flex size-8 cursor-pointer items-center justify-center border-none bg-transparent p-1.5"
+            className="flex size-8 items-center justify-center border-none bg-transparent p-1.5"
             onClick={onCancel}
           >
-            <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+            <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
           </button>
         </div>
       </div>
       <div
         className={cn(
-          'flex w-full grow',
+          'flex h-0 w-full grow',
           fullScreen ? 'flex-row justify-center px-6 pt-6' : 'px-4 py-3',
         )}
       >
         <div
           className={cn(
-            'h-full overflow-hidden break-all whitespace-pre-line',
+            'h-full break-all whitespace-pre-line',
+            canEdit ? 'overflow-hidden' : 'overflow-y-auto',
             fullScreen ? 'w-1/2' : 'w-full',
           )}
         >
@@ -141,13 +152,14 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
             docForm={docForm}
             question={content}
             onQuestionChange={(content) => setContent(content)}
-            isEditMode={true}
+            isEditMode={canEdit}
           />
         </div>
       </div>
-      {!fullScreen && (
+      {canEdit && !fullScreen && (
         <div className="flex items-center justify-end border-t border-t-divider-subtle p-4 pt-3">
           <ActionButtons
+            target={editorRef}
             handleCancel={handleCancel}
             handleSave={handleSave}
             loading={loading}
@@ -159,4 +171,4 @@ const ChildSegmentDetail: FC<IChildSegmentDetailProps> = ({
   )
 }
 
-export default React.memo(ChildSegmentDetail)
+export default memo(ChildSegmentDetail)

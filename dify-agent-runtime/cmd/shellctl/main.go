@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -23,31 +25,50 @@ func main() {
 	}
 }
 
-func run() error {
-	// Parse CLI flags
-	serveCmd := flag.NewFlagSet("serve", flag.ExitOnError)
+func parseServeConfig(args []string) (*server.Config, error) {
+	serveCmd := flag.NewFlagSet("serve", flag.ContinueOnError)
 	listen := serveCmd.String("listen", "", "address to listen on (host:port)")
 	stateDir := serveCmd.String("state-dir", "", "state directory path")
 	token := serveCmd.String("token", "", "bearer auth token")
+	requireAuthToken := serveCmd.Bool("require-auth-token", false, "require a nonblank bearer auth token")
 
-	if len(os.Args) < 2 || os.Args[1] != "serve" {
-		fmt.Fprintf(os.Stderr, "Usage: shellctl serve [flags]\n")
-		return nil
-	}
-	if err := serveCmd.Parse(os.Args[2:]); err != nil {
-		return err
+	if err := serveCmd.Parse(args); err != nil {
+		return nil, err
 	}
 
-	// Build config
-	config := server.DefaultConfig()
+	config, err := server.DefaultConfig()
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
 	if *listen != "" {
 		config.Listen = *listen
 	}
 	if *stateDir != "" {
 		config.StateDir = *stateDir
+		config.RuntimeDir = filepath.Join(*stateDir, "runtime")
 	}
 	if *token != "" {
 		config.AuthToken = *token
+	}
+	if *requireAuthToken && strings.TrimSpace(config.AuthToken) == "" {
+		return nil, fmt.Errorf("auth token is required: set SHELLCTL_AUTH_TOKEN or --token")
+	}
+	return config, nil
+}
+
+func run() error {
+	if len(os.Args) < 2 || os.Args[1] != "serve" {
+		fmt.Fprintf(os.Stderr, "Usage: shellctl serve [flags]\n")
+		return nil
+	}
+
+	config, err := parseServeConfig(os.Args[2:])
+	if err != nil {
+		return err
+	}
+
+	if err := server.HardenProcess(); err != nil {
+		log.Printf("warning: failed to harden shellctl process: %v", err)
 	}
 
 	// Initialize service

@@ -1,6 +1,6 @@
-import type { FC } from 'react'
 import type { DeliveryMethod, EmailConfig, FormInputItem } from '../../types'
 import type { Node, NodeOutPutVar } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -10,7 +10,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge/index'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { DeliveryMethodType } from '../../types'
 import EmailConfigureModal from './email-configure-modal'
@@ -30,7 +29,7 @@ type DeliveryMethodItemProps = {
   readonly?: boolean
 }
 
-const DeliveryMethodItem: FC<DeliveryMethodItemProps> = ({
+const DeliveryMethodItem = ({
   nodeId,
   method,
   nodesOutputVars,
@@ -40,8 +39,8 @@ const DeliveryMethodItem: FC<DeliveryMethodItemProps> = ({
   onChange,
   onDelete,
   readonly,
-}) => {
-  const { t } = useTranslation()
+}: DeliveryMethodItemProps) => {
+  const { t } = useTranslation(['common', 'workflow', 'workflowHumanInput'])
   const { data: email } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile.email,
@@ -70,11 +69,13 @@ const DeliveryMethodItem: FC<DeliveryMethodItemProps> = ({
     }
     if (method.config?.debug_mode) {
       return t(($) => $[`${i18nPrefix}.deliveryMethod.emailSender.testSendTipInDebugMode`], {
-        ns: 'workflow',
+        ns: 'workflowHumanInput',
         email,
       })
     }
-    return t(($) => $[`${i18nPrefix}.deliveryMethod.emailSender.testSendTip`], { ns: 'workflow' })
+    return t(($) => $[`${i18nPrefix}.deliveryMethod.emailSender.testSendTip`], {
+      ns: 'workflowHumanInput',
+    })
   }, [method.type, method.config?.debug_mode, t, email])
   const configureLabel = t(($) => $['common.configure'], { ns: 'workflow' })
   const removeLabel = t(($) => $['operation.remove'], { ns: 'common' })
@@ -88,7 +89,7 @@ const DeliveryMethodItem: FC<DeliveryMethodItemProps> = ({
     <>
       <div
         className={cn(
-          'group flex h-8 items-center justify-between rounded-lg border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg pr-2 pl-1.5 shadow-xs hover:bg-components-panel-on-panel-item-bg-hover hover:shadow-sm',
+          'group flex h-8 items-center justify-between rounded-lg border-[0.5px] border-components-panel-border-subtle bg-components-panel-on-panel-item-bg ps-1.5 pe-2 shadow-xs hover:bg-components-panel-on-panel-item-bg-hover hover:shadow-sm',
           isHovering &&
             'border-state-destructive-border bg-state-destructive-hover hover:bg-state-destructive-hover',
         )}
@@ -112,11 +113,7 @@ const DeliveryMethodItem: FC<DeliveryMethodItemProps> = ({
           )}
           <div className="system-xs-medium text-text-secondary capitalize">{method.type}</div>
           {method.type === DeliveryMethodType.Email &&
-            (method.config as EmailConfig)?.debug_mode && (
-              <Badge size="s" className="px-1! py-0.5!">
-                DEBUG
-              </Badge>
-            )}
+            (method.config as EmailConfig)?.debug_mode && <Badge size="xs">DEBUG</Badge>}
         </div>
         <div className="flex items-center gap-1">
           {!readonly && (
@@ -178,12 +175,14 @@ const DeliveryMethodItem: FC<DeliveryMethodItemProps> = ({
           )}
           {method.type === DeliveryMethodType.Email && !method.config && (
             <Button
-              className="-mr-1"
+              className="-me-1"
               size="small"
               onClick={() => setShowEmailModal(true)}
               disabled={readonly}
             >
-              {t(($) => $[`${i18nPrefix}.deliveryMethod.notConfigured`], { ns: 'workflow' })}
+              {t(($) => $[`${i18nPrefix}.deliveryMethod.notConfigured`], {
+                ns: 'workflowHumanInput',
+              })}
               <StatusDot status="warning" />
             </Button>
           )}
@@ -191,7 +190,7 @@ const DeliveryMethodItem: FC<DeliveryMethodItemProps> = ({
       </div>
       <EmailConfigureModal
         open={showEmailModal}
-        config={method.config as EmailConfig}
+        config={method.config}
         nodesOutputVars={nodesOutputVars}
         availableNodes={availableNodes}
         onOpenChange={setShowEmailModal}
@@ -204,7 +203,7 @@ const DeliveryMethodItem: FC<DeliveryMethodItemProps> = ({
         nodeId={nodeId}
         deliveryId={method.id}
         open={showTestEmailModal}
-        config={method.config as EmailConfig}
+        config={method.config}
         formContent={formContent}
         formInputs={formInputs}
         nodesOutputVars={nodesOutputVars}

@@ -1,19 +1,23 @@
 import json
+from collections.abc import Callable, Generator
 from typing import cast
 from unittest import mock
 
 import pytest
 from flask import Flask, Response, request
+from sqlalchemy.orm import Session
 
 from constants import COOKIE_NAME_ACCESS_TOKEN
 from core.logging.context import clear_request_context, get_identity_context
 from extensions import ext_login
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import unauthorized_handler
 from models.account import TenantAccountRole
+from models.enums import EndUserType
 
 
 @pytest.fixture(autouse=True)
-def _reset_logging_context():
+def _reset_logging_context() -> Generator[None]:
     clear_request_context()
     yield
     clear_request_context()
@@ -28,6 +32,7 @@ def test_unauthorized_handler_returns_json_response() -> None:
     assert json.loads(response.get_data(as_text=True)) == {
         "code": "unauthorized",
         "message": "Unauthorized.",
+        "status": 401,
     }
 
 
@@ -47,7 +52,7 @@ def test_on_user_logged_in_sets_end_user_logging_identity() -> None:
     end_user = ext_login.EndUser(
         id="end-user-id",
         tenant_id="tenant-id",
-        type="browser",
+        type=EndUserType.BROWSER,
     )
     clear_request_context()
 
@@ -87,24 +92,29 @@ def test_on_user_logged_in_logs_unsupported_user_type(caplog: pytest.LogCaptureF
     assert "Failed to set logging identity context" in caplog.text
 
 
-def test_admin_api_key_header_takes_precedence_over_console_cookie(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_admin_api_key_header_takes_precedence_over_console_cookie(
+    sqlite_session: Session, config_overrides: Callable[..., None]
+) -> None:
     app = Flask(__name__)
-    session = mock.Mock(spec=ext_login.Session)
     tenant = ext_login.Tenant(name="Test Tenant")
-    tenant_account_join = ext_login.TenantAccountJoin(
-        tenant_id="tenant-id",
-        account_id="account-id",
-        role=TenantAccountRole.NORMAL,
-    )
+    tenant.id = "workspace-id"
     account = ext_login.Account(name="Test Account", email="test@example.com")
-    session.execute.return_value.one_or_none.return_value = (tenant, tenant_account_join)
-    session.scalar.side_effect = [account, tenant_account_join]
-    session.scalars.return_value.one.return_value = tenant
-    monkeypatch.setattr(ext_login.dify_config, "ADMIN_API_KEY_ENABLE", True)
-    monkeypatch.setattr(ext_login.dify_config, "ADMIN_API_KEY", "admin-key")
-    monkeypatch.setattr(ext_login.dify_config, "CONSOLE_WEB_URL", "http://console.example.com")
-    monkeypatch.setattr(ext_login.dify_config, "CONSOLE_API_URL", "http://api.example.com")
-    monkeypatch.setattr(ext_login.dify_config, "COOKIE_DOMAIN", "")
+    sqlite_session.add_all([tenant, account])
+    sqlite_session.flush()
+    tenant_account_join = ext_login.TenantAccountJoin(
+        tenant_id=tenant.id,
+        account_id=account.id,
+        role=TenantAccountRole.OWNER,
+    )
+    sqlite_session.add(tenant_account_join)
+    sqlite_session.commit()
+    config_overrides(
+        ADMIN_API_KEY_ENABLE=True,
+        ADMIN_API_KEY="admin-key",
+        CONSOLE_WEB_URL="http://console.example.com",
+        CONSOLE_API_URL="http://api.example.com",
+        COOKIE_DOMAIN="",
+    )
 
     with app.test_request_context(
         "/console/api/test",
@@ -114,7 +124,38 @@ def test_admin_api_key_header_takes_precedence_over_console_cookie(monkeypatch: 
             "X-WORKSPACE-ID": "workspace-id",
         },
     ):
-        result = ext_login._load_user_from_request(request, session)
+        result = ext_login._load_user_from_request(request, sqlite_session)
 
     assert result is account
     assert account.current_tenant is tenant
+
+
+@pytest.mark.parametrize("route", ["personal", "inherited", "workspace", "function", "missing"])
+def test_console_account_loader_respects_handler_admission_metadata(
+    route: str, account_application_services: ApplicationServices
+) -> None:
+    from flask.views import MethodView
+
+    class PersonalView(MethodView):
+        def get(self) -> str:
+            return "ok"
+
+        get.__dict__[ext_login.ACCOUNT_ONLY_ADMISSION_ATTR] = True
+
+        def post(self) -> str:
+            return "ok"
+
+    class InheritedView(PersonalView):
+        pass
+
+    app = Flask(__name__)
+    app.add_url_rule("/personal", view_func=PersonalView.as_view("personal"))
+    app.add_url_rule("/inherited", view_func=InheritedView.as_view("inherited"))
+    app.add_url_rule("/function", view_func=lambda: "ok")
+    loader = account_application_services.accounts.identity.load_account
+    ext_login.bind_account_only_loader(app, loader)
+    path = "/personal" if route == "workspace" else f"/{route}"
+    method = "POST" if route == "workspace" else "GET"
+    with app.test_request_context(path, method=method):
+        expected = loader if route in {"personal", "inherited"} else ext_login.load_account
+        assert ext_login._console_account_loader() is expected

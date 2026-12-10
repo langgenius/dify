@@ -3,7 +3,6 @@ import type { FileUpload } from '@/app/components/base/features/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiUploadCloud2Line } from '@remixicon/react'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FILE_URL_REGEX } from '../constants'
@@ -23,7 +22,7 @@ const FileFromLinkOrLocal = ({
   trigger,
   fileConfig,
 }: FileFromLinkOrLocalProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common'])
   const files = useStore((s) => s.files)
   const [url, setUrl] = useState('')
   const [showError, setShowError] = useState(false)
@@ -50,11 +49,7 @@ const FileFromLinkOrLocal = ({
   return (
     <Popover>
       <PopoverTrigger render={trigger} />
-      <PopoverContent
-        placement="top"
-        sideOffset={4}
-        popupClassName="border-none bg-transparent shadow-none"
-      >
+      <PopoverContent side="top" sideOffset={4} className="border-none bg-transparent shadow-none">
         <div className="w-70 rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur p-3 shadow-lg">
           {showFromLink && (
             <>
@@ -65,7 +60,7 @@ const FileFromLinkOrLocal = ({
                 )}
               >
                 <input
-                  className="mr-0.5 block grow appearance-none bg-transparent px-1 system-sm-regular outline-hidden"
+                  className="me-0.5 block grow appearance-none bg-transparent px-1 system-sm-regular outline-hidden"
                   placeholder={fileLinkPlaceholderText}
                   value={url}
                   onChange={(e) => {
@@ -93,14 +88,14 @@ const FileFromLinkOrLocal = ({
           )}
           {showFromLink && showFromLocal && (
             <div className="flex h-7 items-center p-2 system-2xs-medium-uppercase text-text-quaternary">
-              <div className="mr-2 h-px w-23.25 bg-linear-to-l from-[rgba(16,24,40,0.08)]" />
+              <div className="me-2 h-px w-23.25 bg-linear-to-l from-[rgba(16,24,40,0.08)]" />
               OR
-              <div className="ml-2 h-px w-23.25 bg-linear-to-r from-[rgba(16,24,40,0.08)]" />
+              <div className="ms-2 h-px w-23.25 bg-linear-to-r from-[rgba(16,24,40,0.08)]" />
             </div>
           )}
           {showFromLocal && (
             <Button className="relative w-full" variant="secondary-accent" disabled={disabled}>
-              <RiUploadCloud2Line className="size-4" />
+              <span aria-hidden="true" className="i-ri-upload-cloud-2-line size-4" />
               {t(($) => $['fileUploader.uploadFromComputer'], { ns: 'common' })}
               <FileInput fileConfig={fileConfig} />
             </Button>

@@ -11,7 +11,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from core.workflow.node_factory import LATEST_VERSION, NODE_TYPE_CLASSES_MAPPING
 from enums import DeploymentEdition
+from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from graphon.enums import BuiltinNodeTypes, NodeType
+from libs.helper import escape_like_pattern
 from libs.infinite_scroll_pagination import InfiniteScrollPagination
 from models import Account, TagBinding
 from models.agent import (
@@ -19,10 +21,11 @@ from models.agent import (
     Agent,
     AgentScope,
     AgentStatus,
+    WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
 from models.enums import WorkflowRunTriggeredFrom
-from models.model import App, AppMode, UploadFile
+from models.model import UploadFile
 from models.snippet import CustomizedSnippet, SnippetType
 from models.tools import WorkflowToolProvider
 from models.workflow import (
@@ -36,16 +39,18 @@ from models.workflow import (
     WorkflowRun,
     WorkflowType,
 )
-from repositories.factory import DifyAPIRepositoryFactory
-from services.agent.retirement_service import WorkflowAgentRetirementService
+from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
+from repositories.api_workflow_run_repository import APIWorkflowRunRepository
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
-from services.tag_service import TagService
+from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
+from services.tag_application_service import TagTargetQuery
 from services.workflow_node_execution_trace_service import (
     WorkflowNodeExecutionTrace,
     assemble_workflow_node_execution_traces,
 )
 from services.workflow_restore import apply_published_workflow_snapshot_to_draft
-from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +64,13 @@ SNIPPET_FORBIDDEN_NODE_TYPES: frozenset[str] = frozenset(
 )
 
 
+def snippet_image_upload_file_id(icon_info: object) -> str | None:
+    if not isinstance(icon_info, Mapping) or icon_info.get("icon_type") != "image":
+        return None
+    icon = icon_info.get("icon")
+    return icon if isinstance(icon, str) and icon else None
+
+
 class SnippetService:
     """Service for managing customized snippets."""
 
@@ -66,7 +78,10 @@ class SnippetService:
         self,
         session_maker: sessionmaker[Session] | Session | None = None,
         session: Session | None = None,
-    ):
+        *,
+        node_executions: DifyAPIWorkflowNodeExecutionRepository,
+        workflow_runs: APIWorkflowRunRepository,
+    ) -> None:
         """Initialize SnippetService with repository dependencies."""
         if isinstance(session_maker, Session):
             session = session_maker
@@ -77,13 +92,19 @@ class SnippetService:
             raise ValueError("SnippetService requires a session or session_maker.")
         self._session = session
         self._session_maker = session_maker
-        self._node_execution_service_repo = DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(
-            session_maker
+        self._node_execution_service_repo = node_executions
+        self._workflow_run_repo = workflow_runs
+
+    def with_session(self, session: Session) -> "SnippetService":
+        """Bind this service's transaction ownership to a caller-provided session."""
+        return SnippetService(
+            session=session,
+            node_executions=self._node_execution_service_repo,
+            workflow_runs=self._workflow_run_repo,
         )
-        self._workflow_run_repo = DifyAPIRepositoryFactory.create_api_workflow_run_repository(session_maker)
 
     @contextmanager
-    def _session_scope(self) -> Generator[Session, None, None]:
+    def _session_scope(self) -> Generator[Session]:
         current_session = self._session
         if current_session is not None:
             yield current_session
@@ -211,6 +232,7 @@ class SnippetService:
         is_published: bool | None = None,
         creators: list[str] | None = None,
         tag_ids: list[str] | None = None,
+        tags: TagTargetQuery,
     ) -> tuple[Sequence[CustomizedSnippet], int, bool]:
         """
         Get paginated list of snippets with optional search.
@@ -231,8 +253,10 @@ class SnippetService:
         )
 
         if keyword:
+            escaped_keyword = escape_like_pattern(keyword)
             stmt = stmt.where(
-                CustomizedSnippet.name.ilike(f"%{keyword}%") | CustomizedSnippet.description.ilike(f"%{keyword}%")
+                CustomizedSnippet.name.ilike(f"%{escaped_keyword}%", escape="\\")
+                | CustomizedSnippet.description.ilike(f"%{escaped_keyword}%", escape="\\")
             )
 
         if is_published is not None:
@@ -242,7 +266,7 @@ class SnippetService:
             stmt = stmt.where(CustomizedSnippet.created_by.in_(creators))
 
         if tag_ids:
-            target_ids = TagService.get_target_ids_by_tag_ids("snippet", tenant_id, tag_ids, session, match_all=True)
+            target_ids = tags.find_target_ids(tag_type="snippet", tenant_id=tenant_id, tag_ids=tag_ids, match_all=True)
             if target_ids:
                 stmt = stmt.where(CustomizedSnippet.id.in_(target_ids))
             else:
@@ -317,6 +341,14 @@ class SnippetService:
 
         with self._session_scope() as session:
             session.add(snippet)
+            session.flush()
+            image_file_id = snippet_image_upload_file_id(icon_info)
+            if image_file_id is not None:
+                lock_and_validate_owned_upload_files_in_session(
+                    session,
+                    tenant_id=tenant_id,
+                    upload_file_ids=(image_file_id,),
+                )
             self._commit_if_owned(session)
 
         return snippet
@@ -338,6 +370,17 @@ class SnippetService:
         :param data: Dictionary of fields to update
         :return: Updated CustomizedSnippet
         """
+        locked = session.scalar(
+            select(CustomizedSnippet)
+            .where(CustomizedSnippet.id == snippet.id, CustomizedSnippet.tenant_id == snippet.tenant_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if locked is None:
+            raise ValueError("Snippet not found")
+        snippet = locked
+        previous_image_id = snippet_image_upload_file_id(snippet.icon_info)
+
         if "name" in data:
             snippet.name = data["name"]
 
@@ -345,6 +388,13 @@ class SnippetService:
             snippet.description = data["description"]
 
         if "icon_info" in data:
+            current_image_id = snippet_image_upload_file_id(data["icon_info"])
+            if current_image_id is not None and current_image_id != previous_image_id:
+                lock_and_validate_owned_upload_files_in_session(
+                    session,
+                    tenant_id=snippet.tenant_id,
+                    upload_file_ids=(current_image_id,),
+                )
             snippet.icon_info = data["icon_info"]
 
         snippet.updated_by = account_id
@@ -360,51 +410,60 @@ class SnippetService:
         snippet: CustomizedSnippet,
         account_id: str | None = None,
     ) -> bool:
-        """
-        Delete a snippet.
+        """Stage Snippet deletion in the caller's transaction.
+
+        Workflow rows and all of their binding owners are deleted in that
+        transaction. A single ``after_commit`` callback performs Agent
+        retirement, so rollback does not trigger cleanup.
 
         :param session: Database session
         :param snippet: Snippet to delete
         :return: True if deleted successfully
         """
-        SnippetService._delete_draft_variable_files(session=session, snippet=snippet)
-        owned_agents = session.scalars(
-            select(Agent).where(
-                Agent.tenant_id == snippet.tenant_id,
-                Agent.app_id == snippet.id,
-                Agent.scope == AgentScope.WORKFLOW_ONLY,
-                Agent.source.in_(WORKFLOW_ONLY_AGENT_SOURCES),
-                Agent.status == AgentStatus.ACTIVE,
-            )
-        ).all()
-        now = datetime.now(UTC).replace(tzinfo=None)
-        backing_app_ids = {agent.backing_app_id for agent in owned_agents if agent.backing_app_id}
-        for agent in owned_agents:
-            agent.status = AgentStatus.ARCHIVED
-            agent.archived_by = account_id
-            agent.archived_at = now
-            agent.updated_by = account_id or agent.updated_by
-            agent.updated_at = now
+        from models.evaluation import EvaluationTargetType
+        from services.evaluation_service import EvaluationService
 
-        if backing_app_ids:
-            session.execute(
-                delete(App)
-                .where(
-                    App.tenant_id == snippet.tenant_id,
-                    App.id.in_(backing_app_ids),
-                    App.mode == AppMode.AGENT,
+        EvaluationService.stage_target_evaluation_cleanup(
+            session=session,
+            tenant_id=snippet.tenant_id,
+            target_type=EvaluationTargetType.SNIPPETS.value,
+            target_id=snippet.id,
+        )
+        SnippetService._delete_draft_variable_files(session=session, snippet=snippet)
+        candidate_agent_ids = {
+            agent_id
+            for agent_id in session.scalars(
+                select(WorkflowAgentNodeBinding.agent_id).where(
+                    WorkflowAgentNodeBinding.tenant_id == snippet.tenant_id,
+                    WorkflowAgentNodeBinding.app_id == snippet.id,
+                    WorkflowAgentNodeBinding.binding_type == WorkflowAgentBindingType.INLINE_AGENT,
+                    WorkflowAgentNodeBinding.agent_id.is_not(None),
                 )
-                .execution_options(synchronize_session=False)
-            )
+            ).all()
+            if agent_id
+        }
+        candidate_agent_ids.update(
+            session.scalars(
+                select(Agent.id).where(
+                    Agent.tenant_id == snippet.tenant_id,
+                    Agent.app_id == snippet.id,
+                    Agent.scope == AgentScope.WORKFLOW_ONLY,
+                    Agent.source.in_(WORKFLOW_ONLY_AGENT_SOURCES),
+                    Agent.status == AgentStatus.ACTIVE,
+                )
+            ).all()
+        )
+        if candidate_agent_ids:
             tenant_id = snippet.tenant_id
 
-            def cleanup_backing_apps(_session: Session) -> None:
-                from tasks.remove_app_and_related_data_task import remove_app_and_related_data_task
+            def collect_agent_resources(_session: Session) -> None:
+                retire_unowned_workflow_agents(
+                    tenant_id=tenant_id,
+                    agent_ids=candidate_agent_ids,
+                    account_id=account_id,
+                )
 
-                for app_id in backing_app_ids:
-                    remove_app_and_related_data_task.delay(tenant_id=tenant_id, app_id=app_id)
-
-            event.listen(session, "after_commit", cleanup_backing_apps, once=True)
+            event.listen(session, "after_commit", collect_agent_resources, once=True)
 
         session.execute(
             delete(WorkflowAgentNodeBinding)
@@ -498,6 +557,20 @@ class SnippetService:
             )
             return session.scalar(stmt)
 
+    def _lock_draft_workflow(self, session: Session, snippet: CustomizedSnippet) -> Workflow | None:
+        """Read the persisted draft before changing its file-bearing payloads."""
+        return session.scalar(
+            select(Workflow)
+            .where(
+                Workflow.tenant_id == snippet.tenant_id,
+                Workflow.app_id == snippet.id,
+                self._snippet_kind_filter(),
+                Workflow.version == Workflow.VERSION_DRAFT,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
     def get_published_workflow(self, snippet: CustomizedSnippet) -> Workflow | None:
         """
         Get published workflow for snippet.
@@ -566,45 +639,51 @@ class SnippetService:
         """
         SnippetService.validate_snippet_graph_forbidden_nodes(graph)
 
-        workflow = self.get_draft_workflow(snippet=snippet)
-
-        if workflow and workflow.unique_hash != unique_hash:
-            raise WorkflowHashNotEqualError()
-
-        # Create draft workflow if not found
-        if not workflow:
-            workflow = Workflow(
-                tenant_id=snippet.tenant_id,
-                app_id=snippet.id,
-                features="{}",
-                type=WorkflowType.WORKFLOW,
-                kind=WorkflowKind.SNIPPET,
-                version="draft",
-                graph=json.dumps(graph),
-                created_by=account.id,
-                environment_variables=[],
-                conversation_variables=[],
-            )
-        else:
-            # Update existing draft workflow
-            workflow.graph = json.dumps(graph)
-            workflow.type = WorkflowType.WORKFLOW
-            workflow.kind = WorkflowKind.SNIPPET
-            workflow.updated_by = account.id
-            workflow.updated_at = datetime.now(UTC).replace(tzinfo=None)
-            workflow.environment_variables = []
-            workflow.conversation_variables = []
-
-        # Update snippet's input_fields if provided
-        if input_fields is not None:
-            snippet.input_fields = json.dumps(input_fields)
-            snippet.updated_by = account.id
-            snippet.updated_at = datetime.now(UTC).replace(tzinfo=None)
-
         from services.agent.workflow_publish_service import WorkflowAgentPublishService
 
         retirement_candidates: set[str] = set()
         with self._session_scope() as session:
+            workflow = self._lock_draft_workflow(session, snippet)
+            if workflow and workflow.unique_hash != unique_hash:
+                raise WorkflowHashNotEqualError()
+
+            previous_payloads = (workflow.graph, workflow._conversation_variables) if workflow else ()
+            serialized_graph = json.dumps(graph)
+            # Validate before dirtying a bound Workflow. The file lookup can
+            # autoflush, so the proposed graph must not be persisted beforehand.
+            lock_new_workflow_upload_file_references(
+                session,
+                tenant_id=snippet.tenant_id,
+                previous_payloads=previous_payloads,
+                current_payloads=(serialized_graph,),
+            )
+            if workflow is None:
+                workflow = Workflow(
+                    tenant_id=snippet.tenant_id,
+                    app_id=snippet.id,
+                    _features="{}",
+                    type=WorkflowType.WORKFLOW,
+                    kind=WorkflowKind.SNIPPET,
+                    version=Workflow.VERSION_DRAFT,
+                    graph=serialized_graph,
+                    created_by=account.id,
+                    _environment_variables=[],
+                    _conversation_variables=[],
+                )
+            else:
+                workflow.graph = serialized_graph
+                workflow.type = WorkflowType.WORKFLOW
+                workflow.kind = WorkflowKind.SNIPPET
+                workflow.updated_by = account.id
+                workflow.updated_at = datetime.now(UTC).replace(tzinfo=None)
+                workflow.environment_variables = []
+                workflow.conversation_variables = []
+
+            if input_fields is not None:
+                snippet.input_fields = json.dumps(input_fields)
+                snippet.updated_by = account.id
+                snippet.updated_at = datetime.now(UTC).replace(tzinfo=None)
+
             session.add(workflow)
             session.add(snippet)
             if sync_agent_bindings:
@@ -620,15 +699,10 @@ class SnippetService:
                 )
             self._commit_if_owned(session)
         if self._session is None:
-            binding_ids, home_snapshot_ids = WorkflowAgentRetirementService.retire_unowned(
+            retire_unowned_workflow_agents(
                 tenant_id=snippet.tenant_id,
                 agent_ids=retirement_candidates,
                 account_id=account.id,
-            )
-            enqueue_agent_resource_collection(
-                tenant_id=snippet.tenant_id,
-                binding_ids=binding_ids,
-                home_snapshot_ids=home_snapshot_ids,
             )
         return workflow
 
@@ -656,17 +730,23 @@ class SnippetService:
 
         SnippetService.validate_snippet_graph_forbidden_nodes(source_workflow.graph_dict)
 
-        draft_workflow = self.get_draft_workflow(snippet=snippet)
-        draft_workflow, _is_new_draft = apply_published_workflow_snapshot_to_draft(
-            tenant_id=snippet.tenant_id,
-            app_id=snippet.id,
-            source_workflow=source_workflow,
-            draft_workflow=draft_workflow,
-            account=account,
-            updated_at_factory=lambda: datetime.now(UTC).replace(tzinfo=None),
-        )
-
         with self._session_scope() as session:
+            draft_workflow = self._lock_draft_workflow(session, snippet)
+            previous_payloads = (draft_workflow.graph, draft_workflow._conversation_variables) if draft_workflow else ()
+            lock_new_workflow_upload_file_references(
+                session,
+                tenant_id=snippet.tenant_id,
+                previous_payloads=previous_payloads,
+                current_payloads=(source_workflow.graph, source_workflow._conversation_variables),
+            )
+            draft_workflow, _is_new_draft = apply_published_workflow_snapshot_to_draft(
+                tenant_id=snippet.tenant_id,
+                app_id=snippet.id,
+                source_workflow=source_workflow,
+                draft_workflow=draft_workflow,
+                account_id=account.id,
+                updated_at_factory=lambda: datetime.now(UTC).replace(tzinfo=None),
+            )
             session.add(draft_workflow)
             session.flush()
             from services.agent.workflow_publish_service import WorkflowAgentPublishService
@@ -679,15 +759,10 @@ class SnippetService:
             )
             self._commit_if_owned(session)
         if self._session is None:
-            binding_ids, home_snapshot_ids = WorkflowAgentRetirementService.retire_unowned(
+            retire_unowned_workflow_agents(
                 tenant_id=snippet.tenant_id,
                 agent_ids=retirement_candidates,
                 account_id=account.id,
-            )
-            enqueue_agent_resource_collection(
-                tenant_id=snippet.tenant_id,
-                binding_ids=binding_ids,
-                home_snapshot_ids=home_snapshot_ids,
             )
         return draft_workflow
 
@@ -697,7 +772,7 @@ class SnippetService:
         session: Session,
         snippet: CustomizedSnippet,
         account: Account,
-    ) -> tuple[Workflow, set[str]]:
+    ) -> Workflow:
         """
         Publish the draft workflow as a new version.
 
@@ -707,11 +782,15 @@ class SnippetService:
         :return: Published Workflow
         :raises ValueError: If no draft workflow exists
         """
-        draft_workflow_stmt = select(Workflow).where(
-            Workflow.tenant_id == snippet.tenant_id,
-            Workflow.app_id == snippet.id,
-            self._snippet_kind_filter(),
-            Workflow.version == "draft",
+        draft_workflow_stmt = (
+            select(Workflow)
+            .where(
+                Workflow.tenant_id == snippet.tenant_id,
+                Workflow.app_id == snippet.id,
+                self._snippet_kind_filter(),
+                Workflow.version == "draft",
+            )
+            .with_for_update()
         )
         draft_workflow = session.scalar(draft_workflow_stmt)
         if not draft_workflow:
@@ -747,8 +826,13 @@ class SnippetService:
             rag_pipeline_variables=draft_workflow.rag_pipeline_variables,
             kind=WorkflowKind.SNIPPET.value,
         )
+        lock_new_workflow_upload_file_references(
+            session,
+            tenant_id=snippet.tenant_id,
+            current_payloads=(workflow.graph, workflow._conversation_variables),
+        )
         session.add(workflow)
-        retirement_candidates = WorkflowAgentPublishService.copy_agent_node_bindings_to_published(
+        WorkflowAgentPublishService.copy_agent_node_bindings_to_published(
             session=session,
             draft_workflow=draft_workflow,
             published_workflow=workflow,
@@ -761,7 +845,7 @@ class SnippetService:
         snippet.updated_by = account.id
         session.add(snippet)
 
-        return workflow, retirement_candidates
+        return workflow
 
     def get_all_published_workflows(
         self,
@@ -841,6 +925,53 @@ class SnippetService:
         workflow.updated_at = datetime.now(UTC).replace(tzinfo=None)
         session.add(workflow)
         return workflow
+
+    def delete_workflow(
+        self,
+        *,
+        session: Session,
+        snippet: CustomizedSnippet,
+        workflow_id: str,
+    ) -> bool:
+        """
+        Delete a published snippet workflow version.
+
+        :param session: Database session
+        :param snippet: CustomizedSnippet instance
+        :param workflow_id: Workflow ID
+        :return: True if successful
+        :raises: ValueError if workflow not found
+        :raises: WorkflowInUseError if workflow is the snippet's active version or published as a tool
+        :raises: DraftWorkflowDeletionError if workflow is a draft version
+        """
+        stmt = select(Workflow).where(
+            Workflow.id == workflow_id,
+            Workflow.tenant_id == snippet.tenant_id,
+            Workflow.app_id == snippet.id,
+            self._snippet_kind_filter(),
+        )
+        workflow = session.scalar(stmt)
+        if not workflow:
+            raise ValueError(f"Workflow with ID {workflow_id} not found")
+
+        if workflow.version == Workflow.VERSION_DRAFT:
+            raise DraftWorkflowDeletionError("Cannot delete draft workflow versions")
+
+        if snippet.workflow_id == workflow.id:
+            raise WorkflowInUseError(f"Cannot delete workflow that is currently in use by snippet '{snippet.id}'")
+
+        tool_provider = session.scalar(
+            select(WorkflowToolProvider).where(
+                WorkflowToolProvider.tenant_id == snippet.tenant_id,
+                WorkflowToolProvider.app_id == snippet.id,
+                WorkflowToolProvider.version == workflow.version,
+            )
+        )
+        if tool_provider:
+            raise WorkflowInUseError("Cannot delete workflow that is published as a tool")
+
+        session.delete(workflow)
+        return True
 
     # --- Default Block Configs ---
 
@@ -951,7 +1082,10 @@ class SnippetService:
             workflow_run_id=workflow_run.id,
         )
 
-        return assemble_workflow_node_execution_traces(node_executions, self._node_execution_service_repo)
+        with self._session_scope() as session:
+            return assemble_workflow_node_execution_traces(
+                node_executions, self._node_execution_service_repo, session=session
+            )
 
     # --- Node Execution Operations ---
 

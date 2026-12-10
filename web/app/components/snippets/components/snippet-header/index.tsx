@@ -8,7 +8,6 @@ import Header from '@/app/components/workflow/header'
 import RunMode from './run-mode'
 
 type SnippetHeaderProps = {
-  snippetId: string
   canSave: boolean
   canEdit: boolean
   isPublishing: boolean
@@ -20,34 +19,17 @@ const PublishAction = ({
   isPublishing,
   onPublish,
 }: Pick<SnippetHeaderProps, 'canSave' | 'isPublishing' | 'onPublish'>) => {
-  const { t } = useTranslation('snippet')
+  const { t } = useTranslation(['snippet'])
 
   return (
-    <Button
-      variant="primary"
-      loading={isPublishing}
-      disabled={isPublishing || !canSave}
-      onClick={onPublish}
-    >
+    <Button variant="primary" loading={isPublishing} disabled={!canSave} onClick={onPublish}>
       {t(($) => $.publishButton)}
     </Button>
   )
 }
 
-const SnippetHeader = ({
-  snippetId,
-  canSave,
-  canEdit,
-  isPublishing,
-  onPublish,
-}: SnippetHeaderProps) => {
-  const { t } = useTranslation('snippet')
-  const viewHistoryProps = useMemo(() => {
-    return {
-      historyUrl: `/snippets/${snippetId}/workflow-runs`,
-    }
-  }, [snippetId])
-
+const SnippetHeader = ({ canSave, canEdit, isPublishing, onPublish }: SnippetHeaderProps) => {
+  const { t } = useTranslation(['snippet'])
   const headerProps: HeaderProps = useMemo(() => {
     return {
       normal: {
@@ -63,17 +45,13 @@ const SnippetHeader = ({
         runAndHistoryProps: {
           showRunButton: true,
           runButtonText: t(($) => $.testRunButton),
-          viewHistoryProps,
           components: {
             RunMode,
           },
         },
       },
-      viewHistory: {
-        viewHistoryProps,
-      },
     }
-  }, [canEdit, canSave, isPublishing, onPublish, t, viewHistoryProps])
+  }, [canEdit, canSave, isPublishing, onPublish, t])
 
   return <Header {...headerProps} />
 }

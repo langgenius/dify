@@ -1,38 +1,35 @@
 'use client'
-import type { FC } from 'react'
-import * as React from 'react'
-import { useEffect } from 'react'
-import Input from '@/app/components/base/input'
+import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
+import { memo, useEffect } from 'react'
 
-export type IConfigStringProps = {
+type IConfigStringProps = {
+  id?: string
   value: number | undefined
   maxLength: number
   modelId: string
   onChange: (value: number | undefined) => void
 }
 
-const ConfigString: FC<IConfigStringProps> = ({ value, onChange, maxLength }) => {
+const ConfigString = ({ id, value, onChange, maxLength }: IConfigStringProps) => {
   useEffect(() => {
     if (value && value > maxLength) onChange(maxLength)
   }, [value, maxLength, onChange])
 
   return (
-    <div>
-      <Input
-        type="number"
-        max={maxLength}
-        min={1}
-        value={value || ''}
-        onChange={(e) => {
-          let value = Number.parseInt(e.target.value, 10)
-          if (value > maxLength) value = maxLength
-          else if (value < 1) value = 1
-
-          onChange(value)
-        }}
-      />
-    </div>
+    <NumberField
+      id={id}
+      min={1}
+      max={maxLength}
+      step={1}
+      format={{ maximumFractionDigits: 0, useGrouping: false }}
+      value={value ?? null}
+      onValueChange={(value) => onChange(value ?? undefined)}
+    >
+      <NumberFieldGroup>
+        <NumberFieldInput />
+      </NumberFieldGroup>
+    </NumberField>
   )
 }
 
-export default React.memo(ConfigString)
+export default memo(ConfigString)

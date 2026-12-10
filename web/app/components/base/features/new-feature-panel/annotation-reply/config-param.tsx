@@ -1,22 +1,30 @@
 'use client'
-import type { FC } from 'react'
-import * as React from 'react'
-import { Infotip } from '@/app/components/base/infotip'
+import type { JSX } from 'react'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { useId } from 'react'
 
-export const Item: FC<{ title: string; tooltip: string; children: React.JSX.Element }> = ({
+export const Item = ({
   title,
   tooltip,
   children,
+}: {
+  title: string
+  tooltip: string
+  children: JSX.Element
 }) => {
+  const titleId = useId()
+
   return (
     <div>
       <div className="mb-1 flex items-center space-x-1">
-        <div className="py-1 system-sm-semibold text-text-secondary">{title}</div>
-        <Infotip
-          aria-label={tooltip}
-          popupClassName="max-w-[200px] system-sm-regular text-text-secondary"
-        >
-          {tooltip}
+        <div id={titleId} className="py-1 system-sm-semibold text-text-secondary">
+          {title}
+        </div>
+        <Infotip>
+          <InfotipTrigger aria-labelledby={titleId} />
+          <InfotipContent aria-labelledby={titleId} className="max-w-50">
+            {tooltip}
+          </InfotipContent>
         </Infotip>
       </div>
       <div>{children}</div>

@@ -2,49 +2,56 @@ import type { ComponentProps } from 'react'
 import type { PromptConfig, SavedMessage } from '@/models/debug'
 import type { SiteInfo } from '@/models/share'
 import type { VisionSettings } from '@/types/app'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useRef, useState } from 'react'
 import { AccessMode } from '@/models/access-control'
+import { webAppQuery } from '@/service/webapp'
+import { getWebAppAuthSessionSnapshot } from '@/service/webapp-auth'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createTestQueryClient } from '@/test/query-client'
 import { Resolution, TransferMethod } from '@/types/app'
+import SignIn from '../../sign-in'
+import { getWebAppEntryState, WebAppEntryContext } from '../../webapp-entry'
 import TextGenerationSidebar from '../text-generation-sidebar'
 
-const runOncePropsSpy = vi.fn()
-const runBatchPropsSpy = vi.fn()
-const savedItemsPropsSpy = vi.fn()
-
-vi.mock('@/app/components/share/text-generation/run-once', () => ({
-  default: (props: Record<string, unknown>) => {
-    runOncePropsSpy(props)
-    return <div data-testid="run-once-mock" />
-  },
+vi.mock('@/app/components/share/text-generation/text-generation-menu', () => ({
+  default: () => <button type="button">Account menu</button>,
 }))
 
-vi.mock('@/app/components/share/text-generation/run-batch', () => ({
-  default: (props: Record<string, unknown>) => {
-    runBatchPropsSpy(props)
-    return <div data-testid="run-batch-mock" />
-  },
+vi.mock('@/app/components/share/connections/webapp-connection-controls', () => ({
+  default: ({ showSignIn = true }: { showSignIn?: boolean }) => (
+    <>
+      {showSignIn && <SignIn />}
+      <button type="button">Configure connections</button>
+    </>
+  ),
 }))
 
-vi.mock('@/app/components/app/text-generate/saved-items', () => ({
-  default: (props: { onStartCreateContent: () => void; list: Array<{ id: string }> }) => {
-    savedItemsPropsSpy(props)
-    return (
-      <div data-testid="saved-items-mock">
-        <span>{props.list.length}</span>
-        <button onClick={props.onStartCreateContent}>back-to-create</button>
-      </div>
-    )
-  },
+vi.mock('@/app/components/share/use-webapp-sign-in', () => ({
+  default: () => ({ signIn: vi.fn(), pending: false, error: null }),
 }))
 
-vi.mock('@/app/components/share/text-generation/menu-dropdown', () => ({
-  default: () => <div data-testid="menu-dropdown-mock" />,
+vi.mock('@/app/components/share/connections/webapp-connection-setup', () => ({
+  default: ({ onStart }: { onStart: () => void }) => (
+    <button type="button" onClick={onStart}>
+      Start using app
+    </button>
+  ),
+}))
+
+vi.mock('@/next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => '/',
+  useParams: () => ({}),
 }))
 
 const promptConfig: PromptConfig = {
   prompt_template: 'template',
-  prompt_variables: [{ key: 'name', name: 'Name', type: 'string', required: true }],
+  prompt_variables: [
+    { key: 'name', name: 'Name', type: 'string', required: true, default: 'Alice' },
+  ],
 }
 
 const savedMessages: SavedMessage[] = [
@@ -79,7 +86,7 @@ const baseProps: ComponentProps<typeof TextGenerationSidebar> = {
   inputs: { name: 'Alice' },
   inputsRef: { current: { name: 'Alice' } },
   isInstalledApp: false,
-  isPC: true,
+  isBelowMd: false,
   isWorkflow: false,
   onBatchSend: vi.fn(),
   onInputsChange: vi.fn(),
@@ -98,7 +105,114 @@ const baseProps: ComponentProps<typeof TextGenerationSidebar> = {
 }
 
 const renderSidebar = (overrides: Partial<typeof baseProps> = {}) => {
-  return render(<TextGenerationSidebar {...baseProps} {...overrides} />)
+  function Caller() {
+    const [currentTab, setCurrentTab] = useState(overrides.currentTab ?? baseProps.currentTab)
+    const [inputs, setInputs] = useState(baseProps.inputs)
+    const inputsRef = useRef(inputs)
+    const [savedMessages, setSavedMessages] = useState(baseProps.savedMessages)
+    return (
+      <TextGenerationSidebar
+        {...baseProps}
+        {...overrides}
+        currentTab={currentTab}
+        onTabChange={setCurrentTab}
+        inputs={inputs}
+        inputsRef={inputsRef}
+        onInputsChange={setInputs}
+        savedMessages={savedMessages}
+        onRemoveSavedMessage={async (id) =>
+          setSavedMessages((messages) => messages.filter((message) => message.id !== id))
+        }
+      />
+    )
+  }
+  return render(<Caller />)
+}
+
+const entryParameters: NonNullable<Parameters<typeof getWebAppEntryState>[0]['parameters']> = {
+  account_login_enabled: true,
+  console_web_url: 'https://accounts.example',
+  allow_anonymous_end_user_auth: true,
+  connection_revision: null,
+  requires_end_user_connections: false,
+  connection_requirements: [],
+}
+
+const authenticatedEntry = getWebAppEntryState({
+  parameters: entryParameters,
+  loginStatus: { logged_in: true, app_logged_in: true },
+  canAccess: true,
+  appDataReady: true,
+  hasError: false,
+})
+
+const buildAppLabel = 'app.endUser.buildYourOwnApp'
+
+const createAnonymousEntry = (parameters: Partial<typeof entryParameters> = {}) =>
+  getWebAppEntryState({
+    parameters: { ...entryParameters, ...parameters },
+    loginStatus: { logged_in: false, app_logged_in: true },
+    canAccess: true,
+    appDataReady: true,
+    hasError: false,
+  })
+
+const createEntryWithConnections = (authenticated: boolean) =>
+  getWebAppEntryState({
+    parameters: {
+      ...entryParameters,
+      requires_end_user_connections: true,
+      connection_requirements: [
+        {
+          node_id: 'github-node',
+          node_ids: ['github-node'],
+          provider: 'langgenius/github/github',
+          provider_label: 'GitHub',
+          verified: false,
+          plugin_unique_identifier: 'langgenius/github:1.0.0',
+          title: 'Get repositories',
+          purpose: 'Read repositories',
+          allowed_credential_types: ['oauth2'],
+          icon: '',
+          icon_dark: null,
+        },
+      ],
+    },
+    loginStatus: { logged_in: authenticated, app_logged_in: true },
+    canAccess: true,
+    appDataReady: true,
+    hasError: false,
+  })
+
+const renderWorkflow = (overrides: Partial<typeof baseProps> = {}, entry = authenticatedEntry) => {
+  const queryClient = createTestQueryClient()
+  queryClient.setQueryData(webAppQuery.systemFeatures.get.queryKey(), {
+    ...createSystemFeaturesFixture(),
+    console_web_url: entryParameters.console_web_url,
+  })
+  queryClient.setQueryData(
+    webAppQuery.account.profile.get.queryOptions({
+      context: { authSession: getWebAppAuthSessionSnapshot() },
+    }).queryKey,
+    {
+      name: 'Alice',
+      email: 'alice@example.com',
+      is_password_set: false,
+      interface_language: 'en-US',
+      interface_theme: 'system',
+      timezone: 'UTC',
+      avatar: null,
+      avatar_url: null,
+      has_tenant: true,
+    },
+  )
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <WebAppEntryContext value={entry}>
+        <TextGenerationSidebar {...baseProps} isWorkflow {...overrides} />
+      </WebAppEntryContext>
+    </QueryClientProvider>,
+  )
 }
 
 describe('TextGenerationSidebar', () => {
@@ -106,60 +220,101 @@ describe('TextGenerationSidebar', () => {
     vi.clearAllMocks()
   })
 
-  it('should render create tab content and pass orchestration props to RunOnce', () => {
+  it.each([
+    { isWorkflow: true, isPC: true },
+    { isWorkflow: true, isPC: false },
+    { isWorkflow: false, isPC: true },
+    { isWorkflow: false, isPC: false },
+  ])(
+    'offers My apps before application information for the authenticated Webapp: %o',
+    (surface) => {
+      renderWorkflow(surface)
+
+      const myApps = screen.getByRole('link', { name: 'app.endUser.myApps' })
+      expect(myApps).toHaveAttribute('href', '/my-apps')
+      expect(
+        myApps.compareDocumentPosition(screen.getByText('Text Generation')) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      expect(screen.queryByText('share.auth.unofficialAppWarning')).not.toBeInTheDocument()
+    },
+  )
+
+  it.each([false, true])(
+    'does not offer My apps for an anonymous Webapp, workflow=%s',
+    (isWorkflow) => {
+      renderWorkflow({ isWorkflow }, createAnonymousEntry())
+
+      expect(screen.queryByRole('link', { name: 'app.endUser.myApps' })).not.toBeInTheDocument()
+    },
+  )
+
+  it.each([false, true])(
+    'does not offer Webapp My apps navigation for an installed app, workflow=%s',
+    (isWorkflow) => {
+      renderWorkflow({ isWorkflow, isInstalledApp: true }, createEntryWithConnections(true))
+
+      expect(screen.queryByRole('link', { name: 'app.endUser.myApps' })).not.toBeInTheDocument()
+      expect(screen.queryByText('share.auth.unofficialAppWarning')).not.toBeInTheDocument()
+    },
+  )
+
+  it.each([false, true])(
+    'shows the unofficial-app warning before the account footer when connections exist, authenticated=%s',
+    (authenticated) => {
+      renderWorkflow({}, createEntryWithConnections(authenticated))
+
+      const warning = screen.getByRole('note')
+      const footerAction = screen.getByRole('button', {
+        name: authenticated ? 'Account menu' : 'share.auth.signIn',
+      })
+      expect(warning).toBeVisible()
+      expect(warning).toHaveTextContent('share.auth.unofficialAppWarning')
+      expect(
+        warning.compareDocumentPosition(footerAction) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    },
+  )
+
+  it('renders the create form with its configured input', () => {
     renderSidebar()
 
     expect(screen.getByText('Text Generation')).toBeInTheDocument()
     expect(screen.getByText('Share description')).toBeInTheDocument()
-    expect(screen.getByRole('tablist')).toHaveClass('w-full')
-    expect(screen.getByTestId('run-once-mock')).toBeInTheDocument()
-    expect(runOncePropsSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        inputs: { name: 'Alice' },
-        promptConfig,
-        runControl: null,
-        visionConfig,
-      }),
-    )
-    expect(screen.queryByTestId('saved-items-mock')).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Alice')
+    expect(screen.getByRole('button', { name: 'share.generation.run' })).toBeEnabled()
+    expect(screen.queryByText('Answer 1')).not.toBeInTheDocument()
   })
 
-  it('should render batch tab and hide saved tab for workflow apps', () => {
-    renderSidebar({
-      currentTab: 'batch',
-      isWorkflow: true,
-    })
+  it('renders the batch uploader and hides saved content for workflow apps', () => {
+    renderSidebar({ currentTab: 'batch', isWorkflow: true })
 
-    expect(screen.getByTestId('run-batch-mock')).toBeInTheDocument()
-    expect(runBatchPropsSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        vars: promptConfig.prompt_variables,
-        isAllFinished: true,
-      }),
-    )
+    expect(screen.getByText('share.generation.csvUploadTitle')).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Name' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'share.generation.run' })).toBeDisabled()
     expect(
       screen.queryByRole('tab', { name: /^share\.generation\.tabs\.saved/ }),
     ).not.toBeInTheDocument()
   })
 
-  it('should render saved items and allow switching back to create tab', () => {
-    const onTabChange = vi.fn()
+  it('renders saved answers and switches back to the real create form', async () => {
+    const user = userEvent.setup()
+    renderSidebar({ currentTab: 'saved' })
 
-    renderSidebar({
-      currentTab: 'saved',
-      onTabChange,
-    })
-
-    expect(screen.getByTestId('saved-items-mock')).toBeInTheDocument()
-    expect(savedItemsPropsSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        list: baseProps.savedMessages,
-        isShowTextToSpeech: true,
-      }),
+    expect(await screen.findByText('Answer 1')).toBeInTheDocument()
+    expect(screen.getByText('Answer 2')).toBeInTheDocument()
+    for (const button of screen.getAllByRole('button', { name: 'common.operation.delete' }))
+      await user.click(button)
+    expect(screen.getByText('share.generation.savedNoData.title')).toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', { name: 'share.generation.savedNoData.startCreateContent' }),
     )
-
-    fireEvent.click(screen.getByRole('button', { name: 'back-to-create' }))
-    expect(onTabChange).toHaveBeenCalledWith('create')
+    expect(screen.getByRole('tab', { name: 'share.generation.tabs.create' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Alice')
+    expect(screen.queryByText('Answer 1')).not.toBeInTheDocument()
   })
 
   it('should prefer workspace branding and hide powered-by block when branding is removed', () => {
@@ -188,72 +343,6 @@ describe('TextGenerationSidebar', () => {
     expect(screen.queryByText('share.chat.poweredBy')).not.toBeInTheDocument()
   })
 
-  it('should render mobile installed-app layout without saved badge when no saved messages exist', () => {
-    const { container } = renderSidebar({
-      accessMode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
-      isInstalledApp: true,
-      isPC: false,
-      resultExisted: false,
-      savedMessages: [],
-      siteInfo: {
-        ...siteInfo,
-        description: '',
-        icon_background: '',
-      },
-    })
-
-    const root = container.firstElementChild as HTMLElement
-    const header = root.children[0] as HTMLElement
-    const body = root.children[1] as HTMLElement
-
-    expect(root).toHaveClass('rounded-l-2xl')
-    expect(root).not.toHaveClass('h-[calc(100%-64px)]')
-    expect(header).toHaveClass('p-4', 'pb-0')
-    expect(body).toHaveClass('px-4')
-    expect(screen.queryByText('Share description')).not.toBeInTheDocument()
-  })
-
-  it('should render mobile saved tab with compact spacing and no text-to-speech flag', () => {
-    const { container } = renderSidebar({
-      accessMode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
-      currentTab: 'saved',
-      isPC: false,
-      resultExisted: true,
-      textToSpeechConfig: null,
-    })
-
-    const root = container.firstElementChild as HTMLElement
-    const body = root.children[1] as HTMLElement
-    const footer = root.children[2] as HTMLElement
-
-    expect(root).toHaveClass('h-[calc(100%-64px)]')
-    expect(body).toHaveClass('px-4')
-    expect(footer).toHaveClass('px-4', 'rounded-b-2xl')
-    expect(savedItemsPropsSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        className: expect.stringContaining('mt-4'),
-        isShowTextToSpeech: undefined,
-      }),
-    )
-  })
-
-  it('should round the mobile panel body and hide branding when the webapp brand is removed', () => {
-    const { container } = renderSidebar({
-      isPC: false,
-      resultExisted: true,
-      customConfig: {
-        remove_webapp_brand: true,
-        replace_webapp_logo: '',
-      },
-    })
-
-    const root = container.firstElementChild as HTMLElement
-    const body = root.children[1] as HTMLElement
-
-    expect(body).toHaveClass('rounded-b-2xl')
-    expect(screen.queryByText('share.chat.poweredBy')).not.toBeInTheDocument()
-  })
-
   it('should render the custom webapp logo when workspace branding is unavailable', () => {
     renderSidebar({
       customConfig: {
@@ -264,5 +353,134 @@ describe('TextGenerationSidebar', () => {
 
     const brandingLogo = screen.getByRole('img', { name: 'logo' })
     expect(brandingLogo).toHaveAttribute('src', 'https://example.com/custom-logo.png')
+  })
+
+  it('keeps workflow tabs available without input variables while configuring connections', async () => {
+    const user = userEvent.setup()
+    const onStartUsingApp = vi.fn()
+    renderWorkflow({
+      isConfiguringConnections: true,
+      onStartUsingApp,
+      promptConfig: { ...promptConfig, prompt_variables: [] },
+    })
+
+    expect(screen.getByRole('tab', { name: 'share.generation.tabs.create' })).toBeVisible()
+    expect(screen.getByRole('tab', { name: 'share.generation.tabs.batch' })).toBeVisible()
+    expect(
+      screen.queryByRole('tab', { name: /^share\.generation\.tabs\.saved/ }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Configure connections' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'share.generation.run' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Start using app' }))
+    expect(onStartUsingApp).toHaveBeenCalledOnce()
+  })
+
+  function renderAuthenticatedFooter(isWorkflow: boolean, removeBrand: boolean) {
+    renderWorkflow({
+      isWorkflow,
+      customConfig: { remove_webapp_brand: removeBrand, replace_webapp_logo: '' },
+    })
+
+    const runContent = screen.getByRole('button', { name: 'share.generation.run' })
+    const accountMenu = screen.getByRole('button', { name: 'Account menu' })
+    const buildAppLink = screen.getByRole('link', { name: buildAppLabel })
+    expect(
+      runContent.compareDocumentPosition(accountMenu) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(accountMenu).toBeVisible()
+    expect(
+      accountMenu.compareDocumentPosition(buildAppLink) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(buildAppLink).toHaveAttribute('href', 'https://accounts.example/')
+    expect(screen.getByRole('button', { name: 'Configure connections' })).toBeVisible()
+    return buildAppLink
+  }
+
+  it.each([false, true])(
+    'shows authenticated Webapp footer actions and poweredBy when branding is enabled (workflow=%s)',
+    (isWorkflow) => {
+      const buildAppLink = renderAuthenticatedFooter(isWorkflow, false)
+      const poweredBy = screen.getByText('share.chat.poweredBy')
+      expect(poweredBy).toBeVisible()
+      expect(
+        buildAppLink.compareDocumentPosition(poweredBy) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    },
+  )
+
+  it.each([false, true])(
+    'shows authenticated Webapp footer actions without poweredBy when branding is removed (workflow=%s)',
+    (isWorkflow) => {
+      renderAuthenticatedFooter(isWorkflow, true)
+      expect(screen.queryByText('share.chat.poweredBy')).not.toBeInTheDocument()
+    },
+  )
+
+  it.each([false, true])(
+    'keeps the account menu before run content for installed apps, workflow=%s',
+    (isWorkflow) => {
+      renderWorkflow({ isWorkflow, isInstalledApp: true })
+
+      const accountMenu = screen.getByRole('button', { name: 'Account menu' })
+      expect(
+        accountMenu.compareDocumentPosition(
+          screen.getByRole('button', { name: 'share.generation.run' }),
+        ) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      expect(screen.queryByRole('link', { name: buildAppLabel })).not.toBeInTheDocument()
+    },
+  )
+
+  it.each([false, true])(
+    'offers one anonymous sign-in action after Webapp content without branding, workflow=%s',
+    (isWorkflow) => {
+      renderWorkflow(
+        {
+          isWorkflow,
+          customConfig: { remove_webapp_brand: true, replace_webapp_logo: '' },
+        },
+        createAnonymousEntry(),
+      )
+
+      const signIn = screen.getByRole('button', { name: 'share.auth.signIn' })
+      expect(signIn).toBeVisible()
+      expect(
+        screen
+          .getByRole('button', { name: 'share.generation.run' })
+          .compareDocumentPosition(signIn) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Account menu' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: buildAppLabel })).not.toBeInTheDocument()
+    },
+  )
+
+  it('keeps anonymous workflow tabs and footer sign-in available during required connection setup without variables', () => {
+    renderWorkflow(
+      {
+        isConfiguringConnections: true,
+        onStartUsingApp: vi.fn(),
+        promptConfig: { ...promptConfig, prompt_variables: [] },
+      },
+      createAnonymousEntry({ requires_end_user_connections: true }),
+    )
+
+    expect(screen.getByRole('tab', { name: 'share.generation.tabs.create' })).toBeVisible()
+    expect(screen.getByRole('tab', { name: 'share.generation.tabs.batch' })).toBeVisible()
+    const signIn = screen.getByRole('button', { name: 'share.auth.signIn' })
+    expect(signIn).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: 'Start using app' }).compareDocumentPosition(signIn) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Configure connections' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Account menu' })).not.toBeInTheDocument()
+  })
+
+  it('does not offer sign-in for an anonymous workflow with account login disabled', () => {
+    renderWorkflow({}, createAnonymousEntry({ account_login_enabled: false }))
+
+    expect(screen.queryByRole('button', { name: 'share.auth.signIn' })).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'share.generation.tabs.create' })).toBeVisible()
   })
 })

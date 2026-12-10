@@ -1,20 +1,26 @@
 'use client'
 
-import type { ComponentRenderFn, HTMLProps } from '@base-ui/react/types'
+import type { BaseUIComponentProps } from '@base-ui/react/internals/types'
 import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
-import type { Placement } from '../placement'
 import { Select as BaseSelect } from '@base-ui/react/select'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
-import { formLabelClassName } from '../form-control-shared'
+import { focusRingClassName } from '../internal/focus'
+import { formLabelClassName } from '../internal/form-control'
 import {
   floatingGroupLabelClassName,
   floatingItemIndicatorClassName,
   floatingPopupAnimationClassName,
   floatingSeparatorClassName,
-} from '../overlay-shared'
-import { parsePlacement } from '../placement'
+  positionerClassName,
+} from '../internal/overlay'
+import { resolveClassName } from '../internal/resolve-class-name'
+
+type SelectActions = BaseSelect.Root.Actions
+type SelectChangeEventReason = BaseSelect.Root.ChangeEventReason
+type SelectChangeEventDetails = BaseSelect.Root.ChangeEventDetails
+type SelectOpenChangeEventDetails = BaseSelect.Root.OpenChangeEventDetails
 
 type SelectProps<Value, Multiple extends boolean | undefined = false> = BaseSelect.Root.Props<
   Value,
@@ -22,6 +28,12 @@ type SelectProps<Value, Multiple extends boolean | undefined = false> = BaseSele
 > &
   ([Multiple] extends [true] ? { multiple: true } : unknown)
 
+/**
+ * Groups all parts of a single- or multiple-value select dropdown.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Select](https://base-ui.com/react/components/select)
+ */
 function Select<Value, Multiple extends boolean | undefined = false>(
   props: SelectProps<Value, Multiple>,
 ): React.JSX.Element {
@@ -31,7 +43,7 @@ function Select<Value, Multiple extends boolean | undefined = false>(
 const SelectGroup = BaseSelect.Group
 
 type SelectSelectedValue<Value, Multiple extends boolean | undefined = false> =
-  | (Multiple extends true ? Value[] : Value)
+  | (Multiple extends true ? readonly Value[] : Value)
   | null
 type SelectValueState<Value = unknown, Multiple extends boolean | undefined = false> = Omit<
   BaseSelect.Value.State,
@@ -40,18 +52,16 @@ type SelectValueState<Value = unknown, Multiple extends boolean | undefined = fa
   value: SelectSelectedValue<Value, Multiple>
 }
 type SelectValueProps<Value = unknown, Multiple extends boolean | undefined = false> = Omit<
-  BaseSelect.Value.Props,
-  'children' | 'className' | 'render' | 'style'
-> & {
-  children?: React.ReactNode | ((value: SelectSelectedValue<Value, Multiple>) => React.ReactNode)
-  className?: string | ((state: SelectValueState<Value, Multiple>) => string | undefined)
-  render?:
-    | React.ReactElement
-    | ComponentRenderFn<HTMLProps<HTMLSpanElement>, SelectValueState<Value, Multiple>>
-  style?:
-    | React.CSSProperties
-    | ((state: SelectValueState<Value, Multiple>) => React.CSSProperties | undefined)
-}
+  BaseUIComponentProps<'span', SelectValueState<Value, Multiple>>,
+  'children'
+> &
+  Pick<BaseSelect.Value.Props, 'placeholder'> & {
+    /**
+     * The content to show, or a function that formats the selected value.
+     * In `multiple` mode the function receives the selected values as an array.
+     */
+    children?: React.ReactNode | ((value: SelectSelectedValue<Value, Multiple>) => React.ReactNode)
+  }
 function SelectValue<Value = unknown, Multiple extends boolean | undefined = false>(
   props: SelectValueProps<Value, Multiple>,
 ): React.JSX.Element
@@ -62,20 +72,22 @@ type SelectGroupProps = BaseSelect.Group.Props
 
 const selectTriggerVariants = cva(
   [
-    'group flex w-full items-center border-0 bg-components-input-bg-normal text-start text-components-input-text-filled outline-hidden',
+    'group/select-trigger flex w-full items-center border-0 bg-components-input-bg-normal text-start text-components-input-text-filled',
     'hover:bg-state-base-hover-alt focus-visible:bg-state-base-hover-alt data-popup-open:bg-state-base-hover-alt',
-    'focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+    focusRingClassName,
+    'data-invalid:not-data-disabled:bg-components-input-bg-destructive data-invalid:not-data-disabled:inset-ring-1 data-invalid:not-data-disabled:inset-ring-components-input-border-destructive',
     'data-placeholder:text-components-input-text-placeholder',
-    'data-readonly:cursor-default data-readonly:bg-components-input-bg-normal data-readonly:hover:bg-components-input-bg-normal',
+    'data-readonly:not-data-disabled:cursor-default data-readonly:not-data-disabled:not-data-invalid:bg-components-input-bg-normal data-readonly:not-data-disabled:not-data-invalid:hover:bg-components-input-bg-normal',
     'data-disabled:cursor-not-allowed data-disabled:bg-components-input-bg-disabled data-disabled:text-components-input-text-filled-disabled data-disabled:hover:bg-components-input-bg-disabled',
     'data-disabled:data-placeholder:text-components-input-text-disabled',
   ],
   {
     variants: {
       size: {
-        small: 'h-6 gap-px rounded-md px-2 py-1 system-xs-regular',
-        medium: 'h-8 gap-0.5 rounded-lg px-3 py-2 system-sm-regular',
-        large: 'h-9 gap-0.5 rounded-[10px] px-4 py-2 system-md-regular',
+        // The text sits 4px further in than the icon: 8px around the control, 4px more for text.
+        small: 'h-6 gap-px rounded-md py-1 ps-2 pe-1 system-xs-regular',
+        medium: 'h-8 gap-0.5 rounded-lg py-2 ps-3 pe-2 system-sm-regular',
+        large: 'h-9 gap-0.5 rounded-[10px] py-2 ps-4 pe-3 system-md-regular',
       },
     },
     defaultVariants: {
@@ -85,141 +97,218 @@ const selectTriggerVariants = cva(
 )
 
 type SelectSize = NonNullable<VariantProps<typeof selectTriggerVariants>['size']>
-type SelectTriggerProps = Omit<BaseSelect.Trigger.Props, 'className'> & {
-  className?: string
+type SelectTriggerProps = BaseSelect.Trigger.Props & {
+  /**
+   * The height, padding, and type scale of the trigger.
+   * @default 'medium'
+   */
   size?: SelectSize
 }
 
 function SelectTrigger({ className, children, size, ...props }: SelectTriggerProps) {
   return (
-    <BaseSelect.Trigger className={cn(selectTriggerVariants({ size, className }))} {...props}>
+    <BaseSelect.Trigger
+      className={(state) =>
+        cn(selectTriggerVariants({ size, className: resolveClassName(className, state) }))
+      }
+      {...props}
+    >
       <span className="min-w-0 grow truncate">{children}</span>
-      <BaseSelect.Icon className="shrink-0 text-text-quaternary transition-colors group-hover:text-text-secondary group-data-readonly:hidden data-popup-open:text-text-secondary">
-        <span className="i-ri-arrow-down-s-line h-4 w-4" aria-hidden="true" />
+      <BaseSelect.Icon className="shrink-0 text-text-quaternary group-[:hover:not([data-disabled],[data-readonly])]/select-trigger:text-text-secondary data-popup-open:text-text-secondary">
+        <span className="i-dify-ui-ri-arrow-down-s-line h-4 w-4" aria-hidden="true" />
       </BaseSelect.Icon>
     </BaseSelect.Trigger>
   )
 }
 
-type SelectLabelProps = Omit<BaseSelect.Label.Props, 'className'> & { className?: string }
+type SelectLabelProps = BaseSelect.Label.Props
 
 function SelectLabel({ className, ...props }: SelectLabelProps) {
-  return <BaseSelect.Label className={cn(formLabelClassName, className)} {...props} />
-}
-
-type SelectGroupLabelProps = Omit<BaseSelect.GroupLabel.Props, 'className'> & {
-  className?: string
-}
-
-function SelectGroupLabel({ className, ...props }: SelectGroupLabelProps) {
-  return <BaseSelect.GroupLabel className={cn(floatingGroupLabelClassName, className)} {...props} />
-}
-
-type SelectSeparatorProps = Omit<BaseSelect.Separator.Props, 'className'> & { className?: string }
-
-function SelectSeparator({ className, ...props }: SelectSeparatorProps) {
-  return <BaseSelect.Separator className={cn(floatingSeparatorClassName, className)} {...props} />
-}
-
-type SelectContentPositionerProps = Omit<
-  BaseSelect.Positioner.Props,
-  'children' | 'className' | 'side' | 'align' | 'sideOffset' | 'alignOffset'
->
-type SelectContentPopupProps = Omit<BaseSelect.Popup.Props, 'children' | 'className'>
-type SelectContentListProps = Omit<BaseSelect.List.Props, 'children' | 'className'>
-
-type SelectContentProps = {
-  children: React.ReactNode
-  placement?: Placement
-  sideOffset?: number
-  alignOffset?: number
-  className?: string
-  popupClassName?: string
-  listClassName?: string
-  positionerProps?: SelectContentPositionerProps
-  popupProps?: SelectContentPopupProps
-  listProps?: SelectContentListProps
-}
-
-function SelectContent({
-  children,
-  placement = 'bottom-start',
-  sideOffset = 4,
-  alignOffset = 0,
-  className,
-  popupClassName,
-  listClassName,
-  positionerProps,
-  popupProps,
-  listProps,
-}: SelectContentProps) {
-  const { side, align } = parsePlacement(placement)
-
   return (
-    <BaseSelect.Portal>
-      <BaseSelect.Positioner
-        side={side}
-        align={align}
-        sideOffset={sideOffset}
-        alignOffset={alignOffset}
-        alignItemWithTrigger={false}
-        className={cn('z-50 outline-hidden', className)}
-        {...positionerProps}
-      >
-        <BaseSelect.Popup
-          className={cn(
-            'max-w-(--available-width) min-w-[min(var(--anchor-width),var(--available-width))] overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg outline-hidden',
-            floatingPopupAnimationClassName,
-            popupClassName,
-          )}
-          {...popupProps}
-        >
-          <BaseSelect.List
-            className={cn('max-h-80 overflow-auto p-1 outline-hidden', listClassName)}
-            {...listProps}
-          >
-            {children}
-          </BaseSelect.List>
-        </BaseSelect.Popup>
-      </BaseSelect.Positioner>
-    </BaseSelect.Portal>
+    <BaseSelect.Label
+      className={(state) => cn(formLabelClassName, resolveClassName(className, state))}
+      {...props}
+    />
   )
 }
 
-type SelectItemProps<Value = unknown> = Omit<BaseSelect.Item.Props, 'className' | 'value'> & {
-  className?: string
+type SelectGroupLabelProps = BaseSelect.GroupLabel.Props
+
+// The list's own padding supplies the rest of the inset, so the label text lines up with the
+// item text.
+function SelectGroupLabel({ className, ...props }: SelectGroupLabelProps) {
+  return (
+    <BaseSelect.GroupLabel
+      className={(state) =>
+        cn(floatingGroupLabelClassName, 'px-2', resolveClassName(className, state))
+      }
+      {...props}
+    />
+  )
+}
+
+type SelectSeparatorProps = BaseSelect.Separator.Props
+
+function SelectSeparator({ className, ...props }: SelectSeparatorProps) {
+  return (
+    <BaseSelect.Separator
+      className={(state) => cn(floatingSeparatorClassName, resolveClassName(className, state))}
+      {...props}
+    />
+  )
+}
+
+const SelectPortal = BaseSelect.Portal
+type SelectPortalProps = BaseSelect.Portal.Props
+
+type SelectPositionerProps = Omit<
+  BaseSelect.Positioner.Props,
+  'align' | 'sideOffset' | 'alignItemWithTrigger'
+> & {
+  /**
+   * How to align the popup relative to the specified side.
+   * @default 'start'
+   */
+  align?: BaseSelect.Positioner.Props['align']
+  /**
+   * Distance between the anchor and the popup in pixels.
+   * Also accepts a function that returns the distance.
+   * @default 4
+   */
+  sideOffset?: BaseSelect.Positioner.Props['sideOffset']
+  /**
+   * Whether the positioner overlaps the trigger so the selected item's text is aligned with the
+   * trigger's value text.
+   * @default false
+   */
+  alignItemWithTrigger?: BaseSelect.Positioner.Props['alignItemWithTrigger']
+}
+
+function SelectPositioner({
+  align = 'start',
+  sideOffset = 4,
+  alignItemWithTrigger = false,
+  className,
+  ...props
+}: SelectPositionerProps) {
+  return (
+    <BaseSelect.Positioner
+      align={align}
+      sideOffset={sideOffset}
+      alignItemWithTrigger={alignItemWithTrigger}
+      className={(state) => cn(positionerClassName, resolveClassName(className, state))}
+      {...props}
+    />
+  )
+}
+
+type SelectPopupProps = BaseSelect.Popup.Props
+
+function SelectPopup({ className, ...props }: SelectPopupProps) {
+  return (
+    <BaseSelect.Popup
+      className={(state) =>
+        cn(
+          'flex max-h-(--available-height) max-w-(--available-width) min-w-[min(var(--anchor-width),var(--available-width))] flex-col overflow-x-hidden overflow-y-auto rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg outline-hidden',
+          floatingPopupAnimationClassName,
+          resolveClassName(className, state),
+        )
+      }
+      {...props}
+    />
+  )
+}
+
+type SelectListProps = BaseSelect.List.Props
+
+function SelectList({ className, ...props }: SelectListProps) {
+  return (
+    <BaseSelect.List
+      className={(state) =>
+        cn(
+          'max-h-80 scroll-py-1 overflow-auto p-1 outline-hidden',
+          resolveClassName(className, state),
+        )
+      }
+      {...props}
+    />
+  )
+}
+
+type SelectContentProps = Omit<SelectPopupProps, 'children'> &
+  Pick<SelectPositionerProps, 'alignOffset' | 'side' | 'align' | 'sideOffset'> & {
+    /**
+     * The items and groups, rendered inside a scrollable list.
+     */
+    children: React.ReactNode
+  }
+
+/**
+ * A styled select popup bundled with a portal, positioner, and scrollable list.
+ * Renders a `<div>` element.
+ */
+function SelectContent({
+  children,
+  side,
+  align,
+  sideOffset,
+  alignOffset,
+  className,
+  ...props
+}: SelectContentProps) {
+  return (
+    <SelectPortal>
+      <SelectPositioner side={side} align={align} sideOffset={sideOffset} alignOffset={alignOffset}>
+        <SelectPopup className={className} {...props}>
+          <SelectList>{children}</SelectList>
+        </SelectPopup>
+      </SelectPositioner>
+    </SelectPortal>
+  )
+}
+
+type SelectItemProps<Value = unknown> = Omit<BaseSelect.Item.Props, 'value'> & {
+  /**
+   * A unique value that identifies this item.
+   */
   value?: Value
 }
 
 function SelectItem<Value = unknown>({ className, ...props }: SelectItemProps<Value>) {
   return (
     <BaseSelect.Item
-      className={cn(
-        'flex h-8 cursor-pointer items-center rounded-lg px-2 system-sm-medium text-text-secondary outline-hidden',
-        'data-disabled:cursor-not-allowed data-disabled:opacity-50 data-highlighted:bg-state-base-hover',
-        className,
-      )}
+      className={(state) =>
+        cn(
+          'flex h-8 items-center rounded-lg px-2 system-sm-medium text-text-secondary outline-hidden select-none',
+          'data-disabled:cursor-not-allowed data-disabled:opacity-50 data-highlighted:bg-state-base-hover',
+          resolveClassName(className, state),
+        )
+      }
       {...props}
     />
   )
 }
 
-type SelectItemTextProps = Omit<BaseSelect.ItemText.Props, 'className'> & { className?: string }
+type SelectItemTextProps = BaseSelect.ItemText.Props
 
 function SelectItemText({ className, ...props }: SelectItemTextProps) {
   return (
-    <BaseSelect.ItemText className={cn('me-1 min-w-0 grow truncate px-1', className)} {...props} />
+    <BaseSelect.ItemText
+      className={(state) => cn('me-1 min-w-0 grow truncate', resolveClassName(className, state))}
+      {...props}
+    />
   )
 }
 
-type SelectItemIndicatorProps = Omit<BaseSelect.ItemIndicator.Props, 'children' | 'className'> & {
-  className?: string
-}
+type SelectItemIndicatorProps = Omit<BaseSelect.ItemIndicator.Props, 'children'>
 
 function SelectItemIndicator({ className, ...props }: SelectItemIndicatorProps) {
   return (
-    <BaseSelect.ItemIndicator className={cn(floatingItemIndicatorClassName, className)} {...props}>
-      <span className="i-ri-check-line h-4 w-4" aria-hidden />
+    <BaseSelect.ItemIndicator
+      className={(state) => cn(floatingItemIndicatorClassName, resolveClassName(className, state))}
+      {...props}
+    >
+      <span className="i-dify-ui-ri-check-line h-4 w-4" aria-hidden />
     </BaseSelect.ItemIndicator>
   )
 }
@@ -233,12 +322,19 @@ export {
   SelectItemIndicator,
   SelectItemText,
   SelectLabel,
+  SelectList,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
   SelectSeparator,
   SelectTrigger,
   SelectValue,
 }
 
 export type {
+  SelectActions,
+  SelectChangeEventDetails,
+  SelectChangeEventReason,
   SelectContentProps,
   SelectGroupLabelProps,
   SelectGroupProps,
@@ -246,6 +342,11 @@ export type {
   SelectItemProps,
   SelectItemTextProps,
   SelectLabelProps,
+  SelectListProps,
+  SelectOpenChangeEventDetails,
+  SelectPopupProps,
+  SelectPortalProps,
+  SelectPositionerProps,
   SelectProps,
   SelectSeparatorProps,
   SelectTriggerProps,

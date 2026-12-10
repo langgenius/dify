@@ -63,7 +63,7 @@ class AgentLLMInvokeApi(Resource):
         except QuotaExceededError as exc:
             raise AgentLLMInvokeHttpError(
                 error_code="agent_llm_quota_exceeded",
-                description=str(exc) or "Insufficient Message Credits.",
+                description=str(exc) or "Insufficient AI Credits.",
                 status_code=429,
             ) from exc
         except ValueError as exc:
@@ -73,10 +73,16 @@ class AgentLLMInvokeApi(Resource):
                 status_code=400,
             ) from exc
 
-        def generate() -> Generator[str, None, None]:
+        def generate() -> Generator[str]:
             try:
                 for chunk in service.invoke(prepared):
-                    envelope = {"code": 0, "message": "", "data": chunk.model_dump(mode="json")}
+                    # Agent owns its history. Do not reserialize opaque request
+                    # messages through the runtime's typed PromptMessage field.
+                    envelope = {
+                        "code": 0,
+                        "message": "",
+                        "data": chunk.model_dump(mode="json", exclude={"prompt_messages"}),
+                    }
                     yield f"data: {json.dumps(envelope, ensure_ascii=False, separators=(',', ':'))}\n\n"
             except GeneratorExit:
                 raise

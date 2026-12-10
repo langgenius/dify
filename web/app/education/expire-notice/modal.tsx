@@ -1,11 +1,25 @@
 'use client'
+
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
-import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogHeaderCloseButton,
+  DialogTitle,
+} from '@langgenius/dify-ui/dialog'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import { useQueryState } from 'nuqs'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
+import {
+  pricingQueryParamName,
+  pricingQueryParser,
+} from '@/app/components/billing/pricing/query-params'
 import { useDocLink } from '@/context/i18n'
-import { useModalContextSelector } from '@/context/modal-context'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useTimestamp from '@/hooks/use-timestamp'
 import Link from '@/next/link'
@@ -15,13 +29,14 @@ type ExpireNoticeModalPayloadProps = {
   expired: boolean
 }
 type Props = {
+  open?: boolean
   onClose: () => void
 } & ExpireNoticeModalPayloadProps
 
 const i18nPrefix = 'notice'
 
-const ExpireNoticeModal: React.FC<Props> = ({ expireAt, expired, onClose }) => {
-  const { t } = useTranslation()
+const ExpireNoticeModalContent = ({ expireAt, expired, onClose }: Omit<Props, 'open'>) => {
+  const { t } = useTranslation(['common', 'education'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: ({ deployment_edition }) => deployment_edition,
@@ -29,18 +44,12 @@ const ExpireNoticeModal: React.FC<Props> = ({ expireAt, expired, onClose }) => {
   const docLink = useDocLink()
   const eduDocLink = docLink('/use-dify/workspace/subscription-management#dify-for-education')
   const { formatTime } = useTimestamp()
-  const setShowPricingModal = useModalContextSelector((s) => s.setShowPricingModal)
+  const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose()
-      }}
-    >
-      <DialogContent className="w-full max-w-150 overflow-hidden! border-none text-left align-middle">
-        <DialogCloseButton />
-        <DialogTitle className="title-2xl-semi-bold text-text-primary">
+    <>
+      <DialogHeader>
+        <DialogTitle>
           {expired
             ? t(($) => $[`${i18nPrefix}.expired.title`], { ns: 'education' })
             : t(($) => $[`${i18nPrefix}.isAboutToExpire.title`], {
@@ -52,8 +61,11 @@ const ExpireNoticeModal: React.FC<Props> = ({ expireAt, expired, onClose }) => {
                 interpolation: { escapeValue: false },
               })}
         </DialogTitle>
+        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
+      </DialogHeader>
 
-        <div className="mt-5 space-y-5 body-md-regular text-text-secondary">
+      <DialogBody>
+        <div className="space-y-5 body-md-regular text-text-secondary">
           <div>
             {expired ? (
               <>
@@ -83,50 +95,57 @@ const ExpireNoticeModal: React.FC<Props> = ({ expireAt, expired, onClose }) => {
             )}
           </div>
         </div>
-        <div className="mt-7 flex items-center justify-between space-x-2">
-          <Link
-            className="flex items-center space-x-1 system-xs-regular text-text-accent"
-            href={eduDocLink}
-            target="_blank"
-            rel="noopener noreferrer"
+      </DialogBody>
+      <DialogFooter>
+        <TextLink className="me-auto system-xs-regular" href={eduDocLink} target="_blank">
+          {t(($) => $.learn, { ns: 'education' })}
+        </TextLink>
+        {expired && deploymentEdition === 'CLOUD' ? (
+          <Button
+            onClick={() => {
+              onClose()
+              setPricing('open')
+            }}
+            className="flex items-center"
           >
-            <span>{t(($) => $.learn, { ns: 'education' })}</span>
-            <span className="i-ri-external-link-line size-3" aria-hidden="true" />
-          </Link>
-          <div className="flex space-x-2">
-            {expired && deploymentEdition === 'CLOUD' ? (
-              <Button
-                onClick={() => {
-                  onClose()
-                  setShowPricingModal()
-                }}
-                className="flex items-center"
-              >
-                <span
-                  className="i-custom-public-common-sparkles-soft-accent size-4"
-                  aria-hidden="true"
-                />
-                <span className="text-components-button-secondary-accent-text">
-                  {t(($) => $[`${i18nPrefix}.action.upgrade`], { ns: 'education' })}
-                </span>
-              </Button>
-            ) : (
-              <Button onClick={onClose}>
-                {t(($) => $[`${i18nPrefix}.action.dismiss`], { ns: 'education' })}
-              </Button>
-            )}
-            <Link
-              className={buttonVariants({ variant: 'primary' })}
-              href="/education/verify"
-              onClick={onClose}
-            >
-              {t(($) => $[`${i18nPrefix}.action.reVerify`], { ns: 'education' })}
-            </Link>
-          </div>
-        </div>
+            <span
+              className="i-custom-public-common-sparkles-soft-accent size-4"
+              aria-hidden="true"
+            />
+            <span className="text-components-button-secondary-accent-text">
+              {t(($) => $[`${i18nPrefix}.action.upgrade`], { ns: 'education' })}
+            </span>
+          </Button>
+        ) : (
+          <Button onClick={onClose}>
+            {t(($) => $[`${i18nPrefix}.action.dismiss`], { ns: 'education' })}
+          </Button>
+        )}
+        <Link
+          className={buttonVariants({ variant: 'primary' })}
+          href="/education/verify"
+          onClick={onClose}
+        >
+          {t(($) => $[`${i18nPrefix}.action.reVerify`], { ns: 'education' })}
+        </Link>
+      </DialogFooter>
+    </>
+  )
+}
+
+const ExpireNoticeModal = ({ open = true, expireAt, expired, onClose }: Props) => {
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose()
+      }}
+    >
+      <DialogContent className="w-150">
+        <ExpireNoticeModalContent expireAt={expireAt} expired={expired} onClose={onClose} />
       </DialogContent>
     </Dialog>
   )
 }
 
-export default React.memo(ExpireNoticeModal)
+export default memo(ExpireNoticeModal)

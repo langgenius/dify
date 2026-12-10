@@ -1,39 +1,40 @@
 'use client'
-import type { FC } from 'react'
 import type { MetadataItemWithEdit } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiIndeterminateCircleLine } from '@remixicon/react'
-import * as React from 'react'
+import { IconButton } from '@langgenius/dify-ui/icon-button'
+import { memo, useId } from 'react'
+import { useTranslation } from 'react-i18next'
 import InputCombined from './input-combined'
 import Label from './label'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   payload: MetadataItemWithEdit
   onChange: (value: MetadataItemWithEdit) => void
   onRemove: () => void
-}>
+}
 
-const AddRow: FC<Props> = ({ className, payload, onChange, onRemove }) => {
+const AddRow = ({ className, payload, onChange, onRemove }: Props) => {
+  const { t } = useTranslation(['common'])
+  const fieldId = useId()
+  const actionId = useId()
   return (
     <div className={cn('flex h-6 items-center space-x-0.5', className)}>
-      <Label text={payload.name} />
+      <Label id={fieldId} text={payload.name} />
       <InputCombined
         label={payload.name}
         type={payload.type}
         value={payload.value}
         onChange={(value) => onChange({ ...payload, value })}
       />
-      <div
-        className={cn(
-          'cursor-pointer rounded-md p-1 text-text-tertiary hover:bg-state-destructive-hover hover:text-text-destructive',
-        )}
-        onClick={onRemove}
-      >
-        <RiIndeterminateCircleLine className="size-4" />
-      </div>
+      <span id={actionId} className="sr-only">
+        {t(($) => $['operation.remove'], { ns: 'common' })}
+      </span>
+      <IconButton aria-labelledby={`${actionId} ${fieldId}`} tone="destructive" onClick={onRemove}>
+        <span className="i-ri-indeterminate-circle-line size-4" aria-hidden="true" />
+      </IconButton>
     </div>
   )
 }
 
-export default React.memo(AddRow)
+export default memo(AddRow)

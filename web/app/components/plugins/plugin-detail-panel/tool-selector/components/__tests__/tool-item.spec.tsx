@@ -15,7 +15,7 @@ const renderToolItem = (item: ReactElement) => {
 
 let mcpAllowed = true
 
-vi.mock('@/app/components/workflow/nodes/_base/components/mcp-tool-availability', () => ({
+vi.mock('@/app/components/workflow/nodes/_base/components/use-mcp-tool-availability', () => ({
   useMCPToolAvailability: () => ({
     allowed: mcpAllowed,
   }),
@@ -32,9 +32,7 @@ vi.mock('@/app/components/workflow/nodes/_base/components/install-plugin-button'
 }))
 
 vi.mock('@/app/components/workflow/nodes/_base/components/switch-plugin-version', () => ({
-  SwitchPluginVersion: ({ onChange }: { onChange: () => void }) => (
-    <button onClick={onChange}>switch version</button>
-  ),
+  SwitchPluginVersion: () => <button>switch version</button>,
 }))
 
 describe('ToolItem', () => {
@@ -84,11 +82,11 @@ describe('ToolItem', () => {
       />,
     )
 
-    fireEvent.click(screen.getByText('switch version'))
-    expect(onInstall).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('button', { name: 'switch version' })).toBeInTheDocument()
   })
 
   it('blocks unsupported MCP tools and still exposes error state', async () => {
+    const user = userEvent.setup()
     mcpAllowed = false
     const { rerenderToolItem } = renderToolItem(
       <ToolItem open={false} toolLabel="Search Tool" providerName="acme/search" isMCPTool />,
@@ -106,7 +104,7 @@ describe('ToolItem', () => {
       />,
     )
 
-    await userEvent.hover(screen.getByLabelText('tool failed'))
+    await user.hover(screen.getByLabelText('tool failed'))
     expect(await screen.findByText('tool failed')).toBeInTheDocument()
   })
 

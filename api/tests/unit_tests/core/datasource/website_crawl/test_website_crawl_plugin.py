@@ -1,101 +1,85 @@
 from collections.abc import Generator
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
-import pytest
+from pytest_mock import MockerFixture
 
 from core.datasource.__base.datasource_runtime import DatasourceRuntime
-from core.datasource.entities.datasource_entities import (
-    DatasourceEntity,
-    DatasourceProviderType,
-    WebsiteCrawlMessage,
-)
+from core.datasource.entities.datasource_entities import WebsiteCrawlMessage, WebSiteInfo, WebSiteInfoDetail
 from core.datasource.website_crawl.website_crawl_plugin import WebsiteCrawlDatasourcePlugin
+from tests.helpers.unit.core.datasource.factories import datasource_entity
 
 
-class TestWebsiteCrawlDatasourcePlugin:
-    @pytest.fixture
-    def mock_entity(self):
-        entity = MagicMock(spec=DatasourceEntity)
-        entity.identity = MagicMock()
-        entity.identity.provider = "test-provider"
-        entity.identity.name = "test-name"
-        return entity
-
-    @pytest.fixture
-    def mock_runtime(self):
-        runtime = MagicMock(spec=DatasourceRuntime)
-        runtime.credentials = {"api_key": "test-key"}
-        return runtime
-
-    def test_init(self, mock_entity, mock_runtime):
-        # Arrange
-        tenant_id = "test-tenant-id"
-        icon = "test-icon"
-        plugin_unique_identifier = "test-plugin-id"
-
-        # Act
-        plugin = WebsiteCrawlDatasourcePlugin(
-            entity=mock_entity,
-            runtime=mock_runtime,
-            tenant_id=tenant_id,
-            icon=icon,
-            plugin_unique_identifier=plugin_unique_identifier,
+def _messages() -> Generator[WebsiteCrawlMessage]:
+    yield WebsiteCrawlMessage(result=WebSiteInfo(status="running", web_info_list=[]))
+    yield WebsiteCrawlMessage(
+        result=WebSiteInfo(
+            status="completed",
+            web_info_list=[
+                WebSiteInfoDetail(
+                    source_url="https://example.com",
+                    content="Example",
+                    title="Example",
+                    description="Example page",
+                )
+            ],
         )
+    )
 
-        # Assert
-        assert plugin.tenant_id == tenant_id
-        assert plugin.plugin_unique_identifier == plugin_unique_identifier
-        assert plugin.entity == mock_entity
-        assert plugin.runtime == mock_runtime
-        assert plugin.icon == icon
 
-    def test_datasource_provider_type(self, mock_entity, mock_runtime):
-        # Arrange
-        plugin = WebsiteCrawlDatasourcePlugin(
-            entity=mock_entity, runtime=mock_runtime, tenant_id="test", icon="test", plugin_unique_identifier="test"
+def test_get_website_crawl_delegates_to_plugin_manager(mocker: MockerFixture) -> None:
+    manager = MagicMock()
+    manager.get_website_crawl.return_value = _messages()
+    manager_type = mocker.patch(
+        "core.datasource.website_crawl.website_crawl_plugin.PluginDatasourceManager",
+        return_value=manager,
+    )
+    source = datasource_entity("website")
+    runtime = DatasourceRuntime(tenant_id="tenant-id")
+    runtime.credentials = {"api_key": "secret"}
+    plugin = WebsiteCrawlDatasourcePlugin(
+        entity=source,
+        runtime=runtime,
+        tenant_id="tenant-id",
+        icon="icon.svg",
+        plugin_unique_identifier="plugin-uid",
+    )
+
+    result = list(
+        plugin.get_website_crawl(
+            user_id="user-id",
+            datasource_parameters={"url": "https://example.com"},
+            provider_type="firecrawl",
         )
+    )
 
-        # Act & Assert
-        assert plugin.datasource_provider_type() == DatasourceProviderType.WEBSITE_CRAWL
-
-    def test_get_website_crawl(self, mock_entity, mock_runtime):
-        # Arrange
-        plugin = WebsiteCrawlDatasourcePlugin(
-            entity=mock_entity,
-            runtime=mock_runtime,
-            tenant_id="test-tenant-id",
-            icon="test-icon",
-            plugin_unique_identifier="test-plugin-id",
+    manager_type.assert_called_once_with(plugin_unique_identifier="plugin-uid")
+    manager.get_website_crawl.assert_called_once_with(
+        tenant_id="tenant-id",
+        user_id="user-id",
+        datasource_provider=source.identity.provider,
+        datasource_name="website",
+        credentials={"api_key": "secret"},
+        datasource_parameters={"url": "https://example.com"},
+        provider_type="firecrawl",
+    )
+    assert result[0].result.status == "running"
+    assert result[1].result.web_info_list == [
+        WebSiteInfoDetail(
+            source_url="https://example.com",
+            content="Example",
+            title="Example",
+            description="Example page",
         )
+    ]
 
-        user_id = "test-user-id"
-        datasource_parameters = {"url": "https://example.com"}
-        provider_type = "firecrawl"
 
-        mock_message = MagicMock(spec=WebsiteCrawlMessage)
+def test_datasource_provider_type() -> None:
+    plugin = WebsiteCrawlDatasourcePlugin(
+        entity=datasource_entity("website"),
+        runtime=DatasourceRuntime(tenant_id="tenant-id"),
+        tenant_id="tenant-id",
+        icon="icon.svg",
+        plugin_unique_identifier="plugin-uid",
+    )
 
-        # Mock PluginDatasourceManager
-        with patch("core.datasource.website_crawl.website_crawl_plugin.PluginDatasourceManager") as mock_manager_class:
-            mock_manager = mock_manager_class.return_value
-            mock_manager.get_website_crawl.return_value = (msg for msg in [mock_message])
-
-            # Act
-            result = plugin.get_website_crawl(
-                user_id=user_id, datasource_parameters=datasource_parameters, provider_type=provider_type
-            )
-
-            # Assert
-            assert isinstance(result, Generator)
-            messages = list(result)
-            assert len(messages) == 1
-            assert messages[0] == mock_message
-
-            mock_manager.get_website_crawl.assert_called_once_with(
-                tenant_id="test-tenant-id",
-                user_id=user_id,
-                datasource_provider="test-provider",
-                datasource_name="test-name",
-                credentials={"api_key": "test-key"},
-                datasource_parameters=datasource_parameters,
-                provider_type=provider_type,
-            )
+    assert plugin.datasource_provider_type() == "website_crawl"

@@ -2,8 +2,7 @@ import type { HandleAddCondition } from '../types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { RiAddLine } from '@remixicon/react'
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import VarReferenceVars from '@/app/components/workflow/nodes/_base/components/variable/var-reference-vars'
 
@@ -22,7 +21,8 @@ const ConditionAdd = ({
   onSelectVariable,
   disabled,
 }: ConditionAddProps) => {
-  const { t } = useTranslation()
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const { t } = useTranslation(['workflowLogic'])
   const [open, setOpen] = useState(false)
 
   const handleSelectVariable = useCallback(
@@ -38,8 +38,8 @@ const ConditionAdd = ({
       <PopoverTrigger
         render={
           <Button size="small" className={className} disabled={disabled}>
-            <RiAddLine className="size-3.5" />
-            {t(($) => $['nodes.ifElse.addCondition'], { ns: 'workflow' })}
+            <span aria-hidden="true" className="i-ri-add-line size-3.5" />
+            {t(($) => $['nodes.ifElse.addCondition'], { ns: 'workflowLogic' })}
           </Button>
         }
         onClick={(e) => {
@@ -47,12 +47,18 @@ const ConditionAdd = ({
         }}
       />
       <PopoverContent
-        placement="bottom-start"
+        initialFocus={searchInputRef}
+        align="start"
         sideOffset={4}
-        popupClassName="border-none bg-transparent p-0 shadow-none backdrop-blur-none"
+        className="border-none bg-transparent p-0 shadow-none backdrop-blur-none"
       >
         <div className="w-74 rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-lg">
-          <VarReferenceVars vars={variables} isSupportFileVar onChange={handleSelectVariable} />
+          <VarReferenceVars
+            searchInputRef={searchInputRef}
+            vars={variables}
+            isSupportFileVar
+            onChange={handleSelectVariable}
+          />
         </div>
       </PopoverContent>
     </Popover>

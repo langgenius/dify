@@ -1,29 +1,13 @@
-"""
-Unit tests for Service API Metadata controllers.
+"""Service API metadata controllers only adapt HTTP data to application use cases."""
 
-Tests coverage for:
-- DatasetMetadataCreateServiceApi (post, get)
-- DatasetMetadataServiceApi (patch, delete)
-- DatasetMetadataBuiltInFieldServiceApi (get)
-- DatasetMetadataBuiltInFieldActionServiceApi (post)
-- DocumentMetadataEditServiceApi (post)
-
-Decorator strategy:
-- ``@cloud_edition_billing_rate_limit_check`` preserves ``__wrapped__``
-  via ``functools.wraps`` → call the unwrapped method directly.
-- Methods without billing decorators → call directly; only patch ``db``,
-  services, and ``current_user``.
-"""
-
-import uuid
-from inspect import unwrap
-from unittest.mock import ANY, patch
+from dataclasses import dataclass
+from unittest.mock import Mock, create_autospec
+from uuid import uuid4
 
 import pytest
 from flask import Flask
-from sqlalchemy.orm import Session
-from werkzeug.exceptions import NotFound
 
+from controllers.common.errors import ForbiddenError, InvalidArgumentError, NotFoundError
 from controllers.service_api.dataset import metadata as metadata_module
 from controllers.service_api.dataset.metadata import (
     DatasetMetadataBuiltInFieldActionServiceApi,
@@ -32,595 +16,195 @@ from controllers.service_api.dataset.metadata import (
     DatasetMetadataServiceApi,
     DocumentMetadataEditServiceApi,
 )
-from models.account import Account, Tenant
-from models.dataset import Dataset
-from models.enums import PermissionEnum
-from services.errors.metadata import MetadataResourceNotFoundError
+from machinery.context import RequestContext
+from services.errors.metadata import MetadataInvalidActionError, MetadataResourceNotFoundError
+from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
+from services.knowledge.entities.knowledge_entities import MetadataArgs, MetadataOperationData
+from services.knowledge.metadata.application import MetadataService
+
+CONTEXT = RequestContext(
+    request_id="request-1",
+    trace_id="trace-1",
+    account_id="account-1",
+    active_workspace_id="workspace-1",
+)
+
+
+@dataclass(frozen=True)
+class _KnowledgeServices:
+    metadata: Mock
+
+
+@dataclass(frozen=True)
+class _ApplicationServices:
+    knowledge: _KnowledgeServices
 
 
 @pytest.fixture
-def mock_tenant() -> Tenant:
-    tenant = Tenant(name="Metadata API Tenant")
-    tenant.id = str(uuid.uuid4())
-    return tenant
+def metadata_service(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    service = create_autospec(MetadataService, instance=True, spec_set=True)
+    services = _ApplicationServices(knowledge=_KnowledgeServices(metadata=service))
+    monkeypatch.setattr(metadata_module, "application_services", lambda: services)
+    return service
 
 
-@pytest.fixture
-def account() -> Account:
-    account = Account(name="Metadata API User", email=f"metadata-api-{uuid.uuid4()}@example.com")
-    account.id = str(uuid.uuid4())
-    return account
+def test_create_metadata_parses_payload_and_serializes_response(app: Flask, metadata_service: Mock) -> None:
+    dataset_id = uuid4()
+    metadata_service.create_dataset_metadata.return_value = {
+        "id": "metadata-1",
+        "name": "author",
+        "type": "string",
+    }
+
+    with app.test_request_context(json={"name": "author", "type": "string"}, method="POST"):
+        body, status = DatasetMetadataCreateServiceApi().post(CONTEXT, dataset_id)
+
+    assert status == 201
+    assert body == {"id": "metadata-1", "name": "author", "type": "string"}
+    metadata_service.create_dataset_metadata.assert_called_once()
+    context, called_dataset_id, payload = metadata_service.create_dataset_metadata.call_args.args
+    assert context == CONTEXT
+    assert called_dataset_id == str(dataset_id)
+    assert payload == MetadataArgs(name="author", type="string")
 
 
-@pytest.fixture
-def mock_dataset(mock_tenant: Tenant, account: Account) -> Dataset:
-    return Dataset(
-        id=str(uuid.uuid4()),
-        tenant_id=mock_tenant.id,
-        name="Metadata Dataset",
-        description="",
-        provider="vendor",
-        permission=PermissionEnum.ONLY_ME,
-        indexing_technique="economy",
-        created_by=account.id,
+def test_list_metadata_serializes_application_result(metadata_service: Mock) -> None:
+    dataset_id = uuid4()
+    metadata_service.list_dataset_metadata.return_value = {
+        "doc_metadata": [{"id": "metadata-1", "name": "author", "type": "string", "count": 2}],
+        "built_in_field_enabled": False,
+    }
+
+    body, status = DatasetMetadataCreateServiceApi().get(CONTEXT, dataset_id)
+
+    assert status == 200
+    assert body["doc_metadata"] == [{"id": "metadata-1", "name": "author", "type": "string", "count": 2}]
+    metadata_service.list_dataset_metadata.assert_called_once_with(CONTEXT, str(dataset_id))
+
+
+def test_rename_metadata_parses_payload(metadata_service: Mock, app: Flask) -> None:
+    dataset_id, metadata_id = uuid4(), uuid4()
+    metadata_service.rename_dataset_metadata.return_value = {
+        "id": str(metadata_id),
+        "name": "writer",
+        "type": "string",
+    }
+
+    with app.test_request_context(json={"name": "writer"}, method="PATCH"):
+        body, status = DatasetMetadataServiceApi().patch(CONTEXT, dataset_id, metadata_id)
+
+    assert status == 200
+    assert body["name"] == "writer"
+    metadata_service.rename_dataset_metadata.assert_called_once_with(
+        CONTEXT,
+        str(dataset_id),
+        str(metadata_id),
+        name="writer",
     )
 
 
-@pytest.fixture(autouse=True)
-def _use_current_user(monkeypatch: pytest.MonkeyPatch, account: Account) -> None:
-    monkeypatch.setattr(metadata_module, "current_user", account)
+def test_delete_metadata_returns_no_content(metadata_service: Mock) -> None:
+    dataset_id, metadata_id = uuid4(), uuid4()
+
+    body, status = DatasetMetadataServiceApi().delete(CONTEXT, dataset_id, metadata_id)
+
+    assert (body, status) == ("", 204)
+    metadata_service.delete_dataset_metadata.assert_called_once_with(CONTEXT, str(dataset_id), str(metadata_id))
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("error", [DatasetNotFoundError(), MetadataResourceNotFoundError("Metadata not found.")])
+def test_missing_resource_is_translated_at_controller_boundary(metadata_service: Mock, error: Exception) -> None:
+    metadata_service.delete_dataset_metadata.side_effect = error
+
+    with pytest.raises(NotFoundError, match=str(error)):
+        DatasetMetadataServiceApi().delete(CONTEXT, uuid4(), uuid4())
 
 
-# ---------------------------------------------------------------------------
-# DatasetMetadataCreateServiceApi
-# ---------------------------------------------------------------------------
+def test_access_denial_is_translated_at_controller_boundary(metadata_service: Mock) -> None:
+    error = DatasetAccessDeniedError()
+    metadata_service.list_dataset_metadata.side_effect = error
+
+    with pytest.raises(ForbiddenError, match=str(error)):
+        DatasetMetadataCreateServiceApi().get(CONTEXT, uuid4())
 
 
-class _UsesSQLiteSession:
-    session: Session
+def test_built_in_fields_use_dataset_scoped_application_query(metadata_service: Mock) -> None:
+    dataset_id = uuid4()
+    metadata_service.list_dataset_built_in_fields.return_value = [{"name": "uploader", "type": "string"}]
 
-    @pytest.fixture(autouse=True)
-    def _inject_sqlite_session(self, sqlite_session: Session) -> None:
-        self.session = sqlite_session
+    body, status = DatasetMetadataBuiltInFieldServiceApi().get(CONTEXT, dataset_id)
 
-
-class TestDatasetMetadataCreatePost(_UsesSQLiteSession):
-    """Tests for DatasetMetadataCreateServiceApi.post().
-
-    ``post`` is wrapped by ``@cloud_edition_billing_rate_limit_check``
-    which preserves ``__wrapped__``.
-    """
-
-    @staticmethod
-    def _call_post(api, session: Session, **kwargs):
-        return unwrap(api.post)(api, session, **kwargs)
-
-    @patch("controllers.service_api.dataset.metadata.MetadataService")
-    @patch("controllers.service_api.dataset.metadata.DatasetService")
-    def test_create_metadata_success(
-        self,
-        mock_dataset_svc,
-        mock_meta_svc,
-        app: Flask,
-        mock_tenant,
-        mock_dataset,
-    ):
-        """Test successful metadata creation."""
-        mock_dataset_svc.get_dataset.return_value = mock_dataset
-        mock_dataset_svc.check_dataset_permission.return_value = None
-        mock_metadata = {"id": "meta-1", "type": "string", "name": "Author"}
-        mock_meta_svc.create_metadata.return_value = mock_metadata
-
-        with app.test_request_context(
-            f"/datasets/{mock_dataset.id}/metadata",
-            method="POST",
-            json={"type": "string", "name": "Author"},
-        ):
-            api = DatasetMetadataCreateServiceApi()
-            session = self.session
-            response, status = self._call_post(
-                api,
-                session,
-                tenant_id=mock_tenant.id,
-                dataset_id=mock_dataset.id,
-            )
-
-        assert status == 201
-        assert response == {"id": "meta-1", "type": "string", "name": "Author"}
-        mock_meta_svc.create_metadata.assert_called_once()
-
-    @patch("controllers.service_api.dataset.metadata.DatasetService")
-    def test_create_metadata_dataset_not_found(
-        self,
-        mock_dataset_svc,
-        app: Flask,
-        mock_tenant,
-        mock_dataset,
-    ):
-        """Test 404 when dataset not found."""
-        mock_dataset_svc.get_dataset.return_value = None
-
-        with app.test_request_context(
-            f"/datasets/{mock_dataset.id}/metadata",
-            method="POST",
-            json={"type": "string", "name": "Author"},
-        ):
-            api = DatasetMetadataCreateServiceApi()
-            session = self.session
-            with pytest.raises(NotFound):
-                self._call_post(
-                    api,
-                    session,
-                    tenant_id=mock_tenant.id,
-                    dataset_id=mock_dataset.id,
-                )
+    assert status == 200
+    assert body == {"fields": [{"name": "uploader", "type": "string"}]}
+    metadata_service.list_dataset_built_in_fields.assert_called_once_with(CONTEXT, str(dataset_id))
 
 
-class TestDatasetMetadataCreateGet(_UsesSQLiteSession):
-    """Tests for DatasetMetadataCreateServiceApi.get()."""
+@pytest.mark.parametrize("action", ["enable", "disable"])
+def test_built_in_field_action_delegates_path_action(metadata_service: Mock, action: str) -> None:
+    dataset_id = uuid4()
 
-    @patch("controllers.service_api.dataset.metadata.MetadataService")
-    @patch("controllers.service_api.dataset.metadata.DatasetService")
-    def test_get_metadata_success(
-        self,
-        mock_dataset_svc,
-        mock_meta_svc,
-        app: Flask,
-        mock_tenant,
-        mock_dataset,
-    ):
-        """Test successful metadata list retrieval."""
-        mock_dataset_svc.get_dataset.return_value = mock_dataset
-        mock_meta_svc.get_dataset_metadatas.return_value = {
-            "doc_metadata": [{"id": "m1", "name": "Author", "type": "string", "count": 0}],
-            "built_in_field_enabled": False,
-        }
+    body, status = DatasetMetadataBuiltInFieldActionServiceApi().post(CONTEXT, dataset_id, action)
 
-        with app.test_request_context(
-            f"/datasets/{mock_dataset.id}/metadata",
-            method="GET",
-        ):
-            api = DatasetMetadataCreateServiceApi()
-            response, status = api.get(
-                tenant_id=mock_tenant.id,
-                dataset_id=mock_dataset.id,
-            )
-
-        assert status == 200
-        assert response == {
-            "doc_metadata": [{"id": "m1", "name": "Author", "type": "string", "count": 0}],
-            "built_in_field_enabled": False,
-        }
-
-    @patch("controllers.service_api.dataset.metadata.DatasetService")
-    def test_get_metadata_dataset_not_found(
-        self,
-        mock_dataset_svc,
-        app: Flask,
-        mock_tenant,
-        mock_dataset,
-    ):
-        """Test 404 when dataset not found."""
-        mock_dataset_svc.get_dataset.return_value = None
-
-        with app.test_request_context(
-            f"/datasets/{mock_dataset.id}/metadata",
-            method="GET",
-        ):
-            api = DatasetMetadataCreateServiceApi()
-            with pytest.raises(NotFound):
-                api.get(tenant_id=mock_tenant.id, dataset_id=mock_dataset.id)
+    assert (body, status) == ({"result": "success"}, 200)
+    metadata_service.apply_dataset_built_in_field_action.assert_called_once_with(
+        CONTEXT, str(dataset_id), action=action
+    )
 
 
-# ---------------------------------------------------------------------------
-# DatasetMetadataServiceApi
-# ---------------------------------------------------------------------------
+def test_built_in_field_action_maps_unknown_action_to_bad_request(metadata_service: Mock) -> None:
+    dataset_id = uuid4()
+    metadata_service.apply_dataset_built_in_field_action.side_effect = MetadataInvalidActionError(
+        "Unsupported metadata action: unknown"
+    )
+
+    with pytest.raises(InvalidArgumentError, match="Unsupported metadata action: unknown"):
+        DatasetMetadataBuiltInFieldActionServiceApi().post(CONTEXT, dataset_id, "unknown")
+
+    metadata_service.apply_dataset_built_in_field_action.assert_called_once_with(
+        CONTEXT, str(dataset_id), action="unknown"
+    )
 
 
-class TestDatasetMetadataServiceApiPatch(_UsesSQLiteSession):
-    """Tests for DatasetMetadataServiceApi.patch().
-
-    ``patch`` is wrapped by ``@cloud_edition_billing_rate_limit_check``.
-    """
-
-    @staticmethod
-    def _call_patch(api, session: Session, **kwargs):
-        return unwrap(api.patch)(api, session, **kwargs)
-
-    @patch("controllers.service_api.dataset.metadata.MetadataService")
-    @patch("controllers.service_api.dataset.metadata.DatasetService")
-    def test_update_metadata_name_success(
-        self,
-        mock_dataset_svc,
-        mock_meta_svc,
-        app: Flask,
-        mock_tenant,
-        mock_dataset,
-        account: Account,
-    ):
-        """Test successful metadata name update."""
-        metadata_id = str(uuid.uuid4())
-        mock_dataset_svc.get_dataset_for_tenant.return_value = mock_dataset
-        mock_dataset_svc.check_dataset_permission.return_value = None
-        mock_meta_svc.update_metadata_name.return_value = {"id": metadata_id, "type": "string", "name": "New Name"}
-
-        with app.test_request_context(
-            f"/datasets/{mock_dataset.id}/metadata/{metadata_id}",
-            method="PATCH",
-            json={"name": "New Name"},
-        ):
-            api = DatasetMetadataServiceApi()
-            session = self.session
-            response, status = self._call_patch(
-                api,
-                session,
-                tenant_id=mock_tenant.id,
-                dataset_id=mock_dataset.id,
-                metadata_id=metadata_id,
-            )
-
-        assert status == 200
-        assert response == {"id": metadata_id, "type": "string", "name": "New Name"}
-        mock_dataset_svc.get_dataset_for_tenant.assert_called_once_with(
-            str(mock_dataset.id), mock_tenant.id, session=session
-        )
-        mock_meta_svc.update_metadata_name.assert_called_once_with(
-            mock_dataset, metadata_id, "New Name", account, session=session
-        )
-
-    @patch("controllers.service_api.dataset.metadata.DatasetService")
-    def test_update_metadata_dataset_not_found(
-        self,
-        mock_dataset_svc,
-        app: Flask,
-        mock_tenant,
-        mock_dataset,
-    ):
-        """Test 404 when dataset not found."""
-        metadata_id = str(uuid.uuid4())
-        mock_dataset_svc.get_dataset_for_tenant.return_value = None
-
-        with app.test_request_context(
-            f"/datasets/{mock_dataset.id}/metadata/{metadata_id}",
-            method="PATCH",
-            json={"name": "x"},
-        ):
-            api = DatasetMetadataServiceApi()
-            session = self.session
-            with pytest.raises(NotFound):
-                self._call_patch(
-                    api,
-                    session,
-                    tenant_id=mock_tenant.id,
-                    dataset_id=mock_dataset.id,
-                    metadata_id=metadata_id,
-                )
-
-
-class TestDatasetMetadataServiceApiDelete(_UsesSQLiteSession):
-    """Tests for DatasetMetadataServiceApi.delete().
-
-    ``delete`` is wrapped by ``@cloud_edition_billing_rate_limit_check``.
-    """
-
-    @staticmethod
-    def _call_delete(api, session: Session, **kwargs):
-        return unwrap(api.delete)(api, session, **kwargs)
-
-    @patch("controllers.service_api.dataset.metadata.MetadataService")
-    @patch("controllers.service_api.dataset.metadata.DatasetService")
-    def test_delete_metadata_success(
-        self,
-        mock_dataset_svc,
-        mock_meta_svc,
-        app: Flask,
-        mock_tenant,
-        mock_dataset,
-    ):
-        """Test successful metadata deletion."""
-        metadata_id = str(uuid.uuid4())
-        mock_dataset_svc.get_dataset_for_tenant.return_value = mock_dataset
-        mock_dataset_svc.check_dataset_permission.return_value = None
-        mock_meta_svc.delete_metadata.return_value = None
-
-        with app.test_request_context(
-            f"/datasets/{mock_dataset.id}/metadata/{metadata_id}",
-            method="DELETE",
-        ):
-            api = DatasetMetadataServiceApi()
-            session = self.session
-            response = self._call_delete(
-                api,
-                session,
-                tenant_id=mock_tenant.id,
-                dataset_id=mock_dataset.id,
-                metadata_id=metadata_id,
-            )
-
-        assert response == ("", 204)
-        mock_dataset_svc.get_dataset_for_tenant.assert_called_once_with(
-            str(mock_dataset.id), mock_tenant.id, session=session
-        )
-        mock_meta_svc.delete_metadata.assert_called_once_with(mock_dataset, metadata_id, session)
-
-    @patch("controllers.service_api.dataset.metadata.DatasetService")
-    def test_delete_metadata_dataset_not_found(
-        self,
-        mock_dataset_svc,
-        app: Flask,
-        mock_tenant,
-        mock_dataset,
-    ):
-        """Test 404 when dataset not found."""
-        metadata_id = str(uuid.uuid4())
-        mock_dataset_svc.get_dataset_for_tenant.return_value = None
-
-        with app.test_request_context(
-            f"/datasets/{mock_dataset.id}/metadata/{metadata_id}",
-            method="DELETE",
-        ):
-            api = DatasetMetadataServiceApi()
-            session = self.session
-            with pytest.raises(NotFound):
-                self._call_delete(
-                    api,
-                    session,
-                    tenant_id=mock_tenant.id,
-                    dataset_id=mock_dataset.id,
-                    metadata_id=metadata_id,
-                )
-
-
-# ---------------------------------------------------------------------------
-# DatasetMetadataBuiltInFieldServiceApi
-# ---------------------------------------------------------------------------
-
-
-class TestDatasetMetadataBuiltInFieldGet(_UsesSQLiteSession):
-    """Tests for DatasetMetadataBuiltInFieldServiceApi.get()."""
-
-    @patch("controllers.service_api.dataset.metadata.MetadataService")
-    def test_get_built_in_fields_success(
-        self,
-        mock_meta_svc,
-        app: Flask,
-        mock_tenant,
-        mock_dataset,
-    ):
-        """Test successful built-in fields retrieval."""
-        mock_meta_svc.get_built_in_fields.return_value = [
-            {"name": "source", "type": "string"},
+def test_batch_document_metadata_parses_payload(metadata_service: Mock, app: Flask) -> None:
+    dataset_id = uuid4()
+    document_id, metadata_id = uuid4(), uuid4()
+    raw_payload = {
+        "operation_data": [
+            {
+                "document_id": str(document_id),
+                "metadata_list": [{"id": str(metadata_id), "name": "author", "value": "Ada"}],
+                "partial_update": True,
+            }
         ]
+    }
 
-        with app.test_request_context(
-            f"/datasets/{mock_dataset.id}/metadata/built-in",
-            method="GET",
-        ):
-            api = DatasetMetadataBuiltInFieldServiceApi()
-            response, status = api.get(
-                tenant_id=mock_tenant.id,
-                dataset_id=mock_dataset.id,
-            )
+    with app.test_request_context(json=raw_payload, method="POST"):
+        body, status = DocumentMetadataEditServiceApi().post(CONTEXT, dataset_id)
 
-        assert status == 200
-        assert response == {"fields": [{"name": "source", "type": "string"}]}
+    assert (body, status) == ({"result": "success"}, 200)
+    context, called_dataset_id, payload = metadata_service.update_dataset_documents_metadata.call_args.args
+    assert context == CONTEXT
+    assert called_dataset_id == str(dataset_id)
+    assert payload == MetadataOperationData.model_validate(raw_payload)
 
 
-# ---------------------------------------------------------------------------
-# DatasetMetadataBuiltInFieldActionServiceApi
-# ---------------------------------------------------------------------------
+def test_metadata_controller_has_no_persistence_or_identity_dependencies() -> None:
+    forbidden_names = {"DatasetService", "Session", "current_user", "db", "with_session"}
+    assert forbidden_names.isdisjoint(vars(metadata_module))
 
 
-class TestDatasetMetadataBuiltInFieldAction(_UsesSQLiteSession):
-    """Tests for DatasetMetadataBuiltInFieldActionServiceApi.post().
-
-    ``post`` is wrapped by ``@cloud_edition_billing_rate_limit_check``.
-    """
-
-    @staticmethod
-    def _call_post(api, session: Session, **kwargs):
-        return unwrap(api.post)(api, session, **kwargs)
-
-    @patch("controllers.service_api.dataset.metadata.MetadataService")
-    @patch("controllers.service_api.dataset.metadata.DatasetService")
-    def test_enable_built_in_field(
-        self,
-        mock_dataset_svc,
-        mock_meta_svc,
-        app: Flask,
-        mock_tenant,
-        mock_dataset,
-    ):
-        """Test enabling built-in metadata field."""
-        mock_dataset_svc.get_dataset.return_value = mock_dataset
-        mock_dataset_svc.check_dataset_permission.return_value = None
-
-        with app.test_request_context(
-            f"/datasets/{mock_dataset.id}/metadata/built-in/enable",
-            method="POST",
-        ):
-            api = DatasetMetadataBuiltInFieldActionServiceApi()
-            session = self.session
-            response, status = self._call_post(
-                api,
-                session,
-                tenant_id=mock_tenant.id,
-                dataset_id=mock_dataset.id,
-                action="enable",
-            )
-
-        assert status == 200
-        assert response["result"] == "success"
-        mock_meta_svc.enable_built_in_field.assert_called_once_with(mock_dataset, session)
-
-    @patch("controllers.service_api.dataset.metadata.MetadataService")
-    @patch("controllers.service_api.dataset.metadata.DatasetService")
-    def test_disable_built_in_field(
-        self,
-        mock_dataset_svc,
-        mock_meta_svc,
-        app: Flask,
-        mock_tenant,
-        mock_dataset,
-    ):
-        """Test disabling built-in metadata field."""
-        mock_dataset_svc.get_dataset.return_value = mock_dataset
-        mock_dataset_svc.check_dataset_permission.return_value = None
-
-        with app.test_request_context(
-            f"/datasets/{mock_dataset.id}/metadata/built-in/disable",
-            method="POST",
-        ):
-            api = DatasetMetadataBuiltInFieldActionServiceApi()
-            session = self.session
-            response, status = self._call_post(
-                api,
-                session,
-                tenant_id=mock_tenant.id,
-                dataset_id=mock_dataset.id,
-                action="disable",
-            )
-
-        assert status == 200
-        mock_meta_svc.disable_built_in_field.assert_called_once_with(mock_dataset, session)
-
-    @patch("controllers.service_api.dataset.metadata.DatasetService")
-    def test_action_dataset_not_found(
-        self,
-        mock_dataset_svc,
-        app: Flask,
-        mock_tenant,
-        mock_dataset,
-    ):
-        """Test 404 when dataset not found."""
-        mock_dataset_svc.get_dataset.return_value = None
-
-        with app.test_request_context(
-            f"/datasets/{mock_dataset.id}/metadata/built-in/enable",
-            method="POST",
-        ):
-            api = DatasetMetadataBuiltInFieldActionServiceApi()
-            session = self.session
-            with pytest.raises(NotFound):
-                self._call_post(
-                    api,
-                    session,
-                    tenant_id=mock_tenant.id,
-                    dataset_id=mock_dataset.id,
-                    action="enable",
-                )
-
-
-# ---------------------------------------------------------------------------
-# DocumentMetadataEditServiceApi
-# ---------------------------------------------------------------------------
-
-
-class TestDocumentMetadataEditPost(_UsesSQLiteSession):
-    """Tests for DocumentMetadataEditServiceApi.post().
-
-    ``post`` is wrapped by ``@cloud_edition_billing_rate_limit_check``.
-    """
-
-    @staticmethod
-    def _call_post(api, session: Session, **kwargs):
-        return unwrap(api.post)(api, session, **kwargs)
-
-    @patch("controllers.service_api.dataset.metadata.MetadataService")
-    @patch("controllers.service_api.dataset.metadata.DatasetService")
-    def test_update_documents_metadata_success(
-        self,
-        mock_dataset_svc,
-        mock_meta_svc,
-        app: Flask,
-        mock_tenant,
-        mock_dataset,
-        account: Account,
-    ):
-        """Test successful documents metadata update."""
-        mock_dataset_svc.get_dataset_for_tenant.return_value = mock_dataset
-        mock_dataset_svc.check_dataset_permission.return_value = None
-        mock_meta_svc.update_documents_metadata.return_value = None
-
-        with app.test_request_context(
-            f"/datasets/{mock_dataset.id}/documents/metadata",
-            method="POST",
-            json={"operation_data": []},
-        ):
-            api = DocumentMetadataEditServiceApi()
-            session = self.session
-            response, status = self._call_post(
-                api,
-                session,
-                tenant_id=mock_tenant.id,
-                dataset_id=mock_dataset.id,
-            )
-
-        assert status == 200
-        assert response["result"] == "success"
-        mock_meta_svc.update_documents_metadata.assert_called_once_with(
-            mock_dataset,
-            ANY,
-            account,
-            session=session,
-        )
-
-    @patch("controllers.service_api.dataset.metadata.DatasetService")
-    def test_update_documents_metadata_dataset_not_found(
-        self,
-        mock_dataset_svc,
-        app: Flask,
-        mock_tenant,
-        mock_dataset,
-    ):
-        """Test 404 when dataset not found."""
-        mock_dataset_svc.get_dataset_for_tenant.return_value = None
-
-        with app.test_request_context(
-            f"/datasets/{mock_dataset.id}/documents/metadata",
-            method="POST",
-            json={"operation_data": []},
-        ):
-            api = DocumentMetadataEditServiceApi()
-            session = self.session
-            with pytest.raises(NotFound):
-                self._call_post(
-                    api,
-                    session,
-                    tenant_id=mock_tenant.id,
-                    dataset_id=mock_dataset.id,
-                )
-
-    @patch("controllers.service_api.dataset.metadata.MetadataService")
-    @patch("controllers.service_api.dataset.metadata.DatasetService")
-    def test_update_documents_metadata_translates_missing_resource(
-        self,
-        mock_dataset_svc,
-        mock_meta_svc,
-        app: Flask,
-        mock_tenant,
-        mock_dataset,
-    ):
-        mock_dataset_svc.get_dataset_for_tenant.return_value = mock_dataset
-        mock_meta_svc.update_documents_metadata.side_effect = MetadataResourceNotFoundError("Document not found.")
-
-        with app.test_request_context(
-            f"/datasets/{mock_dataset.id}/documents/metadata",
-            method="POST",
-            json={"operation_data": []},
-        ):
-            api = DocumentMetadataEditServiceApi()
-            with pytest.raises(NotFound) as exc_info:
-                self._call_post(
-                    api,
-                    self.session,
-                    tenant_id=mock_tenant.id,
-                    dataset_id=mock_dataset.id,
-                )
-
-        assert exc_info.value.description == "Document not found."
+@pytest.mark.parametrize(
+    ("method", "rate_limited"),
+    [
+        (DatasetMetadataCreateServiceApi.post, True),
+        (DatasetMetadataCreateServiceApi.get, False),
+        (DatasetMetadataServiceApi.patch, True),
+        (DatasetMetadataServiceApi.delete, True),
+        (DatasetMetadataBuiltInFieldServiceApi.get, False),
+        (DatasetMetadataBuiltInFieldActionServiceApi.post, True),
+        (DocumentMetadataEditServiceApi.post, True),
+    ],
+)
+def test_metadata_routes_preserve_rate_limit_policy(method: object, rate_limited: bool) -> None:
+    policy = vars(method)["__dataset_admission_policy__"]
+    assert policy.rate_limit is rate_limited

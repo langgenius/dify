@@ -1,7 +1,6 @@
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { ModelConfig } from '@/models/debug'
 import type { VisionSettings } from '@/types/app'
-import { useGetState } from 'ahooks'
 import { clone } from 'es-toolkit/object'
 import { useCallback, useRef, useState } from 'react'
 import {
@@ -33,28 +32,21 @@ function createInitialModelConfig(): ModelConfig {
     retriever_resource: null,
     annotation_reply: null,
     external_data_tools: [],
-    system_parameters: {
-      audio_file_size_limit: 0,
-      file_size_limit: 0,
-      image_file_size_limit: 0,
-      video_file_size_limit: 0,
-      workflow_file_upload_limit: 0,
-    },
     dataSets: [],
     agentConfig: DEFAULT_AGENT_SETTING,
   }
 }
 
-export function useModelConfigurationState({
+export function useModelConfiguration({
   formattingChangedDispatcher,
 }: {
   formattingChangedDispatcher: () => void
 }) {
   const [completionParams, setCompletionParams] = useState<FormValue>({})
-  // oxlint-disable-next-line eslint-react/use-state -- useGetState returns value, setter, and getter.
-  const tempStopState = useGetState<string[]>([])
-  const setTempStop = tempStopState[1]
-  const getTempStop = tempStopState[2]
+  const tempStopRef = useRef<string[]>([])
+  const setTempStop = useCallback((stop: string[]) => {
+    tempStopRef.current = stop
+  }, [])
   const [modelConfig, setModelConfig] = useState(createInitialModelConfig)
   const modelModeTypeRef = useRef(modelConfig.mode)
   const [visionConfig, setVisionConfig] = useState({
@@ -64,20 +56,17 @@ export function useModelConfigurationState({
     transfer_methods: [TransferMethod.local_file],
   })
 
-  const updateCompletionParams = useCallback(
-    (value: FormValue) => {
-      const params = { ...value }
-      if (
-        (!params.stop || params.stop.length === 0) &&
-        modelModeTypeRef.current === ModelModeType.completion
-      ) {
-        params.stop = getTempStop()
-        setTempStop([])
-      }
-      setCompletionParams(params)
-    },
-    [getTempStop, setTempStop],
-  )
+  const updateCompletionParams = useCallback((value: FormValue) => {
+    const params = { ...value }
+    if (
+      (!params.stop || params.stop.length === 0) &&
+      modelModeTypeRef.current === ModelModeType.completion
+    ) {
+      params.stop = tempStopRef.current
+      tempStopRef.current = []
+    }
+    setCompletionParams(params)
+  }, [])
 
   const updateVisionConfig = useCallback(
     (config: VisionSettings, notNoticeFormattingChanged?: boolean) => {

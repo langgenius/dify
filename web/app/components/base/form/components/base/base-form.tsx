@@ -1,5 +1,6 @@
 import type { AnyFieldApi, AnyFormApi } from '@tanstack/react-form'
-import type { BaseFieldProps } from '.'
+import type { ReactNode } from 'react'
+import type { BaseFieldProps } from './base-field'
 import type {
   FieldState,
   FormRef,
@@ -7,13 +8,15 @@ import type {
   SetFieldsParam,
 } from '@/app/components/base/form/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useForm, useStore } from '@tanstack/react-form'
-import { memo, useCallback, useImperativeHandle, useMemo, useState } from 'react'
-import { useGetFormValues, useGetValidators } from '@/app/components/base/form/hooks'
+import { useForm, useSelector } from '@tanstack/react-form'
+import { Fragment, memo, useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { useGetFormValues } from '@/app/components/base/form/hooks/use-get-form-values'
+import { useGetValidators } from '@/app/components/base/form/hooks/use-get-validators'
 import { FormItemValidateStatusEnum } from '@/app/components/base/form/types'
-import { BaseField } from '.'
+import BaseField from './base-field'
 
 export type BaseFormProps = {
+  id?: string
   formSchemas?: FormSchema[]
   defaultValues?: Record<string, any>
   formClassName?: string
@@ -21,15 +24,19 @@ export type BaseFormProps = {
   disabled?: boolean
   formFromProps?: AnyFormApi
   onChange?: (field: string, value: any) => void
-  onSubmit?: (e: React.FormEvent<HTMLFormElement>) => void
+  onSubmit?: (e: React.SubmitEvent<HTMLFormElement>) => void
   preventDefaultSubmit?: boolean
+  renderAfterField?: (schema: FormSchema) => ReactNode
 } & Pick<
   BaseFieldProps,
   'fieldClassName' | 'labelClassName' | 'inputContainerClassName' | 'inputClassName'
 >
 
+const EMPTY_FORM_SCHEMAS: FormSchema[] = []
+
 const BaseForm = ({
-  formSchemas = [],
+  id,
+  formSchemas = EMPTY_FORM_SCHEMAS,
   defaultValues,
   formClassName,
   fieldClassName,
@@ -42,28 +49,47 @@ const BaseForm = ({
   onChange,
   onSubmit,
   preventDefaultSubmit = false,
+  renderAfterField,
 }: BaseFormProps) => {
   const initialDefaultValues = useMemo(() => {
     if (defaultValues) return defaultValues
 
     return formSchemas.reduce(
       (acc, schema) => {
-        if (schema.default) acc[schema.name] = schema.default
+        if (schema.default !== undefined) acc[schema.name] = schema.default
         return acc
       },
       {} as Record<string, any>,
     )
-  }, [defaultValues])
+  }, [defaultValues, formSchemas])
   const formFromHook = useForm({
     defaultValues: initialDefaultValues,
   })
   const form: any = formFromProps || formFromHook
-  const { getFormValues } = useGetFormValues(form, formSchemas)
+  const formElementRef = useRef<HTMLFormElement>(null)
+  const focusInvalidField = useCallback(
+    (name: string) => {
+      form.setFieldMeta(name, (meta: AnyFieldApi['state']['meta']) => ({
+        ...meta,
+        isTouched: true,
+      }))
+      const fieldElement = Array.from(
+        formElementRef.current?.querySelectorAll<HTMLElement>('[data-form-field]') ?? [],
+      ).find((element) => element.dataset.formField === name)
+      fieldElement
+        ?.querySelector<HTMLElement>(
+          'input:not([type="hidden"]):not(:disabled), button:not(:disabled), textarea:not(:disabled), [role="checkbox"]:not([aria-disabled="true"]), [role="radio"]:not([aria-disabled="true"])',
+        )
+        ?.focus()
+    },
+    [form],
+  )
+  const { getFormValues } = useGetFormValues(form, formSchemas, focusInvalidField)
   const { getValidators } = useGetValidators()
 
   const [fieldStates, setFieldStates] = useState<Record<string, FieldState>>({})
 
-  const showOnValues = useStore(form.store, (s: any) => {
+  const showOnValues = useSelector(form.store, (s: any) => {
     const result: Record<string, any> = {}
     formSchemas.forEach((schema) => {
       const { show_on } = schema
@@ -164,17 +190,20 @@ const BaseForm = ({
       if (!show) return null
 
       return (
-        <form.Field key={name} name={name} validators={validators}>
-          {renderField}
-        </form.Field>
+        <Fragment key={name}>
+          <form.Field name={name} validators={validators}>
+            {renderField}
+          </form.Field>
+          {renderAfterField?.(formSchema)}
+        </Fragment>
       )
     },
-    [renderField, form, getValidators, showOnValues],
+    [renderField, form, getValidators, showOnValues, renderAfterField],
   )
 
   if (!formSchemas?.length) return null
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     if (preventDefaultSubmit) {
       e.preventDefault()
       e.stopPropagation()
@@ -183,7 +212,7 @@ const BaseForm = ({
   }
 
   return (
-    <form className={cn(formClassName)} onSubmit={handleSubmit}>
+    <form id={id} ref={formElementRef} className={cn(formClassName)} onSubmit={handleSubmit}>
       {formSchemas.map(renderFieldWrapper)}
     </form>
   )

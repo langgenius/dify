@@ -1,11 +1,9 @@
 'use client'
-
-import type {
-  DefaultModel,
-  Model,
-} from '@/app/components/header/account-setting/model-provider-page/declarations'
+import type { ProviderWithModelsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
+import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { ModelFeatureEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import {
   useMultimodalRetrievalGuidanceDismissedValue,
@@ -18,14 +16,17 @@ type MultimodalRetrievalGuidanceVariant = 'create' | 'settings' | 'pipeline'
 type MultimodalRetrievalGuidanceProps = {
   variant: MultimodalRetrievalGuidanceVariant
   embeddingModel?: DefaultModel
-  embeddingModelList?: Model[]
+  embeddingModelList?: ProviderWithModelsResponse[]
   className?: string
 }
 
 const MULTIMODAL_RETRIEVAL_DOC_URL =
   'https://dify.ai/blog/multimodal-retrieval-is-now-available-in-the-knowledge-base'
 
-const isVisionEmbeddingModel = (embeddingModel?: DefaultModel, embeddingModelList?: Model[]) => {
+const isVisionEmbeddingModel = (
+  embeddingModel?: DefaultModel,
+  embeddingModelList?: ProviderWithModelsResponse[],
+) => {
   if (!embeddingModel?.provider || !embeddingModel.model) return false
 
   const provider = embeddingModelList?.find((item) => item.provider === embeddingModel.provider)
@@ -35,7 +36,7 @@ const isVisionEmbeddingModel = (embeddingModel?: DefaultModel, embeddingModelLis
 }
 
 const useVariantCopy = (variant: MultimodalRetrievalGuidanceVariant) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetSettings'])
 
   if (variant === 'create') {
     return {
@@ -70,20 +71,15 @@ const useVariantCopy = (variant: MultimodalRetrievalGuidanceVariant) => {
 }
 
 export const MultimodalRetrievalGuidanceLearnMore = ({ className }: { className?: string }) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetSettings'])
 
   return (
     <div className={cn('flex items-center body-xs-regular text-text-tertiary', className)}>
-      <a
-        target="_blank"
-        rel="noopener noreferrer"
-        href={MULTIMODAL_RETRIEVAL_DOC_URL}
-        className="text-text-accent"
-      >
+      <TextLink target="_blank" href={MULTIMODAL_RETRIEVAL_DOC_URL}>
         {t(($) => $['form.multimodalRetrievalGuidance.helpLink'], {
           ns: 'datasetSettings',
         })}
-      </a>
+      </TextLink>
       &nbsp;
       {t(($) => $['form.multimodalRetrievalGuidance.helpDescription'], {
         ns: 'datasetSettings',
@@ -98,7 +94,7 @@ export const MultimodalRetrievalGuidance = ({
   embeddingModelList,
   className,
 }: MultimodalRetrievalGuidanceProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetSettings'])
   const { title, description } = useVariantCopy(variant)
   const dismissLabel = t(($) => $['form.multimodalRetrievalGuidance.dismiss'], {
     ns: 'datasetSettings',

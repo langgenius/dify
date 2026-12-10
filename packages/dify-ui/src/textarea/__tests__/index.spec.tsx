@@ -1,5 +1,8 @@
 import type * as React from 'react'
+import { describe, expect, it, vi } from 'vite-plus/test'
+import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Field, FieldDescription, FieldError, FieldLabel } from '../../field'
 import { Form } from '../../form'
 import { Textarea } from '../index'
@@ -7,6 +10,19 @@ import { Textarea } from '../index'
 const asHTMLElement = (element: HTMLElement | SVGElement) => element as HTMLElement
 
 describe('Textarea', () => {
+  it('should show keyboard focus when read-only', async () => {
+    const screen = await render(<Textarea aria-label="Notes" defaultValue="Saved notes" readOnly />)
+    const textarea = screen.getByRole('textbox', { name: 'Notes' })
+    const restingOutlineStyle = getComputedStyle(textarea.element()).outlineStyle
+
+    await userEvent.keyboard('{Tab}')
+
+    await expect.element(textarea).toHaveFocus()
+    await expect
+      .poll(() => getComputedStyle(textarea.element()).outlineStyle)
+      .not.toBe(restingOutlineStyle)
+  })
+
   it('should render a labelled textarea through Base UI Field.Control', async () => {
     const screen = await render(
       <Field name="description">
@@ -23,15 +39,30 @@ describe('Textarea', () => {
     expect(asHTMLElement(textarea.element()).tagName).toBe('TEXTAREA')
   })
 
-  it('should apply custom classes', async () => {
+  it('should update callback styles from field state while preserving textarea variants', async () => {
     const screen = await render(
-      <label>
-        Prompt
-        <Textarea size="large" className="resize-none" />
-      </label>,
+      <Field>
+        <FieldLabel>Prompt</FieldLabel>
+        <Textarea
+          size="large"
+          // Exercise Dify's callback merging across the Field.Control textarea adapter.
+          className={(state) => (state.filled ? 'resize-none' : undefined)}
+          style={(state) => ({ opacity: state.filled ? 0.5 : 1 })}
+        />
+      </Field>,
     )
+    const textarea = screen.getByRole('textbox', { name: 'Prompt' })
+    const initialPadding = getComputedStyle(textarea.element()).padding
 
-    await expect.element(screen.getByRole('textbox', { name: 'Prompt' })).toHaveClass('resize-none')
+    await expect.element(textarea).toHaveStyle({ opacity: '1' })
+    await textarea.fill('Draft')
+    await expect.poll(() => getComputedStyle(textarea.element()).resize).toBe('none')
+    await expect.element(textarea).toHaveStyle({ opacity: '0.5' })
+    expect(getComputedStyle(textarea.element()).padding).toBe(initialPadding)
+
+    await textarea.fill('')
+    await expect.element(textarea).toHaveStyle({ opacity: '1' })
+    await expect.poll(() => getComputedStyle(textarea.element()).resize).not.toBe('none')
   })
 
   it('should call onValueChange and stay controlled until value changes', async () => {
@@ -171,5 +202,39 @@ describe('Textarea', () => {
     })
     expect(onFormSubmit.mock.calls[0]?.[0]).not.toHaveProperty('ignoredControlName')
     expect(onFormSubmit.mock.calls[0]?.[0]).not.toHaveProperty('disabledNote')
+  })
+
+  describe('accessibility', () => {
+    it('has no axe violations across sizes, invalid, read-only, and disabled states in light and dark themes', async () => {
+      await expectA11yThemes(() => (
+        <div className="grid w-80 gap-3">
+          <Field name="filledState">
+            <FieldLabel>Filled</FieldLabel>
+            <Textarea
+              defaultValue="Use this dataset for support articles and product FAQs."
+              rows={3}
+            />
+            <FieldDescription>Shown to teammates when choosing a source.</FieldDescription>
+          </Field>
+          <Field name="invalidState" invalid>
+            <FieldLabel>Invalid</FieldLabel>
+            <Textarea defaultValue="Too short" rows={3} />
+            <FieldError match>Use at least 20 characters.</FieldError>
+          </Field>
+          <Field name="readonlyState">
+            <FieldLabel>Read-only</FieldLabel>
+            <Textarea
+              readOnly
+              defaultValue="Generated from the published workflow configuration."
+              rows={3}
+            />
+          </Field>
+          <Field name="disabledState">
+            <FieldLabel>Disabled</FieldLabel>
+            <Textarea disabled placeholder="Editing is unavailable..." rows={3} />
+          </Field>
+        </div>
+      ))
+    })
   })
 })

@@ -1,13 +1,10 @@
 'use client'
-import type { FC } from 'react'
 import type { SavedMessage } from '@/models/debug'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { toast } from '@langgenius/dify-ui/toast'
-import { RiClipboardLine, RiDeleteBinLine } from '@remixicon/react'
-import copy from 'copy-to-clipboard'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { Markdown } from '@/app/components/base/markdown'
 import NewAudioButton from '@/app/components/base/new-audio-button'
 import NoData from './no-data'
@@ -20,14 +17,14 @@ export type ISavedItemsProps = {
   onStartCreateContent: () => void
 }
 
-const SavedItems: FC<ISavedItemsProps> = ({
+const SavedItems = ({
   className,
   isShowTextToSpeech,
   list,
   onRemove,
   onStartCreateContent,
-}) => {
-  const { t } = useTranslation()
+}: ISavedItemsProps) => {
+  const { t } = useTranslation(['common'])
 
   return (
     <div className={cn('space-y-4', className)}>
@@ -45,25 +42,17 @@ const SavedItems: FC<ISavedItemsProps> = ({
                   {answer.length} {t(($) => $['unit.char'], { ns: 'common' })}
                 </span>
               </div>
-              <div className="absolute right-2 bottom-1">
-                <div className="ml-1 flex items-center gap-0.5 rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-md backdrop-blur-xs">
+              <div className="absolute inset-e-2 bottom-1">
+                <div className="ms-1 flex items-center gap-0.5 rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-md backdrop-blur-xs">
                   {isShowTextToSpeech && <NewAudioButton value={answer} />}
-                  <IconButton
-                    aria-label={t(($) => $['operation.copy'], { ns: 'common' })}
-                    onClick={() => {
-                      copy(answer)
-                      toast.success(t(($) => $['actionMsg.copySuccessfully'], { ns: 'common' }))
-                    }}
-                  >
-                    <RiClipboardLine aria-hidden="true" className="size-4" />
-                  </IconButton>
+                  <CopyFeedback content={answer} />
                   <IconButton
                     aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
                     onClick={() => {
                       onRemove(id)
                     }}
                   >
-                    <RiDeleteBinLine aria-hidden="true" className="size-4" />
+                    <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
                   </IconButton>
                 </div>
               </div>
@@ -74,4 +63,4 @@ const SavedItems: FC<ISavedItemsProps> = ({
     </div>
   )
 }
-export default React.memo(SavedItems)
+export default memo(SavedItems)

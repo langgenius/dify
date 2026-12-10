@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
@@ -10,16 +9,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
-import { languages } from '@/i18n-config/language'
+import { memo } from 'react'
+import { languages } from '@/i18n/language'
 
-export type ILanguageSelectProps = {
+type ILanguageSelectProps = {
   currentLanguage: string
   onSelect: (language: string) => void
   disabled?: boolean
 }
 
-const LanguageSelect: FC<ILanguageSelectProps> = ({ currentLanguage, onSelect, disabled }) => {
+const LanguageSelect = ({ currentLanguage, onSelect, disabled }: ILanguageSelectProps) => {
   const supportedLanguages = languages.filter((language) => language.supported)
 
   return (
@@ -41,7 +40,7 @@ const LanguageSelect: FC<ILanguageSelectProps> = ({ currentLanguage, onSelect, d
       >
         <SelectValue placeholder={<span>&nbsp;</span>} />
       </SelectTrigger>
-      <SelectContent placement="bottom-start" sideOffset={4} popupClassName="w-max">
+      <SelectContent className="w-max">
         {supportedLanguages.map(({ prompt_name }) => (
           <SelectItem key={prompt_name} value={prompt_name}>
             <SelectItemText>{prompt_name}</SelectItemText>
@@ -52,4 +51,4 @@ const LanguageSelect: FC<ILanguageSelectProps> = ({ currentLanguage, onSelect, d
     </Select>
   )
 }
-export default React.memo(LanguageSelect)
+export default memo(LanguageSelect)

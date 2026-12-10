@@ -1,10 +1,7 @@
-import type { FC } from 'react'
 import type { ImageFile, VisionSettings } from '@/types/app'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useEffectEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link03 } from '@/app/components/base/icons/src/vender/line/general'
-import { ImagePlus } from '@/app/components/base/icons/src/vender/line/images'
 import { TransferMethod } from '@/types/app'
 import { useImageFiles } from './hooks'
 import ImageLinkInput from './image-link-input'
@@ -15,8 +12,8 @@ type PasteImageLinkButtonProps = {
   onUpload: (imageFile: ImageFile) => void
   disabled?: boolean
 }
-const PasteImageLinkButton: FC<PasteImageLinkButtonProps> = ({ onUpload, disabled }) => {
-  const { t } = useTranslation()
+const PasteImageLinkButton = ({ onUpload, disabled }: PasteImageLinkButtonProps) => {
+  const { t } = useTranslation(['common'])
   const [open, setOpen] = useState(false)
 
   const handleUpload = (imageFile: ImageFile) => {
@@ -33,19 +30,22 @@ const PasteImageLinkButton: FC<PasteImageLinkButtonProps> = ({ onUpload, disable
       }}
     >
       <PopoverTrigger
+        disabled={disabled}
         render={
-          <div
-            className={`relative flex h-8 items-center justify-center rounded-lg bg-components-button-tertiary-bg px-3 text-xs text-text-tertiary hover:bg-components-button-tertiary-bg-hover ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'} `}
+          <button
+            type="button"
+            className="relative flex h-8 items-center justify-center rounded-lg bg-components-button-tertiary-bg px-3 text-xs text-text-tertiary hover:bg-components-button-tertiary-bg-hover disabled:cursor-not-allowed"
           >
-            <Link03 className="mr-2 size-4" />
+            <span aria-hidden className="me-2 i-custom-vender-line-general-link-03 size-4" />
             {t(($) => $['imageUploader.pasteImageLink'], { ns: 'common' })}
-          </div>
+          </button>
         }
       />
       <PopoverContent
-        placement="top-start"
+        side="top"
+        align="start"
         sideOffset={0}
-        popupClassName="border-none bg-transparent shadow-none"
+        className="border-none bg-transparent shadow-none"
       >
         <div className="w-[320px] rounded-lg border-[0.5px] border-components-panel-border bg-components-panel-bg p-2 shadow-lg">
           <ImageLinkInput onUpload={handleUpload} />
@@ -60,18 +60,22 @@ type TextGenerationImageUploaderProps = {
   onFilesChange: (files: ImageFile[]) => void
   disabled?: boolean
 }
-const TextGenerationImageUploader: FC<TextGenerationImageUploaderProps> = ({
+const TextGenerationImageUploader = ({
   settings,
   onFilesChange,
   disabled,
-}) => {
-  const { t } = useTranslation()
+}: TextGenerationImageUploaderProps) => {
+  const { t } = useTranslation(['common'])
 
   const { files, onUpload, onRemove, onImageLinkLoadError, onImageLinkLoadSuccess, onReUpload } =
     useImageFiles()
 
+  const handleFilesChange = useEffectEvent((nextFiles: ImageFile[]) => {
+    onFilesChange(nextFiles)
+  })
+
   useEffect(() => {
-    onFilesChange(files)
+    handleFilesChange(files)
   }, [files])
 
   const localUpload = (
@@ -81,12 +85,12 @@ const TextGenerationImageUploader: FC<TextGenerationImageUploaderProps> = ({
       limit={+settings.image_file_size_limit!}
     >
       {(hovering) => (
-        <div
+        <span
           className={`flex h-8 cursor-pointer items-center justify-center rounded-lg bg-components-button-tertiary-bg px-3 text-xs text-text-tertiary ${hovering && 'hover:bg-components-button-tertiary-bg-hover'} `}
         >
-          <ImagePlus className="mr-2 size-4" />
+          <span aria-hidden className="me-2 i-custom-vender-line-images-image-plus size-4" />
           {t(($) => $['imageUploader.uploadFromComputer'], { ns: 'common' })}
-        </div>
+        </span>
       )}
     </Uploader>
   )

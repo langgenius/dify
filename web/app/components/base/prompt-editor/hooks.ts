@@ -10,27 +10,28 @@ import {
   $getSelection,
   $isDecoratorNode,
   $isNodeSelection,
+  $isRangeSelection,
   COMMAND_PRIORITY_LOW,
   KEY_BACKSPACE_COMMAND,
   KEY_DELETE_COMMAND,
 } from 'lexical'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { DELETE_CONTEXT_BLOCK_COMMAND } from './plugins/context-block'
-import { $isContextBlockNode } from './plugins/context-block/node'
-import { DELETE_HISTORY_BLOCK_COMMAND } from './plugins/history-block'
-import { $isHistoryBlockNode } from './plugins/history-block/node'
-import { DELETE_QUERY_BLOCK_COMMAND } from './plugins/query-block'
-import { $isQueryBlockNode } from './plugins/query-block/node'
 import { registerLexicalTextEntity } from './utils'
 
+type UseSelectOrDeleteOptions = {
+  notifyOnRangeDelete?: boolean
+}
 type UseSelectOrDeleteHandler = (
   nodeKey: string,
-  command?: LexicalCommand<undefined>,
+  command?: LexicalCommand<void>,
+  options?: UseSelectOrDeleteOptions,
 ) => [RefObject<HTMLDivElement | null>, boolean]
 export const useSelectOrDelete: UseSelectOrDeleteHandler = (
   nodeKey: string,
-  command?: LexicalCommand<undefined>,
+  command?: LexicalCommand<void>,
+  options?: UseSelectOrDeleteOptions,
 ) => {
+  const notifyOnRangeDelete = options?.notifyOnRangeDelete ?? false
   const ref = useRef<HTMLDivElement>(null)
   const [editor] = useLexicalComposerContext()
   const [isSelected, setSelected, clearSelection] = useLexicalNodeSelection(nodeKey)
@@ -38,16 +39,9 @@ export const useSelectOrDelete: UseSelectOrDeleteHandler = (
   const handleDelete = useCallback(
     (event: KeyboardEvent) => {
       const selection = $getSelection()
-      const nodes = selection?.getNodes()
-      if (
-        !isSelected &&
-        nodes?.length === 1 &&
-        (($isContextBlockNode(nodes[0]) && command === DELETE_CONTEXT_BLOCK_COMMAND) ||
-          ($isHistoryBlockNode(nodes[0]) && command === DELETE_HISTORY_BLOCK_COMMAND) ||
-          ($isQueryBlockNode(nodes[0]) && command === DELETE_QUERY_BLOCK_COMMAND))
-      ) {
+      const selectedNode = selection?.getNodes().find((node) => node.getKey() === nodeKey)
+      if (notifyOnRangeDelete && command && $isRangeSelection(selection) && selectedNode)
         editor.dispatchCommand(command, undefined)
-      }
 
       if (isSelected && $isNodeSelection(selection)) {
         event.preventDefault()
@@ -62,13 +56,13 @@ export const useSelectOrDelete: UseSelectOrDeleteHandler = (
 
       return false
     },
-    [isSelected, nodeKey, command, editor],
+    [isSelected, nodeKey, command, editor, notifyOnRangeDelete],
   )
 
   const handleSelect = useCallback(
     (e: MouseEvent) => {
       if (!e.metaKey && !e.ctrlKey) {
-        e.stopPropagation()
+        // Keep the click available to React handlers on the block (for example, a canvas jump).
         clearSelection()
         setSelected(true)
       }
@@ -158,10 +152,10 @@ export function useBasicTypeaheadTriggerMatch(
       if (match !== null) {
         const maybeLeadingWhitespace = match[1]
         const matchingString = match[3]!
-        if (matchingString!.length >= minLength) {
+        if (matchingString.length >= minLength) {
           return {
             leadOffset: match.index + maybeLeadingWhitespace!.length,
-            matchingString: matchingString!,
+            matchingString,
             replaceableString: match[2]!,
           }
         }

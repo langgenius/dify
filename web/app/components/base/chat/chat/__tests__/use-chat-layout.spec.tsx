@@ -1,274 +1,396 @@
 import type { ChatItem } from '../../types'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { useLayoutEffect, useRef } from 'react'
 import { useChatLayout } from '../use-chat-layout'
 
-type ResizeCallback = (entries: ResizeObserverEntry[], observer: ResizeObserver) => void
-
-let capturedResizeCallbacks: ResizeCallback[] = []
-let disconnectSpy: ReturnType<typeof vi.fn>
-let rafCallbacks: FrameRequestCallback[] = []
-
-const makeChatItem = (overrides: Partial<ChatItem> = {}): ChatItem => ({
-  id: `item-${Math.random().toString(36).slice(2)}`,
-  content: 'Test content',
-  isAnswer: false,
-  ...overrides,
-})
-
-const makeResizeEntry = (blockSize: number, inlineSize: number): ResizeObserverEntry => ({
-  borderBoxSize: [{ blockSize, inlineSize } as ResizeObserverSize],
-  contentBoxSize: [{ blockSize, inlineSize } as ResizeObserverSize],
-  contentRect: new DOMRect(0, 0, inlineSize, blockSize),
-  devicePixelContentBoxSize: [{ blockSize, inlineSize } as ResizeObserverSize],
-  target: document.createElement('div'),
-})
-
-const assignMetric = (
-  node: HTMLElement,
-  key: 'clientWidth' | 'clientHeight' | 'scrollHeight',
-  value: number,
-) => {
-  Object.defineProperty(node, key, {
-    configurable: true,
-    value,
-  })
+type LayoutMetrics = {
+  scrollHeight: number
+  clientHeight: number
+  containerWidth: number
+  innerWidth: number
 }
 
-const LayoutHarness = ({
+type ResizeObserverMockInstance = {
+  target: Element | null
+  callback: ResizeObserverCallback
+  disconnect: ReturnType<typeof vi.fn>
+}
+
+const createMessages = (count: number, prefix = 'msg'): ChatItem[] =>
+  Array.from({ length: count }, (_, i) => ({
+    id: `${prefix}-${i}`,
+    isAnswer: i % 2 === 1,
+    content: `Message ${i}`,
+  }))
+
+const createResizeEntry = (target: Element, inlineSize: number, blockSize: number) =>
+  ({
+    target,
+    borderBoxSize: [{ blockSize, inlineSize }],
+    contentRect: { width: inlineSize, height: blockSize },
+  }) as unknown as ResizeObserverEntry
+
+function LayoutHarness({
   chatList,
   sidebarCollapseState,
-  attachRefs = true,
+  metrics,
+  onScrollTopWrite,
+  onFooterWidthWrite,
 }: {
   chatList: ChatItem[]
   sidebarCollapseState?: boolean
-  attachRefs?: boolean
-}) => {
-  const { width, chatContainerRef, chatContainerInnerRef, chatFooterRef, chatFooterInnerRef } =
-    useChatLayout({ chatList, sidebarCollapseState })
+  metrics: LayoutMetrics
+  onScrollTopWrite: (value: number) => void
+  onFooterWidthWrite: (value: string) => void
+}) {
+  const { chatContainerRef, chatContainerInnerRef, chatFooterRef, chatFooterInnerRef } =
+    useChatLayout({
+      chatList,
+      sidebarCollapseState,
+    })
+
+  const metricsRef = useRef(metrics)
+  metricsRef.current = metrics
+  const onScrollTopWriteRef = useRef(onScrollTopWrite)
+  onScrollTopWriteRef.current = onScrollTopWrite
+  const onFooterWidthWriteRef = useRef(onFooterWidthWrite)
+  onFooterWidthWriteRef.current = onFooterWidthWrite
+
+  useLayoutEffect(() => {
+    const containerEl = chatContainerRef.current
+    const innerEl = chatContainerInnerRef.current
+    const footerEl = chatFooterRef.current
+    if (!containerEl || !innerEl || !footerEl) return
+
+    let scrollTopValue = 0
+    Object.defineProperties(containerEl, {
+      scrollHeight: { configurable: true, get: () => metricsRef.current.scrollHeight },
+      clientHeight: { configurable: true, get: () => metricsRef.current.clientHeight },
+      clientWidth: { configurable: true, get: () => metricsRef.current.containerWidth },
+      scrollTop: {
+        configurable: true,
+        get: () => scrollTopValue,
+        set: (value: number) => {
+          scrollTopValue = value
+          onScrollTopWriteRef.current(value)
+        },
+      },
+    })
+
+    Object.defineProperty(innerEl, 'clientWidth', {
+      configurable: true,
+      get: () => metricsRef.current.innerWidth,
+    })
+
+    const originalStyle = footerEl.style
+    let widthValue = ''
+    Object.defineProperty(footerEl, 'style', {
+      configurable: true,
+      value: new Proxy(originalStyle, {
+        set(target, prop, value) {
+          if (prop === 'width') {
+            widthValue = String(value)
+            onFooterWidthWriteRef.current(widthValue)
+          }
+          return Reflect.set(target, prop, value)
+        },
+        get(target, prop) {
+          if (prop === 'width') return widthValue
+          const res = Reflect.get(target, prop)
+          return typeof res === 'function' ? res.bind(target) : res
+        },
+      }),
+    })
+  }, [chatContainerInnerRef, chatContainerRef, chatFooterRef])
 
   return (
-    <>
-      <div
-        data-testid="chat-container"
-        ref={(node) => {
-          chatContainerRef.current = attachRefs ? node : null
-          if (node && attachRefs) {
-            assignMetric(node, 'clientWidth', 400)
-            assignMetric(node, 'clientHeight', 240)
-            assignMetric(node, 'scrollHeight', 640)
-            if (!node.dataset.metricsReady) {
-              node.scrollTop = 0
-              node.dataset.metricsReady = 'true'
-            }
-          }
-        }}
-      >
-        <div
-          data-testid="chat-container-inner"
-          ref={(node) => {
-            chatContainerInnerRef.current = attachRefs ? node : null
-            if (node && attachRefs) assignMetric(node, 'clientWidth', 360)
-          }}
-        />
+    <div>
+      <div data-testid="container" ref={chatContainerRef}>
+        <div data-testid="container-inner" ref={chatContainerInnerRef} />
       </div>
-      <div
-        data-testid="chat-footer"
-        ref={(node) => {
-          chatFooterRef.current = attachRefs ? node : null
-        }}
-      >
-        <div
-          data-testid="chat-footer-inner"
-          ref={(node) => {
-            chatFooterInnerRef.current = attachRefs ? node : null
-          }}
-        />
+      <div data-testid="footer" ref={chatFooterRef}>
+        <div data-testid="footer-inner" ref={chatFooterInnerRef} />
       </div>
-      <output data-testid="layout-width">{width}</output>
-    </>
+    </div>
   )
 }
 
-const flushAnimationFrames = () => {
-  const queuedCallbacks = [...rafCallbacks]
-  rafCallbacks = []
-  queuedCallbacks.forEach((callback) => callback(0))
-}
-
 describe('useChatLayout', () => {
+  let rafQueue: FrameRequestCallback[] = []
+  let nextRafId = 1
+  let observerInstances: ResizeObserverMockInstance[] = []
+
+  const flushRaf = () => {
+    const callbacks = rafQueue.splice(0, rafQueue.length)
+    callbacks.forEach((cb) => cb(performance.now()))
+  }
+
   beforeEach(() => {
-    vi.clearAllMocks()
-    vi.useFakeTimers()
-    capturedResizeCallbacks = []
-    disconnectSpy = vi.fn()
-    rafCallbacks = []
+    rafQueue = []
+    nextRafId = 1
+    observerInstances = []
 
-    Object.defineProperty(document.body, 'clientWidth', {
-      configurable: true,
-      value: 1024,
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafQueue.push(cb)
+      return nextRafId++
     })
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
 
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      rafCallbacks.push(cb)
-      return rafCallbacks.length
-    })
+    class MockResizeObserver {
+      callback: ResizeObserverCallback
+      target: Element | null = null
+      disconnect = vi.fn()
+      unobserve = vi.fn()
 
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        constructor(cb: ResizeCallback) {
-          capturedResizeCallbacks.push(cb)
-        }
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback
+      }
 
-        observe() {}
-        unobserve() {}
-        disconnect = disconnectSpy
-      },
-    )
+      observe = vi.fn((target: Element) => {
+        this.target = target
+        observerInstances.push({
+          target,
+          callback: this.callback,
+          disconnect: this.disconnect,
+        })
+      })
+    }
+
+    vi.stubGlobal('ResizeObserver', MockResizeObserver)
   })
 
   afterEach(() => {
-    vi.useRealTimers()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    vi.useRealTimers()
   })
 
-  // The hook should compute shell dimensions and auto-scroll when enough chat items exist.
-  describe('Layout Calculation', () => {
-    it('should auto-scroll and compute the chat shell widths on mount', () => {
-      const addSpy = vi.spyOn(window, 'addEventListener')
+  it('schedules 0 redundant rAF or handleWindowResize updates on unrelated re-renders and same-width streaming tokens', () => {
+    const metrics: LayoutMetrics = {
+      scrollHeight: 600,
+      clientHeight: 400,
+      containerWidth: 720,
+      innerWidth: 656,
+    }
+    const scrollTopWrites: number[] = []
+    const footerWidthWrites: string[] = []
+    const messages = createMessages(6)
 
-      render(
+    const { rerender } = render(
+      <LayoutHarness
+        chatList={messages}
+        sidebarCollapseState
+        metrics={metrics}
+        onScrollTopWrite={(v) => scrollTopWrites.push(v)}
+        onFooterWidthWrite={(v) => footerWidthWrites.push(v)}
+      />,
+    )
+
+    act(() => flushRaf())
+    expect(footerWidthWrites).toEqual(['720px'])
+    expect(scrollTopWrites).toEqual([600])
+
+    vi.mocked(window.requestAnimationFrame).mockClear()
+    scrollTopWrites.length = 0
+    footerWidthWrites.length = 0
+
+    // 1. Unrelated re-renders (identical chatList and sidebarCollapseState): 0 rAF and 0 width writes.
+    for (let i = 0; i < 5; i++) {
+      rerender(
         <LayoutHarness
-          chatList={[makeChatItem({ id: 'q1' }), makeChatItem({ id: 'a1', isAnswer: true })]}
-          sidebarCollapseState={false}
+          chatList={messages}
+          sidebarCollapseState
+          metrics={metrics}
+          onScrollTopWrite={(v) => scrollTopWrites.push(v)}
+          onFooterWidthWrite={(v) => footerWidthWrites.push(v)}
         />,
       )
+    }
+    expect(window.requestAnimationFrame).not.toHaveBeenCalled()
+    expect(footerWidthWrites).toEqual([])
+    expect(scrollTopWrites).toEqual([])
 
-      act(() => {
-        flushAnimationFrames()
-        vi.runAllTimers()
-      })
+    // 2. Streaming chunks that grow the last message without changing container width:
+    //    auto-scrolls to the new bottom, but NEVER triggers handleWindowResize (0 width writes).
+    let currentMessages = messages
+    for (let chunk = 1; chunk <= 5; chunk++) {
+      metrics.scrollHeight = 600 + chunk * 40
+      currentMessages = [
+        ...currentMessages.slice(0, -1),
+        { ...currentMessages.at(-1)!, content: `Stream chunk ${chunk}` },
+      ]
+      rerender(
+        <LayoutHarness
+          chatList={currentMessages}
+          sidebarCollapseState
+          metrics={metrics}
+          onScrollTopWrite={(v) => scrollTopWrites.push(v)}
+          onFooterWidthWrite={(v) => footerWidthWrites.push(v)}
+        />,
+      )
+      act(() => flushRaf())
+    }
 
-      expect(screen.getByTestId('layout-width')).toHaveTextContent('600')
-      expect(screen.getByTestId('chat-footer').style.width).toBe('400px')
-      expect(screen.getByTestId('chat-footer-inner').style.width).toBe('360px')
-      expect((screen.getByTestId('chat-container') as HTMLDivElement).scrollTop).toBe(640)
-      expect(addSpy).toHaveBeenCalledWith('resize', expect.any(Function))
-    })
+    expect(scrollTopWrites).toEqual([640, 680, 720, 760, 800])
+    expect(footerWidthWrites).toEqual([])
+
+    // 3. A streaming chunk that does not expand scrollHeight skips rAF completely.
+    vi.mocked(window.requestAnimationFrame).mockClear()
+    scrollTopWrites.length = 0
+    currentMessages = [
+      ...currentMessages.slice(0, -1),
+      { ...currentMessages.at(-1)!, content: 'Same height chunk' },
+    ]
+    rerender(
+      <LayoutHarness
+        chatList={currentMessages}
+        sidebarCollapseState
+        metrics={metrics}
+        onScrollTopWrite={(v) => scrollTopWrites.push(v)}
+        onFooterWidthWrite={(v) => footerWidthWrites.push(v)}
+      />,
+    )
+    expect(window.requestAnimationFrame).not.toHaveBeenCalled()
+    expect(scrollTopWrites).toEqual([])
   })
 
-  // Resize observers should keep padding and widths in sync, then fully clean up on unmount.
-  describe('Resize Observers', () => {
-    it('should react to observer updates and disconnect both observers on unmount', () => {
-      const removeSpy = vi.spyOn(window, 'removeEventListener')
-      const { unmount } = render(
-        <LayoutHarness
-          chatList={[makeChatItem({ id: 'q1' }), makeChatItem({ id: 'a1', isAnswer: true })]}
-        />,
-      )
+  it('never pulls a manually scrolled user back to bottom and resumes on conversation switch', () => {
+    const metrics: LayoutMetrics = {
+      scrollHeight: 1000,
+      clientHeight: 400,
+      containerWidth: 720,
+      innerWidth: 656,
+    }
+    const scrollTopWrites: number[] = []
+    const footerWidthWrites: string[] = []
+    const messages = createMessages(6)
 
-      act(() => {
-        capturedResizeCallbacks[0]?.([makeResizeEntry(80, 400)], {} as ResizeObserver)
-        flushAnimationFrames()
-      })
-      expect(screen.getByTestId('chat-container').style.paddingBottom).toBe('80px')
+    const { rerender } = render(
+      <LayoutHarness
+        chatList={messages}
+        sidebarCollapseState
+        metrics={metrics}
+        onScrollTopWrite={(v) => scrollTopWrites.push(v)}
+        onFooterWidthWrite={(v) => footerWidthWrites.push(v)}
+      />,
+    )
 
-      act(() => {
-        capturedResizeCallbacks[1]?.([makeResizeEntry(50, 560)], {} as ResizeObserver)
-        flushAnimationFrames()
-      })
-      expect(screen.getByTestId('chat-footer').style.width).toBe('560px')
+    act(() => flushRaf())
+    const containerEl = screen.getByTestId('container')
+    const innerEl = screen.getByTestId('container-inner')
 
-      unmount()
+    // User manually scrolls up (`distanceToBottom = 1000 - 400 - 100 = 500 > 100`).
+    containerEl.scrollTop = 100
+    fireEvent.scroll(containerEl)
 
-      expect(removeSpy).toHaveBeenCalledWith('resize', expect.any(Function))
-      expect(disconnectSpy).toHaveBeenCalledTimes(2)
-    })
+    vi.mocked(window.requestAnimationFrame).mockClear()
+    scrollTopWrites.length = 0
+    footerWidthWrites.length = 0
 
-    it('should respect manual scrolling until a new first message arrives and safely ignore missing refs', () => {
-      const { rerender } = render(
-        <LayoutHarness
-          chatList={[makeChatItem({ id: 'q1' }), makeChatItem({ id: 'a1', isAnswer: true })]}
-        />,
-      )
+    // Stream 5 chunks and grow inner content ResizeObserver height while user is scrolled up.
+    let currentMessages = messages
+    const innerObserver = observerInstances.find((o) => o.target === innerEl)
+    expect(innerObserver).toBeDefined()
 
-      const container = screen.getByTestId('chat-container') as HTMLDivElement
-
-      act(() => {
-        fireEvent.scroll(container)
-        flushAnimationFrames()
-      })
-
-      act(() => {
-        container.scrollTop = 10
-        fireEvent.scroll(container)
-      })
-
+    for (let chunk = 1; chunk <= 5; chunk++) {
+      metrics.scrollHeight = 1000 + chunk * 60
+      currentMessages = [
+        ...currentMessages.slice(0, -1),
+        { ...currentMessages.at(-1)!, content: `Chunk ${chunk}` },
+      ]
       rerender(
         <LayoutHarness
-          chatList={[
-            makeChatItem({ id: 'q1' }),
-            makeChatItem({ id: 'a1', isAnswer: true }),
-            makeChatItem({ id: 'a2', isAnswer: true }),
-          ]}
+          chatList={currentMessages}
+          sidebarCollapseState
+          metrics={metrics}
+          onScrollTopWrite={(v) => scrollTopWrites.push(v)}
+          onFooterWidthWrite={(v) => footerWidthWrites.push(v)}
         />,
       )
-
       act(() => {
-        flushAnimationFrames()
-        vi.runAllTimers()
+        innerObserver!.callback(
+          [createResizeEntry(innerEl, 656, 1000 + chunk * 60)],
+          {} as ResizeObserver,
+        )
+        flushRaf()
       })
+    }
 
-      act(() => {
-        container.scrollTop = 420
-        fireEvent.scroll(container)
-      })
+    expect(scrollTopWrites).toEqual([])
+    expect(containerEl.scrollTop).toBe(100)
+    expect(footerWidthWrites).toEqual([])
 
-      rerender(
-        <LayoutHarness
-          chatList={[makeChatItem({ id: 'q2' }), makeChatItem({ id: 'a3', isAnswer: true })]}
-        />,
-      )
+    // Switching to another conversation resets userScrolledRef and auto-scrolls to bottom.
+    const nextConversation = createMessages(4, 'next')
+    metrics.scrollHeight = 900
+    rerender(
+      <LayoutHarness
+        chatList={nextConversation}
+        sidebarCollapseState
+        metrics={metrics}
+        onScrollTopWrite={(v) => scrollTopWrites.push(v)}
+        onFooterWidthWrite={(v) => footerWidthWrites.push(v)}
+      />,
+    )
+    act(() => flushRaf())
+    expect(scrollTopWrites).toEqual([900])
+  })
 
-      act(() => {
-        flushAnimationFrames()
-        vi.runAllTimers()
-      })
+  it('syncs footer width only when container width or sidebarCollapseState changes', () => {
+    vi.useFakeTimers()
+    const metrics: LayoutMetrics = {
+      scrollHeight: 600,
+      clientHeight: 400,
+      containerWidth: 720,
+      innerWidth: 656,
+    }
+    const footerWidthWrites: string[] = []
+    const messages = createMessages(4)
 
-      expect(container.scrollTop).toBe(640)
+    const { rerender } = render(
+      <LayoutHarness
+        chatList={messages}
+        sidebarCollapseState
+        metrics={metrics}
+        onScrollTopWrite={() => {}}
+        onFooterWidthWrite={(v) => footerWidthWrites.push(v)}
+      />,
+    )
 
-      rerender(
-        <LayoutHarness
-          chatList={[makeChatItem({ id: 'q2' }), makeChatItem({ id: 'a3', isAnswer: true })]}
-          attachRefs={false}
-        />,
-      )
+    act(() => flushRaf())
+    expect(footerWidthWrites).toEqual(['720px'])
+    footerWidthWrites.length = 0
 
-      act(() => {
-        fireEvent.scroll(container)
-        flushAnimationFrames()
-      })
+    // ResizeObserver container width change triggers width sync.
+    const containerEl = screen.getByTestId('container')
+    const containerObserver = observerInstances.find((o) => o.target === containerEl)
+    expect(containerObserver).toBeDefined()
+
+    metrics.containerWidth = 540
+    metrics.innerWidth = 476
+    act(() => {
+      containerObserver!.callback([createResizeEntry(containerEl, 540, 400)], {} as ResizeObserver)
+      flushRaf()
     })
+    expect(footerWidthWrites).toEqual(['540px'])
+    footerWidthWrites.length = 0
 
-    it('should keep the hook stable when the DOM refs are not attached', () => {
-      render(
-        <LayoutHarness
-          chatList={[makeChatItem({ id: 'q1' })]}
-          sidebarCollapseState={true}
-          attachRefs={false}
-        />,
-      )
-
-      act(() => {
-        flushAnimationFrames()
-        vi.runAllTimers()
-      })
-
-      expect(screen.getByTestId('layout-width')).toHaveTextContent('0')
-      expect(capturedResizeCallbacks).toHaveLength(0)
-      expect(screen.getByTestId('chat-footer').style.width).toBe('')
-      expect(screen.getByTestId('chat-footer-inner').style.width).toBe('')
+    // sidebarCollapseState change schedules debounced width sync after 200ms.
+    metrics.containerWidth = 680
+    metrics.innerWidth = 616
+    rerender(
+      <LayoutHarness
+        chatList={messages}
+        sidebarCollapseState={false}
+        metrics={metrics}
+        onScrollTopWrite={() => {}}
+        onFooterWidthWrite={(v) => footerWidthWrites.push(v)}
+      />,
+    )
+    expect(footerWidthWrites).toEqual([])
+    act(() => {
+      vi.advanceTimersByTime(200)
     })
+    expect(footerWidthWrites).toEqual(['680px'])
   })
 })

@@ -1,8 +1,8 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiBookOpenLine, RiEqualizer2Line } from '@remixicon/react'
-import * as React from 'react'
-import Divider from '@/app/components/base/divider'
+import { Separator } from '@langgenius/dify-ui/separator'
+import { memo } from 'react'
+import { TextLink } from '@/app/components/base/text-link'
 
 type HeaderProps = {
   isInPipeline?: boolean
@@ -32,30 +32,28 @@ const Header = ({
         >
           {title}
         </div>
-        <Divider type="vertical" className="mx-1 h-3.5" />
+        <Separator decorative orientation="vertical" className="mx-1 h-3.5" />
         <Button
           variant="secondary"
           size="small"
           className={cn(isInPipeline ? 'size-6 px-1' : 'px-1.5')}
           onClick={onClickConfiguration}
         >
-          <RiEqualizer2Line className="size-4" />
+          <span aria-hidden="true" className="i-ri-equalizer-2-line size-4" />
           {!isInPipeline && <span className="system-xs-medium">{buttonText}</span>}
         </Button>
       </div>
-      <a
-        className="flex items-center gap-x-1 overflow-hidden system-xs-medium text-text-accent"
+      <TextLink
+        className="flex items-center overflow-hidden system-xs-medium"
         href={docLink}
         target="_blank"
-        rel="noopener noreferrer"
       >
-        <RiBookOpenLine className="size-3.5 shrink-0" />
-        <span className="grow truncate" title={docTitle}>
+        <span className="min-w-0 truncate" title={docTitle}>
           {docTitle}
         </span>
-      </a>
+      </TextLink>
     </div>
   )
 }
 
-export default React.memo(Header)
+export default memo(Header)

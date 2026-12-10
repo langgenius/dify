@@ -1,8 +1,11 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import type { ChatContextValue } from './context'
-import { ChatContext } from './context'
+import type { ChatConfigContextValue, ChatContextValue } from './context'
+import { useMemo } from 'react'
+import { ContextSelectorProvider } from '@/context/selector-provider'
+import { ChatContext, ChatListContext, ChatRespondingContext, EMPTY_CHAT_LIST } from './context'
+import { useStableCallback } from './use-stable-callback'
 
 type ChatContextProviderProps = {
   children: ReactNode
@@ -14,7 +17,8 @@ export const ChatContextProvider = ({
   config,
   isResponding,
   chatList,
-  showPromptLog,
+  onOpenLog,
+  canOpenLog,
   questionIcon,
   answerIcon,
   onSend,
@@ -27,28 +31,58 @@ export const ChatContextProvider = ({
   onFeedback,
   getHumanInputNodeData,
 }: ChatContextProviderProps) => {
+  const stableOnOpenLog = useStableCallback(onOpenLog)
+  const stableOnSend = useStableCallback(onSend)
+  const stableOnRegenerate = useStableCallback(onRegenerate)
+  const stableOnAnnotationEdited = useStableCallback(onAnnotationEdited)
+  const stableOnAnnotationAdded = useStableCallback(onAnnotationAdded)
+  const stableOnAnnotationRemoved = useStableCallback(onAnnotationRemoved)
+  const stableOnFeedback = useStableCallback(onFeedback)
+
+  const configContextValue = useMemo<ChatConfigContextValue>(
+    () => ({
+      config,
+      readonly,
+      onOpenLog: stableOnOpenLog,
+      canOpenLog,
+      questionIcon,
+      answerIcon,
+      onSend: stableOnSend,
+      onRegenerate: stableOnRegenerate,
+      showRegenerate,
+      onAnnotationEdited: stableOnAnnotationEdited,
+      onAnnotationAdded: stableOnAnnotationAdded,
+      onAnnotationRemoved: stableOnAnnotationRemoved,
+      disableFeedback,
+      onFeedback: stableOnFeedback,
+      getHumanInputNodeData,
+    }),
+    [
+      config,
+      readonly,
+      stableOnOpenLog,
+      canOpenLog,
+      questionIcon,
+      answerIcon,
+      stableOnSend,
+      stableOnRegenerate,
+      showRegenerate,
+      stableOnAnnotationEdited,
+      stableOnAnnotationAdded,
+      stableOnAnnotationRemoved,
+      disableFeedback,
+      stableOnFeedback,
+      getHumanInputNodeData,
+    ],
+  )
+
+  const normalizedChatList = chatList ?? EMPTY_CHAT_LIST
+
   return (
-    <ChatContext.Provider
-      value={{
-        config,
-        readonly,
-        isResponding,
-        chatList: chatList || [],
-        showPromptLog,
-        questionIcon,
-        answerIcon,
-        onSend,
-        onRegenerate,
-        showRegenerate,
-        onAnnotationEdited,
-        onAnnotationAdded,
-        onAnnotationRemoved,
-        disableFeedback,
-        onFeedback,
-        getHumanInputNodeData,
-      }}
-    >
-      {children}
-    </ChatContext.Provider>
+    <ContextSelectorProvider context={ChatContext} value={configContextValue}>
+      <ChatRespondingContext value={isResponding}>
+        <ChatListContext value={normalizedChatList}>{children}</ChatListContext>
+      </ChatRespondingContext>
+    </ContextSelectorProvider>
   )
 }

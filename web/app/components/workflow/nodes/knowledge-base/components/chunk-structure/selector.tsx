@@ -1,9 +1,14 @@
-import type { ReactNode } from 'react'
+import type { ReactElement } from 'react'
 import type { ChunkStructureEnum } from '../../types'
 import type { Option } from './type'
 import { Button } from '@langgenius/dify-ui/button'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useCallback, useState } from 'react'
+import {
+  Popover,
+  PopoverClose,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@langgenius/dify-ui/popover'
 import { useTranslation } from 'react-i18next'
 import OptionCard from '../option-card'
 
@@ -12,48 +17,35 @@ type SelectorProps = {
   value?: ChunkStructureEnum
   onChange: (key: ChunkStructureEnum) => void
   readonly?: boolean
-  trigger?: ReactNode
+  trigger?: ReactElement
 }
 const Selector = ({ options, value, onChange, readonly, trigger }: SelectorProps) => {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
-
-  const handleSelect = useCallback(
-    (optionId: ChunkStructureEnum) => {
-      onChange(optionId)
-      setOpen(false)
-    },
-    [onChange],
-  )
-  const handleOpenChange = useCallback(
-    (nextOpen: boolean) => {
-      if (readonly && nextOpen) return
-      setOpen(nextOpen)
-    },
-    [readonly],
-  )
+  const { t } = useTranslation(['workflow'])
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
+    <Popover>
+      {/* Keep Space activation outside React Flow's document-level pan shortcut. */}
       {trigger ? (
-        <PopoverTrigger nativeButton={false} render={<div />}>
-          {trigger}
-        </PopoverTrigger>
+        <PopoverTrigger className="nokey" disabled={readonly} render={trigger} />
       ) : (
-        <PopoverTrigger render={<Button size="small" variant="ghost-accent" />}>
+        <PopoverTrigger
+          className="nokey"
+          disabled={readonly}
+          render={<Button size="small" variant="ghost-accent" />}
+        >
           {t(($) => $['panel.change'], { ns: 'workflow' })}
         </PopoverTrigger>
       )}
       <PopoverContent
-        placement="bottom-end"
+        align="end"
         sideOffset={0}
         alignOffset={-8}
-        popupClassName="border-none bg-transparent shadow-none"
+        className="border-none bg-transparent shadow-none"
       >
         <div className="w-101 rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg-blur shadow-xl backdrop-blur-[5px]">
-          <div className="px-3 pt-3.5 system-sm-semibold text-text-primary">
+          <PopoverTitle className="px-3 pt-3.5 system-sm-semibold text-text-primary">
             {t(($) => $['nodes.knowledgeBase.changeChunkStructure'], { ns: 'workflow' })}
-          </div>
+          </PopoverTitle>
           <div className="space-y-1 p-3 pt-2">
             {options.map((option) => (
               <OptionCard
@@ -64,9 +56,10 @@ const Selector = ({ options, value, onChange, readonly, trigger }: SelectorProps
                 title={option.title}
                 description={option.description}
                 readonly={readonly}
-                onClick={handleSelect}
+                onClick={onChange}
                 effectColor={option.effectColor}
-              ></OptionCard>
+                headerRender={<PopoverClose />}
+              />
             ))}
           </div>
         </div>

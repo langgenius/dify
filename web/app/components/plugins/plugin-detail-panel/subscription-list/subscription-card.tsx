@@ -4,21 +4,20 @@ import type { TriggerSubscription } from '@/app/components/workflow/block-select
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useBoolean } from 'ahooks'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeleteConfirm } from './delete-confirm'
 import { EditModal } from './edit'
 
-type Props = Readonly<{
+type Props = {
   data: TriggerSubscription
   pluginDetail?: PluginDetail
-}>
+}
 
 const SubscriptionCard = ({ data, pluginDetail }: Props) => {
-  const { t } = useTranslation()
-  const [isShowDeleteModal, { setTrue: showDeleteModal, setFalse: hideDeleteModal }] =
-    useBoolean(false)
-  const [isShowEditModal, { setTrue: showEditModal, setFalse: hideEditModal }] = useBoolean(false)
+  const { t } = useTranslation(['common', 'pluginTrigger'])
+  const [isShowDeleteModal, setIsShowDeleteModal] = useState(false)
+  const [isShowEditModal, setIsShowEditModal] = useState(false)
 
   return (
     <>
@@ -39,7 +38,7 @@ const SubscriptionCard = ({ data, pluginDetail }: Props) => {
           <div className="hidden items-center gap-1 group-hover:flex">
             <IconButton
               aria-label={t(($) => $['operation.edit'], { ns: 'common' })}
-              onClick={showEditModal}
+              onClick={() => setIsShowEditModal(true)}
               className="transition-colors"
             >
               <span aria-hidden="true" className="i-ri-edit-line size-4" />
@@ -47,7 +46,7 @@ const SubscriptionCard = ({ data, pluginDetail }: Props) => {
             <IconButton
               aria-label={t(($) => $['operation.delete'], { ns: 'common' })}
               tone="destructive"
-              onClick={showDeleteModal}
+              onClick={() => setIsShowDeleteModal(true)}
               className="subscription-delete-btn transition-colors"
             >
               <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
@@ -60,14 +59,13 @@ const SubscriptionCard = ({ data, pluginDetail }: Props) => {
             <Popover>
               <PopoverTrigger
                 openOnHover
-                aria-label={data.endpoint}
-                className="flex-1 truncate border-0 bg-transparent p-0 text-left system-xs-regular text-text-tertiary"
+                className="flex-1 truncate border-0 bg-transparent p-0 text-start system-xs-regular text-text-tertiary"
               >
                 {data.endpoint}
               </PopoverTrigger>
               <PopoverContent
-                placement="left"
-                popupClassName="max-w-[320px] break-all px-3 py-2 system-xs-regular text-text-tertiary"
+                side="left"
+                className="max-w-[320px] px-3 py-2 system-xs-regular break-all text-text-tertiary"
               >
                 {data.endpoint}
               </PopoverContent>
@@ -91,7 +89,7 @@ const SubscriptionCard = ({ data, pluginDetail }: Props) => {
 
       {isShowDeleteModal && (
         <DeleteConfirm
-          onClose={hideDeleteModal}
+          onClose={() => setIsShowDeleteModal(false)}
           isShow={isShowDeleteModal}
           currentId={data.id}
           currentName={data.name}
@@ -99,9 +97,12 @@ const SubscriptionCard = ({ data, pluginDetail }: Props) => {
         />
       )}
 
-      {isShowEditModal && (
-        <EditModal onClose={hideEditModal} subscription={data} pluginDetail={pluginDetail} />
-      )}
+      <EditModal
+        open={isShowEditModal}
+        onClose={() => setIsShowEditModal(false)}
+        subscription={data}
+        pluginDetail={pluginDetail}
+      />
     </>
   )
 }

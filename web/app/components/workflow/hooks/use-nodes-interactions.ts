@@ -13,13 +13,16 @@ import type { LoopNodeType } from '../nodes/loop/types'
 import type { VariableAssignerNodeType } from '../nodes/variable-assigner/types'
 import type { Edge, Node, OnNodeAdd } from '../types'
 import type { RAGPipelineVariables } from '@/models/pipeline'
-import { toast } from '@langgenius/dify-ui/toast'
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
+import { useAtomValue } from 'jotai'
 import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getConnectedEdges, getOutgoers, useReactFlow } from 'reactflow'
-import { consoleQuery } from '@/service/client'
+import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
+import { toast } from '@/app/notifications'
+import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
+import { consoleQuery } from '@/service/console'
 import { collaborationManager } from '../collaboration/core/collaboration-manager'
 import {
   CUSTOM_EDGE,
@@ -30,32 +33,43 @@ import {
   X_OFFSET,
   Y_OFFSET,
 } from '../constants'
-import { getNodeUsedVars } from '../nodes/_base/components/variable/utils'
+import { getNodeUsedVars, updateNodeVars } from '../nodes/_base/components/variable/utils'
 import { useCreateInlineAgentBinding } from '../nodes/agent-v2/hooks'
-import { isAgentV2NodeData, needsInlineAgentBindingCreation } from '../nodes/agent-v2/types'
+import {
+  hasAgentV2OutputRoutes,
+  isAgentV2NodeData,
+  needsInlineAgentBindingCreation,
+} from '../nodes/agent-v2/types'
+import { notifyHumanInputInsertionBlocked } from '../nodes/human-input-v2/migration/insertion-feedback'
+import {
+  getHumanInputInsertionBlocker,
+  getHumanInputNodesInsertionBlocker,
+} from '../nodes/human-input-v2/migration/policy'
 import { CUSTOM_ITERATION_START_NODE } from '../nodes/iteration-start/constants'
 import { useNodeIterationInteractions } from '../nodes/iteration/use-interactions'
 import { CUSTOM_LOOP_START_NODE } from '../nodes/loop-start/constants'
 import { useNodeLoopInteractions } from '../nodes/loop/use-interactions'
 import { CUSTOM_NOTE_NODE } from '../note-node/constants'
-import { useWorkflowStore } from '../store'
+import { useWorkflowStore } from '../store/workflow'
 import { BlockEnum, ControlMode, isTriggerNode } from '../types'
 import {
-  generateNewNode,
-  genNewNodeTitleFromOld,
-  getNestedNodePosition,
-  getNodeCatalogType,
-  getNodeCustomTypeByNodeDataType,
-  getNodesConnectedSourceOrTargetHandleIdsMap,
-  getNodesWithSameDefaultDataType,
-  getTopLeftNodePosition,
   isClipboardEdgeStructurallyValid,
   isClipboardNodeStructurallyValid,
   isClipboardValueCompatibleWithDefault,
   readWorkflowClipboard,
   sanitizeClipboardValueByDefault,
   writeWorkflowClipboard,
-} from '../utils'
+} from '../utils/clipboard'
+import {
+  generateNewNode,
+  genNewNodeTitleFromOld,
+  getNestedNodePosition,
+  getNodeCatalogType,
+  getNodeCustomTypeByNodeDataType,
+  getNodesWithSameDefaultDataType,
+  getTopLeftNodePosition,
+} from '../utils/node'
+import { getNodesConnectedSourceOrTargetHandleIdsMap } from '../utils/workflow'
 import { useWorkflowHistoryStore } from '../workflow-history-store'
 import { useAutoGenerateWebhookUrl } from './use-auto-generate-webhook-url'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
@@ -159,10 +173,10 @@ const isNoteLinkClickTarget = (target: EventTarget | null, node: Node) => {
 }
 
 export const useNodesInteractions = () => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow'] as const)
+  const isChatflow = useAtomValue(isChatflowAtom)
   const { data: appDslVersion = '' } = useQuery(
     consoleQuery.appDslVersion.get.queryOptions({
-      staleTime: Infinity,
       select: (data) => data.app_dsl_version,
     }),
   )
@@ -178,10 +192,7 @@ export const useNodesInteractions = () => {
   const { handleNodeIterationChildDrag, handleNodeIterationChildrenCopy } =
     useNodeIterationInteractions()
   const { handleNodeLoopChildDrag, handleNodeLoopChildrenCopy } = useNodeLoopInteractions()
-  const dragNodeStartPosition = useRef({ x: 0, y: 0 } as {
-    x: number
-    y: number
-  })
+  const dragNodeStartPosition = useRef({ x: 0, y: 0 })
   const { nodesMap: nodesMetaDataMap } = useNodesMetaData()
 
   const { saveStateToHistory, undo, redo } = useWorkflowHistory()
@@ -267,14 +278,13 @@ export const useNodesInteractions = () => {
 
         // Check if current dragging node is an entry node
         const isCurrentEntryNode =
-          isTriggerNode(node.data.type as BlockEnum) || node.data.type === BlockEnum.Start
+          isTriggerNode(node.data.type) || node.data.type === BlockEnum.Start
 
         // X-axis alignment with offset consideration
         if (showVerticalHelpLineNodesLength > 0) {
           const targetNode = showVerticalHelpLineNodes[0]
           const isTargetEntryNode =
-            isTriggerNode(targetNode!.data.type as BlockEnum) ||
-            targetNode!.data.type === BlockEnum.Start
+            isTriggerNode(targetNode!.data.type) || targetNode!.data.type === BlockEnum.Start
 
           // Calculate the wrapper position needed to align the inner nodes
           // Target inner position = target.position + target.offset
@@ -296,8 +306,7 @@ export const useNodesInteractions = () => {
         if (showHorizontalHelpLineNodesLength > 0) {
           const targetNode = showHorizontalHelpLineNodes[0]
           const isTargetEntryNode =
-            isTriggerNode(targetNode!.data.type as BlockEnum) ||
-            targetNode!.data.type === BlockEnum.Start
+            isTriggerNode(targetNode!.data.type) || targetNode!.data.type === BlockEnum.Start
 
           const targetOffset = isTargetEntryNode ? ENTRY_NODE_WRAPPER_OFFSET.y : 0
           const currentOffset = isCurrentEntryNode ? ENTRY_NODE_WRAPPER_OFFSET.y : 0
@@ -387,6 +396,7 @@ export const useNodesInteractions = () => {
                   connectingNode.data.type === BlockEnum.VariableAggregator) &&
                 node.data.type !== BlockEnum.IfElse &&
                 node.data.type !== BlockEnum.QuestionClassifier &&
+                !hasAgentV2OutputRoutes(node.data) &&
                 node.data.type !== BlockEnum.HumanInput
               ) {
                 n.data._isEntering = true
@@ -474,7 +484,7 @@ export const useNodesInteractions = () => {
       })
       setEdges(newEdges, false)
     },
-    [collaborativeWorkflow],
+    [collaborativeWorkflow, workflowStore],
   )
 
   const handleNodeClick = useCallback<NodeMouseHandler>(
@@ -564,13 +574,7 @@ export const useNodesInteractions = () => {
         nodeId: targetNode?.id,
       })
     },
-    [
-      getNodesReadOnly,
-      collaborativeWorkflow,
-      workflowStore,
-      handleSyncWorkflowDraft,
-      saveStateToHistory,
-    ],
+    [getNodesReadOnly, collaborativeWorkflow, handleSyncWorkflowDraft, saveStateToHistory],
   )
 
   const handleNodeConnectStart = useCallback<OnConnectStart>(
@@ -711,7 +715,7 @@ export const useNodesInteractions = () => {
             if (!showConfirm) {
               setShowConfirm({
                 title: t(($) => $['nodes.iteration.deleteTitle'], { ns: 'workflow' }),
-                desc: t(($) => $['nodes.iteration.deleteDesc'], { ns: 'workflow' }) || '',
+                desc: t(($) => $['nodes.iteration.deleteDesc'], { ns: 'workflow' }),
                 onConfirm: () => {
                   iterationChildren.forEach((child) => {
                     handleNodeDelete(child.id)
@@ -748,7 +752,7 @@ export const useNodesInteractions = () => {
             if (!showConfirm) {
               setShowConfirm({
                 title: t(($) => $['nodes.loop.deleteTitle'], { ns: 'workflow' }),
-                desc: t(($) => $['nodes.loop.deleteDesc'], { ns: 'workflow' }) || '',
+                desc: t(($) => $['nodes.loop.deleteDesc'], { ns: 'workflow' }),
                 onConfirm: () => {
                   loopChildren.forEach((child) => {
                     handleNodeDelete(child.id)
@@ -839,6 +843,14 @@ export const useNodesInteractions = () => {
       const nodeMetaData = nodesMetaDataMap?.[nodeType]
       if (!nodeMetaData) return
       const { defaultValue } = nodeMetaData
+      const insertionBlocker = getHumanInputInsertionBlocker(nodes, nodeType, {
+        ...(defaultValue as Node['data']),
+        ...pluginDefaultValue,
+      })
+      if (insertionBlocker) {
+        notifyHumanInputInsertionBlocked(insertionBlocker, t)
+        return
+      }
       const nodesWithSameType = getNodesWithSameDefaultDataType(nodes, nodeType, defaultValue)
       const shouldCreateInlineAgentBinding =
         nodeType === BlockEnum.AgentV2 &&
@@ -1017,7 +1029,9 @@ export const useNodesInteractions = () => {
         if (
           nodeType !== BlockEnum.IfElse &&
           nodeType !== BlockEnum.QuestionClassifier &&
-          nodeType !== BlockEnum.HumanInput
+          !hasAgentV2OutputRoutes(newNode.data) &&
+          nodeType !== BlockEnum.HumanInput &&
+          nodeType !== BlockEnum.HumanInputV2
         ) {
           newNode.data._connectedSourceHandleIds = [sourceHandle]
         }
@@ -1051,7 +1065,9 @@ export const useNodesInteractions = () => {
         if (
           nodeType !== BlockEnum.IfElse &&
           nodeType !== BlockEnum.QuestionClassifier &&
+          !hasAgentV2OutputRoutes(newNode.data) &&
           nodeType !== BlockEnum.HumanInput &&
+          nodeType !== BlockEnum.HumanInputV2 &&
           nodeType !== BlockEnum.LoopEnd
         ) {
           newEdge = {
@@ -1084,7 +1100,7 @@ export const useNodesInteractions = () => {
           )
         }
 
-        const afterNodesInSameBranch = getAfterNodesInSameBranch(nextNodeId!)
+        const afterNodesInSameBranch = getAfterNodesInSameBranch(nextNodeId)
         const afterNodesInSameBranchIds = afterNodesInSameBranch.map((node) => node.id)
         const newNodes = produce(nodes, (draft) => {
           draft.forEach((node) => {
@@ -1212,7 +1228,9 @@ export const useNodesInteractions = () => {
         if (
           nodeType !== BlockEnum.IfElse &&
           nodeType !== BlockEnum.QuestionClassifier &&
+          !hasAgentV2OutputRoutes(newNode.data) &&
           nodeType !== BlockEnum.HumanInput &&
+          nodeType !== BlockEnum.HumanInputV2 &&
           nodeType !== BlockEnum.LoopEnd
         ) {
           newNextEdge = {
@@ -1244,7 +1262,7 @@ export const useNodesInteractions = () => {
             [...nodes, newNode],
           )
 
-        const afterNodesInSameBranch = getAfterNodesInSameBranch(nextNodeId!)
+        const afterNodesInSameBranch = getAfterNodesInSameBranch(nextNodeId)
         const afterNodesInSameBranchIds = afterNodesInSameBranch.map((node) => node.id)
         const newNodes = produce(nodes, (draft) => {
           draft.forEach((node) => {
@@ -1333,6 +1351,7 @@ export const useNodesInteractions = () => {
       workflowStore,
       getAfterNodesInSameBranch,
       nodesMetaDataMap,
+      t,
     ],
   )
 
@@ -1346,11 +1365,19 @@ export const useNodesInteractions = () => {
       if (getNodesReadOnly()) return
 
       const { nodes, setNodes, edges, setEdges } = collaborativeWorkflow.getState()
-      const currentNode = nodes.find((node) => node.id === currentNodeId)!
-      const connectedEdges = getConnectedEdges([currentNode], edges)
       const nodeMetaData = nodesMetaDataMap?.[nodeType]
       if (!nodeMetaData) return
       const { defaultValue } = nodeMetaData
+      const insertionBlocker = getHumanInputInsertionBlocker(nodes, nodeType, {
+        ...(defaultValue as Node['data']),
+        ...pluginDefaultValue,
+      })
+      if (insertionBlocker) {
+        notifyHumanInputInsertionBlocked(insertionBlocker, t)
+        return
+      }
+      const currentNode = nodes.find((node) => node.id === currentNodeId)!
+      const connectedEdges = getConnectedEdges([currentNode], edges)
       const nodesWithSameType = getNodesWithSameDefaultDataType(nodes, nodeType, defaultValue)
       const shouldCreateInlineAgentBinding =
         nodeType === BlockEnum.AgentV2 &&
@@ -1542,6 +1569,7 @@ export const useNodesInteractions = () => {
       saveStateToHistory,
       nodesMetaDataMap,
       autoGenerateWebhookUrl,
+      t,
     ],
   )
 
@@ -1706,6 +1734,11 @@ export const useNodesInteractions = () => {
     if (!validatedClipboardElements.length) return
 
     const { nodes, setNodes, edges, setEdges } = collaborativeWorkflow.getState()
+    const insertionBlocker = getHumanInputNodesInsertionBlocker(nodes, validatedClipboardElements)
+    if (insertionBlocker) {
+      notifyHumanInputInsertionBlocked(insertionBlocker, t)
+      return
+    }
     const reservedNodeTitles = new Set(
       nodes
         .map((node) => node.data.title)
@@ -1780,13 +1813,12 @@ export const useNodesInteractions = () => {
     const selectedNodes = nodes.filter((node) => node.selected)
     // Keep this list aligned with availableBlocksFilter(inContainer)
     // in use-available-blocks.ts.
-    const commonNestedDisallowPasteNodes = [
+    const commonNestedDisallowPasteNodes: BlockEnum[] = [
       BlockEnum.End,
       BlockEnum.Iteration,
       BlockEnum.Loop,
       BlockEnum.DataSource,
       BlockEnum.KnowledgeBase,
-      BlockEnum.HumanInput,
     ]
     // Same-canvas copy keeps the source container selected, so only treat a
     // selected container as the paste target when it is not part of the clipboard.
@@ -2081,6 +2113,26 @@ export const useNodesInteractions = () => {
       }
     })
 
+    nodesToPaste.forEach((node, index) => {
+      if (isExternalAgentWorkflowPreviewData(node.data) && node.data.agent_binding) {
+        // The new node receives its own binding epoch when its draft is saved.
+        node.data.agent_binding = { ...node.data.agent_binding, binding_epoch: undefined }
+        delete node.data._externalSingleRunExecutionId
+        delete node.data._externalSingleRunCreatedAt
+        delete node.data._singleRunningStatus
+        delete node.data._isSingleRun
+      }
+      const remappedNode = getNodeUsedVars(node).reduce((currentNode, selector) => {
+        if (!Array.isArray(selector) || !selector.length) return currentNode
+        const mappedNodeId = idMapping[selector[0]!]
+        if (!mappedNodeId) return currentNode
+
+        return updateNodeVars(currentNode, selector, [mappedNodeId, ...selector.slice(1)])
+      }, node)
+      nodesToPaste[index] = remappedNode
+      pastedNodesMap[remappedNode.id] = remappedNode
+    })
+
     const sourceEdges = validatedClipboardEdges
 
     sourceEdges.forEach((edge) => {
@@ -2105,7 +2157,7 @@ export const useNodesInteractions = () => {
           source: sourceId,
           target: targetId,
           data: {
-            ...(edge.data || {}),
+            ...edge.data,
             sourceType: sourceNode.data.type,
             targetType: targetNode.data.type,
             isInIteration,
@@ -2119,6 +2171,19 @@ export const useNodesInteractions = () => {
         edgesToPaste.push(newEdge)
       }
     })
+
+    if (!isChatflow) {
+      const memoryNodeTypes: BlockEnum[] = [
+        BlockEnum.LLM,
+        BlockEnum.QuestionClassifier,
+        BlockEnum.ParameterExtractor,
+        BlockEnum.Agent,
+      ]
+      nodesToPaste.forEach((node) => {
+        if (memoryNodeTypes.includes(getNodeCatalogType(node.data)) && 'memory' in node.data)
+          delete node.data.memory
+      })
+    }
 
     const newNodes = produce(nodes, (draft: Node[]) => {
       parentChildrenToAppend.forEach(({ parentId, childId, childType }) => {
@@ -2146,6 +2211,7 @@ export const useNodesInteractions = () => {
     handleNodeLoopChildrenCopy,
     getNodeDefaultValueForPaste,
     appDslVersion,
+    isChatflow,
   ])
 
   const handleNodesDuplicate = useCallback(
@@ -2340,7 +2406,7 @@ export const useNodesInteractions = () => {
       }
     })
 
-    const outgoers = getOutgoers(selectedNode as Node, nodes as Node[], edges)
+    const outgoers = getOutgoers(selectedNode, nodes as Node[], edges)
     for (let currIdx = 0; currIdx < outgoers.length; currIdx++) {
       const node = outgoers[currIdx]
       const outgoersForNode = getOutgoers(node!, nodes as Node[], edges)

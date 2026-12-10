@@ -5,6 +5,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import {
   ScrollArea,
   ScrollAreaContent,
+  ScrollAreaCorner,
   ScrollAreaScrollbar,
   ScrollAreaThumb,
   ScrollAreaViewport,
@@ -13,12 +14,18 @@ import { useTranslation } from 'react-i18next'
 import useTimestamp from '@/hooks/use-timestamp'
 import { LogSourceCell } from './source-cell'
 
+export type AgentLogsSort = {
+  field: 'created_at' | 'updated_at'
+  order: 'asc' | 'desc'
+}
+
 export function AgentLogsTable({
   logs,
   isPending,
   isError,
   isSuccess,
   selectedLogId,
+  sort,
   onOpenLog,
   onRetry,
 }: {
@@ -27,15 +34,16 @@ export function AgentLogsTable({
   isError: boolean
   isSuccess: boolean
   selectedLogId?: string
+  sort: AgentLogsSort
   onOpenLog: (log: AgentLogConversationItemResponse) => void
   onRetry: () => void
 }) {
-  const { t } = useTranslation('agentV2')
+  const { t } = useTranslation(['agentV2', 'appLog'])
   const tableHeaderLabels = {
     unread: t(($) => $['agentDetail.logs.table.unread']),
     title: t(($) => $['agentDetail.logs.table.title']),
     source: t(($) => $['agentDetail.logs.table.source']),
-    endUser: t(($) => $['agentDetail.logs.table.endUser']),
+    identity: t(($) => $['table.header.endUser'], { ns: 'appLog' }),
     messageCount: t(($) => $['agentDetail.logs.table.messageCount']),
     userRate: t(($) => $['agentDetail.logs.table.userRate']),
     operationRate: t(($) => $['agentDetail.logs.table.operationRate']),
@@ -45,24 +53,24 @@ export function AgentLogsTable({
 
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden">
-      <div className="shrink-0 pr-3">
+      <div className="hidden shrink-0 pe-3 lg:block">
         <table aria-hidden="true" className="w-full table-fixed border-collapse">
           <LogsTableColGroup />
-          <LogsTableHeader labels={tableHeaderLabels} />
+          <LogsTableHeader labels={tableHeaderLabels} sort={sort} />
         </table>
       </div>
 
-      <ScrollArea className="relative min-h-0 flex-1 overflow-hidden">
+      <ScrollArea className="min-h-0 flex-1 overflow-hidden">
         <ScrollAreaViewport
           aria-label={t(($) => $['agentDetail.logs.title'])}
           role="region"
-          tabIndex={-1}
+          tabIndex={0}
           className="overscroll-contain"
         >
-          <ScrollAreaContent className="pr-3">
-            <table className="w-full table-fixed border-collapse">
+          <ScrollAreaContent className="pe-3">
+            <table className="w-full min-w-[56rem] table-fixed border-collapse lg:min-w-0">
               <LogsTableColGroup />
-              <LogsTableHeader labels={tableHeaderLabels} rowClassName="sr-only" />
+              <LogsTableHeader labels={tableHeaderLabels} sort={sort} rowClassName="lg:sr-only" />
               <AgentLogsTableBody
                 logs={logs}
                 isPending={isPending}
@@ -78,6 +86,10 @@ export function AgentLogsTable({
         <ScrollAreaScrollbar>
           <ScrollAreaThumb />
         </ScrollAreaScrollbar>
+        <ScrollAreaScrollbar orientation="horizontal" className="lg:hidden">
+          <ScrollAreaThumb />
+        </ScrollAreaScrollbar>
+        <ScrollAreaCorner className="lg:hidden" />
       </ScrollArea>
     </div>
   )
@@ -100,8 +112,8 @@ function AgentLogsTableBody({
   onOpenLog: (log: AgentLogConversationItemResponse) => void
   onRetry: () => void
 }) {
-  const { t } = useTranslation('agentV2')
-  const { t: tCommon } = useTranslation('common')
+  const { t } = useTranslation(['agentV2', 'agentRoster'])
+  const { t: tCommon } = useTranslation(['common'])
   const { formatTime } = useTimestamp()
   const notAvailable = t(($) => $['agentDetail.logs.notAvailable'])
   const formatLogTime = (value?: number | null) =>
@@ -109,7 +121,7 @@ function AgentLogsTableBody({
       ? notAvailable
       : formatTime(
           value,
-          t(($) => $['roster.dateTimeFormat']),
+          t(($) => $['roster.dateTimeFormat'], { ns: 'agentRoster' }),
         )
 
   return (
@@ -117,7 +129,7 @@ function AgentLogsTableBody({
       {isPending && <LogsSkeletonRows />}
       {isError && (
         <LogsStateRow>
-          <div className="flex items-center justify-center gap-2">
+          <div className="flex items-center justify-start gap-2 lg:justify-center">
             <span>{t(($) => $['agentDetail.logs.loadFailed'])}</span>
             <Button variant="secondary" size="small" onClick={onRetry}>
               {tCommon(($) => $['operation.retry'])}
@@ -130,7 +142,6 @@ function AgentLogsTableBody({
       )}
       {isSuccess &&
         logs.map((log) => {
-          const logTitle = log.title || log.conversation_id
           const isSelected = selectedLogId === log.id
 
           return (
@@ -144,29 +155,35 @@ function AgentLogsTableBody({
             >
               <td className="px-0">
                 <span
+                  aria-hidden
                   className={cn(
                     'mx-auto block size-1.5 rounded-full',
                     log.unread ? 'bg-util-colors-blue-blue-500' : 'bg-transparent',
                   )}
                 />
+                {log.unread && (
+                  <span className="sr-only">{t(($) => $['agentDetail.logs.table.unread'])}</span>
+                )}
               </td>
               <TableCell>
                 <button
                   type="button"
-                  aria-label={logTitle}
-                  className="block w-full truncate rounded-sm text-left system-sm-medium text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                  className="block w-full truncate rounded-sm text-start system-sm-medium text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                   onClick={(event) => {
                     event.stopPropagation()
                     onOpenLog(log)
                   }}
                 >
                   {log.title || notAvailable}
+                  {!log.title && <span className="sr-only"> {log.conversation_id}</span>}
                 </button>
               </TableCell>
               <td className="px-3">
                 <LogSourceCell source={log.source} />
               </td>
-              <TableCell translate="no">{log.end_user_id || notAvailable}</TableCell>
+              <TableCell translate="no">
+                {log.end_user_id || log.account_id || notAvailable}
+              </TableCell>
               <TableCell className="tabular-nums">{log.message_count}</TableCell>
               <TableCell className="text-text-quaternary">
                 {formatRate(log.user_rate, notAvailable)}
@@ -191,7 +208,7 @@ type LogsTableHeaderLabels = {
   unread: string
   title: string
   source: string
-  endUser: string
+  identity: string
   messageCount: string
   userRate: string
   operationRate: string
@@ -202,29 +219,39 @@ type LogsTableHeaderLabels = {
 function LogsTableHeader({
   labels,
   rowClassName,
+  sort,
 }: {
   labels: LogsTableHeaderLabels
   rowClassName?: string
+  sort: AgentLogsSort
 }) {
+  const sortDirection = sort.order === 'asc' ? 'ascending' : 'descending'
   return (
     <thead>
       <tr
         className={cn(
-          'h-7 bg-background-section-burn text-left system-xs-medium-uppercase text-text-tertiary',
+          'h-7 bg-background-section-burn system-xs-medium-uppercase text-text-tertiary',
           rowClassName,
         )}
       >
-        <th scope="col" className="rounded-l-lg px-0">
+        <th scope="col" className="rounded-s-lg px-0">
           <span className="sr-only">{labels.unread}</span>
         </th>
         <TableHead>{labels.title}</TableHead>
         <TableHead>{labels.source}</TableHead>
-        <TableHead>{labels.endUser}</TableHead>
+        <TableHead>{labels.identity}</TableHead>
         <TableHead>{labels.messageCount}</TableHead>
         <TableHead>{labels.userRate}</TableHead>
         <TableHead>{labels.operationRate}</TableHead>
-        <TableHead>{labels.updatedTime}</TableHead>
-        <TableHead className="rounded-r-lg">{labels.createdTime}</TableHead>
+        <TableHead aria-sort={sort.field === 'updated_at' ? sortDirection : undefined}>
+          {labels.updatedTime}
+        </TableHead>
+        <TableHead
+          aria-sort={sort.field === 'created_at' ? sortDirection : undefined}
+          className="rounded-e-lg"
+        >
+          {labels.createdTime}
+        </TableHead>
       </tr>
     </thead>
   )
@@ -249,7 +276,7 @@ function LogsTableColGroup() {
 function LogsStateRow({ children }: { children: ReactNode }) {
   return (
     <tr className="h-20 border-b border-divider-subtle">
-      <td colSpan={9} className="px-3 text-center text-text-tertiary">
+      <td colSpan={9} className="px-3 text-start text-text-tertiary lg:text-center">
         {children}
       </td>
     </tr>
@@ -298,7 +325,7 @@ function LogsSkeletonRows() {
 }
 
 function TableHead({ className, ...props }: ThHTMLAttributes<HTMLTableCellElement>) {
-  return <th scope="col" className={cn('px-3 text-left whitespace-nowrap', className)} {...props} />
+  return <th scope="col" className={cn('px-3 whitespace-nowrap', className)} {...props} />
 }
 
 function TableCell({ children, className, ...props }: TdHTMLAttributes<HTMLTableCellElement>) {

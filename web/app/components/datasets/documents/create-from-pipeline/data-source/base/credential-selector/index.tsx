@@ -1,16 +1,14 @@
-import type { DataSourceCredential } from '@/types/pipeline'
+import type { DatasourceCredentialResponse } from '@dify/contracts/api/console/auth/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import List from './list'
 import Trigger from './trigger'
 
 export type CredentialSelectorProps = {
   currentCredentialId: string
   onCredentialChange: (credentialId: string) => void
-  credentials: Array<DataSourceCredential>
+  credentials: Array<DatasourceCredentialResponse>
 }
 
 const CredentialSelector = ({
@@ -18,7 +16,7 @@ const CredentialSelector = ({
   onCredentialChange,
   credentials,
 }: CredentialSelectorProps) => {
-  const [open, { set, setFalse }] = useBoolean(false)
+  const [open, setOpen] = useState(false)
 
   const currentCredential = useMemo(() => {
     return credentials.find((cred) => cred.id === currentCredentialId)
@@ -34,13 +32,13 @@ const CredentialSelector = ({
   const handleCredentialChange = useCallback(
     (credentialId: string) => {
       onCredentialChange(credentialId)
-      setFalse()
+      setOpen(false)
     },
-    [onCredentialChange, setFalse],
+    [onCredentialChange],
   )
 
   return (
-    <Popover open={open} onOpenChange={set}>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         nativeButton={false}
         render={(props, state) => (
@@ -50,9 +48,9 @@ const CredentialSelector = ({
         )}
       />
       <PopoverContent
-        placement="bottom-start"
+        align="start"
         sideOffset={4}
-        popupClassName="border-none bg-transparent shadow-none"
+        className="border-none bg-transparent shadow-none"
       >
         <List
           currentCredentialId={currentCredentialId}
@@ -64,4 +62,4 @@ const CredentialSelector = ({
   )
 }
 
-export default React.memo(CredentialSelector)
+export default memo(CredentialSelector)

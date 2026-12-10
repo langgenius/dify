@@ -1,13 +1,22 @@
 import type { ReactElement } from 'react'
 import type { IterationNodeType } from '@/app/components/workflow/nodes/iteration/types'
 import type { NodeProps } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@langgenius/dify-ui/popover'
 import { cloneElement, memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
+import { findNodeIconSources } from '@/app/components/workflow/hooks/use-tool-icon'
+import { hasAgentV2OutputRoutes } from '@/app/components/workflow/nodes/agent-v2/types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { hasErrorHandleNode } from '@/app/components/workflow/utils'
+import { hasErrorHandleNode } from '@/app/components/workflow/utils/workflow'
 import ErrorHandleOnNode from '../error-handle-on-node'
 import { NodeSourceHandle, NodeTargetHandle } from '../node-handle'
 
@@ -18,7 +27,7 @@ type NodeCardProps = NodeProps & {
 }
 
 const BaseCard = ({ id, data, children }: NodeCardProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflow', 'workflowLogic'])
 
   return (
     <div
@@ -56,7 +65,8 @@ const BaseCard = ({ id, data, children }: NodeCardProps) => {
           />
           {data.type !== BlockEnum.IfElse &&
             data.type !== BlockEnum.QuestionClassifier &&
-            data.type !== BlockEnum.HumanInput && (
+            data.type !== BlockEnum.HumanInput &&
+            !hasAgentV2OutputRoutes(data) && (
               <NodeSourceHandle
                 id={id}
                 data={data}
@@ -64,12 +74,14 @@ const BaseCard = ({ id, data, children }: NodeCardProps) => {
                 handleId="source"
               />
             )}
-          <BlockIcon className="mr-2 shrink-0" type={data.type} size="md" />
-          <div
-            title={data.title}
-            className="mr-1 flex grow items-center truncate system-sm-semibold-uppercase text-text-primary"
-          >
-            <div>{data.title}</div>
+          <BlockIcon
+            className="me-2 shrink-0"
+            type={data.type}
+            size="md"
+            {...findNodeIconSources({ data, collections: {} })}
+          />
+          <div className="me-1 flex grow items-center truncate system-sm-semibold-uppercase text-text-primary">
+            <div title={data.title}>{data.title}</div>
             {data.type === BlockEnum.Iteration && (data as IterationNodeType).is_parallel && (
               <Popover>
                 <PopoverTrigger
@@ -77,15 +89,21 @@ const BaseCard = ({ id, data, children }: NodeCardProps) => {
                   aria-label={t(($) => $['nodes.iteration.parallelModeEnableTitle'], {
                     ns: 'workflow',
                   })}
-                  className="ml-1 flex items-center justify-center rounded-[5px] border border-text-warning bg-transparent px-1.25 py-0.75 system-2xs-medium-uppercase text-text-warning"
+                  className="ms-1 inline-flex rounded-[5px]"
                 >
-                  {t(($) => $['nodes.iteration.parallelModeUpper'], { ns: 'workflow' })}
+                  <Badge tone="warning">
+                    {t(($) => $['nodes.iteration.parallelModeUpper'], { ns: 'workflow' })}
+                  </Badge>
                 </PopoverTrigger>
-                <PopoverContent popupClassName="w-[180px] px-3 py-2 system-xs-regular text-text-tertiary">
-                  <div className="font-extrabold">
-                    {t(($) => $['nodes.iteration.parallelModeEnableTitle'], { ns: 'workflow' })}
-                  </div>
-                  {t(($) => $['nodes.iteration.parallelModeEnableDesc'], { ns: 'workflow' })}
+                <PopoverContent className="w-45 px-3 py-2 system-xs-regular text-text-tertiary">
+                  <PopoverTitle className="font-extrabold">
+                    {t(($) => $['nodes.iteration.parallelModeEnableTitle'], {
+                      ns: 'workflow',
+                    })}
+                  </PopoverTitle>
+                  <PopoverDescription>
+                    {t(($) => $['nodes.iteration.parallelModeEnableDesc'], { ns: 'workflow' })}
+                  </PopoverDescription>
                 </PopoverContent>
               </Popover>
             )}
@@ -96,7 +114,7 @@ const BaseCard = ({ id, data, children }: NodeCardProps) => {
           children &&
           cloneElement(children, { id, data })}
         {(data.type === BlockEnum.Iteration || data.type === BlockEnum.Loop) && children && (
-          <div className="h-[calc(100%-42px)] w-full grow pr-1 pb-1 pl-1">
+          <div className="h-[calc(100%-42px)] w-full grow ps-1 pe-1 pb-1">
             {cloneElement(children, { id, data })}
           </div>
         )}

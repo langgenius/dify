@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/langgenius/dify/dify-agent-runtime/internal/jobmode"
 )
 
 // TmuxController manages tmux sessions for shellctl jobs via a dedicated socket.
@@ -82,10 +84,17 @@ func (t *TmuxController) IsOutputPipeActive(jobID string) (*bool, error) {
 }
 
 // CreateJobSession creates a new tmux session for a job.
-func (t *TmuxController) CreateJobSession(jobID, jobDir, cwd string, cols, rows int) error {
-	runnerCmd := shellJoin([]string{
-		t.config.RunnerPath(), jobDir, jobID, cwd,
-	})
+// When tunnelTokenPath is non-empty, it is passed via --ro-file so the runner
+// grants Landlock read-only access to that single tunnel token file without
+// leaking the path into the job's environment.
+func (t *TmuxController) CreateJobSession(
+	jobID, jobDir, cwd string,
+	cols, rows int,
+	mode jobmode.Mode,
+	tunnelTokenPath string,
+) error {
+	runnerArgs := t.buildRunnerArgs(jobDir, jobID, cwd, mode, tunnelTokenPath)
+	runnerCmd := shellJoin(runnerArgs)
 	result, err := t.runTmuxNoCheck(
 		"-f", "/dev/null",
 		"new-session", "-d",
@@ -102,6 +111,19 @@ func (t *TmuxController) CreateJobSession(jobID, jobDir, cwd string, cols, rows 
 			strings.TrimSpace(result.stderr))
 	}
 	return nil
+}
+
+func (t *TmuxController) buildRunnerArgs(
+	jobDir, jobID, cwd string,
+	mode jobmode.Mode,
+	tunnelTokenPath string,
+) []string {
+	args := []string{t.config.RunnerPath()}
+	if tunnelTokenPath != "" {
+		args = append(args, "--ro-file", tunnelTokenPath)
+	}
+	args = append(args, jobDir, jobID, cwd, string(mode))
+	return args
 }
 
 // EnableOutputPipe attaches the sanitize→output pipeline via tmux pipe-pane.

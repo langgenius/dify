@@ -1,45 +1,47 @@
 'use client'
-import type { FC } from 'react'
-import { RiHardDrive3Line } from '@remixicon/react'
-import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import type { VectorSpaceLimitationModel } from '@dify/contracts/api/console/features/types.gen'
 import { useTranslation } from 'react-i18next'
-import { useProviderContext } from '@/context/provider-context'
-import { consoleQuery } from '@/service/client'
-import UsageInfo from '../usage-info'
-import { getPlanVectorSpaceLimitMB } from '../utils'
+import { getVectorSpaceQuota } from '../quota'
+import { UsageInfo } from '../usage-info'
+import { UsageCard, UsageCardHeader, UsageCardIcon, UsageCardLabel } from './usage-card'
 
-type Props = Readonly<{
+type Props = {
   className?: string
-}>
+  isSandboxPlan: boolean
+  vectorSpace: VectorSpaceLimitationModel | undefined
+}
 
-// Storage threshold in MB - usage below this shows as "< 50 MB"
-const STORAGE_THRESHOLD_MB = getPlanVectorSpaceLimitMB('sandbox')
+export function VectorSpaceInfo({ className, isSandboxPlan, vectorSpace }: Props) {
+  const { t } = useTranslation(['billing'])
+  const name = t(($) => $['usagePage.vectorSpace'], { ns: 'billing' })
 
-const VectorSpaceInfo: FC<Props> = ({ className }) => {
-  const { t } = useTranslation()
-  const { plan } = useProviderContext()
-  const { data: vectorSpace } = useQuery(consoleQuery.features.vectorSpace.get.queryOptions())
-  const vectorSpaceUsage = vectorSpace?.size ?? plan.usage.vectorSpace
-  const vectorSpaceLimit = vectorSpace?.limit ?? getPlanVectorSpaceLimitMB(plan.type)
-  const isSandbox = plan.type === 'sandbox'
+  if (!vectorSpace) {
+    return (
+      <UsageCard className={className}>
+        <UsageCardIcon className="i-ri-hard-drive-3-line" />
+        <UsageCardHeader>
+          <UsageCardLabel>{name}</UsageCardLabel>
+        </UsageCardHeader>
+        <div className="system-xs-regular text-text-secondary">
+          {t(($) => $['errors.unavailable'], { ns: 'billing' })}
+        </div>
+      </UsageCard>
+    )
+  }
 
   return (
     <UsageInfo
       className={className}
-      Icon={RiHardDrive3Line}
-      name={t(($) => $['usagePage.vectorSpace'], { ns: 'billing' })}
+      iconClassName="i-ri-hard-drive-3-line"
+      name={name}
       tooltip={t(($) => $['usagePage.vectorSpaceTooltip'], { ns: 'billing' }) as string}
-      usage={vectorSpaceUsage}
-      total={vectorSpaceLimit}
+      quota={getVectorSpaceQuota(vectorSpace)}
       unit="MB"
-      unitPosition="inline"
       storageMode
-      storageThreshold={STORAGE_THRESHOLD_MB}
+      storageThreshold={50}
       storageTooltip={t(($) => $['usagePage.storageThresholdTooltip'], { ns: 'billing' }) as string}
-      isSandboxPlan={isSandbox}
-      usageUnknown={vectorSpace?.usage_unknown}
+      isSandboxPlan={isSandboxPlan}
+      usageUnknown={vectorSpace.usage_unknown}
     />
   )
 }
-export default React.memo(VectorSpaceInfo)

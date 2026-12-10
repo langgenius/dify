@@ -1,298 +1,173 @@
-import type { ModelItem, ModelProvider } from '../../declarations'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
-import { disableModel, enableModel } from '@/service/common'
-import { render } from '@/test/console/render'
-import { ModelStatusEnum } from '../../declarations'
+import type { ModelItem } from '../../declarations'
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { consoleClient, consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createProviderResponseFixture } from '@/test/console/model-provider'
+import {
+  createConsoleQueryClient,
+  renderWithConsoleQuery as renderWithQuery,
+} from '@/test/console/query-data'
+import { ConfigurationMethodEnum, ModelStatusEnum, ModelTypeEnum } from '../../declarations'
+import { modelProviderDetailsQueryOptions } from '../../utils'
 import ModelListItem from '../model-list-item'
 
-function createWrapper() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return ({ children }: { children: React.ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
+  const responses = {
+    'workspaces.current.modelProviders.byProvider.models.enable.patch': vi
+      .fn()
+      .mockResolvedValue({ result: 'success' }),
+    'workspaces.current.modelProviders.byProvider.models.disable.patch': vi
+      .fn()
+      .mockResolvedValue({ result: 'success' }),
+  }
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, responses),
+    consoleQuery: withConsoleResponses(actual.consoleQuery, responses),
+  }
+})
+
+const renderWithConsoleQuery: typeof renderWithQuery = (ui, options) =>
+  renderWithQuery(ui, {
+    workspacePermissionKeys: ['plugin.model_config'],
+    features: {},
+    ...options,
+  })
+
+const provider = modelProviderDetailsQueryOptions().select({
+  data: [createProviderResponseFixture({ provider: 'test-provider' })],
+}).data[0]!
+const model: ModelItem = {
+  model: 'gpt-4',
+  label: { en_US: 'GPT-4', zh_Hans: 'GPT-4' },
+  model_type: ModelTypeEnum.textGeneration,
+  fetch_from: ConfigurationMethodEnum.predefinedModel,
+  status: ModelStatusEnum.active,
+  model_properties: {},
+  deprecated: false,
+  load_balancing_enabled: false,
+  has_invalid_load_balancing_configs: false,
+}
+const mutations = consoleClient.workspaces.current.modelProviders.byProvider.models
+const configName = 'common.operation.config'
+
+it.each([
+  { status: ModelStatusEnum.active, action: 'disable' as const },
+  { status: ModelStatusEnum.disabled, action: 'enable' as const },
+])(
+  '$action submits the selected model and refreshes the owning model list',
+  async ({ status, action }) => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    const { queryClient } = renderWithConsoleQuery(
+      <ModelListItem
+        model={{ ...model, status }}
+        provider={provider}
+        isConfigurable={false}
+        onChange={onChange}
+      />,
+      // Both lists refresh through the invalidation fallback, as in the app.
+      { queryClient: createConsoleQueryClient({ invalidation: createMutationInvalidation() }) },
+    )
+
+    const catalogKey = consoleQuery.workspaces.current.models.modelTypes.byModelType.get.queryKey({
+      input: { params: { model_type: ModelTypeEnum.textGeneration } },
+    })
+    const providerKey =
+      consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
+        input: { params: { provider: provider.provider } },
+      })
+    queryClient.setQueryData(catalogKey, { data: [] })
+    queryClient.setQueryData(providerKey, { data: [] })
+    await user.click(screen.getByRole('switch', { name: 'GPT-4' }))
+    expect(mutations[action].patch).not.toHaveBeenCalled()
+
+    await waitFor(() =>
+      expect(mutations[action].patch).toHaveBeenCalledExactlyOnceWith({
+        params: { provider: 'test-provider' },
+        body: { model: 'gpt-4', model_type: 'llm' },
+      }),
+    )
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith('test-provider'))
+    expect(queryClient.getQueryState(catalogKey)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(providerKey)?.isInvalidated).toBe(true)
+  },
+)
+
+function renderConfigurableItem({
+  edition,
+  plan,
+  balancing,
+}: {
+  edition: 'COMMUNITY' | 'CLOUD'
+  plan: 'sandbox' | 'professional'
+  balancing: boolean
+}) {
+  const user = userEvent.setup()
+  const onModifyLoadBalancing = vi.fn()
+  renderWithConsoleQuery(
+    <ModelListItem
+      model={model}
+      provider={provider}
+      isConfigurable
+      onModifyLoadBalancing={onModifyLoadBalancing}
+    />,
+    {
+      systemFeatures: { deployment_edition: edition },
+      features: { billing: { subscription: { plan } }, model_load_balancing_enabled: balancing },
+    },
   )
+  return { user, onModifyLoadBalancing }
 }
 
-let mockModelLoadBalancingEnabled = false
-let mockPlanType: string = 'pro'
-let mockWorkspacePermissionKeys: string[] = ['plugin.model_config']
-
-vi.mock('@/context/permission-state', async () => {
-  const { createPermissionStateModuleMock } = await import('@/test/console/state-fixture')
-  return createPermissionStateModuleMock(() => ({
-    workspacePermissionKeys: mockWorkspacePermissionKeys,
-  }))
+it.each([
+  { edition: 'COMMUNITY' as const, plan: 'professional' as const, balancing: false },
+  { edition: 'CLOUD' as const, plan: 'sandbox' as const, balancing: false },
+  { edition: 'CLOUD' as const, plan: 'professional' as const, balancing: true },
+])('allows configuration for $edition/$plan with load balancing $balancing', async (options) => {
+  const { user, onModifyLoadBalancing } = renderConfigurableItem(options)
+  await user.click(screen.getByRole('button', { name: configName }))
+  expect(onModifyLoadBalancing).toHaveBeenCalledExactlyOnceWith(model)
 })
 
-vi.mock('@/context/provider-context', () => ({
-  useProviderContext: () => ({
-    plan: { type: mockPlanType },
-  }),
-  useProviderContextSelector: () => mockModelLoadBalancingEnabled,
-}))
-
-vi.mock('@/service/common', () => ({
-  enableModel: vi.fn(),
-  disableModel: vi.fn(),
-}))
-
-vi.mock('../../hooks', () => ({
-  useUpdateModelList: () => vi.fn(),
-}))
-
-vi.mock('../../model-icon', () => ({
-  default: () => <div data-testid="model-icon" />,
-}))
-
-vi.mock('../../model-name', () => ({
-  default: ({ children, nameClassName }: { children: React.ReactNode; nameClassName?: string }) => (
-    <div data-testid="model-name" className={nameClassName}>
-      {children}
-    </div>
-  ),
-}))
-
-vi.mock('../../model-auth', () => ({
-  ConfigModel: ({ onClick }: { onClick: () => void }) => (
-    <button type="button" onClick={onClick}>
-      modify load balancing
-    </button>
-  ),
-}))
-
-describe('ModelListItem', () => {
-  const mockProvider = {
-    provider: 'test-provider',
-  } as unknown as ModelProvider
-
-  const mockModel = {
-    model: 'gpt-4',
-    model_type: 'llm',
-    fetch_from: 'system',
-    status: 'active',
-    deprecated: false,
-    load_balancing_enabled: false,
-    has_invalid_load_balancing_configs: false,
-  } as unknown as ModelItem
-
-  beforeEach(() => {
-    vi.clearAllMocks()
-    mockModelLoadBalancingEnabled = false
-    mockPlanType = 'pro'
-    mockWorkspacePermissionKeys = ['plugin.model_config']
-  })
-
-  it('should render model item with icon and name', () => {
-    render(<ModelListItem model={mockModel} provider={mockProvider} isConfigurable={false} />, {
-      wrapper: createWrapper(),
-    })
-    expect(screen.getByTestId('model-icon')).toBeInTheDocument()
-    expect(screen.getByTestId('model-name')).toBeInTheDocument()
-  })
-
-  it('should disable an active model when switch is clicked', async () => {
-    const onChange = vi.fn()
-    render(
-      <ModelListItem
-        model={mockModel}
-        provider={mockProvider}
-        isConfigurable={false}
-        onChange={onChange}
-      />,
-      { wrapper: createWrapper() },
-    )
-    fireEvent.click(screen.getByRole('switch'))
-
-    await waitFor(
-      () => {
-        expect(disableModel).toHaveBeenCalled()
-        expect(onChange).toHaveBeenCalledWith('test-provider')
-      },
-      { timeout: 2000 },
-    )
-  })
-
-  it('should enable a disabled model when switch is clicked', async () => {
-    const onChange = vi.fn()
-    const disabledModel = { ...mockModel, status: ModelStatusEnum.disabled }
-    render(
-      <ModelListItem
-        model={disabledModel}
-        provider={mockProvider}
-        isConfigurable={false}
-        onChange={onChange}
-      />,
-      { wrapper: createWrapper() },
-    )
-    fireEvent.click(screen.getByRole('switch'))
-
-    await waitFor(
-      () => {
-        expect(enableModel).toHaveBeenCalled()
-        expect(onChange).toHaveBeenCalledWith('test-provider')
-      },
-      { timeout: 2000 },
-    )
-  })
-
-  it('should open load balancing config action when available', () => {
-    mockModelLoadBalancingEnabled = true
-    const onModifyLoadBalancing = vi.fn()
-
-    render(
-      <ModelListItem
-        model={mockModel}
-        provider={mockProvider}
-        isConfigurable={false}
-        onModifyLoadBalancing={onModifyLoadBalancing}
-      />,
-      { wrapper: createWrapper() },
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: 'modify load balancing' }))
-    expect(onModifyLoadBalancing).toHaveBeenCalledWith(mockModel)
-  })
-
-  it('should allow model status and load balancing controls with plugin.model_config', () => {
-    mockWorkspacePermissionKeys = ['plugin.model_config']
-    mockModelLoadBalancingEnabled = true
-
-    render(
-      <ModelListItem
-        model={mockModel}
-        provider={mockProvider}
-        isConfigurable
-        onModifyLoadBalancing={vi.fn()}
-      />,
-      { wrapper: createWrapper() },
-    )
-
-    expect(screen.getByRole('switch')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'modify load balancing' })).toBeInTheDocument()
-  })
-
-  it('should hide model status and load balancing controls without plugin.model_config', () => {
-    mockWorkspacePermissionKeys = []
-    mockModelLoadBalancingEnabled = true
-
-    render(
-      <ModelListItem
-        model={mockModel}
-        provider={mockProvider}
-        isConfigurable
-        onModifyLoadBalancing={vi.fn()}
-      />,
-      { wrapper: createWrapper() },
-    )
-
-    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'modify load balancing' })).not.toBeInTheDocument()
-  })
-
-  // Deprecated branches: opacity-60, disabled switch, no ConfigModel
-  it('should show deprecated model with opacity and disabled switch', () => {
-    // Arrange
-    const deprecatedModel = { ...mockModel, deprecated: true } as unknown as ModelItem
-    mockModelLoadBalancingEnabled = true
-
-    // Act
-    const { container } = render(
-      <ModelListItem model={deprecatedModel} provider={mockProvider} isConfigurable={false} />,
-      { wrapper: createWrapper() },
-    )
-
-    // Assert
-    expect(container.querySelector('.opacity-60')).toBeInTheDocument()
-    expect(screen.getByTestId('model-name')).toHaveClass('line-through')
-    expect(screen.queryByRole('button', { name: 'modify load balancing' })).not.toBeInTheDocument()
-  })
-
-  // Load balancing badge: visible when all 4 conditions met
-  it('should show load balancing badge when all conditions are met', () => {
-    // Arrange
-    mockModelLoadBalancingEnabled = true
-    const lbModel = {
-      ...mockModel,
-      load_balancing_enabled: true,
-      has_invalid_load_balancing_configs: false,
-      deprecated: false,
-    } as unknown as ModelItem
-
-    // Act
-    render(<ModelListItem model={lbModel} provider={mockProvider} isConfigurable={false} />, {
-      wrapper: createWrapper(),
-    })
-
-    // Assert - Badge component should render
-    const badge = document.querySelector('.border-text-accent-secondary')
-    expect(badge).toBeInTheDocument()
-  })
-
-  // 'sandbox': ConfigModel shown without load balancing enabled
-  it('should show ConfigModel for sandbox plan even without load balancing enabled', () => {
-    // Arrange - set plan type to sandbox and keep load balancing disabled
-    mockModelLoadBalancingEnabled = false
-    mockPlanType = 'sandbox'
-
-    // Act
-    render(<ModelListItem model={mockModel} provider={mockProvider} isConfigurable={false} />, {
-      wrapper: createWrapper(),
-    })
-
-    // Assert - ConfigModel should show because plan.type === 'sandbox'
-    expect(screen.getByRole('button', { name: 'modify load balancing' })).toBeInTheDocument()
-  })
-
-  // Negative proof: non-sandbox plan without load balancing should NOT show ConfigModel
-  it('should hide ConfigModel for non-sandbox plan without load balancing enabled', () => {
-    // Arrange - set plan type to non-sandbox and keep load balancing disabled
-    mockModelLoadBalancingEnabled = false
-    mockPlanType = 'pro'
-
-    // Act
-    render(<ModelListItem model={mockModel} provider={mockProvider} isConfigurable={false} />, {
-      wrapper: createWrapper(),
-    })
-
-    // Assert - ConfigModel should NOT show because plan.type !== 'sandbox' and load balancing is disabled
-    expect(screen.queryByRole('button', { name: 'modify load balancing' })).not.toBeInTheDocument()
-  })
-
-  // model.status=credentialRemoved: switch disabled, no ConfigModel
-  it('should disable switch and hide ConfigModel when status is credentialRemoved', () => {
-    // Arrange
-    const removedModel = {
-      ...mockModel,
-      status: ModelStatusEnum.credentialRemoved,
-    } as unknown as ModelItem
-    mockModelLoadBalancingEnabled = true
-
-    // Act
-    render(<ModelListItem model={removedModel} provider={mockProvider} isConfigurable={false} />, {
-      wrapper: createWrapper(),
-    })
-
-    // Assert - ConfigModel should not render because status is not active/disabled
-    expect(screen.queryByRole('button', { name: 'modify load balancing' })).not.toBeInTheDocument()
-    const statusSwitch = screen.getByRole('switch')
-    expect(statusSwitch).toHaveAttribute('aria-disabled', 'true')
-    fireEvent.click(statusSwitch)
-    expect(statusSwitch).toHaveAttribute('aria-checked', 'false')
-    expect(enableModel).not.toHaveBeenCalled()
-    expect(disableModel).not.toHaveBeenCalled()
-  })
-
-  // isConfigurable=true: hover class on row
-  it('should apply hover class when isConfigurable is true', () => {
-    // Act
-    const { container } = render(
-      <ModelListItem model={mockModel} provider={mockProvider} isConfigurable={true} />,
-      { wrapper: createWrapper() },
-    )
-
-    // Assert
-    expect(
-      container.querySelector('.hover\\:bg-components-panel-on-panel-item-bg-hover'),
-    ).toBeInTheDocument()
-  })
+it('hides configuration for CLOUD/professional when load balancing is disabled', () => {
+  renderConfigurableItem({ edition: 'CLOUD', plan: 'professional', balancing: false })
+  expect(screen.queryByRole('button', { name: configName })).not.toBeInTheDocument()
 })
+
+it('hides model controls without model configuration permission', () => {
+  renderWithConsoleQuery(<ModelListItem model={model} provider={provider} isConfigurable />, {
+    features: { model_load_balancing_enabled: true },
+    workspacePermissionKeys: [],
+  })
+  expect(screen.getByText('GPT-4')).toBeInTheDocument()
+  expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: configName })).not.toBeInTheDocument()
+})
+
+it.each([
+  { deprecated: true, status: ModelStatusEnum.active },
+  { deprecated: false, status: ModelStatusEnum.credentialRemoved },
+])(
+  'prevents configuration and toggling for unavailable models ($deprecated/$status)',
+  async (state) => {
+    const user = userEvent.setup()
+    renderWithConsoleQuery(
+      <ModelListItem model={{ ...model, ...state }} provider={provider} isConfigurable />,
+      {
+        features: { model_load_balancing_enabled: true },
+      },
+    )
+    const toggle = screen.getByRole('switch', { name: 'GPT-4' })
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    expect(toggle).not.toBeChecked()
+    await user.click(toggle)
+    expect(mutations.enable.patch).not.toHaveBeenCalled()
+    expect(mutations.disable.patch).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: configName })).not.toBeInTheDocument()
+  },
+)

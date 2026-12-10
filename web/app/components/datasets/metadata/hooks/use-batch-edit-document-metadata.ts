@@ -1,30 +1,32 @@
+import type { DocumentWithSegmentsResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type {
   MetadataBatchEditToServer,
   MetadataItemInBatchEdit,
   MetadataItemWithEdit,
   MetadataItemWithValue,
 } from '../types'
-import type { SimpleDocumentDetail } from '@/models/datasets'
-import { toast } from '@langgenius/dify-ui/toast'
-import { useBoolean } from 'ahooks'
+import { useMutation } from '@tanstack/react-query'
 import { t } from 'i18next'
-import { useMemo } from 'react'
-import { useBatchUpdateDocMetadata } from '@/service/knowledge/use-metadata'
+import { useCallback, useMemo, useState } from 'react'
+import { toast } from '@/app/notifications'
+import { consoleQuery } from '@/service/console'
 import { UpdateType } from '../types'
 
-type Props = Readonly<{
+type Props = {
   datasetId: string
-  docList: SimpleDocumentDetail[]
+  docList: DocumentWithSegmentsResponse[]
   selectedDocumentIds?: string[]
   onUpdate: () => void
-}>
+}
 const useBatchEditDocumentMetadata = ({
   datasetId,
   docList,
   selectedDocumentIds,
   onUpdate,
 }: Props) => {
-  const [isShowEditModal, { setTrue: showEditModal, setFalse: hideEditModal }] = useBoolean(false)
+  const [isShowEditModal, setIsShowEditModal] = useState(false)
+  const showEditModal = useCallback(() => setIsShowEditModal(true), [])
+  const hideEditModal = useCallback(() => setIsShowEditModal(false), [])
   const metaDataList: MetadataItemWithValue[][] = (() => {
     const res: MetadataItemWithValue[][] = []
     docList.forEach((item) => {
@@ -126,16 +128,18 @@ const useBatchEditDocumentMetadata = ({
     })
     return res
   }
-  const { mutateAsync } = useBatchUpdateDocMetadata()
+  const { mutateAsync: updateDocumentMetadata } = useMutation(
+    consoleQuery.datasets.byDatasetId.documents.metadata.post.mutationOptions(),
+  )
   const handleSave = async (
-    editedList: MetadataItemInBatchEdit[],
+    editedList: MetadataItemWithEdit[],
     addedList: MetadataItemInBatchEdit[],
     isApplyToAllSelectDocument: boolean,
   ) => {
     const backendList = formateToBackendList(editedList, addedList, isApplyToAllSelectDocument)
-    await mutateAsync({
-      dataset_id: datasetId,
-      metadata_list: backendList,
+    await updateDocumentMetadata({
+      params: { dataset_id: datasetId },
+      body: { operation_data: backendList },
     })
     onUpdate()
     hideEditModal()

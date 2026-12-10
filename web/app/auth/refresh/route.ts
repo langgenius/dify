@@ -1,5 +1,5 @@
 import type { LoginRedirectTarget } from '@/utils/login-redirect'
-import { resolveServerConsoleApiUrl } from '@/service/server'
+import { resolveServerConsoleApiUrl } from '@/service/console/server'
 import { getServerLoginFallback, resolveLoginRedirectTarget } from '@/utils/login-redirect'
 import { basePath } from '@/utils/var'
 
@@ -95,6 +95,7 @@ export async function GET(request: Request) {
   if (!refreshUrl || !cookie) return createSigninRedirectResponse(redirectTarget)
 
   try {
+    // oxlint-disable-next-line no-restricted-globals -- Route Handler forwards the raw incoming cookie header and relays Set-Cookie headers on a 303 redirect.
     const response = await fetch(refreshUrl, {
       method: 'POST',
       headers: new Headers({

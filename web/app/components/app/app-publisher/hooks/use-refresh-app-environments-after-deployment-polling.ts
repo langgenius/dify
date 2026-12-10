@@ -1,11 +1,13 @@
 'use client'
 
 import { DeploymentOperationStatus } from '@dify/contracts/enterprise-app-deploy/types.gen'
+import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { useEffect, useRef } from 'react'
-import { isEnvironmentDeploymentInProgress } from '@/app/components/app/deploy/state'
-import { consoleQuery } from '@/service/client'
+import { useEffect } from 'react'
+import { shouldPollEnvironmentDeployment } from '@/app/components/app/deploy/utils/environment-deployment'
+import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
   appPublisherOpenAtom,
   finishPublisherEnvironmentDeploymentPollingAtom,
@@ -17,8 +19,8 @@ import {
 
 export function useRefreshAppEnvironmentsAfterPublisherDeploymentPolling(appId?: string) {
   const queryClient = useQueryClient()
-  const operationsNeedingEnvironmentRefreshRef = useRef(new Set<string>())
-  const refreshedOperationKeysRef = useRef(new Set<string>())
+  const operationsNeedingEnvironmentRefreshRef = useRefWithInit(() => new Set<string>())
+  const refreshedOperationKeysRef = useRefWithInit(() => new Set<string>())
   const open = useAtomValue(appPublisherOpenAtom)
   const polling = useAtomValue(publisherEnvironmentDeploymentPollingAtom)
   const environment = useAtomValue(selectedPublisherEnvironmentAtom)
@@ -35,6 +37,17 @@ export function useRefreshAppEnvironmentsAfterPublisherDeploymentPolling(appId?:
     )
       return
 
+    const refreshAppEnvironments = () =>
+      invalidateQueryKeys(queryClient, [
+        consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryOptions({
+          input: {
+            params: {
+              app_id: appId,
+            },
+          },
+        }).queryKey,
+      ])
+
     const operation = deployment?.deployment?.latest_operation
     const operationKey = operation ? `${appId}:${environment.id}:${operation.id}` : undefined
     if (polling) {
@@ -44,7 +57,7 @@ export function useRefreshAppEnvironmentsAfterPublisherDeploymentPolling(appId?:
         polling.environmentId !== environment.id ||
         operation?.id !== polling.operationId ||
         !isDeploymentOperationTerminal(operation.status) ||
-        isEnvironmentDeploymentInProgress(deployment)
+        shouldPollEnvironmentDeployment(deployment)
       )
         return
 
@@ -57,22 +70,11 @@ export function useRefreshAppEnvironmentsAfterPublisherDeploymentPolling(appId?:
       operationsNeedingEnvironmentRefreshRef.current.delete(pollingOperationKey)
       refreshedOperationKeysRef.current.add(pollingOperationKey)
 
-      const appEnvironmentsQuery =
-        consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryOptions({
-          input: {
-            params: {
-              app_id: appId,
-            },
-          },
-        })
-
-      void queryClient
-        .invalidateQueries({ queryKey: appEnvironmentsQuery.queryKey })
-        .then(finishCurrentPolling, finishCurrentPolling)
+      void refreshAppEnvironments().then(finishCurrentPolling, finishCurrentPolling)
       return
     }
 
-    if (isEnvironmentDeploymentInProgress(deployment)) {
+    if (shouldPollEnvironmentDeployment(deployment)) {
       if (operationKey) operationsNeedingEnvironmentRefreshRef.current.add(operationKey)
       return
     }
@@ -85,16 +87,7 @@ export function useRefreshAppEnvironmentsAfterPublisherDeploymentPolling(appId?:
     ) {
       operationsNeedingEnvironmentRefreshRef.current.delete(operationKey)
       refreshedOperationKeysRef.current.add(operationKey)
-      const appEnvironmentsQuery =
-        consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryOptions({
-          input: {
-            params: {
-              app_id: appId,
-            },
-          },
-        })
-
-      void queryClient.invalidateQueries({ queryKey: appEnvironmentsQuery.queryKey })
+      void refreshAppEnvironments()
       return
     }
     if (
@@ -107,15 +100,16 @@ export function useRefreshAppEnvironmentsAfterPublisherDeploymentPolling(appId?:
     if (environment.in_use === deploymentIsInUse) return
     if (operationKey) refreshedOperationKeysRef.current.add(operationKey)
 
-    const appEnvironmentsQuery =
-      consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryOptions({
-        input: {
-          params: {
-            app_id: appId,
-          },
-        },
-      })
-
-    void queryClient.invalidateQueries({ queryKey: appEnvironmentsQuery.queryKey })
-  }, [appId, deployment, environment, finishPolling, open, polling, queryClient])
+    void refreshAppEnvironments()
+  }, [
+    appId,
+    deployment,
+    environment,
+    finishPolling,
+    open,
+    polling,
+    queryClient,
+    operationsNeedingEnvironmentRefreshRef,
+    refreshedOperationKeysRef,
+  ])
 }

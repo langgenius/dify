@@ -1,7 +1,6 @@
-import type { FC } from 'react'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type AddAnotherProps = {
@@ -10,11 +9,11 @@ type AddAnotherProps = {
   onCheckedChange: (checked: boolean) => void
 }
 
-const AddAnother: FC<AddAnotherProps> = ({ className, checked, onCheckedChange }) => {
-  const { t } = useTranslation()
+const AddAnother = ({ className, checked, onCheckedChange }: AddAnotherProps) => {
+  const { t } = useTranslation(['datasetDocuments'])
 
   return (
-    <label className={cn('flex cursor-pointer items-center gap-x-1 pl-1', className)}>
+    <label className={cn('flex cursor-pointer items-center gap-x-1 ps-1', className)}>
       <Checkbox
         key="add-another-checkbox"
         className="shrink-0"
@@ -28,4 +27,4 @@ const AddAnother: FC<AddAnotherProps> = ({ className, checked, onCheckedChange }
   )
 }
 
-export default React.memo(AddAnother)
+export default memo(AddAnother)

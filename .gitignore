@@ -185,6 +185,7 @@ docker/volumes/minio/*
 docker/volumes/milvus/*
 docker/volumes/chroma/*
 docker/volumes/opensearch/data/*
+docker/volumes/openshell-mtls/*
 docker/volumes/myscale/data/*
 docker/volumes/myscale/log/*
 docker/volumes/unstructured/*
@@ -253,6 +254,8 @@ scripts/stress-test/reports/
 # vitest browser mode attachments (failure screenshots, traces, etc.)
 .vitest-attachments/
 **/__screenshots__/
+!packages/dify-ui/src/**/__tests__/**/__screenshots__/
+!packages/dify-ui/src/**/__tests__/**/__screenshots__/**
 
 # settings
 *.local.json
@@ -263,6 +266,7 @@ scripts/stress-test/reports/
 .qoder/*
 .context/
 # Vitest local reports
+web/.vitest-browser/
 web/.vitest-reports/
 
 # dify-agent-runtime

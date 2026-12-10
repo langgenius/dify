@@ -1,6 +1,6 @@
-import type { NodeDefault } from '../../types'
-import { act, renderHook } from '@testing-library/react'
-import { createNode } from '../../__tests__/fixtures'
+import type { Edge, Node, NodeDefault } from '../../types'
+import { act } from '@testing-library/react'
+import { createEdge, createNode } from '../../__tests__/fixtures'
 import {
   baseRunningData,
   renderWorkflowFlowHook,
@@ -9,7 +9,6 @@ import {
 import { BlockClassification } from '../../block-selector/types'
 import { BlockEnum, WorkflowRunningStatus } from '../../types'
 import {
-  useIsChatMode,
   useIsNodeInIteration,
   useIsNodeInLoop,
   useNodesReadOnly,
@@ -18,15 +17,8 @@ import {
   useWorkflowReadOnly,
 } from '../use-workflow'
 
-let mockAppMode = 'workflow'
-vi.mock('@/app/components/app/store', () => ({
-  useStore: (selector: (state: { appDetail: { mode: string } }) => unknown) =>
-    selector({ appDetail: { mode: mockAppMode } }),
-}))
-
 beforeEach(() => {
   vi.clearAllMocks()
-  mockAppMode = 'workflow'
 })
 
 function createNodeDefault(type: BlockEnum): NodeDefault {
@@ -42,40 +34,6 @@ function createNodeDefault(type: BlockEnum): NodeDefault {
     checkValid: () => ({ isValid: true }),
   }
 }
-
-// ---------------------------------------------------------------------------
-// useIsChatMode
-// ---------------------------------------------------------------------------
-
-describe('useIsChatMode', () => {
-  it('should return true when app mode is advanced-chat', () => {
-    mockAppMode = 'advanced-chat'
-    const { result } = renderHook(() => useIsChatMode())
-    expect(result.current).toBe(true)
-  })
-
-  it('should return false when app mode is workflow', () => {
-    mockAppMode = 'workflow'
-    const { result } = renderHook(() => useIsChatMode())
-    expect(result.current).toBe(false)
-  })
-
-  it('should return false when app mode is chat', () => {
-    mockAppMode = 'chat'
-    const { result } = renderHook(() => useIsChatMode())
-    expect(result.current).toBe(false)
-  })
-
-  it('should return false when app mode is completion', () => {
-    mockAppMode = 'completion'
-    const { result } = renderHook(() => useIsChatMode())
-    expect(result.current).toBe(false)
-  })
-})
-
-// ---------------------------------------------------------------------------
-// useWorkflowReadOnly
-// ---------------------------------------------------------------------------
 
 describe('useWorkflowReadOnly', () => {
   it('should return workflowReadOnly true when status is Running', () => {
@@ -128,10 +86,6 @@ describe('useWorkflowReadOnly', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// useNodesReadOnly
-// ---------------------------------------------------------------------------
-
 describe('useNodesReadOnly', () => {
   it('should use the default HooksStoreContext from the workflow test helper', () => {
     const { result } = renderWorkflowHook(() => useNodesReadOnly())
@@ -145,13 +99,6 @@ describe('useNodesReadOnly', () => {
     expect(result.current.getNodesReadOnly()).toBe(true)
   })
 
-  it('should return false when edit permission is allowed by HooksStoreContext', () => {
-    const { result } = renderWorkflowHook(() => useNodesReadOnly(), {
-      hooksStoreProps: {},
-    })
-    expect(result.current.nodesReadOnly).toBe(false)
-  })
-
   it('should expose getNodesReadOnly that reads from store state', () => {
     const { result, store } = renderWorkflowHook(() => useNodesReadOnly(), {
       hooksStoreProps: {},
@@ -163,6 +110,10 @@ describe('useNodesReadOnly', () => {
       store.setState({ isRestoring: true })
     })
     expect(result.current.getNodesReadOnly()).toBe(true)
+    expect(result.current.nodesReadOnly).toBe(true)
+    act(() => store.setState({ isRestoring: false }))
+    expect(result.current.nodesReadOnly).toBe(false)
+    expect(result.current.getNodesReadOnly()).toBe(false)
   })
 
   it('should return true when status is Running', () => {
@@ -195,14 +146,6 @@ describe('useNodesReadOnly', () => {
     expect(result.current.nodesReadOnly).toBe(true)
   })
 
-  it('should return true when isRestoring is true', () => {
-    const { result } = renderWorkflowHook(() => useNodesReadOnly(), {
-      hooksStoreProps: {},
-      initialStoreState: { isRestoring: true },
-    })
-    expect(result.current.nodesReadOnly).toBe(true)
-  })
-
   it('should return true when canvas is read only', () => {
     const { result } = renderWorkflowHook(() => useNodesReadOnly(), {
       initialStoreState: {
@@ -211,13 +154,6 @@ describe('useNodesReadOnly', () => {
     })
 
     expect(result.current.nodesReadOnly).toBe(true)
-  })
-
-  it('should return false when none of the conditions are met', () => {
-    const { result } = renderWorkflowHook(() => useNodesReadOnly(), {
-      hooksStoreProps: {},
-    })
-    expect(result.current.nodesReadOnly).toBe(false)
   })
 
   it('should return true when edit permission is denied by HooksStoreContext', () => {
@@ -236,11 +172,34 @@ describe('useNodesReadOnly', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// useWorkflow connection validation
-// ---------------------------------------------------------------------------
-
 describe('useWorkflow connection validation', () => {
+  it.each([
+    { source: 'start', sourceHandle: 'source', target: 'approval' },
+    { source: 'approval', sourceHandle: 'approve', target: 'end' },
+  ])(
+    'connects $source to $target when legacy Human Input is absent from the catalog',
+    (connection) => {
+      const { result } = renderWorkflowFlowHook(() => useWorkflow(), {
+        nodes: [
+          createNode({ id: 'start', data: { type: BlockEnum.Start, title: 'Start', desc: '' } }),
+          createNode({
+            id: 'approval',
+            data: { type: BlockEnum.HumanInput, version: '1', title: 'Approval', desc: '' },
+          }),
+          createNode({ id: 'end', data: { type: BlockEnum.End, title: 'End', desc: '' } }),
+        ],
+        edges: [],
+        hooksStoreProps: {
+          availableNodesMetaData: {
+            nodes: [BlockEnum.Start, BlockEnum.HumanInputV2, BlockEnum.End].map(createNodeDefault),
+          },
+        },
+      })
+
+      expect(result.current.isValidConnection({ ...connection, targetHandle: 'target' })).toBe(true)
+    },
+  )
+
   it('should validate Agent V2 graph nodes against the Agent V2 catalog type', () => {
     const agentNode = createNode({
       id: 'agent-v2',
@@ -282,108 +241,190 @@ describe('useWorkflow connection validation', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// useIsNodeInIteration
-// ---------------------------------------------------------------------------
-
-describe('useIsNodeInIteration', () => {
-  const createIterationNodes = () => [
-    createNode({ id: 'iter-1' }),
-    createNode({ id: 'child-1', parentId: 'iter-1' }),
-    createNode({ id: 'grandchild-1', parentId: 'child-1' }),
-    createNode({ id: 'outside-1' }),
-  ]
-
-  it('should return true when node is a direct child of the iteration', () => {
-    const { result } = renderWorkflowFlowHook(() => useIsNodeInIteration('iter-1'), {
-      nodes: createIterationNodes(),
-      edges: [],
-    })
-    expect(result.current.isNodeInIteration('child-1')).toBe(true)
-  })
-
-  it('should return false for a grandchild (only checks direct parentId)', () => {
-    const { result } = renderWorkflowFlowHook(() => useIsNodeInIteration('iter-1'), {
-      nodes: createIterationNodes(),
-      edges: [],
-    })
-    expect(result.current.isNodeInIteration('grandchild-1')).toBe(false)
-  })
-
-  it('should return false when node is outside the iteration', () => {
-    const { result } = renderWorkflowFlowHook(() => useIsNodeInIteration('iter-1'), {
-      nodes: createIterationNodes(),
-      edges: [],
-    })
-    expect(result.current.isNodeInIteration('outside-1')).toBe(false)
-  })
-
-  it('should return false when node does not exist', () => {
-    const { result } = renderWorkflowFlowHook(() => useIsNodeInIteration('iter-1'), {
-      nodes: createIterationNodes(),
-      edges: [],
-    })
-    expect(result.current.isNodeInIteration('nonexistent')).toBe(false)
-  })
-
-  it('should return false when iteration id has no children', () => {
-    const { result } = renderWorkflowFlowHook(() => useIsNodeInIteration('no-such-iter'), {
-      nodes: createIterationNodes(),
-      edges: [],
-    })
-    expect(result.current.isNodeInIteration('child-1')).toBe(false)
+describe.each([
+  { name: 'iteration', useMembership: (id: string) => useIsNodeInIteration(id).isNodeInIteration },
+  { name: 'loop', useMembership: (id: string) => useIsNodeInLoop(id).isNodeInLoop },
+])('$name membership', ({ useMembership }) => {
+  it('recognizes only direct children and tolerates missing nodes or parents', () => {
+    const { result } = renderWorkflowFlowHook(
+      () => ({
+        contains: useMembership('parent'),
+        missingParentContains: useMembership('missing-parent'),
+      }),
+      {
+        nodes: [
+          createNode({ id: 'parent' }),
+          createNode({ id: 'child', parentId: 'parent' }),
+          createNode({ id: 'grandchild', parentId: 'child' }),
+          createNode({ id: 'outside' }),
+        ],
+        edges: [],
+      },
+    )
+    expect(result.current.contains('child')).toBe(true)
+    expect(result.current.contains('grandchild')).toBe(false)
+    expect(result.current.contains('outside')).toBe(false)
+    expect(result.current.contains('missing-node')).toBe(false)
+    expect(result.current.missingParentContains('child')).toBe(false)
   })
 })
 
-// ---------------------------------------------------------------------------
-// useIsNodeInLoop
-// ---------------------------------------------------------------------------
+describe('workflow performance regressions', () => {
+  it('does not re-render useWorkflowReadOnly or useNodesReadOnly when streaming text chunks while Running, and updates when status finishes', () => {
+    let workflowReadOnlyRenders = 0
+    let nodesReadOnlyRenders = 0
 
-describe('useIsNodeInLoop', () => {
-  const createLoopNodes = () => [
-    createNode({ id: 'loop-1' }),
-    createNode({ id: 'child-1', parentId: 'loop-1' }),
-    createNode({ id: 'grandchild-1', parentId: 'child-1' }),
-    createNode({ id: 'outside-1' }),
-  ]
+    const { result: workflowReadOnlyResult, store: workflowReadOnlyStore } = renderWorkflowHook(
+      () => {
+        workflowReadOnlyRenders += 1
+        return useWorkflowReadOnly()
+      },
+      { initialStoreState: { workflowRunningData: baseRunningData() } },
+    )
+    const { result: nodesReadOnlyResult, store: nodesReadOnlyStore } = renderWorkflowHook(
+      () => {
+        nodesReadOnlyRenders += 1
+        return useNodesReadOnly()
+      },
+      { initialStoreState: { workflowRunningData: baseRunningData() } },
+    )
 
-  it('should return true when node is a direct child of the loop', () => {
-    const { result } = renderWorkflowFlowHook(() => useIsNodeInLoop('loop-1'), {
-      nodes: createLoopNodes(),
-      edges: [],
+    expect(workflowReadOnlyResult.current.workflowReadOnly).toBe(true)
+    expect(nodesReadOnlyResult.current.nodesReadOnly).toBe(true)
+    const initialWorkflowRenders = workflowReadOnlyRenders
+    const initialNodesRenders = nodesReadOnlyRenders
+
+    for (let i = 0; i < 20; i++) {
+      const next = baseRunningData({ resultText: `streamed-token-${i}` })
+      act(() => {
+        workflowReadOnlyStore.getState().setWorkflowRunningData(next)
+        nodesReadOnlyStore.getState().setWorkflowRunningData(next)
+      })
+    }
+
+    expect(workflowReadOnlyRenders).toBe(initialWorkflowRenders)
+    expect(nodesReadOnlyRenders).toBe(initialNodesRenders)
+
+    // Positive control: transitioning out of Running must update both read-only hooks.
+    const finished = baseRunningData({
+      result: { status: WorkflowRunningStatus.Succeeded },
     })
-    expect(result.current.isNodeInLoop('child-1')).toBe(true)
+    act(() => {
+      workflowReadOnlyStore.getState().setWorkflowRunningData(finished)
+      nodesReadOnlyStore.getState().setWorkflowRunningData(finished)
+    })
+    expect(workflowReadOnlyResult.current.workflowReadOnly).toBe(false)
+    expect(nodesReadOnlyResult.current.nodesReadOnly).toBe(false)
   })
 
-  it('should return false for a grandchild (only checks direct parentId)', () => {
-    const { result } = renderWorkflowFlowHook(() => useIsNodeInLoop('loop-1'), {
-      nodes: createLoopNodes(),
-      edges: [],
+  it('traverses deep diamond DAGs in linear time without exponential path explosion', () => {
+    const diamonds = 24
+    const nodes: Node[] = [
+      createNode({ id: 'root', data: { type: BlockEnum.Start, title: 'Start', desc: '' } }),
+    ]
+    const edges: Edge[] = []
+    let prevId = 'root'
+    for (let i = 0; i < diamonds; i++) {
+      const leftId = `d${i}_l`
+      const rightId = `d${i}_r`
+      const mergeId = `d${i}_m`
+      nodes.push(
+        createNode({ id: leftId, data: { type: BlockEnum.Code, title: leftId, desc: '' } }),
+        createNode({ id: rightId, data: { type: BlockEnum.Code, title: rightId, desc: '' } }),
+        createNode({ id: mergeId, data: { type: BlockEnum.Code, title: mergeId, desc: '' } }),
+      )
+      edges.push(
+        createEdge({ id: `e_${prevId}_${leftId}`, source: prevId, target: leftId }),
+        createEdge({ id: `e_${prevId}_${rightId}`, source: prevId, target: rightId }),
+        createEdge({ id: `e_${leftId}_${mergeId}`, source: leftId, target: mergeId }),
+        createEdge({ id: `e_${rightId}_${mergeId}`, source: rightId, target: mergeId }),
+      )
+      prevId = mergeId
+    }
+    const sideLeaf = createNode({
+      id: 'side-leaf',
+      data: { type: BlockEnum.Code, title: 'Side Leaf', desc: '' },
     })
-    expect(result.current.isNodeInLoop('grandchild-1')).toBe(false)
+    nodes.push(sideLeaf)
+    edges.push(createEdge({ id: 'e_side_leaf', source: 'd23_l', target: 'side-leaf' }))
+
+    const startMeta = createNodeDefault(BlockEnum.Start)
+    const startNodeMeta = { ...startMeta, metaData: { ...startMeta.metaData, isStart: true } }
+    const codeNodeMeta = createNodeDefault(BlockEnum.Code)
+    const nodesMap = Object.fromEntries(
+      Object.values(BlockEnum).map((type) => [
+        type,
+        type === BlockEnum.Start ? startNodeMeta : createNodeDefault(type),
+      ]),
+    ) as Record<BlockEnum, NodeDefault>
+
+    const { result } = renderWorkflowFlowHook(() => useWorkflow(), {
+      nodes,
+      edges,
+      hooksStoreProps: {
+        availableNodesMetaData: {
+          nodes: [startNodeMeta, codeNodeMeta],
+          nodesMap,
+        },
+      },
+    })
+
+    expect(result.current.getAfterNodesInSameBranch('root')).toHaveLength(nodes.length)
+    expect(result.current.getBeforeNodesInSameBranch(prevId)).toHaveLength(nodes.length - 2)
+    expect(
+      result.current.isValidConnection({
+        source: prevId,
+        sourceHandle: 'source',
+        target: 'root',
+        targetHandle: 'target',
+      }),
+    ).toBe(false)
+    expect(result.current.getTreeLeafNodes(prevId).map((node) => node.id)).toEqual([
+      'side-leaf',
+      'd23_l',
+      'd23_r',
+    ])
   })
 
-  it('should return false when node is outside the loop', () => {
-    const { result } = renderWorkflowFlowHook(() => useIsNodeInLoop('loop-1'), {
-      nodes: createLoopNodes(),
-      edges: [],
+  it('preserves nodes array order for multi-branch neighbors', () => {
+    const start = createNode({
+      id: 'start',
+      data: { type: BlockEnum.Start, title: 'Start', desc: '' },
     })
-    expect(result.current.isNodeInLoop('outside-1')).toBe(false)
-  })
+    const branchA = createNode({
+      id: 'branch-a',
+      data: { type: BlockEnum.Code, title: 'A', desc: '' },
+    })
+    const branchB = createNode({
+      id: 'branch-b',
+      data: { type: BlockEnum.Code, title: 'B', desc: '' },
+    })
+    const merge = createNode({
+      id: 'merge',
+      data: { type: BlockEnum.Code, title: 'Merge', desc: '' },
+    })
 
-  it('should return false when node does not exist', () => {
-    const { result } = renderWorkflowFlowHook(() => useIsNodeInLoop('loop-1'), {
-      nodes: createLoopNodes(),
-      edges: [],
+    const { result } = renderWorkflowFlowHook(() => useWorkflow(), {
+      nodes: [start, branchA, branchB, merge],
+      // Edges intentionally reversed relative to nodes array order.
+      edges: [
+        createEdge({ id: 'e2', source: 'start', target: 'branch-b' }),
+        createEdge({ id: 'e1', source: 'start', target: 'branch-a' }),
+        createEdge({ id: 'e4', source: 'branch-b', target: 'merge' }),
+        createEdge({ id: 'e3', source: 'branch-a', target: 'merge' }),
+      ],
     })
-    expect(result.current.isNodeInLoop('nonexistent')).toBe(false)
-  })
 
-  it('should return false when loop id has no children', () => {
-    const { result } = renderWorkflowFlowHook(() => useIsNodeInLoop('no-such-loop'), {
-      nodes: createLoopNodes(),
-      edges: [],
-    })
-    expect(result.current.isNodeInLoop('child-1')).toBe(false)
+    expect(result.current.getAfterNodesInSameBranch('start').map((node) => node.id)).toEqual([
+      'start',
+      'branch-a',
+      'merge',
+      'branch-b',
+    ])
+    expect(result.current.getBeforeNodesInSameBranch('merge').map((node) => node.id)).toEqual([
+      'branch-b',
+      'start',
+      'branch-a',
+    ])
   })
 })

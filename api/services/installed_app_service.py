@@ -1,177 +1,234 @@
+"""Manage workspace installations and paginate apps visible to an account."""
+
+from collections.abc import Sequence, Set
+from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
+from typing import Protocol
 
-from pydantic import BaseModel
-from sqlalchemy import and_, exists, or_, select
-from sqlalchemy.orm import Session, scoped_session
+from pydantic import BaseModel, ConfigDict
 
-from libs.helper import escape_like_pattern
-from models import App, AppModelConfig, InstalledApp, Workflow
-from models.model import AppMode
-from services.enterprise.enterprise_service import EnterpriseService
-from services.feature_service import FeatureService
+from services.entities.app_list_entities import AppListSortBy
+from services.installed_app_access_service import InstalledAppRef
+
+
+class InstalledAppListMode(StrEnum):
+    COMPLETION = "completion"
+    CHAT = "chat"
+    ADVANCED_CHAT = "advanced-chat"
+    WORKFLOW = "workflow"
+    AGENT_CHAT = "agent-chat"
+    AGENT = "agent"
+    CHANNEL = "channel"
+    ALL = "all"
 
 
 class InstalledAppCursor(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     is_pinned: bool
     last_used_at: datetime | None
     installed_app_id: str
 
 
-def _published_app_filter():
-    """Return the SQL predicate for installed-app web API availability.
+class InstalledAppSortCursor(BaseModel):
+    """An explicit app-time sort cursor, never interchangeable with usage cursors."""
 
-    The installed-app parameters endpoint reads the published workflow for
-    workflow-style apps and the published app model config for easy UI apps.
-    Keep the list endpoint aligned in SQL so it does not return entries that
-    will immediately fail with app_unavailable when opened.
-    """
-    workflow_app_modes = (AppMode.ADVANCED_CHAT, AppMode.WORKFLOW)
-    has_published_workflow = exists(select(Workflow.id).where(Workflow.id == App.workflow_id))
-    has_published_model_config = exists(select(AppModelConfig.id).where(AppModelConfig.id == App.app_model_config_id))
+    model_config = ConfigDict(extra="forbid")
 
-    return and_(
-        App.mode != AppMode.AGENT,
-        or_(
-            and_(App.mode.in_(workflow_app_modes), App.workflow_id.isnot(None), has_published_workflow),
-            and_(~App.mode.in_(workflow_app_modes), App.app_model_config_id.isnot(None), has_published_model_config),
-        ),
-    )
+    sort_by: AppListSortBy
+    timestamp: datetime
+    installed_app_id: str
 
 
-def _installed_app_cursor_filter(cursor: InstalledAppCursor):
-    same_pin_group = InstalledApp.is_pinned == cursor.is_pinned
-    if cursor.last_used_at is None:
-        later_in_pin_group = and_(
-            InstalledApp.last_used_at.is_(None),
-            InstalledApp.id > cursor.installed_app_id,
+type InstalledAppPageCursor = InstalledAppCursor | InstalledAppSortCursor
+
+
+@dataclass(frozen=True, slots=True)
+class InstalledAppInfo:
+    id: str
+    name: str
+    description: str
+    mode: str
+    icon_type: str | None
+    icon: str | None
+    icon_background: str | None
+    use_icon_as_answer_icon: bool
+
+
+@dataclass(frozen=True, slots=True)
+class InstalledAppRecord:
+    id: str
+    app: InstalledAppInfo
+    app_owner_tenant_id: str
+    is_pinned: bool
+    last_used_at: datetime | None
+    app_created_at: datetime
+    app_updated_at: datetime
+
+    def cursor(self, *, sort_by: AppListSortBy | None = None) -> InstalledAppPageCursor:
+        """Return the current row's pagination key for the selected ordering.
+
+        None preserves the legacy pin/usage cursor; an explicit Studio ordering
+        records its app timestamp and mode so a caller cannot reuse it for another
+        ordering. This operation only reads the detached record.
+        """
+        if sort_by is not None:
+            return InstalledAppSortCursor(
+                sort_by=sort_by,
+                timestamp=self.app_updated_at if sort_by == "last_modified" else self.app_created_at,
+                installed_app_id=self.id,
+            )
+        return InstalledAppCursor(
+            is_pinned=self.is_pinned,
+            last_used_at=self.last_used_at,
+            installed_app_id=self.id,
         )
-    else:
-        later_in_pin_group = or_(
-            InstalledApp.last_used_at < cursor.last_used_at,
-            InstalledApp.last_used_at.is_(None),
-            and_(
-                InstalledApp.last_used_at == cursor.last_used_at,
-                InstalledApp.id > cursor.installed_app_id,
-            ),
-        )
-
-    if cursor.is_pinned:
-        return or_(
-            InstalledApp.is_pinned.is_(False),
-            and_(same_pin_group, later_in_pin_group),
-        )
-    return and_(same_pin_group, later_in_pin_group)
 
 
-def _installed_app_order_by():
-    return (
-        InstalledApp.is_pinned.desc(),
-        InstalledApp.last_used_at.desc().nulls_last(),
-        InstalledApp.id.asc(),
-    )
+@dataclass(frozen=True, slots=True)
+class InstalledAppPage:
+    data: tuple[InstalledAppRecord, ...]
+    has_more: bool
+    next_cursor: InstalledAppPageCursor | None
+    editable: bool
 
 
-def _filter_rows_by_webapp_auth(
-    rows: list[tuple[InstalledApp, App]],
-    *,
-    user_id: str,
-) -> list[tuple[InstalledApp, App]]:
-    if not rows:
-        return []
-
-    app_ids = [app.id for _, app in rows]
-    webapp_settings = EnterpriseService.WebAppAuth.batch_get_app_access_mode_by_id(app_ids)
-    candidates = [
-        (installed_app, app)
-        for installed_app, app in rows
-        if (setting := webapp_settings.get(app.id)) is not None and setting.access_mode != "sso_verified"
-    ]
-    permissions = EnterpriseService.WebAppAuth.batch_is_user_allowed_to_access_webapps(
-        user_id=user_id,
-        app_ids=[app.id for _, app in candidates],
-    )
-    return [(installed_app, app) for installed_app, app in candidates if permissions.get(app.id)]
+@dataclass(frozen=True, slots=True)
+class InstalledAppDetail:
+    installation: InstalledAppRecord
+    editable: bool
 
 
-class InstalledAppService:
-    @classmethod
-    def get_visible_page(
-        cls,
+class InstalledAppUnavailableError(RuntimeError):
+    """The admitted installation cannot be returned as a published library app."""
+
+
+class InstalledAppStore(Protocol):
+    def get_candidates(
+        self,
         *,
         tenant_id: str,
-        user_id: str,
-        cursor: InstalledAppCursor | None,
+        cursor: InstalledAppPageCursor | None,
         limit: int,
         app_id: str | None,
         name: str | None,
-        session: Session | scoped_session,
-    ) -> tuple[list[tuple[InstalledApp, App]], bool, InstalledAppCursor | None]:
-        """Scan ordered candidates until one page of authorized apps is complete."""
-        stmt = (
-            select(InstalledApp, App)
-            .join(App, App.id == InstalledApp.app_id)
-            .where(InstalledApp.tenant_id == tenant_id, _published_app_filter())
-        )
-        if app_id:
-            stmt = stmt.where(InstalledApp.app_id == app_id)
-        if name and (normalized_name := name.strip()):
-            escaped_name = escape_like_pattern(normalized_name)
-            stmt = stmt.where(App.name.ilike(f"%{escaped_name}%", escape="\\"))
+        mode: InstalledAppListMode,
+        sort_by: AppListSortBy | None = None,
+    ) -> tuple[InstalledAppRecord, ...]:
+        """Return detached published installations in tenant scope, filtered before pagination.
 
-        webapp_auth_enabled = FeatureService.get_system_features().webapp_auth.enabled
-        scan_size = limit * 2 if webapp_auth_enabled else limit + 1
-        visible_rows: list[tuple[InstalledApp, App]] = []
+        A null app ID or blank name leaves that filter unrestricted; names match
+        case-insensitive literal substrings. Mode uses Studio's exact type values,
+        with all retaining every otherwise eligible type. Publication and tenant
+        constraints apply to every mode, including types with no eligible apps.
+        None sorts by pin/usage/ID; explicit sort options use the corresponding app
+        timestamp, then installation ID ascending. The cursor must match that sort.
+        Reads do not mutate installations and close their session before returning.
+        """
+        ...
+
+    def get_published(self, *, installed_app: InstalledAppRef) -> InstalledAppRecord | None: ...
+
+    def set_pinned(self, *, installed_app: InstalledAppRef, is_pinned: bool) -> None: ...
+
+
+class InstalledAppVisibilityQuery(Protocol):
+    def __call__(self, *, user_id: str, app_ids: Sequence[str]) -> Set[str]: ...
+
+
+class WorkspaceRoleLookup(Protocol):
+    def __call__(self, *, account_id: str, tenant_id: str) -> str | None: ...
+
+
+class InstalledAppService:
+    def __init__(
+        self,
+        *,
+        installed_apps: InstalledAppStore,
+        get_workspace_role: WorkspaceRoleLookup,
+        get_visible_app_ids: InstalledAppVisibilityQuery | None,
+    ) -> None:
+        self._installed_apps: InstalledAppStore = installed_apps
+        self._get_workspace_role: WorkspaceRoleLookup = get_workspace_role
+        self._get_visible_app_ids: InstalledAppVisibilityQuery | None = get_visible_app_ids
+
+    def get_visible_page(
+        self,
+        *,
+        tenant_id: str,
+        user_id: str,
+        cursor: InstalledAppPageCursor | None,
+        limit: int,
+        app_id: str | None,
+        name: str | None,
+        mode: InstalledAppListMode,
+        sort_by: AppListSortBy | None = None,
+    ) -> InstalledAppPage:
+        """Return a filtered page for an admitted account in the given workspace.
+
+        Given validated filters, a positive limit and an optional matching cursor, scan published
+        candidates matching all filters until a page of authorized apps is complete.
+        Preserve filters and ordering across scans and derive the cursor only from consumed
+        candidates. Access-check failures propagate without changing installations.
+        None preserves pin/usage ordering; explicit sorting follows Studio app times.
+        """
+        scan_size = limit * 2 if self._get_visible_app_ids is not None else limit + 1
+        visible_rows: list[InstalledAppRecord] = []
         scan_cursor = cursor
         has_more = False
-        last_consumed_app: InstalledApp | None = None
+        last_consumed_app: InstalledAppRecord | None = None
 
         while True:
-            page_stmt = stmt
-            if scan_cursor is not None:
-                page_stmt = page_stmt.where(_installed_app_cursor_filter(scan_cursor))
-            candidate_result = session.execute(page_stmt.order_by(*_installed_app_order_by()).limit(scan_size)).all()
-            candidate_rows = [(installed_app, app) for installed_app, app in candidate_result]
+            # Candidate records are detached and the repository Session is closed
+            # before the optional Enterprise request.
+            candidate_rows = self._installed_apps.get_candidates(
+                tenant_id=tenant_id,
+                cursor=scan_cursor,
+                limit=scan_size,
+                app_id=app_id,
+                name=name,
+                mode=mode,
+                sort_by=sort_by,
+            )
             if not candidate_rows:
                 break
 
-            authorized_rows = candidate_rows
-            if webapp_auth_enabled:
-                authorized_rows = _filter_rows_by_webapp_auth(candidate_rows, user_id=user_id)
+            authorized_app_ids: Set[str] = {row.app.id for row in candidate_rows}
+            if self._get_visible_app_ids is not None:
+                authorized_app_ids = self._get_visible_app_ids(
+                    user_id=user_id, app_ids=[row.app.id for row in candidate_rows]
+                )
 
-            authorized_installed_app_ids = {installed_app.id for installed_app, _ in authorized_rows}
             for row in candidate_rows:
-                installed_app = row[0]
-                if installed_app.id not in authorized_installed_app_ids:
-                    last_consumed_app = installed_app
+                if row.app.id not in authorized_app_ids:
+                    last_consumed_app = row
                     continue
                 if len(visible_rows) == limit:
                     has_more = True
                     break
                 visible_rows.append(row)
-                last_consumed_app = installed_app
+                last_consumed_app = row
             if has_more:
                 break
 
             if len(candidate_rows) < scan_size:
                 break
-            last_scanned_app = candidate_rows[-1][0]
-            scan_cursor = InstalledAppCursor(
-                is_pinned=last_scanned_app.is_pinned,
-                last_used_at=last_scanned_app.last_used_at,
-                installed_app_id=last_scanned_app.id,
-            )
+            scan_cursor = candidate_rows[-1].cursor(sort_by=sort_by)
 
-        next_cursor = (
-            InstalledAppCursor(
-                is_pinned=last_consumed_app.is_pinned,
-                last_used_at=last_consumed_app.last_used_at,
-                installed_app_id=last_consumed_app.id,
-            )
-            if has_more and last_consumed_app
-            else None
+        next_cursor = last_consumed_app.cursor(sort_by=sort_by) if has_more and last_consumed_app is not None else None
+        role = self._get_workspace_role(account_id=user_id, tenant_id=tenant_id)
+        return InstalledAppPage(
+            data=tuple(visible_rows), has_more=has_more, next_cursor=next_cursor, editable=role in {"owner", "admin"}
         )
-        return visible_rows, has_more, next_cursor
 
-    @staticmethod
-    def get_published_app(app_id: str, *, session: Session | scoped_session) -> App | None:
-        return session.scalar(select(App).where(App.id == app_id, _published_app_filter()).limit(1))
+    def get_detail(self, *, installed_app: InstalledAppRef, account_id: str) -> InstalledAppDetail:
+        installation = self._installed_apps.get_published(installed_app=installed_app)
+        if installation is None:
+            raise InstalledAppUnavailableError(f"Installed app {installed_app.id} is not available as a published app")
+        role = self._get_workspace_role(account_id=account_id, tenant_id=installed_app.tenant_id)
+        return InstalledAppDetail(installation=installation, editable=role in {"owner", "admin"})
+
+    def set_pinned(self, *, installed_app: InstalledAppRef, is_pinned: bool | None) -> None:
+        if is_pinned is not None:
+            self._installed_apps.set_pinned(installed_app=installed_app, is_pinned=is_pinned)

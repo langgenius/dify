@@ -1,5 +1,5 @@
-import { useDebounceFn } from 'ahooks'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 export type SegmentStatusFilterValue = 'all' | 0 | 1
@@ -26,33 +26,33 @@ type UseSearchFilterOptions = {
 }
 
 export const useSearchFilter = (options: UseSearchFilterOptions): UseSearchFilterReturn => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetDocuments'])
   const { onPageChange } = options
 
   const [inputValue, setInputValue] = useState<string>('')
   const [searchValue, setSearchValue] = useState<string>('')
   const [selectedStatus, setSelectedStatus] = useState<boolean | 'all'>('all')
 
-  const statusList = useRef<SegmentStatusFilterOption[]>([
-    { value: 'all', name: t(($) => $['list.index.all'], { ns: 'datasetDocuments' }) },
-    { value: 0, name: t(($) => $['list.status.disabled'], { ns: 'datasetDocuments' }) },
-    { value: 1, name: t(($) => $['list.status.enabled'], { ns: 'datasetDocuments' }) },
-  ])
-
-  const { run: handleSearch } = useDebounceFn(
-    () => {
-      setSearchValue(inputValue)
-      onPageChange(1)
-    },
-    { wait: 500 },
+  const statusList = useMemo<SegmentStatusFilterOption[]>(
+    () => [
+      { value: 'all', name: t(($) => $['list.index.all'], { ns: 'datasetDocuments' }) },
+      { value: 0, name: t(($) => $['list.status.disabled'], { ns: 'datasetDocuments' }) },
+      { value: 1, name: t(($) => $['list.status.enabled'], { ns: 'datasetDocuments' }) },
+    ],
+    [t],
   )
+
+  const searchTimeout = useTimeout()
 
   const handleInputChange = useCallback(
     (value: string) => {
       setInputValue(value)
-      handleSearch()
+      searchTimeout.start(500, () => {
+        setSearchValue(value)
+        onPageChange(1)
+      })
     },
-    [handleSearch],
+    [onPageChange, searchTimeout],
   )
 
   const onChangeStatus = useCallback(
@@ -64,11 +64,12 @@ export const useSearchFilter = (options: UseSearchFilterOptions): UseSearchFilte
   )
 
   const onClearFilter = useCallback(() => {
+    searchTimeout.clear()
     setInputValue('')
     setSearchValue('')
     setSelectedStatus('all')
     onPageChange(1)
-  }, [onPageChange])
+  }, [onPageChange, searchTimeout])
 
   const resetPage = useCallback(() => {
     onPageChange(1)
@@ -83,7 +84,7 @@ export const useSearchFilter = (options: UseSearchFilterOptions): UseSearchFilte
     inputValue,
     searchValue,
     selectedStatus,
-    statusList: statusList.current,
+    statusList,
     selectDefaultValue,
     handleInputChange,
     onChangeStatus,

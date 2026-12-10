@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import ImagePreview from '@/app/components/base/image-uploader/image-preview'
 import { downloadUrl } from '@/utils/download'
 import FileImageRender from '../file-image-render'
-import { fileIsUploaded } from '../utils'
+import { fileIsUploaded, getFileDownloadUrl } from '../utils'
 
 type FileImageItemProps = {
   file: FileEntity
@@ -15,6 +15,7 @@ type FileImageItemProps = {
   canPreview?: boolean
   onRemove?: (fileId: string) => void
   onReUpload?: (fileId: string) => void
+  disabled?: boolean
 }
 const FileImageItem = ({
   file,
@@ -23,11 +24,12 @@ const FileImageItem = ({
   canPreview,
   onRemove,
   onReUpload,
+  disabled,
 }: FileImageItemProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'custom'])
   const { id, progress, base64Url, url, name } = file
   const [imagePreviewUrl, setImagePreviewUrl] = useState('')
-  const download_url = url ? `${url}&as_attachment=true` : base64Url
+  const download_url = url ? getFileDownloadUrl(url) : base64Url
   const image = (
     <FileImageRender
       className="h-17 w-17 shadow-md"
@@ -43,8 +45,9 @@ const FileImageItem = ({
           <button
             type="button"
             aria-label={`${t(($) => $['operation.view'], { ns: 'common' })} ${name}`}
-            className="block border-0 bg-transparent p-0 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="block border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             onClick={() => setImagePreviewUrl(base64Url || url || '')}
+            disabled={disabled}
           >
             {image}
           </button>
@@ -56,8 +59,9 @@ const FileImageItem = ({
             aria-label={t(($) => $['operation.remove'], { ns: 'common' })}
             variant="secondary"
             size="sm"
-            className="pointer-events-none absolute -top-1.5 -right-1.5 z-11 rounded-full opacity-0 group-focus-within/file-image:pointer-events-auto group-focus-within/file-image:opacity-100 group-hover/file-image:pointer-events-auto group-hover/file-image:opacity-100"
+            className="pointer-events-none absolute -inset-e-1.5 -top-1.5 z-11 rounded-full opacity-0 group-focus-within/file-image:pointer-events-auto group-focus-within/file-image:opacity-100 group-hover/file-image:pointer-events-auto group-hover/file-image:opacity-100"
             onClick={() => onRemove?.(id)}
+            disabled={disabled}
           >
             <span
               aria-hidden="true"
@@ -81,6 +85,7 @@ const FileImageItem = ({
               aria-label={t(($) => $['operation.retry'], { ns: 'common' })}
               className="rounded-none hover:bg-transparent"
               onClick={() => onReUpload?.(id)}
+              disabled={disabled}
             >
               <span aria-hidden="true" className="i-custom-vender-other-replay-line size-5" />
             </IconButton>
@@ -91,19 +96,23 @@ const FileImageItem = ({
             <IconButton
               size="md"
               aria-label={t(($) => $['operation.download'], { ns: 'common' })}
-              className="pointer-events-none absolute right-0.5 bottom-0.5 rounded-lg bg-components-actionbar-bg shadow-md group-focus-within/file-image:pointer-events-auto group-hover/file-image:pointer-events-auto hover:bg-components-actionbar-bg"
+              className="pointer-events-none absolute inset-e-0.5 bottom-0.5 rounded-lg bg-components-actionbar-bg shadow-md group-focus-within/file-image:pointer-events-auto group-hover/file-image:pointer-events-auto hover:bg-components-actionbar-bg"
               onClick={() => {
                 downloadUrl({ url: download_url || '', fileName: name, target: '_blank' })
               }}
+              disabled={disabled}
             >
               <span aria-hidden="true" className="i-ri-download-line size-4 text-text-tertiary" />
             </IconButton>
           </div>
         )}
       </div>
-      {imagePreviewUrl && canPreview && (
-        <ImagePreview title={name} url={imagePreviewUrl} onCancel={() => setImagePreviewUrl('')} />
-      )}
+      <ImagePreview
+        open={Boolean(imagePreviewUrl && canPreview)}
+        title={name}
+        url={imagePreviewUrl}
+        onCancel={() => setImagePreviewUrl('')}
+      />
     </>
   )
 }

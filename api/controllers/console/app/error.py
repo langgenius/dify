@@ -1,10 +1,90 @@
+from http import HTTPStatus
+
+from fields.base import ResponseModel
 from libs.exception import BaseHTTPException
+
+
+class AnnotationIdsRequiredError(BaseHTTPException):
+    error_code = "bad_request"
+    description = "annotation_ids are required if the parameter is provided."
+    code = HTTPStatus.BAD_REQUEST
+
+
+class AnnotationImportRateLimitError(BaseHTTPException):
+    error_code = "too_many_requests"
+    code = HTTPStatus.TOO_MANY_REQUESTS
 
 
 class AppNotFoundError(BaseHTTPException):
     error_code = "app_not_found"
     description = "App not found."
     code = 404
+
+
+class LogExportLimitReachedHTTPError(BaseHTTPException):
+    error_code = "log_export_limit_reached"
+    description = "There is already an active log export for this requester and app."
+    code = HTTPStatus.TOO_MANY_REQUESTS
+
+
+class LogExportTaskNotCancelableHTTPError(BaseHTTPException):
+    error_code = "log_export_task_not_cancelable"
+    description = "Only queued log export tasks can be canceled."
+    code = HTTPStatus.CONFLICT
+
+
+class ConversationLogExportTaskNotFoundHTTPError(BaseHTTPException):
+    error_code = "conversation_log_export_task_not_found"
+    description = "Conversation log export task not found."
+    code = HTTPStatus.NOT_FOUND
+
+
+class ConversationLogExportTaskNotReadyHTTPError(BaseHTTPException):
+    error_code = "conversation_log_export_task_not_ready"
+    description = "The conversation log export is not ready for download."
+    code = HTTPStatus.CONFLICT
+
+
+class ConversationLogExportFileNotFoundHTTPError(BaseHTTPException):
+    error_code = "conversation_log_export_file_not_found"
+    description = "Conversation log export file not found."
+    code = HTTPStatus.NOT_FOUND
+
+
+class WorkflowLogExportTaskNotFoundHTTPError(BaseHTTPException):
+    error_code = "workflow_log_export_task_not_found"
+    description = "Workflow log export task not found."
+    code = HTTPStatus.NOT_FOUND
+
+
+class WorkflowLogExportTaskNotReadyHTTPError(BaseHTTPException):
+    error_code = "workflow_log_export_task_not_ready"
+    description = "The Workflow log export is not ready for download."
+    code = HTTPStatus.CONFLICT
+
+
+class WorkflowLogExportFileNotFoundHTTPError(BaseHTTPException):
+    error_code = "workflow_log_export_file_not_found"
+    description = "Workflow log export file not found."
+    code = HTTPStatus.NOT_FOUND
+
+
+class AppTriggerNotFoundError(BaseHTTPException):
+    error_code = "app_trigger_not_found"
+    description = "Trigger not found."
+    code = HTTPStatus.NOT_FOUND
+
+
+class WebhookTriggerNotFoundError(BaseHTTPException):
+    error_code = "webhook_trigger_not_found"
+    description = "Webhook trigger not found for this node."
+    code = HTTPStatus.NOT_FOUND
+
+
+class AgentPreviewUnavailableError(BaseHTTPException):
+    error_code = "agent_preview_unavailable"
+    description = "Agent preview is not available in this edition."
+    code = HTTPStatus.FORBIDDEN
 
 
 class ProviderNotInitializeError(BaseHTTPException):
@@ -79,6 +159,12 @@ class ProviderNotSupportSpeechToTextError(BaseHTTPException):
     code = 400
 
 
+class ProviderNotSupportTextToSpeechError(BaseHTTPException):
+    error_code = "provider_not_support_text_to_speech"
+    description = "Provider does not support text to speech."
+    code = 400
+
+
 class SpeechToTextDisabledError(BaseHTTPException):
     error_code = "speech_to_text_disabled"
     description = "Speech to text is disabled."
@@ -97,22 +183,55 @@ class DraftWorkflowNotSync(BaseHTTPException):
     code = 409
 
 
-class TracingConfigNotExist(BaseHTTPException):
-    error_code = "trace_config_not_exist"
-    description = "Trace config not exist."
+class SecretVariableResetUnsupportedHTTPError(BaseHTTPException):
+    error_code = "secret_variable_reset_unsupported"
+    description = (
+        "This Secret variable cannot be restored to its last run value. "
+        "Rerun the node that produced it to generate a new value."
+    )
+    code = HTTPStatus.CONFLICT
+
+
+class TracingConfigNotFoundError(BaseHTTPException):
+    error_code = "trace_config_not_found"
+    description = "Tracing configuration not found."
+    code = 404
+
+
+class TracingConfigAlreadyExistsError(BaseHTTPException):
+    error_code = "trace_config_already_exists"
+    description = "A tracing configuration already exists for this provider."
+    code = 409
+
+
+class UnsupportedTracingProviderError(BaseHTTPException):
+    error_code = "unsupported_tracing_provider"
+    description = "The tracing provider is not supported."
     code = 400
 
 
-class TracingConfigIsExist(BaseHTTPException):
-    error_code = "trace_config_is_exist"
-    description = "Trace config is exist."
+class TracingProviderUnavailableError(BaseHTTPException):
+    error_code = "tracing_provider_unavailable"
+    description = "The tracing provider is not available in this deployment."
     code = 400
 
 
-class TracingConfigCheckError(BaseHTTPException):
-    error_code = "trace_config_check_error"
-    description = "Invalid Credentials."
+class InvalidTracingConfigError(BaseHTTPException):
+    error_code = "invalid_tracing_config"
+    description = "The tracing configuration is invalid."
     code = 400
+
+
+class TracingConfigVerificationFailedError(BaseHTTPException):
+    error_code = "tracing_config_verification_failed"
+    description = "The tracing configuration could not be verified."
+    code = 400
+
+
+class TracingConfigProcessingError(BaseHTTPException):
+    error_code = "tracing_config_processing_failed"
+    description = "The tracing configuration could not be processed."
+    code = 500
 
 
 class InvokeRateLimitError(BaseHTTPException):
@@ -127,3 +246,56 @@ class NeedAddIdsError(BaseHTTPException):
     error_code = "need_add_ids"
     description = "Need to add ids."
     code = 400
+
+
+class AgentSandboxBindingNotFoundHTTPError(BaseHTTPException):
+    error_code = "no_active_binding"
+    description = "No active sandbox binding."
+    code = 404
+
+
+class AgentSandboxUnavailableHTTPError(BaseHTTPException):
+    error_code = "inspector_unavailable"
+    description = "Sandbox inspector is unavailable."
+    code = 503
+
+
+class AgentSandboxDownloadUnavailableHTTPError(BaseHTTPException):
+    error_code = "binding_file_download_unavailable"
+    description = "Sandbox file download is unavailable."
+    code = 502
+
+
+class AgentBackendUnreachableError(BaseHTTPException):
+    error_code = "agent_backend_unreachable"
+    description = "Agent backend is unreachable."
+    code = 502
+
+
+class AgentNotBoundError(BaseHTTPException):
+    error_code = "agent_not_bound"
+    description = "no agent is bound for this app/node"
+    code = 400
+
+
+class TracingConfigConflictError(BaseHTTPException):
+    error_code = "tracing_config_conflict"
+    description = "Tracing configuration changed. Refresh and try again."
+    code = 409
+
+
+class TriggerNodeLimitDetails(ResponseModel):
+    count: int
+    limit: int
+
+
+class TriggerNodeLimitExceededError(BaseHTTPException):
+    error_code = "trigger_node_limit_exceeded"
+    description = "The workflow has more trigger nodes than the workspace plan allows."
+    code = HTTPStatus.FORBIDDEN
+    details_model = TriggerNodeLimitDetails
+
+    def __init__(self, *, count: int, limit: int) -> None:
+        super().__init__()
+        assert self.data is not None
+        self.data["details"] = TriggerNodeLimitDetails(count=count, limit=limit).model_dump(mode="json")

@@ -1,5 +1,4 @@
-import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type SegmentProgressProps = {
@@ -8,9 +7,9 @@ type SegmentProgressProps = {
   percent: number
 }
 
-const SegmentProgress: FC<SegmentProgressProps> = React.memo(
-  ({ completedSegments, totalSegments, percent }) => {
-    const { t } = useTranslation()
+const SegmentProgress = memo(
+  ({ completedSegments, totalSegments, percent }: SegmentProgressProps) => {
+    const { t } = useTranslation(['datasetDocuments'])
 
     const completed = completedSegments ?? '--'
     const total = totalSegments ?? '--'

@@ -1,4 +1,4 @@
-import type { ComponentPropsWithRef, FC } from 'react'
+import type { ComponentProps } from 'react'
 import type { ModelAndParameter } from '../types'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -15,23 +15,23 @@ import { useTextGenerationCurrentProviderAndModelAndModelList } from '@/app/comp
 import ModelIcon from '@/app/components/header/account-setting/model-provider-page/model-icon'
 import ModelName from '@/app/components/header/account-setting/model-provider-page/model-name'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
-import { useCredentialPanelState } from '@/app/components/header/account-setting/model-provider-page/provider-added-card/use-credential-panel-state'
+import { useCredentialPanel } from '@/app/components/header/account-setting/model-provider-page/provider-added-card/use-credential-panel-state'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
-import { consoleQuery } from '@/service/client'
+import { consoleQuery } from '@/service/console'
 import { useDebugWithMultipleModelContext } from './context'
 
 type ModelParameterTriggerProps = {
   modelAndParameter: ModelAndParameter
 }
 
-type DebugModelParameterTriggerProps = ComponentPropsWithRef<'button'> & ModelParameterTriggerProps
+type DebugModelParameterTriggerProps = ComponentProps<'button'> & ModelParameterTriggerProps
 
-const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
+const DebugModelParameterTrigger = ({
   modelAndParameter,
   className,
   ...triggerProps
-}) => {
-  const { t } = useTranslation()
+}: DebugModelParameterTriggerProps) => {
+  const { t } = useTranslation(['modelProvider'])
   const { currentProvider, currentModel } = useTextGenerationCurrentProviderAndModelAndModelList({
     provider: modelAndParameter.provider,
     model: modelAndParameter.model,
@@ -41,7 +41,7 @@ const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
     enabled: !!modelAndParameter.provider,
     select: ({ data }) => data.find((provider) => provider.provider === modelAndParameter.provider),
   })
-  const credentialPanel = useCredentialPanelState(providerMeta)
+  const credentialPanel = useCredentialPanel(providerMeta)
   const status = deriveModelStatus(
     modelAndParameter.model,
     modelAndParameter.provider,
@@ -58,7 +58,7 @@ const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
   const isActive = status === 'active'
   const statusTooltipLabel =
     !isEmpty && !isActive && statusLabelKey
-      ? t(($) => $[statusTooltipKey || statusLabelKey], { ns: 'common' })
+      ? t(($) => $[statusTooltipKey || statusLabelKey], { ns: 'modelProvider' })
       : undefined
 
   return (
@@ -70,20 +70,21 @@ const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
             {...triggerProps}
             type="button"
             className={cn(
-              'flex h-8 max-w-50 cursor-pointer items-center rounded-lg px-2 data-popup-open:bg-state-base-hover',
+              'flex h-8 max-w-50 items-center rounded-lg px-2 data-popup-open:bg-state-base-hover',
               !isEmpty && !isActive && 'bg-[#FFFAEB]!',
               className,
             )}
           >
             {iconProvider && !isEmpty && (
               <ModelIcon
-                className="mr-1 size-4!"
+                size={16}
+                className="me-1"
                 provider={iconProvider}
                 modelName={currentModel?.model || modelAndParameter.model}
               />
             )}
             {(!iconProvider || isEmpty) && (
-              <span className="mr-1 flex size-4 items-center justify-center rounded-sm">
+              <span className="me-1 flex size-4 items-center justify-center rounded-sm">
                 <span
                   aria-hidden
                   className="i-custom-vender-line-shapes-cube-outline size-4 text-text-accent"
@@ -91,16 +92,16 @@ const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
               </span>
             )}
             {currentModel && (
-              <ModelName className="mr-0.5 text-text-secondary" modelItem={currentModel} />
+              <ModelName className="me-0.5 text-text-secondary" modelItem={currentModel} />
             )}
             {!currentModel && !isEmpty && (
-              <span className="mr-0.5 truncate text-[13px] font-medium text-text-secondary">
+              <span className="me-0.5 truncate text-[13px] font-medium text-text-secondary">
                 {modelAndParameter.model}
               </span>
             )}
             {isEmpty && (
-              <span className="mr-0.5 truncate text-[13px] font-medium text-text-accent">
-                {t(($) => $['modelProvider.selectModel'], { ns: 'common' })}
+              <span className="me-0.5 truncate text-[13px] font-medium text-text-accent">
+                {t(($) => $['modelProvider.selectModel'], { ns: 'modelProvider' })}
               </span>
             )}
             <span
@@ -108,10 +109,9 @@ const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
               className={`i-ri-arrow-down-s-line size-3 ${isEmpty ? 'text-text-accent' : 'text-text-tertiary'}`}
             />
             {statusTooltipLabel && (
-              <span
-                aria-label={statusTooltipLabel}
-                className="i-custom-vender-line-alertsAndFeedback-alert-triangle h-4 w-4 text-[#F79009]"
-              />
+              <span className="i-custom-vender-line-alertsAndFeedback-alert-triangle h-4 w-4 text-[#F79009]">
+                <span className="sr-only">{statusTooltipLabel}</span>
+              </span>
             )}
           </button>
         }
@@ -121,7 +121,7 @@ const DebugModelParameterTrigger: FC<DebugModelParameterTriggerProps> = ({
   )
 }
 
-const ModelParameterTrigger: FC<ModelParameterTriggerProps> = ({ modelAndParameter }) => {
+const ModelParameterTrigger = ({ modelAndParameter }: ModelParameterTriggerProps) => {
   const { isAdvancedMode } = useDebugConfigurationContext()
   const { multipleModelConfigs, onMultipleModelConfigsChange, onDebugWithMultipleModelChange } =
     useDebugWithMultipleModelContext()

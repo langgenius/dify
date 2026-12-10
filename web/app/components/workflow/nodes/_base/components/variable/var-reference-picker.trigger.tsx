@@ -1,44 +1,35 @@
 'use client'
 
-import type { FC, ReactElement } from 'react'
-import type { VarType as VarKindType } from '../../../tool/types'
-import type {
-  CredentialFormSchema,
-  CredentialFormSchemaSelect,
-} from '@/app/components/header/account-setting/model-provider-page/declarations'
+import type { ReactElement } from 'react'
+import type { FormInputSchema } from '../form-input-item.helpers'
+import type { CredentialFormSchemaSelect } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Tool } from '@/app/components/tools/types'
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
+import type { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import type { Node, ToolWithProvider, ValueSelector, Var } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { PopoverTrigger } from '@langgenius/dify-ui/popover'
 import {
   PreviewCard,
-  PreviewCardContent,
+  PreviewCardPopup,
+  PreviewCardPortal,
+  PreviewCardPositioner,
   PreviewCardTrigger,
 } from '@langgenius/dify-ui/preview-card'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import {
-  RiArrowDownSLine,
-  RiCloseLine,
-  RiErrorWarningFill,
-  RiLoader4Line,
-  RiMoreLine,
-} from '@remixicon/react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
-import { Line3 } from '@/app/components/base/icons/src/public/common'
-import { Variable02 } from '@/app/components/base/icons/src/vender/solid/development'
 import { VarBlockIcon } from '@/app/components/workflow/block-icon'
 import TypeSelector from '@/app/components/workflow/nodes/_base/components/selector'
-import { VariableIconWithColor } from '@/app/components/workflow/nodes/_base/components/variable/variable-label'
 import RemoveButton from '../remove-button'
 import ConstantField from './constant-field'
+import VariableIconWithColor from './variable-label/variable-icon-with-color'
 
 export type HoverPopup =
   | { kind: 'full-path'; panel: ReactElement }
   | { kind: 'invalid-variable'; message: string }
 
-type Props = Readonly<{
+type Props = {
   className?: string
   controlFocus: number
   currentProvider?: ToolWithProvider | TriggerWithProvider
@@ -69,7 +60,7 @@ type Props = Readonly<{
   outputVarNodeId?: string
   placeholder?: string
   readonly: boolean
-  schemaWithDynamicSelect?: Partial<CredentialFormSchema>
+  schemaWithDynamicSelect?: Partial<Omit<FormInputSchema, 'default'>>
   setControlFocus: (value: number) => void
   setOpen: (value: boolean) => void
   showErrorIcon?: boolean
@@ -83,9 +74,9 @@ type Props = Readonly<{
   varKindTypes: Array<{ label: string; value: VarKindType }>
   varName: string
   variableCategory: string
-}>
+}
 
-const VarReferencePickerTrigger: FC<Props> = ({
+const VarReferencePickerTrigger = ({
   className,
   controlFocus,
   handleClearVar,
@@ -127,8 +118,8 @@ const VarReferencePickerTrigger: FC<Props> = ({
   varKindTypes,
   varName,
   variableCategory,
-}) => {
-  const { t } = useTranslation()
+}: Props) => {
+  const { t } = useTranslation(['common'])
   const handleTriggerReadonlyClick = (e: React.MouseEvent<HTMLElement>) => {
     if (!readonly) return
     e.preventDefault()
@@ -145,6 +136,7 @@ const VarReferencePickerTrigger: FC<Props> = ({
       {hasValue ? (
         <>
           {isShowNodeName && (
+            // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Optional Cmd/Ctrl+click node jump shortcut inside the picker trigger; PopoverTrigger owns keyboard activation.
             <div
               className="flex items-center"
               onClick={(e) => {
@@ -158,22 +150,30 @@ const VarReferencePickerTrigger: FC<Props> = ({
               </div>
               <div
                 className="mx-0.5 truncate text-xs font-medium text-text-secondary"
-                title={outputVarNode?.title as string | undefined}
+                title={outputVarNode?.title}
                 style={{ maxWidth: maxNodeNameWidth }}
               >
-                {outputVarNode?.title as string | undefined}
+                {outputVarNode?.title}
               </div>
-              <Line3 className="mr-0.5"></Line3>
+              <span aria-hidden className="me-0.5 i-custom-public-common-line-3 h-3 w-1.25" />
             </div>
           )}
           {isShowAPart && (
             <div className="flex items-center">
-              <RiMoreLine className="size-3 text-text-secondary" />
-              <Line3 className="mr-0.5 text-divider-deep"></Line3>
+              <span aria-hidden="true" className="i-ri-more-line size-3 text-text-secondary" />
+              <span
+                aria-hidden
+                className="me-0.5 i-custom-public-common-line-3 h-3 w-1.25 text-divider-deep"
+              />
             </div>
           )}
           <div className="flex items-center text-text-accent">
-            {isLoading && <RiLoader4Line className="size-3.5 animate-spin text-text-secondary" />}
+            {isLoading && (
+              <span
+                aria-hidden="true"
+                className="i-ri-loader-4-line size-3.5 animate-spin text-text-secondary motion-reduce:animate-none"
+              />
+            )}
             <VariableIconWithColor
               variables={value as ValueSelector}
               variableCategory={variableCategory}
@@ -181,7 +181,7 @@ const VarReferencePickerTrigger: FC<Props> = ({
             />
             <div
               className={cn(
-                'ml-0.5 truncate text-xs font-medium',
+                'ms-0.5 truncate text-xs font-medium',
                 isException && 'text-text-warning',
               )}
               title={varName}
@@ -191,16 +191,16 @@ const VarReferencePickerTrigger: FC<Props> = ({
             </div>
           </div>
           <div
-            className="ml-0.5 truncate text-center system-xs-regular text-text-tertiary capitalize"
+            className="ms-0.5 truncate text-center system-xs-regular text-text-tertiary capitalize"
             title={type}
             style={{ maxWidth: maxTypeWidth }}
           >
             {type}
           </div>
           {showErrorIcon && (
-            <RiErrorWarningFill
-              data-testid="var-reference-picker-error-icon"
-              className="ml-0.5 size-3 text-text-destructive"
+            <span
+              aria-hidden="true"
+              className="ms-0.5 i-ri-error-warning-fill size-3 text-text-destructive"
             />
           )}
         </>
@@ -210,7 +210,10 @@ const VarReferencePickerTrigger: FC<Props> = ({
         >
           {isLoading ? (
             <div className="flex items-center">
-              <RiLoader4Line className="mr-1 size-3.5 animate-spin text-text-secondary" />
+              <span
+                aria-hidden="true"
+                className="me-1 i-ri-loader-4-line size-3.5 animate-spin text-text-secondary motion-reduce:animate-none"
+              />
               <span>{placeholder}</span>
             </div>
           ) : (
@@ -225,9 +228,11 @@ const VarReferencePickerTrigger: FC<Props> = ({
     hoverPopup?.kind === 'full-path' ? (
       <PreviewCard>
         <PreviewCardTrigger delay={300} closeDelay={200} render={pill} />
-        <PreviewCardContent popupClassName="border-0 bg-transparent p-0 shadow-none">
-          {hoverPopup.panel}
-        </PreviewCardContent>
+        <PreviewCardPortal>
+          <PreviewCardPositioner>
+            <PreviewCardPopup>{hoverPopup.panel}</PreviewCardPopup>
+          </PreviewCardPositioner>
+        </PreviewCardPortal>
       </PreviewCard>
     ) : hoverPopup?.kind === 'invalid-variable' ? (
       <Tooltip>
@@ -244,7 +249,7 @@ const VarReferencePickerTrigger: FC<Props> = ({
         ref={isSupportConstantValue ? triggerRef : null}
         className={cn(
           'h-full',
-          isSupportConstantValue && 'flex items-center rounded-lg bg-components-panel-bg py-1 pl-1',
+          isSupportConstantValue && 'flex items-center rounded-lg bg-components-panel-bg py-1 ps-1',
         )}
       >
         {hoveredPill}
@@ -267,6 +272,7 @@ const VarReferencePickerTrigger: FC<Props> = ({
   )
 
   const triggerContent = (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Composite trigger surface houses inputs/buttons or receives PopoverTrigger semantics when not in constant mode.
     <div
       className={cn(
         className,
@@ -285,7 +291,7 @@ const VarReferencePickerTrigger: FC<Props> = ({
             <button
               type="button"
               aria-label={t(($) => $['operation.add'], { ns: 'common' })}
-              className="cursor-pointer rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+              className="rounded-md border-none bg-transparent p-1 select-none hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
               onClick={() => {}}
             >
               <span className="i-ri-add-line size-4 text-text-tertiary" aria-hidden="true" />
@@ -304,25 +310,27 @@ const VarReferencePickerTrigger: FC<Props> = ({
             )}
           >
             {isSupportConstantValue ? (
+              // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Isolates TypeSelector clicks inside the composite variable/constant row while closing the variable popup.
               <div
                 onClick={(e) => {
                   e.stopPropagation()
                   setOpen(false)
-                  setControlFocus(Date.now())
                 }}
-                className="mr-1 flex h-full items-center space-x-1"
+                className="me-1 flex h-full items-center space-x-1"
               >
                 <TypeSelector
                   noLeft
                   trigger={
-                    <div className="flex h-8 items-center rounded-lg bg-components-input-bg-normal px-2">
-                      <div className="mr-1 system-sm-regular text-components-input-text-filled">
+                    <span className="flex h-8 items-center rounded-lg bg-components-input-bg-normal px-2">
+                      <span className="me-1 system-sm-regular text-components-input-text-filled">
                         {varKindTypes.find((item) => item.value === varKindType)?.label}
-                      </div>
-                      <RiArrowDownSLine className="size-4 text-text-quaternary" />
-                    </div>
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="i-ri-arrow-down-s-line size-4 text-text-quaternary"
+                      />
+                    </span>
                   }
-                  popupClassName="top-8"
                   readonly={readonly}
                   value={varKindType}
                   options={varKindTypes}
@@ -332,9 +340,13 @@ const VarReferencePickerTrigger: FC<Props> = ({
               </div>
             ) : (
               !hasValue && (
-                <div className="mr-1 ml-1.5">
-                  <Variable02
-                    className={`size-4 ${readonly ? 'text-components-input-text-disabled' : 'text-components-input-text-placeholder'}`}
+                <div className="ms-1.5 me-1">
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'i-custom-vender-solid-development-variable-02 h-6 w-6',
+                      `size-4 ${readonly ? 'text-components-input-text-disabled' : 'text-components-input-text-placeholder'}`,
+                    )}
                   />
                 </div>
               )
@@ -360,33 +372,33 @@ const VarReferencePickerTrigger: FC<Props> = ({
               <button
                 type="button"
                 aria-label={t(($) => $['operation.clear'], { ns: 'common' })}
-                className="group invisible absolute top-[50%] right-1 h-5 translate-y-[-50%] cursor-pointer rounded-md border-none bg-transparent p-1 group-hover/wrap:visible hover:bg-state-base-hover"
+                className="group invisible absolute inset-e-1 top-[50%] h-5 translate-y-[-50%] rounded-md border-none bg-transparent p-1 group-hover/wrap:visible hover:bg-state-base-hover"
                 onClick={handleClearVar}
               >
-                <RiCloseLine
-                  className="size-3.5 text-text-tertiary group-hover:text-text-secondary"
+                <span
                   aria-hidden="true"
+                  className="i-ri-close-line size-3.5 text-text-tertiary group-hover:text-text-secondary"
                 />
               </button>
             )}
             {!hasValue && valueTypePlaceHolder && (
-              <Badge
-                className="absolute top-[50%] right-1 translate-y-[-50%] capitalize"
-                text={valueTypePlaceHolder}
-                uppercase={false}
-              />
+              <Badge size="md" className="absolute inset-e-1 top-[50%] translate-y-[-50%]">
+                {valueTypePlaceHolder.replace(/\b[a-z]/g, (char) => char.toUpperCase())}
+              </Badge>
             )}
           </div>
         )}
         {!readonly && isInTable && (
           <RemoveButton
-            className="absolute top-0.5 right-1 hidden group-hover/picker-trigger-wrap:block"
+            className="absolute inset-e-1 top-0.5 hidden group-hover/picker-trigger-wrap:block"
             onClick={() => onRemove?.()}
           />
         )}
 
         {!hasValue && typePlaceHolder && (
-          <Badge className="absolute top-1.5 right-2" text={typePlaceHolder} uppercase={false} />
+          <Badge size="md" className="absolute inset-e-2 top-1.5">
+            {typePlaceHolder}
+          </Badge>
         )}
       </>
       <input ref={inputRef} className="sr-only" value={controlFocus} readOnly />

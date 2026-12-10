@@ -1,17 +1,14 @@
 'use client'
-import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useCSVDownloader } from 'react-papaparse'
-import { Download02 as DownloadIcon } from '@/app/components/base/icons/src/vender/solid/general'
+import { downloadCsv } from '@/utils/csv'
 
 type ICSVDownloadProps = {
   vars: { name: string }[]
 }
 
-const CSVDownload: FC<ICSVDownloadProps> = ({ vars }) => {
-  const { t } = useTranslation()
-  const { CSVDownloader, Type } = useCSVDownloader()
+const CSVDownload = ({ vars }: ICSVDownloadProps) => {
+  const { t } = useTranslation(['share'])
   const addQueryContentVars = [...vars]
   const template = (() => {
     const res: Record<string, string> = {}
@@ -31,16 +28,16 @@ const CSVDownload: FC<ICSVDownloadProps> = ({ vars }) => {
           <thead className="text-text-tertiary">
             <tr>
               {addQueryContentVars.map((item, i) => (
-                <td key={i} className="h-9 border-b border-divider-regular pr-2 pl-3">
+                <th key={i} className="h-9 border-b border-divider-regular ps-3 pe-2">
                   {item.name}
-                </td>
+                </th>
               ))}
             </tr>
           </thead>
           <tbody className="text-text-secondary">
             <tr>
               {addQueryContentVars.map((item, i) => (
-                <td key={i} className="h-9 pl-4">
+                <td key={i} className="h-9 ps-4">
                   {item.name} {t(($) => $['generation.field'], { ns: 'share' })}
                 </td>
               ))}
@@ -48,22 +45,15 @@ const CSVDownload: FC<ICSVDownloadProps> = ({ vars }) => {
           </tbody>
         </table>
       </div>
-      <CSVDownloader
-        className="mt-2 block cursor-pointer"
-        type={Type.Link}
-        filename="template"
-        bom={true}
-        config={{
-          // delimiter: ';',
-        }}
-        data={[template]}
+      <button
+        type="button"
+        className="mt-2 flex h-4.5 items-center space-x-1 system-xs-medium text-text-accent"
+        onClick={() => downloadCsv({ data: [template], fileName: 'template' })}
       >
-        <div className="flex h-4.5 items-center space-x-1 system-xs-medium text-text-accent">
-          <DownloadIcon className="size-3" />
-          <span>{t(($) => $['generation.downloadTemplate'], { ns: 'share' })}</span>
-        </div>
-      </CSVDownloader>
+        <span aria-hidden className="i-custom-vender-solid-general-download-02 size-3" />
+        <span>{t(($) => $['generation.downloadTemplate'], { ns: 'share' })}</span>
+      </button>
     </div>
   )
 }
-export default React.memo(CSVDownload)
+export default memo(CSVDownload)

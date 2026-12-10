@@ -1,11 +1,13 @@
-import type { FormEvent } from 'react'
+import * as React from 'react'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { SegmentedControl, SegmentedControlDivider, SegmentedControlItem } from '../index'
 
 function SegmentedControlTypeExamples() {
   return (
-    <>
+    <React.Fragment>
       <SegmentedControl<number> value={10} onValueChange={() => {}} aria-label="Page size">
         <SegmentedControlItem<number> value={10}>10</SegmentedControlItem>
         <SegmentedControlItem<number> value={20}>20</SegmentedControlItem>
@@ -14,7 +16,7 @@ function SegmentedControlTypeExamples() {
       <SegmentedControl aria-label="Missing value">
         <SegmentedControlItem value="one">One</SegmentedControlItem>
       </SegmentedControl>
-    </>
+    </React.Fragment>
   )
 }
 
@@ -101,7 +103,7 @@ describe('SegmentedControl', () => {
   })
 
   it('uses non-submitting native buttons for its items', async () => {
-    const onSubmit = vi.fn((event: FormEvent) => event.preventDefault())
+    const onSubmit = vi.fn((event: React.SubmitEvent) => event.preventDefault())
     const screen = await render(
       <form onSubmit={onSubmit}>
         <SegmentedControl defaultValue="one" aria-label="View">
@@ -129,5 +131,31 @@ describe('SegmentedControl', () => {
 
     await expect.element(screen.getByRole('radio', { name: 'Two' })).toBeDisabled()
     await expect.element(screen.getByTestId('divider')).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  describe('accessibility', () => {
+    it('has no axe violations across text, icon-only, divider, and disabled states in light and dark themes', async () => {
+      await expectA11yThemes(() => (
+        <div className="flex flex-col items-start gap-4">
+          <SegmentedControl defaultValue="one" aria-label="View mode">
+            <SegmentedControlItem value="one">One</SegmentedControlItem>
+            <SegmentedControlDivider />
+            <SegmentedControlItem value="two">Two</SegmentedControlItem>
+            <SegmentedControlItem value="three" disabled>
+              Three
+            </SegmentedControlItem>
+          </SegmentedControl>
+
+          <SegmentedControl defaultValue="grid" aria-label="Layout">
+            <SegmentedControlItem value="list" aria-label="List layout">
+              <i className="i-ri-list-check size-4 shrink-0" aria-hidden="true" />
+            </SegmentedControlItem>
+            <SegmentedControlItem value="grid" aria-label="Grid layout">
+              <i className="i-ri-layout-grid-line size-4 shrink-0" aria-hidden="true" />
+            </SegmentedControlItem>
+          </SegmentedControl>
+        </div>
+      ))
+    })
   })
 })

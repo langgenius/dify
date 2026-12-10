@@ -1,5 +1,5 @@
 'use client'
-import type { FC } from 'react'
+import type { ComponentProps } from 'react'
 import type { Condition } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -10,8 +10,7 @@ import {
   SelectItemText,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Input from '@/app/components/workflow/nodes/_base/components/input-support-select-var'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
@@ -24,7 +23,7 @@ import { ComparisonOperator } from '../../if-else/types'
 import { comparisonOperatorNotRequireValue, getOperators } from '../../if-else/utils'
 import SubVariablePicker from './sub-variable-picker'
 
-type VariableInputProps = React.ComponentProps<typeof Input>
+type VariableInputProps = ComponentProps<typeof Input>
 
 const optionNameI18NPrefix = 'nodes.ifElse.optionName'
 
@@ -37,14 +36,14 @@ const VAR_INPUT_SUPPORTED_KEYS: Record<string, VarType> = {
   size: VarType.number,
 }
 
-type Props = Readonly<{
+type Props = {
   condition: Condition
   varType: VarType
   onChange: (condition: Condition) => void
   hasSubVariable: boolean
   readOnly: boolean
   nodeId: string
-}>
+}
 
 const getExpectedVarType = (condition: Condition, varType: VarType) => {
   return condition.key ? VAR_INPUT_SUPPORTED_KEYS[condition.key] : varType
@@ -59,14 +58,14 @@ const getSelectOptions = (
 
   if (condition.key === 'type' || condition.comparison_operator === ComparisonOperator.allOf) {
     return FILE_TYPE_OPTIONS.map((item) => ({
-      name: t(($) => $[`${optionNameI18NPrefix}.${item.i18nKey}`], { ns: 'workflow' }),
+      name: t(($) => $[`${optionNameI18NPrefix}.${item.i18nKey}`], { ns: 'workflowLogic' }),
       value: item.value,
     }))
   }
 
   if (condition.key === 'transfer_method') {
     return TRANSFER_METHOD.map((item) => ({
-      name: t(($) => $[`${optionNameI18NPrefix}.${item.i18nKey}`], { ns: 'workflow' }),
+      name: t(($) => $[`${optionNameI18NPrefix}.${item.i18nKey}`], { ns: 'workflowLogic' }),
       value: item.value,
     }))
   }
@@ -143,7 +142,12 @@ const ValueInput = ({
         disabled={readOnly}
         onValueChange={(value) => value && onChange(value)}
       >
-        <SelectTrigger className="h-8 grow text-[13px]">
+        <SelectTrigger
+          aria-label={t(($) => $['nodes.listFilter.filterConditionComparisonValue'], {
+            ns: 'workflow',
+          })}
+          className="h-8 grow text-[13px]"
+        >
           {selectedOption?.name ?? 'Select value'}
         </SelectTrigger>
         <SelectContent>
@@ -159,7 +163,7 @@ const ValueInput = ({
   }
 
   if (isBoolean) {
-    return <BoolValue value={condition.value as boolean} onChange={onChange} />
+    return <BoolValue disabled={readOnly} value={condition.value as boolean} onChange={onChange} />
   }
 
   if (supportVariableInput) {
@@ -179,9 +183,11 @@ const ValueInput = ({
         availableNodes={availableNodesWithParent}
         onFocusChange={handleFocusChange}
         placeholder={
-          !readOnly ? t(($) => $['nodes.http.insertVarPlaceholder'], { ns: 'workflow' })! : ''
+          !readOnly
+            ? t(($) => $['nodes.http.insertVarPlaceholder'], { ns: 'workflowIntegrations' })
+            : ''
         }
-        placeholderClassName="leading-[21px]!"
+        placeholderClassName="truncate leading-[21px]!"
       />
     )
   }
@@ -197,15 +203,21 @@ const ValueInput = ({
   )
 }
 
-const FilterCondition: FC<Props> = ({
+const FilterCondition = ({
   condition = { key: '', comparison_operator: ComparisonOperator.equal, value: '' },
   varType,
   onChange,
   hasSubVariable,
   readOnly,
   nodeId,
-}) => {
-  const { t } = useTranslation()
+}: Props) => {
+  const arrayOperators: readonly ComparisonOperator[] = [
+    ComparisonOperator.in,
+    ComparisonOperator.notIn,
+    ComparisonOperator.allOf,
+  ]
+
+  const { t } = useTranslation(['workflowLogic', 'workflowIntegrations', 'workflow'])
 
   const expectedVarType = getExpectedVarType(condition, varType)
   const supportVariableInput = !!expectedVarType
@@ -217,11 +229,7 @@ const FilterCondition: FC<Props> = ({
     },
   })
 
-  const isSelect = [
-    ComparisonOperator.in,
-    ComparisonOperator.notIn,
-    ComparisonOperator.allOf,
-  ].includes(condition.comparison_operator)
+  const isSelect = arrayOperators.includes(condition.comparison_operator)
   const isArrayValue = condition.key === 'transfer_method' || condition.key === 'type'
   const isBoolean = varType === VarType.boolean
 
@@ -259,6 +267,7 @@ const FilterCondition: FC<Props> = ({
     <div>
       {hasSubVariable && (
         <SubVariablePicker
+          disabled={readOnly}
           className="mb-2"
           value={condition.key}
           onChange={handleSubVariableChange}
@@ -295,4 +304,4 @@ const FilterCondition: FC<Props> = ({
   )
 }
 
-export default React.memo(FilterCondition)
+export default memo(FilterCondition)

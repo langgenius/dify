@@ -29,6 +29,7 @@ import { Buffer } from 'node:buffer'
 import { appendFile, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { errorMessage } from '../src/errors/message.js'
 
 // ── Env ──────────────────────────────────────────────────────────────────────
 
@@ -62,9 +63,10 @@ async function consoleLogin(): Promise<{ cookieString: string; csrfToken: string
   if (!res.ok) throw new Error(`console/api/login failed: HTTP ${res.status}`)
 
   const setCookies = res.headers.getSetCookie?.() ?? []
-  const cookieString = setCookies.map((c) => c.split(';')[0]).join('; ')
+  const cookiePairs = setCookies.map((c) => c.split(';')[0] ?? '')
+  const cookieString = cookiePairs.join('; ')
   // cookie names may have __Host- prefix on HTTPS deployments
-  const csrfPair = setCookies.map((c) => c.split(';')[0]).find((p) => p.includes('csrf_token='))
+  const csrfPair = cookiePairs.find((p) => p.includes('csrf_token='))
   const csrfToken = csrfPair
     ? csrfPair.slice(csrfPair.indexOf('csrf_token=') + 'csrf_token='.length)
     : ''
@@ -275,7 +277,7 @@ async function provisionApps(
 
       results[envVar] = appId
     } catch (err) {
-      console.warn(`[provision] ${dslFile} skipped: ${err}`)
+      console.warn(`[provision] ${dslFile} skipped: ${errorMessage(err)}`)
     }
   }
 
@@ -347,7 +349,7 @@ async function main() {
     body: JSON.stringify({ tenant_id: primaryWsId }),
     signal: AbortSignal.timeout(10_000),
   }).catch((err: unknown) =>
-    console.warn(`[provision] switch-back to primary failed (non-fatal): ${err}`),
+    console.warn(`[provision] switch-back to primary failed (non-fatal): ${errorMessage(err)}`),
   )
   console.warn(`[provision] Session workspace reset to primary: ${primaryWsId}`)
 

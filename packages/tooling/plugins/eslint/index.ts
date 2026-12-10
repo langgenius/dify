@@ -1,0 +1,68 @@
+import type { ESLint } from 'eslint'
+import consistentPlaceholders from './rules/consistent-placeholders.ts'
+import featureBoundary from './rules/feature-boundary.ts'
+import i18nFlatKey from './rules/i18n-flat-key.ts'
+import marketplaceBoundary from './rules/marketplace-boundary.ts'
+import noAlwaysOpenOverlay from './rules/no-always-open-overlay.ts'
+import noCrossDomainParentImports from './rules/no-cross-domain-parent-imports.ts'
+import noExtraKeys from './rules/no-extra-keys.ts'
+import noFileWideDisable from './rules/no-file-wide-disable.ts'
+import noFocusRing from './rules/no-focus-ring.ts'
+import noManualQueryKeyConcat from './rules/no-manual-query-key-concat.ts'
+import noModuleScopeClock from './rules/no-module-scope-clock.ts'
+import noMutationPolicyBypass from './rules/no-mutation-policy-bypass.ts'
+import noQueryDataTypeParameters from './rules/no-query-data-type-parameters.ts'
+import noRawReactflowGraphWrite from './rules/no-raw-reactflow-graph-write.ts'
+import noRedundantCursorPointer from './rules/no-redundant-cursor-pointer.ts'
+import noRestrictedDisable from './rules/no-restricted-disable.ts'
+import noTestImportsInProd from './rules/no-test-imports-in-prod.ts'
+import preferFieldset from './rules/prefer-fieldset.ts'
+import preferInvalidateQueryKeys from './rules/prefer-invalidate-query-keys.ts'
+import preferKeepPreviousDataForKey from './rules/prefer-keep-previous-data-for-key.ts'
+import preferReactComponent from './rules/prefer-react-component.ts'
+import preferRelativeChildImports from './rules/prefer-relative-child-imports.ts'
+import preferTailwindIcons from './rules/prefer-tailwind-icons.ts'
+import preferTextLink from './rules/prefer-text-link.ts'
+import requireDisableDirectiveDescription from './rules/require-disable-directive-description.ts'
+import requireI18nNamespace from './rules/require-i18n-namespace.ts'
+import requireTFunctionNamespace from './rules/require-t-function-namespace.ts'
+import requireTitleForTruncatedText from './rules/require-title-for-truncated-text.ts'
+
+const plugin: ESLint.Plugin = {
+  meta: {
+    name: 'dify',
+    version: '1.0.0',
+  },
+  rules: {
+    'consistent-placeholders': consistentPlaceholders,
+    'feature-boundary': featureBoundary,
+    'i18n-flat-key': i18nFlatKey,
+    'marketplace-boundary': marketplaceBoundary,
+    'no-always-open-overlay': noAlwaysOpenOverlay,
+    'no-cross-domain-parent-imports': noCrossDomainParentImports,
+    'no-extra-keys': noExtraKeys,
+    'no-file-wide-disable': noFileWideDisable,
+    'no-focus-ring': noFocusRing,
+    'no-manual-query-key-concat': noManualQueryKeyConcat,
+    'no-module-scope-clock': noModuleScopeClock,
+    'no-mutation-policy-bypass': noMutationPolicyBypass,
+    'no-query-data-type-parameters': noQueryDataTypeParameters,
+    'no-raw-reactflow-graph-write': noRawReactflowGraphWrite,
+    'no-redundant-cursor-pointer': noRedundantCursorPointer,
+    'no-restricted-disable': noRestrictedDisable,
+    'no-test-imports-in-prod': noTestImportsInProd,
+    'prefer-fieldset': preferFieldset,
+    'prefer-invalidate-query-keys': preferInvalidateQueryKeys,
+    'prefer-keep-previous-data-for-key': preferKeepPreviousDataForKey,
+    'prefer-react-component': preferReactComponent,
+    'prefer-relative-child-imports': preferRelativeChildImports,
+    'prefer-tailwind-icons': preferTailwindIcons,
+    'prefer-text-link': preferTextLink,
+    'require-disable-directive-description': requireDisableDirectiveDescription,
+    'require-i18n-namespace': requireI18nNamespace,
+    'require-t-function-namespace': requireTFunctionNamespace,
+    'require-title-for-truncated-text': requireTitleForTruncatedText,
+  },
+}
+
+export default plugin

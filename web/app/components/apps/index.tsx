@@ -1,37 +1,31 @@
 'use client'
-import type { CreateAppModalProps } from '../explore/create-app-modal'
-import type { App } from '@/models/explore'
-import type { TryAppSelection } from '@/types/try-app'
-import type { TrackCreateAppParams } from '@/utils/create-app-tracking'
+import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
+import type { TemplateCreatePayload } from '@/features/app-creation/template-create-dialog'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
+import { noop, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
+import dynamic from 'next/dynamic'
 import { useCallback, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
+import TryApp from '@/app/components/explore/try-app'
 import { EducationExpireNotice } from '@/app/education/expire-notice'
-import AppListContext from '@/context/app-list-context'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import useDocumentTitle from '@/hooks/use-document-title'
-import { useImportDSL } from '@/hooks/use-import-dsl'
+import DSLConfirmModal from '@/features/app-creation/dsl-version-confirm-dialog'
+import { TemplateCreateDialog } from '@/features/app-creation/template-create-dialog'
+import { useAppImport } from '@/features/app-creation/use-app-import'
 import { DSLImportMode } from '@/models/app'
-import dynamic from '@/next/dynamic'
 import { useRouter, useSearchParams } from '@/next/navigation'
-import { fetchAppDetail } from '@/service/explore'
+import { consoleQuery } from '@/service/console'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { hasPermission } from '@/utils/permission'
 import { List } from './list'
 
-const DSLConfirmModal = dynamic(() => import('../app/create-from-dsl-modal/dsl-confirm-modal'), {
-  ssr: false,
-})
-const CreateAppModal = dynamic(() => import('../explore/create-app-modal'), { ssr: false })
-const TryApp = dynamic(() => import('../explore/try-app'), { ssr: false })
 const ImportFromMarketplaceTemplateModal = dynamic(
   () => import('./import-from-marketplace-template-modal'),
   { ssr: false },
 )
-const AppListProvider = AppListContext.Provider
 
 const AppsContent = () => {
-  const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const searchParams = useSearchParams()
   const { replace } = useRouter()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
@@ -39,63 +33,31 @@ const AppsContent = () => {
   const templateId = searchParams.get('template-id')
   const templateDismissedRef = useRef(false)
 
-  useDocumentTitle(t(($) => $['menus.apps'], { ns: 'common' }))
-
-  const [currentTryAppParams, setCurrentTryAppParams] = useState<TryAppSelection | undefined>(
-    undefined,
-  )
-  const currentCreateAppModeRef = useRef<TryAppSelection['app']['app']['mode'] | null>(null)
-  const currentCreateAppTrackingRef = useRef<Pick<
-    TrackCreateAppParams,
-    'source' | 'templateId'
-  > | null>(null)
-  const currApp = currentTryAppParams?.app
-  const [isShowTryAppPanel, setIsShowTryAppPanel] = useState(false)
-  const hideTryAppPanel = useCallback(() => {
-    setIsShowTryAppPanel(false)
-  }, [])
-  const openTryAppPanel = useCallback((selection: TryAppSelection) => {
-    setCurrentTryAppParams(selection)
-    setIsShowTryAppPanel(true)
-  }, [])
-  const [isShowCreateModal, setIsShowCreateModal] = useState(false)
-
-  const handleTryLearnDify = (params: TryAppSelection) => {
-    openTryAppPanel(params)
-  }
-  const handleCreateLearnDify = (app: App) => {
-    if (!canCreateApp) return
-
-    setCurrentTryAppParams({ appId: app.app_id, app })
-    setIsShowCreateModal(true)
-  }
-
-  const handleShowFromTryApp = useCallback(() => {
-    if (!canCreateApp) return
-
-    currentCreateAppTrackingRef.current = {
-      source: 'studio_template_preview',
-      templateId: currentTryAppParams?.appId || currentTryAppParams?.app.app_id,
+  const [createHandle] = useState(() => createDialogHandle<TemplateCreatePayload>())
+  const [previewHandle] = useState(() => createDialogHandle<RecommendedAppResponse>())
+  const openPreview = (app: RecommendedAppResponse) => {
+    // Start the workflow request while the preview dialog's code and app details load.
+    if (app.app?.mode === 'workflow' || app.app?.mode === 'advanced-chat') {
+      void queryClient
+        .query(
+          consoleQuery.trialApps.byAppId.workflows.get.queryOptions({
+            input: { params: { app_id: app.app_id } },
+          }),
+        )
+        .catch(noop)
     }
-    setIsShowCreateModal(true)
-  }, [canCreateApp, currentTryAppParams?.app.app_id, currentTryAppParams?.appId])
-  const trackCurrentCreateApp = useCallback(
-    (appMode?: TryAppSelection['app']['app']['mode'] | null) => {
-      const currentCreateAppTracking = currentCreateAppTrackingRef.current
-      const resolvedAppMode = appMode ?? currentCreateAppModeRef.current
-      if (!resolvedAppMode || !currentCreateAppTracking) return
+    previewHandle.openWithPayload(app)
+  }
+  const createLearnDify = (app: RecommendedAppResponse) => {
+    if (canCreateApp) createHandle.openWithPayload({ app })
+  }
 
-      trackCreateApp({
-        ...currentCreateAppTracking,
-        appMode: resolvedAppMode,
-      })
-      currentCreateAppTrackingRef.current = null
-      currentCreateAppModeRef.current = null
-    },
-    [],
+  const isTemplateModalOpen = Boolean(canCreateApp && templateId && !templateDismissedRef.current)
+  const [retainedTemplateId, setRetainedTemplateId] = useState<string | null>(() =>
+    isTemplateModalOpen ? templateId : null,
   )
-
-  const [showDSLConfirmModal, setShowDSLConfirmModal] = useState(false)
+  if (isTemplateModalOpen && templateId && templateId !== retainedTemplateId)
+    setRetainedTemplateId(templateId)
 
   const handleCloseTemplateModal = useCallback(() => {
     templateDismissedRef.current = true
@@ -105,128 +67,56 @@ const AppsContent = () => {
     replace(query ? `?${query}` : window.location.pathname, { scroll: false })
   }, [searchParams, replace])
 
-  const { handleImportDSL, handleImportDSLConfirm, versions, isFetching } = useImportDSL()
+  const appImport = useAppImport()
 
-  const onConfirmDSL = useCallback(async () => {
-    await handleImportDSLConfirm({
-      onSuccess: (response) => {
-        trackCurrentCreateApp(response.app_mode)
-      },
-    })
-  }, [handleImportDSLConfirm, trackCurrentCreateApp])
+  const handleMarketplaceTemplateConfirm = async (dslContent: string) => {
+    if (!canCreateApp) return
 
-  const handleMarketplaceTemplateConfirm = useCallback(
-    async (dslContent: string) => {
-      if (!canCreateApp) return
-
-      currentCreateAppModeRef.current = null
-      currentCreateAppTrackingRef.current = {
-        source: 'external',
-        templateId: templateId || undefined,
-      }
-      await handleImportDSL(
-        {
-          mode: DSLImportMode.YAML_CONTENT,
-          yaml_content: dslContent,
-        },
-        {
-          onSuccess: (response) => {
-            trackCurrentCreateApp(response.app_mode)
-            handleCloseTemplateModal()
-          },
-          onPending: () => {
-            handleCloseTemplateModal()
-            setShowDSLConfirmModal(true)
-          },
-        },
-      )
-    },
-    [canCreateApp, handleImportDSL, handleCloseTemplateModal, templateId, trackCurrentCreateApp],
-  )
-
-  const onCreate: CreateAppModalProps['onConfirm'] = useCallback(
-    async ({ name, icon_type, icon, icon_background, description }) => {
-      if (!canCreateApp) return
-
-      hideTryAppPanel()
-
-      const { export_data, mode } = await fetchAppDetail(currApp?.app.id as string)
-      currentCreateAppModeRef.current = mode
-      const payload = {
+    await appImport.startImport(
+      {
         mode: DSLImportMode.YAML_CONTENT,
-        yaml_content: export_data,
-        name,
-        icon_type,
-        icon,
-        icon_background,
-        description,
-      }
-      await handleImportDSL(payload, {
-        onSuccess: (response) => {
-          trackCurrentCreateApp(response.app_mode)
-          setIsShowCreateModal(false)
+        yaml_content: dslContent,
+      },
+      {
+        onCompleted: (response) => {
+          if (response.app_mode)
+            trackCreateApp({
+              source: 'external',
+              templateId: templateId || undefined,
+              appMode: response.app_mode,
+            })
+          handleCloseTemplateModal()
         },
-        onPending: () => {
-          setShowDSLConfirmModal(true)
-        },
-      })
-    },
-    [canCreateApp, currApp?.app.id, handleImportDSL, hideTryAppPanel, trackCurrentCreateApp],
-  )
+        onPending: handleCloseTemplateModal,
+      },
+    )
+  }
 
   return (
     <>
       <EducationExpireNotice />
-      <AppListProvider
-        value={{
-          openTryAppPanel,
-        }}
-      >
-        <div className="relative flex h-0 shrink-0 grow flex-col overflow-hidden bg-background-body">
-          <List onCreateLearnDify={handleCreateLearnDify} onTryLearnDify={handleTryLearnDify} />
-          {isShowTryAppPanel && currentTryAppParams && (
-            <TryApp
-              appId={currentTryAppParams.appId}
-              app={currentTryAppParams.app}
-              categories={currentTryAppParams.app.categories}
-              onClose={hideTryAppPanel}
-              onCreate={handleShowFromTryApp}
-            />
-          )}
+      <div className="relative flex h-0 shrink-0 grow flex-col overflow-hidden bg-background-body">
+        <List onCreateLearnDify={createLearnDify} onTryLearnDify={openPreview} />
+        <TryApp
+          handle={previewHandle}
+          onCreate={(app) => {
+            if (canCreateApp)
+              createHandle.openWithPayload({ app, source: 'studio_template_preview' })
+          }}
+        />
 
-          {showDSLConfirmModal && (
-            <DSLConfirmModal
-              versions={versions}
-              onCancel={() => setShowDSLConfirmModal(false)}
-              onConfirm={onConfirmDSL}
-              confirmDisabled={isFetching}
-            />
-          )}
+        <DSLConfirmModal {...appImport.versionConfirm} />
+        <TemplateCreateDialog handle={createHandle} onSubmit={() => previewHandle.close()} />
 
-          {isShowCreateModal && (
-            <CreateAppModal
-              appIconType={currApp?.app.icon_type || 'emoji'}
-              appIcon={currApp?.app.icon || ''}
-              appIconBackground={currApp?.app.icon_background || ''}
-              appIconUrl={currApp?.app.icon_url}
-              appName={currApp?.app.name || ''}
-              appDescription={currApp?.app.description || ''}
-              show
-              onConfirm={onCreate}
-              confirmDisabled={isFetching}
-              onHide={() => setIsShowCreateModal(false)}
-            />
-          )}
-
-          {canCreateApp && templateId && !templateDismissedRef.current && (
-            <ImportFromMarketplaceTemplateModal
-              templateId={templateId}
-              onClose={handleCloseTemplateModal}
-              onConfirm={handleMarketplaceTemplateConfirm}
-            />
-          )}
-        </div>
-      </AppListProvider>
+        {retainedTemplateId && (
+          <ImportFromMarketplaceTemplateModal
+            open={isTemplateModalOpen}
+            templateId={retainedTemplateId}
+            onClose={handleCloseTemplateModal}
+            onConfirm={handleMarketplaceTemplateConfirm}
+          />
+        )}
+      </div>
     </>
   )
 }

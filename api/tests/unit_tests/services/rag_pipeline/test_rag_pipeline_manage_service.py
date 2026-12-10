@@ -1,26 +1,58 @@
-from types import SimpleNamespace
+import pytest
 
-from pytest_mock import MockerFixture
-
+from core.plugin.entities.plugin_daemon import PluginDatasourceProviderEntity
+from machinery.context import RequestContext
 from services.rag_pipeline.rag_pipeline_manage_service import RagPipelineManageService
 
 
-def test_list_rag_pipeline_datasources_marks_authorized(mocker: MockerFixture) -> None:
-    datasource_1 = SimpleNamespace(provider="notion", plugin_id="plugin-1", is_authorized=False)
-    datasource_2 = SimpleNamespace(provider="jina", plugin_id="plugin-2", is_authorized=False)
+@pytest.mark.parametrize(
+    ("schema", "expects_lookup"),
+    [
+        ({}, False),
+        ({"oauth_schema": {}}, True),
+        ({"credentials_schema": [{"type": "secret-input", "name": "token"}]}, True),
+    ],
+)
+def test_catalog_advertises_only_credentials_visible_to_the_actor(
+    schema: dict[str, object], expects_lookup: bool
+) -> None:
+    item = PluginDatasourceProviderEntity.model_validate(
+        {
+            "provider": "provider",
+            "plugin_id": "plugin",
+            "plugin_unique_identifier": "plugin:1",
+            "declaration": {
+                "identity": {
+                    "author": "author",
+                    "name": "provider",
+                    "description": {"en_US": "provider"},
+                    "label": {"en_US": "provider"},
+                    "icon": "icon",
+                },
+                "provider_type": "online_document",
+                **schema,
+            },
+        }
+    )
+    calls: list[dict[str, str | None]] = []
 
-    manager_cls = mocker.patch("services.rag_pipeline.rag_pipeline_manage_service.PluginDatasourceManager")
-    manager_cls.return_value.fetch_datasource_providers.return_value = [datasource_1, datasource_2]
+    class Credentials:
+        def get_visible_preferred(self, **kwargs: str | None) -> None:
+            calls.append(kwargs)
 
-    provider_cls = mocker.patch("services.rag_pipeline.rag_pipeline_manage_service.DatasourceProviderService")
-    provider_instance = provider_cls.return_value
-    provider_instance.get_datasource_credentials.side_effect = [
-        {"access_token": "token"},
-        None,
-    ]
-
-    result = RagPipelineManageService.list_rag_pipeline_datasources("tenant-1")
-
-    assert result == [datasource_1, datasource_2]
-    assert datasource_1.is_authorized is True
-    assert datasource_2.is_authorized is False
+    service = RagPipelineManageService(lambda _: [item], Credentials(), lambda _: [], lambda **_: [], lambda _: [])
+    result = service.datasources(RequestContext("request", None, "viewer", "tenant"))
+    assert result[0].is_authorized is (not expects_lookup)
+    assert calls == (
+        [
+            {
+                "workspace_id": "tenant",
+                "actor_id": "viewer",
+                "provider": "provider",
+                "plugin_id": "plugin",
+                "credential_id": None,
+            }
+        ]
+        if expects_lookup
+        else []
+    )

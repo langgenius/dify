@@ -1,32 +1,51 @@
 'use client'
 
-import type { VariantProps } from 'class-variance-authority'
 import type * as React from 'react'
-import type { Placement } from '../placement'
+import type { NonNullableVariantProps } from '../internal/variant-props'
 import { Autocomplete as BaseAutocomplete } from '@base-ui/react/autocomplete'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
-import { textControlCompoundFocusClassName } from '../form-control-shared'
+import { insetFocusRingClassName } from '../internal/focus'
+import { textControlGroupClassName } from '../internal/form-control'
 import {
   floatingGroupLabelClassName,
   floatingItemIndicatorClassName,
   floatingPopupAnimationClassName,
   floatingSeparatorClassName,
-} from '../overlay-shared'
-import { parsePlacement } from '../placement'
+  positionerClassName,
+} from '../internal/overlay'
+import { resolveClassName } from '../internal/resolve-class-name'
+
+type AutocompleteActions = BaseAutocomplete.Root.Actions
 
 type AutocompleteProps<ItemValue> = BaseAutocomplete.Root.Props<ItemValue>
+type AutocompleteChangeEventReason = BaseAutocomplete.Root.ChangeEventReason
 type AutocompleteChangeEventDetails = BaseAutocomplete.Root.ChangeEventDetails
+type AutocompleteOpenChangeEventDetails = BaseAutocomplete.Root.OpenChangeEventDetails
+type AutocompleteHighlightEventReason = BaseAutocomplete.Root.HighlightEventReason
+type AutocompleteHighlightEventDetails = BaseAutocomplete.Root.HighlightEventDetails
 type AutocompleteGroupedProps<Items extends readonly { items: readonly unknown[] }[]> = Omit<
   AutocompleteProps<Items[number]['items'][number]>,
   'items'
 > & {
+  /**
+   * Groups of items to display in the list, each with its own `items` array.
+   */
   items: Items
 }
 type AutocompleteFlatProps<ItemValue> = Omit<AutocompleteProps<ItemValue>, 'items'> & {
+  /**
+   * The items to display in the list.
+   */
   items?: readonly ItemValue[]
 }
 
+/**
+ * Groups all parts of an autocomplete for free-form text inputs with suggestions.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Autocomplete](https://base-ui.com/react/components/autocomplete)
+ */
 function Autocomplete<Items extends readonly { items: readonly unknown[] }[]>(
   props: AutocompleteGroupedProps<Items>,
 ): React.JSX.Element
@@ -37,13 +56,25 @@ function Autocomplete(props: AutocompleteProps<unknown>): React.JSX.Element {
 
 const AutocompleteValue = BaseAutocomplete.Value
 const AutocompleteRow = BaseAutocomplete.Row
+/**
+ * Matches items against a query using `Intl.Collator` for robust string matching.
+ */
 const useAutocompleteFilter = BaseAutocomplete.useFilter
-const useAutocompleteFilteredItems = BaseAutocomplete.useFilteredItems
+/**
+ * Returns the internally filtered items.
+ * Treat the result as read-only: it is internal state and may be a shared frozen array.
+ */
+const useAutocompleteFilteredItems: <Value>() => readonly Value[] =
+  BaseAutocomplete.useFilteredItems
 
 type AutocompleteValueProps = BaseAutocomplete.Value.Props
 type AutocompleteRowProps = BaseAutocomplete.Row.Props
 
 type AutocompleteGroupProps<Value = unknown> = Omit<BaseAutocomplete.Group.Props, 'items'> & {
+  /**
+   * The items rendered within this group.
+   * Child `AutocompleteCollection` components use these items.
+   */
   items?: readonly Value[]
 }
 
@@ -55,6 +86,9 @@ type AutocompleteCollectionProps<Value = unknown> = Omit<
   BaseAutocomplete.Collection.Props,
   'children'
 > & {
+  /**
+   * Renders each item of the surrounding group or list.
+   */
   children: (item: Value, index: number) => React.ReactNode
 }
 
@@ -62,39 +96,40 @@ function AutocompleteCollection<Value = unknown>(props: AutocompleteCollectionPr
   return <BaseAutocomplete.Collection {...props} />
 }
 
+// The popup is limited to the available height and lays its parts out in a column, so a status or input
+// sharing it with the list leaves the list to shrink. The popup scrolls only when nothing can.
+// Same layout as `ComboboxPopup`; keep the two local definitions aligned.
 const autocompletePopupClassName = [
-  'w-(--anchor-width) max-w-[min(28rem,var(--available-width))] overflow-hidden rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg outline-hidden',
+  'flex max-h-(--available-height) w-(--anchor-width) max-w-[min(28rem,var(--available-width))] flex-col overflow-x-hidden overflow-y-auto rounded-xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg outline-hidden',
 ]
 
+// Same layout as `ComboboxList`; keep the two local definitions aligned.
 const autocompleteListClassName = [
   'max-h-[min(20rem,var(--available-height))] overflow-y-auto overflow-x-hidden overscroll-contain p-1 outline-hidden scroll-py-1',
   'data-empty:max-h-none data-empty:p-0',
 ]
 
 const autocompleteItemClassName = [
-  'mx-1 flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-lg px-2 py-1.5 text-text-secondary outline-hidden',
-  'hover:bg-state-base-hover-alt hover:text-text-primary',
+  'flex min-h-8 select-none items-center gap-2 rounded-lg px-2 py-1.5 text-text-secondary outline-hidden',
   'data-highlighted:bg-state-base-hover data-highlighted:text-text-primary',
-  'data-disabled:cursor-not-allowed data-disabled:opacity-30 data-disabled:hover:bg-transparent data-disabled:hover:text-text-secondary',
+  'data-disabled:cursor-not-allowed data-disabled:opacity-30',
 ]
 
+// Same layout as `ComboboxInputGroup`: the group owns the horizontal padding and the gap, the input
+// keeps a narrow inset, and the controls have no margins of their own.
 const autocompleteInputGroupVariants = cva(
-  [
-    'group/autocomplete flex w-full min-w-0 items-center border border-transparent bg-components-input-bg-normal text-components-input-text-filled shadow-none outline-hidden transition-[background-color,border-color,box-shadow]',
-    'hover:border-components-input-border-hover hover:bg-components-input-bg-hover',
-    textControlCompoundFocusClassName,
-    'data-focused:border-components-input-border-active data-focused:bg-components-input-bg-active data-focused:shadow-xs',
-    'data-disabled:cursor-not-allowed data-disabled:border-transparent data-disabled:bg-components-input-bg-disabled data-disabled:text-components-input-text-filled-disabled',
-    'data-disabled:hover:border-transparent data-disabled:hover:bg-components-input-bg-disabled',
-    'data-readonly:shadow-none data-readonly:hover:border-transparent data-readonly:hover:bg-components-input-bg-normal',
-    'motion-reduce:transition-none',
-  ],
+  [textControlGroupClassName, 'group/autocomplete items-center gap-0.5'],
   {
     variants: {
+      /**
+       * The height, padding, and corner radius of the group.
+       * Pass the same size to the input and controls inside it.
+       * @default 'medium'
+       */
       size: {
-        small: 'h-6 rounded-md',
-        medium: 'h-8 rounded-lg',
-        large: 'h-9 rounded-[10px]',
+        small: 'min-h-6 rounded-md px-1',
+        medium: 'min-h-8 rounded-lg px-2',
+        large: 'min-h-9 rounded-[10px] px-3',
       },
     },
     defaultVariants: {
@@ -103,8 +138,8 @@ const autocompleteInputGroupVariants = cva(
   },
 )
 
-type AutocompleteInputGroupProps = Omit<BaseAutocomplete.InputGroup.Props, 'className'> &
-  VariantProps<typeof autocompleteInputGroupVariants> & { className?: string }
+type AutocompleteInputGroupProps = BaseAutocomplete.InputGroup.Props &
+  NonNullableVariantProps<typeof autocompleteInputGroupVariants>
 
 function AutocompleteInputGroup({
   className,
@@ -113,7 +148,9 @@ function AutocompleteInputGroup({
 }: AutocompleteInputGroupProps) {
   return (
     <BaseAutocomplete.InputGroup
-      className={cn(autocompleteInputGroupVariants({ size }), className)}
+      className={(state) =>
+        cn(autocompleteInputGroupVariants({ size }), resolveClassName(className, state))
+      }
       {...props}
     />
   )
@@ -121,17 +158,23 @@ function AutocompleteInputGroup({
 
 const autocompleteInputVariants = cva(
   [
-    'w-0 min-w-0 flex-1 appearance-none border-0 bg-transparent text-components-input-text-filled caret-primary-600 outline-hidden',
+    'w-0 min-w-0 flex-1 appearance-none border-0 bg-transparent px-1 text-components-input-text-filled caret-primary-600 outline-hidden',
     'placeholder:text-components-input-text-placeholder',
     'disabled:cursor-not-allowed disabled:text-components-input-text-filled-disabled disabled:placeholder:text-components-input-text-disabled',
-    'data-readonly:cursor-default',
+    'enabled:data-readonly:cursor-default',
   ],
   {
     variants: {
+      // Vertical padding fills the group's min height exactly, so the group never grows past it.
+      /**
+       * The vertical padding and type scale of the input.
+       * Match the size of the surrounding input group.
+       * @default 'medium'
+       */
       size: {
-        small: 'px-2 py-1 system-xs-regular',
-        medium: 'px-3 py-1.75 system-sm-regular',
-        large: 'px-4 py-2 system-md-regular',
+        small: 'py-0.75 system-xs-regular',
+        medium: 'py-1.75 system-sm-regular',
+        large: 'py-1.75 system-md-regular',
       },
     },
     defaultVariants: {
@@ -140,8 +183,8 @@ const autocompleteInputVariants = cva(
   },
 )
 
-type AutocompleteInputProps = Omit<BaseAutocomplete.Input.Props, 'className' | 'size'> &
-  VariantProps<typeof autocompleteInputVariants> & { className?: string }
+type AutocompleteInputProps = Omit<BaseAutocomplete.Input.Props, 'size'> &
+  NonNullableVariantProps<typeof autocompleteInputVariants>
 
 function AutocompleteInput({
   className,
@@ -152,7 +195,9 @@ function AutocompleteInput({
   return (
     <BaseAutocomplete.Input
       autoComplete={autoComplete}
-      className={cn(autocompleteInputVariants({ size }), className)}
+      className={(state) =>
+        cn(autocompleteInputVariants({ size }), resolveClassName(className, state))
+      }
       {...props}
     />
   )
@@ -160,20 +205,24 @@ function AutocompleteInput({
 
 const autocompleteControlVariants = cva(
   [
-    'flex shrink-0 touch-manipulation items-center justify-center rounded-md text-text-tertiary outline-hidden transition-colors',
+    'flex shrink-0 touch-manipulation items-center justify-center rounded-md text-text-tertiary',
     'hover:bg-components-input-bg-hover hover:text-text-secondary focus-visible:bg-components-input-bg-hover focus-visible:text-text-secondary',
-    'focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid',
-    'disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-text-tertiary disabled:focus-visible:bg-transparent disabled:focus-visible:ring-0',
-    'group-data-disabled/autocomplete:cursor-not-allowed group-data-disabled/autocomplete:hover:bg-transparent group-data-disabled/autocomplete:focus-visible:bg-transparent group-data-disabled/autocomplete:focus-visible:ring-0',
-    'group-data-readonly/autocomplete:hidden',
-    'motion-reduce:transition-none',
+    insetFocusRingClassName,
+    'disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-text-tertiary disabled:focus-visible:bg-transparent',
+    'group-data-disabled/autocomplete:cursor-not-allowed group-data-disabled/autocomplete:hover:bg-transparent group-data-disabled/autocomplete:focus-visible:bg-transparent',
+    'data-readonly:not-data-disabled:cursor-default data-readonly:not-data-disabled:hover:bg-transparent data-readonly:not-data-disabled:hover:text-text-tertiary',
   ],
   {
     variants: {
+      /**
+       * The size of the button.
+       * Match the size of the surrounding input group.
+       * @default 'medium'
+       */
       size: {
-        small: 'me-1 size-4',
-        medium: 'me-1.5 size-5',
-        large: 'me-2 size-5',
+        small: 'size-4',
+        medium: 'size-5',
+        large: 'size-5',
       },
     },
     defaultVariants: {
@@ -182,8 +231,8 @@ const autocompleteControlVariants = cva(
   },
 )
 
-type AutocompleteTriggerProps = Omit<BaseAutocomplete.Trigger.Props, 'className'> &
-  VariantProps<typeof autocompleteControlVariants> & { className?: string }
+type AutocompleteTriggerProps = BaseAutocomplete.Trigger.Props &
+  NonNullableVariantProps<typeof autocompleteControlVariants>
 
 function AutocompleteTrigger({
   className,
@@ -199,16 +248,18 @@ function AutocompleteTrigger({
         props['aria-label'] ??
         (props['aria-labelledby'] ? undefined : 'Open autocomplete suggestions')
       }
-      className={cn(autocompleteControlVariants({ size }), className)}
+      className={(state) =>
+        cn(autocompleteControlVariants({ size }), resolveClassName(className, state))
+      }
       {...props}
     >
-      {children ?? <span className="i-ri-arrow-down-s-line size-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-arrow-down-s-line size-4" aria-hidden="true" />}
     </BaseAutocomplete.Trigger>
   )
 }
 
-type AutocompleteClearProps = Omit<BaseAutocomplete.Clear.Props, 'className'> &
-  VariantProps<typeof autocompleteControlVariants> & { className?: string }
+type AutocompleteClearProps = BaseAutocomplete.Clear.Props &
+  NonNullableVariantProps<typeof autocompleteControlVariants>
 
 function AutocompleteClear({
   className,
@@ -223,170 +274,192 @@ function AutocompleteClear({
       aria-label={
         props['aria-label'] ?? (props['aria-labelledby'] ? undefined : 'Clear autocomplete')
       }
-      className={cn(
-        autocompleteControlVariants({ size }),
-        'data-ending-style:opacity-0 data-starting-style:opacity-0',
-        className,
-      )}
+      className={(state) =>
+        cn(
+          autocompleteControlVariants({ size }),
+          'group-data-readonly/autocomplete:hidden data-ending-style:opacity-0 data-starting-style:opacity-0',
+          resolveClassName(className, state),
+        )
+      }
       {...props}
     >
-      {children ?? <span className="i-ri-close-line size-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-close-line size-4" aria-hidden="true" />}
     </BaseAutocomplete.Clear>
   )
 }
 
-type AutocompleteIconProps = Omit<BaseAutocomplete.Icon.Props, 'className'> & {
-  className?: string
-}
+type AutocompleteIconProps = BaseAutocomplete.Icon.Props
 
 function AutocompleteIcon({ className, children, ...props }: AutocompleteIconProps) {
   return (
     <BaseAutocomplete.Icon
-      className={cn('flex shrink-0 items-center text-text-tertiary', className)}
+      className={(state) =>
+        cn('flex shrink-0 items-center text-text-tertiary', resolveClassName(className, state))
+      }
       {...props}
     >
-      {children ?? <span className="i-ri-arrow-down-s-line size-4" aria-hidden="true" />}
+      {children ?? <span className="i-dify-ui-ri-arrow-down-s-line size-4" aria-hidden="true" />}
     </BaseAutocomplete.Icon>
   )
 }
 
-type AutocompleteContentProps = {
-  children: React.ReactNode
-  placement?: Placement
-  sideOffset?: number
-  alignOffset?: number
-  className?: string
-  popupClassName?: string
-  portalProps?: Omit<BaseAutocomplete.Portal.Props, 'children'>
-  positionerProps?: Omit<
-    BaseAutocomplete.Positioner.Props,
-    'children' | 'className' | 'side' | 'align' | 'sideOffset' | 'alignOffset'
-  >
-  popupProps?: Omit<BaseAutocomplete.Popup.Props, 'children' | 'className'>
+const AutocompletePortal = BaseAutocomplete.Portal
+type AutocompletePortalProps = BaseAutocomplete.Portal.Props
+
+type AutocompletePositionerProps = Omit<
+  BaseAutocomplete.Positioner.Props,
+  'align' | 'sideOffset'
+> & {
+  /**
+   * How to align the popup relative to the specified side.
+   * @default 'start'
+   */
+  align?: BaseAutocomplete.Positioner.Props['align']
+  /**
+   * Distance between the anchor and the popup in pixels.
+   * Also accepts a function that returns the distance.
+   * @default 4
+   */
+  sideOffset?: BaseAutocomplete.Positioner.Props['sideOffset']
 }
 
-function AutocompleteContent({
-  children,
-  placement = 'bottom-start',
-  sideOffset = 4,
-  alignOffset = 0,
+function AutocompletePositioner({
   className,
-  popupClassName,
-  portalProps,
-  positionerProps,
-  popupProps,
-}: AutocompleteContentProps) {
-  const { side, align } = parsePlacement(placement)
-
+  align = 'start',
+  sideOffset = 4,
+  ...props
+}: AutocompletePositionerProps) {
   return (
-    <BaseAutocomplete.Portal {...portalProps}>
-      <BaseAutocomplete.Positioner
-        side={side}
-        align={align}
-        sideOffset={sideOffset}
-        alignOffset={alignOffset}
-        className={cn('z-50 outline-hidden', className)}
-        {...positionerProps}
-      >
-        <BaseAutocomplete.Popup
-          className={cn(
-            autocompletePopupClassName,
-            floatingPopupAnimationClassName,
-            popupClassName,
-          )}
-          {...popupProps}
-        >
-          {children}
-        </BaseAutocomplete.Popup>
-      </BaseAutocomplete.Positioner>
-    </BaseAutocomplete.Portal>
+    <BaseAutocomplete.Positioner
+      align={align}
+      sideOffset={sideOffset}
+      className={(state) => cn(positionerClassName, resolveClassName(className, state))}
+      {...props}
+    />
   )
 }
 
-type AutocompleteListProps<Value = unknown> = Omit<
-  BaseAutocomplete.List.Props,
-  'children' | 'className'
-> & {
+type AutocompletePopupProps = BaseAutocomplete.Popup.Props
+
+function AutocompletePopup({ className, ...props }: AutocompletePopupProps) {
+  return (
+    <BaseAutocomplete.Popup
+      className={(state) =>
+        cn(
+          autocompletePopupClassName,
+          floatingPopupAnimationClassName,
+          resolveClassName(className, state),
+        )
+      }
+      {...props}
+    />
+  )
+}
+
+type AutocompleteListProps<Value = unknown> = Omit<BaseAutocomplete.List.Props, 'children'> & {
+  /**
+   * The list content, or a function that renders each item.
+   */
   children?: React.ReactNode | ((item: Value, index: number) => React.ReactNode)
-  className?: string
 }
 
 function AutocompleteList<Value = unknown>({ className, ...props }: AutocompleteListProps<Value>) {
-  return <BaseAutocomplete.List className={cn(autocompleteListClassName, className)} {...props} />
+  return (
+    <BaseAutocomplete.List
+      className={(state) => cn(autocompleteListClassName, resolveClassName(className, state))}
+      {...props}
+    />
+  )
 }
 
-type AutocompleteItemProps<Value = unknown> = Omit<
-  BaseAutocomplete.Item.Props,
-  'className' | 'value'
-> & {
-  className?: string
+type AutocompleteItemProps<Value = unknown> = Omit<BaseAutocomplete.Item.Props, 'value'> & {
+  /**
+   * A unique value that identifies this item.
+   */
   value?: Value
 }
 
 function AutocompleteItem<Value = unknown>({ className, ...props }: AutocompleteItemProps<Value>) {
-  return <BaseAutocomplete.Item className={cn(autocompleteItemClassName, className)} {...props} />
+  return (
+    <BaseAutocomplete.Item
+      className={(state) => cn(autocompleteItemClassName, resolveClassName(className, state))}
+      {...props}
+    />
+  )
 }
 
 type AutocompleteItemTextProps = React.ComponentProps<'span'>
 
+/**
+ * The text label of an item, truncated to fit.
+ * Renders a `<span>` element.
+ */
 function AutocompleteItemText({ className, ...props }: AutocompleteItemTextProps) {
-  return (
-    <span className={cn('min-w-0 grow truncate px-1 system-sm-medium', className)} {...props} />
-  )
+  return <span className={cn('min-w-0 grow truncate system-sm-medium', className)} {...props} />
 }
 
-type AutocompleteGroupLabelProps = Omit<BaseAutocomplete.GroupLabel.Props, 'className'> & {
-  className?: string
-}
+type AutocompleteGroupLabelProps = BaseAutocomplete.GroupLabel.Props
 
+// The list's own padding supplies the rest of the inset, so the label text lines up with the
+// item text.
 function AutocompleteGroupLabel({ className, ...props }: AutocompleteGroupLabelProps) {
   return (
     <BaseAutocomplete.GroupLabel
-      className={cn(floatingGroupLabelClassName, className)}
+      className={(state) =>
+        cn(floatingGroupLabelClassName, 'px-2', resolveClassName(className, state))
+      }
       {...props}
     />
   )
 }
 
-type AutocompleteSeparatorProps = Omit<BaseAutocomplete.Separator.Props, 'className'> & {
-  className?: string
-}
+type AutocompleteSeparatorProps = BaseAutocomplete.Separator.Props
 
 function AutocompleteSeparator({ className, ...props }: AutocompleteSeparatorProps) {
   return (
-    <BaseAutocomplete.Separator className={cn(floatingSeparatorClassName, className)} {...props} />
+    <BaseAutocomplete.Separator
+      className={(state) => cn(floatingSeparatorClassName, resolveClassName(className, state))}
+      {...props}
+    />
   )
 }
 
-type AutocompleteEmptyProps = Omit<BaseAutocomplete.Empty.Props, 'className'> & {
-  className?: string
-}
+type AutocompleteEmptyProps = BaseAutocomplete.Empty.Props
 
 function AutocompleteEmpty({ className, ...props }: AutocompleteEmptyProps) {
   return (
     <BaseAutocomplete.Empty
-      className={cn(
-        'px-3 py-2 system-sm-regular text-text-tertiary empty:h-0 empty:p-0',
-        className,
-      )}
+      className={(state) =>
+        cn(
+          'px-3 py-2 system-sm-regular text-text-tertiary empty:h-0 empty:p-0',
+          resolveClassName(className, state),
+        )
+      }
       {...props}
     />
   )
 }
 
-type AutocompleteStatusProps = Omit<BaseAutocomplete.Status.Props, 'className'> & {
-  className?: string
-}
+type AutocompleteStatusProps = BaseAutocomplete.Status.Props
 
 function AutocompleteStatus({ className, ...props }: AutocompleteStatusProps) {
   return (
     <BaseAutocomplete.Status
-      className={cn('px-3 py-2 system-sm-regular text-text-tertiary', className)}
+      className={(state) =>
+        cn(
+          'px-3 py-2 system-sm-regular text-text-tertiary empty:p-0',
+          resolveClassName(className, state),
+        )
+      }
       {...props}
     />
   )
 }
 
+/**
+ * A trailing icon at the end of an item, an arrow by default.
+ * Renders a `<span>` element.
+ */
 function AutocompleteItemIndicator({
   className,
   children,
@@ -394,7 +467,12 @@ function AutocompleteItemIndicator({
 }: AutocompleteItemIndicatorProps) {
   return (
     <span className={cn(floatingItemIndicatorClassName, className)} {...props}>
-      {children ?? <span className="i-ri-arrow-right-line size-4" aria-hidden="true" />}
+      {children ?? (
+        <span
+          className="i-dify-ui-ri-arrow-right-line size-4 [&:dir(rtl)]:-scale-x-100"
+          aria-hidden="true"
+        />
+      )}
     </span>
   )
 }
@@ -405,7 +483,6 @@ export {
   Autocomplete,
   AutocompleteClear,
   AutocompleteCollection,
-  AutocompleteContent,
   AutocompleteEmpty,
   AutocompleteGroup,
   AutocompleteGroupLabel,
@@ -416,6 +493,9 @@ export {
   AutocompleteItemIndicator,
   AutocompleteItemText,
   AutocompleteList,
+  AutocompletePopup,
+  AutocompletePortal,
+  AutocompletePositioner,
   AutocompleteRow,
   AutocompleteSeparator,
   AutocompleteStatus,
@@ -426,15 +506,18 @@ export {
 }
 
 export type {
+  AutocompleteActions,
   AutocompleteChangeEventDetails,
+  AutocompleteChangeEventReason,
   AutocompleteClearProps,
   AutocompleteCollectionProps,
-  AutocompleteContentProps,
   AutocompleteEmptyProps,
   AutocompleteFlatProps,
   AutocompleteGroupedProps,
   AutocompleteGroupLabelProps,
   AutocompleteGroupProps,
+  AutocompleteHighlightEventDetails,
+  AutocompleteHighlightEventReason,
   AutocompleteIconProps,
   AutocompleteInputGroupProps,
   AutocompleteInputProps,
@@ -442,6 +525,10 @@ export type {
   AutocompleteItemProps,
   AutocompleteItemTextProps,
   AutocompleteListProps,
+  AutocompleteOpenChangeEventDetails,
+  AutocompletePopupProps,
+  AutocompletePortalProps,
+  AutocompletePositionerProps,
   AutocompleteProps,
   AutocompleteRowProps,
   AutocompleteSeparatorProps,

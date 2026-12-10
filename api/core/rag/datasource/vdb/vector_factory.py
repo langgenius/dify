@@ -2,6 +2,7 @@ import base64
 import logging
 import time
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from typing import Any, override
 
 from sqlalchemy import select
@@ -20,7 +21,7 @@ from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from extensions.otel import trace_span
 from graphon.model_runtime.entities.model_entities import ModelType
-from models.dataset import Dataset, Whitelist
+from models.dataset import Dataset
 from models.model import UploadFile
 
 logger = logging.getLogger(__name__)
@@ -28,7 +29,16 @@ logger = logging.getLogger(__name__)
 
 class AbstractVectorFactory(ABC):
     @abstractmethod
-    def init_vector(self, dataset: Dataset, attributes: list, embeddings: Embeddings) -> BaseVector:
+    def init_vector(
+        self, dataset: Dataset, attributes: list[str], embeddings: Embeddings, *, session: Session | None
+    ) -> BaseVector:
+        """Initialize the backend using the caller's session for metadata reads.
+
+        ``None`` is used by callers that initialize a resolved vector backend
+        outside their database transaction; backend-specific legacy reads may
+        still use their own session in that case. A supplied session belongs to
+        the caller and must not be committed, rolled back, or closed here.
+        """
         raise NotImplementedError
 
     @staticmethod
@@ -83,6 +93,12 @@ class _LazyEmbeddings(Embeddings):
 
     @override
     def embed_query(self, text: str) -> list[float]:
+        provider = self._dataset.embedding_model_provider
+        model_name = self._dataset.embedding_model
+        if provider and model_name:
+            cached_embedding = CacheEmbedding.get_cached_query_embedding(provider, model_name, text)
+            if cached_embedding is not None:
+                return cached_embedding
         return self._ensure().embed_query(text)
 
     @override
@@ -99,7 +115,24 @@ class _LazyEmbeddings(Embeddings):
 
 
 class Vector:
-    def __init__(self, dataset: Dataset, attributes: list | None = None, *, session: Session):
+    def __init__(
+        self,
+        dataset: Dataset,
+        attributes: list[str] | None = None,
+        *,
+        session: Session | None,
+        vector_type: str | None = None,
+        embeddings: Embeddings | None = None,
+    ) -> None:
+        """Initialize this dataset's vector processor and embedding dependency.
+
+        ``dataset`` must be loaded. ``attributes=None`` selects the default metadata projection;
+        ``vector_type=None`` requires a session and resolves the backend from the dataset/configuration.
+        A supplied embedding adapter is used as-is; otherwise the dataset-backed lazy loader defers
+        model materialization until an embed method is called. On success, the selected factory has
+        initialized the processor with these dependencies. Raises ``ValueError`` when type resolution
+        needs a missing session; factory-loading errors propagate unchanged.
+        """
         if attributes is None:
             # `is_summary` and `original_chunk_id` are stored on summary vectors
             # by `SummaryIndexService` and read back by `RetrievalService` to
@@ -119,39 +152,51 @@ class Vector:
                 "original_chunk_id",
             ]
         self._dataset = dataset
-        # Use a lazy proxy so cleanup paths (delete_by_ids / delete / text_exists)
+        # Use a lazy proxy by default so cleanup paths (delete_by_ids / delete / text_exists)
         # never transitively trigger billing API calls during ``Vector(dataset, session=...)``
-        # construction. The real embedding model is materialized only when an
-        # ``embed_*`` method is actually invoked (i.e. create / search paths).
-        self._embeddings: Embeddings = _LazyEmbeddings(dataset)
+        # construction. An explicitly supplied adapter is retained without materializing a model.
+        self._embeddings: Embeddings = embeddings if embeddings is not None else _LazyEmbeddings(dataset)
         self._attributes = attributes
         self._session = session
-        self._vector_processor = self._init_vector(session=session)
+        if vector_type is not None:
+            self._vector_processor = self.get_vector_factory(vector_type)().init_vector(
+                dataset, self._attributes, self._embeddings, session=session
+            )
+        else:
+            if session is None:
+                raise ValueError("A resolved vector type is required without a database session")
+            self._vector_processor = self._init_vector(
+                session=session,
+                vector_store=dify_config.VECTOR_STORE,
+                whitelist_enabled=dify_config.VECTOR_STORE_WHITELIST_ENABLE is True,
+            )
 
     @staticmethod
-    def resolve_vector_type(dataset: Dataset, *, session: Session) -> str:
-        vector_type = dify_config.VECTOR_STORE
+    def resolve_vector_type(
+        dataset: Dataset, *, session: Session, vector_store: str | None, whitelist_enabled: bool
+    ) -> str:
+        """Resolve the dataset route in the caller's session or raise if no backend is configured."""
+        from repositories.knowledge.dataset_read_repository import resolve_dataset_vector_type
 
-        if dataset.index_struct_dict:
-            vector_type = dataset.index_struct_dict["type"]
-        else:
-            if dify_config.VECTOR_STORE_WHITELIST_ENABLE:
-                stmt = select(Whitelist).where(
-                    Whitelist.tenant_id == dataset.tenant_id, Whitelist.category == "vector_db"
-                )
-                whitelist = session.scalars(stmt).one_or_none()
-                if whitelist:
-                    vector_type = VectorType.TIDB_ON_QDRANT
+        return resolve_dataset_vector_type(
+            dataset, session=session, vector_store=vector_store, whitelist_enabled=whitelist_enabled
+        )
 
-        if not vector_type:
-            raise ValueError("Vector store must be specified.")
-
-        return vector_type
-
-    def _init_vector(self, *, session: Session) -> BaseVector:
-        vector_type = self.resolve_vector_type(self._dataset, session=session)
+    def _init_vector(
+        self,
+        *,
+        session: Session,
+        vector_store: str | None,
+        whitelist_enabled: bool,
+    ) -> BaseVector:
+        vector_type = self.resolve_vector_type(
+            self._dataset,
+            session=session,
+            vector_store=vector_store,
+            whitelist_enabled=whitelist_enabled,
+        )
         vector_factory_cls = self.get_vector_factory(vector_type)
-        return vector_factory_cls().init_vector(self._dataset, self._attributes, self._embeddings)
+        return vector_factory_cls().init_vector(self._dataset, self._attributes, self._embeddings, session=session)
 
     @staticmethod
     def get_vector_factory(vector_type: str) -> type[AbstractVectorFactory]:
@@ -174,7 +219,7 @@ class Vector:
             start = time.time()
             logger.info("start embedding %s texts %s", len(texts), start)
             batch_size = 1000
-            total_batches = len(texts) + batch_size - 1
+            total_batches = (len(texts) + batch_size - 1) // batch_size
             for i in range(0, len(texts), batch_size):
                 batch = texts[i : i + batch_size]
                 batch_start = time.time()
@@ -186,31 +231,60 @@ class Vector:
                 self._vector_processor.create(texts=batch, embeddings=batch_embeddings, **kwargs)
             logger.info("Embedding %s texts took %s s", len(texts), time.time() - start)
 
-    def create_multimodal(self, file_documents: list | None = None, **kwargs):
+    def create_multimodal(
+        self,
+        file_documents: list | None = None,
+        *,
+        upload_file_keys: Mapping[str, str] | None = None,
+        **kwargs,
+    ):
         if file_documents:
+            deduplicated_documents: list[Document] = []
+            seen_attachment_ids: set[str] = set()
+            for document in file_documents:
+                attachment_id = str(document.metadata["doc_id"])
+                if attachment_id in seen_attachment_ids:
+                    continue
+                seen_attachment_ids.add(attachment_id)
+                deduplicated_documents.append(document)
+            # Attachment vectors use the physical upload id as their
+            # dataset-wide identity. A segment can therefore publish an id
+            # that another segment (or a prior enable attempt) already wrote.
+            # Reuse the backend existence check before embedding and inserting
+            # so providers with insert-only create methods remain idempotent.
+            file_documents = self._filter_duplicate_texts(deduplicated_documents)
+            if not file_documents:
+                return
             start = time.time()
             logger.info("start embedding %s files %s", len(file_documents), start)
             batch_size = 1000
-            total_batches = len(file_documents) + batch_size - 1
+            total_batches = (len(file_documents) + batch_size - 1) // batch_size
             for i in range(0, len(file_documents), batch_size):
                 batch = file_documents[i : i + batch_size]
                 batch_start = time.time()
                 logger.info("Processing batch %s/%s (%s files)", i // batch_size + 1, total_batches, len(batch))
 
                 # Batch query all upload files to avoid N+1 queries
-                attachment_ids = [doc.metadata["doc_id"] for doc in batch]
-                stmt = select(UploadFile).where(UploadFile.id.in_(attachment_ids))
-                upload_files = self._session.scalars(stmt).all()
-                upload_file_map = {str(f.id): f for f in upload_files}
+                attachment_ids = [str(doc.metadata["doc_id"]) for doc in batch]
+                file_keys: Mapping[str, str]
+                if upload_file_keys is None:
+                    if self._session is None:
+                        raise ValueError("Upload files must be loaded before indexing without a database session")
+                    stmt = select(UploadFile).where(
+                        UploadFile.id.in_(attachment_ids), UploadFile.tenant_id == self._dataset.tenant_id
+                    )
+                    file_keys = {str(f.id): f.key for f in self._session.scalars(stmt).all()}
+                else:
+                    file_keys = upload_file_keys
 
                 file_base64_list = []
                 real_batch = []
                 for document in batch:
-                    attachment_id = document.metadata["doc_id"]
+                    attachment_id = str(document.metadata["doc_id"])
                     doc_type = document.metadata["doc_type"]
-                    upload_file = upload_file_map.get(attachment_id)
-                    if upload_file:
-                        blob = storage.load_once(upload_file.key)
+                    file_key = file_keys.get(attachment_id)
+                    if file_key is not None:
+                        blob = storage.load_once(file_key)
                         file_base64_str = base64.b64encode(blob).decode()
                         file_base64_list.append(
                             {
@@ -220,11 +294,28 @@ class Vector:
                             }
                         )
                         real_batch.append(document)
+                if not real_batch:
+                    continue
                 batch_embeddings = self._embeddings.embed_multimodal_documents(file_base64_list)
                 logger.info(
                     "Embedding batch %s/%s took %s s", i // batch_size + 1, total_batches, time.time() - batch_start
                 )
-                self._vector_processor.create(texts=real_batch, embeddings=batch_embeddings, **kwargs)
+                # Attachment vectors are physically shared by every current
+                # binding in the dataset. Persist the physical attachment ID
+                # as their canonical document identity instead of leaking the
+                # logical document that happened to publish the vector first.
+                backend_batch = [
+                    document.model_copy(
+                        update={
+                            "metadata": {
+                                **document.metadata,
+                                "document_id": str(document.metadata["doc_id"]),
+                            }
+                        }
+                    )
+                    for document in real_batch
+                ]
+                self._vector_processor.create(texts=backend_batch, embeddings=batch_embeddings, **kwargs)
             logger.info("Embedding %s files took %s s", len(file_documents), time.time() - start)
 
     def add_texts(self, documents: list[Document], **kwargs):
@@ -257,12 +348,9 @@ class Vector:
     def _search_by_vector_traced(self, query_vector: list[float], **kwargs) -> list[Document]:
         return self._vector_processor.search_by_vector(query_vector, **kwargs)
 
-    def search_by_file(self, file_id: str, **kwargs: Any) -> list[Document]:
-        upload_file: UploadFile | None = self._session.get(UploadFile, file_id)
-
-        if not upload_file:
-            return []
-        blob = storage.load_once(upload_file.key)
+    def search_by_file(self, *, file_id: str, file_key: str, **kwargs: Any) -> list[Document]:
+        """Search with an attachment resolved and authorized before provider I/O."""
+        blob = storage.load_once(file_key)
         file_base64_str = base64.b64encode(blob).decode()
         multimodal_vector = self._embeddings.embed_multimodal_query(
             {

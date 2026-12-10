@@ -1,18 +1,16 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   isExpand: boolean
   onExpandChange: (isExpand: boolean) => void
-}>
+}
 
-const ExpandBtn: FC<Props> = ({ isExpand, onExpandChange }) => {
-  const { t } = useTranslation()
+const ExpandBtn = ({ isExpand, onExpandChange }: Props) => {
+  const { t } = useTranslation(['share'])
   const handleToggle = useCallback(() => {
     onExpandChange(!isExpand)
   }, [isExpand, onExpandChange])
@@ -32,4 +30,4 @@ const ExpandBtn: FC<Props> = ({ isExpand, onExpandChange }) => {
     </IconButton>
   )
 }
-export default React.memo(ExpandBtn)
+export default memo(ExpandBtn)

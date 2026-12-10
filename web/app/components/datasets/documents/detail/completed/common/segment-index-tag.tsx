@@ -1,8 +1,5 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
-import { useMemo } from 'react'
-import { Chunk } from '@/app/components/base/icons/src/vender/knowledge'
+import { memo, useMemo } from 'react'
 
 type ISegmentIndexTagProps = {
   positionId?: string | number
@@ -13,29 +10,35 @@ type ISegmentIndexTagProps = {
   labelClassName?: string
 }
 
-export const SegmentIndexTag: FC<ISegmentIndexTagProps> = ({
+export const SegmentIndexTag = ({
   positionId,
   label,
   className,
   labelPrefix = 'Chunk',
   iconClassName,
   labelClassName,
-}) => {
+}: ISegmentIndexTagProps) => {
   const localPositionId = useMemo(() => {
     const positionIdStr = String(positionId)
     if (positionIdStr.length >= 2) return `${labelPrefix}-${positionId}`
     return `${labelPrefix}-${positionIdStr.padStart(2, '0')}`
   }, [positionId, labelPrefix])
   return (
-    <div className={cn('flex items-center', className)}>
-      <Chunk className={cn('mr-0.5 size-3 p-px text-text-tertiary', iconClassName)} />
-      <div className={cn('system-xs-medium text-text-tertiary', labelClassName)}>
+    <span className={cn('flex items-center', className)}>
+      <span
+        aria-hidden
+        className={cn(
+          'me-0.5 i-custom-vender-knowledge-chunk size-3 [mask-clip:content-box] [mask-origin:content-box] p-px text-text-tertiary',
+          iconClassName,
+        )}
+      />
+      <span className={cn('system-xs-medium text-text-tertiary', labelClassName)}>
         {label || localPositionId}
-      </div>
-    </div>
+      </span>
+    </span>
   )
 }
 
 SegmentIndexTag.displayName = 'SegmentIndexTag'
 
-export default React.memo(SegmentIndexTag)
+export default memo(SegmentIndexTag)

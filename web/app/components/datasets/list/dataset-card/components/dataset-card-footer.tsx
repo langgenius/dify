@@ -1,20 +1,30 @@
-import type { DataSet } from '@/models/datasets'
-import { cn } from '@langgenius/dify-ui/cn'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiFileTextFill, RiRobot2Fill } from '@remixicon/react'
-import * as React from 'react'
-import { useMemo } from 'react'
+import type { DatasetCardItem } from '../types'
+import { Button } from '@langgenius/dify-ui/button'
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@langgenius/dify-ui/popover'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  KnowledgeCardFooter,
+  KnowledgeCardFooterSeparator,
+  KnowledgeCardFooterText,
+  KnowledgeCardStat,
+} from '@/app/components/base/knowledge-card'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 
 const EXTERNAL_PROVIDER = 'external'
 
 type DatasetCardFooterProps = {
-  dataset: DataSet
+  dataset: DatasetCardItem
 }
 
 const DatasetCardFooter = ({ dataset }: DatasetCardFooterProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'dataset'])
   const { formatTimeFromNow } = useFormatTimeFromNow()
   const isExternalProvider = dataset.provider === EXTERNAL_PROVIDER
 
@@ -25,7 +35,7 @@ const DatasetCardFooter = ({ dataset }: DatasetCardFooterProps) => {
     return `${dataset.document_count}`
   }, [dataset.document_count, dataset.total_available_documents])
 
-  const documentCountTooltip = useMemo(() => {
+  const documentCountDescription = useMemo(() => {
     const availableDocCount = dataset.total_available_documents ?? 0
     if (availableDocCount < dataset.document_count)
       return t(($) => $.partialEnabled, {
@@ -36,43 +46,57 @@ const DatasetCardFooter = ({ dataset }: DatasetCardFooterProps) => {
     return t(($) => $.docAllEnabled, { ns: 'dataset', count: availableDocCount })
   }, [t, dataset.document_count, dataset.total_available_documents])
 
+  const updatedText = `${t(($) => $.updated, { ns: 'dataset' })} ${formatTimeFromNow(dataset.updated_at * 1000)}`
+
   return (
-    <div
-      className={cn(
-        'flex items-center gap-x-3 px-4 pt-2 pb-3 text-text-tertiary',
-        !dataset.embedding_available && 'opacity-30',
-      )}
-    >
-      <Tooltip>
-        <TooltipTrigger
+    <KnowledgeCardFooter>
+      <Popover>
+        <PopoverTrigger
           render={
-            <div className="flex items-center gap-x-1">
-              <RiFileTextFill className="size-3 text-text-quaternary" />
-              <span className="system-xs-medium">{documentCount}</span>
-            </div>
+            <Button
+              variant="ghost"
+              size="small"
+              className="relative -mx-1 -my-1 min-w-6 shrink-0 px-1 text-text-tertiary"
+            />
           }
-        />
-        <TooltipContent>{documentCountTooltip}</TooltipContent>
-      </Tooltip>
+        >
+          <KnowledgeCardStat icon="i-ri-file-text-fill">{documentCount}</KnowledgeCardStat>
+          <span className="sr-only">{t(($) => $['datasetMenus.documents'], { ns: 'common' })}</span>
+        </PopoverTrigger>
+        <PopoverContent className="p-3">
+          <PopoverTitle className="system-xs-medium text-text-primary">
+            {t(($) => $['datasetMenus.documents'], { ns: 'common' })}
+          </PopoverTitle>
+          <PopoverDescription className="system-xs-regular text-text-secondary">
+            {documentCountDescription}
+          </PopoverDescription>
+        </PopoverContent>
+      </Popover>
       {!isExternalProvider && (
-        <Tooltip>
-          <TooltipTrigger
+        <Popover>
+          <PopoverTrigger
             render={
-              <div className="flex items-center gap-x-1">
-                <RiRobot2Fill className="size-3 text-text-quaternary" />
-                <span className="system-xs-medium">{dataset.app_count}</span>
-              </div>
+              <Button
+                variant="ghost"
+                size="small"
+                className="relative -mx-1 -my-1 min-w-6 shrink-0 px-1 text-text-tertiary"
+              />
             }
-          />
-          <TooltipContent>
-            {`${dataset.app_count} ${t(($) => $.appCount, { ns: 'dataset' })}`}
-          </TooltipContent>
-        </Tooltip>
+          >
+            <KnowledgeCardStat icon="i-ri-robot-2-fill">{dataset.app_count}</KnowledgeCardStat>
+            <span className="sr-only">{t(($) => $.appCount, { ns: 'dataset' })}</span>
+          </PopoverTrigger>
+          <PopoverContent className="p-3">
+            <PopoverTitle className="system-xs-regular text-text-secondary">
+              {`${dataset.app_count} ${t(($) => $.appCount, { ns: 'dataset' })}`}
+            </PopoverTitle>
+          </PopoverContent>
+        </Popover>
       )}
-      <span className="system-xs-regular text-divider-deep">/</span>
-      <span className="system-xs-regular">{`${t(($) => $.updated, { ns: 'dataset' })} ${formatTimeFromNow(dataset.updated_at * 1000)}`}</span>
-    </div>
+      <KnowledgeCardFooterSeparator />
+      <KnowledgeCardFooterText>{updatedText}</KnowledgeCardFooterText>
+    </KnowledgeCardFooter>
   )
 }
 
-export default React.memo(DatasetCardFooter)
+export default memo(DatasetCardFooter)

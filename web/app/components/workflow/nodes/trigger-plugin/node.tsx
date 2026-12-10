@@ -1,15 +1,14 @@
-import type { FC } from 'react'
 import type { PluginTriggerNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import * as React from 'react'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import NodeStatus, { NodeStatusEnum } from '@/app/components/base/node-status'
+import NodeStatus from '@/app/components/base/node-status'
+import { NodeStatusEnum } from '@/app/components/base/node-status/types'
 import { InstallPluginButton } from '@/app/components/workflow/nodes/_base/components/install-plugin-button'
 import { useNodePluginInstallation } from '../../hooks/use-node-plugin-installation'
 import useConfig from './use-config'
 
-const formatConfigValue = (rawValue: any): string => {
+const formatConfigValue = (rawValue: unknown): string => {
   if (rawValue === null || rawValue === undefined) return ''
 
   if (typeof rawValue === 'string' || typeof rawValue === 'number' || typeof rawValue === 'boolean')
@@ -18,7 +17,7 @@ const formatConfigValue = (rawValue: any): string => {
   if (Array.isArray(rawValue)) return rawValue.join('.')
 
   if (typeof rawValue === 'object') {
-    const { value } = rawValue as { value?: any }
+    const { value } = rawValue as { value?: unknown }
     if (value === null || value === undefined) return ''
     if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
       return String(value)
@@ -33,7 +32,7 @@ const formatConfigValue = (rawValue: any): string => {
   return ''
 }
 
-const Node: FC<NodeProps<PluginTriggerNodeType>> = ({ id, data }) => {
+const Node = ({ id, data }: NodeProps<PluginTriggerNodeType>) => {
   const { subscriptions } = useConfig(id, data)
   const { config = {}, subscription_id } = data
   const configKeys = Object.keys(config)
@@ -41,7 +40,7 @@ const Node: FC<NodeProps<PluginTriggerNodeType>> = ({ id, data }) => {
     useNodePluginInstallation(data)
   const showInstallButton = !isChecking && isMissing && canInstall && uniqueIdentifier
 
-  const { t } = useTranslation()
+  const { t } = useTranslation(['pluginTrigger'])
 
   const isValidSubscription = useMemo(() => {
     return subscription_id && subscriptions?.some((sub) => sub.id === subscription_id)
@@ -50,14 +49,14 @@ const Node: FC<NodeProps<PluginTriggerNodeType>> = ({ id, data }) => {
   return (
     <div className="relative mb-1 px-3 py-1">
       {showInstallButton && (
-        <div className="pointer-events-auto absolute -top-8 right-3 z-40">
+        <div className="pointer-events-auto absolute inset-e-3 -top-8 z-40">
           <InstallPluginButton
             size="small"
             extraIdentifiers={
               [data.plugin_id, data.provider_id, data.provider_name].filter(Boolean) as string[]
             }
             className="font-medium! text-text-accent!"
-            uniqueIdentifier={uniqueIdentifier!}
+            uniqueIdentifier={uniqueIdentifier}
             onSuccess={onInstallSuccess}
           />
         </div>
@@ -83,7 +82,7 @@ const Node: FC<NodeProps<PluginTriggerNodeType>> = ({ id, data }) => {
               </div>
               <div
                 title={formatConfigValue(config[key])}
-                className="w-0 shrink-0 grow truncate text-right text-xs font-normal text-text-secondary"
+                className="w-0 shrink-0 grow truncate text-end text-xs font-normal text-text-secondary"
               >
                 {(() => {
                   const displayValue = formatConfigValue(config[key])
@@ -98,4 +97,4 @@ const Node: FC<NodeProps<PluginTriggerNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Node)
+export default memo(Node)

@@ -1,11 +1,11 @@
-import type { RelatedAppResponse } from '@/models/datasets'
-import * as React from 'react'
+import type { RelatedAppListResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import { memo } from 'react'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
 import ApiAccess from './api-access'
 import Statistics from './statistics'
 
 type IExtraInfoProps = {
-  relatedApps?: RelatedAppResponse
+  relatedApps?: RelatedAppListResponse
   documentCount?: number
   expand: boolean
 }
@@ -23,4 +23,4 @@ const ExtraInfo = ({ relatedApps, documentCount, expand }: IExtraInfoProps) => {
   )
 }
 
-export default React.memo(ExtraInfo)
+export default memo(ExtraInfo)

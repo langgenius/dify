@@ -1,5 +1,7 @@
 'use client'
 
+import type { Subject as ApiSubject } from '@dify/contracts/enterprise/types.gen'
+import type { InfiniteData } from '@tanstack/react-query'
 import type { AccessControlSubjects } from '../specific-groups-or-members'
 import type {
   AccessControlGroup,
@@ -16,15 +18,50 @@ import {
   ScrollAreaThumb,
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
-import { useDebounce } from 'ahooks'
+import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Loading from '@/app/components/base/loading'
 import { SearchInput } from '@/app/components/base/search-input'
 import { SubjectType } from '@/models/access-control'
-import { useSearchForWhiteListCandidates } from '@/service/access-control'
+import { consoleQuery } from '@/service/console'
+import { toAccessControlAccount } from '../whitelist-subjects'
 import { SelectedGroupsBreadcrumb } from './breadcrumb'
 import { SubjectItem } from './subject-item'
+
+function selectCandidate(subject: ApiSubject): Subject[] {
+  if (!subject.subjectId) return []
+  if (subject.subjectType === SubjectType.GROUP) {
+    const group = subject.groupData
+    if (!group?.id || !group.name) return []
+    return [
+      {
+        subjectId: subject.subjectId,
+        subjectType: SubjectType.GROUP,
+        groupData: { id: group.id, name: group.name, groupSize: group.groupSize ?? 0 },
+      },
+    ]
+  }
+  if (subject.subjectType === SubjectType.ACCOUNT) {
+    const accountData = toAccessControlAccount(subject.accountData)
+    if (!accountData) return []
+    return [{ subjectId: subject.subjectId, subjectType: SubjectType.ACCOUNT, accountData }]
+  }
+  return []
+}
+
+function selectCandidatePages<TPage extends { subjects?: ApiSubject[] }>(
+  data: InfiniteData<TPage, number>,
+) {
+  return {
+    ...data,
+    pages: data.pages.map((page) => ({
+      ...page,
+      subjects: (page.subjects ?? []).flatMap(selectCandidate),
+    })),
+  }
+}
 
 type AddMemberOrGroupDialogProps = {
   subjects: AccessControlSubjects
@@ -35,7 +72,7 @@ export default function AddMemberOrGroupDialog({
   subjects: selectedAccessSubjects,
   onChange,
 }: AddMemberOrGroupDialogProps) {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['app', 'common'])
   const [open, setOpen] = useState(false)
   const [keyword, setKeyword] = useState('')
   const [selectedGroupsForBreadcrumb, setSelectedGroupsForBreadcrumb] = useState<
@@ -43,14 +80,27 @@ export default function AddMemberOrGroupDialog({
   >([])
   const scrollRootRef = useRef<HTMLDivElement>(null)
   const anchorRef = useRef<HTMLDivElement>(null)
-  const debouncedKeyword = useDebounce(keyword, { wait: 500 })
+  const debouncedKeyword = useDebouncedValue(keyword, 500)
   const lastAvailableGroup = selectedGroupsForBreadcrumb[selectedGroupsForBreadcrumb.length - 1]
-  const { isLoading, isFetchingNextPage, fetchNextPage, data } = useSearchForWhiteListCandidates(
-    { keyword: debouncedKeyword, groupId: lastAvailableGroup?.id, resultsPerPage: 10 },
-    open,
+  const { isLoading, isFetchingNextPage, fetchNextPage, data } = useInfiniteQuery(
+    consoleQuery.enterprise.webAppAuth.searchForWhilteListCandidates.infiniteOptions({
+      input: (pageNumber: number) => ({
+        query: {
+          keyword: debouncedKeyword || undefined,
+          groupId: lastAvailableGroup?.id,
+          resultsPerPage: 10,
+          pageNumber,
+        },
+      }),
+      initialPageParam: 1,
+      getNextPageParam: (lastPage, _pages, lastPageParam) =>
+        lastPage.hasMore ? (lastPage.currPage ?? lastPageParam) + 1 : undefined,
+      select: selectCandidatePages,
+      enabled: open,
+    }),
   )
   const pages = data?.pages ?? []
-  const candidates = pages.flatMap((page) => page.subjects ?? [])
+  const candidates = pages.flatMap((page) => page.subjects)
   const hasResults = pages.length > 0 && candidates.length > 0
   const shouldShowBreadcrumb = hasResults || selectedGroupsForBreadcrumb.length > 0
   const hasMore = pages[pages.length - 1]?.hasMore ?? false
@@ -113,11 +163,7 @@ export default function AddMemberOrGroupDialog({
       ? selectedAccessSubjects.groups.some((group) => group.id === subject.subjectId)
       : selectedAccessSubjects.members.some((member) => member.id === subject.subjectId)
 
-  const statusText = isLoading
-    ? t(($) => $.loading, { ns: 'common' })
-    : hasResults
-      ? null
-      : noResultLabel
+  const statusText = hasResults ? null : noResultLabel
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
@@ -135,16 +181,18 @@ export default function AddMemberOrGroupDialog({
         }
       />
       <PopoverContent
-        placement="bottom-end"
+        align="end"
         alignOffset={300}
-        popupClassName="relative flex max-h-[400px] w-[400px] flex-col overflow-hidden bg-components-panel-bg-blur p-0 backdrop-blur-[5px]"
+        className="relative w-100 overflow-hidden bg-components-panel-bg-blur p-0 backdrop-blur-[5px]"
+        onClick={(event) => event.stopPropagation()}
       >
         <PopoverTitle className="sr-only">{searchLabel}</PopoverTitle>
-        <ScrollArea className="relative min-h-0 flex-1 overflow-hidden">
+        <ScrollArea className="max-h-100 overflow-hidden">
           <ScrollAreaViewport
             ref={scrollRootRef}
             role="region"
             aria-label={searchLabel}
+            className="max-h-100 overscroll-contain"
             style={{ overflowX: 'hidden' }}
           >
             <ScrollAreaContent style={{ minWidth: 0 }}>
@@ -157,12 +205,10 @@ export default function AddMemberOrGroupDialog({
                 />
               </div>
               {shouldShowBreadcrumb && (
-                <div className="flex h-7 items-center px-2 py-0.5">
-                  <SelectedGroupsBreadcrumb
-                    groups={selectedGroupsForBreadcrumb}
-                    onChange={setSelectedGroupsForBreadcrumb}
-                  />
-                </div>
+                <SelectedGroupsBreadcrumb
+                  groups={selectedGroupsForBreadcrumb}
+                  onChange={setSelectedGroupsForBreadcrumb}
+                />
               )}
               {hasResults && (
                 <ul className="p-1">
@@ -184,21 +230,30 @@ export default function AddMemberOrGroupDialog({
                 aria-live="polite"
                 aria-atomic="true"
                 className={
-                  statusText ? 'flex min-h-7 items-center justify-center px-2 py-0.5' : 'h-0'
+                  isLoading || statusText
+                    ? 'flex min-h-7 items-center justify-center px-2 py-0.5 system-sm-regular text-text-tertiary'
+                    : 'h-0'
                 }
               >
                 {isLoading ? (
                   <>
-                    <span className="sr-only">{statusText}</span>
-                    <div className="w-full" aria-hidden="true">
-                      <Loading />
-                    </div>
+                    <SpinnerIcon />
+                    <span className="sr-only">{t(($) => $.loading, { ns: 'common' })}</span>
                   </>
                 ) : (
-                  statusText
+                  <>
+                    {statusText}
+                    {isFetchingNextPage && (
+                      <span className="sr-only">{t(($) => $.loading, { ns: 'common' })}</span>
+                    )}
+                  </>
                 )}
               </div>
-              {isFetchingNextPage && <Loading />}
+              {isFetchingNextPage && (
+                <div className="flex w-full justify-center">
+                  <SpinnerIcon />
+                </div>
+              )}
               <div ref={anchorRef} className="h-0" />
             </ScrollAreaContent>
           </ScrollAreaViewport>

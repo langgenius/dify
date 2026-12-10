@@ -8,6 +8,7 @@ import type {
   CollaborationUpdate,
   CursorPosition,
   GraphReloadRequest,
+  JoinFailure,
   NodePanelPresenceMap,
   NodePanelPresenceUser,
   OnlineUser,
@@ -20,8 +21,37 @@ import type {
 import type { CRDTProvider } from './crdt-provider'
 import { cloneDeep } from 'es-toolkit/object'
 import { isEqual } from 'es-toolkit/predicate'
+import { v4 as uuid4 } from 'uuid'
+import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { EventEmitter } from './event-emitter'
-import { emitWithAuthGuard, isDefaultSocketUrl, webSocketClient } from './websocket-manager'
+import {
+  emitWithAuthGuard,
+  isDefaultSocketUrl,
+  isUnauthorizedAck,
+  webSocketClient,
+} from './websocket-manager'
+
+const externalAgentSingleRunFields = new Set([
+  '_singleRunningStatus',
+  '_isSingleRun',
+  '_externalSingleRunExecutionId',
+  '_externalSingleRunCreatedAt',
+])
+
+function getLocalNodeDataEntries(data: Node['data'], localData: Node['data']) {
+  const externalBindingChanged =
+    isExternalAgentWorkflowPreviewData(data) &&
+    isExternalAgentWorkflowPreviewData(localData) &&
+    ((data.agent_binding?.agent_id ?? null) !== (localData.agent_binding?.agent_id ?? null) ||
+      (data.agent_binding?.binding_epoch ?? null) !==
+        (localData.agent_binding?.binding_epoch ?? null))
+
+  return Object.entries(localData).filter(
+    ([key]) =>
+      key === 'selected' ||
+      (key.startsWith('_') && !(externalBindingChanged && externalAgentSingleRunFields.has(key))),
+  )
+}
 
 type CrdtRuntime = (typeof import('./crdt-runtime'))['crdtRuntime']
 
@@ -178,6 +208,13 @@ export class CollaborationManager {
   private initialSyncRetryTimer: ReturnType<typeof setTimeout> | null = null
   private initialSyncRetryAttempt = 0
   private rejoinInProgress = false
+  private joinFailure: JoinFailure | null = null
+  private joinPending = false
+  private hasJoinedRoom = false
+  // Keep the identity in this page's manager across reconnects and editor remounts.
+  private pageSessionId: string | null = null
+  private joinAttempt = 0
+  private receivedConnectionStatus = false
   private pendingGraphImportEmit = false
   private pendingGraphResyncBroadcast = false
   private graphViewActive: boolean | null = null
@@ -218,30 +255,78 @@ export class CollaborationManager {
     return webSocketClient.getSocket(this.currentAppId)
   }
 
-  private handleSessionUnauthorized = (): void => {
-    if (this.rejoinInProgress) return
-    if (!this.currentAppId) return
+  private handleJoinAck = (...args: unknown[]): void => {
+    const [body, status] = args
+    const message = body && typeof body === 'object' && 'msg' in body ? body.msg : undefined
+    if (message === 'connected') {
+      this.joinPending = false
+      this.joinFailure = null
+      this.eventEmitter.emit('joinFailure', null)
+      this.emitGraphReadyState()
+      return
+    }
+    if (isUnauthorizedAck(...args) || status === 403 || body === 403 || message === 'not_entitled')
+      this.joinFailure = this.hasJoinedRoom ? 'session_unavailable' : 'denied'
+    else if (status === 503 || body === 503 || message === 'collaboration_unavailable')
+      this.joinFailure = this.hasJoinedRoom ? 'session_unavailable' : 'unavailable'
+    else return
 
-    const socket = this.getActiveSocket()
-    if (!socket) return
+    this.joinPending = false
+    this.crdtTrusted = false
+    this.eventEmitter.emit('joinFailure', this.joinFailure)
+    this.emitGraphReadyState()
+  }
 
-    this.rejoinInProgress = true
-    console.warn('Collaboration session expired, attempting to rejoin workflow.')
+  onJoinFailure(callback: (failure: JoinFailure | null) => void): () => void {
+    const unsubscribe = this.eventEmitter.on('joinFailure', callback)
+    callback(this.joinFailure)
+    return unsubscribe
+  }
+
+  private joinWorkflow(socket: Socket): void {
+    if (!this.currentAppId || !socket.connected) return
+
+    this.joinPending = true
+    const attempt = ++this.joinAttempt
+    const sid = socket.id
+    this.pageSessionId ??= uuid4()
     emitWithAuthGuard(
       socket,
       'user_connect',
-      { workflow_id: this.currentAppId },
       {
-        onAck: () => {
+        workflow_id: this.currentAppId,
+        resume: { page_id: this.pageSessionId, sequence: attempt },
+      },
+      {
+        onAck: (...args) => {
+          if (
+            this.getActiveSocket() !== socket ||
+            socket.id !== sid ||
+            this.joinAttempt !== attempt
+          )
+            return
           this.rejoinInProgress = false
-        },
-        onUnauthorized: () => {
-          this.rejoinInProgress = false
-          console.error('Rejoin failed due to authorization error, forcing disconnect.')
-          this.forceDisconnect()
+          this.handleJoinAck(...args)
         },
       },
     )
+  }
+
+  private handleSessionUnauthorized = (): void => {
+    if (
+      this.joinFailure ||
+      this.rejoinInProgress ||
+      (this.joinPending && !this.receivedConnectionStatus)
+    )
+      return
+    if (!this.currentAppId) return
+
+    const socket = this.getActiveSocket()
+    if (!socket?.connected) return
+
+    this.rejoinInProgress = true
+    console.warn('Collaboration session expired, attempting to rejoin workflow.')
+    this.joinWorkflow(socket)
   }
 
   private sendCollaborationEvent(payload: CollaborationEventPayload): void {
@@ -343,7 +428,7 @@ export class CollaborationManager {
   }
 
   private populateNodeContainer(container: LoroMap<Record<string, Value>>, node: Node): void {
-    const listFields = new Set(['variables', 'prompt_template', 'parameters'])
+    const listFields = new Set(['variables', 'parameters'])
     container.set('id', node.id)
     container.set('type', node.type)
     container.set('position', toLoroValue(node.position))
@@ -392,7 +477,8 @@ export class CollaborationManager {
       if (!this.shouldSyncDataKey(key)) return
       handledKeys.add(key)
 
-      if (listFields.has(key)) this.syncList(container, key, Array.isArray(value) ? value : [])
+      if (listFields.has(key) || (key === 'prompt_template' && Array.isArray(value)))
+        this.syncList(container, key, Array.isArray(value) ? value : [])
       else dataContainer.set(key, toLoroValue(value))
     })
 
@@ -701,13 +787,7 @@ export class CollaborationManager {
     this.emitGraphReadyState()
 
     // Force user_connect if already connected
-    if (socket.connected)
-      emitWithAuthGuard(
-        socket,
-        'user_connect',
-        { workflow_id: appId },
-        { onUnauthorized: this.handleSessionUnauthorized },
-      )
+    if (socket.connected) this.joinWorkflow(socket)
 
     return connectionId
   }
@@ -731,6 +811,12 @@ export class CollaborationManager {
     preserveConnectIntent = false,
   }: { preserveConnectIntent?: boolean } = {}): void => {
     this.localDraftFallbackActive = false
+    this.joinFailure = null
+    this.eventEmitter.emit('joinFailure', null)
+    this.joinPending = false
+    this.hasJoinedRoom = false
+    this.joinAttempt += 1
+    this.receivedConnectionStatus = false
     if (this.currentAppId) webSocketClient.disconnect(this.currentAppId)
 
     this.clearInitialSyncRetry()
@@ -782,6 +868,18 @@ export class CollaborationManager {
     return this.currentAppId ? webSocketClient.isConnected(this.currentAppId) : false
   }
 
+  async getOnlineUserAvatars(appId: string): Promise<Record<string, string>> {
+    const socket = this.getActiveSocket()
+    if (this.currentAppId !== appId || !socket?.connected) return {}
+
+    const sid = socket.id
+    const avatars = (await socket.timeout(5000).emitWithAck('get_online_user_avatars')) as Record<
+      string,
+      string
+    >
+    return this.getActiveSocket() === socket && socket.id === sid ? avatars : {}
+  }
+
   canUseLocalDraftFallback(): boolean {
     // A graph from a previously connected session must recover through collaboration before saving.
     return (
@@ -804,6 +902,7 @@ export class CollaborationManager {
   }
 
   canPersistLocalGraph(): boolean {
+    if (this.joinFailure) return false
     if (this.localDraftFallbackActive) return true
     return this.crdtTrusted && !this.graphReloadRequired && this.graphViewActive !== false
   }
@@ -864,9 +963,11 @@ export class CollaborationManager {
     this.eventEmitter.emit('graphReloadRequired', this.getGraphReloadRequest())
   }
 
-  onGraphReloadRequired(callback: (request: GraphReloadRequest) => void): () => void {
+  onGraphReloadRequired(
+    callback: (request: GraphReloadRequest) => void | Promise<void>,
+  ): () => void {
     const unsubscribe = this.eventEmitter.on('graphReloadRequired', callback)
-    if (this.graphReloadRequired) callback(this.getGraphReloadRequest())
+    if (this.graphReloadRequired) void callback(this.getGraphReloadRequest())
     return unsubscribe
   }
 
@@ -898,6 +999,18 @@ export class CollaborationManager {
     return true
   }
 
+  replaceGraphFromCommittedDraft(appId: string, nodes: Node[], edges: Edge[]): boolean {
+    if (this.currentAppId !== appId || !this.doc || !this.canApplyLocalGraphMutation()) return false
+
+    // A server-side import or restore replaces the whole draft. Its graph must also replace
+    // the CRDT snapshot before a visibility refresh or page close can persist the old graph.
+    this.syncNodes(this.getNodes(), nodes)
+    this.syncEdges(this.getEdges(), edges)
+    this.doc.commit()
+    this.clearUndoStack()
+    return true
+  }
+
   retryGraphReload(request: GraphReloadRequest): void {
     if (!this.isGraphReloadCurrent(request)) return
 
@@ -925,9 +1038,7 @@ export class CollaborationManager {
     if (!this.doc || !this.canPersistLocalGraph())
       return Promise.reject(new Error('Collaborative graph is not ready to save.'))
 
-    const requestId =
-      globalThis.crypto?.randomUUID?.() ??
-      `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+    const requestId = uuid4()
     const graphSnapshot = this.doc.export({ mode: 'snapshot' })
 
     return new Promise<WorkflowSyncResult>((resolve, reject) => {
@@ -1073,16 +1184,16 @@ export class CollaborationManager {
     return this.eventEmitter.on('onlineUsers', callback)
   }
 
-  onWorkflowUpdate(callback: (update: { appId: string; timestamp: number }) => void): () => void {
+  onWorkflowUpdate(
+    callback: (update: { appId: string; timestamp: number }) => void | Promise<void>,
+  ): () => void {
     return this.eventEmitter.on('workflowUpdate', callback)
   }
 
-  onVarsAndFeaturesUpdate(callback: (update: CollaborationUpdate) => void): () => void {
+  onVarsAndFeaturesUpdate(
+    callback: (update: CollaborationUpdate) => void | Promise<void>,
+  ): () => void {
     return this.eventEmitter.on('varsAndFeaturesUpdate', callback)
-  }
-
-  onAppStateUpdate(callback: (update: CollaborationUpdate) => void): () => void {
-    return this.eventEmitter.on('appStateUpdate', callback)
   }
 
   onAppPublishUpdate(callback: (update: CollaborationUpdate) => void): () => void {
@@ -1091,10 +1202,6 @@ export class CollaborationManager {
 
   onAppMetaUpdate(callback: (update: CollaborationUpdate) => void): () => void {
     return this.eventEmitter.on('appMetaUpdate', callback)
-  }
-
-  onMcpServerUpdate(callback: (update: CollaborationUpdate) => void): () => void {
-    return this.eventEmitter.on('mcpServerUpdate', callback)
   }
 
   onNodePanelPresenceUpdate(callback: (presence: NodePanelPresenceMap) => void): () => void {
@@ -1148,7 +1255,7 @@ export class CollaborationManager {
 
     this.sendCollaborationEvent({
       type: 'workflow_restore_intent',
-      data: data as unknown as Record<string, unknown>,
+      data,
       timestamp: Date.now(),
     })
   }
@@ -1158,7 +1265,7 @@ export class CollaborationManager {
 
     this.sendCollaborationEvent({
       type: 'workflow_restore_complete',
-      data: data as unknown as Record<string, unknown>,
+      data,
       timestamp: Date.now(),
     })
   }
@@ -1195,8 +1302,8 @@ export class CollaborationManager {
           // Get ReactFlow's native setters, not the collaborative ones
           const state = reactFlowStore.getState()
           const previousNodes = state.getNodes()
-          const updatedNodes = Array.from(this.nodesMap?.values() || []) as Node[]
-          const updatedEdges = Array.from(this.edgesMap?.values() || []) as Edge[]
+          const updatedNodes = this.mergeLocalNodeState(this.getNodes())
+          const updatedEdges = this.getEdges()
           // Call ReactFlow's native setters directly to avoid triggering collaboration
           this.captureSetNodesAnomaly(previousNodes, updatedNodes, 'reactflow-native:undo-apply')
           state.setNodes(updatedNodes)
@@ -1235,8 +1342,8 @@ export class CollaborationManager {
           // Get ReactFlow's native setters, not the collaborative ones
           const state = reactFlowStore.getState()
           const previousNodes = state.getNodes()
-          const updatedNodes = Array.from(this.nodesMap?.values() || []) as Node[]
-          const updatedEdges = Array.from(this.edgesMap?.values() || []) as Edge[]
+          const updatedNodes = this.mergeLocalNodeState(this.getNodes())
+          const updatedEdges = this.getEdges()
           // Call ReactFlow's native setters directly to avoid triggering collaboration
           this.captureSetNodesAnomaly(previousNodes, updatedNodes, 'reactflow-native:redo-apply')
           state.setNodes(updatedNodes)
@@ -1368,19 +1475,15 @@ export class CollaborationManager {
           const clonedNode: Node = {
             ...node,
             data: {
-              ...(node.data || {}),
+              ...node.data,
             },
           }
           const clonedNodeData = clonedNode.data as CommonNodeType & Record<string, unknown>
-          // Keep the previous node's private data properties (starting with _)
           const previousNode = previousNodeMap.get(clonedNode.id)
           if (previousNode?.data) {
-            const previousData = previousNode.data as Record<string, unknown>
-            Object.entries(previousData)
-              .filter(([key]) => key.startsWith('_'))
-              .forEach(([key, value]) => {
-                if (!(key in clonedNodeData)) clonedNodeData[key] = value
-              })
+            for (const [key, value] of getLocalNodeDataEntries(node.data, previousNode.data)) {
+              if (key !== 'selected' && !(key in clonedNodeData)) clonedNodeData[key] = value
+            }
           }
 
           if (selectedIds.has(clonedNode.id)) clonedNode.data.selected = true
@@ -1444,7 +1547,7 @@ export class CollaborationManager {
         const previousNodes = state.getNodes()
         const previousEdges = state.getEdges()
         this.startImportLog('edges', { nodes: previousNodes, edges: previousEdges })
-        const updatedEdges = Array.from(this.edgesMap?.values() || []) as Edge[]
+        const updatedEdges = this.getEdges()
 
         this.pendingInitialSync = false
 
@@ -1514,14 +1617,12 @@ export class CollaborationManager {
       if (!localNode) return node
 
       const nextNode = cloneDeep(node)
-      const nextData = { ...(nextNode.data || {}) } as Node['data']
+      const nextData = { ...nextNode.data } as Node['data']
       const nextDataRecord = nextData as Record<string, unknown>
-      const localData = localNode.data as Record<string, unknown> | undefined
-
-      if (localData) {
-        Object.entries(localData).forEach(([key, value]) => {
-          if (key === 'selected' || key.startsWith('_')) nextDataRecord[key] = value
-        })
+      if (localNode.data) {
+        for (const [key, value] of getLocalNodeDataEntries(node.data, localNode.data)) {
+          nextDataRecord[key] = value
+        }
       }
 
       if (
@@ -1782,14 +1883,10 @@ export class CollaborationManager {
           this.eventEmitter.emit('cursors', { ...this.cursors })
         } else if (update.type === 'vars_and_features_update') {
           this.eventEmitter.emit('varsAndFeaturesUpdate', update)
-        } else if (update.type === 'app_state_update') {
-          this.eventEmitter.emit('appStateUpdate', update)
         } else if (update.type === 'app_meta_update') {
           this.eventEmitter.emit('appMetaUpdate', update)
         } else if (update.type === 'app_publish_update') {
           this.eventEmitter.emit('appPublishUpdate', update)
-        } else if (update.type === 'mcp_server_update') {
-          this.eventEmitter.emit('mcpServerUpdate', update)
         } else if (update.type === 'workflow_update') {
           this.eventEmitter.emit('workflowUpdate', update.data)
         } else if (update.type === 'comments_update') {
@@ -1868,20 +1965,28 @@ export class CollaborationManager {
       }
     })
 
-    socket.on('status', (data: { isLeader: boolean }) => {
+    socket.on('status', (data: { isLeader: boolean; requiresGraphReload?: boolean }) => {
       try {
+        if (this.joinFailure && !this.joinPending) return
         if (!data || typeof data.isLeader !== 'boolean') {
           console.warn('Invalid status data:', data)
           return
         }
 
+        this.hasJoinedRoom = true
+        this.receivedConnectionStatus = true
+
         const wasLeader = this.isLeader
         const wasAwaitingSnapshotImport = this.awaitingSnapshotImport
         this.isLeader = data.isLeader
+        if (this.isLeader && data.requiresGraphReload) this.crdtTrusted = false
 
         if (
           this.isLeader &&
-          (this.reconnectedWithFreshDoc || this.awaitingSnapshotImport || this.graphReloadRequired)
+          (data.requiresGraphReload ||
+            this.reconnectedWithFreshDoc ||
+            this.awaitingSnapshotImport ||
+            this.graphReloadRequired)
         ) {
           this.clearInitialSyncRetry()
           this.pendingInitialSync = false
@@ -1919,6 +2024,7 @@ export class CollaborationManager {
     })
 
     socket.on('connect', () => {
+      this.receivedConnectionStatus = false
       this.hasEstablishedConnection = true
       if (this.rebuildCrdtOnNextConnect) {
         this.initializeCrdt(socket)
@@ -1927,12 +2033,17 @@ export class CollaborationManager {
         this.awaitingSnapshotImport = false
         this.crdtTrusted = false
       }
+      this.pendingInitialSync = true
+      this.joinWorkflow(socket)
       this.emitGraphReadyState()
       this.eventEmitter.emit('stateChange', { isConnected: true })
-      this.pendingInitialSync = true
     })
 
     socket.on('disconnect', (reason) => {
+      this.joinPending = false
+      this.rejoinInProgress = false
+      this.joinAttempt += 1
+      this.receivedConnectionStatus = false
       this.clearInitialSyncRetry()
       this.cursors = {}
       this.onlineUsers = []

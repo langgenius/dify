@@ -3,8 +3,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
-import { RiAddLine, RiDeleteBinLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid } from 'uuid'
 
@@ -14,15 +13,15 @@ export type HeaderItem = {
   value: string
 }
 
-type Props = Readonly<{
+type Props = {
   headersItems: HeaderItem[]
   onChange: (headerItems: HeaderItem[]) => void
   readonly?: boolean
   isMasked?: boolean
-}>
+}
 
 const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = false }: Props) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['common', 'tools'])
 
   const handleItemChange = (index: number, field: 'key' | 'value', value: string) => {
     const newItems = [...headersItems]
@@ -51,7 +50,7 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
         </div>
         {!readonly && (
           <Button variant="secondary" size="small" onClick={handleAddItem} className="w-full">
-            <RiAddLine className="size-4" />
+            <span aria-hidden="true" className="i-ri-add-line size-4" />
             {t(($) => $['mcp.modal.addHeader'], { ns: 'tools' })}
           </Button>
         )}
@@ -68,10 +67,10 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
       )}
       <div className="overflow-hidden rounded-lg border border-divider-regular">
         <div className="bg-background-secondary flex h-7 items-center system-xs-medium-uppercase leading-7 text-text-tertiary">
-          <div className="h-full w-1/2 border-r border-divider-regular pl-3">
+          <div className="h-full w-1/2 border-e border-divider-regular ps-3">
             {t(($) => $['mcp.modal.headerKey'], { ns: 'tools' })}
           </div>
-          <div className="h-full w-1/2 pr-1 pl-3">
+          <div className="h-full w-1/2 ps-3 pe-1">
             {t(($) => $['mcp.modal.headerValue'], { ns: 'tools' })}
           </div>
         </div>
@@ -83,7 +82,7 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
               index < headersItems.length - 1 && 'border-b',
             )}
           >
-            <div className="w-1/2 border-r border-divider-regular">
+            <div className="w-1/2 border-e border-divider-regular">
               <Input
                 aria-label={t(($) => $['mcp.modal.headerKey'], { ns: 'tools' })}
                 value={item.key}
@@ -106,9 +105,12 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
                 <IconButton
                   aria-label={`${t(($) => $['operation.delete'], { ns: 'common' })} ${item.key.trim() || t(($) => $['mcp.modal.headerKey'], { ns: 'tools' })} ${index + 1}`}
                   onClick={() => handleRemoveItem(index)}
-                  className="mr-2"
+                  className="me-2"
                 >
-                  <RiDeleteBinLine aria-hidden className="size-4 text-text-destructive" />
+                  <span
+                    aria-hidden="true"
+                    className="i-ri-delete-bin-line size-4 text-text-destructive"
+                  />
                 </IconButton>
               )}
             </div>
@@ -117,7 +119,7 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
       </div>
       {!readonly && (
         <Button variant="secondary" size="small" onClick={handleAddItem} className="w-full">
-          <RiAddLine className="size-4" />
+          <span aria-hidden="true" className="i-ri-add-line size-4" />
           {t(($) => $['mcp.modal.addHeader'], { ns: 'tools' })}
         </Button>
       )}
@@ -125,4 +127,4 @@ const HeadersInput = ({ headersItems, onChange, readonly = false, isMasked = fal
   )
 }
 
-export default React.memo(HeadersInput)
+export default memo(HeadersInput)

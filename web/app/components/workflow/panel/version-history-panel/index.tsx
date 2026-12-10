@@ -1,33 +1,39 @@
 'use client'
 
-import type { VersionHistory } from '@/types/workflow'
-import { toast } from '@langgenius/dify-ui/toast'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import type { WorkflowVersionListItem } from '@/service/workflow-queries'
+import { Separator } from '@langgenius/dify-ui/separator'
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
-import * as React from 'react'
-import { useCallback, useState } from 'react'
+import { useAtomValue } from 'jotai'
+import { memo, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import VersionInfoModal from '@/app/components/app/app-publisher/version-info-modal'
-import Divider from '@/app/components/base/divider'
 import { PlanUpgradeModal } from '@/app/components/billing/plan-upgrade-modal'
+import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
-import { useProviderContext } from '@/context/provider-context'
+import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { deploymentEditionAtom } from '@/features/system-features/state'
+import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import {
-  useDeleteWorkflow,
-  useInvalidAllLastRun,
-  useInvalidateAppWorkflow,
-  useResetWorkflowVersionHistory,
-  useRestoreWorkflow,
-  useUpdateWorkflow,
-  useWorkflowVersionHistory,
-} from '@/service/use-workflow'
-import { FlowType } from '@/types/common'
-import { useHooksStore } from '../../hooks-store'
+  lastRunQueryKey,
+  restoreWorkflowMutationOptions,
+  workflowVersionHistoryInfiniteOptions,
+  workflowVersionHistoryKey,
+} from '@/service/workflow-queries'
+import { getErrorMessage } from '@/utils/error-message'
+import { useHooksStore } from '../../hooks-store/store'
 import { useDSL } from '../../hooks/use-DSL'
 import { useWorkflowRefreshDraft } from '../../hooks/use-workflow-refresh-draft'
 import { useWorkflowRun } from '../../hooks/use-workflow-run'
-import { useStore, useWorkflowStore } from '../../store'
+import { useStore, useWorkflowStore } from '../../store/workflow'
 import {
   VersionHistoryContextMenuOptions,
   WorkflowVersion,
@@ -38,35 +44,33 @@ import Empty from './empty'
 import Filter from './filter'
 import Loading from './loading'
 import RestoreConfirmModal from './restore-confirm-modal'
+import { useVersionMutations } from './use-version-mutations'
 import VersionHistoryItem from './version-history-item'
 
 const HISTORY_PER_PAGE = 10
-const INITIAL_PAGE = 1
 
 export type VersionHistoryPanelProps = {
-  getVersionListUrl?: string
-  deleteVersionUrl?: (versionId: string) => string
-  restoreVersionUrl: (versionId: string) => string
-  updateVersionUrl?: (versionId: string) => string
   latestVersionId?: string
 }
 
-export const VersionHistoryPanel = ({
-  getVersionListUrl,
-  deleteVersionUrl,
-  restoreVersionUrl,
-  updateVersionUrl,
-  latestVersionId,
-}: VersionHistoryPanelProps) => {
-  const [filterValue, setFilterValue] = useState(WorkflowVersionFilterOptions.all)
+export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProps) => {
+  const [filterValue, setFilterValue] = useState<WorkflowVersionFilterOptions>(
+    WorkflowVersionFilterOptions.all,
+  )
   const [isOnlyShowNamedVersions, setIsOnlyShowNamedVersions] = useState(false)
-  const [operatedItem, setOperatedItem] = useState<VersionHistory>()
+  const [operatedItem, setOperatedItem] = useState<WorkflowVersionListItem>()
   const [restoreConfirmOpen, setRestoreConfirmOpen] = useState(false)
   const [isRestorePlanUpgradeModalOpen, setIsRestorePlanUpgradeModalOpen] = useState(false)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
   const [editModalOpen, setEditModalOpen] = useState(false)
-  const { plan, enableBilling } = useProviderContext()
-  const canUseWorkflowVersionAction = !enableBilling || plan.type !== 'sandbox'
+  const deploymentEdition = useAtomValue(deploymentEditionAtom)
+  const { data: plan } = useQuery(
+    consoleQuery.features.get.queryOptions({
+      enabled: deploymentEdition === 'CLOUD',
+      select: (data) => data.billing.subscription.plan,
+    }),
+  )
+  const isPlanUnavailable = deploymentEdition === 'CLOUD' && plan === undefined
   const workflowStore = useWorkflowStore()
   const { handleRestoreFromPublishedWorkflow, handleLoadBackupDraft } = useWorkflowRun()
   const { handleRefreshWorkflowDraft } = useWorkflowRefreshDraft()
@@ -78,40 +82,51 @@ export const VersionHistoryPanel = ({
     ...userProfileQueryOptions(),
     select: (data) => data.profile,
   })
-  const configsMap = useHooksStore((s) => s.configsMap)
+  const resource = useAtomValue(editorResourceAtom)
   const canImportExportDSL = useHooksStore((s) => s.accessControl.canImportExportDSL)
-  const invalidAllLastRun = useInvalidAllLastRun(configsMap?.flowType, configsMap?.flowId)
-  const invalidateAppWorkflow = useInvalidateAppWorkflow()
+  const queryClient = useQueryClient()
+  const invalidAllLastRun = useCallback(
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource)]),
+    [queryClient, resource],
+  )
   const { deleteAllInspectVars } = workflowStore.getState()
-  const { t } = useTranslation()
+  const { t } = useTranslation(['billing', 'common', 'workflow', 'workflowHistory'])
 
   const {
     data: versionHistory,
     fetchNextPage,
     hasNextPage,
     isFetching,
-  } = useWorkflowVersionHistory({
-    url: getVersionListUrl || '',
-    initialPage: INITIAL_PAGE,
-    limit: HISTORY_PER_PAGE,
-    userId: filterValue === WorkflowVersionFilterOptions.onlyYours ? userProfile.id : '',
-    namedOnly: isOnlyShowNamedVersions,
-  })
+  } = useInfiniteQuery(
+    workflowVersionHistoryInfiniteOptions(resource, {
+      limit: HISTORY_PER_PAGE,
+      userId: filterValue === WorkflowVersionFilterOptions.onlyYours ? userProfile.id : '',
+      namedOnly: isOnlyShowNamedVersions,
+    }),
+  )
+
+  // Showing the draft inside the history session loads the backup but keeps it, so the draft can be
+  // shown again after previewing or deleting another version. Leaving history clears it.
+  const showBackupDraft = useCallback(() => {
+    const { backupDraft } = workflowStore.getState()
+    handleLoadBackupDraft()
+    if (backupDraft) workflowStore.setState({ backupDraft })
+  }, [workflowStore, handleLoadBackupDraft])
+
+  // The draft is selected when the panel opens. Remember it for the session, since the list
+  // filters (named versions only, only yours) can leave it out of the list later.
+  const draftVersionRef = useRef<WorkflowVersionListItem | null>(null)
 
   const handleVersionClick = useCallback(
-    (item: VersionHistory) => {
+    (item: WorkflowVersionListItem) => {
+      if (item.version === WorkflowVersion.Draft) draftVersionRef.current = item
       if (item.id !== currentVersion?.id) {
         setCurrentVersion(item)
-        if (item.version === WorkflowVersion.Draft) handleLoadBackupDraft()
+        if (item.version === WorkflowVersion.Draft) showBackupDraft()
         else handleRestoreFromPublishedWorkflow(item)
       }
     },
-    [
-      currentVersion?.id,
-      setCurrentVersion,
-      handleLoadBackupDraft,
-      handleRestoreFromPublishedWorkflow,
-    ],
+    [currentVersion?.id, setCurrentVersion, showBackupDraft, handleRestoreFromPublishedWorkflow],
   )
 
   const handleNextPage = () => {
@@ -138,10 +153,12 @@ export const VersionHistoryPanel = ({
   }, [])
 
   const handleClickActionMenuItem = useCallback(
-    (item: VersionHistory, operation: VersionHistoryContextMenuOptions) => {
+    (item: WorkflowVersionListItem, operation: VersionHistoryContextMenuOptions) => {
       if (operation === VersionHistoryContextMenuOptions.delete && item.environments?.length) {
         toast.error(
-          t(($) => $['versionHistory.action.deleteDeployedVersionError'], { ns: 'workflow' }),
+          t(($) => $['versionHistory.action.deleteDeployedVersionError'], {
+            ns: 'workflowHistory',
+          }),
         )
         return
       }
@@ -149,7 +166,8 @@ export const VersionHistoryPanel = ({
       setOperatedItem(item)
       switch (operation) {
         case VersionHistoryContextMenuOptions.restore:
-          if (!canUseWorkflowVersionAction) {
+          if (isPlanUnavailable) return
+          if (deploymentEdition === 'CLOUD' && plan === 'sandbox') {
             setIsRestorePlanUpgradeModalOpen(true)
             break
           }
@@ -163,10 +181,13 @@ export const VersionHistoryPanel = ({
           break
         case VersionHistoryContextMenuOptions.copyId:
           copy(item.id)
-          toast.success(t(($) => $['versionHistory.action.copyIdSuccess'], { ns: 'workflow' }))
+          toast.success(
+            t(($) => $['versionHistory.action.copyIdSuccess'], { ns: 'workflowHistory' }),
+          )
           break
         case VersionHistoryContextMenuOptions.exportDSL:
-          if (!canUseWorkflowVersionAction) {
+          if (isPlanUnavailable) return
+          if (deploymentEdition === 'CLOUD' && plan === 'sandbox') {
             setIsRestorePlanUpgradeModalOpen(true)
             break
           }
@@ -175,7 +196,7 @@ export const VersionHistoryPanel = ({
           break
       }
     },
-    [canUseWorkflowVersionAction, canImportExportDSL, t, handleExportDSL],
+    [isPlanUnavailable, deploymentEdition, plan, canImportExportDSL, t, handleExportDSL],
   )
 
   const handleCancel = useCallback((operation: VersionHistoryContextMenuOptions) => {
@@ -189,11 +210,13 @@ export const VersionHistoryPanel = ({
       case VersionHistoryContextMenuOptions.delete:
         setDeleteConfirmOpen(false)
         break
+      default:
+        break
     }
   }, [])
 
   const emitRestoreIntent = useCallback(
-    async (item: VersionHistory) => {
+    async (item: WorkflowVersionListItem) => {
       try {
         const { collaborationManager } =
           await import('../../collaboration/core/collaboration-manager')
@@ -201,7 +224,7 @@ export const VersionHistoryPanel = ({
           versionId: item.id,
           versionName: getWorkflowVersionName(
             item,
-            t(($) => $['versionHistory.defaultName'], { ns: 'workflow' }),
+            t(($) => $['versionHistory.defaultName'], { ns: 'workflowHistory' }),
           ),
           initiatorUserId: userProfile.id,
           initiatorName: userProfile.name,
@@ -214,7 +237,7 @@ export const VersionHistoryPanel = ({
   )
 
   const emitRestoreComplete = useCallback(
-    async (item: VersionHistory, success: boolean, errorMessage?: string) => {
+    async (item: WorkflowVersionListItem, success: boolean, errorMessage?: string) => {
       try {
         const { collaborationManager } =
           await import('../../collaboration/core/collaboration-manager')
@@ -232,8 +255,8 @@ export const VersionHistoryPanel = ({
 
   const emitWorkflowUpdate = useCallback(async () => {
     try {
-      const appId = configsMap?.flowId
-      if (!appId) return
+      if (resource.kind !== 'app') return
+      const { appId } = resource
 
       const { collaborationManager } =
         await import('../../collaboration/core/collaboration-manager')
@@ -241,29 +264,37 @@ export const VersionHistoryPanel = ({
     } catch (error) {
       console.error('Failed to emit workflow update:', error)
     }
-  }, [configsMap?.flowId])
+  }, [resource])
 
-  const resetWorkflowVersionHistory = useResetWorkflowVersionHistory()
-  const { mutateAsync: restoreWorkflow } = useRestoreWorkflow()
+  const resetWorkflowVersionHistory = useCallback(
+    () => queryClient.resetQueries({ queryKey: workflowVersionHistoryKey(resource) }),
+    [queryClient, resource],
+  )
+  const { mutateAsync: restoreWorkflow } = useMutation(restoreWorkflowMutationOptions(resource))
 
   const handleRestore = useCallback(
-    async (item: VersionHistory) => {
+    async (item: WorkflowVersionListItem) => {
       setShowWorkflowVersionHistoryPanel(false)
       await emitRestoreIntent(item)
 
       try {
-        await restoreWorkflow(restoreVersionUrl(item.id))
+        await restoreWorkflow(item.id)
         setCurrentVersion(item)
         workflowStore.setState({ isRestoring: false })
         workflowStore.setState({ backupDraft: undefined })
         handleRefreshWorkflowDraft()
-        toast.success(t(($) => $['versionHistory.action.restoreSuccess'], { ns: 'workflow' }))
+        toast.success(
+          t(($) => $['versionHistory.action.restoreSuccess'], { ns: 'workflowHistory' }),
+        )
         deleteAllInspectVars()
         invalidAllLastRun()
         await emitRestoreComplete(item, true)
         await emitWorkflowUpdate()
-      } catch {
-        toast.error(t(($) => $['versionHistory.action.restoreFailure'], { ns: 'workflow' }))
+      } catch (error) {
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['versionHistory.action.restoreFailure'], { ns: 'workflowHistory' }),
+        )
         await emitRestoreComplete(item, false, 'restore failed')
       } finally {
         resetWorkflowVersionHistory()
@@ -273,7 +304,6 @@ export const VersionHistoryPanel = ({
       setShowWorkflowVersionHistoryPanel,
       emitRestoreIntent,
       restoreWorkflow,
-      restoreVersionUrl,
       setCurrentVersion,
       workflowStore,
       handleRefreshWorkflowDraft,
@@ -286,82 +316,56 @@ export const VersionHistoryPanel = ({
     ],
   )
 
-  const { mutateAsync: deleteWorkflow } = useDeleteWorkflow()
+  const { deleteWorkflow, updateWorkflow } = useVersionMutations(resource)
 
   const handleDelete = useCallback(
     async (id: string) => {
-      await deleteWorkflow(deleteVersionUrl?.(id) || '', {
-        onSuccess: () => {
-          setDeleteConfirmOpen(false)
-          toast.success(t(($) => $['versionHistory.action.deleteSuccess'], { ns: 'workflow' }))
-          resetWorkflowVersionHistory()
-          deleteAllInspectVars()
-          invalidAllLastRun()
-        },
-        onError: () => {
-          toast.error(t(($) => $['versionHistory.action.deleteFailure'], { ns: 'workflow' }))
-        },
-        onSettled: () => {
-          setDeleteConfirmOpen(false)
-        },
-      })
+      try {
+        // The generated delete mutation resets the version list.
+        await deleteWorkflow(id)
+        // A deleted version can no longer be previewed or restored: go back to the draft. Read the
+        // selection now, since it can change while the delete request is in flight.
+        if (workflowStore.getState().currentVersion?.id === id) {
+          workflowStore.setState({ currentVersion: draftVersionRef.current })
+          showBackupDraft()
+        }
+        deleteAllInspectVars()
+        // The generated delete mutation leaves the domain's last-run queries to the invalidation fallback.
+      } catch (error) {
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['versionHistory.action.deleteFailure'], { ns: 'workflowHistory' }),
+        )
+      } finally {
+        setDeleteConfirmOpen(false)
+      }
     },
-    [
-      deleteWorkflow,
-      t,
-      resetWorkflowVersionHistory,
-      deleteAllInspectVars,
-      invalidAllLastRun,
-      deleteVersionUrl,
-    ],
+    [deleteWorkflow, t, deleteAllInspectVars, workflowStore, showBackupDraft],
   )
-
-  const { mutateAsync: updateWorkflow } = useUpdateWorkflow()
 
   const handleUpdateWorkflow = useCallback(
     async (params: { id?: string; title: string; releaseNotes: string }) => {
       const { id, ...rest } = params
-      await updateWorkflow(
-        {
-          url: updateVersionUrl?.(id || '') || '',
-          ...rest,
-        },
-        {
-          onSuccess: () => {
-            setEditModalOpen(false)
-            toast.success(t(($) => $['versionHistory.action.updateSuccess'], { ns: 'workflow' }))
-            if (
-              id === latestVersionId &&
-              configsMap?.flowType === FlowType.appFlow &&
-              configsMap.flowId
-            )
-              invalidateAppWorkflow(configsMap.flowId)
-          },
-          onError: () => {
-            toast.error(t(($) => $['versionHistory.action.updateFailure'], { ns: 'workflow' }))
-          },
-          onSettled: () => {
-            setEditModalOpen(false)
-          },
-        },
-      )
+      if (!id) return
+      try {
+        await updateWorkflow({ versionId: id, ...rest })
+      } catch (error) {
+        toast.error(
+          getErrorMessage(error) ??
+            t(($) => $['versionHistory.action.updateFailure'], { ns: 'workflowHistory' }),
+        )
+      } finally {
+        setEditModalOpen(false)
+      }
     },
-    [
-      configsMap?.flowId,
-      configsMap?.flowType,
-      invalidateAppWorkflow,
-      latestVersionId,
-      t,
-      updateWorkflow,
-      updateVersionUrl,
-    ],
+    [t, updateWorkflow],
   )
 
   return (
-    <div className="flex h-full w-67 flex-col rounded-l-2xl border-y-[0.5px] border-l-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl shadow-shadow-shadow-5">
+    <div className="flex h-full w-67 flex-col rounded-s-2xl border-y-[0.5px] border-s-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl shadow-shadow-shadow-5">
       <div className="flex items-center gap-x-2 px-4 pt-3">
         <div className="flex-1 py-1 system-xl-semibold text-text-primary">
-          {t(($) => $['versionHistory.title'], { ns: 'workflow' })}
+          {t(($) => $['versionHistory.title'], { ns: 'workflowHistory' })}
         </div>
         <Filter
           filterValue={filterValue}
@@ -369,11 +373,11 @@ export const VersionHistoryPanel = ({
           onClickFilterItem={handleClickFilterItem}
           handleSwitch={handleSwitch}
         />
-        <Divider type="vertical" className="mx-1 h-3.5" />
+        <Separator decorative orientation="vertical" className="mx-1 h-3.5" />
         <button
           type="button"
           aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-          className="flex size-6 cursor-pointer items-center justify-center rounded p-0.5 outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid"
+          className="flex size-6 items-center justify-center rounded p-0.5 outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={handleClose}
         >
           <span aria-hidden className="i-ri-close-line size-4 text-text-tertiary" />
@@ -415,7 +419,7 @@ export const VersionHistoryPanel = ({
             <button
               type="button"
               aria-busy={isFetching || undefined}
-              className="flex w-full cursor-pointer items-center gap-x-1 rounded outline-hidden hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-wait"
+              className="flex w-full items-center gap-x-1 rounded outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-wait"
               disabled={isFetching}
               onClick={handleNextPage}
             >
@@ -451,8 +455,8 @@ export const VersionHistoryPanel = ({
         <PlanUpgradeModal
           show
           onClose={() => setIsRestorePlanUpgradeModalOpen(false)}
-          title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })!}
-          description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })!}
+          title={t(($) => $['upgrade.workflowRestore.title'], { ns: 'billing' })}
+          description={t(($) => $['upgrade.workflowRestore.description'], { ns: 'billing' })}
         />
       )}
       {deleteConfirmOpen && (
@@ -475,4 +479,4 @@ export const VersionHistoryPanel = ({
   )
 }
 
-export default React.memo(VersionHistoryPanel)
+export default memo(VersionHistoryPanel)

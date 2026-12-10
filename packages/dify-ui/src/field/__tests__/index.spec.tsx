@@ -1,9 +1,12 @@
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Checkbox } from '../../checkbox'
 import { CheckboxGroup } from '../../checkbox-group'
 import { Fieldset, FieldsetLegend } from '../../fieldset'
 import { Form } from '../../form'
-import { Field, FieldControl, FieldDescription, FieldError, FieldItem, FieldLabel } from '../index'
+import { Input } from '../../input'
+import { Field, FieldDescription, FieldError, FieldItem, FieldLabel } from '../index'
 
 const asHTMLElement = (element: HTMLElement | SVGElement) => element as HTMLElement
 
@@ -14,7 +17,7 @@ describe('Field primitives', () => {
       <Form aria-label="profile form" onFormSubmit={onFormSubmit}>
         <Field name="email">
           <FieldLabel>Email</FieldLabel>
-          <FieldControl type="email" required />
+          <Input type="email" required />
           <FieldDescription>Used for account notifications.</FieldDescription>
           <FieldError match="valueMissing">Email is required.</FieldError>
         </Field>
@@ -52,7 +55,7 @@ describe('Field primitives', () => {
       <Form aria-label="settings form" onFormSubmit={onFormSubmit}>
         <Field name="apiKey">
           <FieldLabel>API key</FieldLabel>
-          <FieldControl defaultValue="sk-test" required />
+          <Input defaultValue="sk-test" required />
         </Field>
         <button type="submit">Save</button>
       </Form>,
@@ -64,7 +67,7 @@ describe('Field primitives', () => {
     expect(onFormSubmit.mock.calls[0]?.[0]).toMatchObject({ apiKey: 'sk-test' })
   })
 
-  it('should support external invalid state without requiring FieldControl', async () => {
+  it('should support external invalid state without requiring a text input', async () => {
     const screen = await render(
       <Field name="features" invalid>
         <Fieldset render={<CheckboxGroup value={['search']} />}>
@@ -90,10 +93,34 @@ describe('Field primitives', () => {
     const screen = await render(
       <Field name="token">
         <FieldLabel>Token</FieldLabel>
-        <FieldControl readOnly defaultValue="readonly-token" />
+        <Input readOnly defaultValue="readonly-token" />
       </Field>,
     )
 
     await expect.element(screen.getByRole('textbox', { name: 'Token' })).toHaveAttribute('readonly')
+  })
+
+  describe('accessibility', () => {
+    it('has no axe violations across default, invalid, and read-only fields in light and dark themes', async () => {
+      await expectA11yThemes(() => (
+        <div className="grid w-80 gap-4">
+          <Field name="endpoint">
+            <FieldLabel>Endpoint</FieldLabel>
+            <Input type="url" defaultValue="https://api.example.com" />
+            <FieldDescription>Used as the base URL for extension requests.</FieldDescription>
+          </Field>
+          <Field name="apiKey" invalid>
+            <FieldLabel>API key</FieldLabel>
+            <Input defaultValue="expired-key" />
+            <FieldError match>API key has expired.</FieldError>
+          </Field>
+          <Field name="readonlyEndpoint">
+            <FieldLabel>Read-only endpoint</FieldLabel>
+            <Input readOnly defaultValue="https://api.example.com" />
+            <FieldDescription>This value is managed by the workspace owner.</FieldDescription>
+          </Field>
+        </div>
+      ))
+    })
   })
 })

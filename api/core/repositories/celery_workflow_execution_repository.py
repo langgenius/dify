@@ -11,10 +11,12 @@ from typing import override
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
-from core.repositories.factory import WorkflowExecutionRepository
+from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
+from enums.creator import CreatorUserRole
 from graphon.entities import WorkflowExecution
-from models import Account, CreatorUserRole, EndUser
+from models import Account, EndUser
 from models.enums import WorkflowRunTriggeredFrom
+from services.workflow.persistence import WorkflowExecutionRepository
 from tasks.workflow_execution_tasks import (
     save_workflow_execution_task,
 )
@@ -86,12 +88,24 @@ class CeleryWorkflowExecutionRepository(WorkflowExecutionRepository):
         # Determine user role based on user type
         self._creator_user_role = CreatorUserRole.ACCOUNT if isinstance(user, Account) else CreatorUserRole.END_USER
 
+        self._sql_repository = SQLAlchemyWorkflowExecutionRepository(
+            session_factory=session_factory,
+            tenant_id=tenant_id,
+            user=user,
+            app_id=app_id,
+            triggered_from=triggered_from,
+        )
+
         logger.info(
             "Initialized CeleryWorkflowExecutionRepository for tenant %s, app %s, triggered_from %s",
             self._tenant_id,
             self._app_id,
             self._triggered_from,
         )
+
+    @override
+    def save_synchronously(self, execution: WorkflowExecution) -> None:
+        self._sql_repository.save(execution)
 
     @override
     def save(self, execution: WorkflowExecution):

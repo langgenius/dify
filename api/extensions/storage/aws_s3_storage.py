@@ -1,8 +1,11 @@
 import logging
 from collections.abc import Generator
+from pathlib import Path
 from typing import override
+from urllib.parse import quote
 
 import boto3
+from boto3.s3.transfer import TransferConfig
 from botocore.client import Config
 from botocore.exceptions import ClientError
 
@@ -27,13 +30,19 @@ class AwsS3Storage(BaseStorage):
         else:
             logger.info("Using ak and sk for S3")
 
+            config = Config(
+                s3={"addressing_style": dify_config.S3_ADDRESS_STYLE},
+                request_checksum_calculation="when_required",
+                response_checksum_validation="when_required",
+            )
+
             self.client = boto3.client(
                 "s3",
                 aws_secret_access_key=dify_config.S3_SECRET_KEY,
                 aws_access_key_id=dify_config.S3_ACCESS_KEY,
                 endpoint_url=dify_config.S3_ENDPOINT,
                 region_name=dify_config.S3_REGION,
-                config=Config(s3={"addressing_style": dify_config.S3_ADDRESS_STYLE}),
+                config=config,
             )
         # create bucket
         try:
@@ -54,12 +63,22 @@ class AwsS3Storage(BaseStorage):
         self.client.put_object(Bucket=self.bucket_name, Key=filename, Body=data)
 
     @override
+    def save_from_path(self, key: str, source: Path) -> None:
+        """Upload a completed local file with one multipart transfer at a time."""
+        self.client.upload_file(
+            str(source),
+            self.bucket_name,
+            key,
+            Config=TransferConfig(multipart_chunksize=8 * 1024 * 1024, max_concurrency=1, use_threads=False),
+        )
+
+    @override
     def load_once(self, filename: str) -> bytes:
         try:
             data: bytes = self.client.get_object(Bucket=self.bucket_name, Key=filename)["Body"].read()
         except ClientError as ex:
             if ex.response.get("Error", {}).get("Code") == "NoSuchKey":
-                raise FileNotFoundError("File not found")
+                raise FileNotFoundError("File not found") from ex
             else:
                 raise
         return data
@@ -71,9 +90,9 @@ class AwsS3Storage(BaseStorage):
             yield from response["Body"].iter_chunks()
         except ClientError as ex:
             if ex.response.get("Error", {}).get("Code") == "NoSuchKey":
-                raise FileNotFoundError("file not found")
+                raise FileNotFoundError("file not found") from ex
             elif "reached max retries" in str(ex):
-                raise ValueError("please do not request the same file too frequently")
+                raise ValueError("please do not request the same file too frequently") from ex
             else:
                 raise
 
@@ -100,13 +119,46 @@ class AwsS3Storage(BaseStorage):
         *,
         expires_in: int,
         content_type: str | None = None,
+        download_filename: str | None = None,
     ) -> str:
         params = {"Bucket": self.bucket_name, "Key": filename}
         if content_type:
             params["ResponseContentType"] = content_type
+        if download_filename:
+            params["ResponseContentDisposition"] = f"attachment; filename*=UTF-8''{quote(download_filename)}"
 
         return self.client.generate_presigned_url(
             "get_object",
             Params=params,
             ExpiresIn=expires_in,
         )
+
+    @override
+    def scan(self, path: str, files: bool = True, directories: bool = False) -> list[str]:
+        """Recursively list keys below a portable storage directory."""
+        if not files and not directories:
+            raise ValueError("At least one of files or directories must be True")
+
+        normalized_path = path.strip("/")
+        prefix = f"{normalized_path}/" if normalized_path else ""
+        results: set[str] = set()
+        paginator = self.client.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=self.bucket_name, Prefix=prefix):
+            for item in page.get("Contents", []):
+                key = item.get("Key")
+                if not isinstance(key, str) or not key.startswith(prefix):
+                    continue
+                if key.endswith("/"):
+                    if directories:
+                        results.add(key)
+                    continue
+
+                if files:
+                    results.add(key)
+                if directories:
+                    current = prefix
+                    for segment in key[len(prefix) :].split("/")[:-1]:
+                        current = f"{current}{segment}/"
+                        results.add(current)
+
+        return sorted(results)

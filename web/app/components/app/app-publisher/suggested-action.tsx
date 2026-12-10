@@ -1,4 +1,9 @@
-import type { PropsWithChildren, MouseEvent as ReactMouseEvent, ReactNode } from 'react'
+import type {
+  ComponentProps,
+  PropsWithChildren,
+  MouseEvent as ReactMouseEvent,
+  ReactNode,
+} from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useId } from 'react'
 import Link from '@/next/link'
@@ -9,26 +14,28 @@ type SuggestedActionButton = {
   onClick: (event: ReactMouseEvent<HTMLButtonElement>) => void
 }
 
-type SuggestedActionProps = PropsWithChildren<{
-  icon?: ReactNode
-  link?: string
-  external?: boolean
-  disabled?: boolean
-  focusableWhenDisabled?: boolean
-  description?: ReactNode
-  endIcon?: ReactNode
-  actionButton?: SuggestedActionButton
-  className?: string
-  onClick?: () => void
-}>
+type SuggestedActionProps = PropsWithChildren<
+  Pick<ComponentProps<'button'>, 'aria-describedby' | 'aria-description'> & {
+    icon?: ReactNode
+    link?: string
+    disabled?: boolean
+    focusableWhenDisabled?: boolean
+    description?: ReactNode
+    endIcon?: ReactNode
+    actionButton?: SuggestedActionButton
+    className?: string
+    onClick?: () => void
+  }
+>
 
 const SuggestedAction = ({
   icon,
   link,
-  external = false,
   disabled = false,
   focusableWhenDisabled = false,
   description,
+  'aria-describedby': ariaDescribedBy,
+  'aria-description': ariaDescription,
   endIcon,
   actionButton,
   children,
@@ -39,15 +46,16 @@ const SuggestedAction = ({
   const labelId = `${id}-label`
   const descriptionId = `${id}-description`
   const interactiveClassName = cn(
-    'group flex min-h-10 min-w-0 items-center gap-2 border-0 bg-transparent p-1 text-left outline-hidden transition-[min-height,background-color] duration-200 ease-out motion-reduce:transition-none',
-    actionButton ? 'flex-1 rounded-l-lg' : 'w-full rounded-lg',
+    'group flex min-h-10 min-w-0 items-center gap-2 border-0 bg-transparent p-1 text-start outline-hidden transition-[min-height,background-color] duration-200 ease-out motion-reduce:transition-none',
+    actionButton ? 'flex-1 rounded-s-lg' : 'w-full rounded-lg',
     disabled
       ? cn(
           'cursor-not-allowed',
           !actionButton && 'opacity-30',
-          focusableWhenDisabled && 'focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+          focusableWhenDisabled &&
+            'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         )
-      : 'cursor-pointer hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+      : 'hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
     !actionButton && className,
   )
   const content = (
@@ -95,7 +103,9 @@ const SuggestedAction = ({
   )
   const accessibilityProps = {
     'aria-labelledby': labelId,
-    'aria-describedby': description ? descriptionId : undefined,
+    'aria-describedby':
+      ariaDescribedBy ?? (description && !ariaDescription ? descriptionId : undefined),
+    'aria-description': ariaDescription,
   }
 
   let mainAction: ReactNode
@@ -138,9 +148,9 @@ const SuggestedAction = ({
         {content}
       </button>
     )
-  } else if (external) {
+  } else {
     mainAction = (
-      <a
+      <Link
         href={link}
         target="_blank"
         rel="noreferrer"
@@ -148,12 +158,6 @@ const SuggestedAction = ({
         onClick={onClick}
         {...accessibilityProps}
       >
-        {content}
-      </a>
-    )
-  } else {
-    mainAction = (
-      <Link href={link} className={interactiveClassName} onClick={onClick} {...accessibilityProps}>
         {content}
       </Link>
     )
@@ -175,10 +179,10 @@ const SuggestedAction = ({
         aria-label={actionButton.ariaLabel}
         disabled={disabled}
         className={cn(
-          'flex w-9 shrink-0 items-center justify-center rounded-r-lg border-l-[0.5px] border-divider-subtle text-text-tertiary outline-hidden transition-colors',
+          'flex w-9 shrink-0 items-center justify-center rounded-e-lg border-s-[0.5px] border-divider-subtle text-text-tertiary outline-hidden transition-colors',
           disabled
             ? 'cursor-not-allowed'
-            : 'cursor-pointer hover:bg-state-base-hover hover:text-text-accent focus-visible:bg-state-base-hover focus-visible:text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+            : 'hover:bg-state-base-hover hover:text-text-accent focus-visible:bg-state-base-hover focus-visible:text-text-accent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         )}
         onClick={actionButton.onClick}
       >

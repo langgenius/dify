@@ -1,8 +1,9 @@
-import type { FC } from 'react'
-import type { IndexingStatusResponse } from '@/models/datasets'
+import type { DocumentStatusResponse } from '@dify/contracts/api/console/datasets/types.gen'
+import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiCheckboxCircleFill, RiErrorWarningFill } from '@remixicon/react'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { useId } from 'react'
+import { useTranslation } from 'react-i18next'
 import NotionIcon from '@/app/components/base/notion-icon'
 import PriorityLabel from '@/app/components/billing/priority-label'
 import { DataSourceType } from '@/models/datasets'
@@ -10,31 +11,43 @@ import DocumentFileIcon from '../../common/document-file-icon'
 import { getFileType, getSourcePercent, isSourceEmbedding } from './utils'
 
 type IndexingProgressItemProps = {
-  detail: IndexingStatusResponse
+  detail: DocumentStatusResponse
   name?: string
   sourceType?: DataSourceType
-  notionIcon?: string
-  enableBilling?: boolean
+  notionIcon?: ComponentProps<typeof NotionIcon>['src']
 }
 
 // Status icon component for completed/error states
-const StatusIcon: FC<{ status: string; error?: string }> = ({ status, error }) => {
+const StatusIcon = ({ status, error }: { status: string; error?: string }) => {
+  const { t } = useTranslation(['common'])
+
   if (status === 'completed')
-    return <RiCheckboxCircleFill className="size-4 shrink-0 text-text-success" />
+    return (
+      <span
+        aria-hidden="true"
+        className="i-ri-checkbox-circle-fill size-4 shrink-0 text-text-success"
+      />
+    )
 
   if (status === 'error') {
+    const errorLabel = error || t(($) => $.error, { ns: 'common' })
+
     return (
-      <Tooltip>
-        <TooltipTrigger render={<span aria-label={error || 'Error'} />}>
-          <RiErrorWarningFill className="size-4 shrink-0 text-text-destructive" />
-        </TooltipTrigger>
-        <TooltipContent
+      <Infotip>
+        <InfotipTrigger
+          aria-label={t(($) => $.error, { ns: 'common' })}
+          iconVariant="warning"
+          size="lg"
+          className="text-text-destructive"
+        />
+        <InfotipContent
+          aria-label={t(($) => $.error, { ns: 'common' })}
+          className="whitespace-pre-wrap"
           sideOffset={4}
-          className="max-w-60 rounded-xl border-[0.5px] border-components-panel-border px-4 py-3.5 body-xs-regular text-text-secondary"
         >
-          {error}
-        </TooltipContent>
-      </Tooltip>
+          {errorLabel}
+        </InfotipContent>
+      </Infotip>
     )
   }
 
@@ -42,11 +55,15 @@ const StatusIcon: FC<{ status: string; error?: string }> = ({ status, error }) =
 }
 
 // Source type icon component
-const SourceTypeIcon: FC<{
+const SourceTypeIcon = ({
+  sourceType,
+  name,
+  notionIcon,
+}: {
   sourceType?: DataSourceType
   name?: string
-  notionIcon?: string
-}> = ({ sourceType, name, notionIcon }) => {
+  notionIcon?: ComponentProps<typeof NotionIcon>['src']
+}) => {
   if (sourceType === DataSourceType.FILE) {
     return (
       <DocumentFileIcon size="sm" className="shrink-0" name={name} extension={getFileType(name)} />
@@ -60,16 +77,25 @@ const SourceTypeIcon: FC<{
   return null
 }
 
-const IndexingProgressItem: FC<IndexingProgressItemProps> = ({
+const IndexingProgressItem = ({
   detail,
   name,
   sourceType,
   notionIcon,
-  enableBilling,
-}) => {
+}: IndexingProgressItemProps) => {
+  const { t } = useTranslation(['common', 'datasetDocuments'])
+  const nameId = useId()
   const isEmbedding = isSourceEmbedding(detail)
   const percent = getSourcePercent(detail)
   const isError = detail.indexing_status === 'error'
+  const statusText =
+    detail.indexing_status === 'completed'
+      ? t(($) => $['embedding.completed'], { ns: 'datasetDocuments' })
+      : isError
+        ? `${t(($) => $.error, { ns: 'common' })}: ${detail.error || ''}`
+        : detail.indexing_status === 'paused'
+          ? t(($) => $['embedding.paused'], { ns: 'datasetDocuments' })
+          : ''
 
   return (
     <div
@@ -80,18 +106,28 @@ const IndexingProgressItem: FC<IndexingProgressItemProps> = ({
     >
       {isEmbedding && (
         <div
-          className="absolute top-0 left-0 h-full min-w-0.5 border-r-2 border-r-components-progress-bar-progress-highlight bg-components-progress-bar-progress"
+          className="absolute inset-s-0 top-0 h-full min-w-0.5 border-e-2 border-e-components-progress-bar-progress-highlight bg-components-progress-bar-progress"
+          role="progressbar"
+          aria-labelledby={nameId}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
           style={{ width: `${percent}%` }}
         />
       )}
-      <div className="z-1 flex h-full items-center gap-1 pr-2 pl-1.5">
+      <span role="status" aria-atomic="true" className="sr-only">
+        {statusText && `${name}: ${statusText}`}
+      </span>
+      <div className="z-1 flex h-full items-center gap-1 ps-1.5 pe-2">
         <SourceTypeIcon sourceType={sourceType} name={name} notionIcon={notionIcon} />
         <div className="flex w-0 grow items-center gap-1" title={name}>
-          <div className="truncate system-xs-medium text-text-secondary">{name}</div>
-          {enableBilling && <PriorityLabel className="ml-0" />}
+          <div id={nameId} className="truncate system-xs-medium text-text-secondary">
+            {name}
+          </div>
+          <PriorityLabel className="ms-0" />
         </div>
         {isEmbedding && <div className="shrink-0 text-xs text-text-secondary">{`${percent}%`}</div>}
-        <StatusIcon status={detail.indexing_status} error={detail.error} />
+        <StatusIcon status={detail.indexing_status} error={detail.error ?? undefined} />
       </div>
     </div>
   )

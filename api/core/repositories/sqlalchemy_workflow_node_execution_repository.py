@@ -10,15 +10,16 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, override
 
 import psycopg2.errors
-from sqlalchemy import UnaryExpression, asc, desc, select
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 from tenacity import before_sleep_log, retry, retry_if_exception, stop_after_attempt
 
 from configs import dify_config
-from core.repositories.factory import OrderConfig, WorkflowNodeExecutionRepository
-from core.workflow.node_execution_process_data import preserve_workflow_agent_binding_id
+from core.workflow.node_execution import WorkflowNodeExecution as DifyWorkflowNodeExecution
+from core.workflow.node_execution_process_data import keep_agent_and_tool_ids
+from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.entities import WorkflowNodeExecution
 from graphon.enums import WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
@@ -27,7 +28,6 @@ from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 from libs.uuid_utils import uuidv7
 from models import (
     Account,
-    CreatorUserRole,
     EndUser,
     WorkflowNodeExecutionModel,
     WorkflowNodeExecutionTriggeredFrom,
@@ -35,8 +35,13 @@ from models import (
 from models.enums import ExecutionOffLoadType
 from models.model import UploadFile
 from models.workflow import WorkflowNodeExecutionOffload
-from services.file_service import FileService
+from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
+from repositories.workflow_run_control import apply_workflow_stop_to_node, get_stopped_workflow_run
+from services.entities.upload_file import FileUploadActor
+from services.file_reference_parser import trusted_upload_file_ids
+from services.file_service import UploadFileCreator
 from services.variable_truncator import VariableTruncator
+from services.workflow.persistence import WorkflowNodeExecutionRepository
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +49,6 @@ logger = logging.getLogger(__name__)
 @dataclasses.dataclass(frozen=True)
 class _InputsOutputsTruncationResult:
     truncated_value: Mapping[str, Any]
-    file: UploadFile
     offload: WorkflowNodeExecutionOffload
 
 
@@ -67,6 +71,7 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
         user: Account | EndUser,
         app_id: str | None,
         triggered_from: WorkflowNodeExecutionTriggeredFrom | None,
+        files: UploadFileCreator,
     ):
         """
         Initialize the repository with a SQLAlchemy sessionmaker or engine and context information.
@@ -77,6 +82,7 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
             user: Account or EndUser used for creator attribution
             app_id: App ID for filtering by application (can be None)
             triggered_from: Source of the execution trigger (SINGLE_STEP or WORKFLOW_RUN)
+            files: Upload capability for oversized execution payloads
         """
         # If an engine is provided, create a sessionmaker from it
         match session_factory:
@@ -103,12 +109,25 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
 
         # Determine user role based on user type
         self._creator_user_role = CreatorUserRole.ACCOUNT if isinstance(user, Account) else CreatorUserRole.END_USER
+        self._file_actor = FileUploadActor(
+            id=user.id,
+            creator_role=CreatorUserRole.ACCOUNT if isinstance(user, Account) else CreatorUserRole.END_USER,
+        )
+        self._files = files
 
         # Initialize in-memory cache for node executions
         self._node_execution_cache: dict[str, WorkflowNodeExecutionModel] = {}
 
-        # Initialize FileService for handling offloaded data
-        self._file_service = FileService(session_factory)
+    @override
+    def for_workflow_tool(self, app_id: str) -> "SQLAlchemyWorkflowNodeExecutionRepository":
+        return SQLAlchemyWorkflowNodeExecutionRepository(
+            session_factory=self._session_factory,
+            tenant_id=self._tenant_id,
+            user=self._user,
+            app_id=app_id,
+            triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+            files=self._files,
+        )
 
     def _create_truncator(self) -> VariableTruncator:
         return VariableTruncator(
@@ -139,10 +158,12 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
         # Convert status to domain enum
         status = WorkflowNodeExecutionStatus(db_model.status)
 
-        domain_model = WorkflowNodeExecution(
+        domain_model = DifyWorkflowNodeExecution(
             id=db_model.id,
             node_execution_id=db_model.node_execution_id,
             workflow_id=db_model.workflow_id,
+            triggered_from_workflow_id=db_model.triggered_from_workflow_id,
+            triggered_from_node_execution_id=db_model.triggered_from_node_execution_id,
             workflow_execution_id=db_model.workflow_run_id,
             index=db_model.index,
             predecessor_node_id=db_model.predecessor_node_id,
@@ -224,6 +245,9 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
         if self._app_id is not None:
             db_model.app_id = self._app_id
         db_model.workflow_id = domain_model.workflow_id
+        if isinstance(domain_model, DifyWorkflowNodeExecution):
+            db_model.triggered_from_workflow_id = domain_model.triggered_from_workflow_id
+            db_model.triggered_from_node_execution_id = domain_model.triggered_from_node_execution_id
         db_model.triggered_from = self._triggered_from
         db_model.workflow_run_id = domain_model.workflow_execution_id
         db_model.index = domain_model.index
@@ -294,24 +318,24 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
         assert value_json is not None, "value_json should be not None here."
 
         suffix = type_.value
-        upload_file = self._file_service.upload_file(
+        upload_file = self._files.upload_file(
+            actor=self._file_actor,
+            tenant_id=self._tenant_id,
             filename=f"node_execution_{execution_id}_{suffix}.json",
             content=value_json.encode("utf-8"),
             mimetype="application/json",
-            user=self._user,
-            tenant_id=self._tenant_id,
         )
+        assert self._app_id
         offload = WorkflowNodeExecutionOffload(
-            id=uuidv7(),
             tenant_id=self._tenant_id,
             app_id=self._app_id,
             node_execution_id=execution_id,
             type_=type_,
             file_id=upload_file.id,
         )
+        offload.id = str(uuidv7())
         return _InputsOutputsTruncationResult(
             truncated_value=truncated_values,
-            file=upload_file,
             offload=offload,
         )
 
@@ -323,17 +347,37 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
         This method serves as a domain-to-database adapter that:
         1. Converts the domain entity to its database representation
         2. Checks for existing records and updates or inserts accordingly
-        3. Handles truncation and offloading of large inputs/outputs
-        4. Persists the database model using SQLAlchemy's merge operation
-        5. Maintains proper multi-tenancy by including tenant context during conversion
-        6. Updates the in-memory cache for faster subsequent lookups
+        3. Persists the database model, retrying with a new id on a duplicate key
+        4. Maintains proper multi-tenancy by including tenant context during conversion
+        5. Updates the in-memory cache for faster subsequent lookups
 
-        The method handles both creating new records and updating existing ones through
-        SQLAlchemy's merge operation.
+        Inputs, process data and outputs are stored as given. Truncation and offloading of
+        large values belong to ``_save_execution_data``.
 
         Args:
             execution: The NodeExecution domain entity to persist
         """
+        self._save(execution, with_execution_data=False)
+
+    @override
+    def save_with_execution_data(self, execution: WorkflowNodeExecution) -> None:
+        """Persist a node execution together with its execution data.
+
+        Postcondition: the stored row and its offload rows match ``save`` followed by
+        ``_save_execution_data``.
+        """
+        writes_once = (
+            execution.status not in _LIVE_STATUSES
+            and not self._needs_truncation(execution.inputs)
+            and not self._needs_truncation(execution.outputs)
+            and self._save(execution, with_execution_data=True)
+        )
+        if not writes_once:
+            self.save(execution)
+            self._save_execution_data(execution)
+
+    def _save(self, execution: WorkflowNodeExecution, *, with_execution_data: bool) -> bool:
+        """Insert or update the row for ``execution``; return whether execution data was stored too."""
         # NOTE: The workflow engine triggers `save` multiple times for a single node execution:
         # when the node starts, any time it retries, and once more when it reaches a terminal state.
         # Only the final call contains the complete inputs and outputs payloads, so earlier invocations
@@ -341,6 +385,7 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
 
         # Convert domain model to database model using tenant context and other attributes
         db_model = self._to_db_model(execution)
+        execution_data = execution if with_execution_data else None
 
         # Use tenacity for retry logic with duplicate key handling
         @retry(
@@ -351,7 +396,7 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
         )
         def _save_with_retry():
             try:
-                self._persist_to_database(db_model)
+                self._persist_to_database(db_model, execution_data=execution_data)
             except IntegrityError as e:
                 if self._is_duplicate_key_error(e):
                     # Generate new UUID and retry
@@ -369,9 +414,116 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
             if db_model.node_execution_id:
                 self._node_execution_cache[db_model.node_execution_id] = db_model
 
+        except _ExecutionDataNeedsOffloadError:
+            return False
         except Exception:
             logger.exception("Failed to save workflow node execution after all retries")
             raise
+        return with_execution_data
+
+    def _needs_truncation(self, values: Mapping[str, Any] | None) -> bool:
+        """Return whether ``_save_execution_data`` would truncate and offload ``values``."""
+        if values is None:
+            return False
+        json_encodable_value = WorkflowRuntimeTypeConverter().to_json_encodable(values)
+        _, truncated = self._create_truncator().truncate_variable_mapping(json_encodable_value)
+        return truncated
+
+    def _apply_execution_data(self, db_model: WorkflowNodeExecutionModel, execution: WorkflowNodeExecution) -> bool:
+        """Give ``db_model`` the payload columns ``_save_execution_data`` would store for ``execution``.
+
+        Precondition: ``db_model`` holds what ``save`` is about to write, including process data
+        already merged with the stored agent and tool ids; inputs and outputs need no truncation.
+        Postcondition: returns ``True`` with the three payload columns set, or ``False`` with
+        ``db_model`` untouched when the merged process data would be truncated.
+        """
+        process_data = keep_agent_and_tool_ids(db_model.process_data_dict, execution.process_data)
+        if self._needs_truncation(process_data):
+            return False
+        if execution.inputs is not None:
+            db_model.inputs = self._json_encode(execution.inputs)
+        if execution.outputs is not None:
+            db_model.outputs = self._json_encode(execution.outputs)
+        if process_data is not None:
+            db_model.process_data = self._json_encode(process_data)
+        return True
+
+    @override
+    def save_many(self, executions: Sequence[WorkflowNodeExecution]) -> None:
+        """Upsert a cleanup batch in one transaction, preserving workspace bindings and existing offloads."""
+        if not executions:
+            return
+        db_models = [self._to_db_model(execution) for execution in executions]
+        with self._session_factory() as session, session.begin():
+            for db_model in db_models:
+                if db_model.status in (
+                    WorkflowNodeExecutionStatus.RUNNING,
+                    WorkflowNodeExecutionStatus.PAUSED,
+                    WorkflowNodeExecutionStatus.RETRY,
+                ):
+                    apply_workflow_stop_to_node(
+                        db_model,
+                        get_stopped_workflow_run(
+                            session, tenant_id=self._tenant_id, workflow_run_id=db_model.workflow_run_id, lock=True
+                        ),
+                    )
+            query = WorkflowNodeExecutionModel.preload_offload_data(select(WorkflowNodeExecutionModel)).where(
+                WorkflowNodeExecutionModel.tenant_id == self._tenant_id,
+                WorkflowNodeExecutionModel.app_id == self._app_id,
+                WorkflowNodeExecutionModel.triggered_from == self._triggered_from,
+                or_(
+                    *(
+                        and_(
+                            WorkflowNodeExecutionModel.id == model.id,
+                            WorkflowNodeExecutionModel.workflow_id == model.workflow_id,
+                            WorkflowNodeExecutionModel.workflow_run_id == model.workflow_run_id,
+                        )
+                        for model in db_models
+                    )
+                ),
+            )
+            existing_models = {
+                model.id: model
+                for model in session.scalars(query.order_by(WorkflowNodeExecutionModel.id).with_for_update())
+            }
+            for db_model in db_models:
+                existing = existing_models.get(db_model.id)
+                lock_new_workflow_upload_file_references(
+                    session,
+                    tenant_id=self._tenant_id,
+                    previous_payloads=(
+                        existing.inputs if existing is not None else None,
+                        existing.process_data if existing is not None else None,
+                        existing.outputs if existing is not None else None,
+                        existing.execution_metadata if existing is not None else None,
+                    ),
+                    current_payloads=(
+                        db_model.inputs,
+                        db_model.process_data,
+                        db_model.outputs,
+                        db_model.execution_metadata,
+                    ),
+                )
+                if existing is None:
+                    session.add(db_model)
+                    continue
+                # The workspace service owns this binding, independently of engine snapshots.
+                db_model.agent_workspace_binding_id = existing.agent_workspace_binding_id
+                process_data = keep_agent_and_tool_ids(existing.process_data_dict, db_model.process_data_dict)
+                db_model.process_data = _deterministic_json_dump(process_data) if process_data is not None else None
+                if db_model.triggered_from_workflow_id is None:
+                    db_model.triggered_from_workflow_id = existing.triggered_from_workflow_id
+                if db_model.triggered_from_node_execution_id is None:
+                    db_model.triggered_from_node_execution_id = existing.triggered_from_node_execution_id
+                # Cleanup changes terminal state; replacing an offloaded preview would
+                # leave it inconsistent with the separately owned upload/file reference.
+                if existing.inputs_truncated:
+                    db_model.inputs = existing.inputs
+                if existing.process_data_truncated:
+                    db_model.process_data = existing.process_data
+                if existing.outputs_truncated:
+                    db_model.outputs = existing.outputs
+                session.merge(db_model)
 
     @override
     def save_synchronously(self, execution: WorkflowNodeExecution) -> None:
@@ -379,31 +531,127 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
 
         self.save(execution)
 
-    def _persist_to_database(self, db_model: WorkflowNodeExecutionModel):
+    def _persist_to_database(
+        self, db_model: WorkflowNodeExecutionModel, *, execution_data: WorkflowNodeExecution | None = None
+    ) -> None:
         """
         Persist the database model to the database.
 
-        Checks if a record with the same ID exists and either updates it or creates a new one.
+        Create a new record or update only fields owned by execution persistence.
+        The workspace store owns the workspace binding independently of execution snapshots.
+        The converted model must belong to this repository's tenant, app and run
+        scope. New upload references are validated under their locks before the
+        write commits; unrelated Agent and Workflow Tool identifiers are retained.
+        Exceptions propagate and uncommitted work rolls back when the session closes.
 
         Args:
             db_model: The database model to persist
+            execution_data: When given, also store this execution's inputs, process data and
+                outputs the way ``_save_execution_data`` does (see ``_apply_execution_data``).
+
+        Raises:
+            _ExecutionDataNeedsOffloadError: ``execution_data`` was given but its process data
+                would need truncation. Nothing is written.
         """
         with self._session_factory() as session:
-            # Check if record already exists
-            existing = session.get(WorkflowNodeExecutionModel, db_model.id)
+            if db_model.status in (
+                WorkflowNodeExecutionStatus.RUNNING,
+                WorkflowNodeExecutionStatus.PAUSED,
+                WorkflowNodeExecutionStatus.RETRY,
+            ):
+                apply_workflow_stop_to_node(
+                    db_model,
+                    get_stopped_workflow_run(
+                        session, tenant_id=self._tenant_id, workflow_run_id=db_model.workflow_run_id, lock=True
+                    ),
+                )
+            # Scope the lookup to this repository owner and lock the row before
+            # reconciling payload-owned upload-file references.
+            execution_scope = (
+                WorkflowNodeExecutionModel.id == db_model.id,
+                WorkflowNodeExecutionModel.tenant_id == self._tenant_id,
+                WorkflowNodeExecutionModel.app_id == self._app_id,
+                WorkflowNodeExecutionModel.workflow_id == db_model.workflow_id,
+                WorkflowNodeExecutionModel.workflow_run_id == db_model.workflow_run_id,
+                WorkflowNodeExecutionModel.triggered_from == self._triggered_from,
+            )
+            current_payloads = (
+                db_model.inputs,
+                db_model.process_data,
+                db_model.outputs,
+                db_model.execution_metadata,
+            )
+            if any(trusted_upload_file_ids(payload) for payload in current_payloads):
+                existing = session.execute(
+                    select(
+                        WorkflowNodeExecutionModel.inputs,
+                        WorkflowNodeExecutionModel.process_data,
+                        WorkflowNodeExecutionModel.outputs,
+                        WorkflowNodeExecutionModel.execution_metadata,
+                    )
+                    .where(*execution_scope)
+                    .with_for_update()
+                ).first()
+                lock_new_workflow_upload_file_references(
+                    session,
+                    tenant_id=self._tenant_id,
+                    previous_payloads=(
+                        existing.inputs if existing is not None else None,
+                        existing.process_data if existing is not None else None,
+                        existing.outputs if existing is not None else None,
+                        existing.execution_metadata if existing is not None else None,
+                    ),
+                    current_payloads=current_payloads,
+                )
+            else:
+                # Without upload references, only process data is needed to retain
+                # the Agent and Workflow Tool IDs owned by other stores.
+                existing = session.execute(
+                    select(WorkflowNodeExecutionModel.process_data).where(*execution_scope)
+                ).first()
 
-            if existing:
-                merged_process_data = preserve_workflow_agent_binding_id(
-                    existing.process_data_dict,
+            if existing is not None:
+                merged_process_data = keep_agent_and_tool_ids(
+                    json.loads(existing.process_data) if existing.process_data else None,
                     db_model.process_data_dict,
                 )
                 db_model.process_data = (
                     _deterministic_json_dump(merged_process_data) if merged_process_data is not None else None
                 )
-                # Update existing record by copying all non-private attributes
-                for key, value in db_model.__dict__.items():
-                    if not key.startswith("_"):
-                        setattr(existing, key, value)
+            if execution_data is not None and not self._apply_execution_data(db_model, execution_data):
+                raise _ExecutionDataNeedsOffloadError
+
+            if existing:
+                # Dataclass defaults can include fields owned by other stores.
+                # Copy only the fields populated by execution conversion.
+                session.execute(
+                    update(WorkflowNodeExecutionModel)
+                    .where(*execution_scope)
+                    .values(
+                        index=db_model.index,
+                        predecessor_node_id=db_model.predecessor_node_id,
+                        node_execution_id=db_model.node_execution_id,
+                        node_id=db_model.node_id,
+                        node_type=db_model.node_type,
+                        title=db_model.title,
+                        inputs=db_model.inputs,
+                        process_data=db_model.process_data,
+                        outputs=db_model.outputs,
+                        status=db_model.status,
+                        error=db_model.error,
+                        elapsed_time=db_model.elapsed_time,
+                        execution_metadata=db_model.execution_metadata,
+                        created_at=db_model.created_at,
+                        created_by_role=db_model.created_by_role,
+                        created_by=db_model.created_by,
+                        finished_at=db_model.finished_at,
+                        triggered_from_workflow_id=db_model.triggered_from_workflow_id,
+                        triggered_from_node_execution_id=db_model.triggered_from_node_execution_id,
+                    )
+                    # Nothing mapped is loaded in this session and it is committed right below, so the
+                    # ORM has no objects to bring in line with the UPDATE.
+                    .execution_options(synchronize_session=False)
+                )
             else:
                 # Add new record
                 session.add(db_model)
@@ -415,9 +663,14 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
             if db_model.node_execution_id:
                 self._node_execution_cache[db_model.node_execution_id] = db_model
 
-    @override
-    def save_execution_data(self, execution: WorkflowNodeExecution):
+    def _save_execution_data(self, execution: WorkflowNodeExecution):
         domain_model = execution
+        converter = WorkflowRuntimeTypeConverter()
+        untruncated_reference_payloads = tuple(
+            _deterministic_json_dump(converter.to_json_encodable(payload)) if payload is not None else None
+            for payload in (domain_model.inputs, domain_model.process_data, domain_model.outputs)
+        )
+        new_offload_file_ids: set[str] = set()
         with self._session_factory(expire_on_commit=False) as session:
             query = WorkflowNodeExecutionModel.preload_offload_data(select(WorkflowNodeExecutionModel)).where(
                 WorkflowNodeExecutionModel.id == domain_model.id
@@ -440,6 +693,7 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
                 db_model.inputs = self._json_encode(result.truncated_value)
                 domain_model.set_truncated_inputs(result.truncated_value)
                 offload_data = _replace_or_append_offload(offload_data, result.offload)
+                new_offload_file_ids.add(result.offload.file_id)
             else:
                 db_model.inputs = self._json_encode(domain_model.inputs)
 
@@ -453,10 +707,11 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
                 db_model.outputs = self._json_encode(result.truncated_value)
                 domain_model.set_truncated_outputs(result.truncated_value)
                 offload_data = _replace_or_append_offload(offload_data, result.offload)
+                new_offload_file_ids.add(result.offload.file_id)
             else:
                 db_model.outputs = self._json_encode(domain_model.outputs)
 
-        process_data = preserve_workflow_agent_binding_id(db_model.process_data_dict, domain_model.process_data)
+        process_data = keep_agent_and_tool_ids(db_model.process_data_dict, domain_model.process_data)
         if process_data is not None:
             result = self._truncate_and_upload(
                 process_data,
@@ -464,7 +719,7 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
                 ExecutionOffLoadType.PROCESS_DATA,
             )
             if result is not None:
-                truncated_process_data = preserve_workflow_agent_binding_id(
+                truncated_process_data = keep_agent_and_tool_ids(
                     process_data,
                     result.truncated_value,
                 )
@@ -473,19 +728,50 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
                 db_model.process_data = self._json_encode(truncated_process_data)
                 domain_model.set_truncated_process_data(truncated_process_data)
                 offload_data = _replace_or_append_offload(offload_data, result.offload)
+                new_offload_file_ids.add(result.offload.file_id)
             else:
                 db_model.process_data = self._json_encode(process_data)
 
         db_model.offload_data = offload_data
         with self._session_factory() as session, session.begin():
+            existing = session.get(WorkflowNodeExecutionModel, db_model.id, with_for_update=True)
+            if db_model.status in (
+                WorkflowNodeExecutionStatus.RUNNING,
+                WorkflowNodeExecutionStatus.PAUSED,
+                WorkflowNodeExecutionStatus.RETRY,
+            ):
+                apply_workflow_stop_to_node(
+                    db_model,
+                    get_stopped_workflow_run(
+                        session, tenant_id=self._tenant_id, workflow_run_id=db_model.workflow_run_id, lock=True
+                    ),
+                )
+            lock_new_workflow_upload_file_references(
+                session,
+                tenant_id=self._tenant_id,
+                previous_payloads=(
+                    existing.inputs if existing is not None else None,
+                    existing.process_data if existing is not None else None,
+                    existing.outputs if existing is not None else None,
+                    existing.execution_metadata if existing is not None else None,
+                ),
+                current_payloads=(
+                    db_model.inputs,
+                    db_model.process_data,
+                    db_model.outputs,
+                    db_model.execution_metadata,
+                    *untruncated_reference_payloads,
+                ),
+                direct_upload_file_ids=new_offload_file_ids,
+            )
             session.merge(db_model)
             session.flush()
 
     def get_db_models_by_workflow_run(
         self,
         workflow_run_id: str,
-        order_config: OrderConfig | None = None,
-        triggered_from: WorkflowNodeExecutionTriggeredFrom = WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+        *,
+        include_paused: bool = False,
     ) -> Sequence[WorkflowNodeExecutionModel]:
         """
         Retrieve all WorkflowNodeExecution database models for a specific workflow run.
@@ -493,16 +779,15 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
         The returned models have `offload_data` preloaded, along with the associated
         `inputs_file` and `outputs_file` data.
 
+        Reads preserve this repository's app/origin scope, including trace export.
+        Paused nodes stay hidden unless resume hydration requests include_paused.
+
         This method directly returns database models without converting to domain models,
         which is useful when you need to access database-specific fields like triggered_from.
         It also updates the in-memory cache with the retrieved models.
 
         Args:
             workflow_run_id: The workflow run ID
-            order_config: Optional configuration for ordering results
-                order_config.order_by: List of fields to order by (e.g., ["index", "created_at"])
-                order_config.order_direction: Direction to order ("asc" or "desc")
-
         Returns:
             A list of WorkflowNodeExecution database models
         """
@@ -511,27 +796,15 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
             stmt = stmt.where(
                 WorkflowNodeExecutionModel.workflow_run_id == workflow_run_id,
                 WorkflowNodeExecutionModel.tenant_id == self._tenant_id,
-                WorkflowNodeExecutionModel.triggered_from == triggered_from,
-                WorkflowNodeExecutionModel.status != WorkflowNodeExecutionStatus.PAUSED,
+                WorkflowNodeExecutionModel.triggered_from
+                == (self._triggered_from or WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN),
             )
+
+            if not include_paused:
+                stmt = stmt.where(WorkflowNodeExecutionModel.status != WorkflowNodeExecutionStatus.PAUSED)
 
             if self._app_id:
                 stmt = stmt.where(WorkflowNodeExecutionModel.app_id == self._app_id)
-
-            # Apply ordering if provided
-            if order_config and order_config.order_by:
-                order_columns: list[UnaryExpression] = []
-                for field in order_config.order_by:
-                    column = getattr(WorkflowNodeExecutionModel, field, None)
-                    if not column:
-                        continue
-                    if order_config.order_direction == "desc":
-                        order_columns.append(desc(column))
-                    else:
-                        order_columns.append(asc(column))
-
-                if order_columns:
-                    stmt = stmt.order_by(*order_columns)
 
             db_models = session.scalars(stmt).all()
 
@@ -546,8 +819,8 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
     def get_by_workflow_execution(
         self,
         workflow_execution_id: str,
-        order_config: OrderConfig | None = None,
-        triggered_from: WorkflowNodeExecutionTriggeredFrom = WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+        *,
+        include_paused: bool = False,
     ) -> Sequence[WorkflowNodeExecution]:
         """
         Retrieve all node executions for a workflow execution.
@@ -557,19 +830,26 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
 
         Args:
             workflow_execution_id: The workflow execution identifier
-            order_config: Optional configuration for ordering results
-                order_config.order_by: List of fields to order by (e.g., ["index", "created_at"])
-                order_config.order_direction: Direction to order ("asc" or "desc")
-
         Returns:
             A list of node execution instances
         """
-        db_models = self.get_db_models_by_workflow_run(workflow_execution_id, order_config, triggered_from)
+        db_models = self.get_db_models_by_workflow_run(workflow_execution_id, include_paused=include_paused)
 
         with ThreadPoolExecutor(max_workers=10) as executor:
             domain_models = executor.map(self._to_domain_model, db_models, timeout=30)
 
         return list(domain_models)
+
+
+_LIVE_STATUSES = (
+    WorkflowNodeExecutionStatus.RUNNING,
+    WorkflowNodeExecutionStatus.PAUSED,
+    WorkflowNodeExecutionStatus.RETRY,
+)
+
+
+class _ExecutionDataNeedsOffloadError(Exception):
+    """The single-write path met process data that ``_save_execution_data`` must truncate and offload."""
 
 
 def _deterministic_json_dump(value: Mapping[str, Any]) -> str:

@@ -1,9 +1,11 @@
 import type { GetAccountProfileResponse } from '@dify/contracts/api/console/account/types.gen'
-import { toast } from '@langgenius/dify-ui/toast'
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { ORPCError } from '@orpc/client'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import EducationApplyPage from '@/app/education/apply/application-form'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { toast } from '@/app/notifications'
+import { createErrorToastCaches } from '@/app/query-error-toast'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { render } from '@/test/console/render'
 
 let mockConsoleState: Record<string, unknown> = {}
@@ -30,89 +32,37 @@ vi.mock('@/context/workspace-state', async () => {
   return createWorkspaceStateModuleMock(() => mockConsoleState)
 })
 
-vi.mock('@/context/i18n', () => ({
-  useDocLink: () => (path: string) => path,
-}))
-
 vi.mock('@/next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
 }))
 
-vi.mock('@/service/use-common', () => ({
-  useLogout: () => ({ mutateAsync: vi.fn() }),
+vi.mock('@/service/common-queries', () => ({
+  logoutMutationOptions: () => ({ mutationFn: vi.fn() }),
 }))
 
 vi.mock('@/hooks/use-async-window-open', () => ({
   useAsyncWindowOpen: () => vi.fn(),
 }))
 
-vi.mock('@/service/client', () => ({
-  consoleClient: {
-    billing: {
-      invoices: {
-        get: vi.fn().mockResolvedValue({ url: 'https://billing.example.com' }),
-      },
-      subscription: { get: mockGetSubscription },
-    },
-  },
-  consoleQuery: {
-    features: {
-      get: {
-        queryKey: () => ['features'],
-      },
-    },
-    account: {
-      profile: {
-        get: {
-          queryKey: () => [['console', 'account', 'profile', 'get'], { type: 'query' }],
-        },
-      },
-      education: {
-        autocomplete: {
-          get: {
-            infiniteOptions: (options: Record<string, unknown>) => ({
-              queryKey: ['account', 'education', 'autocomplete'],
-              queryFn: async () => ({ data: [], has_next: false }),
-              ...options,
-            }),
-          },
-        },
-        get: {
-          key: () => ['account', 'education'],
-          queryOptions: (options: Record<string, unknown> = {}) => ({
-            queryKey: ['account', 'education'],
-            ...options,
-          }),
-        },
-        post: {
-          mutationOptions: () => ({ mutationFn: mockEducationAdd }),
-        },
-      },
-    },
-    systemFeatures: {
-      get: {
-        queryKey: () => ['system-features'],
-        queryOptions: (options: Record<string, unknown> = {}) => ({
-          queryKey: ['system-features'],
-          ...options,
-        }),
-      },
-    },
-    workspaces: {
-      get: {
-        queryOptions: () => ({
-          queryKey: ['workspaces'],
-          queryFn: async () => ({ workspaces: mockWorkspaces }),
-        }),
-      },
-      switch: {
-        post: {
-          mutationOptions: () => ({ mutationFn: mockSwitchWorkspace }),
-        },
-      },
-    },
-  },
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'billing.subscription.get': mockGetSubscription,
+      'account.education.autocomplete.get': async () => ({
+        curr_page: 0,
+        data: [],
+        has_next: false,
+      }),
+      'account.education.post': mockEducationAdd,
+      'account.education.get': async () => ({ is_student: true }),
+      'workspaces.get': async () => ({ workspaces: mockWorkspaces }),
+      'workspaces.switch.post': mockSwitchWorkspace,
+    }),
+  }
+})
 
 const setupContext = (isCurrentWorkspaceManager: boolean) => {
   mockConsoleState = {
@@ -128,6 +78,7 @@ const setupContext = (isCurrentWorkspaceManager: boolean) => {
 
 const renderPage = (isEducationAccount = true) => {
   const { wrapper } = createConsoleQueryWrapper({
+    queryClient: createConsoleQueryClient({ caches: createErrorToastCaches() }),
     accountProfile: mockConsoleState.userProfile as Partial<GetAccountProfileResponse>,
     educationStatus: { is_student: isEducationAccount },
     workspacePermissionKeys: null,
@@ -139,15 +90,14 @@ const renderPage = (isEducationAccount = true) => {
 
 describe('EducationApplyPage billing boundary', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
-    cleanup()
+    vi.resetAllMocks()
     vi.spyOn(toast, 'error').mockImplementation(() => 'toast-id')
     mockGetSubscription.mockResolvedValue({ url: window.location.href })
     mockSwitchWorkspace.mockResolvedValue(undefined)
     vi.stubGlobal('location', {
       href: 'https://console.example.com/education/apply?token=education-token',
       reload: vi.fn(),
-    } as unknown as Location)
+    })
   })
 
   afterEach(() => {
@@ -167,6 +117,26 @@ describe('EducationApplyPage billing boundary', () => {
         query: { plan: 'professional', interval: 'year' },
       })
     })
+  })
+
+  it('explains a checkout failure by its error code', async () => {
+    setupContext(true)
+    mockGetSubscription.mockRejectedValue(
+      new ORPCError('billing_unavailable', {
+        defined: true,
+        status: 503,
+        message: 'Backend text',
+        data: { code: 'billing_unavailable' },
+      }),
+    )
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'education.useEducationDiscount' }))
+
+    await waitFor(() =>
+      expect(vi.mocked(toast.error)).toHaveBeenCalledWith('requestErrors.code.billing_unavailable'),
+    )
   })
 
   it('shows non-manager members that they cannot apply the coupon to payment', () => {
@@ -221,7 +191,7 @@ describe('EducationApplyPage billing boundary', () => {
 
     await waitFor(() => {
       expect(selector).toBeEnabled()
-      expect(vi.mocked(toast.error)).toHaveBeenCalledWith('common.actionMsg.modifiedUnsuccessfully')
+      expect(vi.mocked(toast.error)).toHaveBeenCalledWith('switch failed')
     })
     expect(globalThis.location.reload).not.toHaveBeenCalled()
   })
@@ -266,5 +236,45 @@ describe('EducationApplyPage billing boundary', () => {
         },
       })
     })
+    expect(
+      await screen.findByRole('button', { name: 'education.useEducationDiscount' }),
+    ).toBeInTheDocument()
   })
+
+  it.each([
+    ['education_activate_failed', 400, 'education.activateFailed'],
+    ['education_activate_limit', 429, 'education.tooManyAttempts'],
+    ['billing_request_in_progress', 429, 'billing.errors.requestInProgress'],
+    ['billing_unavailable', 503, 'billing.errors.unavailable'],
+    ['billing_operation_failed', 502, 'billing.errors.operationFailed'],
+  ])(
+    'explains a %s application failure next to the submit button',
+    async (code, status, message) => {
+      setupContext(true)
+      mockEducationAdd.mockRejectedValue(
+        new ORPCError(code, { defined: true, status, message: 'Backend text' }),
+      )
+      const user = userEvent.setup()
+      renderPage(false)
+
+      await user.type(
+        screen.getByRole('combobox', { name: 'education.form.schoolName.title' }),
+        'DifyUniversity',
+      )
+      await user.keyboard('{Escape}')
+      await user.click(screen.getByRole('checkbox', { name: 'education.form.terms.option.age' }))
+      await user.click(
+        screen.getByRole('checkbox', { name: 'education.form.terms.option.inSchool' }),
+      )
+      await user.click(
+        screen.getByRole('checkbox', { name: 'education.form.terms.option.personalUse' }),
+      )
+      await user.click(screen.getByRole('button', { name: 'education.submit' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(message)
+      expect(screen.queryByText('Backend text')).not.toBeInTheDocument()
+      expect(vi.mocked(toast.error)).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: 'education.submit' })).toBeInTheDocument()
+    },
+  )
 })

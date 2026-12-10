@@ -1,8 +1,6 @@
-import type { FC } from 'react'
 import type { IfElseNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
-import { RiAddLine } from '@remixicon/react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
@@ -11,8 +9,8 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.ifElse'
 
-const Panel: FC<NodePanelProps<IfElseNodeType>> = ({ id, data }) => {
-  const { t } = useTranslation()
+const Panel = ({ id, data }: NodePanelProps<IfElseNodeType>) => {
+  const { t } = useTranslation(['workflowLogic'])
   const {
     readOnly,
     inputs,
@@ -64,14 +62,17 @@ const Panel: FC<NodePanelProps<IfElseNodeType>> = ({ id, data }) => {
           onClick={() => handleAddCase()}
           disabled={readOnly}
         >
-          <RiAddLine className="size-4" />
+          <span aria-hidden="true" className="i-ri-add-line size-4" />
           ELIF
         </Button>
       </div>
       <div className="mx-3 my-2 h-px bg-divider-subtle"></div>
-      <Field title={t(($) => $[`${i18nPrefix}.else`], { ns: 'workflow' })} className="px-4 py-2">
+      <Field
+        title={t(($) => $[`${i18nPrefix}.else`], { ns: 'workflowLogic' })}
+        className="px-4 py-2"
+      >
         <div className="text-xs leading-4.5 font-normal text-text-tertiary">
-          {t(($) => $[`${i18nPrefix}.elseDescription`], { ns: 'workflow' })}
+          {t(($) => $[`${i18nPrefix}.elseDescription`], { ns: 'workflowLogic' })}
         </div>
       </Field>
     </div>

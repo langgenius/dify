@@ -1,25 +1,34 @@
 """Build dify-agent run requests for one Agent App conversation turn.
 
 Mirrors the workflow ``WorkflowAgentRuntimeRequestBuilder`` but for the Agent
-App surface: the user prompt is the chat message (no workflow-node job / no
-previous-node context), multi-turn continuity flows through the
-conversation-keyed ``session_snapshot`` plus the history layer, and Agent Soul
-knowledge config is mapped into the same fixed ``dify.knowledge_base`` layer
-used by workflow runs.
+App surface: the user prompt combines declared app inputs with the chat message
+(no workflow-node job / previous-node context). Multi-turn continuity flows
+through the conversation-keyed ``session_snapshot`` plus the history layer,
+and Agent Soul knowledge config is mapped into the same fixed
+``dify.knowledge_base`` layer used by workflow runs.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
-from agenton.compositor import CompositorSessionSnapshot
 from dify_agent.layers.execution_context import (
     DifyExecutionContextInvokeFrom,
     DifyExecutionContextLayerConfig,
     DifyExecutionContextUserFrom,
 )
-from dify_agent.protocol import CreateRunRequest, DeferredToolResultsPayload
+from dify_agent.layers.user_prompt import (
+    DifyUserPromptDownloadConfig,
+    DifyUserPromptFileConfig,
+    DifyUserPromptFileType,
+    DifyUserPromptImageConfig,
+)
+from dify_agent.protocol import CreateRunRequest
+from dify_agent.protocol.knowledge_fs import KnowledgeFsError
+from dify_agent.protocol.snapshot import SessionSnapshot
 
 from clients.agent_backend import (
     AgentBackendAgentAppRunInput,
@@ -29,8 +38,10 @@ from clients.agent_backend import (
 )
 from configs import dify_config
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
-from core.app.llm.model_access import resolve_model_context_window
+from core.app.llm import model_access
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
+from core.tools.entities.common_entities import I18nObjectDict
+from core.workflow.file_reference import build_file_reference, is_canonical_file_reference
 from core.workflow.nodes.agent_v2.dify_tools_builder import (
     WorkflowAgentDifyToolLayersBuilder,
     WorkflowAgentDifyToolsBuilder,
@@ -39,14 +50,22 @@ from core.workflow.nodes.agent_v2.dify_tools_builder import (
 )
 from core.workflow.nodes.agent_v2.runtime_request_builder import (
     append_runtime_warnings,
-    build_ask_human_layer_config,
     build_config_aware_soul_mention_resolver,
     build_config_layer_config,
     build_knowledge_layer_config,
     build_shell_layer_config,
+    load_runtime_agent_skill_configs,
 )
-from models.agent_config_entities import AgentSoulConfig, AgentSoulToolsConfig
+from core.workflow.nodes.agent_v2.tool_snapshot import (
+    AgentRuntimeToolDefinition,
+    build_runtime_tool_definitions,
+)
+from extensions.tracing import application_tracing_hooks
+from graphon.file import File, FileTransferMethod, FileType, file_manager
+from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
+from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulConfig, AgentSoulToolsConfig
 from models.provider_ids import ModelProviderID
+from services.agent.knowledge_runtime_config import build_knowledge_fs_layer_config
 from services.agent.prompt_mentions import expand_prompt_mentions
 
 
@@ -56,6 +75,9 @@ class AgentAppRuntimeRequestBuildError(ValueError):
     def __init__(self, error_code: str, message: str) -> None:
         self.error_code = error_code
         super().__init__(message)
+
+
+type _ReferenceFileTransferMethod = Literal["local_file", "tool_file", "datasource_file"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,18 +91,32 @@ class AgentAppRuntimeBuildContext:
     idempotency_key: str
     binding_id: str
     backend_binding_ref: str
+    files: tuple[File, ...] = ()
+    image_detail_config: ImagePromptMessageContent.DETAIL | None = None
+    capture_available_tools: bool = False
     agent_config_version_kind: Literal["snapshot", "draft", "build_draft"] = "snapshot"
-    session_snapshot: CompositorSessionSnapshot | None = None
-    # ENG-638: set when resuming a chat turn after a submitted ask_human form.
-    deferred_tool_results: DeferredToolResultsPayload | None = None
+    session_snapshot: SessionSnapshot | None = None
+    inputs: Mapping[str, Any] = field(default_factory=dict)
+    difyctl_pat_encrypted: str | None = None
+
+
+AgentAppRuntimeToolDefinition = AgentRuntimeToolDefinition
 
 
 @dataclass(frozen=True, slots=True)
 class AgentAppRuntimeRequest:
+    """Backend request plus API-owned, credential-free display snapshots.
+
+    Tool labels never enter the backend request or metadata. Empty labels cover
+    native-only requests and retain compatibility with internal constructors.
+    """
+
     request: CreateRunRequest
     redacted_request: dict[str, Any]
     metadata: dict[str, Any]
     binding_id: str
+    available_tools: tuple[AgentAppRuntimeToolDefinition, ...] = ()
+    tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
 
 
 class AgentAppRuntimeRequestBuilder:
@@ -96,6 +132,12 @@ class AgentAppRuntimeRequestBuilder:
         self._dify_tools_builder = dify_tools_builder or WorkflowAgentDifyToolsBuilder()
 
     def build(self, context: AgentAppRuntimeBuildContext) -> AgentAppRuntimeRequest:
+        """Prepare one admitted turn's native input and detached display labels.
+
+        Tool/provider resolution keeps its existing validation and error paths.
+        Successful results freeze labels by exposed name for the API recorder;
+        those labels never enter SDK configuration or request metadata.
+        """
         agent_soul = context.agent_soul
         if agent_soul.model is None:
             raise AgentAppRuntimeRequestBuildError(
@@ -111,6 +153,7 @@ class AgentAppRuntimeRequestBuilder:
                 user_id=context.dify_context.user_id,
                 tools=agent_soul.tools,
                 invoke_from=context.dify_context.invoke_from,
+                knowledge_fs_spaces=tuple(agent_soul.knowledge.spaces),
             )
         except WorkflowAgentDifyToolsBuildError as error:
             raise AgentAppRuntimeRequestBuildError(error.error_code, str(error)) from error
@@ -121,16 +164,27 @@ class AgentAppRuntimeRequestBuilder:
                 "cli_tool_count": len(agent_soul.tools.cli_tools),
             }
 
+        runtime_config_skills = load_runtime_agent_skill_configs(
+            tenant_id=context.dify_context.tenant_id,
+            agent_id=context.agent_id,
+        )
         config_layer_config, config_warnings = build_config_layer_config(
             agent_soul,
             agent_id=context.agent_id,
             config_version_id=context.agent_config_snapshot_id,
             config_version_kind=context.agent_config_version_kind,
+            runtime_config_skills=runtime_config_skills,
         )
         append_runtime_warnings(metadata, config_warnings)
-        soul_prompt_resolver = build_config_aware_soul_mention_resolver(agent_soul)
-        knowledge_config = build_knowledge_layer_config(agent_soul)
-        context_window_tokens = resolve_model_context_window(
+        soul_prompt_resolver = build_config_aware_soul_mention_resolver(
+            agent_soul,
+            runtime_config_skills=runtime_config_skills,
+        )
+        try:
+            knowledge_fs_config = build_knowledge_fs_layer_config(agent_soul, run_context=context.dify_context)
+        except KnowledgeFsError as exc:
+            raise AgentAppRuntimeRequestBuildError(exc.code, exc.message) from exc
+        model_profile = model_access.resolve_model_runtime_profile(
             run_context=context.dify_context,
             provider_name=agent_soul.model.model_provider,
             model_name=agent_soul.model.model,
@@ -139,7 +193,19 @@ class AgentAppRuntimeRequestBuilder:
             ModelProviderID(agent_soul.model.model_provider),
             agent_soul.model.plugin_id,
         )
+        user_files = self._build_user_files(
+            files=context.files,
+            supports_vision="vision" in model_profile.supported_modalities,
+            image_detail_config=context.image_detail_config,
+            include_image_references=knowledge_fs_config is not None,
+        )
 
+        tracing_hooks = application_tracing_hooks()
+        shell_config = build_shell_layer_config(
+            agent_soul,
+            tenant_id=context.dify_context.tenant_id,
+            difyctl_pat_encrypted=context.difyctl_pat_encrypted,
+        )
         request = self._request_builder.build_for_agent_app(
             AgentBackendAgentAppRunInput(
                 model=AgentBackendModelConfig(
@@ -147,7 +213,8 @@ class AgentAppRuntimeRequestBuilder:
                     model_provider=model_provider,
                     model=agent_soul.model.model,
                     model_settings=agent_soul.model.model_settings.model_dump(mode="json", exclude_none=True),
-                    context_window_tokens=context_window_tokens,
+                    context_window_tokens=model_profile.context_window_tokens,
+                    supported_modalities=model_profile.supported_modalities,
                 ),
                 execution_context=DifyExecutionContextLayerConfig(
                     tenant_id=context.dify_context.tenant_id,
@@ -161,6 +228,8 @@ class AgentAppRuntimeRequestBuilder:
                     user_from=cast(DifyExecutionContextUserFrom, context.dify_context.user_from.value),
                     invoke_from=cast(DifyExecutionContextInvokeFrom, context.dify_context.invoke_from.value),
                     agent_mode="agent_app",
+                    trace_id=context.dify_context.trace_session_id,
+                    tracing=tracing_hooks.prepare_agent_app(context) if tracing_hooks is not None else None,
                 ),
                 backend_binding_ref=context.backend_binding_ref,
                 # ENG-616: expand slash-menu mention tokens to canonical names so
@@ -168,16 +237,16 @@ class AgentAppRuntimeRequestBuilder:
                 agent_soul_prompt=expand_prompt_mentions(agent_soul.prompt.system_prompt, soul_prompt_resolver).strip()
                 or None,
                 agent_config_version_kind=context.agent_config_version_kind,
-                user_prompt=context.user_query,
+                user_prompt=_build_user_prompt(context.agent_soul, context.inputs, context.user_query),
+                user_files=user_files,
                 tools=tool_layers.plugin_tools,
                 core_tools=tool_layers.core_tools,
-                knowledge=knowledge_config,
+                knowledge=build_knowledge_layer_config(agent_soul),
+                knowledge_fs=knowledge_fs_config,
                 config_layer_config=config_layer_config,
-                ask_human_config=build_ask_human_layer_config(agent_soul),
                 include_shell=dify_config.AGENT_SHELL_ENABLED,
-                shell_config=build_shell_layer_config(agent_soul),
+                shell_config=shell_config,
                 session_snapshot=context.session_snapshot,
-                deferred_tool_results=context.deferred_tool_results,
                 idempotency_key=context.idempotency_key,
                 metadata=metadata,
             )
@@ -188,7 +257,40 @@ class AgentAppRuntimeRequestBuilder:
             redacted_request=redacted,
             metadata=metadata,
             binding_id=context.binding_id,
+            tool_labels={name: label.copy() for name, label in tool_layers.tool_labels.items()},
+            available_tools=(
+                build_runtime_tool_definitions(
+                    tool_layers=tool_layers,
+                    include_shell=dify_config.AGENT_SHELL_ENABLED,
+                )
+                if context.capture_available_tools
+                else ()
+            ),
         )
+
+    @staticmethod
+    def _build_user_files(
+        *,
+        files: tuple[File, ...],
+        supports_vision: bool,
+        image_detail_config: ImagePromptMessageContent.DETAIL | None,
+        include_image_references: bool,
+    ) -> list[DifyUserPromptFileConfig]:
+        """Use the resolved model capabilities for vision content and file locators.
+
+        Trusted File inputs retain download references; supported images also
+        become native vision content. No additional model schema is fetched.
+        """
+        user_files: list[DifyUserPromptFileConfig] = []
+        for file in files:
+            if supports_vision and file.type == FileType.IMAGE:
+                user_files.append(_build_user_image(file, image_detail_config=image_detail_config))
+                # KnowledgeFS image search needs the upload reference even when
+                # the model also receives the image as native vision content.
+                if not include_image_references or file.transfer_method != FileTransferMethod.LOCAL_FILE:
+                    continue
+            user_files.append(_build_user_download(file))
+        return user_files
 
     def _build_tool_layers(
         self,
@@ -198,6 +300,7 @@ class AgentAppRuntimeRequestBuilder:
         user_id: str | None,
         tools: AgentSoulToolsConfig,
         invoke_from: InvokeFrom,
+        knowledge_fs_spaces: tuple[AgentKnowledgeSpaceConfig, ...],
     ) -> WorkflowAgentToolLayers:
         # Production Agent App runs intentionally keep existing plugin configs
         # on the direct `dify.plugin.tools` route. This builder emits plugin
@@ -208,6 +311,7 @@ class AgentAppRuntimeRequestBuilder:
             user_id=user_id,
             tools=tools,
             invoke_from=invoke_from,
+            knowledge_fs_spaces=knowledge_fs_spaces,
         )
 
     @staticmethod
@@ -221,9 +325,88 @@ class AgentAppRuntimeRequestBuilder:
         }
 
 
+def _build_user_prompt(agent_soul: AgentSoulConfig, inputs: Mapping[str, Any], query: str) -> str:
+    """Prefix declared app inputs to the query in declaration order.
+
+    Skips None and "" values; returns the query unchanged when nothing applies or it is blank.
+    """
+    if not query.strip():
+        return query
+    lines: list[str] = []
+    for variable in agent_soul.app_variables:
+        value = inputs.get(variable.name)
+        if value is None or value == "":
+            continue
+        lines.append(f"- {variable.name}: {json.dumps(value, ensure_ascii=False)}")
+    if not lines:
+        return query
+    return (
+        "App inputs for this run:\n"
+        + "\n".join(lines)
+        + "\nThe above app inputs are run-specific. Do not treat them as Agent Soul or persistent memory.\n\n"
+        + query
+    )
+
+
+def _build_user_image(
+    file: File,
+    *,
+    image_detail_config: ImagePromptMessageContent.DETAIL | None,
+) -> DifyUserPromptImageConfig:
+    content = file_manager.to_prompt_message_content(file, image_detail_config=image_detail_config)
+    if not isinstance(content, ImagePromptMessageContent):
+        raise AgentAppRuntimeRequestBuildError(
+            "agent_user_file_unsupported",
+            f"Agent App cannot send file '{file.filename or 'image'}' as vision content.",
+        )
+    detail = content.detail.value
+    return DifyUserPromptImageConfig(
+        filename=content.filename or file.filename or f"image.{content.format}",
+        mime_type=content.mime_type,
+        format=content.format,
+        url=content.url or None,
+        base64_data=content.base64_data or None,
+        detail=detail if detail in {"low", "high"} else None,
+    )
+
+
+def _build_user_download(file: File) -> DifyUserPromptDownloadConfig:
+    file_type = cast(DifyUserPromptFileType, file.type.value)
+    if file.transfer_method == FileTransferMethod.REMOTE_URL:
+        if file.remote_url is None:
+            raise AgentAppRuntimeRequestBuildError("agent_user_file_invalid", "Remote user file is missing its URL.")
+        return DifyUserPromptDownloadConfig(
+            type=file_type, filename=file.filename or None, transfer_method="remote_url", url=file.remote_url
+        )
+    if file.reference is None:
+        raise AgentAppRuntimeRequestBuildError("agent_user_file_invalid", "User file is missing its reference.")
+    reference = file.reference
+    if not reference.startswith("dify-file-ref:"):
+        reference = build_file_reference(record_id=reference)
+    elif not is_canonical_file_reference(reference):
+        raise AgentAppRuntimeRequestBuildError("agent_user_file_invalid", "User file reference is invalid.")
+    transfer_method: _ReferenceFileTransferMethod
+    match file.transfer_method:
+        case FileTransferMethod.LOCAL_FILE:
+            transfer_method = "local_file"
+        case FileTransferMethod.TOOL_FILE:
+            transfer_method = "tool_file"
+        case FileTransferMethod.DATASOURCE_FILE:
+            transfer_method = "datasource_file"
+        case _:
+            raise AgentAppRuntimeRequestBuildError(
+                "agent_user_file_invalid",
+                f"User file transfer method '{file.transfer_method.value}' is unsupported.",
+            )
+    return DifyUserPromptDownloadConfig(
+        type=file_type, filename=file.filename or None, transfer_method=transfer_method, reference=reference
+    )
+
+
 __all__ = [
     "AgentAppRuntimeBuildContext",
     "AgentAppRuntimeRequest",
     "AgentAppRuntimeRequestBuildError",
     "AgentAppRuntimeRequestBuilder",
+    "AgentAppRuntimeToolDefinition",
 ]

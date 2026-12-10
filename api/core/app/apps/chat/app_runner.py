@@ -4,11 +4,15 @@ from typing import cast
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from configs import dify_config
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.base_app_runner import AppRunner
 from core.app.apps.chat.app_config_manager import ChatAppConfig
 from core.app.entities.app_invoke_entities import (
     ChatAppGenerateEntity,
+    InvokeFrom,
+    get_credit_usage_app_type,
+    get_credit_usage_created_by,
 )
 from core.app.entities.queue_entities import QueueAnnotationReplyEvent
 from core.callback_handler.index_tool_callback_handler import DatasetIndexToolCallbackHandler
@@ -16,10 +20,11 @@ from core.db.session_factory import create_session
 from core.memory.token_buffer_memory import TokenBufferMemory
 from core.model_manager import ModelInstance
 from core.moderation.base import ModerationError
-from core.rag.retrieval.dataset_retrieval import DatasetRetrieval
 from graphon.file import File
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
 from models.model import App, Conversation, Message
+from services.knowledge.retrieval.app_retrieval import retrieve_app_context
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +33,9 @@ class ChatAppRunner(AppRunner):
     """
     Chat Application Runner
     """
+
+    def __init__(self, *, knowledge_retrieval: KnowledgeRetriever) -> None:
+        self._knowledge_retrieval = knowledge_retrieval
 
     def run(
         self,
@@ -80,7 +88,16 @@ class ChatAppRunner(AppRunner):
                 model=application_generate_entity.model_conf.model,
             )
 
-            memory = TokenBufferMemory(conversation=conversation, model_instance=model_instance)
+            fence_history = (
+                application_generate_entity.invoke_from == InvokeFrom.WEB_APP
+                and dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED
+            )
+            memory = TokenBufferMemory(
+                conversation=conversation,
+                model_instance=model_instance,
+                tenant_id=app_config.tenant_id if fence_history else None,
+                end_user_id=application_generate_entity.user_id if fence_history else None,
+            )
 
         # organize all inputs and template to prompt messages
         # Include: prompt template, inputs, query(optional), files(optional)
@@ -160,29 +177,19 @@ class ChatAppRunner(AppRunner):
         context = None
         context_files: list[File] = []
         if app_config.dataset and app_config.dataset.dataset_ids:
-            hit_callback = DatasetIndexToolCallbackHandler(
-                queue_manager,
-                app_record.id,
-                message.id,
-                application_generate_entity.user_id,
-                application_generate_entity.invoke_from,
-            )
+            hit_callback = DatasetIndexToolCallbackHandler(queue_manager)
 
-            dataset_retrieval = DatasetRetrieval(application_generate_entity)
-            context, retrieved_files = dataset_retrieval.retrieve(
-                session=session,
+            context, context_files = retrieve_app_context(
+                knowledge_retrieval=self._knowledge_retrieval,
+                application_generate_entity=application_generate_entity,
                 app_id=app_record.id,
-                user_id=application_generate_entity.user_id,
                 tenant_id=app_record.tenant_id,
-                model_config=application_generate_entity.model_conf,
-                config=app_config.dataset,
+                dataset_config=app_config.dataset,
                 query=query,
-                invoke_from=application_generate_entity.invoke_from,
                 show_retrieve_source=(
                     app_config.additional_features.show_retrieve_source if app_config.additional_features else False
                 ),
                 hit_callback=hit_callback,
-                memory=memory,
                 message_id=message.id,
                 inputs=inputs,
                 vision_enabled=bool(
@@ -191,7 +198,6 @@ class ChatAppRunner(AppRunner):
                     .get("enabled", False)
                 ),
             )
-            context_files = retrieved_files or []
 
         session.commit()
         session.close()
@@ -212,16 +218,6 @@ class ChatAppRunner(AppRunner):
             context_files=context_files,
         )
 
-        # check hosting moderation
-        hosting_moderation_result = self.check_hosting_moderation(
-            application_generate_entity=application_generate_entity,
-            queue_manager=queue_manager,
-            prompt_messages=prompt_messages,
-        )
-
-        if hosting_moderation_result:
-            return
-
         # Re-calculate the max tokens if sum(prompt_token +  max_tokens) over model token limit
         self.recalc_llm_max_tokens(model_config=application_generate_entity.model_conf, prompt_messages=prompt_messages)
 
@@ -231,12 +227,16 @@ class ChatAppRunner(AppRunner):
             model=application_generate_entity.model_conf.model,
         )
 
+        request_metadata: dict[str, object] = {"app_id": app_config.app_id}
+        request_metadata["app_type"] = get_credit_usage_app_type(app_config.app_mode)
+        request_metadata["created_by"] = get_credit_usage_created_by(app_config.app_mode)
+
         invoke_result = model_instance.invoke_llm(
             prompt_messages=prompt_messages,
             model_parameters=application_generate_entity.model_conf.parameters,
             stop=stop,
             stream=application_generate_entity.stream,
-            request_metadata={"app_id": app_config.app_id},
+            request_metadata=request_metadata,
         )
 
         # handle invoke result
@@ -247,4 +247,5 @@ class ChatAppRunner(AppRunner):
             message_id=message.id,
             user_id=application_generate_entity.user_id,
             tenant_id=app_config.tenant_id,
+            app_id=app_config.app_id,
         )

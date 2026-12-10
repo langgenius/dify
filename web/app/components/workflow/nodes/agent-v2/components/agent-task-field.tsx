@@ -1,29 +1,49 @@
 import type { DeclaredOutputConfig } from '@dify/contracts/api/console/apps/types.gen'
-import type { AgentV2NodeType } from '../types'
-import type { AgentOutputTypeOptionValue } from '@/app/components/base/prompt-editor/plugins/agent-output-block/utils'
+import type { PopoverHandle } from '@langgenius/dify-ui/popover'
+import type { AgentOutputEditTarget } from '@/app/components/base/prompt-editor/plugins/agent-output-block/edit-popover-context'
 import type { WorkflowNodesMap } from '@/app/components/base/prompt-editor/types'
+import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { useBoolean } from 'ahooks'
+import { isEqual } from 'es-toolkit/predicate'
 import { $insertNodes } from 'lexical'
-import { useCallback } from 'react'
+import { useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Infotip } from '@/app/components/base/infotip'
 import PromptEditor from '@/app/components/base/prompt-editor'
+import { AgentOutputEditPopoverContext } from '@/app/components/base/prompt-editor/plugins/agent-output-block/edit-popover-context'
 import { $createCustomTextNode } from '@/app/components/base/prompt-editor/plugins/custom-text/node'
+import { TextLink } from '@/app/components/base/text-link'
+import { useDocLink } from '@/context/i18n'
 import { useWorkflowVariableType } from '../../../hooks/use-workflow-variables'
 import { BlockEnum } from '../../../types'
+import { matchNotSystemVars } from '../../_base/components/variable/utils'
 import useAvailableVarList from '../../_base/hooks/use-available-var-list'
 
 const i18nPrefix = 'nodes.agent'
 
-function AgentTaskToolbar({ taskLength, onInsert }: { taskLength: number; onInsert: () => void }) {
-  const { t } = useTranslation()
+type AgentTaskVariableRules = {
+  selectableVariables: (variables: NodeOutPutVar[]) => NodeOutPutVar[]
+  canSelect: (selector: ValueSelector, variables: NodeOutPutVar[]) => boolean
+  getWarning: (selector: ValueSelector, variables: NodeOutPutVar[]) => string | undefined
+}
+
+function AgentTaskToolbar({
+  taskLength,
+  external,
+  onInsert,
+}: {
+  taskLength: number
+  external: boolean
+  onInsert?: () => void
+}) {
+  const { t } = useTranslation(['workflowAgent', 'agentRoster'])
   const [editor] = useLexicalComposerContext()
 
   const handleInsert = useCallback(() => {
-    onInsert()
+    onInsert?.()
     editor.focus()
     editor.update(() => {
       $insertNodes([$createCustomTextNode('/')])
@@ -35,41 +55,104 @@ function AgentTaskToolbar({ taskLength, onInsert }: { taskLength: number; onInse
       <div className="flex min-w-0 items-center gap-3">
         <button
           type="button"
-          className="flex items-center gap-1 system-xs-medium hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className={cn(
+            'flex items-center gap-1 system-xs-medium',
+            external
+              ? 'invisible rounded-sm group-focus-within/task:visible focus-visible:outline-2 focus-visible:outline-state-accent-solid'
+              : 'hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+          )}
+          onMouseDown={(event) => event.preventDefault()}
           onClick={handleInsert}
         >
           <span aria-hidden className="i-ri-slash-commands-2 size-3.5" />
-          {t(($) => $[`${i18nPrefix}.task.insert`], { ns: 'workflow' })}
+          {t(($) => $[`${i18nPrefix}.task.insert`], { ns: 'workflowAgent' })}
         </button>
       </div>
-      <div className="rounded-sm border border-divider-regular bg-background-default px-1 system-2xs-regular text-text-tertiary">
-        {taskLength}
-      </div>
+      {external ? (
+        <Badge size="xs">
+          {t(($) => $['external.workflow.task.characterCount'], {
+            ns: 'agentRoster',
+            count: taskLength,
+          })}
+        </Badge>
+      ) : (
+        <div className="rounded-sm border border-divider-regular bg-background-default px-1 system-2xs-regular text-text-tertiary">
+          {taskLength}
+        </div>
+      )}
     </div>
   )
 }
 
 export function AgentTaskField({
   id,
-  data,
+  value,
   readOnly,
+  variant = 'native',
+  variableRules,
   onChange,
   outputs,
   onOutputsChange,
-  onEditOutput,
+  outputEditHandle,
+  reservedOutputNames,
 }: {
   id: string
-  data: AgentV2NodeType
+  value: string
   readOnly?: boolean
+  variant?: 'native' | 'external'
+  variableRules?: AgentTaskVariableRules
   onChange: (value: string) => void
   outputs: DeclaredOutputConfig[]
   onOutputsChange: (outputs: DeclaredOutputConfig[], prompt?: string) => void
-  onEditOutput?: (name: string, outputType: AgentOutputTypeOptionValue) => void
+  outputEditHandle?: PopoverHandle<AgentOutputEditTarget>
+  reservedOutputNames?: ReadonlySet<string>
 }) {
-  const { t } = useTranslation()
+  const taskLabelId = useId()
+  const warningId = useId()
+  const external = variant === 'external'
+
+  const { t } = useTranslation(['workflow', 'workflowAgent'])
+  const docLink = useDocLink(external ? { product: 'self-host' } : undefined)
   const getVarType = useWorkflowVariableType()
   const { availableVars, availableNodesWithParent } = useAvailableVarList(id)
-  const [isFocus, { setTrue: setFocus, setFalse: setBlur }] = useBoolean(false)
+  const [isFocus, setIsFocus] = useState(false)
+  const setFocus = useCallback(() => setIsFocus(true), [])
+  const setBlur = useCallback(() => setIsFocus(false), [])
+  const outputEditTrigger = useMemo(
+    () =>
+      outputEditHandle ? { handle: outputEditHandle, reservedNames: reservedOutputNames } : null,
+    [outputEditHandle, reservedOutputNames],
+  )
+
+  // The graph traversal allocates a fresh tree. Keep variable token context stable while typing.
+  const [variableSnapshot, setVariableSnapshot] = useState(() =>
+    variableRules ? availableVars : undefined,
+  )
+  const ruleVariables =
+    variableRules && variableSnapshot && isEqual(variableSnapshot, availableVars)
+      ? variableSnapshot
+      : availableVars
+  if (variableRules && ruleVariables !== variableSnapshot) setVariableSnapshot(ruleVariables)
+
+  const selectableVariables = useMemo(
+    () => variableRules?.selectableVariables(ruleVariables),
+    [ruleVariables, variableRules],
+  )
+  const filterVar = useCallback(
+    (_variable: Var, selector: ValueSelector) =>
+      !variableRules || variableRules.canSelect(selector, ruleVariables),
+    [ruleVariables, variableRules],
+  )
+  const getWarning = useCallback(
+    (selector: ValueSelector) => variableRules?.getWarning(selector, ruleVariables),
+    [ruleVariables, variableRules],
+  )
+  const warnings = variableRules
+    ? matchNotSystemVars([value]).flatMap((selector) => {
+        const message = getWarning(selector)
+        return message ? [{ selector, message }] : []
+      })
+    : []
 
   const workflowNodesMap = availableNodesWithParent.reduce<WorkflowNodesMap>((acc, node) => {
     acc[node.id] = {
@@ -79,7 +162,7 @@ export function AgentTaskField({
       height: node.height ?? undefined,
       position: node.position,
     }
-    if (node.data.type === BlockEnum.Start) {
+    if (!external && node.data.type === BlockEnum.Start) {
       acc.sys = {
         title: t(($) => $['blocks.start'], { ns: 'workflow' }),
         type: BlockEnum.Start,
@@ -91,63 +174,111 @@ export function AgentTaskField({
   return (
     <Field name="agent_task" className="gap-1 px-4 py-2">
       <div className="flex h-6 items-center gap-1">
-        <FieldLabel className="min-w-0 py-1 system-sm-semibold-uppercase! text-text-secondary">
-          {t(($) => $[`${i18nPrefix}.task.label`], { ns: 'workflow' })}
-        </FieldLabel>
-        <Infotip
-          aria-label={t(($) => $[`${i18nPrefix}.task.tooltip`], { ns: 'workflow' })}
-          popupClassName="whitespace-pre-line"
+        <FieldLabel
+          id={taskLabelId}
+          className={cn(
+            'system-sm-semibold-uppercase! text-text-secondary',
+            !external && 'min-w-0 py-1',
+          )}
         >
-          {t(($) => $[`${i18nPrefix}.task.tooltip`], { ns: 'workflow' })}
+          {t(($) => $[`${i18nPrefix}.task.label`], { ns: 'workflowAgent' })}
+        </FieldLabel>
+        <Infotip>
+          <InfotipTrigger aria-labelledby={taskLabelId} />
+          <InfotipContent aria-labelledby={taskLabelId}>
+            {t(($) => $[`${i18nPrefix}.task.tooltip`], { ns: 'workflowAgent' })}{' '}
+            <TextLink
+              href={docLink(
+                external
+                  ? '/use-dify/nodes/agent#external-task'
+                  : '/use-dify/nodes/agent#give-it-a-task',
+              )}
+              target="_blank"
+            >
+              {external
+                ? t(($) => $['nodes.agent.task.externalGuide'], { ns: 'workflowAgent' })
+                : t(($) => $[`${i18nPrefix}.task.learnMore`], { ns: 'workflowAgent' })}
+            </TextLink>
+          </InfotipContent>
         </Infotip>
       </div>
       <div
         className={cn(
-          'h-80 rounded-[9px]! p-0.5',
-          isFocus
-            ? 'bg-linear-to-r from-components-input-border-active-prompt-1 to-components-input-border-active-prompt-2'
-            : 'bg-transparent',
-          readOnly && 'pointer-events-none',
+          'p-0.5',
+          external
+            ? 'group/task h-30 rounded-[10px] bg-transparent focus-within:bg-linear-to-r focus-within:from-components-input-border-active-prompt-1 focus-within:to-components-input-border-active-prompt-2'
+            : [
+                'h-80 rounded-[9px]!',
+                isFocus
+                  ? 'bg-linear-to-r from-components-input-border-active-prompt-1 to-components-input-border-active-prompt-2'
+                  : 'bg-transparent',
+                readOnly && 'pointer-events-none',
+              ],
         )}
       >
         <div
           className={cn(
             'flex h-full flex-col rounded-lg',
-            isFocus ? 'bg-background-default' : 'bg-components-input-bg-normal',
+            external
+              ? 'bg-components-input-bg-normal group-focus-within/task:bg-background-default'
+              : isFocus
+                ? 'bg-background-default'
+                : 'bg-components-input-bg-normal',
           )}
         >
-          <PromptEditor
-            aria-label={t(($) => $[`${i18nPrefix}.task.label`], { ns: 'workflow' })}
-            wrapperClassName="flex h-full flex-col"
-            value={data.agent_task || ''}
-            onChange={onChange}
-            editable={!readOnly}
-            compact
-            className="min-h-0 flex-1 overflow-y-auto px-3 py-2"
-            placeholderClassName="px-3 py-2"
-            placeholder={t(($) => $[`${i18nPrefix}.task.placeholder`], { ns: 'workflow' })}
-            onFocus={setFocus}
-            onBlur={setBlur}
-            workflowVariableBlock={{
-              show: true,
-              variables: availableVars,
-              getVarType,
-              workflowNodesMap,
-            }}
-            isSupportFileVar
-            agentOutputBlock={{
-              show: true,
-              outputs,
-              onChange: onOutputsChange,
-              onEdit: onEditOutput,
-            }}
-          >
-            {isFocus && (
-              <AgentTaskToolbar taskLength={(data.agent_task || '').length} onInsert={setFocus} />
-            )}
-          </PromptEditor>
+          <AgentOutputEditPopoverContext value={outputEditTrigger}>
+            <PromptEditor
+              aria-labelledby={taskLabelId}
+              aria-describedby={warnings.length ? warningId : undefined}
+              aria-invalid={warnings.length > 0 || undefined}
+              wrapperClassName="flex h-full flex-col"
+              value={value}
+              onChange={onChange}
+              editable={!readOnly}
+              compact
+              className="min-h-0 flex-1 overflow-y-auto px-3 py-2"
+              placeholderClassName="px-3 py-2"
+              placeholder={t(($) => $[`${i18nPrefix}.task.placeholder`], { ns: 'workflowAgent' })}
+              onFocus={external ? undefined : setFocus}
+              onBlur={external ? undefined : setBlur}
+              workflowVariableBlock={{
+                show: true,
+                variables: availableVars,
+                selectableVariables,
+                filterVar: variableRules ? filterVar : undefined,
+                getWarning: variableRules ? getWarning : undefined,
+                getVarType,
+                workflowNodesMap,
+              }}
+              isSupportFileVar
+              agentOutputBlock={{
+                show: true,
+                outputs,
+                onChange: onOutputsChange,
+              }}
+            >
+              {(external || isFocus) && (
+                <AgentTaskToolbar
+                  taskLength={value.length}
+                  external={external}
+                  onInsert={external ? undefined : setFocus}
+                />
+              )}
+            </PromptEditor>
+          </AgentOutputEditPopoverContext>
         </div>
       </div>
+      {external && (
+        <div
+          id={warningId}
+          role="status"
+          className="space-y-1 system-xs-regular wrap-break-word text-text-warning empty:absolute"
+        >
+          {warnings.map(({ selector, message }) => (
+            <p key={selector.join('.')}>{message}</p>
+          ))}
+        </div>
+      )}
     </Field>
   )
 }

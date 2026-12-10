@@ -1,20 +1,25 @@
 import io
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
+from http import HTTPStatus
 from inspect import unwrap
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-from flask import Flask
+from flask import Blueprint, Flask
+from flask.testing import FlaskClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import Forbidden
 
+from constants import HEADER_NAME_CSRF_TOKEN
 from controllers.console.workspace.plugin import (
     ParserAsset,
     ParserAutoUpgradeChange,
     ParserAutoUpgradeFetch,
-    ParserDynamicOptions,
-    ParserDynamicOptionsWithCredentials,
     ParserExcludePlugin,
     ParserGithubInstall,
     ParserGithubUpgrade,
@@ -39,8 +44,6 @@ from controllers.console.workspace.plugin import (
     PluginDeleteInstallTaskApi,
     PluginDeleteInstallTaskItemApi,
     PluginFetchAutoUpgradeApi,
-    PluginFetchDynamicSelectOptionsApi,
-    PluginFetchDynamicSelectOptionsWithCredentialsApi,
     PluginFetchInstallTaskApi,
     PluginFetchInstallTasksApi,
     PluginFetchManifestApi,
@@ -64,7 +67,6 @@ from controllers.console.workspace.plugin import (
     PluginUploadFromPkgApi,
     _list_hardcoded_builtin_tool_providers,
 )
-from core.plugin.entities.parameters import PluginParameterOption
 from core.plugin.entities.plugin import PluginCategory, PluginDeclaration, PluginEntity, PluginInstallation
 from core.plugin.entities.plugin_daemon import PluginInstallTask
 from core.plugin.impl.exc import PluginDaemonClientSideError
@@ -72,8 +74,17 @@ from core.plugin.plugin_service import PluginService
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
+from enums import DeploymentEdition
+from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
+from libs.datetime_utils import naive_utc_now
+from libs.external_api import ExternalApi
+from libs.passport import PassportService
+from libs.token import _real_cookie_name, generate_csrf_token
 from models.account import (
     Account,
+    AccountStatus,
+    Tenant,
+    TenantAccountJoin,
     TenantAccountRole,
     TenantPluginAutoUpgradeCategory,
     TenantPluginAutoUpgradeMode,
@@ -81,7 +92,12 @@ from models.account import (
     TenantPluginAutoUpgradeStrategySetting,
     TenantPluginDebugPermission,
     TenantPluginInstallPermission,
+    TenantPluginPermission,
 )
+from repositories.account.repository import SQLAlchemyAccountRepository
+from tests.helpers.unit.config_override import config_overrides_context
+from tests.helpers.unit.controllers.error_body import raised_error
+from tests.helpers.unit.model_factories import make_account
 
 
 def _plugin_category_list_item(category: str = "tool") -> dict[str, Any]:
@@ -338,43 +354,22 @@ def _expected_latest_plugin_cache_dump() -> dict[str, str]:
     }
 
 
-def _dynamic_option() -> PluginParameterOption:
-    return PluginParameterOption.model_validate(
-        {
-            "value": 101,
-            "label": {"en_US": "Dataset 101"},
-            "icon": None,
-        }
-    )
-
-
-def _expected_dynamic_option_dump() -> dict[str, Any]:
-    return {
-        "value": "101",
-        "label": _expected_i18n("Dataset 101"),
-        "icon": None,
-    }
-
-
 def _account(role: TenantAccountRole = TenantAccountRole.OWNER) -> Account:
-    account = Account(name="Test User", email="u1@example.com")
-    account.id = "u1"
-    account.role = role
-    return account
+    return make_account(account_id="u1", name="Test User", email="u1@example.com", role=role)
 
 
 @pytest.fixture
-def user():
+def user() -> Account:
     return _account()
 
 
 @pytest.fixture
-def tenant():
+def tenant() -> str:
     return "t1"
 
 
 class TestPluginListLatestVersionsApi:
-    def test_success(self, app: Flask):
+    def test_success(self, app: Flask) -> None:
         api = PluginListLatestVersionsApi()
         method = unwrap(api.post)
 
@@ -397,7 +392,7 @@ class TestPluginListLatestVersionsApi:
             }
         }
 
-    def test_daemon_error(self, app: Flask):
+    def test_daemon_error(self, app: Flask) -> None:
         api = PluginListLatestVersionsApi()
         method = unwrap(api.post)
 
@@ -410,12 +405,12 @@ class TestPluginListLatestVersionsApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = method(api, ParserLatest.model_validate(payload))
+            result = raised_error(lambda: method(api, ParserLatest.model_validate(payload)))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
 class TestPluginDebuggingKeyApi:
-    def test_debugging_key_success(self, app: Flask):
+    def test_debugging_key_success(self, app: Flask) -> None:
         api = PluginDebuggingKeyApi()
         method = unwrap(api.get)
 
@@ -427,7 +422,7 @@ class TestPluginDebuggingKeyApi:
 
         assert result["key"] == "k"
 
-    def test_debugging_key_error(self, app: Flask):
+    def test_debugging_key_error(self, app: Flask) -> None:
         api = PluginDebuggingKeyApi()
         method = unwrap(api.get)
 
@@ -438,12 +433,12 @@ class TestPluginDebuggingKeyApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = method(api, "t1")
+            result = raised_error(lambda: method(api, "t1"))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
 class TestPluginListApi:
-    def test_plugin_list(self, app: Flask):
+    def test_plugin_list(self, app: Flask) -> None:
         api = PluginListApi()
         method = unwrap(api.get)
 
@@ -463,7 +458,7 @@ class TestPluginListApi:
 
 
 class TestPluginCategoryListApi:
-    def test_plugin_category_list(self, app: Flask):
+    def test_plugin_category_list(self, app: Flask) -> None:
         api = PluginCategoryListApi()
         method = unwrap(api.get)
         plugin_item = _plugin_category_list_item()
@@ -504,7 +499,7 @@ class TestPluginCategoryListApi:
             language="zh_Hans",
         )
 
-    def test_builtin_tool_providers_use_the_category_list_filters(self):
+    def test_builtin_tool_providers_use_the_category_list_filters(self) -> None:
         search_provider = ToolProviderApiEntity(
             id="search-provider",
             author="dify",
@@ -552,7 +547,7 @@ class TestPluginCategoryListApi:
 
         assert [provider["id"] for provider in result] == ["search-provider"]
 
-    def test_non_tool_category_does_not_include_builtin_tools(self, app: Flask):
+    def test_non_tool_category_does_not_include_builtin_tools(self, app: Flask) -> None:
         api = PluginCategoryListApi()
         method = unwrap(api.get)
         mock_list = MagicMock(list=[_plugin_category_list_item(category="datasource")], has_more=False)
@@ -569,18 +564,18 @@ class TestPluginCategoryListApi:
         assert result["has_more"] is False
         builtin_mock.assert_not_called()
 
-    def test_invalid_category(self, app: Flask):
+    def test_invalid_category(self, app: Flask) -> None:
         api = PluginCategoryListApi()
         method = unwrap(api.get)
 
         with (
             app.test_request_context("/?page=1&page_size=10"),
         ):
-            result = method(api, "t1", "unknown")
+            result = raised_error(lambda: method(api, "t1", "unknown"))
 
         assert result == ({"code": "invalid_param", "message": "invalid plugin category"}, 400)
 
-    def test_daemon_error(self, app: Flask):
+    def test_daemon_error(self, app: Flask) -> None:
         api = PluginCategoryListApi()
         method = unwrap(api.get)
 
@@ -591,13 +586,13 @@ class TestPluginCategoryListApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = method(api, "t1", "tool")
+            result = raised_error(lambda: method(api, "t1", "tool"))
 
         assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
 class TestPluginIconApi:
-    def test_plugin_icon(self, app: Flask):
+    def test_plugin_icon(self, app: Flask) -> None:
         api = PluginIconApi()
         method = unwrap(api.get)
 
@@ -611,7 +606,7 @@ class TestPluginIconApi:
 
 
 class TestPluginAssetApi:
-    def test_plugin_asset(self, app: Flask):
+    def test_plugin_asset(self, app: Flask) -> None:
         api = PluginAssetApi()
         method = unwrap(api.get)
 
@@ -627,7 +622,7 @@ class TestPluginAssetApi:
 
 
 class TestPluginUploadFromPkgApi:
-    def test_upload_pkg_success(self, app: Flask):
+    def test_upload_pkg_success(self, app: Flask) -> None:
         api = PluginUploadFromPkgApi()
         method = unwrap(api.post)
 
@@ -643,7 +638,7 @@ class TestPluginUploadFromPkgApi:
 
         assert result["ok"] is True
 
-    def test_upload_pkg_too_large(self, app: Flask):
+    def test_upload_pkg_too_large(self, app: Flask) -> None:
         api = PluginUploadFromPkgApi()
         method = unwrap(api.post)
 
@@ -653,10 +648,10 @@ class TestPluginUploadFromPkgApi:
 
         with (
             app.test_request_context("/", data=data, content_type="multipart/form-data"),
-            patch("controllers.console.workspace.plugin.dify_config.PLUGIN_MAX_PACKAGE_SIZE", 0),
+            config_overrides_context(PLUGIN_MAX_PACKAGE_SIZE=0),
             patch("controllers.console.workspace.plugin.PluginService.upload_pkg") as upload_pkg_mock,
         ):
-            with pytest.raises(ValueError) as exc_info:
+            with pytest.raises(ValueError, match="File size exceeds the maximum allowed size") as exc_info:
                 method(api, "t1")
             assert "File size exceeds the maximum allowed size" in str(exc_info.value)
 
@@ -664,7 +659,7 @@ class TestPluginUploadFromPkgApi:
 
 
 class TestPluginInstallFromPkgApi:
-    def test_install_from_pkg(self, app: Flask):
+    def test_install_from_pkg(self, app: Flask) -> None:
         api = PluginInstallFromPkgApi()
         method = unwrap(api.post)
 
@@ -683,7 +678,7 @@ class TestPluginInstallFromPkgApi:
 
 class TestPluginUninstallApi:
     @pytest.mark.parametrize("preserve_credentials", [False, True])
-    def test_uninstall(self, app: Flask, preserve_credentials: bool):
+    def test_uninstall(self, app: Flask, preserve_credentials: bool) -> None:
         api = PluginUninstallApi()
         method = unwrap(api.post)
 
@@ -707,7 +702,7 @@ class TestPluginUninstallApi:
 
 
 class TestPluginChangePermissionApi:
-    def test_change_permission_forbidden(self, app: Flask):
+    def test_change_permission_forbidden(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginChangePermissionApi()
         method = unwrap(api.post)
 
@@ -718,72 +713,73 @@ class TestPluginChangePermissionApi:
             "debug_permission": TenantPluginDebugPermission.EVERYONE,
         }
 
-        with (
-            app.test_request_context("/", json=payload),
-        ):
+        with app.test_request_context("/", json=payload):
             with pytest.raises(Forbidden):
-                method(api, ParserPermissionChange(), "t1", user)
+                method(api, sqlite_session, ParserPermissionChange.model_validate(payload), "t1", user)
 
-    def test_change_permission_success(self, app: Flask):
+        saved = sqlite_session.scalar(select(TenantPluginPermission).where(TenantPluginPermission.tenant_id == "t1"))
+        assert saved is None
+
+    def test_change_permission_success(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginChangePermissionApi()
         method = unwrap(api.post)
 
         user = _account()
 
         payload = {
-            "install_permission": TenantPluginInstallPermission.EVERYONE,
-            "debug_permission": TenantPluginDebugPermission.EVERYONE,
+            "install_permission": TenantPluginInstallPermission.ADMINS,
+            "debug_permission": TenantPluginDebugPermission.NOBODY,
         }
 
-        with (
-            app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.plugin.PluginPermissionService.change_permission", return_value=True),
-        ):
-            result = method(api, ParserPermissionChange(), "t1", user)
+        with app.test_request_context("/", json=payload):
+            result = method(api, sqlite_session, ParserPermissionChange.model_validate(payload), "t1", user)
 
         assert result["success"] is True
+        saved = sqlite_session.scalar(select(TenantPluginPermission).where(TenantPluginPermission.tenant_id == "t1"))
+        assert saved is not None
+        assert saved.install_permission == TenantPluginInstallPermission.ADMINS
+        assert saved.debug_permission == TenantPluginDebugPermission.NOBODY
 
 
 class TestPluginFetchPermissionApi:
-    def test_fetch_permission_default(self, app: Flask):
+    def test_fetch_permission_default(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginFetchPermissionApi()
         method = unwrap(api.get)
 
-        with (
-            app.test_request_context("/"),
-            patch("controllers.console.workspace.plugin.PluginPermissionService.get_permission", return_value=None),
-        ):
-            result = method(api, "t1")
+        with app.test_request_context("/"):
+            result = method(api, sqlite_session, "t1")
 
-        assert result["install_permission"] is not None
+        assert result["install_permission"] == TenantPluginInstallPermission.ADMINS
+        assert result["debug_permission"] == TenantPluginDebugPermission.EVERYONE
 
-
-class TestPluginFetchDynamicSelectOptionsApi:
-    def test_fetch_dynamic_options(self, app: Flask, user):
-        api = PluginFetchDynamicSelectOptionsApi()
+    def test_fetch_permission_saved_for_tenant(self, app: Flask, sqlite_session: Session) -> None:
+        api = PluginFetchPermissionApi()
         method = unwrap(api.get)
-
-        with (
-            app.test_request_context("/?plugin_id=p&provider=x&action=y&parameter=z&provider_type=tool"),
-            patch(
-                "controllers.console.workspace.plugin.PluginParameterService.get_dynamic_select_options",
-                return_value=[_dynamic_option()],
-            ),
-        ):
-            result = method(
-                api,
-                ParserDynamicOptions.model_validate(
-                    {"plugin_id": "p", "provider": "x", "action": "y", "parameter": "z", "provider_type": "tool"}
+        sqlite_session.add_all(
+            [
+                TenantPluginPermission(
+                    tenant_id="t1",
+                    install_permission=TenantPluginInstallPermission.NOBODY,
+                    debug_permission=TenantPluginDebugPermission.ADMINS,
                 ),
-                "t1",
-                user,
-            )
+                TenantPluginPermission(
+                    tenant_id="t2",
+                    install_permission=TenantPluginInstallPermission.EVERYONE,
+                    debug_permission=TenantPluginDebugPermission.EVERYONE,
+                ),
+            ]
+        )
+        sqlite_session.commit()
 
-        assert result == {"options": [_expected_dynamic_option_dump()]}
+        with app.test_request_context("/"):
+            result = method(api, sqlite_session, "t1")
+
+        assert result["install_permission"] == TenantPluginInstallPermission.NOBODY
+        assert result["debug_permission"] == TenantPluginDebugPermission.ADMINS
 
 
 class TestPluginReadmeApi:
-    def test_fetch_readme(self, app: Flask):
+    def test_fetch_readme(self, app: Flask) -> None:
         api = PluginReadmeApi()
         method = unwrap(api.get)
 
@@ -797,7 +793,7 @@ class TestPluginReadmeApi:
 
 
 class TestPluginListInstallationsFromIdsApi:
-    def test_success(self, app: Flask, user):
+    def test_success(self, app: Flask, user: Account) -> None:
         api = PluginListInstallationsFromIdsApi()
         method = unwrap(api.post)
 
@@ -814,7 +810,7 @@ class TestPluginListInstallationsFromIdsApi:
 
         assert result == {"plugins": [_expected_plugin_installation_dump()]}
 
-    def test_daemon_error(self, app: Flask):
+    def test_daemon_error(self, app: Flask) -> None:
         api = PluginListInstallationsFromIdsApi()
         method = unwrap(api.post)
 
@@ -827,12 +823,12 @@ class TestPluginListInstallationsFromIdsApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = method(api, ParserLatest.model_validate(payload), "t1")
+            result = raised_error(lambda: method(api, ParserLatest.model_validate(payload), "t1"))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
 class TestPluginInstalledIdsApi:
-    def test_success(self, app: Flask):
+    def test_success(self, app: Flask) -> None:
         api = PluginInstalledIdsApi()
         method = unwrap(api.get)
 
@@ -848,7 +844,7 @@ class TestPluginInstalledIdsApi:
         assert result == {"plugin_ids": ["langgenius/openai", "langgenius/anthropic"]}
         list_installed_plugin_ids.assert_called_once_with("t1", PluginCategory.Tool)
 
-    def test_daemon_error(self, app: Flask):
+    def test_daemon_error(self, app: Flask) -> None:
         api = PluginInstalledIdsApi()
         method = unwrap(api.get)
 
@@ -859,13 +855,15 @@ class TestPluginInstalledIdsApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = method(api, PluginInstalledIdsQuery.model_validate({"category": "tool"}), "t1")
+            result = raised_error(
+                lambda: method(api, PluginInstalledIdsQuery.model_validate({"category": "tool"}), "t1")
+            )
 
         assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
 class TestPluginUploadFromGithubApi:
-    def test_success(self, app: Flask, user):
+    def test_success(self, app: Flask, user: Account) -> None:
         api = PluginUploadFromGithubApi()
         method = unwrap(api.post)
 
@@ -881,7 +879,7 @@ class TestPluginUploadFromGithubApi:
 
         assert result["ok"] is True
 
-    def test_daemon_error(self, app: Flask):
+    def test_daemon_error(self, app: Flask) -> None:
         api = PluginUploadFromGithubApi()
         method = unwrap(api.post)
 
@@ -894,12 +892,28 @@ class TestPluginUploadFromGithubApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = method(api, ParserGithubUpload.model_validate(payload), "t1")
+            result = raised_error(lambda: method(api, ParserGithubUpload.model_validate(payload), "t1"))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
+
+    def test_download_error_reports_status(self, app: Flask) -> None:
+        api = PluginUploadFromGithubApi()
+        method = unwrap(api.post)
+
+        payload = {"repo": "r", "version": "v", "package": "p"}
+
+        with (
+            app.test_request_context("/", json=payload),
+            patch(
+                "controllers.console.workspace.plugin.PluginService.upload_pkg_from_github",
+                side_effect=PluginDaemonClientSideError("Failed to download file: HTTP 403"),
+            ),
+        ):
+            result = raised_error(lambda: method(api, ParserGithubUpload.model_validate(payload), "t1"))
+            assert result == ({"code": "plugin_error", "message": "Failed to download file: HTTP 403"}, 400)
 
 
 class TestPluginUploadFromBundleApi:
-    def test_success(self, app: Flask):
+    def test_success(self, app: Flask) -> None:
         api = PluginUploadFromBundleApi()
         method = unwrap(api.post)
 
@@ -921,7 +935,7 @@ class TestPluginUploadFromBundleApi:
 
         assert result["ok"] is True
 
-    def test_too_large(self, app: Flask):
+    def test_too_large(self, app: Flask) -> None:
         api = PluginUploadFromBundleApi()
         method = unwrap(api.post)
 
@@ -937,10 +951,10 @@ class TestPluginUploadFromBundleApi:
                 data={"bundle": file},
                 content_type="multipart/form-data",
             ),
-            patch("controllers.console.workspace.plugin.dify_config.PLUGIN_MAX_BUNDLE_SIZE", 0),
+            config_overrides_context(PLUGIN_MAX_BUNDLE_SIZE=0),
             patch("controllers.console.workspace.plugin.PluginService.upload_bundle") as upload_bundle_mock,
         ):
-            with pytest.raises(ValueError) as exc_info:
+            with pytest.raises(ValueError, match="File size exceeds the maximum allowed size") as exc_info:
                 method(api, "t1")
             assert "File size exceeds the maximum allowed size" in str(exc_info.value)
 
@@ -948,7 +962,7 @@ class TestPluginUploadFromBundleApi:
 
 
 class TestPluginInstallFromGithubApi:
-    def test_success(self, app: Flask):
+    def test_success(self, app: Flask) -> None:
         api = PluginInstallFromGithubApi()
         method = unwrap(api.post)
 
@@ -967,7 +981,7 @@ class TestPluginInstallFromGithubApi:
 
         assert result["ok"] is True
 
-    def test_daemon_error(self, app: Flask):
+    def test_daemon_error(self, app: Flask) -> None:
         api = PluginInstallFromGithubApi()
         method = unwrap(api.post)
 
@@ -985,12 +999,12 @@ class TestPluginInstallFromGithubApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = method(api, ParserGithubInstall.model_validate(payload), "t1")
+            result = raised_error(lambda: method(api, ParserGithubInstall.model_validate(payload), "t1"))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
 class TestPluginInstallFromMarketplaceApi:
-    def test_success(self, app: Flask):
+    def test_success(self, app: Flask) -> None:
         api = PluginInstallFromMarketplaceApi()
         method = unwrap(api.post)
 
@@ -1007,7 +1021,7 @@ class TestPluginInstallFromMarketplaceApi:
 
         assert result["ok"] is True
 
-    def test_daemon_error(self, app: Flask):
+    def test_daemon_error(self, app: Flask) -> None:
         api = PluginInstallFromMarketplaceApi()
         method = unwrap(api.post)
 
@@ -1020,12 +1034,12 @@ class TestPluginInstallFromMarketplaceApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = method(api, ParserPluginIdentifiers.model_validate(payload), "t1")
+            result = raised_error(lambda: method(api, ParserPluginIdentifiers.model_validate(payload), "t1"))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
 class TestPluginFetchMarketplacePkgApi:
-    def test_success(self, app: Flask):
+    def test_success(self, app: Flask) -> None:
         api = PluginFetchMarketplacePkgApi()
         method = unwrap(api.get)
 
@@ -1040,7 +1054,7 @@ class TestPluginFetchMarketplacePkgApi:
 
         assert result == {"manifest": _expected_plugin_declaration_dump()}
 
-    def test_daemon_error(self, app: Flask):
+    def test_daemon_error(self, app: Flask) -> None:
         api = PluginFetchMarketplacePkgApi()
         method = unwrap(api.get)
 
@@ -1051,12 +1065,14 @@ class TestPluginFetchMarketplacePkgApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = method(api, ParserPluginIdentifierQuery.model_validate({"plugin_unique_identifier": "p"}), "t1")
+            result = raised_error(
+                lambda: method(api, ParserPluginIdentifierQuery.model_validate({"plugin_unique_identifier": "p"}), "t1")
+            )
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
 class TestPluginFetchManifestApi:
-    def test_success(self, app: Flask):
+    def test_success(self, app: Flask) -> None:
         api = PluginFetchManifestApi()
         method = unwrap(api.get)
 
@@ -1070,7 +1086,7 @@ class TestPluginFetchManifestApi:
 
         assert result == {"manifest": _expected_plugin_declaration_dump()}
 
-    def test_daemon_error(self, app: Flask):
+    def test_daemon_error(self, app: Flask) -> None:
         api = PluginFetchManifestApi()
         method = unwrap(api.get)
 
@@ -1081,12 +1097,14 @@ class TestPluginFetchManifestApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = method(api, ParserPluginIdentifierQuery.model_validate({"plugin_unique_identifier": "p"}), "t1")
+            result = raised_error(
+                lambda: method(api, ParserPluginIdentifierQuery.model_validate({"plugin_unique_identifier": "p"}), "t1")
+            )
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
 class TestPluginFetchInstallTasksApi:
-    def test_success(self, app: Flask):
+    def test_success(self, app: Flask) -> None:
         api = PluginFetchInstallTasksApi()
         method = unwrap(api.get)
 
@@ -1101,7 +1119,7 @@ class TestPluginFetchInstallTasksApi:
 
         assert result == {"tasks": [_expected_plugin_task_dump()]}
 
-    def test_daemon_error(self, app: Flask):
+    def test_daemon_error(self, app: Flask) -> None:
         api = PluginFetchInstallTasksApi()
         method = unwrap(api.get)
 
@@ -1112,12 +1130,12 @@ class TestPluginFetchInstallTasksApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = method(api, ParserTasks(), "t1")
+            result = raised_error(lambda: method(api, ParserTasks(), "t1"))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
 class TestPluginFetchInstallTaskApi:
-    def test_success(self, app: Flask):
+    def test_success(self, app: Flask) -> None:
         api = PluginFetchInstallTaskApi()
         method = unwrap(api.get)
 
@@ -1129,7 +1147,7 @@ class TestPluginFetchInstallTaskApi:
 
         assert result == {"task": _expected_plugin_task_dump()}
 
-    def test_daemon_error(self, app: Flask):
+    def test_daemon_error(self, app: Flask) -> None:
         api = PluginFetchInstallTaskApi()
         method = unwrap(api.get)
 
@@ -1140,12 +1158,12 @@ class TestPluginFetchInstallTaskApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = method(api, "t1", "t")
+            result = raised_error(lambda: method(api, "t1", "t"))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
 class TestPluginDeleteInstallTaskApi:
-    def test_success(self, app: Flask):
+    def test_success(self, app: Flask) -> None:
         api = PluginDeleteInstallTaskApi()
         method = unwrap(api.post)
 
@@ -1157,7 +1175,7 @@ class TestPluginDeleteInstallTaskApi:
 
         assert result["success"] is True
 
-    def test_daemon_error(self, app: Flask):
+    def test_daemon_error(self, app: Flask) -> None:
         api = PluginDeleteInstallTaskApi()
         method = unwrap(api.post)
 
@@ -1168,12 +1186,12 @@ class TestPluginDeleteInstallTaskApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = method(api, "t1", "t")
+            result = raised_error(lambda: method(api, "t1", "t"))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
 class TestPluginDeleteAllInstallTaskItemsApi:
-    def test_success(self, app: Flask):
+    def test_success(self, app: Flask) -> None:
         api = PluginDeleteAllInstallTaskItemsApi()
         method = unwrap(api.post)
 
@@ -1187,7 +1205,7 @@ class TestPluginDeleteAllInstallTaskItemsApi:
 
         assert result["success"] is True
 
-    def test_daemon_error(self, app: Flask):
+    def test_daemon_error(self, app: Flask) -> None:
         api = PluginDeleteAllInstallTaskItemsApi()
         method = unwrap(api.post)
 
@@ -1198,12 +1216,12 @@ class TestPluginDeleteAllInstallTaskItemsApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = method(api, "t1")
+            result = raised_error(lambda: method(api, "t1"))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
 class TestPluginDeleteInstallTaskItemApi:
-    def test_success(self, app: Flask):
+    def test_success(self, app: Flask) -> None:
         api = PluginDeleteInstallTaskItemApi()
         method = unwrap(api.post)
 
@@ -1215,7 +1233,7 @@ class TestPluginDeleteInstallTaskItemApi:
 
         assert result["success"] is True
 
-    def test_daemon_error(self, app: Flask):
+    def test_daemon_error(self, app: Flask) -> None:
         api = PluginDeleteInstallTaskItemApi()
         method = unwrap(api.post)
 
@@ -1226,12 +1244,12 @@ class TestPluginDeleteInstallTaskItemApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = method(api, "t1", "task1", "item1")
+            result = raised_error(lambda: method(api, "t1", "task1", "item1"))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
 class TestPluginUpgradeFromMarketplaceApi:
-    def test_success(self, app: Flask, user):
+    def test_success(self, app: Flask, user: Account) -> None:
         api = PluginUpgradeFromMarketplaceApi()
         method = unwrap(api.post)
 
@@ -1251,7 +1269,7 @@ class TestPluginUpgradeFromMarketplaceApi:
 
         assert result["ok"] is True
 
-    def test_daemon_error(self, app: Flask):
+    def test_daemon_error(self, app: Flask) -> None:
         api = PluginUpgradeFromMarketplaceApi()
         method = unwrap(api.post)
 
@@ -1267,12 +1285,12 @@ class TestPluginUpgradeFromMarketplaceApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = method(api, ParserMarketplaceUpgrade.model_validate(payload), "t1")
+            result = raised_error(lambda: method(api, ParserMarketplaceUpgrade.model_validate(payload), "t1"))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
 class TestPluginUpgradeFromGithubApi:
-    def test_success(self, app: Flask):
+    def test_success(self, app: Flask) -> None:
         api = PluginUpgradeFromGithubApi()
         method = unwrap(api.post)
 
@@ -1295,7 +1313,7 @@ class TestPluginUpgradeFromGithubApi:
 
         assert result["ok"] is True
 
-    def test_daemon_error(self, app: Flask):
+    def test_daemon_error(self, app: Flask) -> None:
         api = PluginUpgradeFromGithubApi()
         method = unwrap(api.post)
 
@@ -1314,61 +1332,12 @@ class TestPluginUpgradeFromGithubApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = method(api, ParserGithubUpgrade.model_validate(payload), "t1")
-            assert result == ({"code": "plugin_error", "message": "error"}, 400)
-
-
-class TestPluginFetchDynamicSelectOptionsWithCredentialsApi:
-    def test_success(self, app: Flask, user):
-        api = PluginFetchDynamicSelectOptionsWithCredentialsApi()
-        method = unwrap(api.post)
-
-        payload = {
-            "plugin_id": "p",
-            "provider": "x",
-            "action": "y",
-            "parameter": "z",
-            "credential_id": "c",
-            "credentials": {"k": "v"},
-        }
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginParameterService.get_dynamic_select_options_with_credentials",
-                return_value=[_dynamic_option()],
-            ),
-        ):
-            result = method(api, ParserDynamicOptionsWithCredentials.model_validate(payload), "t1", user)
-
-        assert result == {"options": [_expected_dynamic_option_dump()]}
-
-    def test_daemon_error(self, app: Flask, user):
-        api = PluginFetchDynamicSelectOptionsWithCredentialsApi()
-        method = unwrap(api.post)
-
-        payload = {
-            "plugin_id": "p",
-            "provider": "x",
-            "action": "y",
-            "parameter": "z",
-            "credential_id": "c",
-            "credentials": {"k": "v"},
-        }
-
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginParameterService.get_dynamic_select_options_with_credentials",
-                side_effect=PluginDaemonClientSideError("error"),
-            ),
-        ):
-            result = method(api, ParserDynamicOptionsWithCredentials.model_validate(payload), "t1", user)
+            result = raised_error(lambda: method(api, ParserGithubUpgrade.model_validate(payload), "t1"))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
 class TestPluginChangeAutoUpgradeApi:
-    def test_success(self, app: Flask):
+    def test_success(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginChangeAutoUpgradeApi()
         method = unwrap(api.post)
 
@@ -1380,23 +1349,26 @@ class TestPluginChangeAutoUpgradeApi:
                 "strategy_setting": TenantPluginAutoUpgradeStrategySetting.FIX_ONLY,
                 "upgrade_time_of_day": 0,
                 "upgrade_mode": TenantPluginAutoUpgradeMode.EXCLUDE,
-                "exclude_plugins": [],
-                "include_plugins": [],
+                "exclude_plugins": list[str](),
+                "include_plugins": list[str](),
             },
         }
 
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginAutoUpgradeService.change_strategy", return_value=True
-            ) as change,
-        ):
-            result = method(api, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
+        with app.test_request_context("/", json=payload):
+            result = method(api, sqlite_session, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
 
         assert result["success"] is True
-        change.assert_called_once()
+        saved = sqlite_session.scalar(
+            select(TenantPluginAutoUpgradeStrategy).where(
+                TenantPluginAutoUpgradeStrategy.tenant_id == "t1",
+                TenantPluginAutoUpgradeStrategy.category == TenantPluginAutoUpgradeCategory.TOOL,
+            )
+        )
+        assert saved is not None
+        assert saved.strategy_setting == TenantPluginAutoUpgradeStrategySetting.FIX_ONLY
+        assert saved.upgrade_mode == TenantPluginAutoUpgradeMode.EXCLUDE
 
-    def test_success_with_model_category_auto_upgrade(self, app: Flask):
+    def test_success_with_model_category_auto_upgrade(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginChangeAutoUpgradeApi()
         method = unwrap(api.post)
 
@@ -1408,24 +1380,27 @@ class TestPluginChangeAutoUpgradeApi:
                 "strategy_setting": TenantPluginAutoUpgradeStrategySetting.LATEST,
                 "upgrade_time_of_day": 3600,
                 "upgrade_mode": TenantPluginAutoUpgradeMode.ALL,
-                "exclude_plugins": [],
-                "include_plugins": [],
+                "exclude_plugins": list[str](),
+                "include_plugins": list[str](),
             },
         }
 
-        with (
-            app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginAutoUpgradeService.change_strategy", return_value=True
-            ) as change,
-        ):
-            result = method(api, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
+        with app.test_request_context("/", json=payload):
+            result = method(api, sqlite_session, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
 
         assert result["success"] is True
-        change.assert_called_once()
-        assert change.call_args.kwargs["category"] == TenantPluginAutoUpgradeCategory.MODEL
+        saved = sqlite_session.scalar(
+            select(TenantPluginAutoUpgradeStrategy).where(
+                TenantPluginAutoUpgradeStrategy.tenant_id == "t1",
+                TenantPluginAutoUpgradeStrategy.category == TenantPluginAutoUpgradeCategory.MODEL,
+            )
+        )
+        assert saved is not None
+        assert saved.strategy_setting == TenantPluginAutoUpgradeStrategySetting.LATEST
+        assert saved.upgrade_time_of_day == 3600
+        assert saved.upgrade_mode == TenantPluginAutoUpgradeMode.ALL
 
-    def test_auto_upgrade_fail(self, app: Flask):
+    def test_auto_upgrade_fail(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginChangeAutoUpgradeApi()
         method = unwrap(api.post)
 
@@ -1437,8 +1412,8 @@ class TestPluginChangeAutoUpgradeApi:
                 "strategy_setting": TenantPluginAutoUpgradeStrategySetting.FIX_ONLY,
                 "upgrade_time_of_day": 0,
                 "upgrade_mode": TenantPluginAutoUpgradeMode.EXCLUDE,
-                "exclude_plugins": [],
-                "include_plugins": [],
+                "exclude_plugins": list[str](),
+                "include_plugins": list[str](),
             },
         }
 
@@ -1446,35 +1421,37 @@ class TestPluginChangeAutoUpgradeApi:
             app.test_request_context("/", json=payload),
             patch("controllers.console.workspace.plugin.PluginAutoUpgradeService.change_strategy", return_value=False),
         ):
-            result = method(api, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
+            result = method(api, sqlite_session, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
 
         assert result["success"] is False
 
 
 class TestPluginFetchAutoUpgradeApi:
-    def test_success(self, app: Flask):
+    def test_returns_saved_strategy_for_tenant_and_category(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginFetchAutoUpgradeApi()
         method = unwrap(api.get)
-
-        auto_upgrade = TenantPluginAutoUpgradeStrategy(
-            tenant_id="t1",
-            category=TenantPluginAutoUpgradeCategory.TOOL,
-            strategy_setting=TenantPluginAutoUpgradeStrategySetting.FIX_ONLY,
-            upgrade_time_of_day=1,
-            upgrade_mode=TenantPluginAutoUpgradeMode.EXCLUDE,
-            exclude_plugins=[],
-            include_plugins=[],
+        sqlite_session.add_all(
+            TenantPluginAutoUpgradeStrategy(
+                tenant_id=tenant_id,
+                category=category,
+                strategy_setting=TenantPluginAutoUpgradeStrategySetting.FIX_ONLY,
+                upgrade_time_of_day=hour,
+                upgrade_mode=TenantPluginAutoUpgradeMode.EXCLUDE,
+                exclude_plugins=[],
+                include_plugins=[],
+            )
+            for tenant_id, category, hour in (
+                ("t1", TenantPluginAutoUpgradeCategory.TOOL, 1),
+                ("t2", TenantPluginAutoUpgradeCategory.TOOL, 2),
+                ("t1", TenantPluginAutoUpgradeCategory.MODEL, 3),
+            )
         )
+        sqlite_session.commit()
 
-        with (
-            app.test_request_context(f"/?category={TenantPluginAutoUpgradeCategory.TOOL.value}"),
-            patch(
-                "controllers.console.workspace.plugin.PluginAutoUpgradeService.get_strategy",
-                return_value=auto_upgrade,
-            ),
-        ):
+        with app.test_request_context(f"/?category={TenantPluginAutoUpgradeCategory.TOOL.value}"):
             result = method(
                 api,
+                sqlite_session,
                 ParserAutoUpgradeFetch.model_validate({"category": TenantPluginAutoUpgradeCategory.TOOL.value}),
                 "t1",
             )
@@ -1482,16 +1459,12 @@ class TestPluginFetchAutoUpgradeApi:
         assert result["category"] == TenantPluginAutoUpgradeCategory.TOOL
         assert result["auto_upgrade"]["upgrade_time_of_day"] == 1
 
-    def test_returns_disabled_settings_when_strategy_is_missing(self, app: Flask):
+    def test_returns_disabled_settings_when_strategy_is_missing(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginFetchAutoUpgradeApi()
         method = unwrap(api.get)
 
         with (
             app.test_request_context(f"/?category={TenantPluginAutoUpgradeCategory.MODEL.value}"),
-            patch(
-                "controllers.console.workspace.plugin.PluginAutoUpgradeService.get_strategy",
-                return_value=None,
-            ),
             patch(
                 "controllers.console.workspace.plugin.PluginAutoUpgradeService.default_upgrade_time_of_day",
                 return_value=78300,
@@ -1499,6 +1472,7 @@ class TestPluginFetchAutoUpgradeApi:
         ):
             result = method(
                 api,
+                sqlite_session,
                 ParserAutoUpgradeFetch.model_validate({"category": TenantPluginAutoUpgradeCategory.MODEL.value}),
                 "t1",
             )
@@ -1516,21 +1490,26 @@ class TestPluginFetchAutoUpgradeApi:
 
 
 class TestPluginAutoUpgradeExcludePluginApi:
-    def test_success(self, app: Flask):
+    def test_success(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginAutoUpgradeExcludePluginApi()
         method = unwrap(api.post)
 
         payload = {"plugin_id": "p", "category": TenantPluginAutoUpgradeCategory.TOOL.value}
 
-        with (
-            app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.plugin.PluginAutoUpgradeService.exclude_plugin", return_value=True),
-        ):
-            result = method(api, ParserExcludePlugin.model_validate(payload), "t1")
+        with app.test_request_context("/", json=payload):
+            result = method(api, sqlite_session, ParserExcludePlugin.model_validate(payload), "t1")
 
         assert result["success"] is True
+        saved = sqlite_session.scalar(
+            select(TenantPluginAutoUpgradeStrategy).where(
+                TenantPluginAutoUpgradeStrategy.tenant_id == "t1",
+                TenantPluginAutoUpgradeStrategy.category == TenantPluginAutoUpgradeCategory.TOOL,
+            )
+        )
+        assert saved is not None
+        assert saved.exclude_plugins == ["p"]
 
-    def test_fail(self, app: Flask):
+    def test_fail(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginAutoUpgradeExcludePluginApi()
         method = unwrap(api.post)
 
@@ -1540,6 +1519,197 @@ class TestPluginAutoUpgradeExcludePluginApi:
             app.test_request_context("/", json=payload),
             patch("controllers.console.workspace.plugin.PluginAutoUpgradeService.exclude_plugin", return_value=False),
         ):
-            result = method(api, ParserExcludePlugin.model_validate(payload), "t1")
+            result = method(api, sqlite_session, ParserExcludePlugin.model_validate(payload), "t1")
 
         assert result["success"] is False
+
+
+@dataclass(frozen=True)
+class _PluginSessionHarness:
+    client: FlaskClient
+    headers: dict[str, str]
+    tenant_id: str
+    session_factory: sessionmaker[Session]
+
+
+def _make_plugin_session_harness(
+    sqlite_session_factory: sessionmaker[Session],
+    config_overrides: Callable[..., None],
+    *,
+    role: TenantAccountRole = TenantAccountRole.OWNER,
+) -> _PluginSessionHarness:
+    config_overrides(
+        DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
+        RBAC_ENABLED=False,
+        LOGIN_DISABLED=False,
+        SECRET_KEY="plugin-session-http-secret-at-least-32-bytes",
+        CONSOLE_API_URL="https://console.example.test",
+        CONSOLE_WEB_URL="https://console.example.test",
+    )
+    now = naive_utc_now()
+    with sqlite_session_factory.begin() as session:
+        account = Account(
+            email="plugin-owner@example.com",
+            name="Plugin owner",
+            status=AccountStatus.ACTIVE,
+            initialized_at=now,
+        )
+        account.last_active_at = now
+        tenant = Tenant(name="Plugin workspace")
+        session.add_all([account, tenant])
+        session.flush()
+        session.add(
+            TenantAccountJoin(
+                tenant_id=tenant.id,
+                account_id=account.id,
+                role=role,
+                current=True,
+            )
+        )
+        account_id, tenant_id = account.id, tenant.id
+
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+    accounts = SQLAlchemyAccountRepository(sqlite_session_factory)
+    bind_account_loader(app, lambda uid: accounts.load_identity(uid, now=naive_utc_now()))
+    login_manager = DifyLoginManager()
+    login_manager.request_loader(load_user_from_request)
+    login_manager.unauthorized_handler(unauthorized_handler)
+    login_manager.init_app(app)
+
+    blueprint = Blueprint("console", __name__, url_prefix="/console/api")
+    api = ExternalApi(blueprint)
+    api.add_resource(PluginChangePermissionApi, "/workspaces/current/plugin/permission/change")
+    api.add_resource(PluginFetchPermissionApi, "/workspaces/current/plugin/permission/fetch")
+    api.add_resource(PluginChangeAutoUpgradeApi, "/workspaces/current/plugin/auto-upgrade/change")
+    api.add_resource(PluginAutoUpgradeExcludePluginApi, "/workspaces/current/plugin/auto-upgrade/exclude")
+    app.register_blueprint(blueprint)
+
+    client = app.test_client()
+    csrf_token = generate_csrf_token(account_id)
+    client.set_cookie(_real_cookie_name("csrf_token"), csrf_token)
+    headers = {
+        "Authorization": f"Bearer {PassportService().issue({'user_id': account_id})}",
+        HEADER_NAME_CSRF_TOKEN: csrf_token,
+    }
+    return _PluginSessionHarness(
+        client=client,
+        headers=headers,
+        tenant_id=tenant_id,
+        session_factory=sqlite_session_factory,
+    )
+
+
+class TestPluginSessionRoutes:
+    def test_permission_fetch_and_change_use_request_scoped_sessions(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+
+        default_resp = harness.client.get(
+            "/console/api/workspaces/current/plugin/permission/fetch",
+            headers=harness.headers,
+        )
+        assert default_resp.status_code == HTTPStatus.OK
+        assert default_resp.get_json() == {
+            "install_permission": TenantPluginInstallPermission.ADMINS,
+            "debug_permission": TenantPluginDebugPermission.EVERYONE,
+        }
+
+        change_resp = harness.client.post(
+            "/console/api/workspaces/current/plugin/permission/change",
+            headers=harness.headers,
+            json={
+                "install_permission": TenantPluginInstallPermission.NOBODY,
+                "debug_permission": TenantPluginDebugPermission.ADMINS,
+            },
+        )
+        assert change_resp.status_code == HTTPStatus.OK
+        assert change_resp.get_json() == {"success": True}
+
+        fetched_resp = harness.client.get(
+            "/console/api/workspaces/current/plugin/permission/fetch",
+            headers=harness.headers,
+        )
+        assert fetched_resp.status_code == HTTPStatus.OK
+        assert fetched_resp.get_json() == {
+            "install_permission": TenantPluginInstallPermission.NOBODY,
+            "debug_permission": TenantPluginDebugPermission.ADMINS,
+        }
+
+    def test_permission_change_rejects_non_admin_without_writing(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+    ) -> None:
+        harness = _make_plugin_session_harness(
+            sqlite_session_factory,
+            config_overrides,
+            role=TenantAccountRole.NORMAL,
+        )
+
+        resp = harness.client.post(
+            "/console/api/workspaces/current/plugin/permission/change",
+            headers=harness.headers,
+            json={
+                "install_permission": TenantPluginInstallPermission.EVERYONE,
+                "debug_permission": TenantPluginDebugPermission.EVERYONE,
+            },
+        )
+        assert resp.status_code == HTTPStatus.FORBIDDEN
+        with harness.session_factory() as verify_session:
+            assert (
+                verify_session.scalar(
+                    select(TenantPluginPermission).where(TenantPluginPermission.tenant_id == harness.tenant_id)
+                )
+                is None
+            )
+
+    def test_auto_upgrade_change_and_exclude_persist_through_with_session(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        config_overrides: Callable[..., None],
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+
+        change_resp = harness.client.post(
+            "/console/api/workspaces/current/plugin/auto-upgrade/change",
+            headers=harness.headers,
+            json={
+                "category": TenantPluginAutoUpgradeCategory.TOOL.value,
+                "auto_upgrade": {
+                    "strategy_setting": TenantPluginAutoUpgradeStrategySetting.LATEST,
+                    "upgrade_time_of_day": 7200,
+                    "upgrade_mode": TenantPluginAutoUpgradeMode.EXCLUDE,
+                    "exclude_plugins": ["author/alpha"],
+                    "include_plugins": [],
+                },
+            },
+        )
+        assert change_resp.status_code == HTTPStatus.OK
+        assert change_resp.get_json() == {"success": True}
+
+        exclude_resp = harness.client.post(
+            "/console/api/workspaces/current/plugin/auto-upgrade/exclude",
+            headers=harness.headers,
+            json={
+                "plugin_id": "author/beta",
+                "category": TenantPluginAutoUpgradeCategory.TOOL.value,
+            },
+        )
+        assert exclude_resp.status_code == HTTPStatus.OK
+        assert exclude_resp.get_json() == {"success": True}
+
+        with harness.session_factory() as verify_session:
+            strategy = verify_session.scalar(
+                select(TenantPluginAutoUpgradeStrategy).where(
+                    TenantPluginAutoUpgradeStrategy.tenant_id == harness.tenant_id,
+                    TenantPluginAutoUpgradeStrategy.category == TenantPluginAutoUpgradeCategory.TOOL,
+                )
+            )
+            assert strategy is not None
+            assert strategy.strategy_setting == TenantPluginAutoUpgradeStrategySetting.LATEST
+            assert strategy.upgrade_time_of_day == 7200
+            assert strategy.exclude_plugins == ["author/alpha", "author/beta"]

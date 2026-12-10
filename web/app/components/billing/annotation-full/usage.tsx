@@ -1,27 +1,30 @@
 'use client'
-import type { FC } from 'react'
-import * as React from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useProviderContext } from '@/context/provider-context'
-import { MessageFastPlus } from '../../base/icons/src/vender/line/communication'
-import UsageInfo from '../usage-info'
+import { consoleQuery } from '@/service/console'
+import { getCountQuota } from '../quota'
+import { UsageInfo } from '../usage-info'
 
-type Props = Readonly<{
+type Props = {
   className?: string
-}>
+}
 
-const Usage: FC<Props> = ({ className }) => {
-  const { t } = useTranslation()
-  const { plan } = useProviderContext()
-  const { usage, total } = plan
+const Usage = ({ className }: Props) => {
+  const { t } = useTranslation(['billing'])
+  const { data: annotationQuota } = useQuery(
+    consoleQuery.features.get.queryOptions({
+      select: (features) => features.annotation_quota_limit,
+    }),
+  )
+  if (!annotationQuota) return null
   return (
     <UsageInfo
       className={className}
-      Icon={MessageFastPlus}
+      iconClassName={'i-custom-vender-line-communication-message-fast-plus'}
       name={t(($) => $['annotatedResponse.quotaTitle'], { ns: 'billing' })}
-      usage={usage.annotatedResponse}
-      total={total.annotatedResponse}
+      quota={getCountQuota(annotationQuota)}
     />
   )
 }
-export default React.memo(Usage)
+export default memo(Usage)

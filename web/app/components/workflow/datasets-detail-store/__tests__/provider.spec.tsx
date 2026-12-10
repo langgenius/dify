@@ -1,39 +1,52 @@
+import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { Node } from '../../types'
-import type { DataSet } from '@/models/datasets'
 import { render, screen, waitFor } from '@testing-library/react'
+import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createStartNode } from '../../__tests__/fixtures'
 import { BlockEnum } from '../../types'
 import DatasetsDetailProvider from '../provider'
 import { useDatasetsDetailStore } from '../store'
 
 const mockFetchDatasets = vi.fn()
 
-vi.mock('@/service/datasets', () => ({
-  fetchDatasets: (params: unknown) => mockFetchDatasets(params),
-}))
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'datasets.get': (input: unknown) => mockFetchDatasets(input),
+    }),
+  }
+})
 
 const Consumer = () => {
-  const datasetCount = useDatasetsDetailStore((state) => Object.keys(state.datasetsDetail).length)
-  return <div>{`dataset-count:${datasetCount}`}</div>
+  const datasets = useDatasetsDetailStore((state) => state.datasetsDetail)
+  return (
+    <ul>
+      {Object.entries(datasets).map(([id, dataset]) => (
+        <li key={id}>
+          {id}: {dataset.name}
+        </li>
+      ))}
+    </ul>
+  )
 }
 
-const createWorkflowNode = (datasetIds: string[] = []): Node =>
-  ({
-    id: `node-${datasetIds.join('-') || 'empty'}`,
-    type: 'custom',
-    position: { x: 0, y: 0 },
-    data: {
-      title: 'Knowledge',
-      desc: '',
-      type: BlockEnum.KnowledgeRetrieval,
-      dataset_ids: datasetIds,
-    },
-  }) as unknown as Node
+const createWorkflowNode = (datasetIds: string[] = []): Node<{ dataset_ids: string[] }> => ({
+  id: `node-${datasetIds.join('-') || 'empty'}`,
+  type: 'custom',
+  position: { x: 0, y: 0 },
+  data: {
+    title: 'Knowledge',
+    desc: '',
+    type: BlockEnum.KnowledgeRetrieval,
+    dataset_ids: datasetIds,
+  },
+})
 
-const createDataset = (id: string): DataSet =>
-  ({
-    id,
-    name: `Dataset ${id}`,
-  }) as DataSet
+const createDataset = (id: string): DatasetDetailWithPartialMembersResponse =>
+  createDatasetFixture({ id, name: `Dataset ${id}` })
 
 describe('datasets-detail-store provider', () => {
   beforeEach(() => {
@@ -43,25 +56,12 @@ describe('datasets-detail-store provider', () => {
 
   it('should provide the datasets detail store without fetching when no knowledge datasets are selected', () => {
     render(
-      <DatasetsDetailProvider
-        nodes={[
-          {
-            id: 'node-start',
-            type: 'custom',
-            position: { x: 0, y: 0 },
-            data: {
-              title: 'Start',
-              desc: '',
-              type: BlockEnum.Start,
-            },
-          } as unknown as Node,
-        ]}
-      >
+      <DatasetsDetailProvider nodes={[createStartNode({ id: 'node-start' })]}>
         <Consumer />
       </DatasetsDetailProvider>,
     )
 
-    expect(screen.getByText('dataset-count:0')).toBeInTheDocument()
+    expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
     expect(mockFetchDatasets).not.toHaveBeenCalled()
   })
 
@@ -80,13 +80,15 @@ describe('datasets-detail-store provider', () => {
 
     await waitFor(() => {
       expect(mockFetchDatasets).toHaveBeenCalledWith({
-        url: '/datasets',
-        params: {
+        query: {
           page: 1,
           ids: ['dataset-1', 'dataset-2'],
         },
       })
-      expect(screen.getByText('dataset-count:2')).toBeInTheDocument()
+      expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+        'dataset-1: Dataset dataset-1',
+        'dataset-2: Dataset dataset-2',
+      ])
     })
   })
 })

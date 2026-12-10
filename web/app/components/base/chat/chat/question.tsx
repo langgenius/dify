@@ -1,20 +1,19 @@
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { Theme } from '../embedded-chatbot/theme/theme'
 import type { ChatItem } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { toast } from '@langgenius/dify-ui/toast'
-import copy from 'copy-to-clipboard'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Textarea from 'react-textarea-autosize'
-import { FileList } from '@/app/components/base/file-uploader'
-import { User } from '@/app/components/base/icons/src/public/avatar'
+import { CopyFeedback } from '@/app/components/base/copy-feedback'
+import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
 import { CssTransform } from '../embedded-chatbot/theme/utils'
 import ContentSwitch from './content-switch'
-import { useChatContext } from './context'
+import { useChatContextSelector } from './context'
+import { areMessagePropsEqual } from './utils'
 
 type QuestionProps = {
   item: ChatItem
@@ -25,28 +24,32 @@ type QuestionProps = {
   hideAvatar?: boolean
 }
 
-const Question: FC<QuestionProps> = ({
+const Question = ({
   item,
   questionIcon,
   theme,
   enableEdit = true,
   switchSibling,
   hideAvatar,
-}) => {
-  const { t } = useTranslation()
+}: QuestionProps) => {
+  const { t } = useTranslation(['common'])
 
   const { content, message_files } = item
 
-  const { onRegenerate } = useChatContext()
-  const copyLabel = t(($) => $['operation.copy'], { ns: 'common' })
+  const onRegenerate = useChatContextSelector((value) => value.onRegenerate)
   const editLabel = t(($) => $['operation.edit'], { ns: 'common' })
 
   const [isEditing, setIsEditing] = useState(false)
   const [editedContent, setEditedContent] = useState(content)
   const [contentWidth, setContentWidth] = useState(0)
   const contentRef = useRef<HTMLDivElement>(null)
+  const editInputRef = useRef<HTMLTextAreaElement>(null)
   const isComposingRef = useRef(false)
   const compositionEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    if (isEditing) editInputRef.current?.focus()
+  }, [isEditing])
 
   const handleEdit = useCallback(() => {
     setIsEditing(true)
@@ -148,25 +151,17 @@ const Question: FC<QuestionProps> = ({
     <div className="mb-2 flex justify-end last:mb-0">
       <div
         className={cn(
-          'group relative mr-4 flex max-w-full items-start overflow-x-hidden pl-14',
+          'group relative me-4 flex max-w-full items-start overflow-x-hidden ps-14',
           isEditing && 'flex-1',
         )}
       >
-        <div className={cn('mr-2 gap-1', isEditing ? 'hidden' : 'flex')}>
+        <div className={cn('me-2 gap-1', isEditing ? 'hidden' : 'flex')}>
           <div
             data-testid="action-container"
             className="absolute hidden gap-0.5 rounded-[10px] border-[0.5px] border-components-actionbar-border bg-components-actionbar-bg p-0.5 shadow-md backdrop-blur-xs group-hover:flex"
             style={{ right: contentWidth + 8 }}
           >
-            <IconButton
-              aria-label={copyLabel}
-              onClick={() => {
-                copy(content)
-                toast.success(t(($) => $['actionMsg.copySuccessfully'], { ns: 'common' }))
-              }}
-            >
-              <div className="i-ri-clipboard-line size-4" aria-hidden="true" />
-            </IconButton>
+            <CopyFeedback content={content} />
             {enableEdit && (
               <IconButton aria-label={editLabel} onClick={handleEdit}>
                 <div className="i-ri-edit-line size-4" aria-hidden="true" />
@@ -202,12 +197,12 @@ const Question: FC<QuestionProps> = ({
             <Markdown content={content} />
           ) : (
             <div className="flex flex-col gap-4">
-              <div className="max-h-39.5 overflow-x-hidden overflow-y-auto pr-1">
+              <div className="max-h-39.5 overflow-x-hidden overflow-y-auto pe-1">
                 <Textarea
+                  ref={editInputRef}
                   className={cn(
                     'w-full resize-none bg-transparent p-0 body-lg-regular leading-7 text-text-primary outline-hidden',
                   )}
-                  autoFocus
                   minRows={1}
                   value={editedContent}
                   onChange={(e) => setEditedContent(e.target.value)}
@@ -242,7 +237,10 @@ const Question: FC<QuestionProps> = ({
         <div className="size-10 shrink-0">
           {questionIcon || (
             <div className="h-full w-full rounded-full border-[0.5px] border-black/5">
-              <User className="question-default-user-icon size-full" />
+              <span
+                aria-hidden
+                className="question-default-user-icon i-custom-public-avatar-user size-full"
+              />
             </div>
           )}
         </div>
@@ -251,4 +249,4 @@ const Question: FC<QuestionProps> = ({
   )
 }
 
-export default memo(Question)
+export default memo(Question, areMessagePropsEqual)

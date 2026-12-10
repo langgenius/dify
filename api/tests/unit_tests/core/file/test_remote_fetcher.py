@@ -2,7 +2,7 @@ import base64
 import hashlib
 import hmac
 import urllib.parse
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
@@ -16,8 +16,9 @@ from core.datasource.datasource_file_manager import DatasourceFileManager
 from core.file import remote_fetcher
 from core.tools.signature import sign_tool_file, sign_upload_file_preview_url
 from core.tools.tool_file_manager import ToolFileManager
+from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
-from models import CreatorUserRole, ToolFile, UploadFile
+from models import ToolFile, UploadFile
 
 UPLOAD_FILE_ID = "1602650a-4fe4-423c-85a2-af76c083e3c4"
 TOOL_FILE_ID = "2602650a-4fe4-423c-85a2-af76c083e3c4"
@@ -38,7 +39,9 @@ class FileDatabase:
 @pytest.fixture(autouse=True)
 def file_database(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> Iterator[FileDatabase]:
     """Persist file records and bind remote-fetcher sessions to SQLite."""
-    UploadFile.metadata.create_all(sqlite_engine, tables=[UploadFile.__table__, ToolFile.__table__])
+    UploadFile.metadata.create_all(
+        sqlite_engine, tables=[model.metadata.tables[model.__tablename__] for model in (UploadFile, ToolFile)]
+    )
     sqlite_session_maker = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
     monkeypatch.setattr("core.db.session_factory._session_maker", sqlite_session_maker)
 
@@ -83,7 +86,7 @@ def file_database(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> Ite
 
     statements: list[str] = []
 
-    def record_statement(_connection, _cursor, statement, _parameters, _context, _executemany) -> None:
+    def record_statement(_connection, _cursor, statement: str, _parameters, _context, _executemany) -> None:
         statements.append(statement)
 
     with sqlite_session_maker() as session:
@@ -120,28 +123,30 @@ def _signed_url(*, base_url: str, path: str, payload: str, secret: str = "test-s
     return f"{base_url}{path}?{query}"
 
 
-def _patch_file_fetcher_config(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(remote_fetcher.dify_config, "FILES_URL", "http://localhost:5001")
-    monkeypatch.setattr(remote_fetcher.dify_config, "INTERNAL_FILES_URL", "http://api:5001")
-    monkeypatch.setattr(remote_fetcher.dify_config, "SECRET_KEY", "test-secret")
-    monkeypatch.setattr(remote_fetcher.dify_config, "FILES_ACCESS_TIMEOUT", 3600)
+@pytest.fixture(autouse=True)
+def _file_fetcher_config(monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]) -> None:
+    config_overrides(
+        FILES_URL="http://localhost:5001",
+        INTERNAL_FILES_URL="http://api:5001",
+        SECRET_KEY="test-secret",
+        FILES_ACCESS_TIMEOUT=3600,
+    )
     monkeypatch.setattr(remote_fetcher.time, "time", lambda: 1700000100)
 
 
-def _patch_ssrf_make_request(monkeypatch: pytest.MonkeyPatch, response=None):
+def _patch_ssrf_make_request(monkeypatch: pytest.MonkeyPatch, response: httpx.Response | None = None) -> MagicMock:
     make_request = MagicMock(return_value=response) if response is not None else MagicMock()
     monkeypatch.setattr(remote_fetcher.ssrf_proxy, "make_request", make_request)
     return make_request
 
 
-def _patch_signer_times(monkeypatch: pytest.MonkeyPatch):
+def _patch_signer_times(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("core.datasource.datasource_file_manager.time.time", lambda: 1700000000)
     monkeypatch.setattr("core.tools.signature.time.time", lambda: 1700000000)
     monkeypatch.setattr("core.tools.tool_file_manager.time.time", lambda: 1700000000)
 
 
-def test_get_signed_upload_file_url_reads_storage_without_ssrf(monkeypatch: pytest.MonkeyPatch):
-    _patch_file_fetcher_config(monkeypatch)
+def test_get_signed_upload_file_url_reads_storage_without_ssrf(monkeypatch: pytest.MonkeyPatch) -> None:
     load_once = MagicMock(return_value=b"hello")
     monkeypatch.setattr(remote_fetcher.storage, "load_once", load_once)
     ssrf_make_request = _patch_ssrf_make_request(monkeypatch)
@@ -164,8 +169,7 @@ def test_get_signed_upload_file_url_reads_storage_without_ssrf(monkeypatch: pyte
 
 def test_make_request_resolves_upload_preview_url_generated_by_signer(
     monkeypatch: pytest.MonkeyPatch, file_database: FileDatabase
-):
-    _patch_file_fetcher_config(monkeypatch)
+) -> None:
     _patch_signer_times(monkeypatch)
     file_database.upload_file.key = "upload_files/tenant/image.png"
     file_database.upload_file.name = "image.png"
@@ -190,8 +194,7 @@ def test_make_request_resolves_upload_preview_url_generated_by_signer(
 
 def test_make_request_resolves_sign_tool_file_url_with_empty_extension(
     monkeypatch: pytest.MonkeyPatch, file_database: FileDatabase
-):
-    _patch_file_fetcher_config(monkeypatch)
+) -> None:
     _patch_signer_times(monkeypatch)
     file_database.tool_file.file_key = "tools/tenant/no-extension"
     file_database.tool_file.name = "no-extension"
@@ -215,8 +218,7 @@ def test_make_request_resolves_sign_tool_file_url_with_empty_extension(
 
 def test_make_request_resolves_tool_manager_url_with_empty_extension(
     monkeypatch: pytest.MonkeyPatch, file_database: FileDatabase
-):
-    _patch_file_fetcher_config(monkeypatch)
+) -> None:
     _patch_signer_times(monkeypatch)
     file_database.tool_file.file_key = "tools/tenant/manager-file"
     file_database.tool_file.name = "manager-file"
@@ -239,8 +241,7 @@ def test_make_request_resolves_tool_manager_url_with_empty_extension(
 
 def test_make_request_resolves_datasource_manager_url_with_empty_extension(
     monkeypatch: pytest.MonkeyPatch, file_database: FileDatabase
-):
-    _patch_file_fetcher_config(monkeypatch)
+) -> None:
     _patch_signer_times(monkeypatch)
     file_database.datasource_upload_file.key = "datasources/tenant/no-extension"
     file_database.datasource_upload_file.name = "no-extension"
@@ -263,8 +264,7 @@ def test_make_request_resolves_datasource_manager_url_with_empty_extension(
     ssrf_make_request.assert_not_called()
 
 
-def test_head_signed_upload_file_url_returns_metadata_without_storage_content(monkeypatch: pytest.MonkeyPatch):
-    _patch_file_fetcher_config(monkeypatch)
+def test_head_signed_upload_file_url_returns_metadata_without_storage_content(monkeypatch: pytest.MonkeyPatch) -> None:
     load_once = MagicMock(return_value=b"hello")
     monkeypatch.setattr(remote_fetcher.storage, "load_once", load_once)
     ssrf_make_request = _patch_ssrf_make_request(monkeypatch)
@@ -285,8 +285,7 @@ def test_head_signed_upload_file_url_returns_metadata_without_storage_content(mo
     ssrf_make_request.assert_not_called()
 
 
-def test_make_request_get_signed_upload_file_url_reads_storage_without_ssrf(monkeypatch: pytest.MonkeyPatch):
-    _patch_file_fetcher_config(monkeypatch)
+def test_make_request_get_signed_upload_file_url_reads_storage_without_ssrf(monkeypatch: pytest.MonkeyPatch) -> None:
     load_once = MagicMock(return_value=b"hello")
     monkeypatch.setattr(remote_fetcher.storage, "load_once", load_once)
     ssrf_make_request = _patch_ssrf_make_request(monkeypatch)
@@ -305,8 +304,9 @@ def test_make_request_get_signed_upload_file_url_reads_storage_without_ssrf(monk
     ssrf_make_request.assert_not_called()
 
 
-def test_make_request_head_signed_upload_file_url_returns_metadata_without_ssrf(monkeypatch: pytest.MonkeyPatch):
-    _patch_file_fetcher_config(monkeypatch)
+def test_make_request_head_signed_upload_file_url_returns_metadata_without_ssrf(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     load_once = MagicMock(return_value=b"hello")
     monkeypatch.setattr(remote_fetcher.storage, "load_once", load_once)
     ssrf_make_request = _patch_ssrf_make_request(monkeypatch)
@@ -329,8 +329,7 @@ def test_make_request_head_signed_upload_file_url_returns_metadata_without_ssrf(
 
 def test_make_request_get_unsigned_dify_url_delegates_to_ssrf_proxy(
     monkeypatch: pytest.MonkeyPatch, file_database: FileDatabase
-):
-    _patch_file_fetcher_config(monkeypatch)
+) -> None:
     url = f"http://localhost:5001/files/{UPLOAD_FILE_ID}/file-preview?timestamp=1700000000&nonce=nonce"
     proxy_response = httpx.Response(403, request=httpx.Request("GET", url))
     ssrf_make_request = _patch_ssrf_make_request(monkeypatch, proxy_response)
@@ -349,8 +348,7 @@ def test_make_request_get_unsigned_dify_url_delegates_to_ssrf_proxy(
 
 def test_make_request_post_signed_upload_file_url_delegates_to_ssrf_proxy(
     monkeypatch: pytest.MonkeyPatch, file_database: FileDatabase
-):
-    _patch_file_fetcher_config(monkeypatch)
+) -> None:
     proxy_response = httpx.Response(201, request=httpx.Request("POST", f"http://localhost:5001/files/{UPLOAD_FILE_ID}"))
     ssrf_make_request = _patch_ssrf_make_request(monkeypatch, proxy_response)
     url = _signed_url(
@@ -373,8 +371,7 @@ def test_make_request_post_signed_upload_file_url_delegates_to_ssrf_proxy(
 
 def test_get_signed_image_preview_url_uses_image_preview_signature(
     monkeypatch: pytest.MonkeyPatch, file_database: FileDatabase
-):
-    _patch_file_fetcher_config(monkeypatch)
+) -> None:
     file_database.upload_file.key = "upload_files/tenant/image.png"
     file_database.upload_file.name = "image.png"
     file_database.upload_file.mime_type = "image/png"
@@ -399,8 +396,7 @@ def test_get_signed_image_preview_url_uses_image_preview_signature(
     ssrf_make_request.assert_not_called()
 
 
-def test_image_preview_url_with_file_preview_signature_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch):
-    _patch_file_fetcher_config(monkeypatch)
+def test_image_preview_url_with_file_preview_signature_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
     proxy_response = httpx.Response(403, request=httpx.Request("GET", "http://localhost:5001/bad"))
     ssrf_make_request = _patch_ssrf_make_request(monkeypatch, proxy_response)
     url = _signed_url(
@@ -419,8 +415,7 @@ def test_image_preview_url_with_file_preview_signature_delegates_to_ssrf_proxy(m
     )
 
 
-def test_duplicate_signature_query_value_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch):
-    _patch_file_fetcher_config(monkeypatch)
+def test_duplicate_signature_query_value_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
     url = (
         _signed_url(
             base_url="http://localhost:5001",
@@ -442,8 +437,7 @@ def test_duplicate_signature_query_value_delegates_to_ssrf_proxy(monkeypatch: py
     )
 
 
-def test_malformed_timestamp_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch):
-    _patch_file_fetcher_config(monkeypatch)
+def test_malformed_timestamp_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
     url = _signed_url(
         base_url="http://localhost:5001",
         path=f"/files/{UPLOAD_FILE_ID}/file-preview",
@@ -462,8 +456,7 @@ def test_malformed_timestamp_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyP
     )
 
 
-def test_expired_signature_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch):
-    _patch_file_fetcher_config(monkeypatch)
+def test_expired_signature_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(remote_fetcher.time, "time", lambda: 1700004001)
     url = _signed_url(
         base_url="http://localhost:5001",
@@ -483,8 +476,7 @@ def test_expired_signature_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPat
     )
 
 
-def test_invalid_signature_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch):
-    _patch_file_fetcher_config(monkeypatch)
+def test_invalid_signature_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
     proxy_response = httpx.Response(403, request=httpx.Request("GET", "http://localhost:5001/bad"))
     ssrf_make_request = _patch_ssrf_make_request(monkeypatch, proxy_response)
     url = f"http://localhost:5001/files/{UPLOAD_FILE_ID}/file-preview?timestamp=1700000000&nonce=nonce&sign=bad"
@@ -500,8 +492,7 @@ def test_invalid_signature_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPat
     )
 
 
-def test_host_mismatch_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch):
-    _patch_file_fetcher_config(monkeypatch)
+def test_host_mismatch_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
     url = _signed_url(
         base_url="http://example.com",
         path=f"/files/{UPLOAD_FILE_ID}/file-preview",
@@ -520,8 +511,7 @@ def test_host_mismatch_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch):
     )
 
 
-def test_unsupported_dify_path_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch):
-    _patch_file_fetcher_config(monkeypatch)
+def test_unsupported_dify_path_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
     url = _signed_url(
         base_url="http://localhost:5001",
         path=f"/files/{UPLOAD_FILE_ID}/not-preview",
@@ -541,8 +531,7 @@ def test_unsupported_dify_path_delegates_to_ssrf_proxy(monkeypatch: pytest.Monke
     )
 
 
-def test_invalid_url_scheme_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch):
-    _patch_file_fetcher_config(monkeypatch)
+def test_invalid_url_scheme_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
     url = f"file:///tmp/files/{UPLOAD_FILE_ID}/file-preview?timestamp=1700000000&nonce=nonce&sign=ignored"
     proxy_response = httpx.Response(403, request=httpx.Request("GET", url))
     ssrf_make_request = _patch_ssrf_make_request(monkeypatch, proxy_response)
@@ -557,8 +546,7 @@ def test_invalid_url_scheme_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPa
     )
 
 
-def test_invalid_url_port_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch):
-    _patch_file_fetcher_config(monkeypatch)
+def test_invalid_url_port_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
     url = f"http://localhost:invalid/files/{UPLOAD_FILE_ID}/file-preview?timestamp=1700000000&nonce=nonce&sign=ignored"
     proxy_response = httpx.Response(403, request=httpx.Request("GET", "http://proxy.example/fallback"))
     ssrf_make_request = _patch_ssrf_make_request(monkeypatch, proxy_response)
@@ -573,10 +561,10 @@ def test_invalid_url_port_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatc
     )
 
 
-def test_invalid_configured_file_origin_delegates_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch):
-    _patch_file_fetcher_config(monkeypatch)
-    monkeypatch.setattr(remote_fetcher.dify_config, "FILES_URL", "")
-    monkeypatch.setattr(remote_fetcher.dify_config, "INTERNAL_FILES_URL", "file:///tmp/files")
+def test_invalid_configured_file_origin_delegates_to_ssrf_proxy(
+    monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
+) -> None:
+    config_overrides(FILES_URL="", INTERNAL_FILES_URL="file:///tmp/files")
     url = _signed_url(
         base_url="http://localhost:5001",
         path=f"/files/{UPLOAD_FILE_ID}/file-preview",
@@ -597,8 +585,7 @@ def test_invalid_configured_file_origin_delegates_to_ssrf_proxy(monkeypatch: pyt
 
 def test_signed_upload_file_url_returns_404_when_record_missing(
     monkeypatch: pytest.MonkeyPatch, file_database: FileDatabase
-):
-    _patch_file_fetcher_config(monkeypatch)
+) -> None:
     file_database.session.delete(file_database.upload_file)
     file_database.session.commit()
     ssrf_make_request = _patch_ssrf_make_request(monkeypatch)
@@ -615,8 +602,7 @@ def test_signed_upload_file_url_returns_404_when_record_missing(
     ssrf_make_request.assert_not_called()
 
 
-def test_get_signed_tool_file_url_reads_storage_without_ssrf(monkeypatch: pytest.MonkeyPatch):
-    _patch_file_fetcher_config(monkeypatch)
+def test_get_signed_tool_file_url_reads_storage_without_ssrf(monkeypatch: pytest.MonkeyPatch) -> None:
     load_once = MagicMock(return_value=b"result")
     monkeypatch.setattr(remote_fetcher.storage, "load_once", load_once)
     ssrf_make_request = _patch_ssrf_make_request(monkeypatch)
@@ -637,8 +623,7 @@ def test_get_signed_tool_file_url_reads_storage_without_ssrf(monkeypatch: pytest
 
 def test_signed_tool_file_url_returns_404_when_record_missing(
     monkeypatch: pytest.MonkeyPatch, file_database: FileDatabase
-):
-    _patch_file_fetcher_config(monkeypatch)
+) -> None:
     file_database.session.delete(file_database.tool_file)
     file_database.session.commit()
     ssrf_make_request = _patch_ssrf_make_request(monkeypatch)
@@ -655,8 +640,7 @@ def test_signed_tool_file_url_returns_404_when_record_missing(
     ssrf_make_request.assert_not_called()
 
 
-def test_get_signed_datasource_file_url_reads_upload_storage_without_ssrf(monkeypatch: pytest.MonkeyPatch):
-    _patch_file_fetcher_config(monkeypatch)
+def test_get_signed_datasource_file_url_reads_upload_storage_without_ssrf(monkeypatch: pytest.MonkeyPatch) -> None:
     load_once = MagicMock(return_value=b"data")
     monkeypatch.setattr(remote_fetcher.storage, "load_once", load_once)
     ssrf_make_request = _patch_ssrf_make_request(monkeypatch)
@@ -676,8 +660,7 @@ def test_get_signed_datasource_file_url_reads_upload_storage_without_ssrf(monkey
 
 def test_get_signed_datasource_file_url_reads_tool_storage_when_upload_missing(
     monkeypatch: pytest.MonkeyPatch, file_database: FileDatabase
-):
-    _patch_file_fetcher_config(monkeypatch)
+) -> None:
     file_database.session.delete(file_database.datasource_upload_file)
     datasource_tool_file = ToolFile(
         user_id=USER_ID,
@@ -712,8 +695,7 @@ def test_get_signed_datasource_file_url_reads_tool_storage_when_upload_missing(
 
 def test_signed_datasource_file_url_returns_404_when_records_missing(
     monkeypatch: pytest.MonkeyPatch, file_database: FileDatabase
-):
-    _patch_file_fetcher_config(monkeypatch)
+) -> None:
     file_database.session.delete(file_database.datasource_upload_file)
     file_database.session.commit()
     ssrf_make_request = _patch_ssrf_make_request(monkeypatch)
@@ -731,7 +713,7 @@ def test_signed_datasource_file_url_returns_404_when_records_missing(
 
 
 @pytest.mark.parametrize("method_name", ["POST", "PUT", "DELETE", "PATCH"])
-def test_non_get_make_request_methods_delegate_to_ssrf_proxy(monkeypatch, method_name):
+def test_non_get_make_request_methods_delegate_to_ssrf_proxy(monkeypatch: pytest.MonkeyPatch, method_name: str) -> None:
     url = "https://example.com/file.txt"
     proxy_response = httpx.Response(200, request=httpx.Request(method_name, url))
     ssrf_make_request = _patch_ssrf_make_request(monkeypatch, proxy_response)
@@ -742,7 +724,7 @@ def test_non_get_make_request_methods_delegate_to_ssrf_proxy(monkeypatch, method
     ssrf_make_request.assert_called_once_with(method=method_name, url=url, max_retries=2, timeout=3)
 
 
-def test_graphon_remote_file_fetcher_exposes_ssrf_error_types():
+def test_graphon_remote_file_fetcher_exposes_ssrf_error_types() -> None:
     fetcher = remote_fetcher.GraphonRemoteFileFetcher()
 
     assert fetcher.max_retries_exceeded_error is remote_fetcher.max_retries_exceeded_error
@@ -750,7 +732,9 @@ def test_graphon_remote_file_fetcher_exposes_ssrf_error_types():
 
 
 @pytest.mark.parametrize("method_name", ["get", "head", "post", "put", "delete", "patch"])
-def test_graphon_remote_file_fetcher_adapts_fetcher_responses(monkeypatch, method_name):
+def test_graphon_remote_file_fetcher_adapts_fetcher_responses(
+    monkeypatch: pytest.MonkeyPatch, method_name: str
+) -> None:
     url = "https://example.com/file.txt"
     response = httpx.Response(200, request=httpx.Request(method_name.upper(), url), content=b"ok")
     make_request = MagicMock(return_value=response)

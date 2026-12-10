@@ -1,6 +1,5 @@
 'use client'
 
-import type { RefObject } from 'react'
 import type { PLUGIN_TYPE_SEARCH_MAP } from '../marketplace/constants'
 import type { FilterState } from './filter-management'
 import { noop } from 'es-toolkit/function'
@@ -11,10 +10,13 @@ export type PluginPageTab =
   | (typeof PLUGIN_PAGE_TABS_MAP)[keyof typeof PLUGIN_PAGE_TABS_MAP]
   | (typeof PLUGIN_TYPE_SEARCH_MAP)[keyof typeof PLUGIN_TYPE_SEARCH_MAP]
 
+export type PluginPageSelection =
+  | { type: 'builtinTool'; id: string }
+  | { type: 'plugin'; id: string }
+
 type PluginPageContextValue = {
-  containerRef: RefObject<HTMLDivElement | null>
-  currentPluginID: string | undefined
-  setCurrentPluginID: (pluginID?: string) => void
+  selectedItem: PluginPageSelection | undefined
+  setSelectedItem: (item?: PluginPageSelection) => void
   filters: FilterState
   setFilters: (filter: FilterState) => void
   activeTab: PluginPageTab
@@ -22,12 +24,9 @@ type PluginPageContextValue = {
   options: Array<{ value: string; text: string }>
 }
 
-const emptyContainerRef: RefObject<HTMLDivElement | null> = { current: null }
-
 export const PluginPageContext = createContext<PluginPageContextValue>({
-  containerRef: emptyContainerRef,
-  currentPluginID: undefined,
-  setCurrentPluginID: noop,
+  selectedItem: undefined,
+  setSelectedItem: noop,
   filters: {
     categories: [],
     tags: [],
@@ -39,6 +38,6 @@ export const PluginPageContext = createContext<PluginPageContextValue>({
   options: [],
 })
 
-export function usePluginPageContext(selector: (value: PluginPageContextValue) => any) {
+export function usePluginPageContext<T>(selector: (value: PluginPageContextValue) => T) {
   return useContextSelector(PluginPageContext, selector)
 }

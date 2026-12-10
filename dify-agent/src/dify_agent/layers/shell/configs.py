@@ -1,22 +1,21 @@
-"""Client-safe DTOs for the Dify shell Agenton layer.
+"""Run-scoped DTOs for the Dify shell layer.
 
 Server-only Agent Stub and redaction settings are injected by the runtime
-provider factory. The Sandbox dependency supplies the active shellctl data
-plane. Public config carries product-level Agent Soul settings that affect the
-workspace itself: CLI tool bootstrap commands, normal environment variables,
-secret environment variable names, and the Agent Stub drive ref used by
-shell-visible drive commands. Sandbox selection is a deployment concern.
+services. The Sandbox dependency supplies the active shellctl data plane.
+Product-level fields carry Agent Soul workspace settings (CLI tool bootstrap
+commands, normal environment variables, secret environment variable names).
+The optional ``difyctl_token`` field is a run-scoped plaintext credential
+supplied by Dify API exclusively for server-side reverse-tunnel memory binding;
+it is never written into sandbox env vars, files, bootstrap scripts, or
+``AgentSoulConfig`` / DSL exports.
 """
 
 import re
-from typing import ClassVar, Final
+from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from agenton.layers import LayerConfig
 
-
-DIFY_SHELL_LAYER_TYPE_ID: Final[str] = "dify.shell"
 _ENV_NAME_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -68,21 +67,26 @@ class DifyShellCliToolConfig(BaseModel):
         return [command for command in (item.strip() for item in value) if command]
 
 
-class DifyShellLayerConfig(LayerConfig):
-    """Public product behavior for the Sandbox-backed Dify Shell layer."""
+class DifyShellLayerConfig(BaseModel):
+    """Run configuration for the Sandbox-backed Dify Shell layer.
+
+    ``difyctl_token`` is a server-side credential kept out of ``repr()``,
+    sandbox environment variables, and persisted Agent Soul configs.
+    """
+
+    runtime: str = "runtime"
+    execution_context: str | None = "execution_context"
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
-    # Optional because shell can be used without a drive layer.
-    agent_stub_drive_ref: str | None = Field(default=None, max_length=1024)
     cli_tools: list[DifyShellCliToolConfig] = Field(default_factory=list)
     env: list[DifyShellEnvVarConfig] = Field(default_factory=list)
     secret_refs: list[DifyShellSecretRefConfig] = Field(default_factory=list)
     redact_patterns: list[str] = Field(default_factory=list)
+    difyctl_token: str | None = Field(default=None, repr=False)
 
 
 __all__ = [
-    "DIFY_SHELL_LAYER_TYPE_ID",
     "DifyShellCliToolConfig",
     "DifyShellEnvVarConfig",
     "DifyShellLayerConfig",

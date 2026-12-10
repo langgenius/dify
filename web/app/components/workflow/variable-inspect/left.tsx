@@ -7,16 +7,16 @@ import { useTranslation } from 'react-i18next'
 import { VarInInspectType } from '@/types/workflow'
 import useCurrentVars from '../hooks/use-inspect-vars-crud'
 import { useNodesInteractions } from '../hooks/use-nodes-interactions'
-import { useStore } from '../store'
+import { useStore } from '../store/workflow'
 import Group from './group'
 
-type Props = Readonly<{
+type Props = {
   currentNodeVar?: currentVarType
   handleVarSelect: (state: any) => void
-}>
+}
 
 const Left = ({ currentNodeVar, handleVarSelect }: Props) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['workflowDebug'])
 
   const environmentVariables = useStore((s) => s.environmentVariables)
   const setCurrentFocusNodeId = useStore((s) => s.setCurrentFocusNodeId)
@@ -46,12 +46,12 @@ const Left = ({ currentNodeVar, handleVarSelect }: Props) => {
   return (
     <div className={cn('flex h-full flex-col')}>
       {/* header */}
-      <div className="flex shrink-0 items-center justify-between gap-1 pt-2 pr-1 pl-4">
+      <div className="flex shrink-0 items-center justify-between gap-1 ps-4 pe-1 pt-2">
         <div className="truncate system-sm-semibold-uppercase text-text-primary">
-          {t(($) => $['debug.variableInspect.title'], { ns: 'workflow' })}
+          {t(($) => $['debug.variableInspect.title'], { ns: 'workflowDebug' })}
         </div>
         <Button variant="ghost" size="small" className="shrink-0" onClick={handleClearAll}>
-          {t(($) => $['debug.variableInspect.clearAll'], { ns: 'workflow' })}
+          {t(($) => $['debug.variableInspect.clearAll'], { ns: 'workflowDebug' })}
         </Button>
       </div>
       {/* content */}

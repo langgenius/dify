@@ -1,7 +1,7 @@
 'use client'
 
 import type { ComponentType } from 'react'
-import type { IntegrationSection } from '@/app/components/integrations/routes'
+import type { IntegrationSection } from './routes'
 import { cn } from '@langgenius/dify-ui/cn'
 import Link from '@/next/link'
 import { buildIntegrationPath } from './routes'
@@ -38,7 +38,7 @@ const StepByStepTourTargetAnchor = ({ target }: { target?: string }) => {
   return (
     <span
       aria-hidden="true"
-      className="pointer-events-none absolute inset-y-1 right-0 left-0"
+      className="pointer-events-none absolute inset-y-1 inset-s-0 inset-e-0"
       data-step-by-step-tour-target={target}
     />
   )
@@ -70,7 +70,6 @@ export function IntegrationSidebarNavItem({
   if (!item.section) {
     return (
       <div
-        aria-label={item.label}
         className={cn(
           integrationSidebarNavItemClassName,
           integrationSidebarDisabledNavItemClassName,
@@ -105,8 +104,7 @@ export function IntegrationSidebarNavItem({
     return (
       <button
         type="button"
-        aria-label={item.label}
-        aria-pressed={isActive}
+        aria-current={isActive ? 'true' : undefined}
         className={cn('border-none bg-transparent', className)}
         onClick={() => onSelect(item.section!)}
       >
@@ -119,7 +117,6 @@ export function IntegrationSidebarNavItem({
   return (
     <Link
       href={buildIntegrationPath(item.section)}
-      aria-label={item.label}
       aria-current={isActive ? 'page' : undefined}
       className={className}
     >

@@ -3,7 +3,7 @@ import type { NodeDefault } from '../../types'
 import type { BodyPayload, HttpNodeType } from './types'
 import { BlockClassification } from '@/app/components/workflow/block-selector/types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { genNodeMetaData } from '@/app/components/workflow/utils'
+import { genNodeMetaData } from '@/app/components/workflow/utils/gen-node-meta-data'
 import { AuthorizationType, BodyType, Method } from './types'
 
 const metaData = genNodeMetaData({
@@ -39,7 +39,7 @@ const nodeDefault: NodeDefault<HttpNodeType> = {
       retry_interval: 100,
     },
   },
-  checkValid(payload: HttpNodeType, t: TFunction<'workflow'>) {
+  checkValid(payload: HttpNodeType, t: TFunction<['workflow']>) {
     let errorMessages = ''
 
     if (!errorMessages && !payload.url)

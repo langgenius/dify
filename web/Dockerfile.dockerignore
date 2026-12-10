@@ -2,7 +2,8 @@
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
-!.nvmrc
+!patches/
+!patches/**
 !web/
 !web/**
 !e2e/

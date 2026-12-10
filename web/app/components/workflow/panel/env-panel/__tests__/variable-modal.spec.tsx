@@ -1,84 +1,21 @@
 import type { ReactElement } from 'react'
-import type {
-  Model,
-  ModelItem,
-} from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Shape } from '@/app/components/workflow/store/workflow'
 import type { EnvironmentVariable } from '@/app/components/workflow/types'
-import { toast } from '@langgenius/dify-ui/toast'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
+import { toast } from '@/app/notifications'
+import { consoleQuery } from '@/service/console'
 import {
-  ConfigurationMethodEnum,
-  ModelStatusEnum,
-  ModelTypeEnum,
-} from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { WorkflowContext } from '@/app/components/workflow/context'
-import { createWorkflowStore } from '@/app/components/workflow/store/workflow'
+  createCatalogModelFixture,
+  createModelCatalogFixture,
+  seedModelProviderQueries,
+} from '@/test/console/model-provider'
+import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import VariableModal from '../variable-modal'
 
-type MockModelParameterModalProps = {
-  provider: string
-  modelId: string
-  completionParams: Record<string, unknown>
-  modelList?: Model[]
-  setModel: (model: { provider: string; modelId: string; mode?: string }) => void
-  onCompletionParamsChange: (params: Record<string, unknown>) => void
-}
-
-let mockTextGenerationModelList: Model[] = []
-let latestModelParameterModalProps: MockModelParameterModalProps | undefined
-
-vi.mock('@/app/components/header/account-setting/model-provider-page/hooks', () => ({
-  useTextGenerationCurrentProviderAndModelAndModelList: () => ({
-    currentProvider: undefined,
-    currentModel: undefined,
-    textGenerationModelList: mockTextGenerationModelList,
-    activeTextGenerationModelList: mockTextGenerationModelList,
-  }),
-}))
-
-vi.mock(
-  '@/app/components/header/account-setting/model-provider-page/model-parameter-modal',
-  () => ({
-    default: (props: MockModelParameterModalProps) => {
-      latestModelParameterModalProps = props
-
-      return (
-        <div>
-          <div>{props.modelId ? `selected:${props.modelId}` : 'selected:none'}</div>
-          {(props.modelList ?? mockTextGenerationModelList).flatMap((provider) =>
-            provider.models.map((model) => (
-              <button
-                key={`${provider.provider}:${model.model}`}
-                type="button"
-                onClick={() =>
-                  props.setModel({
-                    provider: provider.provider,
-                    modelId: model.model,
-                    mode: model.model_properties.mode as string,
-                  })
-                }
-              >
-                {model.model}
-              </button>
-            )),
-          )}
-          <button
-            type="button"
-            onClick={() =>
-              props.onCompletionParamsChange({ ...props.completionParams, temperature: 0.4 })
-            }
-          >
-            Set temperature
-          </button>
-        </div>
-      )
-    },
-  }),
-)
-
-vi.mock('@langgenius/dify-ui/toast', () => ({
+vi.mock('@/app/notifications', () => ({
   toast: {
     success: vi.fn(),
     error: vi.fn(),
@@ -89,28 +26,6 @@ vi.mock('@langgenius/dify-ui/toast', () => ({
 
 const mockToastError = vi.mocked(toast.error)
 
-const createModelItem = (model: string, mode: string): ModelItem => ({
-  model,
-  label: { en_US: model, zh_Hans: model },
-  model_type: ModelTypeEnum.textGeneration,
-  features: [],
-  fetch_from: ConfigurationMethodEnum.predefinedModel,
-  status: ModelStatusEnum.active,
-  model_properties: { mode },
-  load_balancing_enabled: false,
-})
-
-const createModelProvider = (): Model => ({
-  provider: 'openai',
-  icon_small: { en_US: '', zh_Hans: '' },
-  label: { en_US: 'OpenAI', zh_Hans: 'OpenAI' },
-  models: [
-    createModelItem('chat-model', 'chat'),
-    createModelItem('completion-model', 'completion'),
-  ],
-  status: ModelStatusEnum.active,
-})
-
 const createEnv = (overrides: Partial<EnvironmentVariable> = {}): EnvironmentVariable => ({
   id: 'env-1',
   name: 'api_key',
@@ -120,29 +35,77 @@ const createEnv = (overrides: Partial<EnvironmentVariable> = {}): EnvironmentVar
   ...overrides,
 })
 
-const renderWithProviders = (
-  ui: ReactElement,
-  options: {
-    storeState?: Partial<Shape>
-  } = {},
-) => {
-  const store = createWorkflowStore({})
+const renderWithProviders = createNuqsTestRenderer(
+  (
+    ui: ReactElement,
+    options: {
+      storeState?: Partial<Shape>
+    } = {},
+  ) => {
+    const store = createWorkflowStore({})
 
-  if (options.storeState) store.setState(options.storeState)
+    if (options.storeState) store.setState(options.storeState)
 
-  const result = render(<WorkflowContext value={store}>{ui}</WorkflowContext>)
+    const queryClient = createConsoleQueryClient()
+    seedModelProviderQueries(queryClient, [
+      createModelCatalogFixture({
+        models: [
+          createCatalogModelFixture({
+            model: 'chat-model',
+            label: { en_US: 'chat-model' },
+            model_properties: { mode: 'chat' },
+          }),
+          createCatalogModelFixture({
+            model: 'completion-model',
+            label: { en_US: 'completion-model' },
+            model_properties: { mode: 'completion' },
+          }),
+        ],
+      }),
+    ])
+    queryClient.setQueryDefaults(
+      consoleQuery.workspaces.current.modelProviders.byProvider.models.parameterRules.get.key(),
+      {
+        initialData: {
+          data: [
+            {
+              name: 'temperature',
+              label: { en_US: 'Temperature' },
+              type: 'float',
+              default: 0.7,
+              min: 0,
+              max: 2,
+            },
+          ],
+        },
+      },
+    )
+    const result = renderWithConsoleQuery(<WorkflowContext value={store}>{ui}</WorkflowContext>, {
+      queryClient,
+    })
 
-  return {
-    ...result,
-    store,
-  }
-}
+    return {
+      ...result,
+      rerender: (element: ReactElement) =>
+        result.rerender(<WorkflowContext value={store}>{element}</WorkflowContext>),
+      store,
+    }
+  },
+)
 
 describe('VariableModal', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockTextGenerationModelList = [createModelProvider()]
-    latestModelParameterModalProps = undefined
+  })
+
+  it('closes from an accessible icon button', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    renderWithProviders(<VariableModal onClose={onClose} onSave={vi.fn()} />)
+
+    await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
+
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it('creates a secret environment variable and normalizes spaces in its name', async () => {
@@ -183,7 +146,9 @@ describe('VariableModal', () => {
 
   it('rejects invalid and duplicate variable names', async () => {
     const user = userEvent.setup()
-    renderWithProviders(<VariableModal onClose={vi.fn()} onSave={vi.fn()} />, {
+    const onSave = vi.fn()
+    const onClose = vi.fn()
+    renderWithProviders(<VariableModal onClose={onClose} onSave={onSave} />, {
       storeState: {
         environmentVariables: [
           createEnv({ id: 'env-existing', name: 'duplicated', value_type: 'string', value: '1' }),
@@ -191,9 +156,8 @@ describe('VariableModal', () => {
       },
     })
 
-    fireEvent.change(screen.getByPlaceholderText('workflow.env.modal.namePlaceholder'), {
-      target: { value: '1bad' },
-    })
+    await user.click(screen.getByRole('textbox', { name: 'workflow.env.modal.name' }))
+    await user.paste('1bad')
     expect(mockToastError).toHaveBeenCalled()
 
     mockToastError.mockClear()
@@ -205,6 +169,8 @@ describe('VariableModal', () => {
     expect(mockToastError).toHaveBeenCalledWith(
       'appDebug.varKeyError.keyAlreadyExists:{"key":"workflow.env.modal.name"}',
     )
+    expect(onSave).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it('loads existing secret values and converts them to numbers when editing', async () => {
@@ -263,8 +229,18 @@ describe('VariableModal', () => {
       screen.getByPlaceholderText('workflow.env.modal.namePlaceholder'),
       'for_summarize',
     )
-    await user.click(screen.getByRole('button', { name: 'chat-model' }))
-    await user.click(screen.getByRole('button', { name: 'Set temperature' }))
+    await user.click(screen.getByRole('button', { name: 'plugin.detailPanel.configureModel' }))
+    const picker = within(
+      await screen.findByRole('dialog', { name: 'plugin.detailPanel.configureModel' }),
+    )
+    await user.click(picker.getByRole('button', { name: /^chat-model/ }))
+    await user.click(screen.getByRole('button', { name: /modelProvider.modelSettings/ }))
+    await user.click(screen.getByRole('switch', { name: 'Temperature' }))
+    const temperature = screen.getByRole('spinbutton', { name: 'Temperature' })
+    await user.clear(temperature)
+    await user.type(temperature, '0.4')
+    await user.tab()
+    await user.keyboard('{Escape}')
     await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
 
     expect(onSave).toHaveBeenCalledWith({
@@ -279,6 +255,26 @@ describe('VariableModal', () => {
       value_type: 'llm',
       description: '',
     })
+  })
+
+  it('rejects an LLM environment variable with an empty model selection', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn()
+    const env = createEnv({
+      value: { mode: '', name: '', provider: '' },
+      value_type: 'llm',
+    })
+
+    renderWithProviders(<VariableModal env={env} onClose={vi.fn()} onSave={onSave} />, {
+      storeState: {
+        environmentVariables: [env],
+      },
+    })
+
+    await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+
+    expect(mockToastError).toHaveBeenCalledWith('workflow.env.modal.valueRequired')
+    expect(onSave).not.toHaveBeenCalled()
   })
 
   it('keeps an edited LLM environment variable within its existing model mode', async () => {
@@ -298,24 +294,77 @@ describe('VariableModal', () => {
       },
     })
 
-    expect(screen.getByText('selected:chat-model')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'chat-model' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'completion-model' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'String' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Number' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Secret' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Secret', pressed: false })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'workflow.blocks.llm' })).toBeEnabled()
-
-    act(() => {
-      latestModelParameterModalProps?.setModel({
-        provider: 'openai',
-        modelId: 'completion-model',
-        mode: 'completion',
-      })
-    })
+    await user.click(screen.getByRole('button', { name: /^chat-model/ }))
+    const picker = within(
+      await screen.findByRole('dialog', { name: 'plugin.detailPanel.configureModel' }),
+    )
+    expect(picker.getByRole('button', { name: /^chat-model/ })).toBeInTheDocument()
+    expect(picker.queryByRole('button', { name: /^completion-model/ })).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
     await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
 
-    expect(mockToastError).toHaveBeenCalledWith('common.modelProvider.selector.incompatibleTip')
     expect(onSave).toHaveBeenCalledWith(env)
+  })
+
+  it('syncs form fields when the edited env prop changes', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn()
+    const firstEnv = createEnv({
+      id: 'env-1',
+      name: 'first_key',
+      value: 'first_value',
+      value_type: 'string',
+      description: 'first desc',
+    })
+    const secondEnv = createEnv({
+      id: 'env-2',
+      name: 'secret_key',
+      value: '[__HIDDEN__]',
+      value_type: 'secret',
+      description: 'second desc',
+    })
+
+    const { rerender } = renderWithProviders(
+      <VariableModal env={firstEnv} onClose={vi.fn()} onSave={onSave} />,
+      {
+        storeState: {
+          environmentVariables: [firstEnv, secondEnv],
+          envSecrets: { 'env-2': 'resolved-secret' },
+        },
+      },
+    )
+
+    expect(screen.getByPlaceholderText('workflow.env.modal.namePlaceholder')).toHaveValue(
+      'first_key',
+    )
+    expect(screen.getByPlaceholderText('workflow.env.modal.valuePlaceholder')).toHaveValue(
+      'first_value',
+    )
+
+    rerender(<VariableModal env={secondEnv} onClose={vi.fn()} onSave={onSave} />)
+
+    expect(screen.getByPlaceholderText('workflow.env.modal.namePlaceholder')).toHaveValue(
+      'secret_key',
+    )
+    expect(screen.getByPlaceholderText('workflow.env.modal.valuePlaceholder')).toHaveValue(
+      'resolved-secret',
+    )
+    expect(screen.getByPlaceholderText('workflow.env.modal.descriptionPlaceholder')).toHaveValue(
+      'second desc',
+    )
+
+    await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+
+    expect(onSave).toHaveBeenCalledWith({
+      id: 'env-2',
+      name: 'secret_key',
+      value: 'resolved-secret',
+      value_type: 'secret',
+      description: 'second desc',
+    })
   })
 })

@@ -1,55 +1,68 @@
-import type { FC } from 'react'
+import type { PluginVersionsResponse } from '@dify/contracts/marketplace'
 import type { ModelProviderPluginSummary } from '../index'
-import type { PluginDetail } from '@/app/components/plugins/types'
+import type { PluginDetail, UpdatePluginPayload } from '@/app/components/plugins/types'
 import {
   AlertDialog,
-  AlertDialogActions,
   AlertDialogCancelButton,
   AlertDialogConfirmButton,
   AlertDialogContent,
   AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useQueryClient } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
-import { HeaderModals } from '@/app/components/plugins/plugin-detail-panel/detail-header/components'
+import { createDialogHandle, Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import {
-  useDetailHeaderState,
-  usePluginOperations,
-} from '@/app/components/plugins/plugin-detail-panel/detail-header/hooks'
-import { OperationDropdown } from '@/app/components/plugins/plugin-detail-panel/operation-dropdown'
+  Menu,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
+import { StatusDot } from '@langgenius/dify-ui/status-dot'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useId, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useLocale } from '#i18n'
+import { GitHubInstallDialog } from '@/app/components/plugins/install-plugin/install-from-github/dialog'
+import { OperationMenu } from '@/app/components/plugins/plugin-detail-panel/operation-menu'
+import PluginInfoContent from '@/app/components/plugins/plugin-page/plugin-info'
 import { usePluginSettingsAccess } from '@/app/components/plugins/plugin-page/use-reference-setting'
-import { PluginSource } from '@/app/components/plugins/types'
-import PluginVersionPicker from '@/app/components/plugins/update-plugin/plugin-version-picker'
-import { useLocale } from '@/context/i18n'
-import useTheme from '@/hooks/use-theme'
-import { consoleQuery } from '@/service/client'
-import { uninstallPlugin } from '@/service/plugins'
-import { commonQueryKeys } from '@/service/use-common'
+import { PluginCategoryEnum, PluginSource } from '@/app/components/plugins/types'
+import {
+  beginGitHubPluginIntent,
+  checkGitHubPluginUpdate,
+} from '@/app/components/plugins/update-plugin/check-github-update'
+import MarketplaceUpdateDialog from '@/app/components/plugins/update-plugin/from-market-place'
+import { reportRequestError } from '@/app/query-error-toast'
+import {
+  invalidateMarketplacePluginLists,
+  useMarketplace,
+  useMarketplacePluginVersions,
+} from '@/features/marketplace/client'
+import useTimestamp from '@/hooks/use-timestamp'
+import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { normalizeInstalledPluginDetail } from '@/service/use-plugins'
-import { getMarketplaceUrl } from '@/utils/var'
-
-type DetailAction = 'version' | 'latest' | 'info' | 'check'
+import { isEarlierThanVersion } from '@/utils/semver'
 
 type Props =
-  | Readonly<{
+  | {
       summary: ModelProviderPluginSummary
       providerLabel: string
-      onUpdate?: () => void
+      onUpdate?: () => void | Promise<void>
       detail?: never
-    }>
-  | Readonly<{
+    }
+  | {
       detail: PluginDetail
-      onUpdate?: () => void
+      onUpdate?: () => void | Promise<void>
       summary?: never
       providerLabel?: never
-    }>
+    }
 
 const pluginSourceMap: Record<ModelProviderPluginSummary['source'], PluginSource> = {
   github: PluginSource.github,
@@ -58,157 +71,240 @@ const pluginSourceMap: Record<ModelProviderPluginSummary['source'], PluginSource
   remote: PluginSource.debugging,
 }
 
-const ProviderCardActions: FC<Props> = (props) => {
-  const queryClient = useQueryClient()
-  const { onUpdate } = props
-  const handlePluginChanged = useCallback(async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.modelProviders.summary.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.plugin.installedIds.get.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.plugin.list.installations.ids.post.key(),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.workspaces.current.plugin.list.latestVersions.post.key(),
-      }),
-      queryClient.invalidateQueries({ queryKey: commonQueryKeys.modelProviderDetails }),
-      queryClient.invalidateQueries({ queryKey: ['marketplacePlugins'] }),
-      queryClient.invalidateQueries({ queryKey: ['marketplaceCollectionPlugins'] }),
-    ])
-    onUpdate?.()
-  }, [onUpdate, queryClient])
-
-  if (props.detail) {
-    return (
-      <LoadedProviderCardActions
-        detail={props.detail}
-        onInitialActionHandled={() => {}}
-        onUpdate={handlePluginChanged}
-      />
-    )
-  }
-
-  return <SummaryProviderCardActions {...props} onUpdate={handlePluginChanged} />
+type UpdateSession = {
+  detail: PluginDetail
+  target: Pick<
+    PluginVersionsResponse['data']['versions'][number],
+    'version' | 'unique_identifier'
+  > & { warnAboutAutoUpdate: boolean }
 }
 
-type SummaryProps = Extract<Props, { summary: ModelProviderPluginSummary }>
-
-function SummaryProviderCardActions({ summary, providerLabel, onUpdate }: SummaryProps) {
-  const { t } = useTranslation()
+function ProviderCardActions(props: Props) {
+  const { t } = useTranslation(['appDebug', 'common', 'plugin', 'appLog'])
+  const versionMenuLabelId = useId()
+  const { formatDate } = useTimestamp()
+  const dateFormat = t(($) => $.dateTimeFormat, { ns: 'appLog' }).split(' ')[0]!
   const queryClient = useQueryClient()
   const { canDeletePlugin, canUpdatePlugin } = usePluginSettingsAccess()
-  const [detail, setDetail] = useState<PluginDetail>()
-  const [detailAction, setDetailAction] = useState<DetailAction>()
-  const [loadingAction, setLoadingAction] = useState<DetailAction>()
-  const [showDeleteConfirm, { setTrue: openDeleteConfirm, setFalse: closeDeleteConfirm }] =
-    useBoolean(false)
-  const [deleting, { setTrue: startDeleting, setFalse: finishDeleting }] = useBoolean(false)
-  const source = pluginSourceMap[summary.source]
+  const [githubDialog] = useState(() => createDialogHandle<UpdatePluginPayload>())
+  const locale = useLocale()
+  const { onUpdate } = props
+  const pluginID = props.detail ? props.detail.plugin_id : props.summary.plugin_id
+  const source = props.detail ? props.detail.source : pluginSourceMap[props.summary.source]
+  const version = props.detail?.version ?? props.summary?.version
+  const latestVersion = props.detail?.latest_version ?? props.summary?.latestVersion
+  const latestIdentifier =
+    props.detail?.latest_unique_identifier ?? props.summary?.latestUniqueIdentifier
   const isFromMarketplace = source === PluginSource.marketplace
   const isFromGitHub = source === PluginSource.github
-  const canChangeVersion = canUpdatePlugin && isFromMarketplace
-  const hasNewVersion =
-    isFromMarketplace && !!summary.latestVersion && summary.latestVersion !== summary.version
-  const [author, name] = summary.plugin_id.split('/')
-  const detailUrl =
-    isFromMarketplace && author && name ? getMarketplaceUrl(`/plugins/${author}/${name}`) : ''
+  const hasNewVersion = isFromMarketplace && !!latestVersion && latestVersion !== version
+  const category = props.detail?.declaration.category ?? PluginCategoryEnum.model
+  const autoUpgradeSettings = useQuery(
+    consoleQuery.workspaces.current.plugin.autoUpgrade.fetch.get.queryOptions({
+      input: { query: { category } },
+    }),
+  )
+  const marketplace = useMarketplace()
+  const canChangeVersion = canUpdatePlugin && isFromMarketplace && marketplace !== null
+  const policy = autoUpgradeSettings.data?.auto_upgrade
+  const autoUpgradeEnabled =
+    marketplace !== null &&
+    policy &&
+    policy.strategy_setting !== 'disabled' &&
+    (policy.upgrade_mode === 'all' ||
+      (policy.upgrade_mode === 'partial' && policy.include_plugins.includes(pluginID)) ||
+      (policy.upgrade_mode === 'exclude' && !policy.exclude_plugins.includes(pluginID)))
+  const [organization, pluginName] = pluginID.split('/')
+  const [versionMenuRequested, setVersionMenuRequested] = useState(false)
+  const [info, setInfo] = useState<PluginDetail>()
+  const [infoOpen, setInfoOpen] = useState(false)
+  const [update, setUpdate] = useState<UpdateSession>()
+  const [updateOpen, setUpdateOpen] = useState(false)
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const detailQuery = useQuery(
+    consoleQuery.workspaces.current.plugin.list.installations.ids.post.queryOptions({
+      input: { body: { plugin_ids: [pluginID] } },
+      enabled: versionMenuRequested && canChangeVersion && !props.detail,
+      retry: false,
+      select: (response) =>
+        response.plugins[0] ? normalizeInstalledPluginDetail(response.plugins[0]) : undefined,
+    }),
+  )
+  const versionsQuery = useMarketplacePluginVersions(
+    pluginID,
+    versionMenuRequested && canChangeVersion,
+  )
+  const detail = props.detail ?? detailQuery.data
+  const loadingVersions =
+    versionMenuRequested &&
+    canChangeVersion &&
+    (versionsQuery.isPending ||
+      (!props.detail && detailQuery.isPending) ||
+      autoUpgradeSettings.isPending)
+  const versionMenuOpen = versionMenuRequested && canChangeVersion && !loadingVersions
 
-  const loadDetail = async (action: DetailAction) => {
-    setLoadingAction(action)
-    try {
-      const response = await queryClient.fetchQuery(
-        consoleQuery.workspaces.current.plugin.list.installations.ids.post.queryOptions({
-          input: { body: { plugin_ids: [summary.plugin_id] } },
-        }),
-      )
-      const nextDetail = response.plugins[0]
-      if (!nextDetail) return
-      const normalizedDetail = normalizeInstalledPluginDetail(nextDetail)
-      const detailWithLatestVersion =
-        isFromMarketplace && summary.latestVersion && summary.latestUniqueIdentifier
-          ? {
-              ...normalizedDetail,
-              latest_version: summary.latestVersion,
-              latest_unique_identifier: summary.latestUniqueIdentifier,
-            }
-          : normalizedDetail
-      setDetail(detailWithLatestVersion)
-      setDetailAction(action)
-    } catch {
-    } finally {
-      setLoadingAction(undefined)
-    }
+  const handlePluginChanged = async () => {
+    await Promise.all([
+      invalidateQueryKeys(queryClient, [
+        consoleQuery.workspaces.current.modelProviders.summary.get.key(),
+        consoleQuery.workspaces.current.plugin.installedIds.get.key(),
+        consoleQuery.workspaces.current.plugin.list.installations.ids.post.key(),
+        consoleQuery.workspaces.current.plugin.list.latestVersions.post.key(),
+        consoleQuery.workspaces.current.modelProviders.get.key(),
+      ]),
+      invalidateMarketplacePluginLists(queryClient),
+    ])
+    await onUpdate?.()
   }
 
-  const handleDelete = async () => {
-    startDeleting()
-    try {
-      const response = await uninstallPlugin(summary.installation_id)
-      if (!response.success) return
-      closeDeleteConfirm()
-      await onUpdate?.()
-    } finally {
-      finishDeleting()
-    }
-  }
-
-  if (detail) {
-    return (
-      <LoadedProviderCardActions
-        detail={detail}
-        initialAction={detailAction}
-        onInitialActionHandled={() => setDetailAction(undefined)}
-        onUpdate={onUpdate}
-      />
+  const loadDetail = async () => {
+    if (props.detail) return props.detail
+    const response = await queryClient.query(
+      consoleQuery.workspaces.current.plugin.list.installations.ids.post.queryOptions({
+        input: { body: { plugin_ids: [pluginID] } },
+        meta: { errorToast: false },
+      }),
     )
+    return response.plugins[0] ? normalizeInstalledPluginDetail(response.plugins[0]) : undefined
   }
+
+  const handleInfo = async () => {
+    try {
+      const loaded = await loadDetail()
+      if (loaded) {
+        setInfo(loaded)
+        setInfoOpen(true)
+      }
+    } catch (error) {
+      reportRequestError(error)
+    }
+  }
+  const handleUpdate = async () => {
+    if (!canUpdatePlugin) return
+    const isCurrent = beginGitHubPluginIntent(queryClient)
+    try {
+      const loaded = await loadDetail()
+      if (!loaded || !isCurrent()) return
+      if (isFromGitHub) {
+        const update = await checkGitHubPluginUpdate(loaded, isCurrent)
+        if (update) githubDialog.openWithPayload(update)
+      } else if (latestVersion && latestIdentifier) {
+        setUpdate({
+          detail: loaded,
+          target: {
+            version: latestVersion,
+            unique_identifier: latestIdentifier,
+            warnAboutAutoUpdate: false,
+          },
+        })
+        setUpdateOpen(true)
+      }
+    } catch (error) {
+      reportRequestError(error)
+    }
+  }
+  const remove = useMutation(
+    consoleQuery.workspaces.current.plugin.uninstall.post.mutationOptions({
+      onSuccess: async (response) => {
+        if (!response.success) return
+        await handlePluginChanged()
+        setShowDeleteConfirm(false)
+      },
+    }),
+  )
 
   return (
     <>
-      {!!summary.version && (
-        <>
-          {canChangeVersion ? (
-            <button
-              type="button"
-              className="rounded-md border-0 bg-transparent p-0 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
-              aria-label={summary.version}
-              disabled={loadingAction === 'version'}
-              onClick={() => loadDetail('version')}
-            >
-              <Badge
-                className="cursor-pointer hover:bg-state-base-hover"
-                uppercase={false}
-                text={
-                  <>
-                    <span>{summary.version}</span>
-                    <span className="ml-1 i-ri-arrow-left-right-line size-3" />
-                  </>
-                }
-                hasRedCornerMark={hasNewVersion}
-              />
-            </button>
-          ) : (
-            <Badge
-              uppercase={false}
-              text={<span>{summary.version}</span>}
-              hasRedCornerMark={hasNewVersion}
-            />
-          )}
-          {source === PluginSource.debugging && (
-            <Badge
-              className="border-state-warning-active bg-state-warning-hover text-text-warning"
-              size="xs"
-              uppercase={false}
-              text={t(($) => $['operation.debugConfig'], { ns: 'appDebug' })}
-            />
-          )}
-        </>
+      {canUpdatePlugin && isFromGitHub && (
+        <GitHubInstallDialog handle={githubDialog} onUpdated={handlePluginChanged} />
       )}
-
+      <Menu open={!!version && versionMenuOpen} onOpenChange={setVersionMenuRequested}>
+        {!!version &&
+          (canChangeVersion ? (
+            <MenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="small"
+                  loading={loadingVersions}
+                  className="relative h-5 overflow-visible rounded-[5px] border border-divider-deep px-1.25 system-xs-medium text-text-tertiary"
+                >
+                  {hasNewVersion && (
+                    <StatusDot
+                      status="error"
+                      size="small"
+                      className="absolute -inset-e-0.5 -top-0.5"
+                    />
+                  )}
+                  <span>{version}</span>
+                  {!loadingVersions && (
+                    <span aria-hidden className="i-ri-arrow-left-right-line size-3" />
+                  )}
+                </Button>
+              }
+            />
+          ) : (
+            <span className="relative inline-flex shrink-0">
+              <Badge size="md">{version}</Badge>
+              {hasNewVersion && (
+                <StatusDot status="error" size="small" className="absolute -inset-e-0.5 -top-0.5" />
+              )}
+            </span>
+          ))}
+        <MenuContent
+          className="max-h-[min(16rem,var(--available-height))]"
+          align="start"
+          aria-labelledby={versionMenuLabelId}
+        >
+          <MenuGroup>
+            <MenuGroupLabel id={versionMenuLabelId}>
+              {t(($) => $['detailPanel.switchVersion'], { ns: 'plugin' })}
+            </MenuGroupLabel>
+            {version && versionsQuery.data && detail && autoUpgradeSettings.data ? (
+              versionsQuery.data.data.versions.map((item) => (
+                <MenuItem
+                  key={item.unique_identifier}
+                  disabled={version === item.version}
+                  onClick={() => {
+                    setUpdate({
+                      detail,
+                      target: {
+                        version: item.version,
+                        unique_identifier: item.unique_identifier,
+                        warnAboutAutoUpdate:
+                          !!autoUpgradeEnabled && isEarlierThanVersion(item.version, version),
+                      },
+                    })
+                    setUpdateOpen(true)
+                  }}
+                >
+                  <span>{item.version}</span>
+                  {version === item.version && <Badge>CURRENT</Badge>}
+                  <span className="ms-auto text-text-tertiary">
+                    {formatDate(item.created_at, dateFormat)}
+                  </span>
+                </MenuItem>
+              ))
+            ) : (
+              <MenuItem
+                closeOnClick={false}
+                onClick={() => {
+                  if (versionsQuery.isError) void versionsQuery.refetch()
+                  if (autoUpgradeSettings.isError) void autoUpgradeSettings.refetch()
+                  if (!detail) void detailQuery.refetch()
+                }}
+              >
+                {t(($) => $['operation.retry'], { ns: 'common' })}
+              </MenuItem>
+            )}
+          </MenuGroup>
+        </MenuContent>
+      </Menu>
+      {source === PluginSource.debugging && (
+        <Badge tone="warning" size="xs">
+          {t(($) => $['operation.debugConfig'], { ns: 'appDebug' })}
+        </Badge>
+      )}
       {canUpdatePlugin && (hasNewVersion || isFromGitHub) && (
         <Tooltip>
           <TooltipTrigger
@@ -217,9 +313,9 @@ function SummaryProviderCardActions({ summary, providerLabel, onUpdate }: Summar
               <Button
                 variant="secondary-accent"
                 size="small"
-                className="h-5!"
-                loading={loadingAction === 'latest'}
-                onClick={() => loadDetail('latest')}
+                className="h-5"
+                loading={detailQuery.isFetching && !versionMenuRequested}
+                onClick={handleUpdate}
               >
                 {t(($) => $['detailPanel.operation.update'], { ns: 'plugin' })}
               </Button>
@@ -230,214 +326,97 @@ function SummaryProviderCardActions({ summary, providerLabel, onUpdate }: Summar
           </TooltipContent>
         </Tooltip>
       )}
-
-      <OperationDropdown
+      <OperationMenu
         source={source}
-        onInfo={() => loadDetail('info')}
-        onCheckVersion={() => loadDetail('check')}
-        onRemove={openDeleteConfirm}
-        detailUrl={detailUrl}
-        placement="bottom-start"
+        onInfo={handleInfo}
+        onCheckVersion={handleUpdate}
+        onRemove={() => setShowDeleteConfirm(true)}
+        marketplacePlugin={
+          organization && pluginName
+            ? {
+                org: props.detail?.declaration.author ?? organization,
+                name: props.detail?.declaration.name ?? pluginName,
+              }
+            : undefined
+        }
+        repo={detail?.meta?.repo}
+        align="start"
         destructiveRemove
         showCheckVersion={canUpdatePlugin}
         showRemove={canDeletePlugin}
       />
-
       <AlertDialog
         open={showDeleteConfirm}
-        onOpenChange={(open) => {
-          if (!open) closeDeleteConfirm()
+        onOpenChange={(open, details) => {
+          if (!open && remove.isPending) details.cancel()
+          else setShowDeleteConfirm(open)
         }}
       >
         <AlertDialogContent backdropProps={{ forceRender: true }}>
-          <div className="flex flex-col gap-2 px-6 pt-6 pb-4">
-            <AlertDialogTitle className="title-2xl-semi-bold text-text-primary">
-              {t(($) => $['action.delete'], { ns: 'plugin' })}
-            </AlertDialogTitle>
-            <AlertDialogDescription className="w-full system-md-regular wrap-break-word whitespace-pre-wrap text-text-tertiary">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t(($) => $['action.delete'], { ns: 'plugin' })}</AlertDialogTitle>
+            <AlertDialogDescription>
               {t(($) => $['action.deleteContentLeft'], { ns: 'plugin' })}
-              <span className="system-md-semibold text-text-secondary">{providerLabel}</span>
+              <span className="system-md-semibold text-text-secondary">
+                {props.providerLabel ?? props.detail?.declaration.label[locale]}
+              </span>
               {t(($) => $['action.deleteContentRight'], { ns: 'plugin' })}
             </AlertDialogDescription>
-          </div>
-          <AlertDialogActions>
-            <AlertDialogCancelButton disabled={deleting}>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancelButton disabled={remove.isPending}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </AlertDialogCancelButton>
-            <AlertDialogConfirmButton loading={deleting} disabled={deleting} onClick={handleDelete}>
+            <AlertDialogConfirmButton
+              loading={remove.isPending}
+              disabled={!canDeletePlugin}
+              onClick={() =>
+                remove.mutate({
+                  body: {
+                    plugin_installation_id: props.detail
+                      ? props.detail.id
+                      : props.summary.installation_id,
+                    preserve_credentials: false,
+                  },
+                })
+              }
+            >
               {t(($) => $['operation.confirm'], { ns: 'common' })}
             </AlertDialogConfirmButton>
-          </AlertDialogActions>
+          </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
-  )
-}
-
-type LoadedProps = Readonly<{
-  detail: PluginDetail
-  initialAction?: DetailAction
-  onInitialActionHandled: () => void
-  onUpdate?: () => void
-}>
-
-function LoadedProviderCardActions({
-  detail,
-  initialAction,
-  onInitialActionHandled,
-  onUpdate,
-}: LoadedProps) {
-  const { t } = useTranslation()
-  const { theme } = useTheme()
-  const locale = useLocale()
-  const { canDeletePlugin, canUpdatePlugin } = usePluginSettingsAccess()
-  const { source, version, latest_version, latest_unique_identifier, meta } = detail
-  const author = detail.declaration?.author ?? ''
-  const name = detail.declaration?.name ?? detail.name
-  const isDebuggingPlugin = source === PluginSource.debugging
-  const {
-    modalStates,
-    versionPicker,
-    hasNewVersion,
-    isAutoUpgradeEnabled,
-    isFromMarketplace,
-    isFromGitHub,
-  } = useDetailHeaderState(detail)
-  const { handleUpdate, handleUpdatedFromMarketplace, handleDelete } = usePluginOperations({
-    detail,
-    modalStates,
-    versionPicker,
-    isFromMarketplace,
-    canDeletePlugin,
-    canUpdatePlugin,
-    onUpdate,
-  })
-
-  const handleVersionSelect = (state: {
-    version: string
-    unique_identifier: string
-    isDowngrade?: boolean
-  }) => {
-    versionPicker.setTargetVersion(state)
-    handleUpdate(state.isDowngrade)
-  }
-
-  const handleTriggerLatestUpdate = useCallback(() => {
-    if (isFromMarketplace) {
-      if (!latest_unique_identifier) return
-      versionPicker.setTargetVersion({
-        version: latest_version,
-        unique_identifier: latest_unique_identifier,
-      })
-    }
-    handleUpdate()
-  }, [handleUpdate, isFromMarketplace, latest_unique_identifier, latest_version, versionPicker])
-
-  const pendingInitialActionRef = useRef(initialAction)
-  useEffect(() => {
-    const pendingAction = pendingInitialActionRef.current
-    if (!pendingAction) return
-    pendingInitialActionRef.current = undefined
-    if (pendingAction === 'version') versionPicker.setIsShow(true)
-    if (pendingAction === 'latest') handleTriggerLatestUpdate()
-    if (pendingAction === 'info') modalStates.showPluginInfo()
-    if (pendingAction === 'check') handleUpdate()
-    onInitialActionHandled()
-  }, [handleTriggerLatestUpdate, handleUpdate, modalStates, onInitialActionHandled, versionPicker])
-
-  const detailUrl = useMemo(() => {
-    if (source === PluginSource.github) return meta?.repo ? `https://github.com/${meta.repo}` : ''
-    if (source === PluginSource.marketplace)
-      return getMarketplaceUrl(`/plugins/${author}/${name}`, { language: locale, theme })
-    return ''
-  }, [source, meta?.repo, author, name, locale, theme])
-
-  return (
-    <>
-      {!!version && (
-        <>
-          <PluginVersionPicker
-            disabled={!isFromMarketplace || !canUpdatePlugin}
-            isShow={versionPicker.isShow}
-            onShowChange={versionPicker.setIsShow}
-            pluginID={detail.plugin_id}
-            currentVersion={version}
-            onSelect={handleVersionSelect}
-            sideOffset={4}
-            alignOffset={0}
-            trigger={() => (
-              <Badge
-                className={cn(
-                  canUpdatePlugin &&
-                    isFromMarketplace &&
-                    'cursor-pointer hover:bg-state-base-hover',
-                )}
-                uppercase={false}
-                text={
-                  <>
-                    <span>{version}</span>
-                    {canUpdatePlugin && isFromMarketplace && (
-                      <span className="ml-1 i-ri-arrow-left-right-line size-3" />
-                    )}
-                  </>
-                }
-                hasRedCornerMark={hasNewVersion}
-              />
-            )}
-          />
-          {isDebuggingPlugin && (
-            <Badge
-              className="border-state-warning-active bg-state-warning-hover text-text-warning"
-              size="xs"
-              uppercase={false}
-              text={t(($) => $['operation.debugConfig'], { ns: 'appDebug' })}
+      <Dialog open={infoOpen} onOpenChange={setInfoOpen}>
+        <DialogContent className="w-120">
+          {info && (
+            <PluginInfoContent
+              repository={info.meta?.repo}
+              release={info.version}
+              packageName={info.meta?.package}
             />
           )}
-        </>
+        </DialogContent>
+      </Dialog>
+      {update && (
+        <MarketplaceUpdateDialog
+          open={updateOpen}
+          onClose={() => setUpdateOpen(false)}
+          pluginId={update.detail.plugin_id}
+          payload={{
+            category: update.detail.declaration.category,
+            originalPackageInfo: {
+              id: update.detail.plugin_unique_identifier,
+              payload: update.detail.declaration,
+            },
+            targetPackageInfo: {
+              id: update.target.unique_identifier,
+              version: update.target.version,
+            },
+          }}
+          warnAboutAutoUpdate={update.target.warnAboutAutoUpdate}
+          onRefresh={handlePluginChanged}
+        />
       )}
-
-      {canUpdatePlugin && (hasNewVersion || isFromGitHub) && (
-        <Tooltip>
-          <TooltipTrigger
-            delay={300}
-            render={
-              <Button
-                variant="secondary-accent"
-                size="small"
-                className="h-5!"
-                onClick={handleTriggerLatestUpdate}
-              >
-                {t(($) => $['detailPanel.operation.update'], { ns: 'plugin' })}
-              </Button>
-            }
-          />
-          <TooltipContent>
-            {t(($) => $['detailPanel.operation.updateTooltip'], { ns: 'plugin' })}
-          </TooltipContent>
-        </Tooltip>
-      )}
-
-      <OperationDropdown
-        source={source}
-        onInfo={modalStates.showPluginInfo}
-        onCheckVersion={() => handleUpdate()}
-        onRemove={modalStates.showDeleteConfirm}
-        detailUrl={detailUrl}
-        placement="bottom-start"
-        destructiveRemove
-        showCheckVersion={canUpdatePlugin}
-        showRemove={canDeletePlugin}
-      />
-
-      <HeaderModals
-        detail={detail}
-        modalStates={modalStates}
-        targetVersion={versionPicker.targetVersion}
-        isDowngrade={versionPicker.isDowngrade}
-        isAutoUpgradeEnabled={isAutoUpgradeEnabled}
-        onUpdatedFromMarketplace={handleUpdatedFromMarketplace}
-        onDelete={handleDelete}
-      />
     </>
   )
 }

@@ -1,14 +1,14 @@
 import type { VariantProps } from 'class-variance-authority'
+import type { MouseEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { cva } from 'class-variance-authority'
-import * as React from 'react'
-import { useCallback } from 'react'
-import { FileTypeIcon } from '../file-uploader'
-import { getFileAppearanceType } from '../file-uploader/utils'
+import { memo, useCallback } from 'react'
+import FileTypeIcon from '@/app/components/base/file-uploader/file-type-icon'
+import { getFileAppearanceType } from '@/app/components/base/file-uploader/utils'
 import ImageRender from './image-render'
 
-const FileThumbVariants = cva('flex cursor-pointer items-center justify-center', {
+const FileThumbVariants = cva('flex items-center justify-center', {
   variants: {
     size: {
       sm: 'size-6',
@@ -32,20 +32,25 @@ type FileThumbProps = {
   file: FileEntity
   className?: string
   onClick?: (file: FileEntity) => void
+  onError?: (file: FileEntity) => void
 } & VariantProps<typeof FileThumbVariants>
 
-const FileThumb = ({ file, size, className, onClick }: FileThumbProps) => {
+const FileThumb = ({ file, size, className, onClick, onError }: FileThumbProps) => {
   const { name, mimeType, sourceUrl } = file
   const isImage = mimeType.startsWith('image/')
 
   const handleClick = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
+    (e: MouseEvent<HTMLButtonElement>) => {
       e.stopPropagation()
       e.preventDefault()
       onClick?.(file)
     },
     [onClick, file],
   )
+
+  const handleError = useCallback(() => {
+    onError?.(file)
+  }, [file, onError])
 
   return (
     <Tooltip>
@@ -64,21 +69,16 @@ const FileThumb = ({ file, size, className, onClick }: FileThumbProps) => {
             onClick={handleClick}
           >
             {isImage ? (
-              <ImageRender sourceUrl={sourceUrl} name={name} />
+              <ImageRender sourceUrl={sourceUrl} name={name} onError={handleError} />
             ) : (
               <FileTypeIcon type={getFileAppearanceType(name, mimeType)} size="sm" />
             )}
           </button>
         }
       />
-      <TooltipContent
-        placement="top"
-        className="rounded-lg p-1.5 system-xs-medium text-text-secondary"
-      >
-        {name}
-      </TooltipContent>
+      <TooltipContent>{name}</TooltipContent>
     </Tooltip>
   )
 }
 
-export default React.memo(FileThumb)
+export default memo(FileThumb)

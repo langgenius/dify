@@ -1,15 +1,14 @@
 import type { MouseEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useCallback } from 'react'
-import { consoleQuery } from '@/service/client'
-import { useWorkflowStore } from '../store'
-import { readWorkflowClipboard } from '../utils'
+import { consoleQuery } from '@/service/console'
+import { useWorkflowStore } from '../store/workflow'
+import { readWorkflowClipboard } from '../utils/clipboard'
 
 export const usePanelInteractions = () => {
   const workflowStore = useWorkflowStore()
   const { data: appDslVersion = '' } = useQuery(
     consoleQuery.appDslVersion.get.queryOptions({
-      staleTime: Infinity,
       select: (data) => data.app_dsl_version,
     }),
   )

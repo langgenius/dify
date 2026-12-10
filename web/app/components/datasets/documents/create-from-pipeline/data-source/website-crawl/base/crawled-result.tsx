@@ -1,9 +1,8 @@
 'use client'
 import type { CrawlResultItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RadioGroup } from '@langgenius/dify-ui/radio'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { RadioGroup } from '@langgenius/dify-ui/radio-group'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import CheckboxWithLabel from './checkbox-with-label'
 import CrawledResultItem from './crawled-result-item'
@@ -33,7 +32,7 @@ const CrawledResult = ({
   showPreview = false,
   isMultipleChoice = true,
 }: CrawledResultProps) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['datasetCreation'])
 
   const isCheckAll = checkedList.length === list.length
 
@@ -133,4 +132,4 @@ const CrawledResult = ({
     </div>
   )
 }
-export default React.memo(CrawledResult)
+export default memo(CrawledResult)

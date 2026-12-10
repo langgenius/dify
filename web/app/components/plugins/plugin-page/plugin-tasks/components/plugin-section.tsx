@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { PluginStatus } from '@/app/components/plugins/types'
-import type { Locale } from '@/i18n-config'
+import type { PluginLanguage } from '@/i18n/metadata'
 import {
   ScrollArea,
   ScrollAreaContent,
@@ -15,7 +15,7 @@ type PluginSectionProps = {
   count: number
   plugins: PluginStatus[]
   getIconUrl: (icon: string) => string
-  language: Locale
+  language: PluginLanguage
   statusIcon: ReactNode
   defaultStatusText: ReactNode
   statusClassName?: string
@@ -41,7 +41,7 @@ function PluginSection({
 
   return (
     <>
-      <div className="sticky top-0 flex items-start justify-between pt-1 pr-1 pl-2 system-sm-semibold-uppercase text-text-secondary">
+      <div className="sticky top-0 flex items-start justify-between ps-2 pe-1 pt-1 system-sm-semibold-uppercase text-text-secondary">
         <h3 className="flex h-6 items-center">
           {title} ({count})
         </h3>

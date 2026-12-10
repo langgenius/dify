@@ -1,5 +1,6 @@
 import type { EmbeddedMarketplaceCategory } from './category-marketplace'
 import { Trans, useTranslation } from 'react-i18next'
+import { TextLink } from '@/app/components/base/text-link'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { getCategoryMarketplaceId } from './category-marketplace'
 
@@ -33,7 +34,7 @@ const CategoryEmptyState = ({
   category: EmbeddedMarketplaceCategory
   showMarketplaceLink: boolean
 }) => {
-  const { t } = useTranslation()
+  const { t } = useTranslation(['plugin'])
   const config = categoryConfig[category as Category]
 
   if (!config) return null
@@ -54,13 +55,12 @@ const CategoryEmptyState = ({
           <Trans
             components={{
               marketplace: (
-                <a
-                  aria-label={t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-                  className="system-xs-medium text-text-accent hover:underline"
+                <TextLink
+                  className="system-xs-medium"
                   href={`#${getCategoryMarketplaceId(category)}`}
                 >
                   {t(($) => $['marketplace.difyMarketplace'], { ns: 'plugin' })}
-                </a>
+                </TextLink>
               ),
             }}
             i18nKey={($) => $['list.emptyInstallFromMarketplace']}

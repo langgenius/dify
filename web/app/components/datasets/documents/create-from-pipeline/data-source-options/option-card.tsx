@@ -1,8 +1,11 @@
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { memo } from 'react'
+import { resolveDatasourceIcon } from '@/app/components/rag-pipeline/utils/datasource-icon'
+import { matchDataSource } from '@/app/components/workflow/utils/plugin-install-check'
+import { consoleQuery } from '@/service/console'
 import DatasourceIcon from './datasource-icon'
-import { useDatasourceIcon } from './hooks'
 
 type OptionCardProps = {
   label: string
@@ -12,15 +15,20 @@ type OptionCardProps = {
 }
 
 const OptionCard = ({ label, selected, nodeData, onClick }: OptionCardProps) => {
-  const iconUrl = useDatasourceIcon(nodeData) as string
+  const { data: dataSourceList } = useQuery(
+    consoleQuery.rag.pipelines.datasourcePlugins.get.queryOptions(),
+  )
+  const provider = dataSourceList && matchDataSource(dataSourceList, nodeData)
+  const iconUrl = provider && resolveDatasourceIcon(provider.declaration.identity.icon)
 
   return (
-    <div
+    <button
+      type="button"
       className={cn(
-        'flex cursor-pointer items-center gap-2 rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg p-3 shadow-shadow-shadow-3',
+        'flex w-full items-center gap-2 rounded-xl border border-components-option-card-option-border bg-components-option-card-option-bg p-3 text-start shadow-shadow-shadow-3 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         selected
           ? 'border-components-option-card-option-selected-border bg-components-option-card-option-selected-bg shadow-xs inset-ring-[0.5px] inset-ring-components-option-card-option-selected-border'
-          : 'hover:bg-components-option-card-bg-hover hover:border-components-option-card-option-border-hover hover:shadow-xs',
+          : 'hover:border-components-option-card-option-border-hover hover:shadow-xs',
       )}
       onClick={onClick}
     >
@@ -36,8 +44,8 @@ const OptionCard = ({ label, selected, nodeData, onClick }: OptionCardProps) => 
       >
         {label}
       </div>
-    </div>
+    </button>
   )
 }
 
-export default React.memo(OptionCard)
+export default memo(OptionCard)

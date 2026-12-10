@@ -1,52 +1,56 @@
 'use client'
-import type { FC } from 'react'
-import { cn } from '@langgenius/dify-ui/cn'
-import { useBoolean, useClickAway } from 'ahooks'
-import * as React from 'react'
-import { ChevronSelectorVertical } from '@/app/components/base/icons/src/vender/line/arrows'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectTrigger,
+  SelectValue,
+} from '@langgenius/dify-ui/select'
+import { memo } from 'react'
 import { PromptRole } from '@/models/debug'
 
-type Props = Readonly<{
+type Props = {
   value: PromptRole
   onChange: (value: PromptRole) => void
-}>
+}
 
-const allTypes = [PromptRole.system, PromptRole.user, PromptRole.assistant]
-const MessageTypeSelector: FC<Props> = ({ value, onChange }) => {
-  const [showOption, { setFalse: setHide, toggle: toggleShow }] = useBoolean(false)
-  const ref = React.useRef(null)
-  useClickAway(() => {
-    setHide()
-  }, ref)
+const roleItems = [
+  { label: PromptRole.system, value: PromptRole.system },
+  { label: PromptRole.user, value: PromptRole.user },
+  { label: PromptRole.assistant, value: PromptRole.assistant },
+] as const
+
+const MessageTypeSelector = ({ value, onChange }: Props) => {
   return (
-    <div className="relative -left-2" ref={ref}>
-      <div
-        onClick={toggleShow}
-        className={cn(
-          showOption && 'bg-indigo-100',
-          'flex h-7 cursor-pointer items-center space-x-0.5 rounded-lg pr-1 pl-1.5 text-indigo-800',
-        )}
+    <Select<PromptRole>
+      items={roleItems}
+      value={value}
+      onValueChange={(nextValue) => {
+        if (nextValue != null) onChange(nextValue)
+      }}
+    >
+      <SelectTrigger
+        size="small"
+        aria-label={value}
+        className="relative -inset-s-2 h-7 w-auto gap-0.5 rounded-lg bg-transparent ps-1.5 pe-1 text-indigo-800 hover:bg-indigo-50 focus-visible:bg-indigo-50 data-popup-open:bg-indigo-100"
       >
-        <div className="text-sm font-semibold uppercase">{value}</div>
-        <ChevronSelectorVertical className="size-3" />
-      </div>
-      {showOption && (
-        <div className="absolute top-7.5 z-10 rounded-lg border border-components-panel-border bg-components-panel-bg p-1 shadow-lg">
-          {allTypes.map((type) => (
-            <div
-              key={type}
-              onClick={() => {
-                setHide()
-                onChange(type)
-              }}
-              className="flex h-9 min-w-11 cursor-pointer items-center rounded-lg px-3 text-sm font-medium text-text-secondary uppercase hover:bg-state-base-hover"
-            >
-              {type}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+        <SelectValue<PromptRole> className="text-sm font-semibold uppercase" />
+      </SelectTrigger>
+      <SelectContent align="start" sideOffset={2}>
+        {roleItems.map((item) => (
+          <SelectItem<PromptRole>
+            key={item.value}
+            value={item.value}
+            className="h-9 px-3 text-sm font-medium text-text-secondary uppercase"
+          >
+            <SelectItemText>{item.label}</SelectItemText>
+            <SelectItemIndicator />
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }
-export default React.memo(MessageTypeSelector)
+export default memo(MessageTypeSelector)

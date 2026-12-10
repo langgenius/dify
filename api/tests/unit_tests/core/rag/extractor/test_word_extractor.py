@@ -1,37 +1,69 @@
 """Primarily used for testing merged cell scenarios"""
 
+from __future__ import annotations
+
 import io
 import logging
 import os
 import tempfile
-from collections import UserDict
 from collections.abc import Generator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Protocol, cast, override
-from unittest.mock import MagicMock
+from typing import NoReturn, Protocol, cast
 
 import pytest
 from docx import Document
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
+from docx.opc.packuri import PackURI
+from docx.opc.part import Part
+from docx.opc.rel import _Relationship
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from sqlalchemy import event, select
-from sqlalchemy.orm import Session
+from docx.table import Table
+from docx.text.paragraph import Paragraph
+from httpx import Response
 
 import core.rag.extractor.word_extractor as we
 from core.rag.extractor.word_extractor import WordExtractor
-from models.model import UploadFile
+from services.extraction.contracts import ExtractedImage, ImageReference
 
 
 class _TextOxmlElement(Protocol):
     text: str | None
 
 
+@dataclass
+class _CloseRecorder:
+    result: object | None = None
+    close_calls: int = 0
+
+    def close(self) -> object | None:
+        self.close_calls += 1
+        return self.result
+
+
+class _ImageWriter:
+    def __init__(self, *, fail_after: int | None = None) -> None:
+        self.calls: list[ExtractedImage] = []
+        self._fail_after = fail_after
+
+    def write(self, image: ExtractedImage) -> ImageReference:
+        self.calls.append(image)
+        if self._fail_after is not None and len(self.calls) == self._fail_after:
+            raise RuntimeError("storage failure")
+        return ImageReference(preview_url=f"http://files.local/files/image-{len(self.calls)}/file-preview")
+
+
 def _set_oxml_text(element: object, text: str) -> None:
     cast(_TextOxmlElement, element).text = text
 
 
-def _generate_table_with_merged_cells():
+def _image_part(name: str, blob: bytes = b"image-bytes") -> Part:
+    return Part(PackURI(f"/word/media/{name}"), "image/png", blob)
+
+
+def _generate_table_with_merged_cells() -> tuple[Table, list[list[str]]]:
     doc = Document()
 
     """
@@ -68,100 +100,135 @@ def _generate_table_with_merged_cells():
     return doc.tables[0], ground_truth
 
 
-def test_parse_row():
+def test_parse_row() -> None:
     table, gt = _generate_table_with_merged_cells()
     extractor = object.__new__(WordExtractor)
     for idx, row in enumerate(table.rows):
         assert extractor._parse_row(row, {}, 3) == gt[idx]
 
 
-def test_init_downloads_via_remote_fetcher(monkeypatch: pytest.MonkeyPatch):
+@dataclass(frozen=True)
+class _RemoteFetchCall:
+    """A dispatched ``remote_fetcher.make_request`` call, parsed once at the boundary.
+
+    The ParamSpec stub receives opaque ``P.args``/``P.kwargs``; the positional
+    ``method``/``url`` are narrowed to ``str`` here so the assertions consume typed
+    fields instead of re-unpacking an ad hoc ``tuple``/``dict[str, object]`` record.
+    """
+
+    method: str
+    url: str
+    kwargs: dict[str, object]
+
+
+def test_init_downloads_via_remote_fetcher(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     doc = Document()
     doc.add_paragraph("hello")
     buf = io.BytesIO()
     doc.save(buf)
     docx_bytes = buf.getvalue()
 
-    calls: list[tuple[str, tuple[str, dict[str, object]] | None]] = []
+    calls: list[_RemoteFetchCall] = []
 
-    class FakeResponse:
-        status_code = 200
-        content = docx_bytes
+    response = Response(200, content=docx_bytes)
 
-        def close(self) -> None:
-            calls.append(("close", None))
+    def fake_make_request[**P](*args: P.args, **kwargs: P.kwargs) -> Response:
+        # Parse the opaque ParamSpec boundary once: narrow the positional method/url
+        # to str so the recorded call is a typed value, not an ad hoc tuple/dict.
+        method, url, *_rest = args
+        if not isinstance(method, str) or not isinstance(url, str):
+            raise TypeError(f"expected str method and url, got {method!r}, {url!r}")
+        calls.append(_RemoteFetchCall(method=method, url=url, kwargs=kwargs))
+        return response
 
-    def fake_make_request(method: str, url: str, **kwargs):
-        assert method == "GET"
-        calls.append(("get", (url, kwargs)))
-        return FakeResponse()
+    monkeypatch.setattr(we.remote_fetcher, "make_request", fake_make_request)
 
-    monkeypatch.setattr(we, "remote_fetcher", SimpleNamespace(make_request=fake_make_request))
+    with tempfile.NamedTemporaryFile(delete=False, dir=tmp_path) as temp_file:
+        monkeypatch.setattr(we.tempfile, "NamedTemporaryFile", lambda **kwargs: temp_file)
+        extractor = WordExtractor("https://example.com/test.docx")
+        try:
+            assert calls
+            call = calls[0]
+            assert call.method == "GET"
+            assert call.url == "https://example.com/test.docx"
+            assert "timeout" not in call.kwargs
+            assert extractor.web_path == "https://example.com/test.docx"
+            assert extractor.file_path != extractor.web_path
+            assert temp_file.closed
+            assert Path(extractor.file_path).read_bytes() == docx_bytes
+            assert Document(extractor.file_path).paragraphs[0].text == "hello"
+            assert response.is_closed
+        finally:
+            extractor.close()
 
-    extractor = WordExtractor("https://example.com/test.docx", "tenant_id", "user_id")
-    try:
-        assert calls
-        assert calls[0][0] == "get"
-        first_call = calls[0][1]
-        assert first_call is not None
-        url, kwargs = first_call
-        assert url == "https://example.com/test.docx"
-        assert kwargs.get("timeout") is None
-        assert extractor.web_path == "https://example.com/test.docx"
-        assert extractor.file_path != extractor.web_path
-        assert Path(extractor.file_path).read_bytes() == docx_bytes
-    finally:
-        extractor.temp_file.close()
+        assert not Path(temp_file.name).exists()
 
 
-@pytest.mark.parametrize("inject_session", [False, True])
-def test_extract_images_from_docx(monkeypatch: pytest.MonkeyPatch, inject_session: bool, sqlite_session: Session):
+@pytest.mark.parametrize("failure_stage", ["write", "close"])
+def test_init_removes_temp_file_on_failure(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure_stage: str) -> None:
+    response = Response(200, content=b"partial document")
+    monkeypatch.setattr(we.remote_fetcher, "make_request", lambda *args, **kwargs: response)
+    named_temporary_file = tempfile.NamedTemporaryFile
+    path = tmp_path / "unused"
+
+    def fail_write(content: bytes) -> int:
+        raise OSError("temporary file failed")
+
+    @contextmanager
+    def failing_temp_file(*, delete: bool = True) -> Generator[object]:
+        nonlocal path
+        with named_temporary_file(delete=delete) as temp_file:
+            path = Path(temp_file.name)
+            if failure_stage == "write":
+                monkeypatch.setattr(temp_file, "write", fail_write)
+            yield temp_file
+            if failure_stage == "close":
+                raise OSError("temporary file failed")
+
+    monkeypatch.setattr(we.tempfile, "NamedTemporaryFile", failing_temp_file)
+
+    with pytest.raises(OSError, match="temporary file failed"):
+        WordExtractor("https://example.com/test.docx")
+
+    assert response.is_closed
+    assert not path.exists()
+
+
+def test_init_closes_response_when_temp_creation_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    response = Response(200, content=b"document")
+    monkeypatch.setattr(we.remote_fetcher, "make_request", lambda *args, **kwargs: response)
+
+    def fail_creation(**kwargs: object) -> NoReturn:
+        raise OSError("temporary file failed")
+
+    monkeypatch.setattr(we.tempfile, "NamedTemporaryFile", fail_creation)
+
+    with pytest.raises(OSError, match="temporary file failed"):
+        WordExtractor("https://example.com/test.docx")
+
+    assert response.is_closed
+
+
+def test_extract_images_from_docx(monkeypatch: pytest.MonkeyPatch) -> None:
     external_bytes = b"ext-bytes"
     internal_bytes = b"int-bytes"
-
-    # Patch storage.save to capture writes
-    saves: list[tuple[str, bytes]] = []
-
-    def save(key: str, data: bytes):
-        saves.append((key, data))
-
-    monkeypatch.setattr(we, "storage", SimpleNamespace(save=save))
-
-    db_stub = SimpleNamespace(session=sqlite_session)
-    monkeypatch.setattr(we, "db", db_stub)
-
-    # Patch config values used for URL composition and storage type
-    monkeypatch.setattr(we.dify_config, "FILES_URL", "http://files.local", raising=False)
-    monkeypatch.setattr(we.dify_config, "STORAGE_TYPE", "local", raising=False)
+    writer = _ImageWriter()
 
     # Patch external image fetcher
-    def fake_make_request(method: str, url: str, **kwargs):
+    def fake_make_request(method: str, url: str, **kwargs: object) -> Response:
         assert method == "GET"
         assert url == "https://example.com/image.png"
-        return SimpleNamespace(status_code=200, headers={"Content-Type": "image/png"}, content=external_bytes)
+        return Response(200, headers={"Content-Type": "image/png"}, content=external_bytes)
 
-    monkeypatch.setattr(we, "remote_fetcher", SimpleNamespace(make_request=fake_make_request))
+    monkeypatch.setattr(we.remote_fetcher, "make_request", fake_make_request)
 
-    # A hashable internal part object with a blob attribute
-    class HashablePart:
-        def __init__(self, blob: bytes):
-            self.blob = blob
-
-        def __hash__(self) -> int:  # ensure it can be used as a dict key like real docx parts
-            return id(self)
-
-    # Build a minimal doc object with both external and internal image rels
-    internal_part = HashablePart(blob=internal_bytes)
-    rel_ext = SimpleNamespace(is_external=True, target_ref="https://example.com/image.png")
-    rel_int = SimpleNamespace(is_external=False, target_ref="word/media/image1.png", target_part=internal_part)
-    doc = SimpleNamespace(part=SimpleNamespace(rels={"rId1": rel_ext, "rId2": rel_int}))
+    doc = Document()
+    internal_part = _image_part("image1.png", internal_bytes)
+    doc.part.rels.add_relationship(RT.IMAGE, "https://example.com/image.png", "rId1", is_external=True)
+    doc.part.rels.add_relationship(RT.IMAGE, internal_part, "rId2")
 
     extractor = object.__new__(WordExtractor)
-    extractor.tenant_id = "00000000-0000-0000-0000-000000000001"
-    extractor.user_id = "00000000-0000-0000-0000-000000000002"
-    extractor._session = db_stub.session if inject_session else None
-    transaction_events: list[str] = []
-    event.listen(sqlite_session, "after_commit", lambda _session: transaction_events.append("commit"))
+    extractor._image_writer = writer
 
     image_map = extractor._extract_images_from_docx(doc)
 
@@ -169,98 +236,31 @@ def test_extract_images_from_docx(monkeypatch: pytest.MonkeyPatch, inject_sessio
     assert set(image_map.keys()) == {"rId1", internal_part}
     assert all(v.startswith("![image](") and v.endswith("/file-preview)") for v in image_map.values())
 
-    # Storage should receive both payloads
-    payloads = {data for _, data in saves}
-    assert external_bytes in payloads
-    assert internal_bytes in payloads
-
-    assert len(sqlite_session.scalars(select(UploadFile)).all()) == 2
-    assert transaction_events == ([] if inject_session else ["commit"])
+    assert writer.calls == [
+        ExtractedImage(content=external_bytes, extension="png", mime_type="image/png"),
+        ExtractedImage(content=internal_bytes, extension="png", mime_type="image/png"),
+    ]
 
 
-def test_extract_images_does_not_stage_partial_files_on_storage_failure(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-):
-    class HashablePart:
-        def __init__(self, blob: bytes):
-            self.blob = blob
+def test_extract_images_propagates_image_writer_failure() -> None:
+    doc = Document()
+    doc.part.rels.add_relationship(RT.IMAGE, _image_part("image1.png", b"first"), "rId1")
+    doc.part.rels.add_relationship(RT.IMAGE, _image_part("image2.png", b"second"), "rId2")
 
-        def __hash__(self) -> int:
-            return id(self)
-
-    first_part = HashablePart(b"first")
-    second_part = HashablePart(b"second")
-    doc = SimpleNamespace(
-        part=SimpleNamespace(
-            rels={
-                "rId1": SimpleNamespace(
-                    is_external=False,
-                    target_ref="word/media/image1.png",
-                    target_part=first_part,
-                ),
-                "rId2": SimpleNamespace(
-                    is_external=False,
-                    target_ref="word/media/image2.png",
-                    target_part=second_part,
-                ),
-            }
-        )
-    )
-    save = MagicMock(side_effect=[None, RuntimeError("storage failure")])
-    monkeypatch.setattr(we, "storage", SimpleNamespace(save=save))
-    monkeypatch.setattr(we.dify_config, "FILES_URL", "http://files.local", raising=False)
-    monkeypatch.setattr(we.dify_config, "STORAGE_TYPE", "local", raising=False)
-
+    writer = _ImageWriter(fail_after=2)
     extractor = object.__new__(WordExtractor)
-    extractor.tenant_id = "00000000-0000-0000-0000-000000000001"
-    extractor.user_id = "00000000-0000-0000-0000-000000000002"
-    extractor._session = sqlite_session
+    extractor._image_writer = writer
 
     with pytest.raises(RuntimeError, match="storage failure"):
         extractor._extract_images_from_docx(doc)
 
-    assert sqlite_session.scalars(select(UploadFile)).all() == []
+    assert writer.calls == [
+        ExtractedImage(content=b"first", extension="png", mime_type="image/png"),
+        ExtractedImage(content=b"second", extension="png", mime_type="image/png"),
+    ]
 
 
-def test_extract_images_from_docx_uses_internal_files_url():
-    """Test that INTERNAL_FILES_URL takes precedence over FILES_URL for plugin access."""
-    # Test the URL generation logic directly
-    from configs import dify_config
-
-    # Mock the configuration values
-    original_files_url = dify_config.FILES_URL
-    original_internal_files_url = dify_config.INTERNAL_FILES_URL
-
-    try:
-        # Set both URLs - INTERNAL should take precedence
-        dify_config.FILES_URL = "http://external.example.com"
-        dify_config.INTERNAL_FILES_URL = "http://internal.docker:5001"
-
-        # Test the URL generation logic (same as in word_extractor.py)
-        upload_file_id = "test_file_id"
-
-        # This is the pattern we fixed in the word extractor
-        base_url = dify_config.INTERNAL_FILES_URL or dify_config.FILES_URL
-        generated_url = f"{base_url}/files/{upload_file_id}/file-preview"
-
-        # Verify that INTERNAL_FILES_URL is used instead of FILES_URL
-        assert "http://internal.docker:5001" in generated_url, f"Expected internal URL, got: {generated_url}"
-        assert "http://external.example.com" not in generated_url, f"Should not use external URL, got: {generated_url}"
-
-    finally:
-        # Restore original values
-        dify_config.FILES_URL = original_files_url
-        dify_config.INTERNAL_FILES_URL = original_internal_files_url
-
-
-def test_extract_hyperlinks(monkeypatch: pytest.MonkeyPatch):
-    # Mock db and storage to avoid issues during image extraction (even if no images are present)
-    monkeypatch.setattr(we, "storage", SimpleNamespace(save=lambda k, d: None))
-    db_stub = SimpleNamespace(session=SimpleNamespace(add=lambda o: None, commit=lambda: None))
-    monkeypatch.setattr(we, "db", db_stub)
-    monkeypatch.setattr(we.dify_config, "FILES_URL", "http://files.local", raising=False)
-    monkeypatch.setattr(we.dify_config, "STORAGE_TYPE", "local", raising=False)
-
+def test_extract_hyperlinks() -> None:
     doc = Document()
     p = doc.add_paragraph("Visit ")
 
@@ -289,7 +289,7 @@ def test_extract_hyperlinks(monkeypatch: pytest.MonkeyPatch):
         tmp_path = tmp.name
 
     try:
-        extractor = WordExtractor(tmp_path, "tenant_id", "user_id")
+        extractor = WordExtractor(tmp_path)
         docs = extractor.extract()
         # Verify modern hyperlink extraction
         assert "Visit[Dify](https://dify.ai)" in docs[0].page_content
@@ -298,14 +298,7 @@ def test_extract_hyperlinks(monkeypatch: pytest.MonkeyPatch):
             os.remove(tmp_path)
 
 
-def test_extract_legacy_hyperlinks(monkeypatch: pytest.MonkeyPatch):
-    # Mock db and storage
-    monkeypatch.setattr(we, "storage", SimpleNamespace(save=lambda k, d: None))
-    db_stub = SimpleNamespace(session=SimpleNamespace(add=lambda o: None, commit=lambda: None))
-    monkeypatch.setattr(we, "db", db_stub)
-    monkeypatch.setattr(we.dify_config, "FILES_URL", "http://files.local", raising=False)
-    monkeypatch.setattr(we.dify_config, "STORAGE_TYPE", "local", raising=False)
-
+def test_extract_legacy_hyperlinks() -> None:
     doc = Document()
     p = doc.add_paragraph()
 
@@ -317,21 +310,21 @@ def test_extract_legacy_hyperlinks(monkeypatch: pytest.MonkeyPatch):
     # 5. w:fldChar (end)
 
     run1 = OxmlElement("w:r")
-    fldCharBegin = OxmlElement("w:fldChar")
-    fldCharBegin.set(qn("w:fldCharType"), "begin")
-    run1.append(fldCharBegin)
+    fld_char_begin = OxmlElement("w:fldChar")
+    fld_char_begin.set(qn("w:fldCharType"), "begin")
+    run1.append(fld_char_begin)
     p._p.append(run1)
 
     run2 = OxmlElement("w:r")
-    instrText = OxmlElement("w:instrText")
-    _set_oxml_text(instrText, ' HYPERLINK "http://example.com" ')
-    run2.append(instrText)
+    instr_text = OxmlElement("w:instrText")
+    _set_oxml_text(instr_text, ' HYPERLINK "http://example.com" ')
+    run2.append(instr_text)
     p._p.append(run2)
 
     run3 = OxmlElement("w:r")
-    fldCharSep = OxmlElement("w:fldChar")
-    fldCharSep.set(qn("w:fldCharType"), "separate")
-    run3.append(fldCharSep)
+    fld_char_sep = OxmlElement("w:fldChar")
+    fld_char_sep.set(qn("w:fldCharType"), "separate")
+    run3.append(fld_char_sep)
     p._p.append(run3)
 
     run4 = OxmlElement("w:r")
@@ -341,9 +334,9 @@ def test_extract_legacy_hyperlinks(monkeypatch: pytest.MonkeyPatch):
     p._p.append(run4)
 
     run5 = OxmlElement("w:r")
-    fldCharEnd = OxmlElement("w:fldChar")
-    fldCharEnd.set(qn("w:fldCharType"), "end")
-    run5.append(fldCharEnd)
+    fld_char_end = OxmlElement("w:fldChar")
+    fld_char_end.set(qn("w:fldCharType"), "end")
+    run5.append(fld_char_end)
     p._p.append(run5)
 
     with tempfile.NamedTemporaryFile(suffix=".docx", delete=False) as tmp:
@@ -351,7 +344,7 @@ def test_extract_legacy_hyperlinks(monkeypatch: pytest.MonkeyPatch):
         tmp_path = tmp.name
 
     try:
-        extractor = WordExtractor(tmp_path, "tenant_id", "user_id")
+        extractor = WordExtractor(tmp_path)
         docs = extractor.extract()
         # Verify legacy hyperlink extraction
         assert "[Example](http://example.com)" in docs[0].page_content
@@ -360,25 +353,34 @@ def test_extract_legacy_hyperlinks(monkeypatch: pytest.MonkeyPatch):
             os.remove(tmp_path)
 
 
-def test_init_rejects_invalid_url_status(monkeypatch: pytest.MonkeyPatch):
-    class FakeResponse:
-        status_code = 404
-        content = b""
-        closed = False
+def test_text_only_extraction_skips_word_images(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    document = Document()
+    document.add_paragraph("preview text")
+    file_path = tmp_path / "preview.docx"
+    document.save(str(file_path))
+    extractor = WordExtractor(str(file_path))
 
-        def close(self):
-            self.closed = True
+    def fail_if_called(_document: object) -> dict[object, str]:
+        pytest.fail("text-only extraction must not persist Word images")
 
-    fake_response = FakeResponse()
-    monkeypatch.setattr(we, "remote_fetcher", SimpleNamespace(make_request=lambda method, url, **kwargs: fake_response))
+    monkeypatch.setattr(extractor, "_extract_images_from_docx", fail_if_called)
+
+    extracted = extractor.extract()
+
+    assert "preview text" in extracted[0].page_content
+
+
+def test_init_rejects_invalid_url_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    response = Response(404, content=b"")
+    monkeypatch.setattr(we.remote_fetcher, "make_request", lambda method, url, **kwargs: response)
 
     with pytest.raises(ValueError, match="returned status code 404"):
-        WordExtractor("https://example.com/missing.docx", "tenant", "user")
+        WordExtractor("https://example.com/missing.docx")
 
-    assert fake_response.closed is True
+    assert response.is_closed
 
 
-def test_init_expands_home_path_and_invalid_local_path(monkeypatch, tmp_path: Path):
+def test_init_expands_home_path_and_invalid_local_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     target_file = tmp_path / "expanded.docx"
     target_file.write_bytes(b"docx")
 
@@ -389,170 +391,164 @@ def test_init_expands_home_path_and_invalid_local_path(monkeypatch, tmp_path: Pa
         lambda p: p == str(target_file),
     )
 
-    extractor = WordExtractor("~/expanded.docx", "tenant", "user")
+    extractor = WordExtractor("~/expanded.docx")
     assert extractor.file_path == str(target_file)
 
     monkeypatch.setattr(we.os.path, "isfile", lambda p: False)
     with pytest.raises(ValueError, match="is not a valid file or url"):
-        WordExtractor("not-a-file", "tenant", "user")
+        WordExtractor("not-a-file")
 
 
-def test_close_closes_temp_file():
+def test_close_removes_temp_file(tmp_path: Path) -> None:
     extractor = object.__new__(WordExtractor)
     extractor._closed = False
-    extractor.temp_file = MagicMock()
+    path = tmp_path / "downloaded.docx"
+    path.write_bytes(b"content")
+    extractor.temp_file_path = str(path)
 
     extractor.close()
 
-    extractor.temp_file.close.assert_called_once()
+    assert not path.exists()
 
 
-def test_close_is_idempotent():
+def test_close_is_idempotent(tmp_path: Path) -> None:
     extractor = object.__new__(WordExtractor)
     extractor._closed = False
-    extractor.temp_file = MagicMock()
+    path = tmp_path / "downloaded.docx"
+    path.write_bytes(b"content")
+    extractor.temp_file_path = str(path)
 
     extractor.close()
+    assert not path.exists()
+
+    path.write_bytes(b"replacement")
     extractor.close()
 
-    extractor.temp_file.close.assert_called_once()
+    assert path.read_bytes() == b"replacement"
 
 
-def test_close_closes_awaitable_close_result():
-    class FakeAwaitable:
-        closed: bool = False
-
-        def __await__(self) -> Generator[None, None, None]:
-            if False:
-                yield None
-            return None
-
-        def close(self) -> None:
-            self.closed = True
-
+def test_close_tolerates_missing_temp_file(tmp_path: Path) -> None:
     extractor = object.__new__(WordExtractor)
     extractor._closed = False
-    extractor.temp_file = MagicMock()
-    close_result = FakeAwaitable()
-    extractor.temp_file.close = MagicMock(return_value=close_result)
+    extractor.temp_file_path = str(tmp_path / "missing.docx")
 
     extractor.close()
 
-    assert close_result.closed is True
-    extractor.temp_file.close.assert_called_once()
+
+def test_close_preserves_local_file(tmp_path: Path) -> None:
+    path = tmp_path / "local.docx"
+    path.write_bytes(b"content")
+    extractor = WordExtractor(str(path))
+
+    extractor.close()
+
+    assert path.read_bytes() == b"content"
 
 
-def test_extract_images_handles_invalid_external_cases(monkeypatch: pytest.MonkeyPatch):
-    class FakeTargetRef:
-        def __contains__(self, item):
-            return item == "image"
+def test_close_logs_cleanup_failure(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    """Cleanup failures for an owned download are logged without escaping close."""
+    response = Response(200, content=b"document")
+    monkeypatch.setattr(we.remote_fetcher, "make_request", lambda *args, **kwargs: response)
+    extractor = WordExtractor("https://example.com/test.docx")
+    path = Path(extractor.file_path)
 
-        def split(self, sep):
-            return [None]
+    def fail_unlink(path: str) -> NoReturn:
+        raise PermissionError("cannot remove file")
 
-    rel_invalid_url = SimpleNamespace(is_external=True, target_ref="image-no-url")
-    rel_request_error = SimpleNamespace(is_external=True, target_ref="https://example.com/image-error")
-    rel_unknown_mime = SimpleNamespace(is_external=True, target_ref="https://example.com/image-unknown")
-    rel_internal_none_ext = SimpleNamespace(is_external=False, target_ref=FakeTargetRef(), target_part=object())
+    try:
+        with (
+            monkeypatch.context() as cleanup_patch,
+            caplog.at_level(logging.DEBUG, logger="core.rag.extractor.word_extractor"),
+        ):
+            cleanup_patch.setattr(we.os, "unlink", fail_unlink)
+            extractor.close()
 
-    doc = SimpleNamespace(
-        part=SimpleNamespace(
-            rels={
-                "r1": rel_invalid_url,
-                "r2": rel_request_error,
-                "r3": rel_unknown_mime,
-                "r4": rel_internal_none_ext,
-            }
-        )
-    )
+        assert "Failed to cleanup downloaded word temp file" in caplog.text
+    finally:
+        path.unlink(missing_ok=True)
 
-    def fake_make_request(method, url, **kwargs):
+
+def test_extract_images_handles_invalid_external_cases(monkeypatch: pytest.MonkeyPatch) -> None:
+    doc = Document()
+    doc.part.rels.add_relationship(RT.IMAGE, "image-no-url", "r1", is_external=True)
+    doc.part.rels.add_relationship(RT.IMAGE, "https://example.com/image-error", "r2", is_external=True)
+    doc.part.rels.add_relationship(RT.IMAGE, "https://example.com/image-unknown", "r3", is_external=True)
+
+    def fake_make_request(method: str, url: str, **kwargs: object) -> Response:
         assert method == "GET"
         if "image-error" in url:
             raise RuntimeError("network")
-        return SimpleNamespace(status_code=200, headers={"Content-Type": "application/unknown"}, content=b"x")
+        return Response(200, headers={"Content-Type": "application/unknown"}, content=b"x")
 
-    monkeypatch.setattr(we, "remote_fetcher", SimpleNamespace(make_request=fake_make_request))
-    db_stub = SimpleNamespace(session=SimpleNamespace(add=lambda obj: None, commit=MagicMock()))
-    monkeypatch.setattr(we, "db", db_stub)
-    monkeypatch.setattr(we, "storage", SimpleNamespace(save=lambda key, data: None))
-    monkeypatch.setattr(we.dify_config, "FILES_URL", "http://files.local", raising=False)
+    monkeypatch.setattr(we.remote_fetcher, "make_request", fake_make_request)
 
     extractor = object.__new__(WordExtractor)
-    extractor.tenant_id = "tenant"
-    extractor.user_id = "user"
-    extractor._session = None
+    writer = _ImageWriter()
+    extractor._image_writer = writer
 
     result = extractor._extract_images_from_docx(doc)
 
     assert result == {}
-    db_stub.session.commit.assert_called_once()
+    assert writer.calls == []
 
 
-def test_table_to_markdown_and_parse_helpers(monkeypatch: pytest.MonkeyPatch):
+def test_extract_images_accepts_content_type_with_parameters(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Content-Type parameter (e.g. ``; charset=utf-8``) must not hide the media type of the image."""
+
+    def fake_make_request(method: str, url: str, **kwargs: object) -> Response:
+        assert method == "GET"
+        return Response(200, headers={"Content-Type": "image/png; charset=utf-8"}, content=b"ext-bytes")
+
+    monkeypatch.setattr(we.remote_fetcher, "make_request", fake_make_request)
+
+    doc = Document()
+    doc.part.rels.add_relationship(RT.IMAGE, "https://example.com/logo.png", "rId1", is_external=True)
+
+    writer = _ImageWriter()
+    extractor = WordExtractor(file_path=__file__, image_writer=writer)
+
+    image_map = extractor._extract_images_from_docx(doc)
+
+    assert set(image_map.keys()) == {"rId1"}
+    assert writer.calls == [ExtractedImage(content=b"ext-bytes", extension="png", mime_type="image/png")]
+
+
+def test_table_to_markdown_and_parse_helpers(monkeypatch: pytest.MonkeyPatch) -> None:
     extractor = object.__new__(WordExtractor)
 
-    table = SimpleNamespace(
-        rows=[
-            SimpleNamespace(cells=[1, 2]),
-            SimpleNamespace(cells=[3, 4]),
-        ]
-    )
-    parse_row_mock = MagicMock(side_effect=[["H1", "H2"], ["A", "B"]])
-    monkeypatch.setattr(extractor, "_parse_row", parse_row_mock)
+    doc = Document()
+    table = doc.add_table(rows=2, cols=2)
+    parsed_rows = iter([["H1", "H2"], ["A", "B"]])
+    monkeypatch.setattr(extractor, "_parse_row", lambda row, image_map, total_cols: next(parsed_rows))
 
     markdown = extractor._table_to_markdown(table, {})
     assert markdown == "| H1 | H2 |\n| --- | --- |\n| A | B |"
 
-    class FakeBlip:
-        def __init__(self, image_id):
-            self.image_id = image_id
+    cell = doc.add_table(rows=1, cols=1).cell(0, 0)
+    image_part = _image_part("cell-image.png")
+    doc.part.rels.add_relationship(RT.IMAGE, "https://example.com/ext.png", "ext", is_external=True)
+    doc.part.rels.add_relationship(RT.IMAGE, image_part, "int")
 
-        def get(self, key):
-            return self.image_id
+    def populate_paragraph(paragraph: Paragraph) -> None:
+        image_run = OxmlElement("w:r")
+        for image_id in (None, "ext", "int"):
+            blip = OxmlElement("a:blip")
+            if image_id is not None:
+                blip.set(qn("r:embed"), image_id)
+            image_run.append(blip)
+        paragraph._p.append(image_run)
+        paragraph.add_run("plain")
 
-    class FakeRunChild:
-        def __init__(self, blips, text=""):
-            self._blips = blips
-            self.text = text
-            self.tag = qn("w:r")
-
-        def xpath(self, pattern):
-            if pattern == ".//a:blip":
-                return self._blips
-            return []
-
-    class FakeRun:
-        def __init__(self, element, paragraph):
-            # Mirror the subset used by _parse_cell_paragraph
-            self.element = element
-            self.text = getattr(element, "text", "")
-
-    # Patch we.Run so our lightweight child objects work with the extractor
-    monkeypatch.setattr(we, "Run", FakeRun)
-
-    image_part = object()
-    paragraph = SimpleNamespace(
-        _element=[
-            FakeRunChild([FakeBlip(None), FakeBlip("ext"), FakeBlip("int")], text=""),
-            FakeRunChild([], text="plain"),
-        ],
-        part=SimpleNamespace(
-            rels={
-                "ext": SimpleNamespace(is_external=True),
-                "int": SimpleNamespace(is_external=False, target_part=image_part),
-            }
-        ),
-    )
+    paragraph = cell.paragraphs[0]
+    populate_paragraph(paragraph)
+    populate_paragraph(cell.add_paragraph())
 
     image_map = {"ext": "EXT-IMG", image_part: "INT-IMG"}
     assert extractor._parse_cell_paragraph(paragraph, image_map) == "EXT-IMGINT-IMGplain"
-
-    cell = SimpleNamespace(paragraphs=[paragraph, paragraph])
     assert extractor._parse_cell(cell, image_map) == "EXT-IMGINT-IMGplain"
 
 
-def test_parse_docx_reads_real_paragraph_table_order(monkeypatch: pytest.MonkeyPatch):
+def test_parse_docx_reads_real_paragraph_table_order(monkeypatch: pytest.MonkeyPatch) -> None:
     doc = Document()
     doc.add_paragraph("Before table")
     table = doc.add_table(rows=2, cols=2)
@@ -567,6 +563,7 @@ def test_parse_docx_reads_real_paragraph_table_order(monkeypatch: pytest.MonkeyP
         tmp_path = tmp.name
 
     extractor = object.__new__(WordExtractor)
+    extractor._image_writer = _ImageWriter()
     monkeypatch.setattr(extractor, "_extract_images_from_docx", lambda doc: {})
 
     try:
@@ -580,33 +577,33 @@ def test_parse_docx_reads_real_paragraph_table_order(monkeypatch: pytest.MonkeyP
 
 def test_parse_docx_covers_drawing_shapes_hyperlink_error_and_table_branch(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-):
+) -> None:
     extractor = object.__new__(WordExtractor)
+    extractor._image_writer = _ImageWriter()
 
     ext_image_id = "ext-image"
     int_embed_id = "int-embed"
     shape_ext_id = "shape-ext"
     shape_int_id = "shape-int"
 
-    internal_part = object()
-    shape_internal_part = object()
+    internal_part = _image_part("embedded.png")
+    shape_internal_part = _image_part("shape.png")
+    fake_doc = Document()
+    rels = fake_doc.part.rels
+    rels.add_relationship(RT.IMAGE, "https://img/ext.png", ext_image_id, is_external=True)
+    rels.add_relationship(RT.IMAGE, internal_part, int_embed_id)
+    rels.add_relationship(RT.IMAGE, "https://img/shape.png", shape_ext_id, is_external=True)
+    rels.add_relationship(RT.IMAGE, shape_internal_part, shape_int_id)
+    rels.add_relationship(RT.HYPERLINK, "https://example.com", "link-ok", is_external=True)
 
-    class Rels(UserDict):
-        @override
-        def get(self, key, default=None):
-            if key == "link-bad":
-                raise RuntimeError("cannot resolve relation")
-            return super().get(key, default)
+    relationship_get = rels.get
 
-    rels = Rels(
-        {
-            ext_image_id: SimpleNamespace(is_external=True, target_ref="https://img/ext.png"),
-            int_embed_id: SimpleNamespace(is_external=False, target_part=internal_part),
-            shape_ext_id: SimpleNamespace(is_external=True, target_ref="https://img/shape.png"),
-            shape_int_id: SimpleNamespace(is_external=False, target_part=shape_internal_part),
-            "link-ok": SimpleNamespace(is_external=True, target_ref="https://example.com"),
-        }
-    )
+    def get_relationship(key: str, default: _Relationship | None = None) -> _Relationship | None:
+        if key == "link-bad":
+            raise RuntimeError("cannot resolve relation")
+        return relationship_get(key, default)
+
+    monkeypatch.setattr(rels, "get", get_relationship)
 
     image_map = {
         ext_image_id: "[EXT]",
@@ -616,33 +613,33 @@ def test_parse_docx_covers_drawing_shapes_hyperlink_error_and_table_branch(
     }
 
     class FakeBlip:
-        def __init__(self, embed_id):
+        def __init__(self, embed_id: str | Part) -> None:
             self.embed_id = embed_id
 
-        def get(self, key):
+        def get(self, key: str) -> str | Part:
             return self.embed_id
 
     class FakeDrawing:
-        def __init__(self, embed_ids):
+        def __init__(self, embed_ids: list[str | Part]) -> None:
             self.embed_ids = embed_ids
 
-        def findall(self, pattern):
+        def findall(self, pattern: str) -> list[FakeBlip]:
             return [FakeBlip(embed_id) for embed_id in self.embed_ids]
 
     class FakeNode:
-        def __init__(self, text=None, attrs=None):
+        def __init__(self, text: str | None = None, attrs: dict[str, str] | None = None) -> None:
             self.text = text
             self._attrs = attrs or {}
 
-        def get(self, key):
+        def get(self, key: str) -> str | None:
             return self._attrs.get(key)
 
     class FakeShape:
-        def __init__(self, bin_id=None, img_id=None):
+        def __init__(self, bin_id: str | None = None, img_id: str | None = None) -> None:
             self.bin_id = bin_id
             self.img_id = img_id
 
-        def find(self, pattern):
+        def find(self, pattern: str) -> FakeNode | None:
             if "binData" in pattern and self.bin_id:
                 return FakeNode(
                     text="shape",
@@ -652,51 +649,66 @@ def test_parse_docx_covers_drawing_shapes_hyperlink_error_and_table_branch(
                 return FakeNode(attrs={"id": self.img_id})
             return None
 
+    class FakeFldChar:
+        """Stand-in for a ``w:fldChar`` element: the extractor only reads its field type."""
+
+        def __init__(self, fld_char_type: str | None = None) -> None:
+            self._fld_char_type = fld_char_type
+
+        def get(self, key: str) -> str | None:
+            return self._fld_char_type
+
+    @dataclass
+    class FakeInstrText:
+        """Stand-in for a ``w:instrText`` element: the extractor only reads its text."""
+
+        text: str = ""
+
     class FakeChild:
         def __init__(
             self,
-            tag,
-            text="",
-            fld_chars=None,
-            instr_texts=None,
-            drawings=None,
-            shapes=None,
-            attrs=None,
-            hyperlink_runs=None,
-        ):
+            tag: str,
+            text: str = "",
+            fld_chars: list[FakeFldChar] | None = None,
+            instr_texts: list[FakeInstrText] | None = None,
+            drawings: list[FakeDrawing] | None = None,
+            shapes: list[FakeShape] | None = None,
+            attrs: dict[str, str] | None = None,
+            hyperlink_runs: list[FakeChild] | None = None,
+        ) -> None:
             self.tag = tag
             self.text = text
-            self._fld_chars = fld_chars or []
-            self._instr_texts = instr_texts or []
-            self._drawings = drawings or []
-            self._shapes = shapes or []
+            self._fld_chars: list[FakeFldChar] = fld_chars or []
+            self._instr_texts: list[FakeInstrText] = instr_texts or []
+            self._drawings: list[FakeDrawing] = drawings or []
+            self._shapes: list[FakeShape] = shapes or []
             self._attrs = attrs or {}
-            self._hyperlink_runs = hyperlink_runs or []
+            self._hyperlink_runs: list[FakeChild] = hyperlink_runs or []
 
-        def findall(self, pattern):
+        def findall(self, pattern: str) -> list[FakeChild | FakeDrawing | FakeShape | FakeFldChar | FakeInstrText]:
             if pattern == qn("w:fldChar"):
-                return self._fld_chars
+                return list(self._fld_chars)
             if pattern == qn("w:instrText"):
-                return self._instr_texts
+                return list(self._instr_texts)
             if pattern == qn("w:r"):
-                return self._hyperlink_runs
+                return list(self._hyperlink_runs)
             if pattern.endswith("}drawing"):
-                return self._drawings
+                return list(self._drawings)
             if pattern.endswith("}pict"):
-                return self._shapes
+                return list(self._shapes)
             return []
 
-        def get(self, key):
+        def get(self, key: str) -> str | None:
             return self._attrs.get(key)
 
     class FakeRun:
-        def __init__(self, element, paragraph):
+        def __init__(self, element: FakeChild, paragraph: FakeParagraph) -> None:
             self.element = element
-            self.text = getattr(element, "text", "")
+            self.text = element.text
 
+    @dataclass
     class FakeParagraph:
-        def __init__(self, children):
-            self._element = children
+        _element: list[FakeChild]
 
     class FakeTable:
         rows: list[object] = []
@@ -730,10 +742,7 @@ def test_parse_docx_covers_drawing_shapes_hyperlink_error_and_table_branch(
     paragraph_empty = FakeParagraph([FakeChild(qn("w:r"), text="   ")])
     table = FakeTable()
 
-    fake_doc = SimpleNamespace(
-        part=SimpleNamespace(rels=rels, related_parts={int_embed_id: internal_part}),
-        iter_inner_content=lambda: iter([paragraph_main, paragraph_empty, table]),
-    )
+    monkeypatch.setattr(fake_doc, "iter_inner_content", lambda: iter([paragraph_main, paragraph_empty, table]))
 
     monkeypatch.setattr(we, "Paragraph", FakeParagraph)
     monkeypatch.setattr(we, "Table", FakeTable)
@@ -754,7 +763,7 @@ def test_parse_docx_covers_drawing_shapes_hyperlink_error_and_table_branch(
     assert any(record.levelno == logging.ERROR for record in caplog.records)
 
 
-def test_parse_cell_paragraph_hyperlink_in_table_cell_http():
+def test_parse_cell_paragraph_hyperlink_in_table_cell_http() -> None:
     doc = Document()
     table = doc.add_table(rows=1, cols=1)
     cell = table.cell(0, 0)
@@ -795,7 +804,7 @@ def test_parse_cell_paragraph_hyperlink_in_table_cell_http():
             os.remove(tmp_path)
 
 
-def test_parse_cell_paragraph_hyperlink_in_table_cell_mailto():
+def test_parse_cell_paragraph_hyperlink_in_table_cell_mailto() -> None:
     doc = Document()
     table = doc.add_table(rows=1, cols=1)
     cell = table.cell(0, 0)

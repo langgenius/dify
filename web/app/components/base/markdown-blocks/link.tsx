@@ -3,8 +3,8 @@
  * Extracted from the main markdown renderer for modularity.
  * Handles special rendering for "abbr:" type links for interactive chat actions.
  */
-import * as React from 'react'
-import { useChatContext } from '@/app/components/base/chat/chat/context'
+import type { MouseEvent } from 'react'
+import { useChatContextSelector } from '@/app/components/base/chat/chat/context'
 import { isValidUrl } from './utils'
 
 const filePreviewPathPattern = /\/files\/[^/?#]+\/file-preview(?:[?#]|$)/
@@ -20,25 +20,28 @@ const withFilePreviewAttachment = (href: string) => {
 }
 
 const Link = ({ node, children, ...props }: any) => {
-  const { onSend } = useChatContext()
-  const commonClassName = 'cursor-pointer underline decoration-primary-700! decoration-dashed'
+  const onSend = useChatContextSelector((value) => value.onSend)
+  const commonClassName = 'underline decoration-primary-700! decoration-dashed'
   if (node.properties?.href && node.properties.href?.toString().startsWith('abbr')) {
     const hidden_text = decodeURIComponent(node.properties.href.toString().split('abbr:')[1])
 
     return (
-      <abbr
-        className={commonClassName}
-        onClick={() => onSend?.(hidden_text)}
+      <button
+        type="button"
+        className={`${commonClassName} inline appearance-none border-0 bg-transparent p-0 text-inherit`}
+        onClick={() => {
+          void onSend?.(hidden_text)
+        }}
         title={node.children[0]?.value || ''}
       >
         {node.children[0]?.value || ''}
-      </abbr>
+      </button>
     )
   } else {
     const rawHref = props.href || node.properties?.href
     const href = rawHref?.toString()
     if (href && /^#[\w-]+$/.test(href)) {
-      const handleClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+      const handleClick = (e: MouseEvent<HTMLAnchorElement>) => {
         e.preventDefault()
         // scroll to target element if exists within the answer container
         const answerContainer = e.currentTarget.closest('.chat-answer-container')

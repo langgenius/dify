@@ -1,100 +1,100 @@
-import type { ComponentProps } from 'react'
-import { toast } from '@langgenius/dify-ui/toast'
-import { fireEvent, screen } from '@testing-library/react'
-import { createNode, resetFixtureCounters } from '@/app/components/workflow/__tests__/fixtures'
-import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
+import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
+import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
+import { renderAssigner as renderWorkflowFlowComponent } from '../../__tests__/test-helpers'
 import VarGroupItem from '../var-group-item'
 
-vi.mock('@langgenius/dify-ui/toast', () => ({
-  toast: {
-    success: vi.fn(),
-    error: vi.fn(),
-    warning: vi.fn(),
-    info: vi.fn(),
-  },
-}))
+it('normalizes spaces when renaming a variable group', async () => {
+  const user = userEvent.setup()
+  const onGroupNameChange = vi.fn()
+  function Harness() {
+    const [name, setName] = useState('Group_A')
+    return (
+      <VarGroupItem
+        readOnly={false}
+        nodeId="node-1"
+        payload={{ group_name: name, output_type: VarType.any, variables: [] }}
+        onChange={vi.fn()}
+        groupEnabled
+        availableVars={[]}
+        onGroupNameChange={(next) => {
+          setName(next)
+          onGroupNameChange(next)
+        }}
+      />
+    )
+  }
+  renderWorkflowFlowComponent(<Harness />, {
+    nodes: [
+      createNode({
+        id: 'node-1',
+        data: { type: BlockEnum.VariableAssigner, title: 'Variable Assigner' },
+      }),
+    ],
+    edges: [],
+    hooksStoreProps: {},
+  })
 
-vi.mock('@/app/components/workflow/nodes/_base/components/variable/var-reference-picker', () => ({
-  default: () => null,
-}))
-
-const mockToast = vi.mocked(toast)
-
-const createPayload = () => ({
-  group_name: 'Group_A',
-  output_type: VarType.any,
-  variables: [] as string[][],
+  await user.click(screen.getByText('Group_A'))
+  await user.type(screen.getByDisplayValue('Group_A'), ' renamed')
+  await user.tab()
+  expect(onGroupNameChange).toHaveBeenLastCalledWith('Group_A_renamed')
+  expect(screen.getByText('Group_A_renamed')).toBeInTheDocument()
 })
 
-const currentNode = createNode({
-  id: 'node-1',
-  data: {
-    type: BlockEnum.VariableAssigner,
-    title: 'Variable Assigner',
-  },
-})
+it('opens inline group renaming via keyboard Tab and Enter when editable, and omits the button when readOnly', async () => {
+  const user = userEvent.setup()
+  const onGroupNameChange = vi.fn()
+  function Harness() {
+    const [name, setName] = useState('Group_B')
+    return (
+      <VarGroupItem
+        readOnly={false}
+        nodeId="node-1"
+        payload={{ group_name: name, output_type: VarType.any, variables: [] }}
+        onChange={vi.fn()}
+        groupEnabled
+        availableVars={[]}
+        onGroupNameChange={(next) => {
+          setName(next)
+          onGroupNameChange(next)
+        }}
+      />
+    )
+  }
+  const flowProps = {
+    nodes: [
+      createNode({
+        id: 'node-1',
+        data: { type: BlockEnum.VariableAssigner, title: 'Variable Assigner' },
+      }),
+    ],
+    edges: [],
+    hooksStoreProps: {},
+  }
+  const { rerender } = renderWorkflowFlowComponent(<Harness />, flowProps)
 
-const renderGroupItem = (props: Partial<ComponentProps<typeof VarGroupItem>> = {}) => {
-  return renderWorkflowFlowComponent(
+  const groupButton = screen.getByRole('button', { name: 'Group_B' })
+  groupButton.focus()
+  await user.keyboard('{Enter}')
+  const input = screen.getByDisplayValue('Group_B')
+  expect(input).toHaveFocus()
+  await user.keyboard(' next{Enter}')
+  expect(onGroupNameChange).toHaveBeenLastCalledWith('Group_B_next')
+
+  rerender(
     <VarGroupItem
-      readOnly={false}
+      readOnly={true}
       nodeId="node-1"
-      payload={createPayload()}
+      payload={{ group_name: 'Group_C', output_type: VarType.any, variables: [] }}
       onChange={vi.fn()}
       groupEnabled
       availableVars={[]}
-      {...props}
+      onGroupNameChange={onGroupNameChange}
     />,
-    {
-      nodes: [currentNode],
-      edges: [],
-      hooksStoreProps: {},
-    },
   )
-}
-
-describe('variable-assigner/var-group-item', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    resetFixtureCounters()
-  })
-
-  it('renders the empty group and forwards group-name edits', () => {
-    const handleGroupNameChange = vi.fn()
-
-    renderGroupItem({
-      onGroupNameChange: handleGroupNameChange,
-    })
-
-    expect(screen.getByText('workflow.nodes.variableAssigner.noVarTip')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByText('Group_A'))
-    fireEvent.change(screen.getByDisplayValue('Group_A'), {
-      target: { value: 'Next_Group' },
-    })
-
-    expect(handleGroupNameChange).toHaveBeenCalledWith('Next_Group')
-  })
-
-  it('rejects invalid group names and forwards remove actions', () => {
-    const handleRemove = vi.fn()
-    const { container } = renderGroupItem({
-      onGroupNameChange: vi.fn(),
-      canRemove: true,
-      onRemove: handleRemove,
-    })
-
-    fireEvent.click(screen.getByText('Group_A'))
-    fireEvent.change(screen.getByDisplayValue('Group_A'), {
-      target: { value: '1bad' },
-    })
-
-    expect(mockToast.error).toHaveBeenCalled()
-
-    const removeButton = container.querySelector('.cursor-pointer.rounded-md.p-1')
-    fireEvent.click(removeButton as HTMLElement)
-
-    expect(handleRemove).toHaveBeenCalledTimes(1)
-  })
+  expect(screen.queryByRole('button', { name: 'Group_C' })).not.toBeInTheDocument()
+  expect(screen.getByText('Group_C')).toBeInTheDocument()
 })
