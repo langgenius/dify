@@ -208,6 +208,7 @@ def prompt_text(prompt_messages: Sequence[PromptMessage]) -> str:
 
 _URL_SCHEMES = ("http://", "https://", "ftp://")
 _URL_METADATA_MAX_LENGTH = 1024
+_URL_UNQUOTE_PASSES = 3
 _URL_SCHEME_SEPARATORS = frozenset("/?#")
 _URL_HOST_PROSE_MIN_LABELS = 4
 _URL_PATH_PROSE_MIN_WORDS = 4
@@ -256,6 +257,9 @@ _BASE64_PRINTABLE_BYTE_LIMIT = 0.8
 _BASE64_INSPECT_LENGTH = 4096
 _BASE64_PROSE_MIN_WORDS = 4
 _BASE64_PROSE_MAX_WORD_LENGTH = 10
+_BASE64_PROSE_ANY_CASE_MIN_WORDS = 8
+_BASE64_PROSE_FULL_WORD_LENGTH = 4
+_BASE64_PROSE_MIN_FULL_WORDS = 2
 
 
 def _base64_sample_bytes(text: str) -> bytes | None:
@@ -275,22 +279,45 @@ def _base64_sample_bytes(text: str) -> bytes | None:
         return None
 
 
+def _is_word_shaped(word: str) -> bool:
+    """Return whether a word uses one written case rather than base64's mixed case."""
+    return word.islower() or word.isupper() or (word[0].isupper() and word[1:].islower())
+
+
+def _is_prose_window(words: Sequence[str]) -> bool:
+    """Return whether one run of separator-joined words reads as written prose.
+
+    A long run reads as prose in any case. A shorter run needs written word
+    shapes and two words of four or more letters, because base64 spreads case
+    across the alphabet and rarely produces such a run.
+    """
+    if len(words) >= _BASE64_PROSE_ANY_CASE_MIN_WORDS:
+        return True
+    return (
+        len(words) >= _BASE64_PROSE_MIN_WORDS
+        and sum(1 for word in words if len(word) >= _BASE64_PROSE_FULL_WORD_LENGTH) >= _BASE64_PROSE_MIN_FULL_WORDS
+        and all(_is_word_shaped(word) for word in words)
+    )
+
+
 def _is_token_separated_prose(text: str) -> bool:
     """Return whether ``+`` and ``/`` join readable words rather than base64 output.
 
-    Words are alphabetic runs, in any case, so digits and mixed-case prose do
-    not hide a sentence. Base64 of arbitrary bytes mixes digits and letters
-    inside its runs, so one mixed alphanumeric run marks the text as encoded
-    data instead of prose.
+    Words are alphabetic runs. Digits and mixed-case prose do not hide a
+    sentence, and a mixed alphanumeric token only ends the current run instead
+    of discarding prose elsewhere in the text.
     """
-    prose_words = 0
+    window: list[str] = []
     for word in "".join(" " if character in "+/=" else character for character in text).split():
-        if word.isalpha():
-            if len(word) <= _BASE64_PROSE_MAX_WORD_LENGTH:
-                prose_words += 1
-        elif not word.isdigit():
-            return False
-    return prose_words >= _BASE64_PROSE_MIN_WORDS
+        if word.isdigit():
+            continue
+        if word.isalpha() and len(word) <= _BASE64_PROSE_MAX_WORD_LENGTH:
+            window.append(word)
+            continue
+        if _is_prose_window(window):
+            return True
+        window = []
+    return _is_prose_window(window)
 
 
 def _is_opaque_base64(text: str) -> bool:
@@ -320,14 +347,29 @@ def _url_rest(text: str) -> str | None:
     return None
 
 
+def _decode_url_text(text: str) -> str:
+    """Decode percent escapes until the text stops changing, bounded because escapes nest.
+
+    A fixed small number of passes reaches double-encoded text without letting
+    nested escapes cost more than a constant multiple of the input length.
+    """
+    for _ in range(_URL_UNQUOTE_PASSES):
+        decoded = unquote(text)
+        if decoded == text:
+            return decoded
+        text = decoded
+    return text
+
+
 def _url_words(portion: str) -> set[str]:
     """Return distinct lowercase alphabetic words of at least three characters.
 
-    Percent escapes are decoded first, so ``%20to`` yields ``to`` rather than
-    ``20to``, and every non-alphanumeric character separates words, so any
-    punctuation joins words as a reader would see them.
+    Percent escapes are decoded first, including nested ones, so ``%20to`` and
+    ``%2520to`` both yield ``to`` rather than ``20to``, and every non-alphanumeric
+    character separates words, so any punctuation joins words as a reader would
+    see them.
     """
-    decoded = unquote(portion)
+    decoded = _decode_url_text(portion)
     normalized = "".join(" " if not character.isalnum() else character for character in decoded)
     return {word.lower() for word in normalized.split() if len(word) >= 3 and word.isalpha()}
 
@@ -362,9 +404,13 @@ def _is_metadata_url(text: str) -> bool:
     Readable words in a hyphenated host, a dotted host with enough labels, any
     path segment, or a query string keep the whole URL for moderation, and a
     URL longer than the metadata limit is never treated as an opaque identifier.
+    Percent-encoded non-ASCII text keeps the URL for moderation too, because the
+    raw ASCII hides prose that the escaped bytes carry.
     """
     rest = _url_rest(text)
     if rest is None or len(text) > _URL_METADATA_MAX_LENGTH:
+        return False
+    if not _decode_url_text(rest).isascii():
         return False
     authority_end = len(rest)
     for index, character in enumerate(rest):
@@ -409,8 +455,9 @@ def _is_json_payload_metadata(text: str) -> bool:
 
     URLs are matched with ASCII URI characters only, and data URLs only with
     standard binary media types, so non-ASCII prose that happens to follow a
-    scheme is still inspected. Readable words inside a URL, and base64 that
-    decodes to readable text, are prompt content rather than metadata.
+    scheme is still inspected, including prose behind percent escapes. Readable
+    words inside a URL, and base64 that decodes to readable text, are prompt
+    content rather than metadata.
     """
     if _is_metadata_url(text) or _is_base64_data_url(text):
         return True
