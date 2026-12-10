@@ -6,7 +6,6 @@ from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -235,10 +234,16 @@ def test_poll_publishes_real_celery_tasks_and_advances_batch(
     with closing(Celery("schedule-test", broker="memory://", backend="cache+memory://")) as app:
         app.set_current()
         try:
-            # Fire-and-forget publication must not subscribe to result channels: under gevent
-            # workers each subscription opens a greenlet-local Redis pubsub connection that leaks.
-            add_pending_result = Mock()
-            monkeypatch.setattr(app.backend, "add_pending_result", add_pending_result)
+            # Fire-and-forget publication must not register pending results on the backend:
+            # group().apply_async() calls add_pending_result(), opening a Redis PubSub consumer
+            # and permanent drainer greenlet even with task_ignore_result=True.
+            pending_result_calls: list[object] = []
+
+            def record_pending_result(*args: object, **_kwargs: object) -> object:
+                pending_result_calls.append(args)
+                return args[0] if args else None
+
+            monkeypatch.setattr(app.backend, "add_pending_result", record_pending_result)
             with (
                 app.connection_for_write() as connection,
                 SimpleQueue(connection.channel(), "schedule_executor") as queue,
@@ -252,7 +257,7 @@ def test_poll_publishes_real_celery_tasks_and_advances_batch(
                     "tasks.workflow_schedule_tasks.run_schedule_trigger"
                 }
                 assert {message.headers.get("group") for message in messages} == {None}
-                add_pending_result.assert_not_called()
+                assert pending_result_calls == []
                 for message in messages:
                     message.ack()
                 assert queue.qsize() == 0
@@ -262,6 +267,65 @@ def test_poll_publishes_real_celery_tasks_and_advances_batch(
         assert {plan.next_run_at for plan in session.scalars(select(WorkflowSchedulePlan))} == {
             ensure_naive_utc(_NOW + timedelta(minutes=1))
         }
+
+
+def test_publish_schedules_reuses_producer_without_result_backend_subscriptions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fire-and-forget schedule batches must reuse one producer and never open Redis PubSub."""
+    from celery.backends.redis import RedisBackend
+    from celery.utils.objects import FallbackContext
+    from kombu import Producer
+
+    from tasks.workflow_schedule_tasks import run_schedule_trigger
+
+    previous = run_schedule_trigger.app
+    with closing(Celery("schedule-no-result-sub-test", broker="memory://", backend="redis://127.0.0.1:1/0")) as app:
+        app.conf.task_ignore_result = True
+        app.conf.result_backend_max_retries = 0
+        app.set_current()
+        acquired_without_producer = 0
+        reused_producers: list[Producer] = []
+        original_producer_or_acquire = app.producer_or_acquire
+
+        def recording_producer_or_acquire(producer: Producer | None = None) -> FallbackContext:
+            nonlocal acquired_without_producer
+            if producer is None:
+                acquired_without_producer += 1
+            else:
+                reused_producers.append(producer)
+            return original_producer_or_acquire(producer)
+
+        monkeypatch.setattr(app, "producer_or_acquire", recording_producer_or_acquire)
+        try:
+            with (
+                app.connection_for_write() as connection,
+                SimpleQueue(connection.channel(), "schedule_executor") as queue,
+            ):
+                queue.clear()
+                publish_schedules(())
+                assert acquired_without_producer == 0
+                assert reused_producers == []
+                assert queue.qsize() == 0
+
+                publish_schedules(("schedule-1", "schedule-2"))
+                assert acquired_without_producer == 1
+                assert len(reused_producers) == 2
+                assert reused_producers[0] is reused_producers[1]
+                messages = [queue.get(block=False) for _ in range(2)]
+                assert [message.payload[0][0] for message in messages] == ["schedule-1", "schedule-2"]
+                assert [message.headers["task"] for message in messages] == [
+                    "tasks.workflow_schedule_tasks.run_schedule_trigger",
+                    "tasks.workflow_schedule_tasks.run_schedule_trigger",
+                ]
+                assert [message.headers.get("group") for message in messages] == [None, None]
+                for message in messages:
+                    message.ack()
+                assert queue.qsize() == 0
+                assert isinstance(app.backend, RedisBackend)
+                assert app.backend.result_consumer._pubsub is None
+        finally:
+            previous.set_current()
 
 
 def test_publish_failure_rolls_back_next_run_and_releases_claims(
