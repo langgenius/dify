@@ -163,7 +163,9 @@ describe('on-demand translation loading', () => {
       return (
         <>
           <Label />
-          <button onClick={() => setOpen(true)}>Open editor</button>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open editor
+          </button>
           <Suspense fallback={<span>Loading editor</span>}>{open && <Destination />}</Suspense>
         </>
       )

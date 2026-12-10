@@ -127,9 +127,6 @@
     "eslint-react/use-state": {
       "count": 1
     },
-    "react/button-has-type": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -244,11 +241,6 @@
       "count": 1
     }
   },
-  "web/app/__tests__/query-state-provider.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
-    }
-  },
   "web/app/account/account-page/AvatarWithEdit.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -305,11 +297,6 @@
       "count": 1
     }
   },
-  "web/app/components/app-sidebar/app-info/__tests__/app-info-dialogs.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/app/components/app-sidebar/app-info/app-info-dialogs.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -336,9 +323,6 @@
     }
   },
   "web/app/components/app/__tests__/use-export-app-dsl.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -356,11 +340,6 @@
   "web/app/components/app/annotation/batch-add-annotation-modal/index.tsx": {
     "typescript/no-explicit-any": {
       "count": 2
-    }
-  },
-  "web/app/components/app/annotation/edit-annotation-modal/__tests__/index.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
     }
   },
   "web/app/components/app/annotation/edit-annotation-modal/remove-annotation-dialog.tsx": {
@@ -393,11 +372,6 @@
   },
   "web/app/components/app/app-access-control/add-member-or-group-pop/index.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/app-metadata/__tests__/index.spec.tsx": {
-    "react/button-has-type": {
       "count": 1
     }
   },
@@ -448,9 +422,6 @@
     }
   },
   "web/app/components/app/configuration/config-var/__tests__/index.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -544,11 +515,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/app/components/app/configuration/debug/__tests__/hooks.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
     }
   },
   "web/app/components/app/configuration/debug/debug-with-multiple-model/chat-item.tsx": {
@@ -647,11 +613,6 @@
   },
   "web/app/components/app/configuration/tools/external-data-tool-modal.tsx": {
     "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/create-app-modal/__tests__/index.browser.spec.tsx": {
-    "react/button-has-type": {
       "count": 1
     }
   },
@@ -2723,9 +2684,6 @@
     }
   },
   "web/app/components/goto-anything/__tests__/index.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -6822,11 +6780,6 @@
   "web/hooks/use-query-params.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 3
-    }
-  },
-  "web/i18n/__tests__/route-loading.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
     }
   },
   "web/instrumentation-client.ts": {

@@ -39,6 +39,7 @@ function ExternalToolEventSource({ ready }: { ready?: Promise<void> }) {
   const { eventEmitter } = useEventEmitterContextContext()
   return (
     <button
+      type="button"
       onClick={async () => {
         await ready
         eventEmitter?.emit({

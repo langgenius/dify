@@ -45,10 +45,16 @@ it('shares typed state between native nuqs and registered atom consumers', async
       <>
         <p>Atom: {value}</p>
         <p>Native: {native}</p>
-        <button onClick={() => void setValue('atom', { limitUrlUpdates: throttle(0) })}>
+        <button
+          type="button"
+          onClick={() => void setValue('atom', { limitUrlUpdates: throttle(0) })}
+        >
           Write atom
         </button>
-        <button onClick={() => void setNative('native', { limitUrlUpdates: throttle(0) })}>
+        <button
+          type="button"
+          onClick={() => void setNative('native', { limitUrlUpdates: throttle(0) })}
+        >
           Write native
         </button>
       </>

@@ -77,7 +77,9 @@ async function renderModal({ quota = { size: 0, limit: 1 }, open: initialOpen = 
     const [templates, setTemplates] = useState(false)
     return (
       <>
-        <button onClick={() => setOpen(true)}>Open create app</button>
+        <button type="button" onClick={() => setOpen(true)}>
+          Open create app
+        </button>
         {templates && <h1>App templates</h1>}
         <CreateAppModal
           open={forcedOpen ?? open}

@@ -15,7 +15,11 @@ import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 
 function PricingEntry() {
   const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
-  return <button onClick={() => setPricing('open')}>View pricing</button>
+  return (
+    <button type="button" onClick={() => setPricing('open')}>
+      View pricing
+    </button>
+  )
 }
 
 // ─── Mock state ──────────────────────────────────────────────────────────────

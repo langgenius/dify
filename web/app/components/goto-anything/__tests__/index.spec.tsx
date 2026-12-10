@@ -232,7 +232,11 @@ describe('search shortcut ownership', () => {
     const save = vi.fn()
     function BackgroundEditor() {
       useHotkey('Mod+S', save)
-      return <button onClick={save}>Save document</button>
+      return (
+        <button type="button" onClick={save}>
+          Save document
+        </button>
+      )
     }
     const { user } = setup()
     render(<BackgroundEditor />)
@@ -288,7 +292,11 @@ describe('search shortcut ownership', () => {
 
   it('respects a shortcut already consumed by a local handler', () => {
     setup()
-    render(<button onKeyDown={(event) => event.preventDefault()}>Local shortcut</button>)
+    render(
+      <button type="button" onKeyDown={(event) => event.preventDefault()}>
+        Local shortcut
+      </button>,
+    )
     triggerSearchShortcut(screen.getByRole('button', { name: 'Local shortcut' }))
     expect(
       screen.queryByRole('dialog', { name: 'app.gotoAnything.searchTitle' }),

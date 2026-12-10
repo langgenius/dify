@@ -36,7 +36,9 @@ function setup({
     const nameInputRef = useRef<HTMLInputElement>(null)
     return (
       <>
-        <button onClick={() => setOpen(true)}>Reopen</button>
+        <button type="button" onClick={() => setOpen(true)}>
+          Reopen
+        </button>
         <Dialog
           open={open}
           onOpenChangeComplete={(open) => {

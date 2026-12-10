@@ -131,7 +131,11 @@ describe('configuration debug hooks', () => {
         useFormattingChangedSubscription([
           { id: 'message-1', content: 'Hello', isAnswer: hasAnswer },
         ])
-        return <button onClick={dispatch}>Change configuration</button>
+        return (
+          <button type="button" onClick={dispatch}>
+            Change configuration
+          </button>
+        )
       }
       function Session() {
         const [formattingChanged, setFormattingChanged] = useState(initiallyChanged)

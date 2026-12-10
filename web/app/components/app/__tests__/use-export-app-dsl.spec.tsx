@@ -429,7 +429,9 @@ describe('useExportWorkflowAppDsl', () => {
       const [handle] = useState(() => createAlertDialogHandle())
       return (
         <>
-          <button onClick={() => handle.open(null)}>Reopen</button>
+          <button type="button" onClick={() => handle.open(null)}>
+            Reopen
+          </button>
           <AlertDialog handle={handle}>
             <AlertDialogContent>
               <ExportAppWarning

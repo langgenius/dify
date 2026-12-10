@@ -41,7 +41,7 @@ async function setup(source: 'chat' | 'list', onlyEditResponse = false) {
   const view = renderWithConsoleQuery(
     source === 'chat' ? (
       <div>
-        <button>Copy answer</button>
+        <button type="button">Copy answer</button>
         <EditAnnotationDialog
           appId="app-id"
           annotationId="annotation-id"

@@ -55,6 +55,7 @@ function OperationsEntry({ operation }: { operation: Operation }) {
   return (
     <>
       <button
+        type="button"
         onClick={() =>
           operation === 'export'
             ? handles.export.openWithPayload(null)
