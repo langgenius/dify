@@ -1643,17 +1643,11 @@
     },
     "react/exhaustive-effect-dependencies": {
       "count": 2
-    },
-    "react/no-object-type-as-default-prop": {
-      "count": 2
     }
   },
   "web/app/components/base/prompt-editor/plugins/hitl-input-block/component.tsx": {
     "dify/feature-boundary": {
       "count": 3
-    },
-    "react/no-object-type-as-default-prop": {
-      "count": 2
     }
   },
   "web/app/components/base/prompt-editor/plugins/hitl-input-block/hitl-input-block-replacement-block.tsx": {
@@ -1896,9 +1890,6 @@
   "web/app/components/datasets/create/step-one/index.tsx": {
     "eslint-react/use-state": {
       "count": 1
-    },
-    "react/no-object-type-as-default-prop": {
-      "count": 2
     }
   },
   "web/app/components/datasets/create/step-two/components/inputs.tsx": {
@@ -1914,9 +1905,6 @@
   "web/app/components/datasets/create/step-two/index.tsx": {
     "eslint-react/use-state": {
       "count": 4
-    },
-    "react/no-object-type-as-default-prop": {
-      "count": 2
     },
     "typescript/no-misused-promises": {
       "count": 2
@@ -2490,11 +2478,6 @@
   "web/app/components/evaluation/components/config-actions.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/evaluation/components/custom-metric-editor/published-graph-variable-picker.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 2
     }
   },
   "web/app/components/evaluation/components/fixed-metrics-section.tsx": {
