@@ -37,7 +37,7 @@ export const TitleInput = memo(({ value, onBlur }: TitleInputProps) => {
 
   // Sync local state with incoming collaborative updates so remote title edits appear immediately.
   useEffect(() => {
-    Promise.resolve().then(() => {
+    void Promise.resolve().then(() => {
       setLocalValue(value)
     })
   }, [value])

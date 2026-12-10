@@ -104,7 +104,7 @@ const ExpireNoticeModalContent = ({ expireAt, expired, onClose }: Omit<Props, 'o
           <Button
             onClick={() => {
               onClose()
-              setPricing('open')
+              void setPricing('open')
             }}
             className="flex items-center"
           >

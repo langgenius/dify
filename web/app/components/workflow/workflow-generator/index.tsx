@@ -627,7 +627,7 @@ function WorkflowGeneratorModal() {
                   if (matchesKeyboardEvent(e.nativeEvent, WORKFLOW_GENERATOR_SUBMIT_HOTKEY)) {
                     e.preventDefault()
                     e.stopPropagation()
-                    onGenerate()
+                    void onGenerate()
                   }
                 }}
                 maxLength={MAX_INSTRUCTION_LENGTH}

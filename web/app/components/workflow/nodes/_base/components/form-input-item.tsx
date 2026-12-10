@@ -198,7 +198,7 @@ const FormInputItem = ({
       }
     }
 
-    fetchPanelDynamicOptions()
+    void fetchPanelDynamicOptions()
   }, [
     staticSchema,
     isDynamicSelect,

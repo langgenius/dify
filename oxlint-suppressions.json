@@ -4339,9 +4339,6 @@
   "web/app/components/workflow/nodes/_base/components/form-input-item.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/_base/components/input-support-select-var.tsx": {
@@ -4404,11 +4401,6 @@
   "web/app/components/workflow/nodes/_base/components/readonly-input-with-select-var.tsx": {
     "react/no-array-index-key": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/title-description-input.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/_base/components/variable/object-child-tree-panel/show/field.tsx": {
@@ -5106,11 +5098,6 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/nodes/tool/components/copy-id.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/tool/components/mixed-variable-text-input/index.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -5220,11 +5207,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/trigger-webhook/panel.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/trigger-webhook/utils/render-output-vars.tsx": {
     "react/no-array-index-key": {
       "count": 1
@@ -5304,9 +5286,6 @@
     }
   },
   "web/app/components/workflow/panel-contextmenu.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -5637,11 +5616,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/variable-inspect/trigger.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/variable-inspect/utils.tsx": {
     "typescript/no-explicit-any": {
       "count": 2
@@ -5655,9 +5629,6 @@
   "web/app/components/workflow/workflow-generator/index.tsx": {
     "react/refs": {
       "count": 6
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     },
     "typescript/no-misused-promises": {
       "count": 4
@@ -5693,9 +5664,6 @@
   },
   "web/app/education/expire-notice/modal.tsx": {
     "eslint-react/use-state": {
-      "count": 1
-    },
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },

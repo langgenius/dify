@@ -58,7 +58,7 @@ const VariableInspectTrigger = () => {
   }
 
   const handleClearAll = () => {
-    deleteAllInspectorVars()
+    void deleteAllInspectorVars()
     setCurrentFocusNodeId('')
   }
 

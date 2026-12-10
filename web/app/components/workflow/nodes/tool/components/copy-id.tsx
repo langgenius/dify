@@ -16,7 +16,7 @@ const CopyFeedbackNew = ({ content }: Props) => {
   const [isCopied, setIsCopied] = useState<boolean>(false)
 
   const onClickCopy = debounce(() => {
-    copy(content)
+    void copy(content)
     setIsCopied(true)
   }, 100)
 

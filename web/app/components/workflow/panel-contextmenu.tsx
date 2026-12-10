@@ -75,7 +75,7 @@ export function PanelContextmenu({ onClose }: { onClose: () => void }) {
 
   function pasteNodes() {
     if (!clipboardElements.length) return
-    handleNodesPaste()
+    void handleNodesPaste()
     onClose()
   }
 
