@@ -3,11 +3,12 @@ import json
 import logging
 import types
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import EntryPoint, EntryPoints
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Never
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -20,6 +21,7 @@ from core.rag.embedding.embedding_base import Embeddings
 from core.rag.models.document import Document
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import Storage
+from extensions.storage.base_storage import BaseStorage
 from extensions.storage.opendal_storage import OpenDALStorage
 from extensions.storage.storage_type import StorageType
 from models.dataset import Dataset, Whitelist
@@ -29,34 +31,85 @@ if TYPE_CHECKING:
     from core.rag.datasource.vdb.vector_factory import Vector
 
 
+@dataclass(frozen=True)
+class _WriteOptions:
+    """Keyword options the tests pass through ``Vector`` to a backend write."""
+
+    trace_id: str | None = None
+    request_id: str | None = None
+    source: str | None = None
+    duplicate_check: bool = False
+    flag: bool = False
+
+
 class _InMemoryVector(BaseVector):
     """In-memory backend that keeps what was written, so tests can check stored state.
 
     ``stored`` maps doc_id to the stored document and vector. ``batches`` lists the doc ids of
-    each write in order, and ``write_options`` the extra keyword arguments of each write.
+    each write in order, and ``write_options`` the keyword options of each write. The write and
+    search methods list every option the tests pass; ``**kwargs: Never`` only keeps the overrides
+    compatible with ``BaseVector``'s signatures.
     """
 
     def __init__(self) -> None:
         super().__init__("collection_1")
         self.stored: dict[str, tuple[Document, list[float]]] = {}
         self.batches: list[list[str]] = []
-        self.write_options: list[dict[str, object]] = []
+        self.write_options: list[_WriteOptions] = []
         self.write_error: Exception | None = None
 
     def get_type(self) -> str:
         return "in-memory"
 
-    def create(self, texts: list[Document], embeddings: list[list[float]], **kwargs: object) -> list[str] | None:
+    def create(
+        self,
+        texts: list[Document],
+        embeddings: list[list[float]],
+        *,
+        trace_id: str | None = None,
+        request_id: str | None = None,
+        source: str | None = None,
+        duplicate_check: bool = False,
+        flag: bool = False,
+        **kwargs: Never,
+    ) -> list[str] | None:
         if self.write_error is not None:
             raise self.write_error
         ids = [str(document.metadata["doc_id"]) for document in texts]
         self.stored.update(zip(ids, zip(texts, embeddings, strict=True), strict=True))
         self.batches.append(ids)
-        self.write_options.append(dict(kwargs))
+        self.write_options.append(
+            _WriteOptions(
+                trace_id=trace_id,
+                request_id=request_id,
+                source=source,
+                duplicate_check=duplicate_check,
+                flag=flag,
+            )
+        )
         return ids
 
-    def add_texts(self, documents: list[Document], embeddings: list[list[float]], **kwargs: object) -> list[str] | None:
-        return self.create(documents, embeddings, **kwargs)
+    def add_texts(
+        self,
+        documents: list[Document],
+        embeddings: list[list[float]],
+        *,
+        trace_id: str | None = None,
+        request_id: str | None = None,
+        source: str | None = None,
+        duplicate_check: bool = False,
+        flag: bool = False,
+        **kwargs: Never,
+    ) -> list[str] | None:
+        return self.create(
+            documents,
+            embeddings,
+            trace_id=trace_id,
+            request_id=request_id,
+            source=source,
+            duplicate_check=duplicate_check,
+            flag=flag,
+        )
 
     def text_exists(self, id: str) -> bool:
         return id in self.stored
@@ -67,13 +120,13 @@ class _InMemoryVector(BaseVector):
     def delete_by_metadata_field(self, key: str, value: str) -> None:
         self.stored = {doc_id: entry for doc_id, entry in self.stored.items() if entry[0].metadata.get(key) != value}
 
-    def search_by_vector(self, query_vector: list[float], **kwargs: object) -> list[Document]:
+    def search_by_vector(self, query_vector: list[float], *, top_k: int = 4, **kwargs: Never) -> list[Document]:
         hits = [document for document, vector in self.stored.values() if vector == query_vector]
-        return hits[: int(str(kwargs.get("top_k", 4)))]
+        return hits[:top_k]
 
-    def search_by_full_text(self, query: str, **kwargs: object) -> list[Document]:
+    def search_by_full_text(self, query: str, *, top_k: int = 4, **kwargs: Never) -> list[Document]:
         hits = [document for document, _ in self.stored.values() if query in document.page_content]
-        return hits[: int(str(kwargs.get("top_k", 4)))]
+        return hits[:top_k]
 
     def delete(self) -> None:
         self.stored = {}
@@ -87,23 +140,23 @@ class _LengthEmbeddings(Embeddings):
 
     def __init__(self) -> None:
         self.embedded_texts: list[str] = []
-        self.multimodal_documents: list[dict[str, object]] = []
-        self.multimodal_queries: list[dict[str, object]] = []
+        self.multimodal_documents: list[dict[str, str]] = []
+        self.multimodal_queries: list[dict[str, str]] = []
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         self.embedded_texts.extend(texts)
         return [[float(len(text))] for text in texts]
 
-    def embed_multimodal_documents(self, multimodel_documents: list[dict[str, object]]) -> list[list[float]]:
+    def embed_multimodal_documents(self, multimodel_documents: list[dict[str, str]]) -> list[list[float]]:
         self.multimodal_documents.extend(multimodel_documents)
-        return [[float(len(str(document["content"])))] for document in multimodel_documents]
+        return [[float(len(document["content"]))] for document in multimodel_documents]
 
     def embed_query(self, text: str) -> list[float]:
         return [float(len(text))]
 
-    def embed_multimodal_query(self, multimodel_document: dict[str, object]) -> list[float]:
+    def embed_multimodal_query(self, multimodel_document: dict[str, str]) -> list[float]:
         self.multimodal_queries.append(multimodel_document)
-        return [float(len(str(multimodel_document["content"])))]
+        return [float(len(multimodel_document["content"]))]
 
 
 class _Unset:
@@ -188,7 +241,10 @@ def local_storage(vector_factory_module: types.ModuleType, tmp_path: Path) -> It
     previous state is restored afterwards.
     """
     storage: Storage = vector_factory_module.storage
-    previous_runner = storage.storage_runner if "storage_runner" in vars(storage) else None
+    try:
+        previous_runner: BaseStorage | None = storage.storage_runner
+    except AttributeError:
+        previous_runner = None
     storage.storage_runner = OpenDALStorage(scheme="fs", root=str(tmp_path))
     try:
         yield storage
@@ -482,7 +538,7 @@ def test_create_batches_texts_and_skips_empty_input(vector_factory_module: types
     vector.create(texts=docs, trace_id="trace-1")
 
     assert [len(batch) for batch in backend.batches] == [1000, 1]
-    assert backend.write_options == [{"trace_id": "trace-1"}, {"trace_id": "trace-1"}]
+    assert backend.write_options == [_WriteOptions(trace_id="trace-1"), _WriteOptions(trace_id="trace-1")]
     assert set(backend.stored) == {f"id-{i}" for i in range(1001)}
 
     vector.create(texts=None)
@@ -525,7 +581,7 @@ def test_create_skips_empty_text_documents_before_embedding(vector_factory_modul
 
     assert embeddings.embedded_texts == ["foo", "bar"]
     assert backend.stored == {"id-1": (docs[0], [3.0]), "id-2": (docs[3], [3.0])}
-    assert backend.write_options == [{"request_id": "r-1"}]
+    assert backend.write_options == [_WriteOptions(request_id="r-1")]
 
     vector.create(texts=[docs[1], docs[2]])
     assert embeddings.embedded_texts == ["foo", "bar"]
@@ -582,7 +638,7 @@ def test_create_multimodal_filters_missing_uploads(
     stored_document, stored_vector = backend.stored[upload_file.id]
     assert stored_document.metadata["document_id"] == upload_file.id
     assert stored_vector == [float(len(file_base64))]
-    assert backend.write_options == [{"request_id": "r-1"}]
+    assert backend.write_options == [_WriteOptions(request_id="r-1")]
     assert docs[0].metadata["document_id"] == "logical-document"
 
     vector.create_multimodal(file_documents=None)
@@ -744,7 +800,7 @@ def test_add_texts_with_optional_duplicate_check(vector_factory_module: types.Mo
 
     assert embeddings.embedded_texts == ["a"]
     assert backend.stored == {"id-1": (docs[0], [1.0]), "id-2": (docs[1], [0.5])}
-    assert backend.write_options[-1] == {"duplicate_check": True, "flag": True}
+    assert backend.write_options[-1] == _WriteOptions(duplicate_check=True, flag=True)
 
     vector.add_texts(docs, duplicate_check=False)
 
@@ -766,7 +822,7 @@ def test_add_texts_skips_empty_text_documents(vector_factory_module: types.Modul
 
     assert embeddings.embedded_texts == ["keep"]
     assert backend.stored == {"id-1": (docs[0], [4.0])}
-    assert backend.write_options == [{"source": "api"}]
+    assert backend.write_options == [_WriteOptions(source="api")]
 
     vector.add_texts([docs[1]])
     assert embeddings.embedded_texts == ["keep"]
