@@ -15,6 +15,7 @@ from extensions.ext_storage import storage
 from models.dataset import Dataset, Document
 from models.model import UploadFile
 from services.knowledge.entities.resource_scope import DatasetRef
+from services.knowledge.segments.adapters import publish_segment_import_result
 from services.knowledge.segments.application import SegmentImportExecutionError
 from services.knowledge.segments.contracts import SegmentImportIssue, SegmentImportResult
 
@@ -34,12 +35,7 @@ def batch_create_segment_to_index_task(
     """Import an admitted upload and publish its row counts and diagnostics before its terminal status."""
     logger.info("Start batch create segment jobId: %s", job_id)
     start_at = time.perf_counter()
-    cache_key = f"segment_batch_import_{job_id}"
-
-    def publish(result: SegmentImportResult) -> None:
-        """Make diagnostics readable before exposing completion to existing polling clients."""
-        redis_client.setex(f"{cache_key}_result", 600, result.model_dump_json())
-        redis_client.setex(cache_key, 600, "completed" if result.success_count else "error")
+    dataset_ref = DatasetRef(tenant_id, dataset_id)
 
     with session_factory.create_session() as session:
         try:
@@ -73,7 +69,9 @@ def batch_create_segment_to_index_task(
         except Exception:
             logger.exception("Could not load resources for segment CSV job %s", job_id)
             issue = SegmentImportIssue(row=None, message="The dataset, document or uploaded file is unavailable.")
-            publish(SegmentImportResult(success_count=0, failed_count=0, errors=(issue,)))
+            publish_segment_import_result(
+                redis_client, job_id, dataset_ref, SegmentImportResult(success_count=0, failed_count=0, errors=(issue,))
+            )
             return
 
     from extensions.ext_application_services import application_services
@@ -86,17 +84,19 @@ def batch_create_segment_to_index_task(
             csv.field_size_limit(max(csv.field_size_limit(), file_path.stat().st_size))
             with file_path.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as lines:
                 result = application_services().knowledge.segments.import_segments(
-                    DatasetRef(tenant_id, dataset_id).document(document_id), actor_id=user_id, lines=lines
+                    dataset_ref.document(document_id), actor_id=user_id, lines=lines
                 )
     except SegmentImportExecutionError as error:
-        publish(error.result)
+        publish_segment_import_result(redis_client, job_id, dataset_ref, error.result)
         raise
     except Exception:
         issue = SegmentImportIssue(row=None, message="Could not read the uploaded CSV or access the document.")
-        publish(SegmentImportResult(success_count=0, failed_count=0, errors=(issue,)))
+        publish_segment_import_result(
+            redis_client, job_id, dataset_ref, SegmentImportResult(success_count=0, failed_count=0, errors=(issue,))
+        )
         raise
 
-    publish(result)
+    publish_segment_import_result(redis_client, job_id, dataset_ref, result)
     logger.info(
         "Finished segment CSV job %s in %.3fs (%d imported, %d failed)",
         job_id,

@@ -144,6 +144,7 @@ def test_batch_create_segment_to_index_task_validates_scope_and_indexes_committe
     finally:
         event.remove(sqlite_engine, "before_cursor_execute", count_max_position_query)
 
+    set_status.assert_any_call(f"segment_batch_import_{job_id}_dataset_{tenant_id}", 600, dataset.id)
     if foreign_owner is not None:
         download.assert_not_called()
         services.assert_not_called()

@@ -935,9 +935,15 @@ def test_redis_state_uses_existing_keys_and_decodes_status() -> None:
     state = RedisSegmentIndexingState(redis, locks=locks)
 
     assert state.is_document_indexing("document-1") is True
-    state.set_batch_waiting("job-1")
+    state.set_batch_waiting("job-1", DatasetRef("workspace-1", "dataset-1"))
     assert state.get_batch_status("job-1") == SegmentBatchImport("job-1", "completed")
     assert state.get_batch_status("job-2") == SegmentBatchImport("job-2", "completed", report)
+    redis.get.side_effect = [b"dataset-1", None]
+    assert state.get_batch_dataset_id("workspace-1", "job-1") == "dataset-1"
+    assert state.get_batch_dataset_id("workspace-2", "job-1") is None
+    redis.setex.assert_called_once_with("segment_batch_import_job-1_dataset_workspace-1", 86_400, "dataset-1")
+    redis.get.assert_any_call("segment_batch_import_job-1_dataset_workspace-1")
+    redis.get.assert_any_call("segment_batch_import_job-1_dataset_workspace-2")
     redis.get.assert_any_call("document_document-1_indexing")
     redis.set.assert_called_once_with("segment_batch_import_job-1", "waiting", nx=True, ex=86_400)
 
@@ -1599,6 +1605,8 @@ def test_child_query_escapes_wildcards_and_enforces_complete_scope(
         ('segment content\r\n""\r\n', [], 1, 2, "Content is empty"),
         ("segment content\r\n\udcff\udcfe\udc80\r\n", [], 1, 2, "UTF-8"),
         ('segment content\r\n"valid\nchunk"\r\n""\r\nlast\r\n', ["valid\nchunk", "last"], 1, 4, "Content is empty"),
+        (' \t\r\ncontent\r\n\r\n"one\r\n   \r\ntwo"\r\n \t\r\n""\r\n', ["one\r\n   \r\ntwo"], 1, 8, "Content is empty"),
+        ("content\nfirst\nbad\x00text\nlast\n", ["first", "last"], 1, 3, "NUL"),
         ('content\n"unterminated', [], 1, 2, "Invalid CSV"),
     ],
 )

@@ -4,6 +4,7 @@ import csv
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
+from itertools import chain
 
 from services.knowledge.entities.segments import SegmentUpdateArgs
 from services.knowledge.segments.contracts import SegmentImportIssue
@@ -30,20 +31,26 @@ class PreparedSegmentImport:
 
 def _records(lines: Iterable[str]) -> Iterator[tuple[int, list[str] | SegmentImportIssue]]:
     """Read UTF-8 lines decoded with surrogateescape. Report each record's first physical line."""
-    reader = csv.reader(lines, strict=True)
-    while True:
-        start = reader.line_num + 1
-        try:
-            cells = next(reader)
-        except StopIteration:
-            return
-        except csv.Error as error:
-            yield start, SegmentImportIssue(row=start, message=f"Invalid CSV: {error}.")
+    remaining = iter(lines)
+    line_number = 1
+    for first_line in remaining:
+        start = line_number
+        if not first_line or first_line.isspace():
+            line_number += 1
         else:
-            if any(_INVALID_UTF8.search(cell) for cell in cells):
-                yield start, SegmentImportIssue(row=start, message="Invalid UTF-8. Save the CSV as UTF-8.")
+            # Only skip whitespace at a record boundary. The reader consumes any
+            # continuation lines itself, including blank lines inside quoted fields.
+            reader = csv.reader(chain((first_line,), remaining), strict=True)
+            try:
+                cells = next(reader)
+            except csv.Error as error:
+                yield start, SegmentImportIssue(row=start, message=f"Invalid CSV: {error}.")
             else:
-                yield start, cells
+                if any(_INVALID_UTF8.search(cell) for cell in cells):
+                    yield start, SegmentImportIssue(row=start, message="Invalid UTF-8. Save the CSV as UTF-8.")
+                else:
+                    yield start, cells
+            line_number += reader.line_num
 
 
 def prepare_segment_csv(
@@ -53,7 +60,7 @@ def prepare_segment_csv(
     batch = PreparedSegmentImport()
     records = _records(lines)
     # Templates have localized headers. Keep the existing positional column contract.
-    header_line, header = next(((line, cells) for line, cells in records if cells), (1, None))
+    header_line, header = next(records, (1, None))
     if header is None:
         batch.errors.append(SegmentImportIssue(row=None, message="The CSV file is empty."))
         return batch
@@ -74,6 +81,8 @@ def prepare_segment_csv(
             batch.reject(record)
         elif len(record) > len(header):
             batch.reject(SegmentImportIssue(row=line, message="More columns than the CSV header."))
+        elif any("\x00" in cell for cell in record[: 2 if qa else 1]):
+            batch.reject(SegmentImportIssue(row=line, message="Segment text cannot contain a NUL character."))
         else:
             values = {"content": record[0] if record else ""}
             if qa:

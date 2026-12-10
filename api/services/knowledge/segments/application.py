@@ -13,7 +13,7 @@ from uuid import uuid4
 from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
 from services.errors.file import UploadFileReferenceNotFoundError
-from services.knowledge.dataset_access import DatasetAccess, DatasetAccessDeniedError
+from services.knowledge.dataset_access import DatasetAccess, DatasetAccessDeniedError, DatasetNotFoundError
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef, SegmentRef
 from services.knowledge.entities.segments import (
     ChildChunkRecord,
@@ -176,7 +176,9 @@ class SegmentIndexingState(Protocol):
 
     def is_document_indexing(self, document_id: str) -> bool: ...
 
-    def set_batch_waiting(self, job_id: str) -> None: ...
+    def set_batch_waiting(self, job_id: str, dataset: DatasetRef) -> None: ...
+
+    def get_batch_dataset_id(self, workspace_id: str, job_id: str) -> str | None: ...
 
     def get_batch_status(self, job_id: str) -> SegmentBatchImport | None: ...
 
@@ -555,7 +557,7 @@ class DatasetSegmentApplicationService:
 
         job_id = self._job_id_factory()
         try:
-            self._indexing_state.set_batch_waiting(job_id)
+            self._indexing_state.set_batch_waiting(job_id, scope.document.ref.dataset)
             self._batch_dispatcher.dispatch(
                 job_id=job_id,
                 upload_file_id=upload_file_id,
@@ -568,8 +570,21 @@ class DatasetSegmentApplicationService:
             raise SegmentBatchImportDispatchError(str(error)) from error
         return SegmentBatchImport(job_id=job_id, job_status="waiting")
 
-    def get_batch_import_status(self, job_id: str) -> SegmentBatchImport:
-        """Return the cached job and any terminal report, or raise when the job has expired."""
+    def get_batch_import_dataset_id(self, workspace_id: str, job_id: str) -> str | None:
+        """Resolve the job's dataset for resource admission. Unscoped and expired jobs have no owner."""
+        return self._indexing_state.get_batch_dataset_id(workspace_id, job_id)
+
+    def get_batch_import_status(self, context: RequestContext, job_id: str) -> SegmentBatchImport:
+        """Read a job only after checking its workspace and the caller's current dataset visibility."""
+        dataset_id = self.get_batch_import_dataset_id(context.active_workspace_id, job_id)
+        if dataset_id is None:
+            raise SegmentBatchImportNotFoundError("The job does not exist.")
+        try:
+            self._dataset_access.require_accessible(context, dataset_id)
+        except DatasetNotFoundError as error:
+            raise SegmentBatchImportNotFoundError("The job does not exist.") from error
+        except DatasetAccessDeniedError as error:
+            raise SegmentPermissionDeniedError(str(error)) from error
         status = self._indexing_state.get_batch_status(job_id)
         if status is None:
             raise SegmentBatchImportNotFoundError("The job does not exist.")
