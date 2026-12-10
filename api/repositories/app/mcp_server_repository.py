@@ -5,11 +5,10 @@ from typing import override
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, load_only, sessionmaker
 
-from models.enums import AppStatus
 from models.model import App, AppMCPServer
-from repositories.app.console_visibility import console_visible_condition
+from repositories.app.console_visibility import resolve_console_app
 from services.app.mcp_server_service import (
     AppMCPServerAlreadyExistsError,
     AppMCPServerDraft,
@@ -31,17 +30,13 @@ class AppMCPServerRepository(AppMCPServerStore):
     @override
     def find_app(self, *, workspace_id: str, app_id: str) -> PublishedApp | None:
         with self._session_factory() as session:
-            row = session.execute(
-                select(App.name, App.description)
-                .where(
-                    App.id == app_id,
-                    App.tenant_id == workspace_id,
-                    App.status == AppStatus.NORMAL,
-                    console_visible_condition(),
-                )
-                .limit(1)
-            ).one_or_none()
-        return PublishedApp(name=row.name, description=row.description or "") if row is not None else None
+            app = resolve_console_app(
+                session,
+                select(App).options(load_only(App.name, App.description)),
+                workspace_id=workspace_id,
+                app_id=app_id,
+            )
+            return PublishedApp(name=app.name, description=app.description or "") if app is not None else None
 
     @override
     def find_server(self, *, workspace_id: str, app_id: str) -> AppMCPServerRecord | None:

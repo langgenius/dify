@@ -8,7 +8,7 @@ from werkzeug.exceptions import Forbidden
 from controllers.common.rbac import PlainApp, RBACCheck, Workspace
 from controllers.common.schema import register_enum_models, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.app.error import AppNotFoundError, DraftWorkflowNotSync
+from controllers.console.app.error import AppNotFoundError, AppQuotaDisabledError, DraftWorkflowNotSync
 from controllers.console.explore.error import RecommendedAppNotFoundError as RecommendedAppNotFoundHttpError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, validate_request
@@ -23,7 +23,7 @@ from services.agent.errors import (
     RosterAgentPackageResourceUnavailableError,
     RosterAgentPackageTooLargeError,
 )
-from services.app.console_service import ConsoleAppNotFoundError
+from services.app.console_service import ConsoleAppNotFoundError, ConsoleResourceQuotaDisabledError
 from services.entities.dsl_entities import AppImportParams, CheckDependenciesResult, Import, ImportStatus
 from services.errors.app import DraftChangedError
 from services.errors.base import NoPermissionError
@@ -141,13 +141,14 @@ class AppImportCheckDependenciesApi(Resource):
         console_ns.models[CheckDependenciesResult.__name__],
     )
     @console_account_admission(
-        workspace_quota_target="app_id",
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())],
     )
     def get(self, context: RequestContext, app_id: str):
         try:
             result = application_services().apps.console.check_import_dependencies(context, app_id)
+        except ConsoleResourceQuotaDisabledError as exc:
+            raise AppQuotaDisabledError() from exc
         except ConsoleAppNotFoundError as exc:
             raise AppNotFoundError() from exc
         return result.model_dump(mode="json"), HTTPStatus.OK

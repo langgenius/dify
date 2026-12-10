@@ -3,7 +3,6 @@ from decimal import Decimal
 from http import HTTPStatus
 from uuid import UUID
 
-from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 
 from controllers.common.errors import InvalidArgumentError
@@ -11,6 +10,7 @@ from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import AppNotFoundError
+from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, model_validate
 from extensions.ext_application_services import application_services
@@ -21,7 +21,6 @@ from libs.helper import dump_response
 from libs.login import current_account_with_tenant
 from machinery.context import RequestContext
 from models.model import AppMode
-from services.app.console_service import ConsoleAppNotFoundError
 
 
 class StatisticTimeRangeQuery(BaseModel):
@@ -153,7 +152,7 @@ def _resolve_statistic_time_range(
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/daily-messages")
-class DailyMessageStatistic(Resource):
+class DailyMessageStatistic(ConsoleAppResource):
     @console_ns.doc("get_daily_message_statistics")
     @console_ns.doc(description="Get daily message statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
@@ -164,17 +163,13 @@ class DailyMessageStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
-        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(StatisticTimeRangeQuery)
     def get(
         self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
     ) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(request_context, str(app_id))
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
+        app = application_services().apps.console.get_reference(request_context, str(app_id))
         start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
         response_data = application_services().app_statistics.get_daily_messages(
             app_id=app.id,
@@ -187,7 +182,7 @@ class DailyMessageStatistic(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/daily-conversations")
-class DailyConversationStatistic(Resource):
+class DailyConversationStatistic(ConsoleAppResource):
     @console_ns.doc("get_daily_conversation_statistics")
     @console_ns.doc(description="Get daily conversation statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
@@ -198,17 +193,13 @@ class DailyConversationStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
-        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(StatisticTimeRangeQuery)
     def get(
         self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
     ) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(request_context, str(app_id))
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
+        app = application_services().apps.console.get_reference(request_context, str(app_id))
         start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
         response_data = application_services().app_statistics.get_daily_conversations(
             app_id=app.id,
@@ -221,7 +212,7 @@ class DailyConversationStatistic(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/daily-end-users")
-class DailyTerminalsStatistic(Resource):
+class DailyTerminalsStatistic(ConsoleAppResource):
     @console_ns.doc("get_daily_terminals_statistics")
     @console_ns.doc(description="Get daily terminal/end-user statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
@@ -232,17 +223,13 @@ class DailyTerminalsStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
-        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(StatisticTimeRangeQuery)
     def get(
         self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
     ) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(request_context, str(app_id))
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
+        app = application_services().apps.console.get_reference(request_context, str(app_id))
         start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
         response_data = application_services().app_statistics.get_daily_terminals(
             app_id=app.id,
@@ -255,7 +242,7 @@ class DailyTerminalsStatistic(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/token-costs")
-class DailyTokenCostStatistic(Resource):
+class DailyTokenCostStatistic(ConsoleAppResource):
     @console_ns.doc("get_daily_token_cost_statistics")
     @console_ns.doc(description="Get daily token cost statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
@@ -266,17 +253,13 @@ class DailyTokenCostStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
-        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(StatisticTimeRangeQuery)
     def get(
         self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
     ) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(request_context, str(app_id))
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
+        app = application_services().apps.console.get_reference(request_context, str(app_id))
         start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
         response_data = application_services().app_statistics.get_daily_token_costs(
             app_id=app.id,
@@ -289,7 +272,7 @@ class DailyTokenCostStatistic(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/average-session-interactions")
-class AverageSessionInteractionStatistic(Resource):
+class AverageSessionInteractionStatistic(ConsoleAppResource):
     @console_ns.doc("get_average_session_interaction_statistics")
     @console_ns.doc(description="Get average session interaction statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
@@ -300,17 +283,13 @@ class AverageSessionInteractionStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
-        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(StatisticTimeRangeQuery)
     def get(
         self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
     ) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(request_context, str(app_id))
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
+        app = application_services().apps.console.get_reference(request_context, str(app_id))
         supported_modes = (AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT)
         if app.mode not in supported_modes:
             mode_values = {mode.value for mode in supported_modes}
@@ -327,7 +306,7 @@ class AverageSessionInteractionStatistic(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/user-satisfaction-rate")
-class UserSatisfactionRateStatistic(Resource):
+class UserSatisfactionRateStatistic(ConsoleAppResource):
     @console_ns.doc("get_user_satisfaction_rate_statistics")
     @console_ns.doc(description="Get user satisfaction rate statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
@@ -338,17 +317,13 @@ class UserSatisfactionRateStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
-        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(StatisticTimeRangeQuery)
     def get(
         self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
     ) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(request_context, str(app_id))
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
+        app = application_services().apps.console.get_reference(request_context, str(app_id))
         start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
         response_data = application_services().app_statistics.get_user_satisfaction_rates(
             app_id=app.id,
@@ -361,7 +336,7 @@ class UserSatisfactionRateStatistic(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/average-response-time")
-class AverageResponseTimeStatistic(Resource):
+class AverageResponseTimeStatistic(ConsoleAppResource):
     @console_ns.doc("get_average_response_time_statistics")
     @console_ns.doc(description="Get average response time statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
@@ -372,17 +347,13 @@ class AverageResponseTimeStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
-        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(StatisticTimeRangeQuery)
     def get(
         self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
     ) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(request_context, str(app_id))
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
+        app = application_services().apps.console.get_reference(request_context, str(app_id))
         supported_modes = (AppMode.COMPLETION,)
         if app.mode not in supported_modes:
             mode_values = {mode.value for mode in supported_modes}
@@ -399,7 +370,7 @@ class AverageResponseTimeStatistic(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/statistics/tokens-per-second")
-class TokensPerSecondStatistic(Resource):
+class TokensPerSecondStatistic(ConsoleAppResource):
     @console_ns.doc("get_tokens_per_second_statistics")
     @console_ns.doc(description="Get tokens per second statistics for an application")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(StatisticTimeRangeQuery)})
@@ -410,17 +381,13 @@ class TokensPerSecondStatistic(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
-        workspace_quota_target="app_id",
         rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())],
     )
     @model_validate(StatisticTimeRangeQuery)
     def get(
         self, req_data: StatisticTimeRangeQuery, request_context: RequestContext, app_id: UUID
     ) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(request_context, str(app_id))
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
+        app = application_services().apps.console.get_reference(request_context, str(app_id))
         start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
         response_data = application_services().app_statistics.get_tokens_per_second(
             app_id=app.id,

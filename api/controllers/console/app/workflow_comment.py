@@ -3,13 +3,13 @@ from contextlib import contextmanager
 from datetime import datetime
 from uuid import UUID
 
-from flask_restx import Resource
 from pydantic import BaseModel, Field, computed_field, field_validator
 
 from controllers.common.errors import ForbiddenError, InvalidArgumentError, NotFoundError
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import AppNotFoundError
+from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
 from enums.account import TenantAccountRole
@@ -236,7 +236,7 @@ def _translate_errors() -> Generator[None]:
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow/comments")
-class WorkflowCommentListApi(Resource):
+class WorkflowCommentListApi(ConsoleAppResource):
     """API for listing and creating workflow comments."""
 
     @error_responses(AppNotFoundError, ForbiddenError)
@@ -244,7 +244,7 @@ class WorkflowCommentListApi(Resource):
     @console_ns.doc(description="Get all comments for a workflow")
     @console_ns.doc(params={"app_id": "Application ID"})
     @console_ns.response(200, "Comments retrieved successfully", console_ns.models[WorkflowCommentBasicList.__name__])
-    @console_account_admission(workspace_quota_target="app_id")
+    @console_account_admission()
     def get(self, request_context: RequestContext, app_id: UUID):
         """Get all comments for a workflow."""
         with _translate_errors():
@@ -257,7 +257,7 @@ class WorkflowCommentListApi(Resource):
     @console_ns.doc(params={"app_id": "Application ID"})
     @console_ns.expect(console_ns.models[WorkflowCommentCreatePayload.__name__])
     @console_ns.response(201, "Comment created successfully", console_ns.models[WorkflowCommentCreate.__name__])
-    @console_account_admission(workspace_quota_target="app_id", allowed_roles=_EDIT_ROLES)
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     @model_validate(WorkflowCommentCreatePayload)
     def post(self, req_data: WorkflowCommentCreatePayload, request_context: RequestContext, app_id: UUID):
         """Create a new workflow comment."""
@@ -276,7 +276,7 @@ class WorkflowCommentListApi(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow/comments/<string:comment_id>")
-class WorkflowCommentDetailApi(Resource):
+class WorkflowCommentDetailApi(ConsoleAppResource):
     """API for managing individual workflow comments."""
 
     @error_responses(AppNotFoundError, ForbiddenError)
@@ -284,7 +284,7 @@ class WorkflowCommentDetailApi(Resource):
     @console_ns.doc(description="Get a specific workflow comment")
     @console_ns.doc(params={"app_id": "Application ID", "comment_id": "Comment ID"})
     @console_ns.response(200, "Comment retrieved successfully", console_ns.models[WorkflowCommentDetail.__name__])
-    @console_account_admission(workspace_quota_target="app_id")
+    @console_account_admission()
     def get(self, request_context: RequestContext, app_id: UUID, comment_id: str):
         """Get a specific workflow comment."""
         with _translate_errors():
@@ -297,7 +297,7 @@ class WorkflowCommentDetailApi(Resource):
     @console_ns.doc(params={"app_id": "Application ID", "comment_id": "Comment ID"})
     @console_ns.expect(console_ns.models[WorkflowCommentUpdatePayload.__name__])
     @console_ns.response(200, "Comment updated successfully", console_ns.models[WorkflowCommentUpdate.__name__])
-    @console_account_admission(workspace_quota_target="app_id", allowed_roles=_EDIT_ROLES)
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     @model_validate(WorkflowCommentUpdatePayload)
     def put(
         self,
@@ -327,7 +327,7 @@ class WorkflowCommentDetailApi(Resource):
     @console_ns.doc(description="Delete a workflow comment")
     @console_ns.doc(params={"app_id": "Application ID", "comment_id": "Comment ID"})
     @console_ns.response(204, "Comment deleted successfully")
-    @console_account_admission(workspace_quota_target="app_id", allowed_roles=_EDIT_ROLES)
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     def delete(self, request_context: RequestContext, app_id: UUID, comment_id: str):
         """Delete a workflow comment."""
         with _translate_errors():
@@ -336,7 +336,7 @@ class WorkflowCommentDetailApi(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow/comments/<string:comment_id>/resolve")
-class WorkflowCommentResolveApi(Resource):
+class WorkflowCommentResolveApi(ConsoleAppResource):
     """API for resolving and reopening workflow comments."""
 
     @error_responses(AppNotFoundError, ForbiddenError)
@@ -344,7 +344,7 @@ class WorkflowCommentResolveApi(Resource):
     @console_ns.doc(description="Resolve a workflow comment")
     @console_ns.doc(params={"app_id": "Application ID", "comment_id": "Comment ID"})
     @console_ns.response(200, "Comment resolved successfully", console_ns.models[WorkflowCommentResolve.__name__])
-    @console_account_admission(workspace_quota_target="app_id", allowed_roles=_EDIT_ROLES)
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     def post(self, request_context: RequestContext, app_id: UUID, comment_id: str):
         """Resolve a workflow comment."""
         with _translate_errors():
@@ -353,7 +353,7 @@ class WorkflowCommentResolveApi(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow/comments/<string:comment_id>/replies")
-class WorkflowCommentReplyApi(Resource):
+class WorkflowCommentReplyApi(ConsoleAppResource):
     """API for managing comment replies."""
 
     @error_responses(AppNotFoundError, ForbiddenError)
@@ -362,7 +362,7 @@ class WorkflowCommentReplyApi(Resource):
     @console_ns.doc(params={"app_id": "Application ID", "comment_id": "Comment ID"})
     @console_ns.expect(console_ns.models[WorkflowCommentReplyPayload.__name__])
     @console_ns.response(201, "Reply created successfully", console_ns.models[WorkflowCommentReplyCreate.__name__])
-    @console_account_admission(workspace_quota_target="app_id", allowed_roles=_EDIT_ROLES)
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     @model_validate(WorkflowCommentReplyPayload)
     def post(
         self,
@@ -386,7 +386,7 @@ class WorkflowCommentReplyApi(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow/comments/<string:comment_id>/replies/<string:reply_id>")
-class WorkflowCommentReplyDetailApi(Resource):
+class WorkflowCommentReplyDetailApi(ConsoleAppResource):
     """API for managing individual comment replies."""
 
     @error_responses(AppNotFoundError, ForbiddenError)
@@ -395,7 +395,7 @@ class WorkflowCommentReplyDetailApi(Resource):
     @console_ns.doc(params={"app_id": "Application ID", "comment_id": "Comment ID", "reply_id": "Reply ID"})
     @console_ns.expect(console_ns.models[WorkflowCommentReplyPayload.__name__])
     @console_ns.response(200, "Reply updated successfully", console_ns.models[WorkflowCommentReplyUpdate.__name__])
-    @console_account_admission(workspace_quota_target="app_id", allowed_roles=_EDIT_ROLES)
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     @model_validate(WorkflowCommentReplyPayload)
     def put(
         self,
@@ -424,7 +424,7 @@ class WorkflowCommentReplyDetailApi(Resource):
     @console_ns.doc(description="Delete a comment reply")
     @console_ns.doc(params={"app_id": "Application ID", "comment_id": "Comment ID", "reply_id": "Reply ID"})
     @console_ns.response(204, "Reply deleted successfully")
-    @console_account_admission(workspace_quota_target="app_id", allowed_roles=_EDIT_ROLES)
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     def delete(self, request_context: RequestContext, app_id: UUID, comment_id: str, reply_id: str):
         """Delete a comment reply."""
         with _translate_errors():
@@ -433,7 +433,7 @@ class WorkflowCommentReplyDetailApi(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow/comments/mention-users")
-class WorkflowCommentMentionUsersApi(Resource):
+class WorkflowCommentMentionUsersApi(ConsoleAppResource):
     """API for getting mentionable users for workflow comments."""
 
     @error_responses(AppNotFoundError, ForbiddenError)
@@ -443,7 +443,7 @@ class WorkflowCommentMentionUsersApi(Resource):
     @console_ns.response(
         200, "Mentionable users retrieved successfully", console_ns.models[WorkflowCommentMentionUsersPayload.__name__]
     )
-    @console_account_admission(workspace_quota_target="app_id")
+    @console_account_admission()
     def get(self, request_context: RequestContext, app_id: UUID):
         """Get all users in current tenant for mentions."""
         services = application_services()

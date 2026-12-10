@@ -23,6 +23,7 @@ from models.account import Account, TenantAccountRole
 from models.model import AppMode
 from repositories.app.workflow_comment_repository import WorkflowCommentRepository
 from services.app import workflow_comment_mention_gateway
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.app.workflow_comment_errors import (
     WorkflowCommentNotFoundError,
     WorkflowCommentPermissionError,
@@ -37,7 +38,11 @@ from services.app.workflow_comment_service import (
     WorkflowCommentService,
 )
 from tests.helpers.unit.model_factories import make_account, make_app
-from tests.helpers.unit.repositories.app.console_visibility import UNADDRESSABLE_IN_WORKSPACE, MakeUnaddressable
+from tests.helpers.unit.repositories.app.console_visibility import (
+    UNADDRESSABLE_IN_WORKSPACE,
+    MakeUnaddressable,
+    disable,
+)
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"
 OTHER_TENANT_ID = "11111111-1111-1111-1111-111111111112"
@@ -171,7 +176,11 @@ def test_app_exists_hides_unaddressable_apps(
     with sqlite_session_factory.begin() as session:
         make_unaddressable(session, APP_ID)
 
-    assert not repository.app_exists(workspace_id=TENANT_ID, app_id=APP_ID)
+    if make_unaddressable is disable:
+        with pytest.raises(ConsoleResourceQuotaDisabledError):
+            repository.app_exists(workspace_id=TENANT_ID, app_id=APP_ID)
+    else:
+        assert not repository.app_exists(workspace_id=TENANT_ID, app_id=APP_ID)
 
 
 def test_list_comments_resolves_accounts_and_participants(

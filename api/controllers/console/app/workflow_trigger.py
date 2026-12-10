@@ -3,7 +3,6 @@ from datetime import datetime
 from http import HTTPStatus
 from uuid import UUID
 
-from flask_restx import Resource
 from pydantic import BaseModel, field_validator
 
 from configs import dify_config
@@ -11,6 +10,7 @@ from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import AppNotFoundError, AppTriggerNotFoundError, WebhookTriggerNotFoundError
+from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, model_validate
 from enums.account import TenantAccountRole
@@ -21,7 +21,6 @@ from libs.helper import dump_response
 from machinery.context import RequestContext
 from models.enums import AppTriggerType
 from models.utils.trigger_endpoint import generate_webhook_trigger_endpoint
-from services.app.console_service import ConsoleAppNotFoundError
 from services.trigger.app_trigger_store import (
     AppTriggerNotFoundError as AppTriggerMissing,
 )
@@ -103,20 +102,16 @@ def _with_trigger_icon(trigger: AppTriggerRecord) -> dict[str, object]:
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/triggers/webhook")
-class WebhookTriggerApi(Resource):
+class WebhookTriggerApi(ConsoleAppResource):
     @error_responses(AppNotFoundError, WebhookTriggerNotFoundError)
     @console_ns.doc(params=query_params_from_model(WebhookTriggerQuery))
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[WebhookTriggerResponse.__name__])
-    @console_account_admission(
-        workspace_quota_target="app_id", rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())]
-    )
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())])
     @model_validate(WebhookTriggerQuery)
     def get(self, req_data: WebhookTriggerQuery, context: RequestContext, app_id: UUID) -> dict[str, object]:
         """Get webhook trigger for a node"""
         try:
             webhook = application_services().apps.triggers.get_webhook(context, str(app_id), req_data.node_id)
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError(str(error)) from error
         except WebhookTriggerMissing as error:
             raise WebhookTriggerNotFoundError(str(error)) from error
         return dump_response(
@@ -130,30 +125,24 @@ class WebhookTriggerApi(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/triggers")
-class AppTriggersApi(Resource):
+class AppTriggersApi(ConsoleAppResource):
     @error_responses(AppNotFoundError)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[WorkflowTriggerListResponse.__name__])
-    @console_account_admission(
-        workspace_quota_target="app_id", rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())]
-    )
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())])
     def get(self, context: RequestContext, app_id: UUID) -> dict[str, object]:
         """Get app triggers list"""
-        try:
-            triggers = application_services().apps.triggers.list_triggers(context, str(app_id))
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError(str(error)) from error
+        triggers = application_services().apps.triggers.list_triggers(context, str(app_id))
         return dump_response(
             WorkflowTriggerListResponse, {"data": [_with_trigger_icon(trigger) for trigger in triggers]}
         )
 
 
 @console_ns.route("/apps/<uuid:app_id>/trigger-enable")
-class AppTriggerEnableApi(Resource):
+class AppTriggerEnableApi(ConsoleAppResource):
     @error_responses(AppNotFoundError, AppTriggerNotFoundError)
     @console_ns.expect(console_ns.models[ParserEnable.__name__])
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[WorkflowTriggerResponse.__name__])
     @console_account_admission(
-        workspace_quota_target="app_id",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
     )
@@ -164,8 +153,6 @@ class AppTriggerEnableApi(Resource):
             trigger = application_services().apps.triggers.set_enabled(
                 context, str(app_id), req_data.trigger_id, enabled=req_data.enable_trigger
             )
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError(str(error)) from error
         except AppTriggerMissing as error:
             raise AppTriggerNotFoundError(str(error)) from error
         return dump_response(WorkflowTriggerResponse, _with_trigger_icon(trigger))

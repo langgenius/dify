@@ -2,13 +2,14 @@ import datetime as _mcp_server_response_datetime
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime as _mcp_server_admission_datetime
+from functools import partial
 from inspect import unwrap
 from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
 from flask import Flask
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Conflict, Forbidden, NotFound, UnprocessableEntity
 
 from controllers.common.rbac import PlainApp, RBACCheck
@@ -26,11 +27,13 @@ from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
 from models.enums import AppStatus
+from repositories.app.mcp_server_repository import AppMCPServerRepository
 from services.app.mcp_server_service import (
     AppMCPServerAlreadyExistsError,
     AppMCPServerAppNotFoundError,
     AppMCPServerNotFoundError,
     AppMCPServerRecord,
+    AppMCPServerService,
     AppMCPServerStatus,
 )
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -65,20 +68,34 @@ def admission(method: Callable[..., object]) -> Callable[..., object]:
 class TestMcpServerAdmissionCases:
     @staticmethod
     @pytest.mark.parametrize("method", [AppMCPServerController.get, *MUTATIONS])
-    def test_quota_disabled_app_is_rejected_at_admission(
-        app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, method: Callable[..., object]
+    def test_disabled_app_is_rejected_by_the_mcp_operation(
+        app: Flask,
+        sqlite_session_factory: sessionmaker[Session],
+        monkeypatch: pytest.MonkeyPatch,
+        method: Callable[..., object],
     ) -> None:
         account = make_account(role=TenantAccountRole.OWNER)
         apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
         monkeypatch.setattr(
             flask_admission, "current_account_with_tenant", lambda: AccountWithTenant(account, "workspace")
         )
-        sqlite_session.add(
-            make_app(app_id=str(_MCP_SERVER_ADMISSION_APP_ID), tenant_id="workspace", status=AppStatus.DISABLED)
+        with sqlite_session_factory.begin() as session:
+            session.add(
+                make_app(app_id=str(_MCP_SERVER_ADMISSION_APP_ID), tenant_id="workspace", status=AppStatus.DISABLED)
+            )
+        servers = AppMCPServerService(servers=AppMCPServerRepository(session_factory=sqlite_session_factory))
+        monkeypatch.setattr(module, "application_services", lambda: SimpleNamespace(app_mcp_servers=servers))
+        resource = (
+            AppMCPServerRefreshController()
+            if method is AppMCPServerRefreshController.post
+            else AppMCPServerController()
         )
-        sqlite_session.commit()
-        with app.test_request_context(), pytest.raises(AppQuotaDisabledError) as error:
-            admission(method)(None, app_id=_MCP_SERVER_ADMISSION_APP_ID)
+        monkeypatch.setattr(resource, method.__name__, partial(admission(method), resource))
+        with (
+            app.test_request_context(method=method.__name__.upper(), json={"id": SERVER_ID, "parameters": {}}),
+            pytest.raises(AppQuotaDisabledError) as error,
+        ):
+            resource.dispatch_request(app_id=_MCP_SERVER_ADMISSION_APP_ID)
         assert error.value.code == 403
         assert error.value.error_code == "app_disabled"
 

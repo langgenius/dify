@@ -49,6 +49,7 @@ from models.skill import AgentSkillBinding
 from models.workflow import Workflow
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.app.availability import agent_quota_disabled, app_quota_disabled, available_app
+from repositories.app.console_visibility import resolve_console_app
 from repositories.app.response import app_record, app_summary
 from repositories.app_definition_query_repository import load_app_parameter_config
 from repositories.app_quota_repository import create_app_record
@@ -139,18 +140,12 @@ def find_console_app(session: Session, *, workspace_id: str, app_id: str, includ
 def require_console_app(
     session: Session, context: RequestContext, app_id: str, *, include_disabled: bool = False
 ) -> App:
-    workspace_id = context.active_workspace_id
-    app = find_console_app(session, workspace_id=workspace_id, app_id=app_id, include_disabled=include_disabled)
-    if app is not None:
-        return app
-    if include_disabled:
+    app = resolve_console_app(
+        session, select(App), workspace_id=context.active_workspace_id, app_id=app_id, include_disabled=include_disabled
+    )
+    if app is None:
         raise ConsoleAppNotFoundError("App not found")
-    if (
-        session.scalar(select(App.id).where(App.tenant_id == workspace_id, App.id == app_id, app_quota_disabled()))
-        is not None
-    ):
-        raise ConsoleResourceQuotaDisabledError("app")
-    raise ConsoleAppNotFoundError("App not found")
+    return app
 
 
 def console_app_actor(session: Session, context: RequestContext) -> Account:

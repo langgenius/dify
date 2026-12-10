@@ -3,7 +3,6 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 from werkzeug.exceptions import Conflict, NotFound
 
@@ -11,6 +10,7 @@ from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import AppNotFoundError
+from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, validate_request
 from extensions.ext_application_services import application_services
@@ -77,7 +77,7 @@ register_schema_models(console_ns, MCPServerCreatePayload, MCPServerUpdatePayloa
 
 
 @console_ns.route("/apps/<uuid:app_id>/server")
-class AppMCPServerController(Resource):
+class AppMCPServerController(ConsoleAppResource):
     @error_responses(AppNotFoundError)
     @console_ns.doc("get_app_mcp_server")
     @console_ns.doc(description="Get MCP server configuration for an application")
@@ -85,9 +85,7 @@ class AppMCPServerController(Resource):
     @console_ns.response(
         200, "MCP server configuration retrieved successfully", console_ns.models[AppMCPServerResponse.__name__]
     )
-    @console_account_admission(
-        workspace_quota_target="app_id", rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())]
-    )
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())])
     def get(self, request_context: RequestContext, app_id: UUID):
         try:
             server = application_services().app_mcp_servers.get(request_context, str(app_id))
@@ -107,11 +105,7 @@ class AppMCPServerController(Resource):
     )
     @console_ns.response(403, "Insufficient permissions")
     @console_ns.response(409, "MCP server already exists for this app")
-    @console_account_admission(
-        workspace_quota_target="app_id",
-        allowed_roles=_EDIT_ROLES,
-        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
-    )
+    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
     def post(self, request_context: RequestContext, app_id: UUID):
         payload = validate_request(MCPServerCreatePayload)
         try:
@@ -134,11 +128,7 @@ class AppMCPServerController(Resource):
     )
     @console_ns.response(403, "Insufficient permissions")
     @console_ns.response(404, "Server not found")
-    @console_account_admission(
-        workspace_quota_target="app_id",
-        allowed_roles=_EDIT_ROLES,
-        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
-    )
+    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
     def put(self, request_context: RequestContext, app_id: UUID):
         payload = validate_request(MCPServerUpdatePayload)
         try:
@@ -158,7 +148,7 @@ class AppMCPServerController(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/server/refresh")
-class AppMCPServerRefreshController(Resource):
+class AppMCPServerRefreshController(ConsoleAppResource):
     @error_responses(AppNotFoundError)
     @console_ns.doc("refresh_app_mcp_server")
     @console_ns.doc(description="Refresh MCP server configuration and regenerate server code")
@@ -166,11 +156,7 @@ class AppMCPServerRefreshController(Resource):
     @console_ns.response(200, "MCP server refreshed successfully", console_ns.models[AppMCPServerResponse.__name__])
     @console_ns.response(403, "Insufficient permissions")
     @console_ns.response(404, "Server not found")
-    @console_account_admission(
-        workspace_quota_target="app_id",
-        allowed_roles=_EDIT_ROLES,
-        rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
-    )
+    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
     def post(self, request_context: RequestContext, app_id: UUID):
         try:
             server = application_services().app_mcp_servers.refresh(request_context, str(app_id))
