@@ -273,3 +273,56 @@ func TestAdvanceToUTF8Boundary(t *testing.T) {
 		t.Errorf("expected 0, got %d", result)
 	}
 }
+
+func TestReadOutputWindowNonUTF8BytesAdvanceWithoutStalling(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "output.log")
+	// Latin-1 'é' (0xE9) followed by ASCII and a binary 0xFF byte.
+	raw := []byte{'c', 'a', 'f', 0xE9, ' ', 'o', 'k', 0xFF, '\n'}
+	if err := os.WriteFile(path, raw, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	w, err := ReadOutputWindow(path, 0, 1024)
+	if err != nil {
+		t.Fatalf("ReadOutputWindow: %v", err)
+	}
+	if w.Offset != len(raw) {
+		t.Fatalf("expected offset=%d, got %d (output=%q, truncated=%v)", len(raw), w.Offset, w.Output, w.Truncated)
+	}
+	if w.Truncated {
+		t.Errorf("expected truncated=false, got true")
+	}
+	if w.Output != "caf\uFFFD ok\uFFFD\n" {
+		t.Errorf("expected %q, got %q", "caf\uFFFD ok\uFFFD\n", w.Output)
+	}
+
+	// Reading starting directly on an invalid non-continuation byte must also advance.
+	w2, err := ReadOutputWindow(path, 3, 1024)
+	if err != nil {
+		t.Fatalf("ReadOutputWindow(offset=3): %v", err)
+	}
+	if w2.Offset != len(raw) || w2.Truncated || w2.Output != "\uFFFD ok\uFFFD\n" {
+		t.Errorf("unexpected window from offset=3: %+v", w2)
+	}
+}
+
+func TestTailOutputWindowPreservesTextAfterNonUTF8Bytes(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "output.log")
+	raw := []byte{0xFF, 'h', 'e', 'l', 'l', 'o', 0xE9, 'w', 'o', 'r', 'l', 'd'}
+	if err := os.WriteFile(path, raw, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	w, err := TailOutputWindow(path, 1024)
+	if err != nil {
+		t.Fatalf("TailOutputWindow: %v", err)
+	}
+	if w.Offset != len(raw) {
+		t.Fatalf("expected offset=%d, got %d", len(raw), w.Offset)
+	}
+	if w.Output != "\uFFFDhello\uFFFDworld" {
+		t.Errorf("expected %q, got %q", "\uFFFDhello\uFFFDworld", w.Output)
+	}
+}
