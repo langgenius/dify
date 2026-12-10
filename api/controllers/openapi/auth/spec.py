@@ -44,7 +44,7 @@ class Effect(StrEnum):
     methods: frozenset[str]
     scope: Scope
 
-    READ = ("read", frozenset({"GET"}), Scope.OPENAPI_READ)
+    READ = ("read", frozenset({"GET", "HEAD"}), Scope.OPENAPI_READ)
     WRITE = ("write", frozenset({"POST", "PUT", "PATCH"}), Scope.OPENAPI_WRITE)
     DESTRUCTIVE = ("destructive", frozenset({"DELETE"}), Scope.OPENAPI_WRITE)
 

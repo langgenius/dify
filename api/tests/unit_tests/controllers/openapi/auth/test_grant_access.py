@@ -112,6 +112,11 @@ def test_a_grant_runs_the_ops_its_scopes_allow(app: Flask, scopes: set[str], met
         assert 'scope="openapi:write"' in response.headers["WWW-Authenticate"]
 
 
+def test_a_read_only_grant_is_admitted_on_a_head_request(app: Flask) -> None:
+    response = call_op(app, auth=grant_auth(scopes={"openapi:read"}, tenant_ids=None), method="HEAD")
+    assert response.status_code == 200
+
+
 def test_a_workspace_grant_is_refused_another_workspace_and_sees_only_its_own(app: Flask) -> None:
     auth = grant_auth(scopes={"openapi:read"}, tenant_ids={TENANT_ID})
     assert call_op(app, auth=auth, method="GET", workspace_id=OTHER_TENANT_ID).status_code == 403

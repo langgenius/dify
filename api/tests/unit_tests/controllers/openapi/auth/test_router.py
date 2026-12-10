@@ -28,9 +28,11 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
     BEARER_VERIFIER,
     MOUNT,
+    PROBE,
     admit_for_real,
     make_account,
     make_auth,
+    mount_probe,
     openapi_verifier,
     persist,
     seed_token,
@@ -226,6 +228,26 @@ def test_an_account_token_reaches_the_view_with_a_resolved_context(
     assert isinstance(seen["ctx"].subject, AccountSubject)
     assert seen["resource"] == "self"
     assert [type(user) for user in mounted] == [Account]
+
+
+def test_a_head_request_gets_the_get_answer(
+    app: Flask,
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Flask serves HEAD through the GET view, so the router must treat it as a read."""
+    persist(sqlite_session, make_account())
+    monkeypatch.setattr(MOUNT, lambda _user: None)
+    mount_probe(app)
+    headers = _admitted(app, monkeypatch, sqlite_session_factory)
+    client = app.test_client()
+
+    got = client.get(PROBE, headers=headers)
+    head = client.head(PROBE, headers=headers)
+
+    assert got.status_code == 200
+    assert head.status_code == got.status_code
 
 
 def _rename_handler(*, ctx: Context) -> str:
