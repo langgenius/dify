@@ -1,3 +1,4 @@
+import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/agent/types.gen'
 import type { ChatConfig, ChatItem, ChatItemInTree } from '../types'
 import type { InputForm, ThoughtItem } from './type'
 import type { AudioPlayer } from '@/app/components/base/audio-btn/audio'
@@ -146,6 +147,31 @@ function upsertAgentResponseThoughtPart(responseItem: ChatItemInTree, thought: T
     type: 'thought',
     thought,
   })
+}
+
+function upsertAgentCall(responseItem: ChatItemInTree, call: ConsoleCallLogDetail) {
+  const calls = responseItem.agent_calls ?? []
+  const currentIndex = calls.findIndex((item) => item.call_id === call.call_id)
+  if (currentIndex === -1) {
+    responseItem.agent_calls = [...calls, call]
+  } else {
+    // The stream sends the latest call snapshot but only the messages added after its cursor.
+    const currentMessages = calls[currentIndex]?.messages ?? []
+    const messages = new Map(currentMessages.map((message) => [message.sequence, message]))
+    for (const message of call.messages ?? []) messages.set(message.sequence, message)
+
+    const updatedCalls = [...calls]
+    updatedCalls[currentIndex] = {
+      ...call,
+      messages: [...messages.values()].sort((a, b) => a.sequence - b.sequence),
+    }
+    responseItem.agent_calls = updatedCalls
+  }
+
+  const parts = responseItem.agent_response_parts ?? []
+  if (!parts.some((part) => part.type === 'agent_call' && part.callId === call.call_id)) {
+    responseItem.agent_response_parts = [...parts, { type: 'agent_call', callId: call.call_id }]
+  }
 }
 
 function getHistoryAgentThoughts(responseItem: HistoryConversationMessage) {
@@ -856,6 +882,18 @@ export const useChat = (
             upsertWorkflowToolActivity(responseItem, agentLog.data)
           })
         },
+        onAgentCall({ conversation_id, message_id, task_id, data: call }) {
+          if (!options.isNewAgent || requestGeneration !== workflowRequestGenerationRef.current)
+            return
+
+          if (conversation_id) conversationIdRef.current = conversation_id
+          if (task_id) taskIdRef.current = task_id
+          updateChatTreeNode(messageId, (responseItem) => {
+            if (message_id) responseItem.id = message_id
+            if (conversation_id) responseItem.conversationId = conversation_id
+            upsertAgentCall(responseItem, call)
+          })
+        },
         onMessageEnd: (messageEnd) => {
           if (options.isNewAgent && messageEnd.conversation_id)
             conversationIdRef.current = messageEnd.conversation_id
@@ -1557,6 +1595,28 @@ export const useChat = (
         onAgentLog(agentLog) {
           if (!isCurrentRequest()) return
           upsertWorkflowToolActivity(responseItem, agentLog.data)
+          updateCurrentQAOnTree({
+            placeholderQuestionId,
+            questionItem,
+            responseItem,
+            parentId: data.parent_message_id,
+          })
+        },
+        onAgentCall({ conversation_id, message_id, task_id, data: call }) {
+          if (!options.isNewAgent || !isCurrentRequest()) return
+
+          if (conversation_id) {
+            conversationIdRef.current = conversation_id
+            responseItem.conversationId = conversation_id
+          }
+          if (task_id) taskIdRef.current = task_id
+          if (message_id && !hasSetResponseId) {
+            questionItem.id = `question-${message_id}`
+            responseItem.id = message_id
+            responseItem.parentMessageId = questionItem.id
+            hasSetResponseId = true
+          }
+          upsertAgentCall(responseItem, call)
           updateCurrentQAOnTree({
             placeholderQuestionId,
             questionItem,

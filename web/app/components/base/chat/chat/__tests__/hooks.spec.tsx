@@ -1,5 +1,6 @@
 import type { ChatConfig, ChatItemInTree } from '../../types'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
+import type { StreamCallbacks } from '@/service/event-stream'
 import { act } from '@testing-library/react'
 import { createMultiRoundTrace } from '@/app/components/workflow/__tests__/fixtures'
 import { InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
@@ -108,6 +109,7 @@ type HookCallbacks = {
   onLoopFinish: (loopFinished: Record<string, unknown>) => void
   onHumanInputRequired: (required: Record<string, unknown>) => void
   onAgentLog: (agentLog: { data: Record<string, unknown> }) => void
+  onAgentCall: NonNullable<StreamCallbacks['onAgentCall']>
   onHumanInputFormFilled: (filled: Record<string, unknown>) => void
   onHumanInputFormTimeout: (timeout: Record<string, unknown>) => void
   onWorkflowPaused: (workflowPaused: Record<string, unknown>) => void
@@ -3803,6 +3805,92 @@ describe('useChat', () => {
       expect(lastResponse!.content).toBe('')
       expect(lastResponse!.agent_thoughts).toHaveLength(1)
       expect(lastResponse!.agent_thoughts![0]!.thought).toBe('initial thought appended')
+    })
+
+    it('retains a child call and merges its exchange updates when replacing streamed parts with history', async () => {
+      let callbacks: HookCallbacks
+      vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
+        callbacks = options as HookCallbacks
+      })
+      const onGetConversationMessages = vi.fn().mockResolvedValue({
+        data: [{ id: 'm-1', answer: 'Canonical answer', agent_thoughts: [] }],
+      })
+      const { result } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
+          isNewAgent: true,
+        }),
+      )
+      await act(async () => {
+        await result.current.handleSend(
+          streams.sender('url'),
+          { query: 'Delegate research' },
+          {
+            onGetConversationMessages,
+          },
+        )
+      })
+
+      const createdAt = '2026-12-10T00:00:00Z'
+      const firstMessage = {
+        sequence: 1,
+        role: 'subagent',
+        type: 'progress',
+        payload: 'Research started',
+        created_at: createdAt,
+      } as const
+      const secondMessage = { ...firstMessage, sequence: 2, payload: 'Research completed' }
+      const event = {
+        task_id: 't-1',
+        conversation_id: 'c-1',
+        message_id: 'm-1',
+        data: {
+          call_id: 'call-1',
+          target_id: 'agent-2',
+          target_kind: 'dify',
+          created_at: createdAt,
+          status: 'running',
+          status_details: { lifecycle_status: 'running' },
+          reply_state: 'pending',
+        },
+      } as const
+      act(() => {
+        callbacks.onAgentCall({ ...event, data: { ...event.data, messages: [firstMessage] } })
+        callbacks.onData(' answer', true, { event: 'agent_message', messageId: 'm-1' })
+        callbacks.onAgentCall({
+          ...event,
+          data: { ...event.data, messages: [firstMessage, secondMessage], next_sequence: 2 },
+        })
+        callbacks.onAgentCall({
+          ...event,
+          data: {
+            ...event.data,
+            messages: [],
+            status: 'succeeded',
+            status_details: { lifecycle_status: 'succeeded' },
+            reply_state: 'received',
+            output: 'Research result',
+          },
+        })
+      })
+
+      expect(result.current.chatList.at(-1)?.agent_response_parts).toEqual([
+        { type: 'agent_call', callId: 'call-1' },
+        { type: 'message', content: ' answer' },
+      ])
+      await act(async () => callbacks.onCompleted())
+
+      expect(onGetConversationMessages).toHaveBeenCalledWith('c-1', expect.any(Function))
+      expect(result.current.chatList.at(-1)).toMatchObject({
+        id: 'm-1',
+        content: 'Canonical answer',
+        agent_calls: [
+          {
+            status: 'succeeded',
+            messages: [firstMessage, secondMessage],
+            output: 'Research result',
+          },
+        ],
+      })
     })
 
     it('should preserve response part order for new agent when agent thoughts and messages interleave', () => {

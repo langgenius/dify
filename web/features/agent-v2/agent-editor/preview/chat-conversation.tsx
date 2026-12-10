@@ -1,7 +1,11 @@
 'use client'
 
-import type { AgentSoulConfig } from '@dify/contracts/api/console/agent/types.gen'
-import type { Ref } from 'react'
+import type {
+  AgentSoulConfig,
+  CallTargetIdentity,
+  ConsoleCallLogDetail,
+} from '@dify/contracts/api/console/agent/types.gen'
+import type { ComponentProps, Ref } from 'react'
 import type { AgentPreviewChatConfig } from './chat-config'
 import type { AnswerActionPosition } from '@/app/components/base/chat/chat/answer/operation'
 import type { InputForm } from '@/app/components/base/chat/chat/type'
@@ -12,10 +16,11 @@ import type { AgentComposerModel } from '@/features/agent-v2/agent-composer/form
 import type { Inputs } from '@/models/debug'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import dynamic from 'next/dynamic'
 import { useCallback, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AgentCallActivity } from '@/app/components/base/chat/chat/answer/agent-call-activity'
 import { AgentRosterResponseContent } from '@/app/components/base/chat/chat/answer/agent-roster-response-content'
 import { useChat } from '@/app/components/base/chat/chat/hooks'
 import { getLastAnswer, isValidGeneratedAnswer } from '@/app/components/base/chat/utils'
@@ -25,6 +30,7 @@ import { useDocLink } from '@/context/i18n'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { getAvatarInitial } from '@/utils/avatar'
+import { useCallAgentPresentation } from '../configuration/call-agents/use-agent-presentation'
 import { getAgentSoulInputs, getAgentSoulInputsForm } from './chat-config'
 import styles from './chat-layout.module.css'
 
@@ -70,6 +76,29 @@ export type AgentPreviewChatRuntimeState = {
 export type AgentPreviewChatController = {
   send: OnSend
   stop: () => void
+}
+
+function PreviewRosterCallActivity({
+  agentId,
+  target,
+  calls,
+}: {
+  agentId: string
+  target: CallTargetIdentity
+  calls: ConsoleCallLogDetail[]
+}) {
+  const { data: name } = useQuery(
+    consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryOptions({
+      input: { params: { agent_id: agentId } },
+      select: ({ items }) =>
+        items.find((item) => item.target.id === target.id && item.target.kind === target.kind)
+          ?.name,
+      meta: { errorToast: false },
+    }),
+  )
+  const { icon } = useCallAgentPresentation(target, name)
+
+  return <AgentCallActivity calls={calls} name={name ?? undefined} icon={icon} />
 }
 
 export function AgentPreviewChatConversation({
@@ -301,6 +330,22 @@ export function AgentPreviewChatConversation({
   )
   const isEmptyChat = chatList.length === 0
   const sendButtonLoading = isEmptyChat && !!sendButtonLabel && (isSendPending || isResponding)
+  const renderAgentContent = useCallback(
+    (props: ComponentProps<typeof AgentRosterResponseContent>) => (
+      <AgentRosterResponseContent
+        {...props}
+        renderAgentCall={(calls) => {
+          const { target_id: id, target_kind: kind } = calls[0]
+          return kind === 'temporary' ? (
+            <AgentCallActivity calls={calls} />
+          ) : (
+            <PreviewRosterCallActivity agentId={agentId} target={{ id, kind }} calls={calls} />
+          )
+        }}
+      />
+    ),
+    [agentId],
+  )
   useImperativeHandle(ref, () => ({ send: doSend, stop: doStopResponding }), [
     doSend,
     doStopResponding,
@@ -351,7 +396,7 @@ export function AgentPreviewChatConversation({
       onAnnotationEdited={handleAnnotationEdited}
       onAnnotationAdded={handleAnnotationAdded}
       onAnnotationRemoved={handleAnnotationRemoved}
-      renderAgentContent={AgentRosterResponseContent}
+      renderAgentContent={renderAgentContent}
       noSpacing
     />
   )

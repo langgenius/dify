@@ -85,7 +85,7 @@ const Answer = ({
   } = item
   const hasAgentThoughts = !!agent_thoughts?.length
   const hasAgentResponseParts = !!item.agent_response_parts?.length
-  const hasAgentContent = hasAgentThoughts || hasAgentResponseParts
+  const hasAgentContent = hasAgentThoughts || hasAgentResponseParts || !!item.agent_calls?.length
   const hasHumanInputs = !!humanInputFormDataList?.length || !!humanInputFilledFormDataList?.length
   const hasWorkflowActivities = !!item.workflowAgentActivities?.length
   // Truthy only when there is real reasoning text. Rehydrated messages carry an empty

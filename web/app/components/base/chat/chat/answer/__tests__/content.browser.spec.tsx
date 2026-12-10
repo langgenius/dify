@@ -1,3 +1,4 @@
+import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/agent/types.gen'
 import { page, userEvent } from 'vite-plus/test/browser'
 import {
   createChatAnnotationFixture,
@@ -6,6 +7,7 @@ import {
 } from '@/test/fixtures/chat'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { chatItem, renderChatOwner } from '../../__tests__/chat-owner-preset'
+import { AgentCallActivity } from '../agent-call-activity'
 import { AgentRosterResponseContent } from '../agent-roster-response-content'
 import Answer from '../index'
 
@@ -138,4 +140,94 @@ it('exposes response metadata on real pointer hover', async () => {
   await expect.poll(() => getComputedStyle(summary.element()).opacity).toBe('1')
   await expect.element(page.getByText(/1\.5s/)).toBeVisible()
   await expect.element(page.getByText('Token spent 1,200')).toBeVisible()
+})
+
+it('expands a live delegated Agent call and updates the same disclosure as replies arrive', async () => {
+  const call: ConsoleCallLogDetail = {
+    call_id: 'call-1',
+    target_id: 'inventory-agent',
+    target_kind: 'external',
+    created_at: '2026-12-10T06:00:00Z',
+    reply_state: 'pending',
+    status: 'running',
+    status_details: { lifecycle_status: 'running' },
+    input: 'Verify the six-week delivery commitment.',
+  }
+  const item = chatItem({
+    content: '',
+    agent_calls: [call],
+    agent_response_parts: [{ type: 'agent_call', callId: call.call_id }],
+  })
+  const renderer = (props: Parameters<typeof AgentRosterResponseContent>[0]) => (
+    <AgentRosterResponseContent
+      {...props}
+      renderAgentCall={(calls) => <AgentCallActivity calls={calls} name="Delivery analyst" />}
+    />
+  )
+  const renderAnswer = (nextItem: typeof item, responding = true) => (
+    <Answer
+      item={nextItem}
+      question="Question"
+      index={0}
+      renderAgentContent={renderer}
+      responding={responding}
+    />
+  )
+  const screen = await renderChatOwner(renderAnswer(item))
+  const trigger = page.getByRole('button', { name: /Delivery analyst/ })
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
+  await expect.element(page.getByText('External', { exact: true })).toBeVisible()
+  await trigger.click()
+  await expect.element(page.getByText('Verify the six-week delivery commitment.')).toBeVisible()
+
+  const completedCall: ConsoleCallLogDetail = {
+    ...call,
+    reply_state: 'received',
+    status: 'stop_unconfirmed',
+    status_details: { lifecycle_status: 'stop_unconfirmed' },
+    output: 'The remaining units arrive in week 8.',
+    files: [
+      {
+        reference: 'file-1',
+        name: 'delivery-evidence.csv',
+        mime_type: 'text/csv',
+        size: 38,
+        source_url: 'https://example.com/delivery-evidence.csv',
+      },
+    ],
+    messages: [
+      {
+        created_at: '2026-12-10T06:00:02Z',
+        role: 'parent',
+        type: 'supplement',
+        sequence: 1,
+        payload: 'Also check air freight.',
+      },
+    ],
+  }
+  await screen.rerender(renderAnswer({ ...item, agent_calls: [completedCall] }))
+  await expect.element(trigger).toHaveAttribute('aria-expanded', 'true')
+  await expect.element(page.getByText('Stop unconfirmed', { exact: true })).toBeVisible()
+  await expect.element(page.getByText('Follow-up', { exact: true })).toBeVisible()
+  await expect.element(page.getByText('Also check air freight.')).toBeVisible()
+  await expect.element(page.getByText('The remaining units arrive in week 8.')).toBeVisible()
+  await expect
+    .element(page.getByRole('link', { name: 'Download delivery-evidence.csv' }))
+    .toHaveAttribute('href', 'https://example.com/delivery-evidence.csv')
+
+  await screen.rerender(
+    renderAnswer(
+      {
+        ...item,
+        content: 'The revised order is ready.',
+        agent_calls: [completedCall],
+        agent_response_parts: undefined,
+      },
+      false,
+    ),
+  )
+  await expect.element(page.getByText('The revised order is ready.')).toBeVisible()
+  await page.getByRole('button', { name: 'Thinking' }).click()
+  await trigger.click()
+  await expect.element(page.getByText('The remaining units arrive in week 8.')).toBeVisible()
 })
