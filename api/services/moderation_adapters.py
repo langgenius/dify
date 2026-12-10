@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import string
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Never
 
@@ -203,6 +204,44 @@ def prompt_text(prompt_messages: Sequence[PromptMessage]) -> str:
     return "\n".join(_message_text(message) for message in prompt_messages)
 
 
+_URL_SCHEMES = ("http://", "https://", "ftp://")
+_DATA_URL_MEDIA_TYPE_CHARS = frozenset(string.ascii_letters + string.digits + "!#$&^_.+/;=~-")
+_BASE64_DATA_CHARS = frozenset(string.ascii_letters + string.digits + "+/")
+_BASE64_SIGNAL_CHARS = frozenset("+/=")
+
+
+def _is_base64_payload(text: str) -> bool:
+    """Return whether text is non-empty base64 data with at most two trailing padding characters."""
+    body = text.removesuffix("==") if text.endswith("==") else text.removesuffix("=")
+    return bool(body) and _BASE64_DATA_CHARS.issuperset(body)
+
+
+def _is_ascii_url(text: str) -> bool:
+    """Return whether text is a standalone ASCII HTTP, HTTPS, or FTP URL with visible characters."""
+    if not text.isascii():
+        return False
+    lower = text.lower()
+    for scheme in _URL_SCHEMES:
+        if lower.startswith(scheme):
+            rest = text[len(scheme) :]
+            return bool(rest) and all(0x21 <= ord(ch) <= 0x7E for ch in rest)
+    return False
+
+
+def _is_base64_data_url(text: str) -> bool:
+    """Return whether text is an ASCII base64 data URL with a permitted media type and payload."""
+    if not text.isascii():
+        return False
+    header, sep, payload = text.partition(",")
+    if not sep:
+        return False
+    header_lower = header.lower()
+    if not (header_lower.startswith("data:") and header_lower.endswith(";base64")):
+        return False
+    media_type = header[len("data:") : -len(";base64")]
+    return _DATA_URL_MEDIA_TYPE_CHARS.issuperset(media_type) and _is_base64_payload(payload)
+
+
 def _is_json_payload_metadata(text: str) -> bool:
     """Identify standalone URLs and recognizable base64 payloads among JSON string values.
 
@@ -210,18 +249,14 @@ def _is_json_payload_metadata(text: str) -> bool:
     ASCII media-type characters, so non-ASCII prose that happens to follow a
     scheme is still inspected.
     """
-    if re.fullmatch(
-        r"(?i:(?:https?|ftp)://)[\x21-\x7e]+"
-        r"|(?i:data:[A-Za-z0-9!#$&^_.+/;=~-]*;base64,)[A-Za-z0-9+/]+={0,2}",
-        text,
-    ):
+    if _is_ascii_url(text) or _is_base64_data_url(text):
         return True
     # Short or alphanumeric-only strings are ambiguous without an explicit encoding marker.
     return (
         len(text) >= 128
         and len(text) % 4 == 0
-        and re.search(r"[+/=]", text) is not None
-        and re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", text) is not None
+        and any(ch in _BASE64_SIGNAL_CHARS for ch in text)
+        and _is_base64_payload(text)
     )
 
 

@@ -567,6 +567,36 @@ def test_platform_moderates_non_ascii_data_uri_prose(payload: str, expected: lis
     assert checked == expected
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param("http://example.com/a", True, id="http-url"),
+        pytest.param("HTTPS://EXAMPLE.COM/A", True, id="uppercase-https-url"),
+        pytest.param("ftp://host/file", True, id="ftp-url"),
+        pytest.param("https://", False, id="url-without-payload"),
+        pytest.param("https://a b", False, id="url-with-space"),
+        pytest.param("https://a\tb", False, id="url-with-tab"),
+        pytest.param("httpſ://example.com/a", False, id="unicode-scheme-lookalike"),
+        pytest.param("data:;base64,AA==", True, id="empty-data-media-type"),
+        pytest.param("DATA:text/plain;charset=utf-8;BASE64,SGVsbG8=", True, id="uppercase-data-url"),
+        pytest.param("data:image/png;base64,===", False, id="data-url-invalid-padding"),
+        pytest.param("data:image/png;base64,", False, id="data-url-empty-payload"),
+        pytest.param("data:image/png,hello", False, id="data-url-without-base64-marker"),
+        pytest.param("A" * 124 + "+/==", True, id="long-base64-with-signal-characters"),
+        pytest.param("A" * 128, False, id="long-alphanumeric-string"),
+        pytest.param("A" * 123 + "+/==", False, id="base64-shorter-than-threshold"),
+        pytest.param("A" * 125 + "===", False, id="long-base64-invalid-padding"),
+        pytest.param("", False, id="empty-string"),
+        pytest.param("==", False, id="padding-only"),
+        pytest.param("===", False, id="too-much-padding"),
+        pytest.param("A=B", False, id="interior-padding"),
+        pytest.param("A===", False, id="payload-with-excess-padding"),
+    ],
+)
+def test_json_payload_metadata_boundaries(text: str, expected: bool) -> None:
+    assert moderation_adapters._is_json_payload_metadata(text) is expected
+
+
 class _CountingJSONDecoder:
     """Delegate to the production decoder while recording its scanning work."""
 
