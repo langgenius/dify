@@ -37,8 +37,10 @@ type ExternalDataToolModalProps = {
   onSave: (externalDataTool: ReturnType<typeof formatExternalDataTool>) => void
   isVariableUsed: (name: string) => boolean
 }
+const EMPTY_EXTERNAL_DATA_TOOL: ExternalDataTool = {}
+
 const ExternalDataToolModal = ({
-  data = {},
+  data = EMPTY_EXTERNAL_DATA_TOOL,
   onSave,
   isVariableUsed,
 }: ExternalDataToolModalProps) => {

@@ -35,6 +35,8 @@ import { useVersionInfo } from './use-version-info'
 import { useWorkflowLaunch } from './use-workflow-launch'
 import { useWorkflowTool } from './use-workflow-tool'
 
+const EMPTY_MODEL_CONFIGS: NonNullable<AppPublisherProps['multipleModelConfigs']> = []
+
 type PublisherContentProps = AppPublisherProps & {
   appDetail: AppDetailWithSite
   canViewAccessPoint: boolean
@@ -54,7 +56,7 @@ export function PublisherContent({
   hasEndUserAuthTools = false,
   inputs,
   missingStartNode = false,
-  multipleModelConfigs = [],
+  multipleModelConfigs = EMPTY_MODEL_CONFIGS,
   onConvertWorkflowKind,
   onOpenStateChange,
   onPublish,

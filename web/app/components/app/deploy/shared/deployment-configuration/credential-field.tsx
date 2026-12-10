@@ -20,9 +20,11 @@ import { credentialFieldId } from './utils/field-id'
 import { credentialProviderName } from './utils/workflow-deployment-input'
 import { WorkflowDependencyPreview } from './workflow-source-popover'
 
+const EMPTY_PATHS: WorkflowPath[] = []
+
 export function CredentialField({
   slot,
-  paths = [],
+  paths = EMPTY_PATHS,
   defaultValue,
   onChange,
 }: {
