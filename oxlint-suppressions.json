@@ -3246,21 +3246,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/plugin-detail-panel/subscription-list/edit/apikey-edit-modal.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/subscription-list/edit/manual-edit-modal.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/subscription-list/edit/oauth-edit-modal.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/plugin-detail-panel/subscription-list/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -3369,11 +3354,6 @@
       "count": 2
     }
   },
-  "web/app/components/rag-pipeline/components/panel/input-field/editor/form/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/rag-pipeline/components/panel/input-field/editor/form/types.ts": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -3388,25 +3368,12 @@
     "react/refs": {
       "count": 3
     },
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 2
     }
   },
   "web/app/components/rag-pipeline/components/panel/test-run/preparation/__tests__/index.spec.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/rag-pipeline/components/panel/test-run/preparation/document-processing/actions.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/rag-pipeline/components/panel/test-run/preparation/document-processing/options.tsx": {
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },
@@ -3431,11 +3398,6 @@
   "web/app/components/rag-pipeline/components/panel/test-run/result/result-preview/utils.ts": {
     "typescript/no-explicit-any": {
       "count": 4
-    }
-  },
-  "web/app/components/rag-pipeline/components/publish-as-knowledge-pipeline-modal.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/rag-pipeline/components/rag-pipeline-children.tsx": {

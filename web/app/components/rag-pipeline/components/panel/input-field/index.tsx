@@ -119,7 +119,7 @@ const InputFieldPanel = () => {
       // Datasource node input fields come first, then global input fields
       const newRagPipelineVariables = [...datasourceNodeInputFields, ...globalInputFields]
       setRagPipelineVariables?.(newRagPipelineVariables)
-      handleSyncWorkflowDraft()
+      void handleSyncWorkflowDraft()
     },
     [shouldIgnoreInputFieldChange, setRagPipelineVariables, handleSyncWorkflowDraft],
   )

@@ -243,7 +243,7 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
       },
       {
         onSuccess: () => {
-          refetch?.()
+          void refetch?.()
           onClose()
         },
         onError: (error: unknown) => {

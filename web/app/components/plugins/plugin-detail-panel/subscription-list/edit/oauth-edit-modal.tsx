@@ -114,7 +114,7 @@ function OAuthEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pro
       },
       {
         onSuccess: () => {
-          refetch?.()
+          void refetch?.()
           onClose()
         },
         onError: (error: unknown) => {

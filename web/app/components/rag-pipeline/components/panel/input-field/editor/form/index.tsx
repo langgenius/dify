@@ -63,7 +63,7 @@ const InputFieldForm = ({
       onSubmit={(e) => {
         e.preventDefault()
         e.stopPropagation()
-        inputFieldForm.handleSubmit()
+        void inputFieldForm.handleSubmit()
       }}
     >
       <div className="flex flex-col gap-4 px-4 py-2">

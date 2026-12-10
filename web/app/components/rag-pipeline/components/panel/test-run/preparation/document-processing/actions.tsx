@@ -26,7 +26,7 @@ const Actions = ({ formParams, runDisabled, onBack }: ActionsProps) => {
       <Button
         variant="primary"
         onClick={() => {
-          form.handleSubmit()
+          void form.handleSubmit()
         }}
         disabled={runDisabled || (!canSubmit && !loading)}
         loading={loading}

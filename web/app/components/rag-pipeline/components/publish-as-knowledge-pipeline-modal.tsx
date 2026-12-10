@@ -90,7 +90,7 @@ function PublishAsKnowledgePipelineModalContent({
     const name = pipelineName?.trim()
     if (!name || confirmDisabled) return
 
-    onConfirm(name, pipelineIcon, description?.trim())
+    void onConfirm(name, pipelineIcon, description?.trim())
   }
 
   return (
