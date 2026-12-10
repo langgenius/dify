@@ -470,7 +470,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
       },
     )
 
-    createInlineAgentBinding(id, {
+    void createInlineAgentBinding(id, {
       onSuccess: handleInlineAgentBindingCreated,
     })
   }, [
@@ -492,7 +492,7 @@ export function AgentV2Panel({ id, data }: NodePanelProps<AgentV2NodeType>) {
         if (open && isInlineAgentReady) void inlineAgentQuery.refetch()
 
         if (open && isInlineAgentPending && !isCreatingInlineAgent) {
-          createInlineAgentBinding(id, {
+          void createInlineAgentBinding(id, {
             onSuccess: handleInlineAgentBindingCreated,
           })
         }

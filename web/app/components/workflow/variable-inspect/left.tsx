@@ -34,12 +34,12 @@ const Left = ({ currentNodeVar, handleVarSelect }: Props) => {
     environmentVariables.length > 0 || conversationVars.length > 0 || systemVars.length > 0
 
   const handleClearAll = () => {
-    deleteAllInspectorVars()
+    void deleteAllInspectorVars()
     setCurrentFocusNodeId('')
   }
 
   const handleClearNode = (nodeId: string) => {
-    deleteNodeInspectorVars(nodeId)
+    void deleteNodeInspectorVars(nodeId)
     setCurrentFocusNodeId('')
   }
 

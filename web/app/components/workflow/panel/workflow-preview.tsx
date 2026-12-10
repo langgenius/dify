@@ -317,8 +317,8 @@ const WorkflowPreview = ({ renderFailureActions }: WorkflowPreviewProps) => {
                     className={cn('ms-4 mb-4')}
                     onClick={() => {
                       const content = workflowRunningData?.resultText
-                      if (typeof content === 'string') copy(content)
-                      else copy(JSON.stringify(content))
+                      if (typeof content === 'string') void copy(content)
+                      else void copy(JSON.stringify(content))
                       toast.success(t(($) => $['actionMsg.copySuccessfully'], { ns: 'common' }))
                     }}
                   >

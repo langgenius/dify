@@ -111,9 +111,9 @@ const Panel = ({ id }: NodePanelProps<CommonNodeType>) => {
       setHasSelectedStartNode?.(true)
       setShouldAutoOpenStartNodeSelector?.(true)
 
-      handleSyncWorkflowDraft(true, false, {
+      void handleSyncWorkflowDraft(true, false, {
         onSuccess: () => {
-          autoGenerateWebhookUrl(id)
+          void autoGenerateWebhookUrl(id)
         },
         onError: () => {
           console.error('Failed to save start node selection to draft')

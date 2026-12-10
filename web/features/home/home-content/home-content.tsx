@@ -163,7 +163,7 @@ export function HomeContent() {
     isCurrentTryAppFromLearnDifyRef.current = false
     shouldCompleteHomeTourOnCreateRef.current = false
     isSubmittingHomeTourCreateRef.current = false
-    completeStepByStepTourTask({
+    void completeStepByStepTourTask({
       taskId: HOME_STEP_BY_STEP_TOUR_TASK_ID,
       onSuccess: (completedTaskIds) => {
         trackHomeTourCompleted(completedTaskIds, 'lesson_app_created')
@@ -181,7 +181,7 @@ export function HomeContent() {
     }
 
     resetStepByStepTourSession()
-    completeStepByStepTourTask({
+    void completeStepByStepTourTask({
       taskId: HOME_STEP_BY_STEP_TOUR_TASK_ID,
       onSuccess: (completedTaskIds) => trackHomeTourCompleted(completedTaskIds, 'lesson_opened'),
     })

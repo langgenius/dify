@@ -359,7 +359,7 @@ export function SelectionContextmenu({ onClose }: { onClose: () => void }) {
           setHelpLineHorizontal()
           setHelpLineVertical()
 
-          handleSyncWorkflowDraft()
+          void handleSyncWorkflowDraft()
           saveStateToHistory(WorkflowHistoryEvent.NodeDragStop)
           return
         }
@@ -384,7 +384,7 @@ export function SelectionContextmenu({ onClose }: { onClose: () => void }) {
         const { setHelpLineHorizontal, setHelpLineVertical } = workflowStore.getState()
         setHelpLineHorizontal()
         setHelpLineVertical()
-        handleSyncWorkflowDraft()
+        void handleSyncWorkflowDraft()
         saveStateToHistory(WorkflowHistoryEvent.NodeDragStop)
       } catch (err) {
         console.error('Failed to update nodes:', err)

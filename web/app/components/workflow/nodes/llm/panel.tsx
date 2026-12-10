@@ -121,7 +121,7 @@ const Panel = ({ id, data }: NodePanelProps<LLMNodeType>) => {
     (model: { provider: string; modelId: string; mode?: string }) => {
       const baselineSelectionKey = modelSelectionKeyRef.current
       const requestGeneration = ++modelSelectionRequestGenerationRef.current
-      ;(async () => {
+      void (async () => {
         try {
           const { params: filtered, removedDetails } = await fetchAndMergeValidCompletionParams(
             model.provider,
@@ -172,7 +172,7 @@ const Panel = ({ id, data }: NodePanelProps<LLMNodeType>) => {
         return
       }
 
-      ;(async () => {
+      void (async () => {
         try {
           const { params: filtered, removedDetails } = await fetchAndMergeValidCompletionParams(
             selectedModel.provider,

@@ -140,8 +140,8 @@ export const useSetWorkflowVarsWithValue = () => {
       passedInSchemaTypeDefinitions?: SchemaDefinitionItemResponse[]
     }) => {
       const { passInVars, vars, passedInAllPluginInfoList, passedInSchemaTypeDefinitions } = params
-      invalidateConversationVarValues()
-      invalidateSysVarValues()
+      void invalidateConversationVarValues()
+      void invalidateSysVarValues()
       let data: VarInInspect[]
       try {
         data = passInVars ? vars! : await fetchAllInspectVars(resource)
