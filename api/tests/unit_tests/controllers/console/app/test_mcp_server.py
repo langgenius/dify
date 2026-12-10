@@ -8,6 +8,7 @@ from uuid import UUID
 
 import pytest
 from flask import Flask
+from sqlalchemy.orm import Session
 from werkzeug.exceptions import Conflict, Forbidden, NotFound, UnprocessableEntity
 
 from controllers.common.rbac import PlainApp, RBACCheck
@@ -24,7 +25,7 @@ from controllers.console.wraps import RBACPermission
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
-from services.app.console_service import ConsoleResourceQuotaDisabledError
+from models.enums import AppStatus
 from services.app.mcp_server_service import (
     AppMCPServerAlreadyExistsError,
     AppMCPServerAppNotFoundError,
@@ -33,7 +34,7 @@ from services.app.mcp_server_service import (
     AppMCPServerStatus,
 )
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.helpers.unit.model_factories import make_account
+from tests.helpers.unit.model_factories import make_account, make_app
 
 """App MCP Server routes retain their role and RBAC policy under unified admission."""
 
@@ -62,6 +63,25 @@ def admission(method: Callable[..., object]) -> Callable[..., object]:
 
 @pytest.mark.usefixtures("app_query_services")
 class TestMcpServerAdmissionCases:
+    @staticmethod
+    @pytest.mark.parametrize("method", [AppMCPServerController.get, *MUTATIONS])
+    def test_quota_disabled_app_is_rejected_at_admission(
+        app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, method: Callable[..., object]
+    ) -> None:
+        account = make_account(role=TenantAccountRole.OWNER)
+        apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
+        monkeypatch.setattr(
+            flask_admission, "current_account_with_tenant", lambda: AccountWithTenant(account, "workspace")
+        )
+        sqlite_session.add(
+            make_app(app_id=str(_MCP_SERVER_ADMISSION_APP_ID), tenant_id="workspace", status=AppStatus.DISABLED)
+        )
+        sqlite_session.commit()
+        with app.test_request_context(), pytest.raises(AppQuotaDisabledError) as error:
+            admission(method)(None, app_id=_MCP_SERVER_ADMISSION_APP_ID)
+        assert error.value.code == 403
+        assert error.value.error_code == "app_disabled"
+
     @staticmethod
     @pytest.mark.parametrize("method", MUTATIONS)
     @pytest.mark.parametrize("role", [TenantAccountRole.NORMAL, TenantAccountRole.DATASET_OPERATOR])
@@ -354,28 +374,6 @@ class TestMcpServerResponseCases:
         ):
             unwrap(method)(None, CONTEXT, _MCP_SERVER_RESPONSE_APP_ID)
         assert error.value.description == AppNotFoundError.description
-
-    @staticmethod
-    @pytest.mark.parametrize(
-        "method",
-        [
-            module.AppMCPServerController.get,
-            module.AppMCPServerController.post,
-            module.AppMCPServerController.put,
-            module.AppMCPServerRefreshController.post,
-        ],
-    )
-    def test_quota_disabled_app_is_not_reported_as_missing(
-        app: Flask, servers: Servers, method: Callable[..., object]
-    ) -> None:
-        servers.error = ConsoleResourceQuotaDisabledError()
-        with (
-            app.test_request_context(method="POST", json={"id": SERVER_ID, "parameters": {}}),
-            pytest.raises(AppQuotaDisabledError) as error,
-        ):
-            unwrap(method)(None, CONTEXT, _MCP_SERVER_RESPONSE_APP_ID)
-        assert error.value.code == 403
-        assert error.value.error_code == "app_disabled"
 
     @staticmethod
     @pytest.mark.parametrize("method", [module.AppMCPServerController.put, module.AppMCPServerRefreshController.post])
