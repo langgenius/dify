@@ -861,9 +861,6 @@
     }
   },
   "web/app/components/base/carousel/index.tsx": {
-    "react/button-has-type": {
-      "count": 3
-    },
     "react/no-array-index-key": {
       "count": 1
     }
@@ -1904,11 +1901,6 @@
   "web/app/components/datasets/common/image-uploader/image-uploader-in-chunk/__tests__/upload.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 4
-    }
-  },
-  "web/app/components/datasets/common/image-uploader/image-uploader-in-retrieval-testing/__tests__/index.spec.tsx": {
-    "react/button-has-type": {
-      "count": 3
     }
   },
   "web/app/components/datasets/create-from-pipeline/create-options/create-from-dsl-modal/dsl-confirm-modal.tsx": {
@@ -3508,16 +3500,6 @@
       "count": 1
     }
   },
-  "web/app/components/provider/__tests__/i18n-direction.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
-    }
-  },
-  "web/app/components/provider/__tests__/i18n-hydration.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/app/components/rag-pipeline/components/chunk-card-list/index.tsx": {
     "react/no-array-index-key": {
       "count": 1
@@ -4664,11 +4646,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/_base/components/workflow-panel/__tests__/index.spec.tsx": {
-    "react/button-has-type": {
-      "count": 3
-    }
-  },
   "web/app/components/workflow/nodes/_base/components/workflow-panel/index.tsx": {
     "dify/feature-boundary": {
       "count": 2
@@ -5125,11 +5102,6 @@
   },
   "web/app/components/workflow/nodes/list-operator/use-config.ts": {
     "react/preserve-manual-memoization": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/llm/components/__tests__/config-prompt.spec.tsx": {
-    "react/button-has-type": {
       "count": 1
     }
   },
