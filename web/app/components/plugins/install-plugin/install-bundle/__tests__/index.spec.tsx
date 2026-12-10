@@ -1,6 +1,6 @@
 import type { Dependency, PackageDependency, Plugin } from '../../../types'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MARKETPLACE_API_PREFIX } from '@/features/marketplace/api'
 import { startedTaskIconOptions } from '@/service/console/plugin-task-cache'
@@ -209,7 +209,7 @@ it('aggregates finished, failed and running installs and polls only the unfinish
       return { all_installed: true, task_id: '' }
     },
   )
-  checkTask.mockResolvedValue({
+  const taskStatus = {
     task: {
       plugins: [
         {
@@ -218,7 +218,9 @@ it('aggregates finished, failed and running installs and polls only the unfinish
         },
       ],
     },
-  })
+  }
+  const status = createDeferred<typeof taskStatus>()
+  checkTask.mockReturnValue(status.promise)
   const { onInstalled, onClose, queryClient } = renderInstall()
   const button = await screen.findByRole('button', { name: 'plugin.installModal.install' })
   await waitFor(() => expect(button).toBeEnabled())
@@ -229,7 +231,19 @@ it('aggregates finished, failed and running installs and polls only the unfinish
   ).toBeInTheDocument()
   expect(onInstalled).not.toHaveBeenCalled()
   expect(install).toHaveBeenCalledTimes(3)
-  pending.resolve({ all_installed: false, task_id: 'running-task' })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    await act(async () => {
+      pending.resolve({ all_installed: false, task_id: 'running-task' })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(checkTask).toHaveBeenCalledOnce()
+    expect(screen.getByRole('button', { name: 'plugin.installModal.installing' })).toBeDisabled()
+    expect(onInstalled).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+    status.resolve(taskStatus)
+  }
   await waitFor(() => expect(onInstalled).toHaveBeenCalledOnce())
   expect(
     screen.getByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' }),

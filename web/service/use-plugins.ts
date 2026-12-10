@@ -445,7 +445,7 @@ function getBundleTaskIcon(
 export const useInstallOrUpdate = ({
   onSuccess,
 }: {
-  onSuccess?: (res: InstallStatusResponse[]) => void
+  onSuccess?: (res: InstallStatusResponse[]) => void | Promise<void>
 }) => {
   const queryClient = useQueryClient()
   const { mutateAsync: uploadFromGitHub } = useMutation(

@@ -76,51 +76,49 @@ const Install = ({
 
   // Install from marketplace and github
   const { mutate: installOrUpdate, isPending: isInstalling } = useInstallOrUpdate({
-    onSuccess: (res: InstallStatusResponse[]) => {
-      void (async () => {
-        const isAllSettled = res.every(
-          (r) => r.status === TaskStatus.success || r.status === TaskStatus.failed,
-        )
-        // if all settled, return the install status
-        if (isAllSettled) {
-          onInstalled(
-            selectedPlugins,
-            res.map((r, i) => {
-              return {
-                success: r.status === TaskStatus.success,
-                isFromMarketPlace: allPlugins[selectedIndexes[i]!]!.type === 'marketplace',
-              }
-            }),
-            getSelectedVersionInfo(),
-          )
-          const hasInstallSuccess = res.some((r) => r.status === TaskStatus.success)
-          if (hasInstallSuccess) {
-            refreshPluginList(undefined, true)
-          }
-          return
-        }
-        // if not all settled, keep checking the status of the plugins
-        void invalidatePluginTasks()
-        const installStatus = await Promise.all(
-          res.map(async (item, index) => {
-            if (item.status !== TaskStatus.running) {
-              return {
-                success: item.status === TaskStatus.success,
-                isFromMarketPlace: allPlugins[selectedIndexes[index]!]!.type === 'marketplace',
-              }
-            }
-            const { status } = await check({
-              taskId: item.taskId,
-              pluginUniqueIdentifier: item.uniqueIdentifier,
-            })
+    onSuccess: async (res: InstallStatusResponse[]) => {
+      const isAllSettled = res.every(
+        (r) => r.status === TaskStatus.success || r.status === TaskStatus.failed,
+      )
+      // if all settled, return the install status
+      if (isAllSettled) {
+        onInstalled(
+          selectedPlugins,
+          res.map((r, i) => {
             return {
-              success: status === TaskStatus.success,
-              isFromMarketPlace: allPlugins[selectedIndexes[index]!]!.type === 'marketplace',
+              success: r.status === TaskStatus.success,
+              isFromMarketPlace: allPlugins[selectedIndexes[i]!]!.type === 'marketplace',
             }
           }),
+          getSelectedVersionInfo(),
         )
-        onInstalled(selectedPlugins, installStatus, getSelectedVersionInfo())
-      })()
+        const hasInstallSuccess = res.some((r) => r.status === TaskStatus.success)
+        if (hasInstallSuccess) {
+          refreshPluginList(undefined, true)
+        }
+        return
+      }
+      // if not all settled, keep checking the status of the plugins
+      void invalidatePluginTasks()
+      const installStatus = await Promise.all(
+        res.map(async (item, index) => {
+          if (item.status !== TaskStatus.running) {
+            return {
+              success: item.status === TaskStatus.success,
+              isFromMarketPlace: allPlugins[selectedIndexes[index]!]!.type === 'marketplace',
+            }
+          }
+          const { status } = await check({
+            taskId: item.taskId,
+            pluginUniqueIdentifier: item.uniqueIdentifier,
+          })
+          return {
+            success: status === TaskStatus.success,
+            isFromMarketPlace: allPlugins[selectedIndexes[index]!]!.type === 'marketplace',
+          }
+        }),
+      )
+      onInstalled(selectedPlugins, installStatus, getSelectedVersionInfo())
     },
   })
   const handleInstall = () => {
