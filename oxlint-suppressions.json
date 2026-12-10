@@ -680,7 +680,7 @@
   },
   "web/app/components/app/overview/app-chart-utils.ts": {
     "typescript/no-deprecated": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/app/overview/embedded/index.tsx": {
@@ -1457,9 +1457,6 @@
     }
   },
   "web/app/components/base/markdown-blocks/code-block.tsx": {
-    "react/set-state-in-effect": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 2
     }
@@ -5735,7 +5732,7 @@
   },
   "web/features/agent-v2/agent-detail/monitoring/chart-utils.ts": {
     "typescript/no-deprecated": {
-      "count": 2
+      "count": 1
     }
   },
   "web/features/agent-v2/agent-detail/sidebar-actions.tsx": {
@@ -5865,7 +5862,7 @@
   },
   "web/features/agent-v2/external-agent/monitoring/chart.tsx": {
     "typescript/no-deprecated": {
-      "count": 2
+      "count": 1
     }
   },
   "web/features/agent-v2/external-agent/overview/agent-skills.tsx": {
@@ -6058,14 +6055,6 @@
   },
   "web/features/file-scan/file-scan-setting.tsx": {
     "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
-  "web/features/home/banner/banner.tsx": {
-    "react/exhaustive-effect-dependencies": {
-      "count": 1
-    },
-    "react/memo-dependencies": {
       "count": 1
     }
   },
