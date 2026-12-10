@@ -107,7 +107,7 @@ const SnippetMainContent = ({
       canSave={canSave}
       canEdit={canEdit}
       isPublishing={isPublishing}
-      onPublish={handlePublishSnippet}
+      onPublish={() => void handlePublishSnippet()}
     />
   )
 }
@@ -195,7 +195,7 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
   })
   const { handleExportDSL } = useSnippetDSL({ snippetId, snippetName: snippet.name })
   const { handleStartWorkflowRun, handleWorkflowStartRunInWorkflow } = useSnippetStartRun({
-    handleRun,
+    handleRun: (params) => void handleRun(params),
   })
   useEffect(() => {
     reset()

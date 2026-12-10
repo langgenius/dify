@@ -95,7 +95,7 @@ const PluginAuthInAgent = ({
           buttonText={authorizationLabel}
           canOAuth={canOAuth}
           canApiKey={canApiKey}
-          onUpdate={invalidPluginCredentialInfo}
+          onUpdate={() => void invalidPluginCredentialInfo()}
           notAllowCustomCredential={notAllowCustomCredential}
         />
       )}
@@ -113,7 +113,7 @@ const PluginAuthInAgent = ({
           isOpen={isOpen}
           onOpenChange={setIsOpen}
           selectedCredentialId={credentialId || '__workspace_default__'}
-          onUpdate={invalidPluginCredentialInfo}
+          onUpdate={() => void invalidPluginCredentialInfo()}
           notAllowCustomCredential={notAllowCustomCredential}
         />
       )}

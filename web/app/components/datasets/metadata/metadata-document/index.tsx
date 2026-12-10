@@ -64,7 +64,7 @@ const MetadataDocument = ({
                   <Button variant="ghost" size="small" onClick={handleCancel}>
                     <div>{t(($) => $['operation.cancel'], { ns: 'common' })}</div>
                   </Button>
-                  <Button variant="primary" size="small" onClick={handleSave}>
+                  <Button variant="primary" size="small" onClick={() => void handleSave()}>
                     <div>{t(($) => $['operation.save'], { ns: 'common' })}</div>
                   </Button>
                 </div>
@@ -85,7 +85,7 @@ const MetadataDocument = ({
               const newList = tempList.filter((i) => i.name !== item.name)
               setTempList(newList)
             }}
-            onAdd={handleAddMetaData}
+            onAdd={(payload) => void handleAddMetaData(payload)}
             onSelect={handleSelectMetaData}
           />
         </div>

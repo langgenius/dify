@@ -1,4 +1,3 @@
-import type { MouseEventHandler } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useRef, useState } from 'react'
@@ -127,7 +126,7 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
     },
     [],
   )
-  const handleImport: MouseEventHandler = useCallback(async () => {
+  const handleImport = useCallback(async () => {
     if (isCreatingRef.current) return
     isCreatingRef.current = true
     if (!currentFile) return
@@ -159,7 +158,7 @@ export const useUpdateDSLModal = ({ onCancel, onImport }: UseUpdateDSLModalParam
     showVersionMismatch,
     notifyError,
   ])
-  const onUpdateDSLConfirm: MouseEventHandler = useCallback(async () => {
+  const onUpdateDSLConfirm = useCallback(async () => {
     if (!importId) return
     try {
       const { status, pipeline_id, error } = await importDSLConfirm({

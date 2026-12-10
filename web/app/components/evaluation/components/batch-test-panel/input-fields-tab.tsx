@@ -39,7 +39,7 @@ const InputFieldsTab = ({
           variant="secondary"
           className="w-full justify-center"
           disabled={!actions.canDownloadTemplate}
-          onClick={actions.handleDownloadTemplate}
+          onClick={() => void actions.handleDownloadTemplate()}
         >
           <span aria-hidden="true" className="me-1 i-ri-download-line h-4 w-4" />
           {t(($) => $['batch.downloadTemplate'])}
@@ -59,7 +59,7 @@ const InputFieldsTab = ({
             isRunning={actions.isRunning}
             onUploadFile={actions.handleUploadFile}
             onClearUploadedFile={actions.handleClearUploadedFile}
-            onRun={actions.handleRun}
+            onRun={() => void actions.handleRun()}
           />
         </div>
       </div>

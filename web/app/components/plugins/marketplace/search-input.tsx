@@ -18,7 +18,7 @@ export function MarketplaceSearchInput({ className }: { className?: string }) {
   return (
     <SearchInput
       value={value}
-      onValueChange={onValueChange}
+      onValueChange={(nextValue) => void onValueChange(nextValue)}
       aria-label={label}
       placeholder={label}
       className={cn('h-9 rounded-[10px] [&>input]:text-sm [&>input]:leading-5', className)}
@@ -30,7 +30,10 @@ export function MarketplacePluginSearch() {
   const { t } = useTranslation(['plugin'])
   const [value, onValueChange] = useSearchPluginText()
   const { tags, onTagsChange } = useMarketplaceTagsFilter()
-  const { inputProps, canClear, clearProps } = useSearchInput({ value, onValueChange })
+  const { inputProps, canClear, clearProps } = useSearchInput({
+    value,
+    onValueChange: (nextValue) => void onValueChange(nextValue),
+  })
   const label = t(($) => $.searchPlugins, { ns: 'plugin' })
 
   return (

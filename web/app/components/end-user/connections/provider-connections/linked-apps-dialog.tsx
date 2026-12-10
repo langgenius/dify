@@ -99,7 +99,7 @@ function LinkedAppsContent({ connection }: { connection: EndUserConnection }) {
           <p role="alert" className="system-sm-regular text-text-destructive">
             {apps.error.message || t(($) => $['api.actionFailed'], { ns: 'common' })}
           </p>
-          <Button onClick={() => apps.refetch()}>
+          <Button onClick={() => void apps.refetch()}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
         </div>
@@ -117,7 +117,7 @@ function LinkedAppsContent({ connection }: { connection: EndUserConnection }) {
         </p>
       )}
       {apps.hasNextPage && (
-        <Button loading={apps.isFetchingNextPage} onClick={() => apps.fetchNextPage()}>
+        <Button loading={apps.isFetchingNextPage} onClick={() => void apps.fetchNextPage()}>
           {t(($) => $['operation.viewMore'], { ns: 'common' })}
         </Button>
       )}

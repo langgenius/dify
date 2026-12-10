@@ -72,7 +72,7 @@ export const NewCustomToolButton = ({ onRefreshData }: Props) => {
         open={isShowEditCustomCollectionModal}
         payload={null}
         onHide={() => setIsShowEditCustomCollectionModal(false)}
-        onAdd={doCreateCustomToolCollection}
+        onAdd={(data) => void doCreateCustomToolCollection(data)}
       />
     </>
   )
@@ -104,7 +104,7 @@ const Contribute = ({ onRefreshData, stepByStepTourTarget }: Props) => {
         open={isShowEditCustomCollectionModal}
         payload={null}
         onHide={() => setIsShowEditCustomCollectionModal(false)}
-        onAdd={doCreateCustomToolCollection}
+        onAdd={(data) => void doCreateCustomToolCollection(data)}
       />
     </>
   )

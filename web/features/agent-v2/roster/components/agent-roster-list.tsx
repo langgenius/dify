@@ -317,7 +317,7 @@ function AgentRosterItem({
               isExporting={isExporting}
               onEdit={capabilities.canEdit ? () => editDialog.openWithPayload(agent) : undefined}
               onDuplicate={canDuplicate ? () => duplicateDialog.openWithPayload(agent) : undefined}
-              onExport={capabilities.canImportExportDSL ? handleExport : undefined}
+              onExport={capabilities.canImportExportDSL ? () => void handleExport() : undefined}
               onDelete={capabilities.canDelete ? () => onDelete(itemRef.current) : undefined}
             />
           </ContextMenuContent>
@@ -351,7 +351,7 @@ function AgentRosterItem({
                   onDuplicate={
                     canDuplicate ? () => duplicateDialog.openWithPayload(agent) : undefined
                   }
-                  onExport={capabilities.canImportExportDSL ? handleExport : undefined}
+                  onExport={capabilities.canImportExportDSL ? () => void handleExport() : undefined}
                   onDelete={capabilities.canDelete ? () => onDelete(itemRef.current) : undefined}
                 />
               </MenuContent>

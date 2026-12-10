@@ -75,7 +75,7 @@ export default function LazyCustomModelActions({ provider }: { provider: Provide
           variant="ghost"
           size="small"
           loading={isLoadingProviderDetail}
-          onClick={handleManageClick}
+          onClick={() => void handleManageClick()}
           className="me-0.5 text-text-tertiary"
         >
           {t(($) => $['modelProvider.auth.manageCredentials'], { ns: 'modelProvider' })}
@@ -85,7 +85,7 @@ export default function LazyCustomModelActions({ provider }: { provider: Provide
         variant="ghost"
         size="small"
         loading={isLoadingProviderDetail}
-        onClick={handleAddClick}
+        onClick={() => void handleAddClick()}
         className="text-text-tertiary"
       >
         <span className="me-1 i-ri-add-circle-fill size-3.5" />

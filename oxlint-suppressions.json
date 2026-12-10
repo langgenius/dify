@@ -2406,11 +2406,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/metadata/metadata-document/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
   "web/app/components/datasets/rename-modal/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -2444,11 +2439,6 @@
       "count": 1
     }
   },
-  "web/app/components/end-user/connections/provider-connections/linked-apps-dialog.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
   "web/app/components/end-user/connections/provider-connections/remove-connection-dialog.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -2462,11 +2452,6 @@
   "web/app/components/end-user/layout/account-menu.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/evaluation/components/batch-test-panel/input-fields-tab.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/app/components/evaluation/components/config-actions.tsx": {
@@ -2756,11 +2741,6 @@
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/__tests__/cooldown-timer.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 10
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/provider-added-card/lazy-custom-model-actions.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-auth-dropdown/credits-exhausted-alert.tsx": {
@@ -3069,11 +3049,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/marketplace/search-input.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
   "web/app/components/plugins/plugin-auth/app-user-auth/index.tsx": {
     "react/refs": {
       "count": 1
@@ -3118,11 +3093,6 @@
   "web/app/components/plugins/plugin-auth/hooks/__tests__/use-credential.spec.ts": {
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-auth/plugin-auth-in-agent.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/app/components/plugins/plugin-auth/reuse-from-node/index.tsx": {
@@ -3505,9 +3475,6 @@
   "web/app/components/rag-pipeline/hooks/use-update-dsl-modal.ts": {
     "eslint-react/use-state": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/app/components/rag-pipeline/store/index.ts": {
@@ -3639,9 +3606,6 @@
   "web/app/components/snippets/components/snippet-main.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/app/components/snippets/components/snippet-run-panel.tsx": {
@@ -3734,11 +3698,6 @@
   "web/app/components/tools/mcp/modal.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/tools/provider/custom-create-card.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/app/components/tools/provider/detail.tsx": {
@@ -5893,11 +5852,6 @@
   "web/features/agent-v2/roster/components/__tests__/roster-toolbar.spec.tsx": {
     "react/button-has-type": {
       "count": 1
-    }
-  },
-  "web/features/agent-v2/roster/components/agent-roster-list.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/features/agent-v2/roster/components/create-agent-dialog.tsx": {
