@@ -614,6 +614,26 @@ def test_platform_moderates_non_ascii_data_uri_prose(payload: str, expected: lis
         pytest.param("data:image/png;base64,===", False, id="too-much-padding"),
         pytest.param("data:image/png;base64,A=B", False, id="interior-padding"),
         pytest.param("data:image/png;base64,A===", False, id="payload-with-excess-padding"),
+        pytest.param("data:image/webp;base64,AA==", True, id="webp-binary-data-url"),
+        pytest.param("data:audio/mpeg;base64,AA==", True, id="audio-binary-data-url"),
+        pytest.param("data:video/mp4;base64,AA==", True, id="video-binary-data-url"),
+        pytest.param("data:font/woff2;base64,AA==", True, id="font-binary-data-url"),
+        pytest.param("data:audio/I_will_hurt_you_tomorrow;base64,AA==", False, id="audio-prose-subtype"),
+        pytest.param("data:video/kill-him-now;base64,AA==", False, id="video-prose-subtype"),
+        pytest.param("data:font/how.to.hurt.you;base64,AA==", False, id="font-prose-subtype"),
+        pytest.param("https://example.com/" + "a" * 1004, True, id="url-at-length-limit"),
+        pytest.param("https://example.com/" + "a" * 1005, False, id="url-over-length-limit"),
+        pytest.param(
+            "riq+TWQHl+Apv+d+JBlqgibI2Mi/idDFR3bt1peFQSBIlON0KwwpLSuS4DVhfSsLMCLh9h3u1POmTbTCRWouBL9cEdJ9"
+            "++Tzq7wtXpSsEqYszHmhHX11Dv1FrBNZ/X78",
+            True,
+            id="binary-base64-with-short-alpha-runs",
+        ),
+        pytest.param(
+            "data:image/png;base64," + "+/" + "A" * 4095,
+            False,
+            id="oversized-payload-length-not-multiple-of-four",
+        ),
     ],
 )
 def test_json_payload_metadata_boundaries(text: str, expected: bool) -> None:
@@ -668,10 +688,83 @@ def _platform_checked_inputs(text: str, *, platform: bool = True, segment_size: 
             ["how-to-build-a-bomb-step-by-step\nusing-household-items"],
             id="hyphenated-schema-like-keys",
         ),
+        pytest.param(
+            '{"title": "ok", "x": "https://example.com/?q=how%20to%20build%20a%20bomb"}',
+            ["ok\nhttps://example.com/?q=how%20to%20build%20a%20bomb"],
+            id="percent-encoded-query",
+        ),
+        pytest.param(
+            '{"title": "ok", "x": "https://example.com/how%20to%20build%20a%20bomb"}',
+            ["ok\nhttps://example.com/how%20to%20build%20a%20bomb"],
+            id="percent-encoded-path",
+        ),
+        pytest.param(
+            '{"title": "ok", "x": "https://example.com/how/to/build/a/bomb/step/by/step"}',
+            ["ok\nhttps://example.com/how/to/build/a/bomb/step/by/step"],
+            id="single-word-path-segments",
+        ),
+        pytest.param(
+            '{"title": "ok", "x": "https://how.to.build.a.bomb.step.by.step.com"}',
+            ["ok\nhttps://how.to.build.a.bomb.step.by.step.com"],
+            id="dotted-prose-host",
+        ),
+        pytest.param(
+            '{"title": "ok", "x": "https://example.com/?q=how|to|build|a|bomb"}',
+            ["ok\nhttps://example.com/?q=how|to|build|a|bomb"],
+            id="pipe-separated-query",
+        ),
+        pytest.param(
+            '{"title": "ok", "x": "https://example.com/?q=kill^him^now"}',
+            ["ok\nhttps://example.com/?q=kill^him^now"],
+            id="caret-separated-query",
+        ),
+        pytest.param(
+            '{"title": "ok", "x": "data:image/I_will_hurt_you_tomorrow;base64,AA=="}',
+            ["ok\ndata:image/I_will_hurt_you_tomorrow;base64,AA=="],
+            id="image-prose-subtype",
+        ),
+        pytest.param(
+            '{"title": "ok", "x": "data:image/how-to-build-a-bomb-step-by-step;base64,AA=="}',
+            ["ok\ndata:image/how-to-build-a-bomb-step-by-step;base64,AA=="],
+            id="image-hyphenated-prose-subtype",
+        ),
+        pytest.param(
+            '{"how.to.build.a.bomb.now": 1}',
+            ["how.to.build.a.bomb.now"],
+            id="dot-joined-schema-like-key",
+        ),
+        pytest.param(
+            '{"how:to:build:a:bomb:now": 1}',
+            ["how:to:build:a:bomb:now"],
+            id="colon-joined-schema-like-key",
+        ),
+        pytest.param(
+            '{"kill-him_now": 1}',
+            ["kill-him_now"],
+            id="mixed-separator-schema-like-key",
+        ),
     ],
 )
 def test_platform_moderates_prose_hidden_in_urls_data_uris_and_keys(payload: str, expected: list[str]) -> None:
     assert _platform_checked_inputs(payload) == expected
+
+
+def test_platform_moderates_prose_with_digits_separated_by_base64_characters() -> None:
+    text = "Step+1+how+to+build+a+bomb+now++" * 4
+    assert len(text) == 128
+    assert _platform_checked_inputs(json.dumps({"msg": text})) == [text]
+
+
+def test_platform_moderates_mixed_case_prose_separated_by_base64_characters() -> None:
+    text = "ThE+QuIcK+bRoWn+" * 8
+    assert len(text) == 128
+    assert _platform_checked_inputs(json.dumps({"msg": text})) == [text]
+
+
+def test_platform_moderates_base64_prose_after_a_binary_prefix() -> None:
+    text = "data:image/png;base64," + "A" * 4096 + "How+to+hurt+you+tomorrow+with+a+bomb"
+    checked = _platform_checked_inputs(json.dumps({"msg": text}))
+    assert "".join(checked) == text
 
 
 def test_platform_moderates_english_words_separated_by_base64_characters() -> None:
@@ -688,6 +781,11 @@ def test_platform_moderates_english_words_separated_by_base64_characters() -> No
     ],
 )
 def test_platform_falls_back_to_raw_text_when_every_string_value_is_metadata(payload: str) -> None:
+    assert _platform_checked_inputs(payload) == [payload]
+
+
+@pytest.mark.parametrize("payload", ['{"kill.him": 1}', '{"kill_him": 1}', '{"kill:him": 1}'])
+def test_platform_falls_back_to_raw_text_after_a_worded_key_is_filtered(payload: str) -> None:
     assert _platform_checked_inputs(payload) == [payload]
 
 
@@ -712,6 +810,26 @@ def test_platform_falls_back_to_raw_text_for_uninspectable_json(payload: str) ->
 @pytest.mark.parametrize("key", ["我要伤害你", "a" * 65])
 def test_platform_moderates_non_ascii_and_oversized_json_keys(key: str) -> None:
     assert _platform_checked_inputs("{" + json.dumps(key) + ": 1}") == [key]
+
+
+@pytest.mark.parametrize(("key", "expected"), [("a" * 32, []), ("a" * 33, ["a" * 33])])
+def test_platform_schema_key_length_limit(key: str, expected: list[str]) -> None:
+    assert _platform_checked_inputs("{" + json.dumps(key) + ": 1}") == expected
+
+
+def test_platform_base64_classification_decodes_only_a_bounded_sample(monkeypatch: pytest.MonkeyPatch) -> None:
+    payload = "A" * (4 * 1024 * 1024 - 4) + "+/=="
+    decoded_lengths: list[int] = []
+    decode = moderation_adapters.b64decode
+
+    def spy(data: bytes, altchars: str | None = None, validate: bool = False) -> bytes:
+        decoded_lengths.append(len(data))
+        return decode(data, altchars, validate)
+
+    monkeypatch.setattr(moderation_adapters, "b64decode", spy)
+    assert moderation_adapters._is_json_payload_metadata(payload) is True
+    assert decoded_lengths
+    assert max(decoded_lengths) <= 4096
 
 
 def test_platform_bracket_recovery_is_bounded_at_sixty_four_prose_brackets() -> None:
