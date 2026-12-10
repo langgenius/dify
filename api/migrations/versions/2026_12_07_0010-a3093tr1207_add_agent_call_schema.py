@@ -1,7 +1,7 @@
 """Add the consolidated Agent Call and Composer candidate schema.
 
 Revision ID: a3093tr1207
-Revises: 3cf8b601ae72
+Revises: b7e4c9a21f58
 """
 
 import sqlalchemy as sa
@@ -11,7 +11,7 @@ from sqlalchemy.dialects import mysql
 from models.types import AdjustedJSON, StringUUID
 
 revision = "a3093tr1207"
-down_revision = "3cf8b601ae72"
+down_revision = "b7e4c9a21f58"
 branch_labels = None
 depends_on = None
 

@@ -228,7 +228,6 @@ jobs:
               - 'api/services/agent/composer_service.py'
               - 'api/services/agent/dsl_service.py'
               - 'api/services/agent/roster_package.py'
-              - 'api/services/agent/roster_service.py'
               - 'api/services/agent/workflow_publish_service.py'
               - 'api/services/agent/workspace_service.py'
               - 'api/services/tools/mcp_tools_manage_service.py'

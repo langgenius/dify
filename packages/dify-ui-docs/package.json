@@ -51,6 +51,7 @@
     "vfile": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:",
+    "vitest": "catalog:",
     "vitest-browser-react": "catalog:",
     "wrangler": "catalog:"
   }

@@ -4,7 +4,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures } from '@/app/components/base/features/hooks'
-import VoiceSettings from '@/app/components/base/features/new-feature-panel/text-to-speech/voice-settings'
+import VoiceSettings from './text-to-speech/voice-settings'
 
 type Props = {
   isChatMode?: boolean

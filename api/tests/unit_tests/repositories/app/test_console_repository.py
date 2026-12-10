@@ -602,3 +602,24 @@ def test_only_chatflows_hold_conversation_variables_while_workflows_also_hold_en
     assert repository.find_environment_variable_app(workspace_id=WORKSPACE, app_id=workflow.id) == workflow.id
     with pytest.raises(ConsoleAppNotFoundError, match=r"App mode is not in the supported list: \{'advanced-chat'\}"):
         repository.find_conversation_variable_app(workspace_id=WORKSPACE, app_id=workflow.id)
+
+
+def test_app_list_all_excludes_agent_apps_by_default(sqlite_session: Session) -> None:
+    filters = ConsoleAppRepository._build_app_list_filters(
+        "account-1", "tenant-1", AppListParams(mode="all"), sqlite_session
+    )
+    sql = " ".join(str(filter_) for filter_ in filters)
+
+    assert "apps.mode != :mode_1" in sql
+
+
+def test_app_list_agent_mode_requires_visible_roster_backing_agent(sqlite_session: Session) -> None:
+    filters = ConsoleAppRepository._build_app_list_filters(
+        "account-1", "tenant-1", AppListParams(mode="agent"), sqlite_session
+    )
+    sql = " ".join(str(filter_) for filter_ in filters)
+
+    assert "EXISTS" in sql
+    assert "agents.app_id = apps.id" in sql
+    assert "agents.scope" in sql
+    assert "agents.source" in sql

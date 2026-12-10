@@ -44,6 +44,10 @@ from models.workflow import (
 )
 from repositories.external_agents.observability_repository import ExternalObservabilityRepository
 from repositories.external_agents.runtime_repository import ExternalRuntimeRepository
+from repositories.sqlalchemy_api_workflow_run_repository import (
+    DifyAPISQLAlchemyWorkflowRunRepository,
+    SentExternalCancellation,
+)
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE, ExternalOrigin
 from services.external_agents.invocation_agg import ExternalInvocationAgg
 from services.external_agents.invocation_service import ExternalInvocationService
@@ -2156,6 +2160,286 @@ def test_actual_stop_committed_during_get_prevents_late_success_outputs(workflow
     assert final.outputs is None
     assert final.remote_state == "completed"
     assert len(gateway.sent) == gateway.reads == 1
+
+
+@pytest.mark.parametrize(
+    ("late_task_id", "stop_error", "error", "sent", "expected_cancel_state"),
+    [
+        (False, "User requested stop", None, True, CancelState.UNCONFIRMED),
+        (False, "Aborted: User requested stop", None, True, CancelState.UNCONFIRMED),
+        (True, "Aborted: User requested stop", None, True, CancelState.UNCONFIRMED),
+        (
+            False,
+            "User requested stop",
+            GatewayError("cancellation_unsupported", "Unsupported", response_received=True),
+            True,
+            CancelState.UNSUPPORTED,
+        ),
+        (
+            False,
+            "User requested stop",
+            GatewayError("cancellation_rejected", "Rejected", response_received=True),
+            True,
+            CancelState.REJECTED,
+        ),
+        (False, "User requested stop", GatewayError("network_failure", "Unavailable"), False, CancelState.UNCONFIRMED),
+    ],
+)
+def test_workflow_user_stop_cancels_a_known_task_and_projects_only_sent_requests(
+    workflow_domain: WorkflowDomain,
+    late_task_id: bool,
+    stop_error: str,
+    error: GatewayError | None,
+    sent: bool,
+    expected_cancel_state: CancelState,
+) -> None:
+    domain, identity, _, _ = workflow_domain
+    repo, sessions, scope, agent, _ = domain
+    gateway = RemoteAgent(errors={GatewayOperation.CANCEL: error} if error is not None else None)
+    runtime, clock, *_ = service(domain, gateway)
+    value = runtime.start(scope, draft(agent, identity=identity, job={}))
+
+    def stop_run() -> None:
+        with sessions.begin() as session:
+            run = stored(session, WorkflowRun, identity.workflow_run_id)
+            run.stop_requested_at = clock.value.replace(tzinfo=None)
+            run.status = WorkflowExecutionStatus.STOPPED
+            run.error = stop_error
+
+    if late_task_id:
+        gateway.hooks[GatewayOperation.SEND] = stop_run
+    command(domain, runtime, clock, "dispatch")
+    if not late_task_id:
+        stop_run()
+        clock.value += timedelta(seconds=6)
+        command(domain, runtime, clock, "poll")
+
+    pending = repo.get(scope, value.id)
+    assert pending.local_state == LocalState.STOPPED
+    assert pending.remote_task_id == gateway.task_id
+    assert pending.cancel_state == CancelState.REQUESTED
+    history_repo = DifyAPISQLAlchemyWorkflowRunRepository(sessions)
+    assert scope.app_id
+    assert identity.workflow_run_id
+    assert pending.caller_execution_id
+    history_scope = {"tenant_id": scope.tenant_id, "app_id": scope.app_id, "run_id": identity.workflow_run_id}
+    assert history_repo.get_sent_external_cancellations(**history_scope) == {}
+    cancel_command = command(domain, runtime, clock, "cancel")
+    runtime.run_command(scope, cancel_command)
+
+    outcome = repo.get(scope, value.id)
+    assert outcome.local_state == LocalState.STOPPED
+    assert outcome.outputs is None
+    assert outcome.remote_state == "working"
+    assert outcome.cancel_state == expected_cancel_state
+    assert outcome.cancel_request_sent is sent
+    assert gateway.cancels == len(gateway.sent) == 1
+    assert history_repo.get_sent_external_cancellations(**history_scope) == (
+        {
+            pending.caller_execution_id: SentExternalCancellation(
+                invocation_id=value.id,
+                external_task_id=gateway.task_id,
+                cancellation_state=expected_cancel_state.value,
+            )
+        }
+        if sent
+        else {}
+    )
+
+
+def test_workflow_stop_eager_wakeup_blocks_auth_errors_and_skips_system_stops(workflow_domain: WorkflowDomain) -> None:
+    """Eager stop queues cancel immediately without waiting for poll; 401/403 stops background polling."""
+    domain, identity, _, _ = workflow_domain
+    repo, sessions, scope, agent, _ = domain
+    gateway = RemoteAgent(
+        errors={GatewayOperation.CANCEL: GatewayError("authentication_failed", "Denied", response_received=True)}
+    )
+    runtime, clock, *_ = service(domain, gateway)
+    value = runtime.start(scope, draft(agent, identity=identity, job={}))
+    command(domain, runtime, clock, "dispatch")
+
+    assert scope.app_id
+    assert identity.workflow_run_id
+    with sessions.begin() as session:
+        run = stored(session, WorkflowRun, identity.workflow_run_id)
+        run.stop_requested_at = clock.value.replace(tzinfo=None)
+        run.status = WorkflowExecutionStatus.STOPPED
+        run.error = "Aborted: User requested stop"
+
+    # Eager wakeup queues cancel immediately at clock.value (no 6s poll wait required).
+    assert runtime.stop_workflow_run(
+        tenant_id=scope.tenant_id, app_id=scope.app_id, workflow_run_id=identity.workflow_run_id
+    )
+    pending = repo.get(scope, value.id)
+    assert pending.local_state == LocalState.STOPPED
+    assert pending.cancel_state == CancelState.REQUESTED
+
+    cancel_command = command(domain, runtime, clock, "cancel")
+    runtime.run_command(scope, cancel_command)
+    outcome = repo.get(scope, value.id)
+    assert outcome.queries_blocked is True
+    assert outcome.observation_error_code == "authentication_failed"
+    assert outcome.cancel_request_sent is True
+    with sessions() as session:
+        ready_polls = session.scalars(
+            select(ExternalAgentCommand).where(
+                ExternalAgentCommand.invocation_id == value.id,
+                ExternalAgentCommand.kind == CommandKind.POLL,
+                ExternalAgentCommand.state == "ready",
+            )
+        ).all()
+        assert ready_polls == []
+
+
+def test_workflow_system_stop_does_not_queue_remote_cancel(workflow_domain: WorkflowDomain) -> None:
+    """System stops (e.g. human input timeout or logical budget) stop locally without canceling remote work."""
+    domain, identity, _, _ = workflow_domain
+    repo, sessions, scope, agent, _ = domain
+    gateway = RemoteAgent()
+    runtime, clock, *_ = service(domain, gateway)
+    value = runtime.start(scope, draft(agent, identity=identity, job={}))
+    command(domain, runtime, clock, "dispatch")
+
+    with sessions.begin() as session:
+        run = stored(session, WorkflowRun, identity.workflow_run_id)
+        run.stop_requested_at = clock.value.replace(tzinfo=None)
+        run.status = WorkflowExecutionStatus.STOPPED
+        run.error = "Human input global timeout"
+
+    clock.value += timedelta(seconds=6)
+    command(domain, runtime, clock, "poll")
+    outcome = repo.get(scope, value.id)
+    assert outcome.local_state == LocalState.STOPPED
+    assert outcome.cancel_state == CancelState.NONE
+    assert gateway.cancels == 0
+
+
+def test_workflow_user_stop_preserves_already_sent_timeout_cancellation(workflow_domain: WorkflowDomain) -> None:
+    """Stopping a workflow during a timeout-triggered cancel window keeps sent evidence without double-canceling."""
+    domain, identity, _, _ = workflow_domain
+    repo, sessions, scope, agent, _ = domain
+    gateway = RemoteAgent()
+    runtime, clock, *_ = service(domain, gateway)
+    policy = WaitPolicy(wait_seconds=60, on_timeout=TimeoutPolicy.REQUEST_CANCELLATION)
+    value = runtime.start(scope, draft(agent, identity=identity, job={}, policy=policy))
+    command(domain, runtime, clock, "dispatch")
+
+    # Wait limit expires -> timeout-triggered cancel is sent, remote still working.
+    clock.value += timedelta(seconds=61)
+    command(domain, runtime, clock, "deadline")
+    command(domain, runtime, clock, "cancel")
+    mid = repo.get(scope, value.id)
+    assert mid.cancel_request_sent is True
+    assert mid.local_state == LocalState.WAITING
+    assert gateway.cancels == 1
+
+    # User manually stops workflow while confirmation polling is active.
+    assert scope.app_id
+    assert identity.workflow_run_id
+    assert mid.caller_execution_id
+    with sessions.begin() as session:
+        run = stored(session, WorkflowRun, identity.workflow_run_id)
+        run.stop_requested_at = clock.value.replace(tzinfo=None)
+        run.status = WorkflowExecutionStatus.STOPPED
+        run.error = "User requested stop"
+
+    runtime.stop_workflow_run(tenant_id=scope.tenant_id, app_id=scope.app_id, workflow_run_id=identity.workflow_run_id)
+    stopped = repo.get(scope, value.id)
+    assert stopped.local_state == LocalState.STOPPED
+    assert gateway.cancels == 1
+
+    history_repo = DifyAPISQLAlchemyWorkflowRunRepository(sessions)
+    assert history_repo.get_sent_external_cancellations(
+        tenant_id=scope.tenant_id, app_id=scope.app_id, run_id=identity.workflow_run_id
+    ) == {
+        mid.caller_execution_id: SentExternalCancellation(
+            invocation_id=value.id,
+            external_task_id=gateway.task_id,
+            cancellation_state=CancelState.REQUESTED.value,
+        )
+    }
+
+    # Background poll later observes remote canceled -> confirms cancel_state.
+    gateway.state = "canceled"
+    clock.value += timedelta(seconds=61)
+    command(domain, runtime, clock, "poll")
+    confirmed = repo.get(scope, value.id)
+    assert confirmed.cancel_state == CancelState.CONFIRMED
+
+
+def test_workflow_stop_fence_and_cancel_idempotency_edge_cases(workflow_domain: WorkflowDomain) -> None:
+    """Cover non-workflow/missing fences, expired cancel windows, duplicate cancel commands, and CAS races."""
+    from services.external_agents.runtime_contracts import LeasedCommand, WorkflowExecutionFence
+
+    domain, identity, _, _ = workflow_domain
+    repo, sessions, scope, agent, _ = domain
+    gateway = RemoteAgent()
+    runtime, clock, *_ = service(domain, gateway)
+
+    # execution_fence handles non-workflow identities and missing workflow runs cleanly.
+    assert repo.execution_fence(scope, replace(identity, workflow_run_id=None)) == WorkflowExecutionFence.ACTIVE
+    assert (
+        repo.execution_fence(scope, replace(identity, workflow_run_id="missing-run")) == WorkflowExecutionFence.INACTIVE
+    )
+
+    value = runtime.start(scope, draft(agent, identity=identity, job={}))
+    command(domain, runtime, clock, "dispatch")
+    stale_waiting = repo.get(scope, value.id)
+
+    assert scope.app_id
+    assert identity.workflow_run_id
+    with sessions.begin() as session:
+        run = stored(session, WorkflowRun, identity.workflow_run_id)
+        run.stop_requested_at = clock.value.replace(tzinfo=None)
+        run.status = WorkflowExecutionStatus.STOPPED
+        run.error = "User requested stop"
+
+    # First stop_workflow_run transitions and requests wakeup; repeating before cancel starts still wakes.
+    assert runtime.stop_workflow_run(
+        tenant_id=scope.tenant_id, app_id=scope.app_id, workflow_run_id=identity.workflow_run_id
+    )
+    assert runtime.stop_workflow_run(
+        tenant_id=scope.tenant_id, app_id=scope.app_id, workflow_run_id=identity.workflow_run_id
+    )
+    stopped = repo.get(scope, value.id)
+    assert stopped.cancellation_deadline is not None
+
+    # After cancellation_deadline expires, a queued workflow-stop CANCEL command does not send HTTP I/O.
+    expired_clock_value = stopped.cancellation_deadline + timedelta(seconds=1)
+    original_now = clock.value
+    clock.value = expired_clock_value
+    command(domain, runtime, clock, "cancel")
+    assert gateway.cancels == 0
+    clock.value = original_now
+
+    # Direct cancel using a stale pre-stop version retries CAS onto the current version and sends once.
+    leased = LeasedCommand(
+        id="manual-cancel",
+        invocation_id=value.id,
+        scope=scope,
+        kind=CommandKind.CANCEL,
+        fence=1,
+        lease_expires_at=clock.value + timedelta(seconds=60),
+    )
+    connection = runtime._connection(stopped)
+    gateway.state = "canceled"
+    runtime._cancel_task(stale_waiting, leased, connection, gateway.task_id, timeout_seconds=5.0)
+    assert gateway.cancels == 1
+    after_cancel = repo.get(scope, value.id)
+    assert after_cancel.cancel_request_started is True
+    assert after_cancel.cancel_request_sent is True
+    assert after_cancel.cancel_state == CancelState.CONFIRMED
+
+    # Repeating stop_workflow_run after cancel started returns False (no unnecessary worker wakeup).
+    assert not runtime.stop_workflow_run(
+        tenant_id=scope.tenant_id, app_id=scope.app_id, workflow_run_id=identity.workflow_run_id
+    )
+
+    # Duplicate _cancel_task is a no-op; _record_cancel_response survives a stale CAS version.
+    runtime._cancel_task(after_cancel, leased, connection, gateway.task_id, timeout_seconds=5.0)
+    assert gateway.cancels == 1
+    recorded = runtime._record_cancel_response(stale_waiting, sent=True)
+    assert recorded.cancel_request_sent is True
 
 
 def test_storage_parent_deletion_race_drops_completed_output_without_another_gateway_read(domain: Domain) -> None:

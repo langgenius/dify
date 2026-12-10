@@ -1,4 +1,4 @@
-import type { EChartsOption } from 'echarts'
+import type { EChartsOption, LineSeriesOption } from 'echarts'
 import type { MonitoringMetric, MonitoringRow } from './data'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import dayjs from 'dayjs'
@@ -122,7 +122,7 @@ export function MonitoringChart({
               ],
             },
           },
-        },
+        } satisfies LineSeriesOption,
       ],
     }
   }, [formatValue, locale, metric, rows, title])

@@ -3,16 +3,27 @@ import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import common from '@/i18n/locales/en-US/common.json'
 import contacts from '@/i18n/locales/en-US/contacts.json'
 import { createExternalAgentCapabilities } from '@/test/console/external-agents'
+import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/next-navigation'
 import { ConnectExternalAgent } from '../components/connect-external-agent'
 import { createExternalOperation, createExternalVerification } from './external-connection-fixture'
+
+// boundary: observe events at the Amplitude integration.
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
+
+const workspace = {
+  workspace_id: TEST_WORKSPACE_ID,
+  workspace_plan: 'professional',
+  mode: 'create',
+}
 
 const fake = setupFakeApi({
   console: {
@@ -56,7 +67,7 @@ async function setup() {
     interpolation: { escapeValue: false },
   })
   const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper({
-    currentWorkspace: { role: 'owner' },
+    currentWorkspace: { role: 'owner', plan: 'professional' },
     accountProfile: { id: '11111111-1111-4111-8111-111111111111' },
   })
   onTestFinished(() => queryClient.clear())
@@ -100,6 +111,7 @@ async function reachDetails() {
 }
 
 beforeEach(() => {
+  vi.mocked(trackEvent).mockClear()
   navigation = createTestNavigation()
   requests.capabilities.mockReset().mockResolvedValue(createExternalAgentCapabilities())
   requests.verify.mockReset().mockResolvedValue(createExternalVerification())
@@ -145,6 +157,19 @@ it('verifies None/remove, preserves metadata across Back, and navigates only aft
       idempotency_key: expect.any(String),
     },
   })
+  await expect.element(dialog()).not.toBeInTheDocument()
+  expect(vi.mocked(trackEvent).mock.calls).toEqual([
+    ['external_agent_connect', { ...workspace, action: 'opened' }],
+    ['external_agent_connect', { ...workspace, action: 'verify_succeeded' }],
+    [
+      'external_agent_connect',
+      {
+        ...workspace,
+        action: 'saved',
+        external_agent_id: createExternalOperation().resource_id,
+      },
+    ],
+  ])
 })
 
 it('validates native endpoint/token fields and invalidates verification when connection inputs change', async () => {
@@ -251,6 +276,11 @@ it('locks a pending verification and displays a generic HTTP400 without inventin
   expect(requests.create).not.toHaveBeenCalled()
   await verify().click()
   await expect.element(description()).toBeVisible()
+  expect(vi.mocked(trackEvent).mock.calls).toEqual([
+    ['external_agent_connect', { ...workspace, action: 'opened' }],
+    ['external_agent_connect', { ...workspace, action: 'verify_failed' }],
+    ['external_agent_connect', { ...workspace, action: 'verify_succeeded' }],
+  ])
 })
 
 it('rejects expired verification before any Create request', async () => {
@@ -331,13 +361,25 @@ it('starts a fresh connection session after closing an ordinary draft', async ()
   const { trigger } = await setup()
   await reachDetails()
   await role().fill('Discarded role')
+  await dialog().getByRole('button', { name: 'Back', exact: true }).click()
+  await endpoint().fill('https://another.example.test/agent')
+  await expect.element(verify()).toBeEnabled()
   await dialog().getByRole('button', { name: 'Close', exact: true }).click()
   await expect.element(dialog()).not.toBeInTheDocument()
   await trigger.click()
   await expect.element(endpoint()).toHaveValue('')
   await expect.element(role()).not.toBeInTheDocument()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(dialog()).not.toBeInTheDocument()
   expect(requests.verify).toHaveBeenCalledTimes(1)
   expect(requests.create).not.toHaveBeenCalled()
+  expect(vi.mocked(trackEvent).mock.calls).toEqual([
+    ['external_agent_connect', { ...workspace, action: 'opened' }],
+    ['external_agent_connect', { ...workspace, action: 'verify_succeeded' }],
+    ['external_agent_connect', { ...workspace, action: 'abandoned', has_verified: true }],
+    ['external_agent_connect', { ...workspace, action: 'opened' }],
+    ['external_agent_connect', { ...workspace, action: 'abandoned', has_verified: false }],
+  ])
 })
 
 it('discards an unknown Create result without retrying the request or reusing its proof', async () => {

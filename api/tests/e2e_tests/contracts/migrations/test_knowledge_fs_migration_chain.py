@@ -14,10 +14,12 @@ from tests.helpers.builder_migration import (
     FILE_TRANSFER_REVISION,
     FINAL_MERGE_REVISION,
     KNOWLEDGE_AGENT_REVISION,
+    resolve_single_head_after_final_merge,
 )
 
 _VERSIONS = Path(__file__).resolve().parents[4] / "migrations/versions"
 _MAIN_HEAD = "d6b9e2f1a407"
+_PUBLISHED_MAIN_HEAD = "b7e4c9a21f58"
 _AGENT_CALL_REVISION = "a3093tr1207"
 # KnowledgeFS revisions run in this order after main's head, without merge revisions.
 _KNOWLEDGE_FS_CHAIN = [
@@ -45,13 +47,10 @@ def _scripts() -> ScriptDirectory:
 
 def test_knowledge_fs_chain_ends_in_the_single_head() -> None:
     scripts = _scripts()
-    assert scripts.get_heads() == [_AGENT_CALL_REVISION]
-    agent_call_schema = scripts.get_revision(_AGENT_CALL_REVISION)
-    assert agent_call_schema is not None
-    assert agent_call_schema.down_revision == FINAL_MERGE_REVISION
-    head = scripts.get_revision(FINAL_MERGE_REVISION)
-    assert head is not None
-    assert head.down_revision == (END_USER_AUTH_MERGE_REVISION, FILE_TRANSFER_REVISION)
+    resolve_single_head_after_final_merge(scripts)
+    final_merge = scripts.get_revision(FINAL_MERGE_REVISION)
+    assert final_merge is not None
+    assert final_merge.down_revision == (END_USER_AUTH_MERGE_REVISION, FILE_TRANSFER_REVISION)
     file_transfer = scripts.get_revision(FILE_TRANSFER_REVISION)
     assert file_transfer is not None
     assert file_transfer.down_revision == EXTERNAL_AGENT_REVISION
@@ -70,7 +69,7 @@ def test_knowledge_fs_chain_ends_in_the_single_head() -> None:
 
 def test_agent_call_schema_applies_in_one_revision_from_the_published_head() -> None:
     scripts = _scripts()
-    plan = scripts.iterate_revisions(_AGENT_CALL_REVISION, FINAL_MERGE_REVISION)
+    plan = scripts.iterate_revisions(_AGENT_CALL_REVISION, _PUBLISHED_MAIN_HEAD)
     assert [revision.revision for revision in plan] == [_AGENT_CALL_REVISION]
 
 

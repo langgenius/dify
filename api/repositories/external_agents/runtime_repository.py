@@ -73,6 +73,7 @@ from services.external_agents.runtime_contracts import (
     RuntimeSettings,
     SubmissionState,
     WaitPolicy,
+    WorkflowExecutionFence,
 )
 from services.external_agents.traceability import ReportedCallUsage
 
@@ -83,6 +84,13 @@ _CALL_OBSERVATION = TypeAdapter(ExternalCallSnapshot)
 _CALL_FINAL = frozenset((ExternalCallState.SUCCEEDED, ExternalCallState.FAILED, ExternalCallState.CANCELLED))
 CALL_FILES_PENDING = "external_file_handoff_pending"
 _TERMINAL = frozenset({"completed", "canceled", "failed", "rejected"})
+_USER_STOP_ERRORS = frozenset(
+    {
+        "User requested stop",
+        "Aborted: User requested stop",
+        "Stopped by user.",
+    }
+)
 
 
 def _db_time(value: datetime) -> datetime:
@@ -739,6 +747,28 @@ class ExternalRuntimeRepository:
             value = self._record(row)
             return value if value.identity.execution_id == identity.execution_id else None
 
+    def list_workflow_run_invocations(
+        self, *, tenant_id: str, app_id: str, workflow_run_id: str
+    ) -> tuple[Invocation, ...]:
+        """Read non-deleted invocations for one workflow run so stop can schedule cancellation immediately."""
+        with self._sessions() as session:
+            rows = session.scalars(
+                select(ExternalAgentInvocation)
+                .where(
+                    ExternalAgentInvocation.tenant_id == tenant_id,
+                    ExternalAgentInvocation.app_id == app_id,
+                    ExternalAgentInvocation.workflow_run_id == workflow_run_id,
+                    ExternalAgentInvocation.origin != ExternalOrigin.AGENT_CALL,
+                    ExternalAgentInvocation.deleted_at.is_(None),
+                    or_(
+                        ExternalAgentInvocation.local_state.in_((LocalState.WAITING, LocalState.RETRY_PENDING)),
+                        ExternalAgentInvocation.remote_task_id.is_not(None),
+                    ),
+                )
+                .order_by(ExternalAgentInvocation.created_at, ExternalAgentInvocation.sequence)
+            ).all()
+            return tuple(self._record(row) for row in rows)
+
     def acquire_dispatch(self, scope: RuntimeScope, invocation_id: str, *, now: datetime) -> Invocation | None:
         try:
             with self._sessions() as session, session.begin():
@@ -845,9 +875,10 @@ class ExternalRuntimeRepository:
             self._write(row, updated)
             return updated
 
-    def execution_stopped(self, scope: RuntimeScope, identity: ExecutionIdentity) -> bool:
+    def execution_fence(self, scope: RuntimeScope, identity: ExecutionIdentity) -> WorkflowExecutionFence:
+        """Read the owner-scoped workflow fence. Only an explicit Stop authorizes remote cancellation."""
         if identity.workflow_run_id is None:
-            return False
+            return WorkflowExecutionFence.ACTIVE
         with self._sessions() as session:
             self._owner(session, scope)
             run = session.scalar(
@@ -859,7 +890,17 @@ class ExternalRuntimeRepository:
                     WorkflowRun.created_by_role == scope.actor_role,
                 )
             )
-            return run is None or run.stop_requested_at is not None or str(run.status) not in {"running", "paused"}
+            if run is None:
+                return WorkflowExecutionFence.INACTIVE
+            if run.status in (WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED):
+                return (
+                    WorkflowExecutionFence.USER_STOPPED
+                    if run.stop_requested_at is not None
+                    else WorkflowExecutionFence.ACTIVE
+                )
+            if run.status == WorkflowExecutionStatus.STOPPED and run.error in _USER_STOP_ERRORS:
+                return WorkflowExecutionFence.USER_STOPPED
+            return WorkflowExecutionFence.INACTIVE
 
     def save(
         self,

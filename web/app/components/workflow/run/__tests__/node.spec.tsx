@@ -132,6 +132,14 @@ describe('Run NodePanel', () => {
     ).toHaveAttribute('aria-expanded', 'false')
   })
 
+  it('names a retrying node before it is expanded', () => {
+    render(<NodePanel nodeInfo={createNodeInfo({ status: NodeRunningStatus.Retry })} />)
+
+    expect(
+      screen.getByRole('button', { name: /Code Node.*workflow.nodes.common.retry.retrying/ }),
+    ).toHaveAttribute('aria-expanded', 'false')
+  })
+
   it('keeps process details unavailable when they are hidden', async () => {
     const user = userEvent.setup()
     render(
@@ -176,6 +184,61 @@ describe('Run NodePanel', () => {
     await waitFor(() => {
       expect(screen.getByText(/Alice/)).toBeInTheDocument()
     })
+  })
+
+  it('shows that cancellation was sent and task ID only when the node trace reports it', async () => {
+    const user = userEvent.setup()
+    const nodeInfo = createNodeInfo({
+      node_type: BlockEnum.Agent,
+      title: 'External Agent',
+      status: NodeRunningStatus.Failed,
+      error: 'Aborted: User requested stop',
+    })
+    const { rerender } = render(<NodePanel nodeInfo={nodeInfo} />)
+
+    await user.click(screen.getByRole('button', { name: /External Agent/ }))
+    const notice = 'agentRoster.external.workflow.cancellationRequestSent'
+    expect(screen.getByText('Aborted: User requested stop')).toBeVisible()
+    expect(screen.queryByText(notice)).not.toBeInTheDocument()
+
+    rerender(
+      <NodePanel
+        nodeInfo={{
+          ...nodeInfo,
+          execution_metadata: {
+            agent_log: {
+              invocation_id: 'inv-1',
+              external_task_id: 'task-072',
+              cancellation_state: 'confirmed',
+              cancel_request_sent: true,
+            } as unknown as NonNullable<NodeTracing['execution_metadata']>['agent_log'],
+          },
+        }}
+      />,
+    )
+    expect(screen.getByText('agentRoster.external.workflow.externalTask')).toBeVisible()
+    expect(screen.getByText('task-072')).toBeVisible()
+    expect(screen.getByText(notice)).toBeVisible()
+
+    rerender(
+      <NodePanel
+        nodeInfo={{
+          ...nodeInfo,
+          status: NodeRunningStatus.Paused,
+          error: undefined,
+          execution_metadata: {
+            agent_log: {
+              invocation_id: 'inv-1',
+              external_task_id: 'task-072',
+              cancellation_state: 'confirmed',
+              cancel_request_sent: true,
+            } as unknown as NonNullable<NodeTracing['execution_metadata']>['agent_log'],
+          },
+        }}
+      />,
+    )
+    expect(screen.queryByText('agentRoster.external.workflow.waiting')).not.toBeInTheDocument()
+    expect(screen.getByText(notice)).toBeVisible()
   })
 
   it('localizes a KnowledgeFS Workflow access rejection instead of exposing its backend fallback', () => {

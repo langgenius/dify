@@ -11,7 +11,7 @@ function Harness({ onSave = vi.fn(), hasBack = false }) {
       open={open}
       setOpen={setOpen}
       hasBack={hasBack}
-      trigger={<button>Add metadata</button>}
+      trigger={<button type="button">Add metadata</button>}
       onSave={onSave}
     />
   )

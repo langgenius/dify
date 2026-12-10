@@ -27,9 +27,11 @@ from dify_agent.protocol.tool_call_limits import (
     TOOL_EXECUTION_FAILED_METADATA_KEY,
     TOOL_VALIDATION_FAILED_METADATA_KEY,
     ToolCallLimitMetadata,
+    ToolCallLimitSnapshot,
+    tool_call_digest,
 )
 from dify_agent.runtime.context import Deps, Services
-from dify_agent.runtime.tool_call_limits import ToolCallUsage
+from dify_agent.runtime.tool_call_limits import InMemoryToolCallLimitStore, ToolCallUsage
 
 
 pytestmark = pytest.mark.integration
@@ -176,6 +178,56 @@ def test_call_limit_denies_batch_overflow_and_later_calls_without_hiding_tools(t
             assert sorted(admitted_usage) == [1, 2, 3]
             assert len(denied_ids) == 3
             assert {"later-2", "later-3"} <= denied_ids
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("transport", ["plugin", "core"])
+@pytest.mark.parametrize("used", [2, 3])
+def test_inherited_quota_charges_only_remaining_dispatches(transport: Transport, used: int) -> None:
+    async def scenario() -> None:
+        dispatched = []
+        turns = 0
+
+        def handler(request):
+            kind, operation, arguments = request_tool(request)
+            dispatched.append((operation, arguments))
+            return successful_response(kind, "found")
+
+        async def model(messages, info):
+            nonlocal turns
+            turns += 1
+            assert {tool.name for tool in info.function_tools} == {"search"}
+            if turns == 1:
+                return ModelResponse(
+                    parts=[
+                        ToolCallPart("search", {"query": "retry"}, tool_call_id=f"new-{index}") for index in range(2)
+                    ]
+                )
+            return ModelResponse(parts=[TextPart("finished")])
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            config = tool_config(transport, limit=3)
+            deps, toolsets = deps_and_toolsets(client, config)
+            identity = tool_identity(config)
+            digest = tool_call_digest(identity)
+            summary = ToolCallLimitSnapshot(
+                tool_identity=identity,
+                limit=3,
+                used=used,
+                call_ids={tool_call_digest(f"old-{i}"): i + 1 for i in range(used)},
+            )
+            deps.tool_call_limit_store = InMemoryToolCallLimitStore({digest: summary})
+            result = await Agent(FunctionModel(model), deps_type=Deps, toolsets=toolsets).run("correct", deps=deps)
+            assert result.output == "finished"
+            assert len(dispatched) == 3 - used
+            records = tool_returns(result.all_messages())
+            assert len(records) == 2
+            assert all(limit_metadata(part).limit == limit_metadata(part).used == 3 for part in records)
+            denied = [part for part in records if limit_metadata(part).execution_status == "not_executed"]
+            assert len(denied) == used - 1
+            assert all(part.content["reason"] == "call_limit_reached" for part in denied)
+            assert deps.tool_call_limit_store.seal()[digest].used == 3
 
     asyncio.run(scenario())
 

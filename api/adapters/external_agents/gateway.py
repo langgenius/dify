@@ -260,6 +260,7 @@ class A2AGateway:
                 and known_receipt is None
                 and error.code != "io_capacity_exhausted",
                 known_receipt=known_receipt,
+                response_received=error.response_received,
                 retryable=method == "GET"
                 and error.code in ("network_failure", "deadline_exceeded", "io_capacity_exhausted"),
                 verification_subreason=(
@@ -284,12 +285,14 @@ class A2AGateway:
             raise GatewayError(
                 "authentication_failed" if reply.status == 401 else "permission_denied",
                 "The external service rejected access.",
+                response_received=True,
                 verification_subreason=subreason,
             )
         if 300 <= reply.status < 400:
             raise GatewayError(
                 "invalid_agent_card" if card and not discovery else "redirect_rejected",
                 "External redirects are not followed.",
+                response_received=True,
                 verification_subreason=VerificationFailureSubreason.INVALID_A2A_ENDPOINT if discovery else None,
             )
         if reply.status < 200 or reply.status >= 300:
@@ -310,6 +313,7 @@ class A2AGateway:
             raise GatewayError(
                 code,
                 "The external service rejected or failed the operation.",
+                response_received=True,
                 submission_unknown=method == "POST" and "/message:" in url and reply.status >= 500,
                 retryable=method == "GET" and reply.status in (429, 500, 502, 503, 504),
                 retry_after_seconds=float(retry_after) if retry_after.isdigit() else None,
@@ -331,6 +335,7 @@ class A2AGateway:
             raise GatewayError(
                 "invalid_content_type",
                 "The external service returned an unsupported response format.",
+                response_received=True,
                 submission_unknown=method == "POST",
                 verification_subreason=VerificationFailureSubreason.INVALID_A2A_ENDPOINT if discovery else None,
             )
@@ -618,10 +623,18 @@ class A2AGateway:
         try:
             task = TaskV1.model_validate(strict_json(reply.body))
         except ValueError:
-            raise GatewayError("invalid_task", "The external Task response is invalid.") from None
+            raise GatewayError(
+                "invalid_task", "The external Task response is invalid.", response_received=True
+            ) from None
         if task.id != task_id:
-            raise GatewayError("task_correlation_failed", "The response belongs to another task.")
-        return self._scrub_receipt(self._receipt(ResponseV1(task=task)), connection)
+            raise GatewayError(
+                "task_correlation_failed", "The response belongs to another task.", response_received=True
+            )
+        try:
+            return self._scrub_receipt(self._receipt(ResponseV1(task=task)), connection)
+        except GatewayError as error:
+            error.response_received = True
+            raise
 
     @staticmethod
     def _scrub_object(value: JsonObject, secret: str | None) -> JsonObject:

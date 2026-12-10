@@ -1,4 +1,5 @@
 import hashlib
+import itertools
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import replace
@@ -13,6 +14,8 @@ from dify_agent.protocol import (
     DIFY_AGENT_OUTPUT_LAYER_ID,
     CancelRunRequest,
     CancelRunResponse,
+    CreateRunRequest,
+    CreateRunResponse,
     PydanticAIStreamRunEvent,
     RunCancelledEvent,
     RunCancelledEventData,
@@ -25,7 +28,7 @@ from dify_agent.protocol import (
     RunSucceededEventData,
 )
 from dify_agent.protocol.snapshot import SessionSnapshot
-from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot, tool_call_digest
 from pydantic import JsonValue
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
@@ -48,6 +51,7 @@ from clients.agent_backend import (
     FakeAgentBackendRunClient,
     FakeAgentBackendScenario,
 )
+from configs import dify_config
 from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
@@ -56,7 +60,7 @@ from core.app.llm.model_access import ModelRuntimeProfile
 from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
 from core.workflow.agent_log_events import AgentLogEvent, NodeRunAgentLogEvent
 from core.workflow.file_reference import build_file_reference
-from core.workflow.nodes.agent_v2 import DifyAgentNode
+from core.workflow.nodes.agent_v2 import DifyAgentNode, tool_activity
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingBundle, WorkflowAgentBindingResolver
 from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
 from core.workflow.nodes.agent_v2.file_tenant_validator import AgentOutputFileTenantValidator
@@ -795,6 +799,7 @@ def test_agent_node_run_maps_successful_agent_backend_run_to_node_result():
     assert DIFY_AGENT_OUTPUT_LAYER_ID not in layers
     assert "output_type_check" not in agent_log
     assert "evaluation_trace" not in agent_log
+    assert "action_logs" not in agent_log
 
 
 def test_agent_node_captures_trace_only_for_evaluation_execution() -> None:
@@ -857,6 +862,116 @@ def test_agent_node_structured_output_type_failure_stops_the_node():
     assert result.error_type == "output_type_check_failed"
     agent_log = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]
     assert agent_log["output_failure_decision"] == "fail_node"
+
+
+@pytest.mark.parametrize(("first_used", "skip_middle"), [(2, False), (3, False), (2, True)])
+@pytest.mark.parametrize("final_status", ["succeeded", "failed", "cancelled"])
+def test_output_retry_continues_latest_snapshot_and_cumulative_limit(
+    first_used: int, skip_middle: bool, final_status: str
+) -> None:
+    identity = '["builtin","search","search"]'
+    digest = tool_call_digest(identity)
+
+    def quota(used: int) -> dict[str, ToolCallLimitSnapshot]:
+        return {
+            digest: ToolCallLimitSnapshot(
+                tool_identity=identity,
+                limit=3,
+                used=used,
+                call_ids={tool_call_digest(f"call-{ordinal}"): ordinal for ordinal in range(1, used + 1)},
+            )
+        }
+
+    retry_count = 2 if skip_middle else 1
+    snapshots = [
+        SessionSnapshot(layers={"history": {"messages": [{"attempt": attempt}]}}) for attempt in range(retry_count + 1)
+    ]
+    unsafe_value = "private-invalid-transfer-method"
+    initial_snapshot = SessionSnapshot(layers={"history": {"messages": []}})
+    store = FakeSessionStore(snapshot=initial_snapshot)
+
+    class RetryingBackendClient(FakeAgentBackendRunClient):
+        def __init__(self) -> None:
+            super().__init__()
+            self.requests: list[CreateRunRequest] = []
+
+        @override
+        def create_run(self, request: CreateRunRequest) -> CreateRunResponse:
+            self.requests.append(request)
+            return super().create_run(request)
+
+        @override
+        def _events(self, run_id: str) -> tuple[RunEvent, ...]:
+            attempt = len(self.requests) - 1
+            kwargs = {"id": "2-0", "run_id": run_id, "created_at": datetime(2026, 1, 1, tzinfo=UTC)}
+            if attempt == retry_count and final_status != "succeeded":
+                # An older/missing terminal summary must not erase initial usage.
+                if final_status == "failed":
+                    return (RunFailedEvent(**kwargs, data=RunFailedEventData(error="failed")),)
+                return (RunCancelledEvent(**kwargs, data=RunCancelledEventData(reason="cancelled")),)
+            if attempt < retry_count:
+                output = {"report": {"transfer_method": unsafe_value, "reference": "private-reference"}}
+                limits = quota(first_used) if attempt == 0 else {}
+            else:
+                output = {"report": {"transfer_method": "remote_url", "url": "https://example.com/report.pdf"}}
+                limits = quota(3)
+            return (
+                RunSucceededEvent(
+                    **kwargs,
+                    tool_call_limits=limits,
+                    data=RunSucceededEventData(output=output, session_snapshot=snapshots[attempt]),
+                ),
+            )
+
+    client = RetryingBackendClient()
+    node = _node(
+        session_store=store,
+        agent_backend_client=client,
+        declared_outputs=[
+            {
+                "name": "report",
+                "type": "file",
+                "failure_strategy": {"retry": {"enabled": True, "max_retries": retry_count}},
+            }
+        ],
+    )
+    terminal = list(node._run())[-1]
+    assert isinstance(terminal, StreamCompletedEvent)
+    result = terminal.node_run_result
+    assert len(client.requests) == retry_count + 1
+    assert client.requests[0].session_snapshot == initial_snapshot
+    assert "initial_tool_call_limits" not in client.requests[0].model_dump(mode="json")
+    for attempt, request in enumerate(client.requests[1:], start=1):
+        assert request.session_snapshot == snapshots[attempt - 1]
+        assert request.initial_tool_call_limits == quota(first_used)
+        assert request.idempotency_key == f"{client.requests[0].idempotency_key}:retry-{attempt}"
+        prompt = next(
+            layer.config["user"] for layer in request.composition.layers if layer.name == "workflow_user_prompt"
+        )
+        assert isinstance(prompt, str)
+        assert '"field": "report"' in prompt
+        assert '"expected_type": "file"' in prompt
+        assert "unsupported file transfer_method" in prompt
+        assert "existing conversation context and tool results" in prompt
+        assert "remaining limits" in prompt
+        assert unsafe_value not in prompt
+        assert "private-reference" not in prompt
+    assert result.inputs["agent_backend_request"]["idempotency_key"] == client.requests[0].idempotency_key
+    assert "initial_tool_call_limits" not in result.inputs["agent_backend_request"]
+    agent_log = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]
+    assert agent_log["attempt"] == retry_count
+    assert agent_log["agent_backend"]["tool_call_limits"] == {
+        digest: quota(3 if final_status == "succeeded" else first_used)[digest].model_dump(mode="json")
+    }
+    assert [saved for _, _, saved in store.saved] == snapshots[: retry_count + (final_status == "succeeded")]
+    assert result.status == (
+        WorkflowNodeExecutionStatus.SUCCEEDED if final_status == "succeeded" else WorkflowNodeExecutionStatus.FAILED
+    )
+    # A separate node execution may restore history, but not this node's quota.
+    next_client = PlainTextOutputBackendClient()
+    list(_node(session_store=FakeSessionStore(snapshot=snapshots[-1]), agent_backend_client=next_client)._run())
+    assert next_client.request is not None
+    assert "initial_tool_call_limits" not in next_client.request.model_dump(mode="json")
 
 
 def test_agent_node_uses_resolved_backend_binding_before_backend_invocation() -> None:
@@ -1555,7 +1670,8 @@ def test_agent_node_records_only_trusted_knowledge_sources_and_deduplicates():
     assert sources[0]["knowledge_fs_citation"]["id"] == citation["id"]
 
 
-def test_agent_node_projects_tool_activity_into_agent_log_events():
+def test_agent_node_projects_tool_activity_into_agent_log_events(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(tool_activity, "monotonic", itertools.count(10.0, 1.25).__next__)
     node = _node(agent_backend_client=ToolActivityBackendClient())
     events = list(node._run())
 
@@ -1575,6 +1691,7 @@ def test_agent_node_projects_tool_activity_into_agent_log_events():
     assert isinstance(running.data["node_title"], str)
     assert finished.error is None
     assert finished.data["tool_output"] == "a.txt"
+    assert finished.metadata == {"agent_node_version": "2", "kind": "tool", "elapsed_time": 1.25}
 
     chunks = [event for event in events if isinstance(event, StreamChunkEvent)]
     assert chunks == [
@@ -1586,6 +1703,13 @@ def test_agent_node_projects_tool_activity_into_agent_log_events():
     result = completed.node_run_result
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
     assert result.outputs == {"text": "hello agent"}
+    (action,) = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
+    assert action["message_id"] == "fake-run-1:call-1"
+    assert action["label"] == "shell_run"
+    assert action["status"] == "succeeded"
+    assert action["error"] is None
+    assert action["data"]["tool_output"] == "a.txt"
+    assert action["metadata"] == {"agent_node_version": "2", "kind": "tool", "elapsed_time": 1.25, "attempt": 0}
 
 
 def test_agent_node_projects_early_started_running_and_succeeded_tool_activity():
@@ -1630,7 +1754,8 @@ def test_agent_node_dispatch_maps_agent_log_to_legacy_node_run_event():
     assert dispatched.metadata == {"agent_node_version": "2", "kind": "tool"}
 
 
-def test_agent_node_structured_run_suppresses_tool_activity_and_stream_chunks():
+def test_agent_node_structured_run_suppresses_tool_activity_and_stream_chunks(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(tool_activity, "monotonic", iter([0.0, 0.5, 2.0]).__next__)
     events = list(
         _node(
             declared_outputs=[{"name": "summary", "type": DeclaredOutputType.STRING}],
@@ -1649,6 +1774,12 @@ def test_agent_node_structured_run_suppresses_tool_activity_and_stream_chunks():
     result = completed.node_run_result
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
     assert result.outputs == {"text": "hello agent", "summary": "Short summary"}
+    (action,) = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
+    assert json.loads(action["data"]["tool_input"]) == {"script": "ls -la", "timeout": 30}
+    assert action["data"]["tool_output"] == "a.txt"
+    # Timed from the early start preview, not from the later complete arguments.
+    assert action["metadata"]["elapsed_time"] == 0.5
+
     agent_backend = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["agent_backend"]
     assert agent_backend["run_id"] == "fake-run-1"
     assert agent_backend["status"] == "succeeded"
@@ -1669,6 +1800,9 @@ def test_agent_node_default_value_strategy_suppresses_tool_activity_and_stream_c
     result = completed.node_run_result
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
     assert result.outputs == {"text": "hello agent"}
+    (action,) = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
+    assert json.loads(action["data"]["tool_input"]) == {"script": "ls -la", "timeout": 30}
+    assert action["data"]["tool_output"] == "a.txt"
 
 
 def test_agent_node_output_routes_suppress_tool_activity_and_stream_chunks():
@@ -1699,6 +1833,9 @@ def test_agent_node_output_routes_suppress_tool_activity_and_stream_chunks():
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
     assert result.edge_source_handle == "route-1"
     assert result.outputs == {"text": "hello agent", "switch": "route-1"}
+    (action,) = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
+    assert json.loads(action["data"]["tool_input"]) == {"script": "ls -la", "timeout": 30}
+    assert action["data"]["tool_output"] == "a.txt"
 
 
 def test_agent_node_non_stream_run_consumes_tool_events_without_logs():
@@ -1730,6 +1867,9 @@ def test_agent_node_transport_failure_closes_unfinished_tool_calls(stream_text: 
     assert isinstance(terminal, AgentBackendRunCancelledInternalEvent)
     assert failure is not None
     assert failure.node_run_result.error == "stream failed mid-tool"
+    (action,) = failure.node_run_result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
+    assert action["status"] == "failed"
+    assert action["error"] == "stream failed mid-tool"
 
 
 @pytest.mark.parametrize("stream_text", [True, False])
@@ -2386,3 +2526,107 @@ def test_workflow_stream_projects_direct_calls_only_for_the_authenticated_debugg
     assert [item["payload"] for item in handoffs[1].data["messages"]] == [{"message": "actual child progress"}]
     assert handoffs[-1].data["output"] == {"response": "child reply"}
     assert handoffs[-1].data["reply_state"] == "received"
+
+
+def test_agent_node_retains_tool_calls_from_failed_and_successful_output_attempts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A retry may reuse tool call IDs, but both backend runs must remain visible and timed separately."""
+    monkeypatch.setattr(tool_activity, "monotonic", iter([1.0, 3.0, 100.0, 100.75]).__next__)
+
+    class RetryingBackendClient(ToolActivityBackendClient):
+        @override
+        def _events(self, run_id: str) -> tuple[RunEvent, ...]:
+            self._output = {"score": "invalid" if run_id == "fake-run-1" else 42}
+            self.run_id = "fake-run-2"
+            return super()._events(run_id)
+
+    node = _node(
+        declared_outputs=[
+            {"name": "score", "type": "number", "failure_strategy": {"retry": {"enabled": True, "max_retries": 1}}}
+        ],
+        agent_backend_client=RetryingBackendClient(),
+    )
+    completed = list(node._run())[-1]
+    assert isinstance(completed, StreamCompletedEvent)
+    result = completed.node_run_result
+    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+    actions = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
+    assert [(a["message_id"], a["metadata"]["attempt"], a["metadata"]["elapsed_time"]) for a in actions] == [
+        ("fake-run-1:call-1", 0, 2.0),
+        ("fake-run-2:call-1", 1, 0.75),
+    ]
+
+
+def test_cancelled_run_retains_the_terminal_tool_status() -> None:
+    """An unfinished call on cancellation must be closed in persisted history."""
+    completed = list(_node(agent_backend_client=ToolCallThenCancelledBackendClient())._run())[-1]
+    assert isinstance(completed, StreamCompletedEvent)
+    result = completed.node_run_result
+    (action,) = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
+    assert action["status"] == "cancelled"
+    assert action["error"] == "user_stop"
+
+
+class IconRuntimeRequestBuilder(WorkflowAgentRuntimeRequestBuilder):
+    @override
+    def build(self, context: WorkflowAgentRuntimeBuildContext) -> WorkflowAgentRuntimeRequest:
+        return replace(super().build(context), tool_icons={"shell_run": {"background": "#FFEAD5", "content": "🐚"}})
+
+
+@pytest.mark.parametrize("structured", [False, True], ids=["streaming", "buffered"])
+def test_agent_node_carries_prepared_tool_icons_into_live_events_and_history(structured: bool) -> None:
+    events = list(
+        _node(
+            declared_outputs=[{"name": "summary", "type": DeclaredOutputType.STRING}] if structured else None,
+            agent_backend_client=ToolActivityBackendClient(
+                output={"text": "hello agent", "summary": "Short summary"} if structured else "hello agent"
+            ),
+            runtime_request_builder=IconRuntimeRequestBuilder(),
+        )._run()
+    )
+
+    icon = {"background": "#FFEAD5", "content": "🐚"}
+    agent_logs = [event for event in events if isinstance(event, AgentLogEvent)]
+    assert [log.metadata["icon"] for log in agent_logs] == ([] if structured else [icon, icon])
+    completed = events[-1]
+    assert isinstance(completed, StreamCompletedEvent)
+    (action,) = completed.node_run_result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
+    assert action["metadata"]["icon"] == icon
+
+
+def test_buffered_run_history_marks_details_cut_by_the_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Structured runs emit no live activity, yet their saved calls still mark budget cuts without partial JSON."""
+
+    def run_buffered() -> StreamCompletedEvent:
+        monkeypatch.setattr(tool_activity, "monotonic", itertools.count(0.0, 0.5).__next__)
+        events = list(
+            _node(
+                declared_outputs=[{"name": "summary", "type": DeclaredOutputType.STRING}],
+                agent_backend_client=ToolActivityBackendClient(
+                    output={"text": "hello agent", "summary": "Short"}, early_start=True
+                ),
+            )._run()
+        )
+        assert not any(isinstance(event, AgentLogEvent) for event in events)
+        completed = events[-1]
+        assert isinstance(completed, StreamCompletedEvent)
+        return completed
+
+    (full,) = run_buffered().node_run_result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
+    assert "tool_input_truncated" not in full["data"]
+    assert "tool_output_truncated" not in full["data"]
+    limit = len(json.dumps([full])) - 1
+    monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_BYTES", limit)
+
+    agent_log = run_buffered().node_run_result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]
+    (cut,) = agent_log["action_logs"]
+
+    assert agent_log["action_logs_truncated"] is True
+    assert len(json.dumps([cut])) <= limit
+    for key in ("tool_input", "tool_output"):
+        assert cut["data"][key] in ("", full["data"][key])
+        assert cut["data"].get(f"{key}_truncated", False) is (cut["data"][key] == "")
+    # The arguments are larger than their marker; the short output is kept whole.
+    assert (cut["data"]["tool_input"], cut["data"]["tool_input_truncated"]) == ("", True)
+    assert cut["data"]["tool_output"] == "a.txt"

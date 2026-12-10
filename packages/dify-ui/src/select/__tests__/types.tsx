@@ -107,7 +107,7 @@ export function selectSingleModeTypeContract(
     <Select<Region>
       defaultValue="us-east"
       // @ts-expect-error Single-select onValueChange must accept null when cleared.
-      onValueChange={(value: Region) => void value}
+      onValueChange={(_value: Region) => {}}
     />
   )
 
@@ -207,7 +207,7 @@ export function selectMultipleModeTypeContract(
       multiple
       value={regions}
       // @ts-expect-error Multiple-select onValueChange receives Region[], never null or scalar.
-      onValueChange={(value: Region | null) => void value}
+      onValueChange={(_value: Region | null) => {}}
     />
   )
 
@@ -216,7 +216,7 @@ export function selectMultipleModeTypeContract(
       multiple
       value={regions}
       // @ts-expect-error Multiple-select onValueChange cannot narrow Region[] to a single literal array.
-      onValueChange={(value: 'us-east'[]) => void value}
+      onValueChange={(_value: 'us-east'[]) => {}}
     />
   )
 

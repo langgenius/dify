@@ -1,10 +1,13 @@
-"""Client-safe DTOs for the Dify shell layer.
+"""Run-scoped DTOs for the Dify shell layer.
 
 Server-only Agent Stub and redaction settings are injected by the runtime
-runtime services. The Sandbox dependency supplies the active shellctl data
-plane. Public config carries product-level Agent Soul settings that affect the
-workspace itself: CLI tool bootstrap commands, normal environment variables,
-secret environment variable names. Sandbox selection is a deployment concern.
+services. The Sandbox dependency supplies the active shellctl data plane.
+Product-level fields carry Agent Soul workspace settings (CLI tool bootstrap
+commands, normal environment variables, secret environment variable names).
+The optional ``difyctl_token`` field is a run-scoped plaintext credential
+supplied by Dify API exclusively for server-side reverse-tunnel memory binding;
+it is never written into sandbox env vars, files, bootstrap scripts, or
+``AgentSoulConfig`` / DSL exports.
 """
 
 import re
@@ -65,7 +68,11 @@ class DifyShellCliToolConfig(BaseModel):
 
 
 class DifyShellLayerConfig(BaseModel):
-    """Public product behavior for the Sandbox-backed Dify Shell layer."""
+    """Run configuration for the Sandbox-backed Dify Shell layer.
+
+    ``difyctl_token`` is a server-side credential kept out of ``repr()``,
+    sandbox environment variables, and persisted Agent Soul configs.
+    """
 
     runtime: str = "runtime"
     execution_context: str | None = "execution_context"
@@ -79,6 +86,7 @@ class DifyShellLayerConfig(BaseModel):
     output_directory: str | None = Field(
         default=None, pattern=r"^outputs/[0-9a-f-]{36}$", exclude_if=lambda value: value is None
     )
+    difyctl_token: str | None = Field(default=None, repr=False)
 
 
 __all__ = [
