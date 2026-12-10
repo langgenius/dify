@@ -6,7 +6,7 @@
   "code.account_not_found": "Akun tidak ditemukan.",
   "code.account_not_initialized": "Akun belum disiapkan. Selesaikan penyiapan terlebih dahulu.",
   "code.account_not_link_tenant": "Akun ini tidak tergabung dalam workspace mana pun.",
-  "code.agent_archived_error": "The archived Agent cannot be modified.",
+  "code.agent_archived_error": "Agent yang diarsipkan tidak dapat diubah.",
   "code.agent_build_sandbox_not_found": "Sandbox build sudah tidak tersedia.",
   "code.agent_model_not_configured": "Konfigurasikan model untuk Soul Agen terlebih dahulu.",
   "code.agent_name_conflict_error": "Agen dengan nama ini sudah ada.",

@@ -6,7 +6,7 @@
   "code.account_not_found": "Contul nu a fost găsit.",
   "code.account_not_initialized": "Contul nu a fost încă configurat. Finalizați mai întâi configurarea.",
   "code.account_not_link_tenant": "Contul nu aparține niciunui spațiu de lucru.",
-  "code.agent_archived_error": "The archived Agent cannot be modified.",
+  "code.agent_archived_error": "Un Agent arhivat nu poate fi modificat.",
   "code.agent_build_sandbox_not_found": "Sandboxul de build nu mai este disponibil.",
   "code.agent_model_not_configured": "Configurați mai întâi modelul pentru Soul-ul Agentului.",
   "code.agent_name_conflict_error": "Există deja un Agent cu acest nume.",
