@@ -66,9 +66,7 @@ const ParamItem = ({
               className="me-2"
               checked={enable}
               disabled={disabled}
-              onCheckedChange={async (val) => {
-                onSwitchChange?.(id, val)
-              }}
+              onCheckedChange={(val) => onSwitchChange?.(id, val)}
             />
           )}
           <span id={labelId} className="me-1 system-sm-semibold text-text-secondary">

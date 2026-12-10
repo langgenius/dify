@@ -33,7 +33,7 @@ const AutoDisabledDocument = ({ datasetId }: Props) => {
       type="info"
       description={t(($) => $.documentsDisabled, { ns: 'dataset', num: documentIds?.length })}
       actionText={t(($) => $.enable, { ns: 'dataset' })}
-      onAction={handleEnableDocuments}
+      onAction={() => void handleEnableDocuments()}
     />
   )
 }

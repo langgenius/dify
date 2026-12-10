@@ -75,7 +75,7 @@ export default function DocumentList({
           </MenuLinkItem>
         ))}
         {isError && (
-          <MenuItem closeOnClick={false} onClick={() => documentsQuery.refetch()}>
+          <MenuItem closeOnClick={false} onClick={() => void documentsQuery.refetch()}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </MenuItem>
         )}

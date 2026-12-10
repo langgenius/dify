@@ -48,7 +48,12 @@ const ExternalKnowledgeBaseConnector = () => {
     }
     setLoading(false)
   }
-  return <ExternalKnowledgeBaseCreate onConnect={handleConnect} loading={loading} />
+  return (
+    <ExternalKnowledgeBaseCreate
+      onConnect={(formValue) => void handleConnect(formValue)}
+      loading={loading}
+    />
+  )
 }
 
 export default ExternalKnowledgeBaseConnector

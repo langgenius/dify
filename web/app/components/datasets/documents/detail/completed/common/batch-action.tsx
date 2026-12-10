@@ -154,7 +154,7 @@ const BatchAction = ({
               <AlertDialogConfirmButton
                 disabled={disabled}
                 loading={isDeleting}
-                onClick={handleBatchDelete}
+                onClick={() => void handleBatchDelete()}
               >
                 {t(($) => $['operation.sure'], { ns: 'common' })}
               </AlertDialogConfirmButton>

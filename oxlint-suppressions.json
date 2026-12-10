@@ -1471,11 +1471,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/markdown-blocks/mermaid-diagram/diagram-preview.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/base/markdown-blocks/mermaid-diagram/use-diagram.ts": {
     "react/invariant": {
       "count": 1
@@ -1529,11 +1524,6 @@
   },
   "web/app/components/base/notion-page-selector/credential-selector/index.tsx": {
     "dify/feature-boundary": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/param-item/index.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -1759,9 +1749,6 @@
     },
     "react/memo-dependencies": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/base/zendesk/__tests__/script.spec.tsx": {
@@ -1803,9 +1790,6 @@
   "web/app/components/custom/custom-page/index.tsx": {
     "eslint-react/use-state": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/custom/custom-web-app-brand/index.tsx": {
@@ -1815,16 +1799,6 @@
   },
   "web/app/components/datasets/__tests__/creator-filter.spec.tsx": {
     "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/common/document-picker/document-list.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/common/document-status-with-action/auto-disabled-document.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -1851,16 +1825,6 @@
   "web/app/components/datasets/create-from-pipeline/create-options/create-from-dsl-modal/hooks/__tests__/use-dsl-import.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 5
-    }
-  },
-  "web/app/components/datasets/create-from-pipeline/create-options/create-from-dsl-modal/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/create-from-pipeline/list/create-card.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/datasets/create-from-pipeline/list/template-card/index.tsx": {
@@ -2144,14 +2108,6 @@
   "web/app/components/datasets/documents/detail/completed/child-segment-list.tsx": {
     "dify/prefer-react-component": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/documents/detail/completed/common/batch-action.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/datasets/documents/detail/completed/common/chunk-content.tsx": {
@@ -2316,11 +2272,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/external-knowledge-base/connector/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/extra-info/api-access/card.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -2353,9 +2304,6 @@
     },
     "react/no-array-index-key": {
       "count": 2
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/datasets/list/dataset-card/components/operations-menu.tsx": {

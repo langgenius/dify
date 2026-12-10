@@ -128,7 +128,7 @@ const CreateFromDSLModal = ({
         open={showConfirmModal}
         versions={versions}
         onCancel={handleCancelConfirm}
-        onConfirm={onDSLConfirm}
+        onConfirm={() => void onDSLConfirm()}
         confirmDisabled={isConfirming}
       />
     </>

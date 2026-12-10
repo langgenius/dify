@@ -110,7 +110,7 @@ const ChildChunkItem = ({
     <EditSlice
       label={label}
       text={childChunk.content}
-      onDelete={() => onDelete?.(childChunk.segment_id, childChunk.id)}
+      onDelete={() => void onDelete?.(childChunk.segment_id, childChunk.id)}
       deleteDisabled={!canEdit}
       className="child-chunk"
       labelClassName={isFocused ? 'bg-state-accent-solid text-text-primary-on-surface' : ''}

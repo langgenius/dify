@@ -46,7 +46,7 @@ const CustomPage = () => {
           <button
             type="button"
             className="flex h-10 w-30 items-center justify-center rounded-3xl border-none bg-components-panel-bg p-0 system-md-semibold text-text-accent shadow-xs hover:opacity-95"
-            onClick={() => setPricing('open')}
+            onClick={() => void setPricing('open')}
           >
             {t(($) => $['upgradeBtn.encourageShort'], { ns: 'billing' })}
           </button>

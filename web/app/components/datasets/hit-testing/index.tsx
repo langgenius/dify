@@ -239,7 +239,7 @@ const HitTestingPage = ({ datasetId }: Props) => {
             onSubmit={() => {
               if (isBelowSm) setIsResultDrawerOpen(true)
             }}
-            onUpdateList={recordsRefetch}
+            onUpdateList={() => void recordsRefetch()}
             loading={isRetrievalLoading}
             queries={queries}
             setQueries={setQueries}
