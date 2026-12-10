@@ -38,6 +38,7 @@ from dify_agent.layers.user_prompt import DifyUserPromptImageConfig
 from dify_agent.protocol import CreateRunRequest
 from dify_agent.protocol.knowledge_fs import KnowledgeFsError
 from dify_agent.protocol.snapshot import SessionSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import OperationalError
 
@@ -51,8 +52,10 @@ from clients.agent_backend import (
 from configs import dify_config
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
 from core.app.llm import model_access
+from core.helper.encrypter import decrypt_token
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.entities.common_entities import I18nObjectDict
+from core.tools.entities.tool_entities import EmojiIconDict
 from core.workflow.system_variables import SystemVariableKey, get_system_text, get_system_value
 from extensions.tracing import application_tracing_hooks
 from graphon.file import File, FileTransferMethod, FileType, file_manager
@@ -95,7 +98,7 @@ from .dify_tools_builder import (
     WorkflowAgentDifyToolsBuildError,
     WorkflowAgentToolLayers,
 )
-from .output_failure_orchestrator import retry_idempotency_key
+from .output_failure_orchestrator import FailedOutput, retry_idempotency_key
 from .runtime_feature_manifest import build_runtime_feature_manifest
 from .tool_snapshot import AgentRuntimeToolDefinition, build_runtime_tool_definitions
 
@@ -148,6 +151,9 @@ class WorkflowAgentRuntimeBuildContext:
     # idempotency key so the backend treats each retry as a fresh request.
     attempt: int = 0
     session_snapshot: SessionSnapshot | None = None
+    # Only output-validation retries inherit reservations and safe failure details.
+    initial_tool_call_limits: Mapping[str, ToolCallLimitSnapshot] | None = None
+    retry_failures: tuple[FailedOutput, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,8 +164,9 @@ class WorkflowAgentRuntimeRequest:
     node_job: WorkflowNodeJobConfig
     metadata: dict[str, Any]
     available_tools: tuple[AgentRuntimeToolDefinition, ...] = ()
-    # Display labels belong to the prepared API run, never the native request.
+    # Display labels and icons belong to the prepared API run, never the native request.
     tool_labels: Mapping[str, I18nObjectDict] = field(default_factory=dict)
+    tool_icons: Mapping[str, str | EmojiIconDict] = field(default_factory=dict)
 
 
 class WorkflowAgentRuntimeRequestBuilder:
@@ -201,6 +208,15 @@ class WorkflowAgentRuntimeRequestBuilder:
         workflow_context_prompt = self._build_workflow_context_prompt(context, effective_node_job)
         workflow_job_prompt = workflow_task_prompt or self._WORKFLOW_JOB_PROMPT_FALLBACK
         user_prompt = workflow_context_prompt or self._WORKFLOW_USER_PROMPT_FALLBACK
+        if context.attempt > 0 and context.retry_failures:
+            user_prompt = self._append_output_validation_feedback(user_prompt, context.retry_failures)
+        # The successful native attempt captured its current user content in
+        # history, including image parts. Do not introduce those parts again.
+        inherited_history = (
+            context.attempt > 0
+            and context.session_snapshot is not None
+            and bool(context.session_snapshot.layers.get("history", {}).get("messages"))
+        )
         try:
             tool_layers = self._build_tool_layers(
                 tenant_id=context.dify_context.tenant_id,
@@ -249,7 +265,11 @@ class WorkflowAgentRuntimeRequestBuilder:
             ModelProviderID(agent_soul.model.model_provider),
             agent_soul.model.plugin_id,
         )
-        shell_config = build_shell_layer_config(agent_soul)
+        shell_config = build_shell_layer_config(
+            agent_soul,
+            tenant_id=context.dify_context.tenant_id,
+            difyctl_pat_encrypted=context.agent.difyctl_pat_encrypted,
+        )
 
         tracing_hooks = application_tracing_hooks()
         request = self._request_builder.build_for_workflow_node(
@@ -296,7 +316,9 @@ class WorkflowAgentRuntimeRequestBuilder:
                 agent_soul_prompt=soul_prompt or None,
                 workflow_node_job_prompt=workflow_job_prompt,
                 user_prompt=user_prompt,
-                user_images=self._build_user_images(
+                user_images=[]
+                if inherited_history
+                else self._build_user_images(
                     context,
                     effective_node_job.previous_node_output_refs,
                     supports_vision="vision" in model_profile.supported_modalities,
@@ -312,6 +334,7 @@ class WorkflowAgentRuntimeRequestBuilder:
                 include_shell=dify_config.AGENT_SHELL_ENABLED,
                 shell_config=shell_config,
                 session_snapshot=context.session_snapshot,
+                initial_tool_call_limits=dict(context.initial_tool_call_limits or {}),
                 idempotency_key=self._idempotency_key(context),
                 metadata=metadata,
             )
@@ -332,6 +355,25 @@ class WorkflowAgentRuntimeRequestBuilder:
                 else ()
             ),
             tool_labels={name: label.copy() for name, label in tool_layers.tool_labels.items()},
+            tool_icons={
+                name: icon if isinstance(icon, str) else icon.copy() for name, icon in tool_layers.tool_icons.items()
+            },
+        )
+
+    @staticmethod
+    def _append_output_validation_feedback(user_prompt: str, failures: Sequence[FailedOutput]) -> str:
+        """Append safe checker diagnostics only, never the rejected output payload."""
+        diagnostics = [
+            {"field": failure.declared.name, "expected_type": failure.declared.type.value, "reason": failure.reason}
+            for failure in failures
+        ]
+        return (
+            f"{user_prompt}\n\n"
+            "The previous attempt's structured output failed workflow output validation:\n"
+            f"{json.dumps(diagnostics, ensure_ascii=False)}\n"
+            "Use the existing conversation context and tool results to correct the failed fields and submit "
+            "the complete valid structured output again. "
+            "Call tools only when necessary and within their remaining limits."
         )
 
     @staticmethod
@@ -837,8 +879,18 @@ class WorkflowAgentRuntimeRequestBuilder:
             schema["required"] = required
 
 
-def build_shell_layer_config(agent_soul: AgentSoulConfig) -> DifyShellLayerConfig:
+def build_shell_layer_config(
+    agent_soul: AgentSoulConfig,
+    *,
+    tenant_id: str | None = None,
+    difyctl_pat_encrypted: str | None = None,
+) -> DifyShellLayerConfig:
     """Map Agent Soul shell-adjacent fields into the Agent backend shell config.
+
+    Also serves as the centralized decryption point for an Agent's optional
+    ``difyctl_pat_encrypted`` across both Agent App and Workflow Agent run paths,
+    keeping plaintext PATs in memory on the wire request rather than in
+    ``AgentSoulConfig``, shell ``env``, or ``secret_refs``.
 
     Note: the per-agent timeout ceiling is a run-time limit that applies on both
     the Agent App and workflow paths, but the minimal-profile layer trimming is
@@ -846,6 +898,9 @@ def build_shell_layer_config(agent_soul: AgentSoulConfig) -> DifyShellLayerConfi
     used inside a workflow therefore keeps its normal layers; only this ceiling
     is honored here.
     """
+    difyctl_token: str | None = None
+    if tenant_id and difyctl_pat_encrypted:
+        difyctl_token = decrypt_token(tenant_id, difyctl_pat_encrypted)
     return DifyShellLayerConfig(
         cli_tools=[
             tool
@@ -856,6 +911,7 @@ def build_shell_layer_config(agent_soul: AgentSoulConfig) -> DifyShellLayerConfi
         secret_refs=[
             secret for secret in (_shell_secret_ref(item) for item in agent_soul.env.secret_refs) if secret is not None
         ],
+        difyctl_token=difyctl_token,
         timeout_ceiling_seconds=float(agent_soul.harness.shell_timeout_ceiling_seconds),
     )
 

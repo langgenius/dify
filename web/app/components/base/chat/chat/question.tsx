@@ -1,4 +1,4 @@
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { Theme } from '../embedded-chatbot/theme/theme'
 import type { ChatItem } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -10,7 +10,7 @@ import Textarea from 'react-textarea-autosize'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
-import { CssTransform } from '../embedded-chatbot/theme/utils'
+import { cssTransform } from '../embedded-chatbot/theme/utils'
 import ContentSwitch from './content-switch'
 import { useChatContextSelector } from './context'
 import { areMessagePropsEqual } from './utils'
@@ -24,14 +24,14 @@ type QuestionProps = {
   hideAvatar?: boolean
 }
 
-const Question: FC<QuestionProps> = ({
+const Question = ({
   item,
   questionIcon,
   theme,
   enableEdit = true,
   switchSibling,
   hideAvatar,
-}) => {
+}: QuestionProps) => {
   const { t } = useTranslation(['common'])
 
   const { content, message_files } = item
@@ -181,7 +181,7 @@ const Question: FC<QuestionProps> = ({
           )}
           style={
             !isEditing && theme?.chatBubbleColorStyle
-              ? CssTransform(theme.chatBubbleColorStyle)
+              ? cssTransform(theme.chatBubbleColorStyle)
               : {}
           }
         >

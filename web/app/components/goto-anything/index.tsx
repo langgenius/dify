@@ -1,6 +1,6 @@
 'use client'
 
-import type { Plugin } from '../plugins/types'
+import type { Plugin } from '@/app/components/plugins/types'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import {
   Drawer,
@@ -16,9 +16,9 @@ import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useHotkey } from '@tanstack/react-hotkeys'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PluginInstallPermissionProvider } from '../plugins/install-plugin/components/plugin-install-permission-provider'
-import useWorkspacePluginInstallPermission from '../plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
-import InstallFromMarketplace from '../plugins/install-plugin/install-from-marketplace'
+import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
+import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
+import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
 import { gotoAnythingDialogHandle, gotoAnythingDrawerHandle } from './handles'
 import { GOTO_ANYTHING_HOTKEY } from './hotkeys'
 import { SearchSession } from './search-session'

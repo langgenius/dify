@@ -88,10 +88,9 @@ export const useOAuthClientState = ({
     verifyAndUpdateTriggerSubscriptionBuilderMutationOptions(),
   )
   const { mutate: configureOAuth } = useMutation(configureTriggerOAuthMutationOptions())
-  const { mutate: deleteOAuth } = useMutation({
-    ...deleteTriggerOAuthMutationOptions(),
-    meta: { errorToast: false },
-  })
+  const { mutate: deleteOAuth } = useMutation(
+    deleteTriggerOAuthMutationOptions({ meta: { errorToast: false } }),
+  )
 
   // Compute OAuth client schema with default values
   const oauthClientSchema = useMemo(() => {

@@ -1,5 +1,5 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { inputType } from '@/hooks/use-metadata'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Input } from '@langgenius/dify-ui/input'
@@ -28,7 +28,9 @@ type FieldInfoProps = {
   onUpdate?: (v: string) => void
 }
 
-const FieldInfo: FC<FieldInfoProps> = ({
+const EMPTY_SELECT_OPTIONS: NonNullable<FieldInfoProps['selectOptions']> = []
+
+const FieldInfo = ({
   label,
   value = '',
   valueIcon,
@@ -36,9 +38,9 @@ const FieldInfo: FC<FieldInfoProps> = ({
   defaultValue,
   showEdit = false,
   inputType = 'input',
-  selectOptions = [],
+  selectOptions = EMPTY_SELECT_OPTIONS,
   onUpdate,
-}) => {
+}: FieldInfoProps) => {
   const { t } = useTranslation(['datasetDocuments'])
   const textNeedWrap = getTextWidthWithCanvas(displayedValue) > 190
   const editAlignTop = showEdit && inputType === 'textarea'

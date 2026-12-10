@@ -308,7 +308,7 @@ def test_shell_layer_uses_sandbox_layout_for_home_and_workspace_cwd() -> None:
         del timeout
         if script == "pwd":
             assert cwd == expected_workspace_cwd
-            assert env == {"HOME": expected_home}
+            assert env == {"HOME": expected_home, "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
             return _command_result("user-job", status="exited", done=True, exit_code=0, output=expected_home, offset=13)
         raise AssertionError(f"Unexpected script: {script!r}")
 
@@ -332,7 +332,7 @@ def test_shell_layer_tools_map_inputs_and_maintain_offsets_with_tail_end() -> No
     def run_handler(script: str, cwd: str | None, env: Mapping[str, str] | None, timeout: float) -> ShellCommandResult:
         assert script == "pwd"
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1"}
+        assert env == {"HOME": "/home/agent-1", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result(
             "user-job",
             status="running",
@@ -425,7 +425,7 @@ def test_shell_run_keeps_original_offset_when_tail_lookup_fails_for_truncated_ou
     def run_handler(script: str, cwd: str | None, env: Mapping[str, str] | None, timeout: float) -> ShellCommandResult:
         assert script == "pwd"
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1"}
+        assert env == {"HOME": "/home/agent-1", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result(
             "user-job",
             status="running",
@@ -782,7 +782,7 @@ def test_run_remote_script_complete_uses_read_output_before_wait_and_deletes_job
         events.append("run")
         assert script == "printf 'abcdefghi'"
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1"}
+        assert env == {"HOME": "/home/agent-1", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result("remote-job", status="running", done=False, output="abc", offset=3, truncated=True)
 
     def wait_handler(job_id: str, offset: int, timeout: float) -> ShellCommandResult:
@@ -820,7 +820,7 @@ def test_run_remote_script_complete_uses_agent_specific_home_and_workspace_cwd()
         del timeout
         assert script == "pwd"
         assert cwd == expected_workspace_cwd
-        assert env == {"HOME": expected_home}
+        assert env == {"HOME": expected_home, "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result(
             "remote-job",
             status="exited",
@@ -849,7 +849,11 @@ def test_run_remote_script_complete_passes_config_env_values_to_shellctl_env() -
         del timeout
         assert script == "printenv API_TOKEN"
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1", "API_TOKEN": "inline-secret-value"}
+        assert env == {
+            "HOME": "/home/agent-1",
+            "API_TOKEN": "inline-secret-value",
+            "DIFY_AGENT_WORKSPACE_ID": "tenant-1",
+        }
         return _command_result(
             "remote-job",
             status="exited",
@@ -884,7 +888,7 @@ def test_run_remote_script_uses_agent_specific_home_and_workspace_cwd() -> None:
         del timeout
         assert script == "pwd"
         assert cwd == expected_workspace_cwd
-        assert env == {"HOME": expected_home}
+        assert env == {"HOME": expected_home, "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result(
             "remote-job",
             status="exited",
@@ -912,7 +916,7 @@ def test_run_remote_script_complete_returns_incomplete_reason_for_output_limit()
     def run_handler(script: str, cwd: str | None, env: Mapping[str, str] | None, timeout: float) -> ShellCommandResult:
         del script, timeout
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1"}
+        assert env == {"HOME": "/home/agent-1", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         return _command_result(
             "remote-job",
             status="running",
@@ -958,7 +962,7 @@ def test_run_remote_script_complete_returns_incomplete_reason_for_timeout(
         nonlocal now
         assert script == "sleep 10"
         assert cwd == "/home/agent-1/workspace/abc12ff"
-        assert env == {"HOME": "/home/agent-1"}
+        assert env == {"HOME": "/home/agent-1", "DIFY_AGENT_WORKSPACE_ID": "tenant-1"}
         assert timeout == pytest.approx(60.0, rel=0, abs=0.01)
         now = 161.0
         return _command_result("remote-job", status="running", done=False, output="hello", offset=5)

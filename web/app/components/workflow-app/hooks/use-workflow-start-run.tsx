@@ -265,12 +265,19 @@ export const useWorkflowStartRun = (
   const handleWorkflowStartRunInChatflow = useCallback(async () => {
     const {
       showDebugAndPreviewPanel,
+      checklistItems,
+      setChecklistOpen,
       setShowDebugAndPreviewPanel,
       setHistoryWorkflowData,
       setShowEnvPanel,
       setShowChatVariablePanel,
       setShowGlobalVariablePanel,
     } = workflowStore.getState()
+
+    if (!showDebugAndPreviewPanel && checklistItems.length > 0) {
+      setChecklistOpen(true)
+      return
+    }
 
     setShowEnvPanel(false)
     setShowChatVariablePanel(false)

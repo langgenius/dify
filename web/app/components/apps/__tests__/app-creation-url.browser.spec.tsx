@@ -1,6 +1,6 @@
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
-import { zAppPagination } from '@dify/contracts/api/console/apps/zod.gen'
+import { zAppPagination, zPostAppsImportsResponse } from '@dify/contracts/api/console/apps/zod.gen'
 import { createInstance } from 'i18next'
 import { NuqsAdapter } from 'nuqs/adapters/react'
 import { I18nextProvider } from 'react-i18next'
@@ -13,9 +13,11 @@ import difyBuilder from '@/i18n/locales/en-US/dify-builder.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import time from '@/i18n/locales/en-US/time.json'
 import { consoleQuery } from '@/service/console'
+import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
+import { createDeferred } from '@/test/deferred'
 import { apiError, installFakeApi } from '@/test/fake-api'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createTestNavigation } from '@/test/next-navigation'
@@ -23,6 +25,7 @@ import { List } from '../list'
 
 const api = vi.hoisted(() => ({
   create: vi.fn<typeof consoleClient.apps.post>(),
+  import: vi.fn<typeof consoleClient.apps.imports.post>(),
   features: vi.fn<typeof consoleClient.features.get>(),
 }))
 
@@ -57,6 +60,7 @@ async function setup(
         apps: {
           get: () => noApps,
           post: ({ body }) => api.create({ body }),
+          imports: { post: ({ body }) => api.import({ body }) },
           starred: { get: () => noApps },
         },
         explore: { apps: { get: () => ({ recommended_apps: [], categories: [] }) } },
@@ -143,6 +147,63 @@ it('returns to the list in one Back step after closing a dialog that Forward reo
   await expect.poll(currentUrl).toBe('/apps?category=workflow')
 
   await goBack('/previous-page')
+})
+
+it('keeps the import dialog mounted through its exit transition', async () => {
+  vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false)
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  await emulateReducedMotion(false)
+  const { screen } = await setup('/apps')
+  await screen.getByRole('button', { name: 'Create', exact: true }).click()
+  await screen.getByRole('menuitem', { name: /Import App/ }).click()
+  const dialog = screen.getByRole('dialog', { name: 'Import App' })
+  await expect.element(dialog).toBeVisible()
+  const popup = dialog.element()
+  await expect.poll(() => popup.getAnimations().length).toBe(0)
+  const exitStarted = vi.fn()
+  popup.addEventListener('transitionstart', (event) => {
+    if (event.target === popup && popup.hasAttribute('data-ending-style')) exitStarted()
+  })
+
+  await userEvent.keyboard('{Escape}')
+
+  await expect.poll(() => exitStarted.mock.calls.length).toBeGreaterThan(0)
+  await expect.element(dialog).not.toBeInTheDocument()
+})
+
+it('submits the import shortcut while focus rests on the dialog itself', async () => {
+  const { screen } = await setup('/apps')
+  api.import
+    .mockReset()
+    .mockResolvedValue(
+      zPostAppsImportsResponse.parse({ id: 'import-1', status: 'failed', error: 'Not a DSL' }),
+    )
+  await screen.getByRole('button', { name: 'Create', exact: true }).click()
+  await screen.getByRole('menuitem', { name: /Import App/ }).click()
+  const dialog = screen.getByRole('dialog', { name: 'Import App' })
+  await dialog.getByRole('tab', { name: 'From URL' }).click()
+  await dialog.getByRole('textbox').fill('https://example.com/app.yml')
+  await dialog.getByRole('heading', { name: 'Import App' }).click()
+  await expect.element(dialog).toHaveFocus()
+
+  const mod = navigator.platform.includes('Mac') ? 'Meta' : 'Control'
+  await userEvent.keyboard(`{${mod}>}{Enter}{/${mod}}`)
+
+  await expect
+    .poll(() => api.import.mock.calls)
+    .toEqual([
+      [
+        {
+          body: {
+            mode: 'yaml-url',
+            yaml_url: 'https://example.com/app.yml',
+            list_mode: 'all',
+          },
+        },
+      ],
+    ])
 })
 
 it('closes a creation dialog when browser Back leaves its entry', async () => {
@@ -279,6 +340,41 @@ it('uses the Builder prompt to name the app in its creation request', async () =
   expect(api.create).toHaveBeenCalledExactlyOnceWith({
     body: expect.objectContaining({ mode: 'workflow', name: '工单摘要' }),
   })
+  await expect.element(starter).not.toBeInTheDocument()
+})
+
+it('keeps the Builder starter open on Escape while its app is being created', async () => {
+  const { screen, router } = await setup('/apps', { features: { dify_builder_enabled: true } })
+  const created = createDeferred<Awaited<ReturnType<typeof consoleClient.apps.post>>>()
+  api.create.mockReturnValue(created.promise)
+  await screen.getByRole('button', { name: 'Create', exact: true }).click()
+  await screen.getByRole('menuitem', { name: 'Workflow' }).click()
+  const starter = screen.getByRole('dialog', { name: 'Build your next workflow' })
+  await starter.getByRole('textbox').fill('Summarize tickets')
+  await starter.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect.poll(() => api.create.mock.calls.length).toBe(1)
+
+  await userEvent.keyboard('{Escape}')
+  await expect.element(starter).toBeVisible()
+
+  created.resolve(
+    createAppDetailFixture({ id: 'created-app', mode: 'workflow', maintainer: 'user-1' }),
+  )
+  await expect.poll(() => router.push.mock.lastCall).toEqual(['/app/created-app/workflow'])
+  await expect.element(starter).not.toBeInTheDocument()
+})
+
+it('closes the Builder starter and opens templates from its template entry', async () => {
+  const { screen } = await setup('/apps', { features: { dify_builder_enabled: true } })
+  await screen.getByRole('button', { name: 'Create', exact: true }).click()
+  await screen.getByRole('menuitem', { name: 'Workflow' }).click()
+  const starter = screen.getByRole('dialog', { name: 'Build your next workflow' })
+  await expect.element(starter).toBeVisible()
+
+  await starter.getByRole('button', { name: /^Start from a template/ }).click()
+  await expect.element(starter).not.toBeInTheDocument()
+  await expect.poll(currentUrl).toBe('/apps?create=template')
+  await expect.element(screen.getByRole('dialog', { name: 'Create from Template' })).toBeVisible()
 })
 
 it('honors the Cloud app quota inside the original form', async () => {

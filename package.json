@@ -23,7 +23,6 @@
   },
   "devDependencies": {
     "@dify/tooling": "workspace:*",
-    "@iconify-json/heroicons": "catalog:",
     "@iconify-json/logos": "catalog:",
     "@iconify-json/ri": "catalog:",
     "@types/node": "catalog:",
@@ -36,7 +35,7 @@
     "vite-plus": "catalog:"
   },
   "engines": {
-    "node": "^24.22.3"
+    "node": "^24.24.0"
   },
-  "packageManager": "pnpm@12.23.0"
+  "packageManager": "pnpm@12.25.1"
 }

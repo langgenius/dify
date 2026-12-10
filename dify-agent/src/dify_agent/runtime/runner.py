@@ -47,6 +47,7 @@ from dify_agent.layers.knowledge.client import DifyKnowledgeBaseClientError
 from dify_agent.layers.knowledge_fs import layer as knowledge_fs_module
 from dify_agent.layers.knowledge_fs.history import without_historical_knowledge_evidence
 from dify_agent.layers.read_media.history import without_historical_read_media_content
+from dify_agent.layers.tool_call_limits import validate_inherited_tool_call_limits
 from dify_agent.protocol.schemas import (
     AgentRunUsage,
     CreateRunRequest,
@@ -198,7 +199,7 @@ class AgentRunRunner:
         self._terminal_session_snapshot = None
         self._terminal_usage = None
         self._knowledge_modules = []
-        self._tool_call_limit_store = InMemoryToolCallLimitStore()
+        self._tool_call_limit_store = InMemoryToolCallLimitStore(initial_limits=self.request.initial_tool_call_limits)
         self._terminal_tool_call_limits: dict[str, ToolCallLimitSnapshot] = {}
         self._started = False
 
@@ -222,6 +223,10 @@ class AgentRunRunner:
     def close_tool_admission(self) -> None:
         """Stop reservations immediately when the owner observes cancellation."""
         self._tool_call_limit_store.close_admission()
+        if not self._started:
+            # A task cancelled before coroutine entry never reaches run's
+            # finally block, but still owns the explicitly inherited summary.
+            self._terminal_tool_call_limits = self._tool_call_limit_store.seal()
 
     async def run(self) -> None:
         """Own one invocation's counters through cleanup and terminal persistence."""
@@ -334,6 +339,7 @@ class AgentRunRunner:
         application_tracing: ApplicationTracingContext | None = None
         try:
             deps = load_modules(self.request, self.services, self.run_id, registry=self.registry)
+            validate_inherited_tool_call_limits(deps, self.request.initial_tool_call_limits)
             deps.tool_call_limit_store = self._tool_call_limit_store
             modules = create_modules(deps, registry=self.registry)
             self._knowledge_modules = [

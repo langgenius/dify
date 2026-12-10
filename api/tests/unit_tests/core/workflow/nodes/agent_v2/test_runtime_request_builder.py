@@ -11,6 +11,7 @@ from dify_agent.layers.dify_plugin import DifyPluginToolConfig, DifyPluginToolsL
 from dify_agent.layers.prompt import Config as PromptConfig
 from dify_agent.protocol import DIFY_AGENT_HISTORY_LAYER_ID, DIFY_AGENT_MODEL_LAYER_ID, DIFY_AGENT_OUTPUT_LAYER_ID
 from dify_agent.protocol.snapshot import SessionSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot, tool_call_digest
 from flask import Flask
 from sqlalchemy.orm import Session
 
@@ -24,9 +25,11 @@ from clients.agent_backend.request_builder import DIFY_SHELL_LAYER_ID
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.tools.entities.common_entities import I18nObject, I18nObjectDict
+from core.tools.entities.tool_entities import EmojiIconDict
 from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.agent.agent_node import AgentNode as LegacyAgentNode
 from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentDifyToolsBuilder, WorkflowAgentToolLayers
+from core.workflow.nodes.agent_v2.output_failure_orchestrator import FailedOutput, OutputFailureKind
 from core.workflow.nodes.agent_v2.runtime_request_builder import (
     WorkflowAgentRuntimeBuildContext,
     WorkflowAgentRuntimeRequestBuilder,
@@ -126,6 +129,7 @@ class CapturingPluginLayerBuilder:
         self.last_invoke_from: InvokeFrom | None = None
         self.knowledge_fs_spaces = ()
         self.tool_labels: dict[str, I18nObjectDict] = {}
+        self.tool_icons: dict[str, str | EmojiIconDict] = {}
 
     def build_layers(self, *, tenant_id, app_id, user_id, tools, invoke_from, knowledge_fs_spaces=()):
         assert tenant_id == "tenant-1"
@@ -154,6 +158,7 @@ class CapturingPluginLayerBuilder:
             ),
             core_tools=None,
             tool_labels=self.tool_labels,
+            tool_icons=self.tool_icons,
         )
 
 
@@ -514,6 +519,29 @@ def _workflow_user_prompt(result) -> str:
     return cast(str, layer["config"]["user"])
 
 
+def test_retry_builds_safe_feedback_and_passes_explicit_reservations() -> None:
+    context = _context()
+    failure = FailedOutput(
+        declared=DeclaredOutputConfig(name="score", type=DeclaredOutputType.NUMBER),
+        failure_kind=OutputFailureKind.TYPE_CHECK,
+        reason="expected number, got str",
+    )
+    digest = tool_call_digest("search")
+    reservations = {
+        digest: ToolCallLimitSnapshot(tool_identity="search", limit=3, used=2, call_ids={"first": 1, "second": 2})
+    }
+    original = WorkflowAgentRuntimeRequestBuilder().build(context)
+    result = WorkflowAgentRuntimeRequestBuilder().build(
+        replace(context, attempt=1, initial_tool_call_limits=reservations, retry_failures=(failure,))
+    )
+    assert _workflow_user_prompt(result).startswith(_workflow_user_prompt(original))
+    assert '"expected_type": "number"' in _workflow_user_prompt(result)
+    assert "expected number, got str" in _workflow_user_prompt(result)
+    assert result.request.initial_tool_call_limits == reservations
+    assert result.redacted_request["initial_tool_call_limits"] == {digest: reservations[digest].model_dump(mode="json")}
+    assert "initial_tool_call_limits" not in original.redacted_request
+
+
 def _previous_node_prompt_payload(result, selector: str) -> object:
     prefix = f"  - {selector}: "
     user_prompt = _workflow_user_prompt(result)
@@ -638,6 +666,34 @@ def test_build_captures_credential_free_tool_snapshot_only_for_evaluation(
     tools_builder.tool_labels["current_time"]["en_US"] = "Changed after prepare"
     assert normal_result.tool_labels["current_time"]["en_US"] == "Friendly clock"
     assert evaluation_result.tool_labels["current_time"]["en_US"] == "Friendly clock"
+
+
+def test_build_carries_detached_tool_icons_outside_the_backend_request() -> None:
+    tools_builder = CapturingPluginLayerBuilder()
+    icon: EmojiIconDict = {"background": "#FFEAD5", "content": "⏰"}
+    tools_builder.tool_icons["current_time"] = icon
+    context = _context()
+    context.snapshot.config_snapshot.tools = AgentSoulToolsConfig.model_validate(
+        {
+            "dify_tools": [
+                {
+                    "provider_type": "plugin",
+                    "provider_id": "langgenius/time/time",
+                    "tool_name": "current_time",
+                    "credential_type": "unauthorized",
+                }
+            ]
+        }
+    )
+
+    result = WorkflowAgentRuntimeRequestBuilder(dify_tools_builder=tools_builder).build(  # type: ignore[arg-type]
+        context
+    )
+
+    assert result.tool_icons == {"current_time": {"background": "#FFEAD5", "content": "⏰"}}
+    assert "⏰" not in result.request.model_dump_json()
+    icon["content"] = "changed"
+    assert result.tool_icons["current_time"] == {"background": "#FFEAD5", "content": "⏰"}
 
 
 def test_build_forwards_service_api_invoke_from_to_injected_plugin_layer_builder():
@@ -1910,6 +1966,20 @@ def test_workflow_mixed_uploads_keep_references_and_only_send_images_to_vision_m
         assert isinstance(files[0], dict)
         assert files[0]["delivery"] == "multimodal"
         assert result.redacted_request["composition"]["layers"][2]["config"]["files"][0]["base64_data"] == "[REDACTED]"
+        # Images remain in the restored native history, rather than being
+        # converted and added again; an empty snapshot keeps legacy behavior.
+        converted.clear()
+        snapshot = SessionSnapshot(layers={"history": {"messages": [{"kind": "request"}]}})
+        retry = WorkflowAgentRuntimeRequestBuilder().build(replace(context, attempt=1, session_snapshot=snapshot))
+        assert "user_prompt" not in _request_layers(retry)
+        assert converted == []
+        assert retry.request.session_snapshot == snapshot
+        assert build_file_reference(record_id="image-1") in _workflow_user_prompt(retry)
+        empty = WorkflowAgentRuntimeRequestBuilder().build(
+            replace(context, attempt=1, session_snapshot=SessionSnapshot(layers={}))
+        )
+        assert "user_prompt" in _request_layers(empty)
+        assert converted == ["image.png"]
 
 
 def test_workflow_image_conversion_rejects_non_image_content(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2450,3 +2520,46 @@ def test_unreferenced_workflow_image_is_not_attached(monkeypatch: pytest.MonkeyP
 
     assert "workflow_user_prompt" in _request_layers(result)
     assert "stale-image" not in _workflow_user_prompt(result)
+
+
+def test_workflow_agent_runtime_decrypts_difyctl_pat_into_shell_layer_and_omits_when_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    decrypt_calls: list[tuple[str, str]] = []
+
+    def fake_decrypt(tenant_id: str, ciphertext: str) -> str:
+        decrypt_calls.append((tenant_id, ciphertext))
+        return "dpat_workflow_decrypted_secret"
+
+    monkeypatch.setattr(
+        "core.workflow.nodes.agent_v2.runtime_request_builder.decrypt_token",
+        fake_decrypt,
+    )
+    builder = WorkflowAgentRuntimeRequestBuilder(
+        dify_tools_builder=CapturingPluginLayerBuilder(),  # type: ignore[arg-type]
+    )
+
+    context_without = _context()
+    context_without.agent.difyctl_pat_encrypted = None
+    result_without = builder.build(context_without)
+    shell_without = next(
+        layer.config for layer in result_without.request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID
+    )
+    assert "difyctl_token" not in shell_without
+    assert decrypt_calls == []
+
+    context_with = _context()
+    context_with.agent.difyctl_pat_encrypted = "enc:workflow-pat"
+    result_with = builder.build(context_with)
+    shell_with = next(
+        layer.config for layer in result_with.request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID
+    )
+    assert decrypt_calls == [("tenant-1", "enc:workflow-pat")]
+    assert shell_with["difyctl_token"] == "dpat_workflow_decrypted_secret"
+    redacted_shell = next(
+        layer["config"]
+        for layer in result_with.redacted_request["composition"]["layers"]
+        if layer["name"] == DIFY_SHELL_LAYER_ID
+    )
+    assert redacted_shell["difyctl_token"] == "[REDACTED]"
+    assert "dpat_workflow_decrypted_secret" not in json.dumps(result_with.redacted_request)

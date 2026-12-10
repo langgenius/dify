@@ -90,7 +90,9 @@ const renderControlledForm = ({
 
     return (
       <>
-        <button onClick={() => setOpen(!open)}>{open ? 'Close inputs' : 'Open inputs'}</button>
+        <button type="button" onClick={() => setOpen(!open)}>
+          {open ? 'Close inputs' : 'Open inputs'}
+        </button>
         <output aria-label="form values">
           {JSON.stringify(inputs, (key, value) =>
             key === 'originalFile' && value instanceof File ? value.name : value,

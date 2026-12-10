@@ -28,6 +28,7 @@ def test_shell_layer_config_defaults_and_forbids_unknown_fields() -> None:
         "env": [],
         "secret_refs": [],
         "redact_patterns": [],
+        "difyctl_token": None,
         "expose_shell_run_only": False,
         "timeout_ceiling_seconds": 3600.0,
     }

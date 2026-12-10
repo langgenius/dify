@@ -2,8 +2,8 @@ import type { WorkflowResponse } from '@dify/contracts/api/console/apps/types.ge
 import type { SnippetWorkflowResponse } from '@dify/contracts/api/console/snippets/types.gen'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import { mutationOptions, skipToken } from '@tanstack/react-query'
-import { consoleClient, consoleQuery } from '@/service/console'
-import { isNotFoundError } from '@/service/http-error'
+import { consoleClient, consoleQuery } from './console'
+import { isNotFoundError } from './http-error'
 
 const WORKFLOW_VERSIONS_PAGE_SIZE = 10
 

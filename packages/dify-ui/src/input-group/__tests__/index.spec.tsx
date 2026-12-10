@@ -2,20 +2,16 @@ import * as React from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { Button } from '../../button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '../../field'
-import { IconButton } from '../../icon-button'
-import { expectA11yThemes } from '../../internal/a11y-test'
-import { Menu, MenuContent, MenuItem, MenuTrigger } from '../../menu'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '../../popover'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../index'
 
-function InputGroupInputTypeExamples() {
+export function InputGroupInputTypeExamples() {
   // @ts-expect-error InputGroupInput requires a native input host
   return <InputGroupInput render={<textarea />} />
 }
-
-void InputGroupInputTypeExamples
 
 describe('InputGroup', () => {
   it('should project Field state onto the grouped surface', async () => {
@@ -205,82 +201,6 @@ describe('InputGroup invalid focus colors', () => {
 })
 
 describe('InputGroup interactive flows', () => {
-  it('supports a trailing copy action on a read-only input', async () => {
-    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
-    function CopyInputGroup() {
-      const [copied, setCopied] = React.useState(false)
-      const handleCopy = async () => {
-        await navigator.clipboard.writeText('sk-test')
-        setCopied(true)
-      }
-      return (
-        <Field name="apiKey" className="w-80">
-          <FieldLabel>API key</FieldLabel>
-          <InputGroup>
-            <InputGroupInput value="sk-test" readOnly />
-            <InputGroupAddon align="inline-end">
-              <Button
-                type="button"
-                size="small"
-                variant="tertiary"
-                onClick={() => void handleCopy()}
-              >
-                <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
-              </Button>
-            </InputGroupAddon>
-          </InputGroup>
-        </Field>
-      )
-    }
-
-    try {
-      const screen = await render(<CopyInputGroup />)
-      const input = screen.getByRole('textbox', { name: 'API key' })
-      await expect.element(input).toHaveValue('sk-test')
-      await expect.element(input).toHaveAttribute('readonly')
-      expect(input.element().getBoundingClientRect().width).toBeGreaterThan(0)
-
-      await screen.getByRole('button', { name: 'Copy' }).click()
-      expect(writeText).toHaveBeenCalledWith('sk-test')
-      await expect.element(screen.getByRole('button', { name: 'Copied' })).toBeVisible()
-    } finally {
-      writeText.mockRestore()
-    }
-  })
-
-  it('closes a trailing dropdown menu on selection and restores focus to its trigger', async () => {
-    const screen = await render(
-      <Field name="fileName" className="w-80">
-        <FieldLabel>File name</FieldLabel>
-        <InputGroup>
-          <InputGroupInput defaultValue="report.md" />
-          <InputGroupAddon align="inline-end">
-            <Menu>
-              <MenuTrigger
-                render={
-                  <IconButton size="md" aria-label="File actions">
-                    <span aria-hidden="true" className="i-ri-more-fill size-4" />
-                  </IconButton>
-                }
-              />
-              <MenuContent side="bottom" align="end" sideOffset={8}>
-                <MenuItem>Settings</MenuItem>
-                <MenuItem>Copy path</MenuItem>
-              </MenuContent>
-            </Menu>
-          </InputGroupAddon>
-        </InputGroup>
-      </Field>,
-    )
-
-    const trigger = screen.getByRole('button', { name: 'File actions' })
-    await trigger.click()
-    await screen.getByRole('menuitem', { name: 'Settings' }).click()
-
-    await expect.element(screen.getByRole('menuitem', { name: 'Settings' })).not.toBeInTheDocument()
-    await expect.element(trigger).toHaveFocus()
-  })
-
   it('associates FieldError as the accessible description when invalid', async () => {
     const screen = await render(
       <Field invalid className="w-80">

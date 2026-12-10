@@ -46,6 +46,7 @@ from dify_agent.protocol import (
     RunLayerSpec,
 )
 from dify_agent.protocol.snapshot import SessionSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 from pydantic_ai.settings import ModelSettings
 
@@ -219,7 +220,7 @@ class AgentBackendOutputConfig(BaseModel):
 
 
 class AgentBackendWorkflowNodeRunInput(BaseModel):
-    """Inputs needed to build the first workflow-node-oriented Agent backend run request."""
+    """Inputs for one Agent backend attempt within a workflow node execution."""
 
     model: AgentBackendModelConfig
     execution_context: DifyExecutionContextLayerConfig
@@ -239,6 +240,7 @@ class AgentBackendWorkflowNodeRunInput(BaseModel):
     include_shell: bool = False
     shell_config: DifyShellLayerConfig | None = None
     session_snapshot: SessionSnapshot | None = None
+    initial_tool_call_limits: dict[str, ToolCallLimitSnapshot] = Field(default_factory=dict)
     include_history: bool = True
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
 
@@ -290,6 +292,20 @@ class AgentBackendAgentAppRunInput(BaseModel):
         if not value.strip():
             raise ValueError("prompt must not be blank")
         return value
+
+
+def _shell_layer_spec(shell_config: DifyShellLayerConfig | None) -> RunLayerSpec:
+    resolved = shell_config or DifyShellLayerConfig()
+    return RunLayerSpec(
+        name=DIFY_SHELL_LAYER_ID,
+        # Omit ``difyctl_token`` when unset so rolling upgrades remain compatible with
+        # older ``dify-agent`` builds whose ``DifyShellLayerConfig(extra="forbid")``
+        # would reject ``"difyctl_token": null`` with HTTP 422.
+        config=resolved.model_dump(
+            mode="json",
+            exclude={"difyctl_token"} if resolved.difyctl_token is None else set(),
+        ),
+    )
 
 
 class AgentBackendRunRequestBuilder:
@@ -360,10 +376,7 @@ class AgentBackendRunRequestBuilder:
                     ),
                     # Sandboxed bash workspace (dify.shell). It enters before config so
                     # eager pulls materialize content in the same filesystem used by model commands.
-                    RunLayerSpec(
-                        name=DIFY_SHELL_LAYER_ID,
-                        config=shell_config.model_dump(mode="json"),
-                    ),
+                    _shell_layer_spec(shell_config),
                 ]
             )
 
@@ -530,10 +543,7 @@ class AgentBackendRunRequestBuilder:
                     ),
                     # Sandboxed bash workspace (dify.shell). It enters before config so
                     # eager pulls materialize content in the same filesystem used by model commands.
-                    RunLayerSpec(
-                        name=DIFY_SHELL_LAYER_ID,
-                        config=(run_input.shell_config or DifyShellLayerConfig()).model_dump(mode="json"),
-                    ),
+                    _shell_layer_spec(run_input.shell_config),
                 ]
             )
 
@@ -623,6 +633,7 @@ class AgentBackendRunRequestBuilder:
             idempotency_key=run_input.idempotency_key,
             metadata=run_input.metadata,
             session_snapshot=run_input.session_snapshot,
+            initial_tool_call_limits=run_input.initial_tool_call_limits,
         )
 
 

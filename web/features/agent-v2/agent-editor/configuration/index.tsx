@@ -20,6 +20,7 @@ import { AgentAdvancedSettings } from './advanced'
 import { AgentOrchestrateBottomActions } from './bottom-actions'
 import { AgentBuildDraftChangedKeysProvider } from './build-draft-changes-context'
 import { AgentConfigApiContextProvider } from './config-context'
+import { AgentDifyctlPatCard } from './difyctl-pat'
 import { AgentFiles, AgentTemplateFiles } from './files'
 import { AgentHarnessField } from './harness'
 import { AgentOrchestrateHeader } from './header'
@@ -183,6 +184,7 @@ export function AgentConfigurationPanel({
                           </>
                         )}
                         <AgentKnowledgeRetrieval />
+                        {!isTemplatePreview && <AgentDifyctlPatCard />}
                         {!isTemplatePreview && <AgentAdvancedSettings />}
                       </AgentBuildDraftChangedKeysProvider>
                     </AgentOrchestrateAddActionsProvider>

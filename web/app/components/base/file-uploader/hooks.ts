@@ -8,14 +8,6 @@ import { produce } from 'immer'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
-import {
-  AUDIO_SIZE_LIMIT,
-  FILE_SIZE_LIMIT,
-  IMG_SIZE_LIMIT,
-  MAX_FILE_UPLOAD_LIMIT,
-  SKILL_FILE_SIZE_LIMIT,
-  VIDEO_SIZE_LIMIT,
-} from '@/app/components/base/file-uploader/constants'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { isAppAccessError } from '@/features/app-access-error/state'
@@ -27,6 +19,14 @@ import { TransferMethod } from '@/types/app'
 import { getErrorMessage } from '@/utils/error-message'
 import { formatFileSize } from '@/utils/format'
 import { isAbortError } from '@/utils/is-abort-error'
+import {
+  AUDIO_SIZE_LIMIT,
+  FILE_SIZE_LIMIT,
+  IMG_SIZE_LIMIT,
+  MAX_FILE_UPLOAD_LIMIT,
+  SKILL_FILE_SIZE_LIMIT,
+  VIDEO_SIZE_LIMIT,
+} from './constants'
 import { useFileStore } from './store'
 import { useFileUploadContext } from './upload-context'
 import { fileUpload, getSupportFileType, isAllowedFileExtension } from './utils'

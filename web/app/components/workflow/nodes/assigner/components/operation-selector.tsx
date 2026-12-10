@@ -93,9 +93,9 @@ function OperationSelector({
               if (item && isOperationItem(item)) onSelect(item)
             }}
           >
-            {items.map((item) =>
+            {items.map((item, index) =>
               !isOperationItem(item) ? (
-                <MenuSeparator key="divider" />
+                <MenuSeparator key={`divider-${items[index - 1]?.value ?? 'start'}`} />
               ) : (
                 <MenuRadioItem key={item.value} className="py-1" value={item.value} closeOnClick>
                   <div className="flex min-h-5 grow items-center gap-1 px-1">

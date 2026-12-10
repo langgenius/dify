@@ -251,7 +251,9 @@ class FileGrantFileGateway:
 class FileGrantRemoteFileGateway:
     def fetch(self, url: str) -> RemoteFile | None:
         try:
-            metadata = remote_fetcher.make_request("HEAD", url=url, follow_redirects=True)
+            metadata = remote_fetcher.make_request(
+                "HEAD", url=url, follow_redirects=True, headers=ssrf_proxy.IDENTITY_ENCODING_HEADERS
+            )
             if metadata.status_code != httpx.codes.OK:
                 metadata.close()
                 metadata = remote_fetcher.make_request(
@@ -260,6 +262,7 @@ class FileGrantRemoteFileGateway:
                     timeout=3,
                     follow_redirects=True,
                     stream_response=True,
+                    headers=ssrf_proxy.IDENTITY_ENCODING_HEADERS,
                 )
             if metadata.status_code != httpx.codes.OK:
                 metadata.close()
@@ -280,6 +283,7 @@ class FileGrantRemoteFileGateway:
                     timeout=3,
                     follow_redirects=True,
                     stream_response=True,
+                    headers=ssrf_proxy.IDENTITY_ENCODING_HEADERS,
                 )
                 if response.status_code != httpx.codes.OK:
                     response.close()

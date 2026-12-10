@@ -1,5 +1,5 @@
 import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
-import type { ComponentPropsWithRef, ReactElement } from 'react'
+import type { ComponentProps, ReactElement } from 'react'
 import type { Credential, PluginPayload } from '../types'
 import {
   AlertDialog,
@@ -33,7 +33,7 @@ type AuthorizedProps = Pick<PopoverContentProps, 'side' | 'align' | 'sideOffset'
   credentials: Credential[]
   canOAuth?: boolean
   canApiKey?: boolean
-  renderTrigger?: (open: boolean, props: ComponentPropsWithRef<'button'>) => ReactElement
+  renderTrigger?: (open: boolean, props: ComponentProps<'button'>) => ReactElement
   isOpen?: boolean
   onOpenChange?: (open: boolean) => void
   triggerPopupSameWidth?: boolean

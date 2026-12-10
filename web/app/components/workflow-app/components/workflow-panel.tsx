@@ -2,7 +2,7 @@ import type { PanelProps } from '@/app/components/workflow/panel'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
 import dynamic from 'next/dynamic'
-import { memo, useMemo } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { useWorkflowAppSelector as useStore } from '@/app/components/workflow-app/store/workflow'
 import {
   isChatflowAtom,
@@ -49,19 +49,20 @@ const GlobalVariablePanel = dynamic(
 const WorkflowPanelOnLeft = ({ appId }: { appId: string }) => {
   const messageLogItem = useStore((state) => state.messageLogItem)
   const setMessageLogItem = useStore((state) => state.setMessageLogItem)
-  return (
-    <>
-      {messageLogItem && (
-        <MessageLogModal
-          appId={appId}
-          fixedWidth
-          width={400}
-          currentLogItem={messageLogItem}
-          onCancel={() => setMessageLogItem(undefined)}
-        />
-      )}
-    </>
-  )
+  const [hasOpenedMessageLog, setHasOpenedMessageLog] = useState(() => Boolean(messageLogItem))
+
+  if (messageLogItem && !hasOpenedMessageLog) setHasOpenedMessageLog(true)
+
+  return hasOpenedMessageLog ? (
+    <MessageLogModal
+      open={Boolean(messageLogItem)}
+      appId={appId}
+      fixedWidth
+      width={400}
+      currentLogItem={messageLogItem}
+      onCancel={() => setMessageLogItem(undefined)}
+    />
+  ) : null
 }
 const WorkflowPanelOnRight = () => {
   const difyBuilderAvailable = useAtomValue(difyBuilderAvailableAtom)

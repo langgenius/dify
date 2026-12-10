@@ -34,7 +34,10 @@ def test_purge_locks_agent_before_deleting_dependencies(db_session_with_containe
         """Probe the Agent lock from an independent transaction before the first DELETE."""
         nonlocal checked_lock
         if state.is_delete and not checked_lock:
-            with sessions() as peer, pytest.raises(OperationalError, match="could not obtain lock"):
+            with (
+                sessions() as peer,
+                pytest.raises(OperationalError, match="could not obtain lock|could not be acquired immediately"),
+            ):
                 peer.scalar(competing_lock)
             checked_lock = True
 

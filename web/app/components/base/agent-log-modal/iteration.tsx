@@ -1,18 +1,17 @@
 'use client'
 import type { AgentIterationLogResponse } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useTranslation } from 'react-i18next'
 import ToolCall from './tool-call'
 
-type Props = Readonly<{
+type Props = {
   isFinal: boolean
   index: number
   iterationInfo: AgentIterationLogResponse
-}>
+}
 
-const Iteration: FC<Props> = ({ iterationInfo, isFinal, index }) => {
+const Iteration = ({ iterationInfo, isFinal, index }: Props) => {
   const { t } = useTranslation(['appLog'])
 
   return (

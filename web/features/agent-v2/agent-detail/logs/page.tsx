@@ -11,7 +11,7 @@ import {
   DrawerPortal,
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
-import { keepPreviousData, skipToken, useQuery } from '@tanstack/react-query'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -38,6 +38,7 @@ import { isLogTimePeriodRestricted } from '@/features/logs/filters/log-time-rang
 import { LogTimeRangePicker } from '@/features/logs/filters/log-time-range-picker'
 import { useDisplayTimezone } from '@/hooks/use-display-timezone'
 import { consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { AgentDetailSectionSurface } from '../section-surface'
 import { AgentLogDetailPanel } from './components/log-detail-panel'
 import { AgentLogsTable } from './components/logs-table'
@@ -102,7 +103,12 @@ export function AgentLogsPage({ agentId }: AgentLogsPageProps) {
             },
           }
         : skipToken,
-      placeholderData: keepPreviousData,
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.agent.byAgentId.logs.get.key({
+          input: { params: { agent_id: agentId } },
+          type: 'query',
+        }),
+      ),
     }),
   )
   const logs = logsQuery.data?.data ?? []

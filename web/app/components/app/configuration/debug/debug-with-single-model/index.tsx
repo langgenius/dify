@@ -12,12 +12,9 @@ import { getLastAnswer, isValidGeneratedAnswer } from '@/app/components/base/cha
 import { useFeatures } from '@/app/components/base/features/hooks'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { consoleClient } from '@/service/console'
 import { appChatMessagesSender } from '@/service/console-chat-messages'
-import {
-  fetchConversationMessages,
-  fetchSuggestedQuestions,
-  stopChatMessageResponding,
-} from '@/service/debug'
+import { fetchConversationMessages, fetchSuggestedQuestions } from '@/service/debug'
 import { getAvatarInitial } from '@/utils/avatar'
 import { matchesProviderReference } from '@/utils/provider-reference'
 import { useConfigFromDebugContext, useFormattingChangedSubscription } from '../hooks'
@@ -97,7 +94,10 @@ const DebugWithSingleModel = ({
       inputsForm,
     },
     [],
-    (taskId) => stopChatMessageResponding(appId, taskId),
+    (taskId) =>
+      consoleClient.apps.byAppId.chatMessages.byTaskId.stop.post({
+        params: { app_id: appId, task_id: taskId },
+      }),
   )
   useFormattingChangedSubscription(chatList)
 

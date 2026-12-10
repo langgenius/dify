@@ -238,6 +238,8 @@
   "newApp.foundResult": "{{count}} Rezultat",
   "newApp.foundResults": "{{count}} Rezultati",
   "newApp.import": "Uvoz",
+  "newApp.importBelongsInAgents": "Ta datoteka je agent. Uvozite jo v razdelku Agenti.",
+  "newApp.importBelongsInStudio": "Ta aplikacija spada v razdelek Studio. Uvozite jo v razdelku Studio.",
   "newApp.menu.agentDescription": "Klepet, v katerem model izbere orodja, za raziskovanje, poizvedbe po podatkih ali večstopenjska opravila.",
   "newApp.menu.chatbotDescription": "Klepetalna aplikacija, ustvarjena s pozivom, brez platna, za podporo strankam, pomoč pri pisanju ali igro vlog.",
   "newApp.menu.chatflowDescription": "Vodi pogovor, za podpornega bota, vprašanja o dokumentih ali pomočnika pri uvajanju.",
@@ -291,6 +293,8 @@
   "structOutput.structuredTip": "Strukturirani izhodi so funkcija, ki zagotavlja, da bo model vedno generiral odgovore, ki se držijo vašega posredovanega JSON sheme.",
   "studio.allApps": "Vse aplikacije",
   "studio.filters.creators": "Ustvarjalci",
+  "studio.filters.publishStatus": "Status objave",
+  "studio.filters.publishStatusScope": "Samo za delovne tokove in chatflow",
   "studio.filters.reset": "Ponastavi",
   "studio.filters.searchCreators": "Išči ustvarjalca ...",
   "studio.filters.types": "Vrste",
@@ -435,6 +439,6 @@
   "types.all": "Vse",
   "types.chatbot": "Klepetalnik",
   "types.completion": "Dopolnjevanje",
-  "types.evaluationWorkflow": "Delovni tok za vrednotenje",
+  "types.evaluationWorkflow": "Prilagojeni ocenjevalnik",
   "types.workflow": "Potek dela"
 }
