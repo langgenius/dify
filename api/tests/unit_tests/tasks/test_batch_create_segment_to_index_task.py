@@ -1,6 +1,7 @@
 from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TextIO
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -16,10 +17,11 @@ from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
 from models.model import UploadFile
 from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
+from services.knowledge.segments.contracts import SegmentImportResult
 from tasks.batch_create_segment_to_index_task import batch_create_segment_to_index_task
 
 
-@pytest.mark.parametrize("failure", [None, "download", "parse", "empty", "qa_columns"])
+@pytest.mark.parametrize("failure", [None, "download"])
 @pytest.mark.parametrize("foreign_owner", [None, "dataset", "document_tenant", "document_dataset", "upload"])
 def test_batch_create_segment_to_index_task_validates_scope_and_indexes_committed_batch(
     sqlite_session: Session,
@@ -50,7 +52,7 @@ def test_batch_create_segment_to_index_task_validates_scope_and_indexes_committe
         indexing_status=IndexingStatus.COMPLETED,
         enabled=True,
         archived=False,
-        doc_form=IndexStructureType.QA_INDEX if failure == "qa_columns" else IndexStructureType.PARAGRAPH_INDEX,
+        doc_form=IndexStructureType.PARAGRAPH_INDEX,
         word_count=0,
     )
     upload_file = UploadFile(
@@ -93,14 +95,13 @@ def test_batch_create_segment_to_index_task_validates_scope_and_indexes_committe
     def mock_download(_key: str, file_path: str) -> None:
         if failure == "download":
             raise RuntimeError("download failed")
-        data = (
-            'content\n"unterminated'
-            if failure == "parse"
-            else "content\n"
-            if failure == "empty"
-            else "content\nfirst\nsecond\nthird\n"
-        )
-        Path(file_path).write_text(data, encoding="utf-8")
+        Path(file_path).write_bytes(b"\xef\xbb\xbfcontent\r\nfirst\r\n")
+
+    def import_csv(ref: DocumentRef, *, actor_id: str, lines: TextIO) -> SegmentImportResult:
+        assert ref == DatasetRef(tenant_id, dataset.id).document(document.id)
+        assert actor_id == user_id
+        assert lines.read() == "content\r\nfirst\r\n"
+        return SegmentImportResult(success_count=1, failed_count=0, errors=())
 
     max_position_queries: list[str] = []
 
@@ -124,8 +125,10 @@ def test_batch_create_segment_to_index_task_validates_scope_and_indexes_committe
             patch("extensions.ext_application_services.application_services") as services,
             patch("tasks.batch_create_segment_to_index_task.redis_client.setex") as set_status,
         ):
+            imported = services.return_value.knowledge.segments.import_segments
+            imported.side_effect = import_csv
             expectation = (
-                pytest.raises((RuntimeError, ValueError, IndexError))
+                pytest.raises(RuntimeError, match="download failed")
                 if foreign_owner is None and failure
                 else nullcontext()
             )
@@ -141,6 +144,7 @@ def test_batch_create_segment_to_index_task_validates_scope_and_indexes_committe
     finally:
         event.remove(sqlite_engine, "before_cursor_execute", count_max_position_query)
 
+    set_status.assert_any_call(f"segment_batch_import_{job_id}_dataset_{tenant_id}", 600, dataset.id)
     if foreign_owner is not None:
         download.assert_not_called()
         services.assert_not_called()
@@ -161,9 +165,7 @@ def test_batch_create_segment_to_index_task_validates_scope_and_indexes_committe
     # The worker delegates all persistence and indexing to the shared command.
     assert positions == [7]
     assert not max_position_queries
-    imported = services.return_value.knowledge.segments.import_segments
-    imported.assert_called_once_with(
-        DocumentRef(DatasetRef(tenant_id, dataset.id), document.id),
-        actor_id=user_id,
-        values=[{"content": "first"}, {"content": "second"}, {"content": "third"}],
-    )
+    imported.assert_called_once()
+    set_status.assert_any_call(f"segment_batch_import_{job_id}", 600, "completed")
+    result = SegmentImportResult.model_validate_json(set_status.call_args_list[-2].args[2])
+    assert (result.success_count, result.failed_count) == (1, 0)

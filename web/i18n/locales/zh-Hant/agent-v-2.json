@@ -399,5 +399,17 @@
   "toolCallLimit.summary_other": "{{count}} 次 / 執行",
   "toolCallLimit.title": "單次執行呼叫上限",
   "toolCallLimit.used_one": "已使用 {{used}} / {{limit}} 次",
-  "toolCallLimit.used_other": "已使用 {{used}} / {{limit}} 次"
+  "toolCallLimit.used_other": "已使用 {{used}} / {{limit}} 次",
+  "toolCalls.cancelled": "工具呼叫在傳回結果前已取消。",
+  "toolCalls.cancelledWithUsage_one": "工具呼叫在傳回結果前已取消。本次執行已使用 {{used}} / {{limit}} 次。",
+  "toolCalls.cancelledWithUsage_other": "工具呼叫在傳回結果前已取消。本次執行已使用 {{used}} / {{limit}} 次。",
+  "toolCalls.duplicate": "重複的工具呼叫。此請求未執行。",
+  "toolCalls.notExecutedCount_one": "{{count}} 次未執行",
+  "toolCalls.notExecutedCount_other": "{{count}} 次未執行",
+  "toolCalls.notSaved": "內容過大，未儲存。",
+  "toolCalls.partialHistory": "僅儲存了部分工具呼叫記錄。",
+  "toolCalls.stopUnconfirmed": "停止未確認",
+  "toolCalls.title": "工具呼叫",
+  "toolCalls.usedInRun_one": "本次執行已使用 {{used}} / {{limit}} 次",
+  "toolCalls.usedInRun_other": "本次執行已使用 {{used}} / {{limit}} 次"
 }

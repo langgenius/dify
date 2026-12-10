@@ -399,5 +399,17 @@
   "toolCallLimit.summary_other": "{{count}} استدعاءات / تشغيل",
   "toolCallLimit.title": "حد الاستدعاءات لكل تشغيل",
   "toolCallLimit.used_one": "استُخدم {{used}} من {{limit}} استدعاء",
-  "toolCallLimit.used_other": "استُخدم {{used}} من {{limit}} استدعاءات"
+  "toolCallLimit.used_other": "استُخدم {{used}} من {{limit}} استدعاءات",
+  "toolCalls.cancelled": "تم إلغاء استدعاء الأداة قبل إرجاع نتيجته.",
+  "toolCalls.cancelledWithUsage_one": "تم إلغاء استدعاء الأداة قبل إرجاع نتيجته. تم استخدام {{used}} من {{limit}} في هذا التشغيل.",
+  "toolCalls.cancelledWithUsage_other": "تم إلغاء استدعاء الأداة قبل إرجاع نتيجته. تم استخدام {{used}} من {{limit}} في هذا التشغيل.",
+  "toolCalls.duplicate": "استدعاء أداة مكرر. لم يتم تنفيذ هذا الطلب.",
+  "toolCalls.notExecutedCount_one": "{{count}} غير منفذ",
+  "toolCalls.notExecutedCount_other": "{{count}} غير منفذ",
+  "toolCalls.notSaved": "كبير جدًا بحيث لا يمكن حفظه.",
+  "toolCalls.partialHistory": "تم حفظ جزء فقط من سجل استدعاءات الأدوات.",
+  "toolCalls.stopUnconfirmed": "الإيقاف غير مؤكد",
+  "toolCalls.title": "استدعاءات الأدوات",
+  "toolCalls.usedInRun_one": "تم استخدام {{used}} من {{limit}} في هذا التشغيل",
+  "toolCalls.usedInRun_other": "تم استخدام {{used}} من {{limit}} في هذا التشغيل"
 }

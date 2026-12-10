@@ -7,8 +7,8 @@ import type { VisionFile, VisionSettings } from '@/types/app'
 import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useTranslation } from 'react-i18next'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import Res from './result'
 import ResDownload from './run-batch/res-download'
 import { TaskStatus } from './types'
@@ -84,7 +84,7 @@ const TextGenerationResultPanel = ({
   textToSpeechEnabled,
   visionConfig,
 }: TextGenerationResultPanelProps) => {
-  const { t } = useTranslation(['share'])
+  const { t } = useTranslation(['share', 'common'])
 
   const renderResult = (task?: Task) => (
     <Res
@@ -185,8 +185,8 @@ const TextGenerationResultPanel = ({
         >
           {isCallBatchAPI ? showTaskList.map((task) => renderResult(task)) : renderResult()}
           {!noPendingTask && (
-            <div className="mt-4">
-              <LoadingPlaceholder />
+            <div className="mt-4 flex w-full items-center justify-center">
+              <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
             </div>
           )}
         </div>

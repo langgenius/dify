@@ -236,6 +236,8 @@
   "newApp.foundResult": "{{count}} 个结果",
   "newApp.foundResults": "{{count}} 个结果",
   "newApp.import": "导入",
+  "newApp.importBelongsInAgents": "该文件是 Agent，请在 Agent 页面导入。",
+  "newApp.importBelongsInStudio": "该应用属于工作室，请在工作室导入。",
   "newApp.menu.agentDescription": "由模型决定调用哪些工具，适合研究助手、数据查询或多步骤任务。",
   "newApp.menu.chatbotDescription": "通过提示词创建聊天应用，无需画布，适合客户支持、写作辅助或角色扮演。",
   "newApp.menu.chatflowDescription": "支持持续对话，适合客服机器人、文档问答或入门助手。",
