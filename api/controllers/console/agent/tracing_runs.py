@@ -14,6 +14,7 @@ from controllers.common.rbac import AgentId, PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.agent.tracing import TraceProviderSupportResponse
+from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission
 from extensions.ext_application_services import application_services
@@ -182,21 +183,19 @@ def _retry(context: RequestContext, app_id: str, kind: TraceSourceKind, source_i
 
 
 @console_ns.route("/agent/<uuid:agent_id>/trace-runs/<uuid:message_id>")
-class AgentTraceRunApi(Resource):
+class AgentTraceRunApi(ConsoleAppResource):
     @error_responses(TraceSourceNotFoundError, TraceNodeNotFoundError)
     @console_ns.doc("get_agent_trace_run", params=query_params_from_model(TraceRunQuery))
     @console_ns.response(
         200, "Frozen trace destination and export state", console_ns.models[TraceRunStatusResponse.__name__]
     )
-    @console_account_admission(
-        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())]
-    )
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())])
     def get(self, context: RequestContext, agent_id: UUID, message_id: UUID):
         return _status(context, _agent_app_id(context, agent_id), "message", str(message_id))
 
 
 @console_ns.route("/agent/<uuid:agent_id>/trace-runs/<uuid:message_id>/retry")
-class AgentTraceRunRetryApi(Resource):
+class AgentTraceRunRetryApi(ConsoleAppResource):
     @error_responses(*_TRACE_ERRORS.values())
     @console_ns.doc("retry_agent_trace_run", params=query_params_from_model(TraceRunQuery))
     @console_ns.expect(console_ns.models[TraceRunRetryPayload.__name__])
@@ -204,7 +203,6 @@ class AgentTraceRunRetryApi(Resource):
         200, "Retry state for the same frozen destination", console_ns.models[TraceRunStatusResponse.__name__]
     )
     @console_account_admission(
-        workspace_quota_target="agent_id",
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
     )

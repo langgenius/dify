@@ -14,6 +14,7 @@ from models.model import App, AppMode, AppModelConfig
 from repositories.agent.agent_app_repository import AgentAppRepository
 from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.agent.roster_service import AgentRosterService
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.entities.app_entities import AppListParams
 from services.evaluation_service import EvaluationService
 from tests.helpers.unit.model_factories import make_app
@@ -99,7 +100,7 @@ def test_disabled_workflow_cannot_materialize_inline_runtime(sqlite_session_fact
         session.add(
             make_app(app_id="workflow-app", tenant_id="tenant-1", mode=AppMode.WORKFLOW, status=AppStatus.DISABLED)
         )
-    with pytest.raises(AgentAppNotFoundError):
+    with pytest.raises(ConsoleResourceQuotaDisabledError, match="Agent disabled"):
         resolve_runtime_app(sqlite_session_factory, "repository")
     with sqlite_session_factory() as session:
         assert session.get_one(Agent, "inline-agent").backing_app_id is None

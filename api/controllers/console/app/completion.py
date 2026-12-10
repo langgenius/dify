@@ -26,6 +26,7 @@ from controllers.console.app.error import (
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
 )
+from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.app.wraps import get_app_model, with_session
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
@@ -63,6 +64,7 @@ from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.agent.console_runtime import AgentConsoleConversationMissingError, AgentConsolePreviewDisabledError
 from services.agent.errors import AgentNotFoundError
 from services.agent.roster_service import AgentRosterService
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.app_task_service import AppTaskService
 from services.errors.llm import InvokeRateLimitError
 from services.feature_service import FeatureService
@@ -286,7 +288,7 @@ class ChatMessageApi(Resource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/chat-messages")
-class AgentChatMessageApi(Resource):
+class AgentChatMessageApi(ConsoleAppResource):
     @error_responses(
         AgentNotFoundError,
         AgentPreviewUnavailableError,
@@ -305,7 +307,6 @@ class AgentChatMessageApi(Resource):
     @console_ns.response(HTTPStatus.BAD_REQUEST, "Invalid request parameters")
     @console_ns.response(HTTPStatus.NOT_FOUND, "Agent or conversation not found")
     @console_account_admission(
-        workspace_quota_target="agent_id",
         allowed_roles=_AGENT_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())],
     )
@@ -333,7 +334,7 @@ class AgentChatMessageApi(Resource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/build-chat/finalize")
-class AgentBuildChatFinalizeApi(Resource):
+class AgentBuildChatFinalizeApi(ConsoleAppResource):
     @error_responses(
         AgentNotFoundError,
         AppUnavailableError,
@@ -350,7 +351,6 @@ class AgentBuildChatFinalizeApi(Resource):
     @console_ns.response(HTTPStatus.BAD_REQUEST, "Invalid request parameters")
     @console_ns.response(HTTPStatus.NOT_FOUND, "Agent, build draft, or conversation not found")
     @console_account_admission(
-        workspace_quota_target="agent_id",
         allowed_roles=_AGENT_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())],
     )
@@ -392,15 +392,13 @@ class ChatMessageStopApi(Resource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/chat-messages/<string:task_id>/stop")
-class AgentChatMessageStopApi(Resource):
+class AgentChatMessageStopApi(ConsoleAppResource):
     @error_responses(AgentNotFoundError)
     @console_ns.doc("stop_agent_chat_message")
     @console_ns.doc(description="Stop a running Agent App chat message generation")
     @console_ns.doc(params={"agent_id": "Agent ID", "task_id": "Task ID to stop"})
     @console_ns.response(HTTPStatus.OK, "Task stopped successfully", console_ns.models[SimpleResultResponse.__name__])
-    @console_account_admission(
-        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())]
-    )
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())])
     def post(self, context: RequestContext, agent_id: UUID, task_id: str) -> tuple[dict[str, str], HTTPStatus]:
         """Stop a task owned by the admitted account after resolving the Agent's runtime App."""
         try:
@@ -594,7 +592,7 @@ def _chat_generation_errors() -> Generator[None]:
         raise InvokeRateLimitHttpError(ex.description) from ex
     except AgentAppNotFoundError as exc:
         raise AgentNotFoundError from exc
-    except AgentNotFoundError:
+    except (AgentNotFoundError, ConsoleResourceQuotaDisabledError):
         raise
     except CompletionRequestError:
         raise

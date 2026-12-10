@@ -23,7 +23,7 @@ from models.enums import AppStatus
 from models.model import App, AppMode, AppModelConfig, IconType
 from repositories.agent.agent_debug_conversations import get_or_create_agent_debug_conversation
 from repositories.agent.agent_drafts import create_composer_snapshot
-from repositories.app.availability import agent_quota_disabled
+from repositories.agent.console_visibility import resolve_console_agent
 from repositories.app_quota_repository import (
     create_hidden_agent_runtime_app_record,
     create_roster_agent_record,
@@ -223,9 +223,9 @@ def find_runtime_resolvable_agent(
             ),
         ),
     )
-    if not include_disabled:
-        stmt = stmt.where(~agent_quota_disabled())
-    return session.scalar(stmt.limit(1))
+    if include_disabled:
+        return session.scalar(stmt.limit(1))
+    return resolve_console_agent(session, stmt)
 
 
 def find_runtime_app(session: Session, *, tenant_id: str, app_id: str) -> App | None:

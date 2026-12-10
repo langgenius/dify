@@ -7,6 +7,7 @@ from libs.helper import to_timestamp
 from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentConfigDraftType, AgentConfigSnapshot, AgentScope
 from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.agent_roster_queries import find_agent_draft, project_agent_draft_summary
+from repositories.agent.console_visibility import resolve_console_agent
 from services.agent.app_composer_store import (
     AgentComposerAgentMissingError,
     AgentComposerIdentity,
@@ -20,7 +21,7 @@ from services.entities.agent_entities import ComposerSaveStrategy
 
 def require_composer_agent(session: Session, *, tenant_id: str, agent_id: str) -> Agent:
     """Find the requested tenant's Agent, including workflow-only and archived Agents."""
-    agent = session.scalar(select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id))
+    agent = resolve_console_agent(session, select(Agent).where(Agent.tenant_id == tenant_id, Agent.id == agent_id))
     if agent is None:
         raise AgentComposerAgentMissingError
     return agent

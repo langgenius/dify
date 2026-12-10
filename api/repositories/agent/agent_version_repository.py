@@ -16,6 +16,7 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from repositories.agent.agent_version_queries import find_visible_agent_snapshot, visible_version_ids
+from repositories.agent.console_visibility import resolve_console_agent
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.version_store import (
     AgentVersionDetail,
@@ -30,10 +31,11 @@ from services.file_reference_parser import added_trusted_upload_file_ids
 
 def _agent(session: Session, tenant_id: str, agent_id: str) -> Agent:
     """Load a tenant-owned roster Agent, preserving the legacy archived-Agent behavior."""
-    agent = session.scalar(
+    agent = resolve_console_agent(
+        session,
         select(Agent)
         .where(Agent.tenant_id == tenant_id, Agent.id == agent_id, Agent.scope == AgentScope.ROSTER)
-        .limit(1)
+        .limit(1),
     )
     if agent is None:
         raise VersionAgentNotFoundError

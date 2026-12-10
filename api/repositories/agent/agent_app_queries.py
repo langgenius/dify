@@ -18,6 +18,7 @@ from models.enums import AppStatus
 from models.model import App, AppMode
 from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.agent_roster_queries import find_agent_draft
+from repositories.agent.console_visibility import resolve_console_agent
 
 
 def find_roster_package_source(
@@ -74,7 +75,7 @@ def get_roster_agent_app(
     Both records must belong to the given tenant. The caller owns the Session
     and its transaction; this query never creates or changes either record.
     """
-    return session.scalar(
+    stmt = (
         select(App)
         .join(Agent, (Agent.app_id == App.id) & (Agent.tenant_id == App.tenant_id))
         .where(
@@ -82,12 +83,13 @@ def get_roster_agent_app(
             Agent.id == agent_id,
             Agent.scope == AgentScope.ROSTER,
             Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-            Agent.status != AgentStatus.ARCHIVED if include_disabled else Agent.status == AgentStatus.ACTIVE,
+            Agent.status != AgentStatus.ARCHIVED,
             App.mode == AppMode.AGENT,
             App.status == AppStatus.NORMAL,
         )
         .limit(1)
     )
+    return session.scalar(stmt) if include_disabled else resolve_console_agent(session, stmt)
 
 
 class AgentRuntimeSnapshotUnavailableError(Exception):

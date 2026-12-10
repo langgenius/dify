@@ -11,6 +11,7 @@ from controllers.common.schema import query_params_from_model, register_response
 from controllers.common.wraps import rbac_permission_required
 from controllers.console import console_ns
 from controllers.console.app.error import AppNotFoundError
+from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
@@ -138,14 +139,14 @@ def _copy_workflow_composer_response(
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer")
-class WorkflowAgentComposerApi(Resource):
+class WorkflowAgentComposerApi(ConsoleAppResource):
     @error_responses(AgentNotFoundError, AgentVersionNotFoundError)
     @console_ns.response(
         HTTPStatus.OK, "Workflow agent composer state", console_ns.models[WorkflowAgentComposerResponse.__name__]
     )
     @console_ns.doc(params=query_params_from_model(WorkflowAgentComposerQuery))
     @error_responses(AppNotFoundError)
-    @console_account_admission(workspace_quota_target="app_id")
+    @console_account_admission()
     @model_validate(WorkflowAgentComposerQuery)
     def get(
         self, req_data: WorkflowAgentComposerQuery, context: RequestContext, app_id: UUID, node_id: str
@@ -172,7 +173,6 @@ class WorkflowAgentComposerApi(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
-        workspace_quota_target="app_id",
         allowed_roles=_COMPOSER_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
     )
@@ -192,7 +192,7 @@ class WorkflowAgentComposerApi(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer/copy-from-roster")
-class WorkflowAgentComposerCopyFromRosterApi(Resource):
+class WorkflowAgentComposerCopyFromRosterApi(ConsoleAppResource):
     @error_responses(
         AgentNotFoundError, AgentVersionConflictError, AgentVersionNotFoundError, InvalidComposerConfigError
     )
@@ -204,7 +204,6 @@ class WorkflowAgentComposerCopyFromRosterApi(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
-        workspace_quota_target="app_id",
         allowed_roles=_COMPOSER_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
     )
@@ -222,7 +221,7 @@ class WorkflowAgentComposerCopyFromRosterApi(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer/validate")
-class WorkflowAgentComposerValidateApi(Resource):
+class WorkflowAgentComposerValidateApi(ConsoleAppResource):
     @error_responses(AgentSoulLockedError, InvalidComposerConfigError, PlaintextSecretNotAllowedError)
     @console_ns.expect(console_ns.models[ComposerSavePayload.__name__])
     @console_ns.response(
@@ -231,7 +230,7 @@ class WorkflowAgentComposerValidateApi(Resource):
         console_ns.models[AgentComposerValidateResponse.__name__],
     )
     @error_responses(AppNotFoundError)
-    @console_account_admission(workspace_quota_target="app_id")
+    @console_account_admission()
     @model_validate(ComposerSavePayload)
     def post(
         self, req_data: ComposerSavePayload, context: RequestContext, app_id: UUID, node_id: str
@@ -245,12 +244,12 @@ class WorkflowAgentComposerValidateApi(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer/candidates")
-class WorkflowAgentComposerCandidatesApi(Resource):
+class WorkflowAgentComposerCandidatesApi(ConsoleAppResource):
     @console_ns.response(
         HTTPStatus.OK, "Workflow agent composer candidates", console_ns.models[AgentComposerCandidatesResponse.__name__]
     )
     @error_responses(AppNotFoundError)
-    @console_account_admission(workspace_quota_target="app_id")
+    @console_account_admission()
     def get(self, context: RequestContext, app_id: UUID, node_id: str) -> dict[str, object]:
         """Return candidates for the admitted workflow or snippet node."""
         with _workflow_composer_errors():
@@ -261,13 +260,13 @@ class WorkflowAgentComposerCandidatesApi(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer/impact")
-class WorkflowAgentComposerImpactApi(Resource):
+class WorkflowAgentComposerImpactApi(ConsoleAppResource):
     @console_ns.expect(console_ns.models[ComposerSavePayload.__name__])
     @console_ns.response(
         HTTPStatus.OK, "Workflow agent composer impact", console_ns.models[AgentComposerImpactResponse.__name__]
     )
     @error_responses(AppNotFoundError)
-    @console_account_admission(workspace_quota_target="app_id")
+    @console_account_admission()
     @model_validate(ComposerSavePayload)
     def post(
         self, req_data: ComposerSavePayload, context: RequestContext, app_id: UUID, node_id: str
@@ -283,7 +282,7 @@ class WorkflowAgentComposerImpactApi(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer/save-to-roster")
-class WorkflowAgentComposerSaveToRosterApi(Resource):
+class WorkflowAgentComposerSaveToRosterApi(ConsoleAppResource):
     @error_responses(
         AgentNameConflictError,
         AgentNotFoundError,
@@ -300,7 +299,6 @@ class WorkflowAgentComposerSaveToRosterApi(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
-        workspace_quota_target="app_id",
         allowed_roles=_COMPOSER_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
     )
@@ -501,14 +499,12 @@ def _composer_errors() -> Generator[None]:
 
 
 @console_ns.route("/agent/<uuid:agent_id>/composer")
-class AgentComposerApi(Resource):
+class AgentComposerApi(ConsoleAppResource):
     @error_responses(AgentNotFoundError, AgentVersionNotFoundError)
     @console_ns.response(
         HTTPStatus.OK, "Agent app composer state", console_ns.models[AgentAppComposerResponse.__name__]
     )
-    @console_account_admission(
-        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())]
-    )
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())])
     def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Return the Agent's effective shared configuration without creating a draft."""
         with _composer_errors():
@@ -527,7 +523,6 @@ class AgentComposerApi(Resource):
         HTTPStatus.OK, "Agent app composer saved", console_ns.models[AgentAppComposerResponse.__name__]
     )
     @console_account_admission(
-        workspace_quota_target="agent_id",
         allowed_roles=_COMPOSER_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
     )
@@ -542,7 +537,7 @@ class AgentComposerApi(Resource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/composer/validate")
-class AgentComposerValidateApi(Resource):
+class AgentComposerValidateApi(ConsoleAppResource):
     @error_responses(
         AgentNotFoundError,
         AgentSoulLockedError,
@@ -554,9 +549,7 @@ class AgentComposerValidateApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Agent app composer validation result", console_ns.models[AgentComposerValidateResponse.__name__]
     )
-    @console_account_admission(
-        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())]
-    )
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())])
     @model_validate(ComposerSavePayload)
     def post(self, req_data: ComposerSavePayload, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Check publish rules for the supplied configuration and report findings without writing."""
@@ -566,14 +559,12 @@ class AgentComposerValidateApi(Resource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/composer/candidates")
-class AgentComposerCandidatesApi(Resource):
+class AgentComposerCandidatesApi(ConsoleAppResource):
     @error_responses(AgentVersionNotFoundError)
     @console_ns.response(
         HTTPStatus.OK, "Agent app composer candidates", console_ns.models[AgentComposerCandidatesResponse.__name__]
     )
-    @console_account_admission(
-        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())]
-    )
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())])
     def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Return mention candidates from tenant-scoped configuration and workspace tools."""
         with _composer_errors():

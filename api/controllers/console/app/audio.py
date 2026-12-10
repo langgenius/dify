@@ -28,6 +28,7 @@ from controllers.console.app.error import (
     SpeechToTextDisabledError,
     UnsupportedAudioTypeError,
 )
+from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.app.wraps import get_app_model
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
@@ -55,6 +56,7 @@ from models.agent_config_entities import AgentSoulConfig
 from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.agent.agent_config_contracts import AgentConfigVersionMissingError
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.app_ref_service import AppRefService
 from services.audio_service import AudioService, create_tts_response
 from services.audio_types import AudioAppRef, AudioUpload
@@ -191,6 +193,8 @@ def _asr_errors() -> Generator[None]:
         raise
     except ValueError:
         raise
+    except ConsoleResourceQuotaDisabledError:
+        raise
     except Exception as e:
         logger.exception("Failed to transcribe audio to text")
         raise InternalServerError() from e
@@ -237,7 +241,7 @@ class ChatMessageAudioApi(Resource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/audio-to-text")
-class AgentChatMessageAudioApi(Resource):
+class AgentChatMessageAudioApi(ConsoleAppResource):
     @error_responses(
         AgentNotFoundError,
         AgentVersionNotFoundError,
@@ -266,7 +270,7 @@ class AgentChatMessageAudioApi(Resource):
     @console_ns.response(400, "Bad request - Speech to text disabled or unsupported audio")
     @console_ns.response(404, "Agent or build draft not found")
     @console_ns.response(413, "Audio file too large")
-    @console_account_admission(workspace_quota_target="agent_id", allowed_roles=_AGENT_EDIT_ROLES)
+    @console_account_admission(allowed_roles=_AGENT_EDIT_ROLES)
     def post(self, context: RequestContext, agent_id: UUID) -> dict[str, str]:
         """Resolve APP-scoped RBAC and transcribe using the selected Agent debug draft."""
         payload = AgentAudioTranscriptFormPayload.model_validate(request.form.to_dict(flat=True))
@@ -337,6 +341,8 @@ def _tts_errors() -> Generator[None]:
         raise
     except ValueError:
         raise
+    except ConsoleResourceQuotaDisabledError:
+        raise
     except Exception as e:
         logger.exception("Failed to convert text to speech")
         raise InternalServerError() from e
@@ -375,7 +381,7 @@ class ChatMessageTextApi(Resource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/text-to-audio")
-class AgentChatMessageTextApi(Resource):
+class AgentChatMessageTextApi(ConsoleAppResource):
     @error_responses(
         AgentNotFoundError,
         AppUnavailableError,
@@ -398,7 +404,6 @@ class AgentChatMessageTextApi(Resource):
     @console_ns.response(403, "Insufficient permissions")
     @console_ns.response(404, "Agent not found")
     @console_account_admission(
-        workspace_quota_target="agent_id",
         allowed_roles=_AGENT_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId())],
     )
@@ -474,7 +479,7 @@ class TextModesApi(Resource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/text-to-audio/voices")
-class AgentTextToSpeechVoicesApi(Resource):
+class AgentTextToSpeechVoicesApi(ConsoleAppResource):
     @error_responses(
         AgentNotFoundError,
         CompletionRequestError,
@@ -492,9 +497,7 @@ class AgentTextToSpeechVoicesApi(Resource):
     )
     @console_ns.response(400, "Invalid language parameter")
     @console_ns.response(404, "Agent not found")
-    @console_account_admission(
-        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())]
-    )
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId())])
     @model_validate(TextToSpeechVoiceQuery)
     def get(self, req_data: TextToSpeechVoiceQuery, context: RequestContext, agent_id: UUID) -> list[dict[str, object]]:
         """Require an existing runtime App, then discover provider voices without a DB session."""

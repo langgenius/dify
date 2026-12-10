@@ -7,12 +7,12 @@ which workflow apps use this Agent, without leaking the workflows' internals.
 
 from uuid import UUID
 
-from flask_restx import Resource
 from pydantic import Field
 
 from controllers.common.rbac import AgentId, RBACCheck
 from controllers.common.schema import register_response_schema_models
 from controllers.console import console_ns
+from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission
 from extensions.ext_application_services import application_services
@@ -45,7 +45,7 @@ register_response_schema_models(console_ns, AgentReferencingWorkflowsResponse)
 
 
 @console_ns.route("/agent/<uuid:agent_id>/referencing-workflows")
-class AgentAppReferencingWorkflowsResource(Resource):
+class AgentAppReferencingWorkflowsResource(ConsoleAppResource):
     @error_responses(AgentNotFoundError)
     @console_ns.doc("list_agent_app_referencing_workflows")
     @console_ns.doc(description="List workflow apps that reference this Agent App's bound Agent (read-only)")
@@ -56,9 +56,7 @@ class AgentAppReferencingWorkflowsResource(Resource):
         console_ns.models[AgentReferencingWorkflowsResponse.__name__],
     )
     @console_ns.response(404, "Agent not found")
-    @console_account_admission(
-        workspace_quota_target="agent_id", rbac_checks=(RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId()),)
-    )
+    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_PREVIEW, AgentId()),))
     def get(self, context: RequestContext, agent_id: UUID):
         try:
             workflows = application_services().agent_apps.access.list_referencing_workflows(context, str(agent_id))

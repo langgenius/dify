@@ -6,7 +6,6 @@ from typing import Literal
 from uuid import UUID
 
 from flask import request
-from flask_restx import Resource
 from pydantic import Field
 from werkzeug.exceptions import NotFound
 
@@ -26,6 +25,7 @@ from controllers.console.app.error import (
     UnsupportedTracingProviderError,
 )
 from controllers.console.app.ops_trace import TraceAppConfigResponse, TraceConfigPayload, TraceProviderQuery
+from controllers.console.app.resource import ConsoleAppResource
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission
 from extensions.ext_application_services import application_services
@@ -36,7 +36,7 @@ from libs.helper import dump_response
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
 from services.agent.agent_app_contracts import AgentAppNotFoundError
-from services.app.console_service import ConsoleAppNotFoundError
+from services.app.console_service import ConsoleAppNotFoundError, ConsoleResourceQuotaDisabledError
 from services.app_tracing_config_service import (
     AppTraceSettings,
     AppTracingConfigAlreadyExistsError,
@@ -79,6 +79,8 @@ def _tracing_call[T](call: Callable[[], T]) -> T:
     """Translate configuration-domain failures without returning credentials or provider errors."""
     try:
         return call()
+    except ConsoleResourceQuotaDisabledError:
+        raise
     except (AgentAppNotFoundError, ConsoleAppNotFoundError) as error:
         raise NotFound("Agent not found") from error
     except AppTracingConfigAppNotFoundError as error:
@@ -102,12 +104,10 @@ def _tracing_call[T](call: Callable[[], T]) -> T:
 
 
 @console_ns.route("/agent/<uuid:agent_id>/trace")
-class AgentTraceApi(Resource):
+class AgentTraceApi(ConsoleAppResource):
     @console_ns.doc("get_agent_trace")
     @console_ns.response(200, "Agent tracing settings", console_ns.models[AppTraceResponse.__name__])
-    @console_account_admission(
-        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_MONITOR, AgentId())]
-    )
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_MONITOR, AgentId())])
     def get(self, context: RequestContext, agent_id: UUID):
         settings = _tracing_call(lambda: application_services().agent_tracing_configs.get_trace(context, str(agent_id)))
         return dump_response(AppTraceResponse, settings)
@@ -124,7 +124,6 @@ class AgentTraceApi(Resource):
     @console_ns.expect(console_ns.models[AppTracePayload.__name__])
     @console_ns.response(200, "Updated Agent tracing settings", console_ns.models[AppTraceResponse.__name__])
     @console_account_admission(
-        workspace_quota_target="agent_id",
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
     )
@@ -136,14 +135,13 @@ class AgentTraceApi(Resource):
 
 
 @console_ns.route("/agent/<uuid:agent_id>/trace-config")
-class AgentTraceConfigApi(Resource):
+class AgentTraceConfigApi(ConsoleAppResource):
     @error_responses(
         AppNotFoundError, TracingConfigProcessingError, TracingProviderUnavailableError, UnsupportedTracingProviderError
     )
     @console_ns.doc("get_agent_trace_config", params=query_params_from_model(TraceProviderQuery))
     @console_ns.response(200, "Masked Agent provider configuration", console_ns.models[TraceAppConfigResponse.__name__])
     @console_account_admission(
-        workspace_quota_target="agent_id",
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
     )
@@ -169,7 +167,6 @@ class AgentTraceConfigApi(Resource):
     @console_ns.expect(console_ns.models[TraceConfigPayload.__name__])
     @console_ns.response(201, "Agent provider configured", console_ns.models[TraceAppConfigResponse.__name__])
     @console_account_admission(
-        workspace_quota_target="agent_id",
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
     )
@@ -196,7 +193,6 @@ class AgentTraceConfigApi(Resource):
     @console_ns.expect(console_ns.models[TraceConfigPayload.__name__])
     @console_ns.response(200, "Agent provider updated", console_ns.models[TraceAppConfigResponse.__name__])
     @console_account_admission(
-        workspace_quota_target="agent_id",
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
     )
@@ -215,7 +211,6 @@ class AgentTraceConfigApi(Resource):
     @console_ns.doc("delete_agent_trace_config", params=query_params_from_model(TraceProviderQuery))
     @console_ns.response(204, "Agent provider configuration deleted")
     @console_account_admission(
-        workspace_quota_target="agent_id",
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
     )
@@ -242,33 +237,31 @@ def _provider_capabilities():
 
 
 @console_ns.route("/agent/<uuid:agent_id>/trace-capabilities")
-class AgentTraceCapabilitiesApi(Resource):
+class AgentTraceCapabilitiesApi(ConsoleAppResource):
     @error_responses(TracingProviderUnavailableError, UnsupportedTracingProviderError)
     @console_ns.doc("get_agent_trace_capabilities", params=query_params_from_model(TraceProviderQuery))
     @console_ns.response(
         200, "Provider support declarations", console_ns.models[TraceProviderCapabilitiesResponse.__name__]
     )
-    @console_account_admission(
-        workspace_quota_target="agent_id", rbac_checks=[RBACCheck(RBACPermission.AGENT_MONITOR, AgentId())]
-    )
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_MONITOR, AgentId())])
     def get(self, context: RequestContext, agent_id: UUID):
         _tracing_call(lambda: application_services().agent_tracing_configs.get_trace(context, str(agent_id)))
         return _provider_capabilities()
 
 
 @console_ns.route("/apps/<uuid:app_id>/trace-capabilities")
-class AppTraceCapabilitiesApi(Resource):
+class AppTraceCapabilitiesApi(ConsoleAppResource):
     @error_responses(TracingProviderUnavailableError, UnsupportedTracingProviderError)
     @console_ns.doc("get_app_trace_capabilities", params=query_params_from_model(TraceProviderQuery))
     @console_ns.response(
         200, "Provider support declarations", console_ns.models[TraceProviderCapabilitiesResponse.__name__]
     )
-    @console_account_admission(
-        workspace_quota_target="app_id", rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())]
-    )
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.APP_MONITOR, PlainApp())])
     def get(self, context: RequestContext, app_id: UUID):
         try:
             application_services().apps.console.get_trace(context, str(app_id))
+        except ConsoleResourceQuotaDisabledError:
+            raise
         except ConsoleAppNotFoundError as error:
             raise NotFound("App not found") from error
         return _provider_capabilities()
