@@ -67,6 +67,8 @@ export type BlockSelectorProps = Pick<
   snippetInsertPayload?: Parameters<OnNodeAdd>[1]
   isolateKeyboardEvents?: boolean
 }
+const EMPTY_IGNORE_NODE_IDS: string[] = []
+
 function BlockSelector({
   open: openFromProps,
   onOpenChange,
@@ -93,7 +95,7 @@ function BlockSelector({
   standalonePanel,
   showStartTab = false,
   defaultActiveTab,
-  ignoreNodeIds = [],
+  ignoreNodeIds = EMPTY_IGNORE_NODE_IDS,
   forceEnableStartTab = false,
   allowUserInputSelection,
   snippetInsertPayload,
@@ -257,7 +259,7 @@ export function BlockSelectorContent({
   dataSources: dataSourcesFromProps,
   defaultActiveTab,
   forceEnableStartTab = false,
-  ignoreNodeIds = [],
+  ignoreNodeIds = EMPTY_IGNORE_NODE_IDS,
   noBlocks = false,
   noTools = false,
   onRequestClose,

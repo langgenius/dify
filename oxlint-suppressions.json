@@ -2804,11 +2804,6 @@
       "count": 2
     }
   },
-  "web/app/components/header/account-setting/model-provider-page/model-modal/__tests__/Form.spec.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 2
-    }
-  },
   "web/app/components/header/account-setting/model-provider-page/model-modal/__tests__/index.spec.tsx": {
     "react/jsx-no-useless-fragment": {
       "count": 1
@@ -4075,11 +4070,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/block-selector/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/block-selector/marketplace-plugin/list.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
@@ -4114,9 +4104,6 @@
   "web/app/components/workflow/block-selector/tool-browser.tsx": {
     "react/memo-dependencies": {
       "count": 1
-    },
-    "react/no-object-type-as-default-prop": {
-      "count": 2
     }
   },
   "web/app/components/workflow/block-selector/tool-picker.tsx": {
@@ -4567,9 +4554,6 @@
     }
   },
   "web/app/components/workflow/nodes/_base/components/prompt/editor.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 2
-    },
     "typescript/no-explicit-any": {
       "count": 1
     },
@@ -4919,11 +4903,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/human-input/components/delivery-method/email-configure-modal.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/nodes/human-input/components/delivery-method/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -4958,11 +4937,6 @@
     },
     "typescript/no-floating-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/human-input/components/form-content-preview.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 2
     }
   },
   "web/app/components/workflow/nodes/human-input/components/single-run-form.tsx": {
@@ -6530,11 +6504,6 @@
   "web/features/new-rag/upload/__tests__/local-file-preview.browser.spec.tsx": {
     "react/button-has-type": {
       "count": 1
-    }
-  },
-  "web/features/new-rag/upload/file-list.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 2
     }
   },
   "web/features/new-rag/upload/form.tsx": {

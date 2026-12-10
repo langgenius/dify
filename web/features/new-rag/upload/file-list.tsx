@@ -41,6 +41,9 @@ function fileIconClass(extension: string) {
   return 'i-ri-file-text-fill text-text-tertiary'
 }
 
+const EMPTY_UPLOAD_FAILURES: ReadonlyMap<File, FileScanFailure> = new Map()
+const EMPTY_UPLOAD_PROGRESS: ReadonlyMap<File, KnowledgeFsUploadPhase> = new Map()
+
 export function DocumentUploadFileList({
   ariaLabel,
   className,
@@ -49,8 +52,8 @@ export function DocumentUploadFileList({
   items,
   onRemove,
   onRetry,
-  uploadFailures = new Map(),
-  uploadProgress = new Map(),
+  uploadFailures = EMPTY_UPLOAD_FAILURES,
+  uploadProgress = EMPTY_UPLOAD_PROGRESS,
   variant = 'form',
 }: {
   ariaLabel?: string

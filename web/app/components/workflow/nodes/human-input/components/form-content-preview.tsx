@@ -135,6 +135,9 @@ type PreviewTriggerProps = Omit<FormContentPreviewProps, 'onClose' | 'readOnly'>
   availableNodes?: Node[]
 }
 
+const EMPTY_NODES_OUTPUT_VARS: NodeOutPutVar[] = []
+const EMPTY_NODES: Node[] = []
+
 const PreviewButton = ({
   open,
   onClick,
@@ -166,8 +169,8 @@ const ServerPreviewTrigger = ({
   nodeId,
   content,
   formInputs,
-  availableVars = [],
-  availableNodes = [],
+  availableVars = EMPTY_NODES_OUTPUT_VARS,
+  availableNodes = EMPTY_NODES,
 }: PreviewTriggerProps & { nodeId: string }) => {
   const { t } = useTranslation(['appDebug', 'workflow', 'common', 'workflowHumanInput'])
   const describeRequestError = useRequestErrorDescriber()

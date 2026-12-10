@@ -70,6 +70,9 @@ type Props = {
   required?: boolean
 }
 
+const EMPTY_NODES: Node[] = []
+const EMPTY_VARIABLES: Variable[] = []
+
 const Editor = ({
   className,
   headerClassName,
@@ -88,13 +91,13 @@ const Editor = ({
   isShowContext,
   hasSetBlockStatus,
   nodesOutputVars,
-  availableNodes = [],
+  availableNodes = EMPTY_NODES,
   isSupportFileVar,
   isSupportPromptGenerator,
   isSupportJinja,
   editionType,
   onEditionTypeChange,
-  varList = [],
+  varList = EMPTY_VARIABLES,
   handleAddVariable,
   onGenerated,
   modelConfig,

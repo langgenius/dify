@@ -96,6 +96,8 @@ type ToolBrowserProps = {
 }
 
 const DEFAULT_TAGS: ToolBrowserProps['tags'] = []
+const EMPTY_TOOLS: ToolWithProvider[] = []
+const EMPTY_PLUGINS: Plugin[] = []
 
 function ToolBrowser({
   className,
@@ -109,11 +111,11 @@ function ToolBrowser({
   installedPluginIds,
   workflowTools,
   customTools,
-  mcpTools = [],
+  mcpTools = EMPTY_TOOLS,
   selectedTools,
   onTagsChange,
   isInRAGPipeline = false,
-  featuredPlugins = [],
+  featuredPlugins = EMPTY_PLUGINS,
   featuredLoading = false,
   showFeatured = false,
   onFeaturedInstallSuccess,

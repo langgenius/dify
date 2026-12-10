@@ -213,9 +213,12 @@ const defaults = {
   isEditMode: false,
   nodeId: 'node-current',
 }
+const EMPTY_INITIAL_VALUE: FormValue = {}
+const ignoreChange = () => {}
+
 function Harness({
-  initialValue = {},
-  onChange = () => {},
+  initialValue = EMPTY_INITIAL_VALUE,
+  onChange = ignoreChange,
   ...props
 }: Omit<Props, 'value' | 'onChange'> & {
   initialValue?: FormValue
