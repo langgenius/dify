@@ -776,7 +776,7 @@ export function SkillFileTree({
     setClipboard({ mode: 'copy', paths: filePaths })
     const copiedFile = filePaths.length === 1 ? findFileByPath(files, filePaths[0]) : undefined
     if (copiedFile && typeof copiedFile.content === 'string') {
-      copy(copiedFile.content)
+      void copy(copiedFile.content)
       toast.success(t(($) => $['skillManagement.detail.copyContentSuccess']))
       return
     }

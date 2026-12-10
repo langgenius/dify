@@ -153,7 +153,7 @@ function ImportSession({
     await appImport.startImport(source, {
       onCompleted: (response) => {
         if (response.app_mode)
-          trackCreateApp({ source: 'studio_upload', appMode: response.app_mode })
+          void trackCreateApp({ source: 'studio_upload', appMode: response.app_mode })
         onCompleted()
       },
     })

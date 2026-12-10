@@ -258,7 +258,7 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
         if (completed) refreshDocuments()
         if (getHttpErrorStatus(error) === 403) {
           cancel()
-          denyWrite()
+          void denyWrite()
         } else {
           const failureKey = await knowledgeFsRequestFailureMessageKey(error)
           const reason = failureKey

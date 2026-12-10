@@ -217,7 +217,7 @@ export function DocumentReadingPane() {
                       aria-label={tCommon(($) => $['operation.copy'])}
                       className="absolute inset-e-0 top-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none"
                       onClick={() => {
-                        copy(chunk.text)
+                        void copy(chunk.text)
                         toast.success(tCommon(($) => $['actionMsg.copySuccessfully']))
                       }}
                       size="md"

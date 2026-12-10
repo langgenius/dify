@@ -398,7 +398,7 @@ export const useInstalledPluginList = (options: UseInstalledPluginListOptions = 
       : undefined,
     isLastPage: !hasNextPage,
     loadNextPage: () => {
-      fetchNextPage()
+      void fetchNextPage()
     },
     isLoading,
     isFetching: isFetchingNextPage,

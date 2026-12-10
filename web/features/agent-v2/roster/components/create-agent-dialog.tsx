@@ -105,7 +105,7 @@ export function CreateAgentDialog({ open, onOpenChange }: CreateAgentDialogProps
       },
       {
         onSuccess: (createdAgent) => {
-          trackCreateApp({
+          void trackCreateApp({
             source: 'studio_blank',
             appMode: 'agent-v2',
             agentScope: AgentScope.Global,

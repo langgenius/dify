@@ -92,7 +92,7 @@ function useMetadataFieldMutation() {
         await mutation()
         return true
       } catch (error) {
-        if (getHttpErrorStatus(error) === 403) denyWrite()
+        if (getHttpErrorStatus(error) === 403) void denyWrite()
         else
           toast.error(
             getHttpErrorStatus(error) !== undefined && error instanceof Error

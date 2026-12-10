@@ -5900,11 +5900,6 @@
       "count": 2
     }
   },
-  "web/features/agent-v2/roster/components/create-agent-dialog.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/roster/components/external-connection-verification.ts": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
@@ -5916,9 +5911,6 @@
     }
   },
   "web/features/app-creation/dsl-dialog/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -6129,9 +6121,6 @@
   "web/features/new-rag/documents/detail/chunk-detail.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/features/new-rag/documents/detail/chunk-tree.tsx": {
@@ -6163,9 +6152,6 @@
     }
   },
   "web/features/new-rag/documents/metadata/drawer.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 2
     }
@@ -6209,11 +6195,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/features/new-rag/documents/upload/surface.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/features/new-rag/overview/overview-activity.tsx": {
@@ -6387,9 +6368,6 @@
     "react/immutability": {
       "count": 5
     },
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -6470,11 +6448,6 @@
       "count": 1
     }
   },
-  "web/instrumentation-client.ts": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/models/debug.ts": {
     "typescript/no-explicit-any": {
       "count": 3
@@ -6497,11 +6470,6 @@
   },
   "web/service/share.ts": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/service/use-plugins.ts": {
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },
