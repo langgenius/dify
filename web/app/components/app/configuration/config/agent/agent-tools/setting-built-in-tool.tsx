@@ -94,14 +94,12 @@ const SettingBuiltInTool = ({ open = true, collection, toolName, onHide, ...rest
   )
 }
 
-const EMPTY_SETTING: Record<string, unknown> = {}
-
 function SettingBuiltInToolContent({
   showBackButton = false,
   collection,
   isBuiltIn = true,
   toolName,
-  setting = EMPTY_SETTING,
+  setting = {},
   readonly,
   showReadOnlySettingDetails = false,
   onHide,

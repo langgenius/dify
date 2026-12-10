@@ -2,10 +2,8 @@ import type { BaseFormProps } from '../../components/base/base-form'
 import { memo } from 'react'
 import BaseForm from '../../components/base/base-form'
 
-const EMPTY_FORM_SCHEMAS: NonNullable<BaseFormProps['formSchemas']> = []
-
 const AuthForm = ({
-  formSchemas = EMPTY_FORM_SCHEMAS,
+  formSchemas = [],
   defaultValues,
   ref,
   formFromProps,

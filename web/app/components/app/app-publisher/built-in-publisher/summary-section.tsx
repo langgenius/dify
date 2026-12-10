@@ -13,8 +13,6 @@ import { APP_PUBLISH_HOTKEY } from '../hotkeys'
 import PublishWithMultipleModel from '../publish-with-multiple-model'
 import { PublisherTimelineMarker } from '../shared/timeline-marker'
 
-const EMPTY_MODEL_CONFIGS: NonNullable<AppPublisherProps['multipleModelConfigs']> = []
-
 type PublisherVersionInfo = Pick<
   WorkflowResponse,
   'created_at' | 'marked_comment' | 'marked_name' | 'version_number'
@@ -56,7 +54,7 @@ export function PublisherSummarySection({
   isPublishing,
   keyboardTarget,
   isWorkflowApp = false,
-  multipleModelConfigs = EMPTY_MODEL_CONFIGS,
+  multipleModelConfigs = [],
   onEditVersion,
   publishDisabled = false,
   published,
