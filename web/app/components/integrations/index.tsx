@@ -120,6 +120,158 @@ function ToolsDisclosureIcon({ className }: { className?: string }) {
   )
 }
 
+type IntegrationSidebarNav = ReturnType<typeof useIntegrationNav>
+type IntegrationSidebarPermission = ReturnType<typeof useIntegrationPermissions>
+
+type IntegrationSidebarProps = {
+  placement: 'inline' | 'drawer'
+  navigationTitleId: string
+  section: IntegrationSection
+  reserveInstallActionSlot: boolean
+  showInstallAction: boolean
+  canInstallPlugin: boolean
+  onSwitchToMarketplace: () => void
+  isToolsExpanded: boolean
+  onToolsOpenChange: (open: boolean) => void
+  toolsNavItemClassName: string
+  toolsNavItemContent: ReactNode
+  providerItem: IntegrationSidebarNav['providerItem']
+  toolItems: IntegrationSidebarNav['toolItems']
+  dataSourceItem: IntegrationSidebarNav['dataSourceItem']
+  secondaryItems: IntegrationSidebarNav['secondaryItems']
+  customEndpointItem: IntegrationSidebarNav['customEndpointItem']
+  fileScanItem: IntegrationSidebarNav['fileScanItem']
+  onSelect?: (section: IntegrationSection) => void
+  showUtilityActions: boolean
+  canDebugger: boolean
+  permission: IntegrationSidebarPermission['permission']
+  showPermissionQuickPanel: boolean
+  isPermissionUpdatePending: boolean
+  onPermissionChange: IntegrationSidebarPermission['handlePermissionChange']
+}
+
+const IntegrationSidebar = ({
+  placement,
+  navigationTitleId,
+  section,
+  reserveInstallActionSlot,
+  showInstallAction,
+  canInstallPlugin,
+  onSwitchToMarketplace,
+  isToolsExpanded,
+  onToolsOpenChange,
+  toolsNavItemClassName,
+  toolsNavItemContent,
+  providerItem,
+  toolItems,
+  dataSourceItem,
+  secondaryItems,
+  customEndpointItem,
+  fileScanItem,
+  onSelect,
+  showUtilityActions,
+  canDebugger,
+  permission,
+  showPermissionQuickPanel,
+  isPermissionUpdatePending,
+  onPermissionChange,
+}: IntegrationSidebarProps) => {
+  const { t } = useTranslation(['navigation'])
+  const inDrawer = placement === 'drawer'
+  const titleId = `${navigationTitleId}-${placement}`
+
+  return (
+    <div
+      className={cn(
+        'flex shrink-0 flex-col bg-components-panel-bg px-2 py-2 transition-[width]',
+        inDrawer
+          ? 'h-full w-full items-stretch overflow-y-auto'
+          : 'w-50 items-end border-e border-divider-burn max-md:hidden',
+      )}
+      data-step-by-step-tour-target={inDrawer ? undefined : STEP_BY_STEP_TOUR_TARGETS.integration}
+    >
+      <div
+        className={cn('flex min-h-0 flex-1 flex-col gap-0.5 pb-4', inDrawer ? 'w-full' : 'w-46')}
+      >
+        <div
+          className={cn(
+            'flex shrink-0 items-start ps-2.5 pe-0',
+            reserveInstallActionSlot ? 'h-14 pt-1 pb-7' : 'mb-3 pt-1 pb-0.5',
+          )}
+        >
+          <div className="flex h-6 min-w-0 flex-1 items-center justify-center">
+            <div id={titleId} className="min-w-0 flex-1 title-2xl-semi-bold text-text-primary">
+              {t(($) => $['settings.integrations'], { ns: 'navigation' })}
+            </div>
+          </div>
+        </div>
+        {showInstallAction && (
+          <IntegrationSidebarActions
+            canManagement={canInstallPlugin}
+            installContextCategory={getPluginCategoryBySection(section)}
+            onSwitchToMarketplace={onSwitchToMarketplace}
+          />
+        )}
+        {!showInstallAction && reserveInstallActionSlot && (
+          <div aria-hidden="true" className="h-8 w-full shrink-0" />
+        )}
+        <nav
+          aria-labelledby={titleId}
+          className={cn('shrink-0 space-y-px', reserveInstallActionSlot ? 'mt-6' : 'py-4')}
+        >
+          <IntegrationSidebarNavItem item={providerItem} onSelect={onSelect} section={section} />
+          <Collapsible open={isToolsExpanded} onOpenChange={onToolsOpenChange}>
+            <CollapsibleTrigger
+              className={cn(
+                toolsNavItemClassName,
+                'min-h-8 touch-manipulation justify-between border-none bg-transparent select-none data-panel-open:text-components-menu-item-text',
+              )}
+            >
+              {toolsNavItemContent}
+            </CollapsibleTrigger>
+            <CollapsiblePanel className="relative space-y-px before:absolute before:inset-s-[17.5px] before:-top-px before:bottom-0 before:w-px before:bg-divider-regular">
+              {toolItems.map((item) => (
+                <IntegrationSidebarNavItem
+                  key={item.label}
+                  item={item}
+                  onSelect={onSelect}
+                  section={section}
+                />
+              ))}
+            </CollapsiblePanel>
+          </Collapsible>
+          <IntegrationSidebarNavItem item={dataSourceItem} onSelect={onSelect} section={section} />
+          {secondaryItems.map((item) => (
+            <IntegrationSidebarNavItem
+              key={item.label}
+              item={item}
+              onSelect={onSelect}
+              section={section}
+            />
+          ))}
+          <IntegrationSidebarNavItem
+            item={customEndpointItem}
+            onSelect={onSelect}
+            section={section}
+          />
+          {fileScanItem && (
+            <IntegrationSidebarNavItem item={fileScanItem} onSelect={onSelect} section={section} />
+          )}
+        </nav>
+      </div>
+      {showUtilityActions && (
+        <IntegrationSidebarUtilityActions
+          canDebugger={canDebugger}
+          permission={permission}
+          showPermissionQuickPanel={showPermissionQuickPanel}
+          permissionUpdatePending={isPermissionUpdatePending}
+          onPermissionChange={onPermissionChange}
+        />
+      )}
+    </div>
+  )
+}
+
 export default function IntegrationsPage({
   onSectionChange,
   section: routeSection,
@@ -253,114 +405,34 @@ export default function IntegrationsPage({
       </span>
     </>
   )
-
-  const renderSidebar = (placement: 'inline' | 'drawer') => {
-    const inDrawer = placement === 'drawer'
-    const titleId = `${navigationTitleId}-${placement}`
-
-    return (
-      <div
-        className={cn(
-          'flex shrink-0 flex-col bg-components-panel-bg px-2 py-2 transition-[width]',
-          inDrawer
-            ? 'h-full w-full items-stretch overflow-y-auto'
-            : 'w-50 items-end border-e border-divider-burn max-md:hidden',
-        )}
-        data-step-by-step-tour-target={inDrawer ? undefined : STEP_BY_STEP_TOUR_TARGETS.integration}
-      >
-        <div
-          className={cn('flex min-h-0 flex-1 flex-col gap-0.5 pb-4', inDrawer ? 'w-full' : 'w-46')}
-        >
-          <div
-            className={cn(
-              'flex shrink-0 items-start ps-2.5 pe-0',
-              reserveInstallActionSlot ? 'h-14 pt-1 pb-7' : 'mb-3 pt-1 pb-0.5',
-            )}
-          >
-            <div className="flex h-6 min-w-0 flex-1 items-center justify-center">
-              <div id={titleId} className="min-w-0 flex-1 title-2xl-semi-bold text-text-primary">
-                {t(($) => $['settings.integrations'], { ns: 'navigation' })}
-              </div>
-            </div>
-          </div>
-          {showInstallAction && (
-            <IntegrationSidebarActions
-              canManagement={canInstallPlugin}
-              installContextCategory={getPluginCategoryBySection(section)}
-              onSwitchToMarketplace={handleSwitchToMarketplace}
-            />
-          )}
-          {!showInstallAction && reserveInstallActionSlot && (
-            <div aria-hidden="true" className="h-8 w-full shrink-0" />
-          )}
-          <nav
-            aria-labelledby={titleId}
-            className={cn('shrink-0 space-y-px', reserveInstallActionSlot ? 'mt-6' : 'py-4')}
-          >
-            <IntegrationSidebarNavItem
-              item={providerItem}
-              onSelect={onSectionChange ? handleSelectSection : undefined}
-              section={section}
-            />
-            <Collapsible open={isToolsExpanded} onOpenChange={handleToolsOpenChange}>
-              <CollapsibleTrigger
-                className={cn(
-                  toolsNavItemClassName,
-                  'min-h-8 touch-manipulation justify-between border-none bg-transparent select-none data-panel-open:text-components-menu-item-text',
-                )}
-              >
-                {toolsNavItemContent}
-              </CollapsibleTrigger>
-              <CollapsiblePanel className="relative space-y-px before:absolute before:inset-s-[17.5px] before:-top-px before:bottom-0 before:w-px before:bg-divider-regular">
-                {toolItems.map((item) => (
-                  <IntegrationSidebarNavItem
-                    key={item.label}
-                    item={item}
-                    onSelect={onSectionChange ? handleSelectSection : undefined}
-                    section={section}
-                  />
-                ))}
-              </CollapsiblePanel>
-            </Collapsible>
-            <IntegrationSidebarNavItem
-              item={dataSourceItem}
-              onSelect={onSectionChange ? handleSelectSection : undefined}
-              section={section}
-            />
-            {secondaryItems.map((item) => (
-              <IntegrationSidebarNavItem
-                key={item.label}
-                item={item}
-                onSelect={onSectionChange ? handleSelectSection : undefined}
-                section={section}
-              />
-            ))}
-            <IntegrationSidebarNavItem
-              item={customEndpointItem}
-              onSelect={onSectionChange ? handleSelectSection : undefined}
-              section={section}
-            />
-            {fileScanItem && (
-              <IntegrationSidebarNavItem
-                item={fileScanItem}
-                onSelect={onSectionChange ? handleSelectSection : undefined}
-                section={section}
-              />
-            )}
-          </nav>
-        </div>
-        {showUtilityActions && (
-          <IntegrationSidebarUtilityActions
-            canDebugger={canDebugger}
-            permission={permission}
-            showPermissionQuickPanel={showPermissionQuickPanel}
-            permissionUpdatePending={isPermissionUpdatePending}
-            onPermissionChange={handlePermissionChange}
-          />
-        )}
-      </div>
-    )
-  }
+  const drawerSidebar = (
+    <IntegrationSidebar
+      placement="drawer"
+      navigationTitleId={navigationTitleId}
+      section={section}
+      reserveInstallActionSlot={reserveInstallActionSlot}
+      showInstallAction={showInstallAction}
+      canInstallPlugin={canInstallPlugin}
+      onSwitchToMarketplace={handleSwitchToMarketplace}
+      isToolsExpanded={isToolsExpanded}
+      onToolsOpenChange={handleToolsOpenChange}
+      toolsNavItemClassName={toolsNavItemClassName}
+      toolsNavItemContent={toolsNavItemContent}
+      providerItem={providerItem}
+      toolItems={toolItems}
+      dataSourceItem={dataSourceItem}
+      secondaryItems={secondaryItems}
+      customEndpointItem={customEndpointItem}
+      fileScanItem={fileScanItem}
+      onSelect={onSectionChange ? handleSelectSection : undefined}
+      showUtilityActions={showUtilityActions}
+      canDebugger={canDebugger}
+      permission={permission}
+      showPermissionQuickPanel={showPermissionQuickPanel}
+      isPermissionUpdatePending={isPermissionUpdatePending}
+      onPermissionChange={handlePermissionChange}
+    />
+  )
 
   return (
     <div
@@ -399,13 +471,38 @@ export default function IntegrationsPage({
                     }
                   />
                 </div>
-                <DrawerContent>{renderSidebar('drawer')}</DrawerContent>
+                <DrawerContent>{drawerSidebar}</DrawerContent>
               </DrawerPopup>
             </DrawerViewport>
           </DrawerPortal>
         </Drawer>
       </div>
-      {renderSidebar('inline')}
+      <IntegrationSidebar
+        placement="inline"
+        navigationTitleId={navigationTitleId}
+        section={section}
+        reserveInstallActionSlot={reserveInstallActionSlot}
+        showInstallAction={showInstallAction}
+        canInstallPlugin={canInstallPlugin}
+        onSwitchToMarketplace={handleSwitchToMarketplace}
+        isToolsExpanded={isToolsExpanded}
+        onToolsOpenChange={handleToolsOpenChange}
+        toolsNavItemClassName={toolsNavItemClassName}
+        toolsNavItemContent={toolsNavItemContent}
+        providerItem={providerItem}
+        toolItems={toolItems}
+        dataSourceItem={dataSourceItem}
+        secondaryItems={secondaryItems}
+        customEndpointItem={customEndpointItem}
+        fileScanItem={fileScanItem}
+        onSelect={onSectionChange ? handleSelectSection : undefined}
+        showUtilityActions={showUtilityActions}
+        canDebugger={canDebugger}
+        permission={permission}
+        showPermissionQuickPanel={showPermissionQuickPanel}
+        isPermissionUpdatePending={isPermissionUpdatePending}
+        onPermissionChange={handlePermissionChange}
+      />
       <section className="flex min-w-0 flex-1 flex-col overflow-hidden max-md:overflow-visible">
         {useFillLayout ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden max-md:overflow-visible">
