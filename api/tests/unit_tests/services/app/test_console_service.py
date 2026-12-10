@@ -56,6 +56,7 @@ from services.app.console_service import (
     ConsoleAppNotFoundError,
     ConsoleApps,
     ConsoleAppService,
+    ConsoleResourceQuotaDisabledError,
     CreatorsPlatformDisabledError,
     InvalidAppExportError,
 )
@@ -1340,11 +1341,16 @@ def test_disabled_resource_retains_only_scoped_export_and_deletion(
         lambda: console.get(context, app_id),
         lambda: console.copy(context, app_id, CopyAppParams()),
         lambda: console.publish(context, app_id),
+    ):
+        with pytest.raises(ConsoleResourceQuotaDisabledError):
+            operation()
+    for operation in (
         lambda: console.export(workspaces.target, app_id, AppExportOptions()),
         lambda: lifecycle.delete(workspaces.target, app_id),
     ):
-        with pytest.raises(ConsoleAppNotFoundError):
+        with pytest.raises(ConsoleAppNotFoundError) as error:
             operation()
+        assert not isinstance(error.value, ConsoleResourceQuotaDisabledError)
     dsl = console.export(context, app_id, AppExportOptions(format="yaml"))
     assert isinstance(dsl, str)
     assert yaml.safe_load(dsl)["app"]["mode"] == ("agent" if agent else "workflow")

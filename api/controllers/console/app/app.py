@@ -19,6 +19,7 @@ from controllers.common.schema import (
 from controllers.console import console_ns
 from controllers.console.app.error import (
     AppNotFoundError,
+    AppQuotaDisabledError,
     InvalidTracingConfigError,
     TracingConfigConflictError,
     TracingConfigNotFoundError,
@@ -65,6 +66,7 @@ from services.app.console_service import (
     AppExportAgentNotFoundError,
     AppExportPaidPlanRequiredError,
     ConsoleAppNotFoundError,
+    ConsoleResourceQuotaDisabledError,
     CreatorsPlatformDisabledError,
     InvalidAppAccessModesError,
     InvalidAppExportError,
@@ -321,6 +323,8 @@ class AppResource(Resource):
             return super().dispatch_request(*args, **kwargs)
         except AppExportAgentNotFoundError as error:
             raise NotFound(str(error)) from error
+        except ConsoleResourceQuotaDisabledError as error:
+            raise AppQuotaDisabledError() from error
         except ConsoleAppNotFoundError as error:
             raise AppNotFoundError() from error
         except (InvalidAppExportError, InvalidAppAccessModesError) as error:

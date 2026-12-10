@@ -13,13 +13,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, scoped_session
 
 from controllers.common.session import with_session
-from controllers.console.app.error import AppNotFoundError
+from controllers.console.app.error import AppNotFoundError, AppQuotaDisabledError
+from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from libs.external_api import document_errors
 from libs.login import current_account_with_tenant
+from machinery.context import RequestContext
 from models import App, AppMode
 from models.agent import AgentScope, AgentStatus
 from models.enums import AppStatus
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 
 __all__ = [
     "get_app_model",
@@ -114,6 +117,14 @@ def get_app_model[**P, R](
                 app_model = _load_app_model(session, app_id)
 
             if not app_model:
+                account, tenant_id = current_account_with_tenant()
+                if account is not None:
+                    try:
+                        application_services().apps.console.require_available_target(
+                            RequestContext("", None, account.id, tenant_id), app_id=app_id, agent_id=None
+                        )
+                    except ConsoleResourceQuotaDisabledError as error:
+                        raise AppQuotaDisabledError() from error
                 raise AppNotFoundError()
 
             app_mode = AppMode.value_of(app_model.mode)

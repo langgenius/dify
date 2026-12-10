@@ -49,6 +49,10 @@ class ConsoleAppNotFoundError(Exception):
     pass
 
 
+class ConsoleResourceQuotaDisabledError(ConsoleAppNotFoundError):
+    """Preserve subclass-unaware boundaries while letting Console disclose quota locking."""
+
+
 class AppExportAgentNotFoundError(ConsoleAppNotFoundError):
     pass
 

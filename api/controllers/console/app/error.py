@@ -2,6 +2,7 @@ from http import HTTPStatus
 
 from fields.base import ResponseModel
 from libs.exception import BaseHTTPException
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 
 
 class AnnotationIdsRequiredError(BaseHTTPException):
@@ -19,6 +20,19 @@ class AppNotFoundError(BaseHTTPException):
     error_code = "app_not_found"
     description = "App not found."
     code = 404
+
+
+class AppQuotaDisabledError(AppNotFoundError):
+    error_code = "app_disabled"
+    description = "App disabled by quota."
+    code = HTTPStatus.FORBIDDEN
+
+
+def app_not_found(error: Exception, description: str = "") -> AppNotFoundError:
+    """Retain the legacy boundary while distinguishing an explicitly quota-locked resource."""
+    if isinstance(error, ConsoleResourceQuotaDisabledError):
+        return AppQuotaDisabledError()
+    return AppNotFoundError(description or None)
 
 
 class AppTriggerNotFoundError(BaseHTTPException):

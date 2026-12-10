@@ -19,6 +19,7 @@ from controllers.console.app.error import (
     ProviderModelCurrentlyNotSupportError,
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
+    app_not_found,
 )
 from controllers.console.explore.error import AppSuggestedQuestionsAfterAnswerDisabledError
 from controllers.console.flask_admission import console_account_admission
@@ -128,7 +129,7 @@ class ChatMessageListApi(Resource):
         try:
             app = application_services().apps.console.get_reference(context, str(app_id))
         except ConsoleAppNotFoundError as exc:
-            raise AppNotFoundError() from exc
+            raise app_not_found(exc) from exc
         if app.mode not in (AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT):
             raise AppNotFoundError("App mode does not support chat messages")
         return _list_chat_messages(args=req_data, context=context, app_id=app.id)
@@ -174,7 +175,7 @@ class MessageFeedbackApi(Resource):
         try:
             app = application_services().apps.console.get_reference(context, str(app_id))
         except ConsoleAppNotFoundError as exc:
-            raise AppNotFoundError() from exc
+            raise app_not_found(exc) from exc
         return _update_message_feedback(args=req_data, context=context, app_id=app.id)
 
 
@@ -229,7 +230,7 @@ class MessageSuggestedQuestionApi(Resource):
         try:
             app = application_services().apps.console.get_reference(context, str(app_id))
         except ConsoleAppNotFoundError as exc:
-            raise AppNotFoundError() from exc
+            raise app_not_found(exc) from exc
         if app.mode not in (AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT):
             raise AppNotFoundError("App mode does not support suggested questions")
         return _get_message_suggested_questions(
@@ -288,7 +289,7 @@ class MessageApi(Resource):
         try:
             app = application_services().apps.console.get_reference(context, str(app_id))
         except ConsoleAppNotFoundError as exc:
-            raise AppNotFoundError() from exc
+            raise app_not_found(exc) from exc
         return _get_message_detail(context=context, app_id=app.id, message_id=message_id)
 
 

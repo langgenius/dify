@@ -477,8 +477,9 @@ def register_external_error_handlers(api: Api, body_formatter: ErrorBodyFormatte
         status_code = getattr(e, "code", 500) or 500
 
         # Build a safe, dict-like payload
+        declared_code = _class_attribute(type(e), "error_code")
         default_data = {
-            "code": _snake_case(type(e).__name__),
+            "code": declared_code if isinstance(declared_code, str) else _snake_case(type(e).__name__),
             "message": getattr(e, "description", http_status_message(status_code)),
             "status": status_code,
         }

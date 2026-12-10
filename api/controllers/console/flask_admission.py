@@ -12,7 +12,7 @@ from werkzeug.exceptions import Forbidden, Unauthorized
 from configs import dify_config
 from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACCheck, enforce_rbac_checks
 from controllers.console.admin import admin_required
-from controllers.console.app.error import AppNotFoundError
+from controllers.console.app.error import AppQuotaDisabledError
 from controllers.console.workspace.error import AccountNotInitializedError
 from controllers.console.wraps import (
     account_initialization_required,
@@ -37,8 +37,8 @@ from libs.oauth_bearer import bearer_feature_required
 from libs.token import extract_console_cookie_token, is_admin_api_key_request
 from machinery.context import AccountRequestContext, RequestContext
 from models.account import AccountStatus
-from services.agent.errors import AgentNotFoundError
-from services.app.console_service import ConsoleAppNotFoundError
+from services.agent.errors import AgentQuotaDisabledError
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.system_feature_service import SystemFeatureService
 
 
@@ -186,10 +186,10 @@ def console_account_admission[T, **P, R](
                         app_id=str(app_id) if app_id is not None else None,
                         agent_id=str(agent_id) if agent_id is not None else None,
                     )
-                except ConsoleAppNotFoundError as exc:
+                except ConsoleResourceQuotaDisabledError as exc:
                     if agent_id is not None:
-                        raise AgentNotFoundError from exc
-                    raise AppNotFoundError from exc
+                        raise AgentQuotaDisabledError from exc
+                    raise AppQuotaDisabledError from exc
             return view(self, request_context, *args, **kwargs)
 
         if rbac_checks is not None:

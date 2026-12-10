@@ -14,7 +14,7 @@ from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.console import console_ns, flask_admission
 from controllers.console.app import mcp_server
 from controllers.console.app import mcp_server as module
-from controllers.console.app.error import AppNotFoundError
+from controllers.console.app.error import AppNotFoundError, AppQuotaDisabledError
 from controllers.console.app.mcp_server import (
     AppMCPServerController,
     AppMCPServerRefreshController,
@@ -24,6 +24,7 @@ from controllers.console.wraps import RBACPermission
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
+from services.app.console_service import ConsoleResourceQuotaDisabledError
 from services.app.mcp_server_service import (
     AppMCPServerAlreadyExistsError,
     AppMCPServerAppNotFoundError,
@@ -353,6 +354,28 @@ class TestMcpServerResponseCases:
         ):
             unwrap(method)(None, CONTEXT, _MCP_SERVER_RESPONSE_APP_ID)
         assert error.value.description == AppNotFoundError.description
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        "method",
+        [
+            module.AppMCPServerController.get,
+            module.AppMCPServerController.post,
+            module.AppMCPServerController.put,
+            module.AppMCPServerRefreshController.post,
+        ],
+    )
+    def test_quota_disabled_app_is_not_reported_as_missing(
+        app: Flask, servers: Servers, method: Callable[..., object]
+    ) -> None:
+        servers.error = ConsoleResourceQuotaDisabledError()
+        with (
+            app.test_request_context(method="POST", json={"id": SERVER_ID, "parameters": {}}),
+            pytest.raises(AppQuotaDisabledError) as error,
+        ):
+            unwrap(method)(None, CONTEXT, _MCP_SERVER_RESPONSE_APP_ID)
+        assert error.value.code == 403
+        assert error.value.error_code == "app_disabled"
 
     @staticmethod
     @pytest.mark.parametrize("method", [module.AppMCPServerController.put, module.AppMCPServerRefreshController.post])

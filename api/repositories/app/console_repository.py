@@ -48,7 +48,7 @@ from models.model import App, AppMode, AppModelConfig, AppStar, EndUser, IconTyp
 from models.skill import AgentSkillBinding
 from models.workflow import Workflow
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
-from repositories.app.availability import agent_quota_disabled, available_app
+from repositories.app.availability import agent_quota_disabled, app_quota_disabled, available_app
 from repositories.app.response import app_record, app_summary
 from repositories.app_definition_query_repository import load_app_parameter_config
 from repositories.app_quota_repository import create_app_record
@@ -58,7 +58,11 @@ from services.agent.errors import (
     AgentAccessNotReadyError,
     AgentNameConflictError,
 )
-from services.app.console_service import ConsoleAppNotFoundError, ConsoleApps
+from services.app.console_service import (
+    ConsoleAppNotFoundError,
+    ConsoleApps,
+    ConsoleResourceQuotaDisabledError,
+)
 from services.app.query_service import AppDescription, DiscoveryApps, RelatedApps
 from services.app_creation_records import create_installed_app_record, create_site_record
 from services.app_tracing_config_service import AppTraceSettings
@@ -135,12 +139,18 @@ def find_console_app(session: Session, *, workspace_id: str, app_id: str, includ
 def require_console_app(
     session: Session, context: RequestContext, app_id: str, *, include_disabled: bool = False
 ) -> App:
-    app = find_console_app(
-        session, workspace_id=context.active_workspace_id, app_id=app_id, include_disabled=include_disabled
-    )
-    if app is None:
+    workspace_id = context.active_workspace_id
+    app = find_console_app(session, workspace_id=workspace_id, app_id=app_id, include_disabled=include_disabled)
+    if app is not None:
+        return app
+    if include_disabled:
         raise ConsoleAppNotFoundError("App not found")
-    return app
+    if (
+        session.scalar(select(App.id).where(App.tenant_id == workspace_id, App.id == app_id, app_quota_disabled()))
+        is not None
+    ):
+        raise ConsoleResourceQuotaDisabledError("App disabled by quota")
+    raise ConsoleAppNotFoundError("App not found")
 
 
 def console_app_actor(session: Session, context: RequestContext) -> Account:
@@ -400,7 +410,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
             state.favorited_at = None
 
     def require_available_target(self, workspace_id: str, *, app_id: str | None, agent_id: str | None) -> None:
-        """Reject an owned disabled target; preserve endpoint-specific checks for missing or foreign identities."""
+        """Identify quota locking without turning it into a missing-resource or authorization response."""
         with self._session_factory() as session:
             if (
                 app_id is not None
@@ -408,12 +418,12 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
                     select(App.id).where(
                         App.tenant_id == workspace_id,
                         App.id == app_id,
-                        ~available_app(),
+                        app_quota_disabled(),
                     )
                 )
                 is not None
             ):
-                raise ConsoleAppNotFoundError("App not found")
+                raise ConsoleResourceQuotaDisabledError("App disabled by quota")
             if (
                 agent_id is not None
                 and session.scalar(
@@ -425,7 +435,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps):
                 )
                 is not None
             ):
-                raise ConsoleAppNotFoundError("Agent not found")
+                raise ConsoleResourceQuotaDisabledError("Agent disabled by quota")
 
     def get_agent_binding(self, workspace_id: str, app_id: str) -> AppAgentBinding | None:
         with self._session_factory() as session:

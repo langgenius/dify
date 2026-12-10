@@ -51,6 +51,11 @@ def available_app() -> ColumnElement[bool]:
     return and_(App.status == AppStatus.NORMAL, available_agent_binding())
 
 
+def app_quota_disabled() -> ColumnElement[bool]:
+    """For an App query, match explicit quota locking without classifying other invisible Apps."""
+    return or_(App.status == AppStatus.DISABLED, ~available_agent_binding())
+
+
 def is_app_available(
     tenant_id: str, app_id: str, *, sessions: Callable[[], Session] = session_factory.create_session
 ) -> bool:

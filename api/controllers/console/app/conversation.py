@@ -9,7 +9,7 @@ from controllers.common.errors import ConversationNotFoundHTTPError, InvalidArgu
 from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.app.error import AppNotFoundError
+from controllers.console.app.error import AppNotFoundError, app_not_found
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, validate_request
 from enums.account import TenantAccountRole
@@ -103,7 +103,7 @@ class CompletionConversationApi(Resource):
         try:
             scope = queries.get_console_scope(request_context, str(app_id), kind="completion")
         except ConsoleAppNotFoundError as exc:
-            raise AppNotFoundError(str(exc)) from exc
+            raise app_not_found(exc, str(exc)) from exc
         except NoPermissionError as exc:
             raise UnauthorizedError(str(exc)) from exc
         req_data = validate_request(CompletionConversationQuery)
@@ -125,7 +125,7 @@ class CompletionConversationApi(Resource):
                 ),
             )
         except ConsoleAppNotFoundError as exc:
-            raise AppNotFoundError(str(exc)) from exc
+            raise app_not_found(exc, str(exc)) from exc
         return dump_response(ConversationPaginationResponse, page)
 
 
@@ -155,7 +155,7 @@ class CompletionConversationDetailApi(Resource):
                 request_context, str(app_id), str(conversation_id), kind="completion"
             )
         except ConsoleAppNotFoundError as exc:
-            raise AppNotFoundError(str(exc)) from exc
+            raise app_not_found(exc, str(exc)) from exc
         except ConversationNotExistsError as exc:
             raise ConversationNotFoundHTTPError() from exc
         return response
@@ -178,7 +178,7 @@ class CompletionConversationDetailApi(Resource):
                 request_context, str(app_id), str(conversation_id), kind="completion"
             )
         except ConsoleAppNotFoundError as exc:
-            raise AppNotFoundError(str(exc)) from exc
+            raise app_not_found(exc, str(exc)) from exc
         except ConversationNotExistsError as exc:
             raise ConversationNotFoundHTTPError() from exc
         return "", HTTPStatus.NO_CONTENT
@@ -207,7 +207,7 @@ class ChatConversationApi(Resource):
         try:
             scope = queries.get_console_scope(request_context, str(app_id), kind="chat")
         except ConsoleAppNotFoundError as exc:
-            raise AppNotFoundError(str(exc)) from exc
+            raise app_not_found(exc, str(exc)) from exc
         except NoPermissionError as exc:
             raise UnauthorizedError(str(exc)) from exc
         req_data = validate_request(ChatConversationQuery)
@@ -229,7 +229,7 @@ class ChatConversationApi(Resource):
                 ),
             )
         except ConsoleAppNotFoundError as exc:
-            raise AppNotFoundError(str(exc)) from exc
+            raise app_not_found(exc, str(exc)) from exc
         return dump_response(ConversationWithSummaryPaginationResponse, page)
 
 
@@ -259,7 +259,7 @@ class ChatConversationDetailApi(Resource):
                 request_context, str(app_id), str(conversation_id), kind="chat"
             )
         except ConsoleAppNotFoundError as exc:
-            raise AppNotFoundError(str(exc)) from exc
+            raise app_not_found(exc, str(exc)) from exc
         except ConversationNotExistsError as exc:
             raise ConversationNotFoundHTTPError() from exc
         return response
@@ -282,7 +282,7 @@ class ChatConversationDetailApi(Resource):
                 request_context, str(app_id), str(conversation_id), kind="chat"
             )
         except ConsoleAppNotFoundError as exc:
-            raise AppNotFoundError(str(exc)) from exc
+            raise app_not_found(exc, str(exc)) from exc
         except ConversationNotExistsError as exc:
             raise ConversationNotFoundHTTPError() from exc
         return "", HTTPStatus.NO_CONTENT
@@ -308,5 +308,5 @@ class AdvancedChatDebugConversationWorkspacesRetireApi(Resource):
                 request_context, str(app_id)
             )
         except ConsoleAppNotFoundError as exc:
-            raise AppNotFoundError(str(exc)) from exc
+            raise app_not_found(exc, str(exc)) from exc
         return "", HTTPStatus.NO_CONTENT

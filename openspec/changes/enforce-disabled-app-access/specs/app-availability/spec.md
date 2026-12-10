@@ -2,7 +2,7 @@
 
 ### Requirement: Preserve management exits for unavailable Apps
 
-Quota-disabled Apps SHALL reject detail, preview, modification, copying, publication and new execution. Export and deletion SHALL remain available only under their existing authorization and format restrictions.
+Quota-disabled Apps SHALL reject detail, preview, modification, copying, publication and new execution. After authorization, Console use SHALL return `403 app_disabled`; a missing, foreign or unauthorized resource SHALL retain its existing response. Export and deletion SHALL remain available only under their existing authorization and format restrictions.
 
 #### Scenario: Export without opening the editor
 
@@ -13,6 +13,11 @@ Quota-disabled Apps SHALL reject detail, preview, modification, copying, publica
 
 - **WHEN** a caller lacks the required role or resource permission, targets another workspace, or addresses a hidden Workflow-only runtime App
 - **THEN** neither export nor deletion grants access to the resource
+
+#### Scenario: Console distinguishes quota locking from absence
+
+- **WHEN** an authorized Console user addresses a quota-disabled App
+- **THEN** the response is `403 app_disabled`, not `404 app_not_found`, while authorized export and deletion remain available
 
 #### Scenario: Public visitor opens a disabled App
 

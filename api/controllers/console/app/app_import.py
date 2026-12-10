@@ -8,7 +8,7 @@ from werkzeug.exceptions import Forbidden
 from controllers.common.rbac import PlainApp, RBACCheck, Workspace
 from controllers.common.schema import register_enum_models, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.app.error import AppNotFoundError, DraftWorkflowNotSync
+from controllers.console.app.error import AppNotFoundError, DraftWorkflowNotSync, app_not_found
 from controllers.console.explore.error import RecommendedAppNotFoundError as RecommendedAppNotFoundHttpError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, validate_request
@@ -148,5 +148,5 @@ class AppImportCheckDependenciesApi(Resource):
         try:
             result = application_services().apps.console.check_import_dependencies(context, app_id)
         except ConsoleAppNotFoundError as exc:
-            raise AppNotFoundError() from exc
+            raise app_not_found(exc) from exc
         return result.model_dump(mode="json"), HTTPStatus.OK

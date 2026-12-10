@@ -9,7 +9,7 @@ from controllers.common.errors import InvalidArgumentError
 from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.app.error import AppNotFoundError
+from controllers.console.app.error import AppNotFoundError, app_not_found
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
@@ -118,7 +118,7 @@ class WorkflowDailyRunsStatistic(Resource):
         try:
             app = application_services().apps.console.get_reference(request_context, str(app_id))
         except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
+            raise app_not_found(error) from error
         start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
         response_data = application_services().workflow_statistics.get_daily_runs(
             request_context,
@@ -151,7 +151,7 @@ class WorkflowDailyTerminalsStatistic(Resource):
         try:
             app = application_services().apps.console.get_reference(request_context, str(app_id))
         except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
+            raise app_not_found(error) from error
         start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
         response_data = application_services().workflow_statistics.get_daily_terminals(
             request_context,
@@ -184,7 +184,7 @@ class WorkflowDailyTokenCostStatistic(Resource):
         try:
             app = application_services().apps.console.get_reference(request_context, str(app_id))
         except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
+            raise app_not_found(error) from error
         start_date, end_date, timezone = _resolve_statistic_time_range(req_data)
         response_data = application_services().workflow_statistics.get_daily_token_costs(
             request_context,
@@ -217,7 +217,7 @@ class WorkflowAverageAppInteractionStatistic(Resource):
         try:
             app = application_services().apps.console.get_reference(request_context, str(app_id))
         except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError() from error
+            raise app_not_found(error) from error
         supported_modes = (AppMode.WORKFLOW,)
         if app.mode not in supported_modes:
             mode_values = {mode.value for mode in supported_modes}
