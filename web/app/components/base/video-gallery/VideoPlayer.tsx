@@ -176,8 +176,8 @@ const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
     const video = videoRef.current
     /* v8 ignore next -- defensive null-check so fullscreen calls are skipped if video ref is detached. @preserve */
     if (video) {
-      if (document.fullscreenElement) document.exitFullscreen()
-      else video.requestFullscreen()
+      if (document.fullscreenElement) void document.exitFullscreen()
+      else void video.requestFullscreen()
     }
   }, [])
 

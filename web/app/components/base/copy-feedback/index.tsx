@@ -36,7 +36,7 @@ export function CopyFeedback({
   const safeText = tooltipText || ''
 
   const handleCopy = useCallback(() => {
-    copy(content)
+    void copy(content)
   }, [copy, content])
 
   return (

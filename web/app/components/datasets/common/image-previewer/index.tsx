@@ -108,7 +108,7 @@ function ImagePreviewerContent({ images, initialIndex = 0, onClose }: ImagePrevi
     isMounted.current = true
 
     images.forEach((image) => {
-      fetchImage(image)
+      void fetchImage(image)
     })
 
     return () => {
@@ -146,7 +146,7 @@ function ImagePreviewerContent({ images, initialIndex = 0, onClose }: ImagePrevi
           },
         }
       })
-      fetchImage(image)
+      void fetchImage(image)
     },
     [fetchImage],
   )

@@ -25,7 +25,7 @@ export function Pricing() {
       <Dialog
         open={pricing === 'open'}
         onOpenChange={(open) => {
-          setPricing(open ? 'open' : null)
+          void setPricing(open ? 'open' : null)
         }}
       >
         <DialogPortal>

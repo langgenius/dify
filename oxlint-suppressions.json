@@ -1193,16 +1193,6 @@
       "count": 2
     }
   },
-  "web/app/components/base/copy-feedback/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/copy-icon/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/base/features/new-feature-panel/annotation-reply/annotation-ctrl-button.tsx": {
     "dify/feature-boundary": {
       "count": 2
@@ -1434,9 +1424,6 @@
     "react/memo-dependencies": {
       "count": 1
     },
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -1479,11 +1466,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/markdown-blocks/music.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 2
-    }
-  },
   "web/app/components/base/markdown-blocks/paragraph.tsx": {
     "typescript/no-explicit-any": {
       "count": 2
@@ -1520,9 +1502,6 @@
     },
     "eslint-react/use-state": {
       "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 3
     }
   },
   "web/app/components/base/notion-page-selector/credential-selector/index.tsx": {
@@ -1746,9 +1725,6 @@
     },
     "react/no-array-index-key": {
       "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 2
     }
   },
   "web/app/components/base/voice-input/index.tsx": {
@@ -1785,16 +1761,8 @@
       "count": 2
     }
   },
-  "web/app/components/billing/pricing/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/billing/upgrade-btn/index.tsx": {
     "eslint-react/use-state": {
-      "count": 1
-    },
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },
@@ -1824,16 +1792,6 @@
   "web/app/components/datasets/common/document-status-with-action/auto-disabled-document.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/datasets/common/document-status-with-action/index-failed.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/common/image-previewer/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 2
     }
   },
   "web/app/components/datasets/common/image-uploader/image-uploader-in-chunk/__tests__/upload.spec.tsx": {

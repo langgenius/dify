@@ -144,7 +144,7 @@ function ImagePreviewContent({ url, title, onCancel, onPrev, onNext }: ImagePrev
         toast.error(t(($) => $['operation.imageCopyFailed'], { ns: 'common' }))
       }
     }
-    shareImage()
+    void shareImage()
   }, [t, url])
 
   const handleWheel = useCallback((e: WheelEvent<HTMLDivElement>) => {

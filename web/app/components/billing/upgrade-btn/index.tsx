@@ -49,7 +49,7 @@ const UpgradeBtn = ({
 
   const handleClick = () => {
     if (_onClick) _onClick()
-    else setPricing('open')
+    else void setPricing('open')
   }
   const onClick = () => {
     handleClick()

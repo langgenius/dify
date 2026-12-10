@@ -118,7 +118,7 @@ const NotionPageSelector = ({
 
     if (!selectedCredentialId || selectedCredentialId === currentCredentialId) return
 
-    invalidPreImportNotionPages({ datasetId, credentialId: currentCredentialId })
+    void invalidPreImportNotionPages({ datasetId, credentialId: currentCredentialId })
     onSelect([])
   }, [
     currentCredentialId,
@@ -188,7 +188,7 @@ const NotionPageSelector = ({
     (credentialId: string) => {
       if (credentialId === currentCredentialId) return
 
-      invalidPreImportNotionPages({ datasetId, credentialId })
+      void invalidPreImportNotionPages({ datasetId, credentialId })
       setSelectedCredentialId(credentialId)
       onSelect([]) // Clear selected pages when changing credential
     },
@@ -214,7 +214,7 @@ const NotionPageSelector = ({
   )
 
   const handleConfigureNotion = useCallback(() => {
-    setSettingsDestination('data-source')
+    void setSettingsDestination('data-source')
   }, [setSettingsDestination])
 
   if (!currentCredentialId) {

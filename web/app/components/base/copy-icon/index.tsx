@@ -13,7 +13,7 @@ const CopyIcon = ({ content }: Props) => {
   const { copied, copy, reset } = useClipboard()
 
   const handleCopy = useCallback(() => {
-    copy(content)
+    void copy(content)
   }, [copy, content])
 
   const tooltipText = copied

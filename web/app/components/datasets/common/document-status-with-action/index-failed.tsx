@@ -53,7 +53,7 @@ const RetryButton = ({ datasetId }: Props) => {
     const document_ids = errorDocs?.data.map((doc) => doc.id) || []
     try {
       await retryErrorDocs({ params: { dataset_id: datasetId }, body: { document_ids } })
-      refetchErrorDocs()
+      void refetchErrorDocs()
       dispatch({ type: 'success' })
     } catch {
       // The mutation cache already reported the failure.

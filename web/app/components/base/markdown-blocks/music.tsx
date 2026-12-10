@@ -17,8 +17,8 @@ const MarkdownMusic = ({ children }: { children: React.ReactNode }) => {
         synthControl.load(controlsRef.current, {}, { displayPlay: true })
         const synth = new abcjs.synth.CreateSynth()
         const visualObj = visualObjs[0]
-        synth.init({ visualObj }).then(() => {
-          synthControl.setTune(visualObj, false)
+        void synth.init({ visualObj }).then(() => {
+          void synthControl.setTune(visualObj, false)
         })
         containerRef.current.style.overflow = 'auto'
       }
