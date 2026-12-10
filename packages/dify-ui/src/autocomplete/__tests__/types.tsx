@@ -148,7 +148,7 @@ export function autocompleteGenericContracts() {
   )
   const invalidOnValueChange = (
     // @ts-expect-error Autocomplete onValueChange emits the input string value.
-    <Autocomplete items={suggestions} onValueChange={(value: number) => void value} />
+    <Autocomplete items={suggestions} onValueChange={(_value: number) => {}} />
   )
   // @ts-expect-error Autocomplete is a free-form text input and does not support multiple selection.
   const unsupportedMultiple = <Autocomplete items={suggestions} multiple />

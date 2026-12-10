@@ -29,7 +29,7 @@ import {
   SelectValue,
 } from '../index'
 
-function SelectTypeExamples() {
+export function SelectTypeExamples() {
   return (
     <Select<string, true> multiple>
       <SelectValue<string, true>>
@@ -42,8 +42,6 @@ function SelectTypeExamples() {
     </Select>
   )
 }
-
-void SelectTypeExamples
 
 const renderWithSafeViewport = (ui: React.ReactNode) =>
   render(<div style={{ minHeight: '100vh', minWidth: '100vw', padding: '240px' }}>{ui}</div>)
