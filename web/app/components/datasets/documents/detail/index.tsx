@@ -153,7 +153,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
       {
         onSuccess: (res) => {
           setImportJob(res)
-          checkProcess(res.job_id)
+          void checkProcess(res.job_id)
         },
         onError: (e) => {
           const message = 'message' in e ? `: ${e.message}` : ''
@@ -229,7 +229,7 @@ const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
       if (operateName === 'delete') {
         backToPrev()
       } else {
-        detailMutate()
+        void detailMutate()
         // If operation is not rename, refresh the chunk list after 5 seconds
         if (operateName) {
           setTimeout(() => {

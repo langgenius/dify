@@ -176,8 +176,8 @@ const PipelineSettings = ({ datasetId, documentId }: PipelineSettingsProps) => {
 
   const handleSubmit = useCallback(
     (data: Record<string, any>) => {
-      if (isPreview.current) handlePreviewChunks(data)
-      else handleProcess(data)
+      if (isPreview.current) void handlePreviewChunks(data)
+      else void handleProcess(data)
     },
     [handlePreviewChunks, handleProcess],
   )

@@ -255,8 +255,8 @@ export const useDatasourceActions = ({
 
   const handleSubmit = useCallback(
     (data: Record<string, unknown>) => {
-      if (isPreview.current) handlePreviewChunks(data)
-      else handleProcess(data)
+      if (isPreview.current) void handlePreviewChunks(data)
+      else void handleProcess(data)
     },
     [handlePreviewChunks, handleProcess],
   )

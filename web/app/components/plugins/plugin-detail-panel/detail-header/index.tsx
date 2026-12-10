@@ -170,7 +170,7 @@ const DetailHeader = ({
       plugin: detail,
       warnAboutAutoUpdate: isDowngrade && isAutoUpgradeEnabled,
     })
-    handleUpdate()
+    void handleUpdate()
   }
 
   const handleTriggerLatestUpdate = () => {
@@ -182,7 +182,7 @@ const DetailHeader = ({
         unique_identifier: detail.latest_unique_identifier,
       })
     }
-    handleUpdate()
+    void handleUpdate()
   }
 
   return (

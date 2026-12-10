@@ -163,13 +163,13 @@ const WebsiteCrawl = ({
 
   const handleSubmit = useCallback(
     (value: Record<string, any>) => {
-      handleRun(value)
+      void handleRun(value)
     },
     [handleRun],
   )
 
   const handleSetting = useCallback(() => {
-    setSettingsDestination('data-source')
+    void setSettingsDestination('data-source')
   }, [setSettingsDestination])
 
   const handleCredentialChange = useCallback(

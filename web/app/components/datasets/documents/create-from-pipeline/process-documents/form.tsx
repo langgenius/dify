@@ -48,7 +48,7 @@ const Form = ({
   useImperativeHandle(ref, () => {
     return {
       submit: () => {
-        form.handleSubmit()
+        void form.handleSubmit()
       },
     }
   }, [form])
@@ -63,7 +63,7 @@ const Form = ({
       onSubmit={(e) => {
         e.preventDefault()
         e.stopPropagation()
-        form.handleSubmit()
+        void form.handleSubmit()
       }}
     >
       <form.Subscribe selector={(state) => state.isDirty}>

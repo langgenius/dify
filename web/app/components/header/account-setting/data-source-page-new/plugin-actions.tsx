@@ -78,7 +78,7 @@ const DataSourcePluginActions = ({ detail, onUpdate }: Props) => {
       plugin: detail,
       warnAboutAutoUpdate: isDowngrade && isAutoUpgradeEnabled,
     })
-    handleUpdate()
+    void handleUpdate()
   }
 
   const handleTriggerLatestUpdate = () => {
@@ -90,7 +90,7 @@ const DataSourcePluginActions = ({ detail, onUpdate }: Props) => {
         unique_identifier: detail.latest_unique_identifier,
       })
     }
-    handleUpdate()
+    void handleUpdate()
   }
   const handleViewReadme = () => {
     openReadmePanel({

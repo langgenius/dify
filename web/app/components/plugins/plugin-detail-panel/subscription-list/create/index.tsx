@@ -136,7 +136,7 @@ export const CreateSubscriptionButton = ({
       }
 
       setIsShowClientSettingsModal(false)
-      refetchOAuthConfig()
+      void refetchOAuthConfig()
     },
     [refetchOAuthConfig],
   )
@@ -281,7 +281,7 @@ export const CreateSubscriptionButton = ({
 
     e.stopPropagation()
     e.preventDefault()
-    onChooseCreateType(methodType!)
+    void onChooseCreateType(methodType!)
   }
 
   if (!supportedMethods.length) return null
