@@ -39,7 +39,9 @@ function DeleteAccountContent({
       <DialogHeader>
         <DialogTitle>{t(($) => $['account.delete'], { ns: 'accountSettings' })}</DialogTitle>
       </DialogHeader>
-      {!showVerifyEmail && <CheckEmail onCancel={onCancel} onConfirm={handleEmailCheckSuccess} />}
+      {!showVerifyEmail && (
+        <CheckEmail onCancel={onCancel} onConfirm={() => void handleEmailCheckSuccess()} />
+      )}
       {showVerifyEmail && (
         <VerifyEmail
           onCancel={onCancel}

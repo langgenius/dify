@@ -61,7 +61,7 @@ export default function ScopeDetails({ tokenId }: { tokenId: string }) {
       {query.isError && (
         <div role="alert" className="p-6">
           {loadErrorMessage}
-          <Button onClick={() => query.refetch()}>
+          <Button onClick={() => void query.refetch()}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
         </div>

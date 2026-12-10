@@ -88,7 +88,7 @@ function WebSSOForm() {
       <button
         type="button"
         className="appearance-none system-sm-regular text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-        onClick={backToHome}
+        onClick={() => void backToHome()}
       >
         {t(($) => $['login.backToHome'], { ns: 'share' })}
       </button>

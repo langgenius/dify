@@ -247,9 +247,12 @@ export function useTaskRuntimeController({
       await refetchTasks({ cancelRefetch: false }).catch(() => undefined)
       if (canceled) return
       refreshInterval = Math.min(refreshInterval * 2, MAX_BLOCKED_ACTIVE_TASK_REFRESH_INTERVAL)
-      timeout = window.setTimeout(refreshBlockedTasks, refreshInterval)
+      timeout = window.setTimeout(() => void refreshBlockedTasks(), refreshInterval)
     }
-    timeout = window.setTimeout(refreshBlockedTasks, BLOCKED_ACTIVE_TASK_REFRESH_INTERVAL)
+    timeout = window.setTimeout(
+      () => void refreshBlockedTasks(),
+      BLOCKED_ACTIVE_TASK_REFRESH_INTERVAL,
+    )
     return () => {
       canceled = true
       if (timeout !== undefined) window.clearTimeout(timeout)

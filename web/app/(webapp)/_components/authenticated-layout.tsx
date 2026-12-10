@@ -159,7 +159,7 @@ const AuthenticatedApp = ({
         <button
           type="button"
           className="appearance-none system-sm-regular text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-          onClick={backToHome}
+          onClick={() => void backToHome()}
         >
           {t(($) => $['userProfile.logout'], { ns: 'common' })}
         </button>

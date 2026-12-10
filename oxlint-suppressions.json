@@ -144,11 +144,6 @@
       "count": 2
     }
   },
-  "web/app/(auth)/device/_components/authorize-sso.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/(auth)/device/page.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -162,11 +157,6 @@
       "count": 1
     }
   },
-  "web/app/(auth)/reset-password/check-code/page.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/(auth)/signin/_components/turnstile.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
@@ -175,11 +165,6 @@
   "web/app/(auth)/signin/invite-settings/page.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
-    }
-  },
-  "web/app/(auth)/signup/check-code/page.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/(console)/external-service-sync.tsx": {
@@ -192,16 +177,8 @@
       "count": 1
     }
   },
-  "web/app/(webapp)/_components/authenticated-layout.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/(webapp)/_components/splash.tsx": {
     "react/exhaustive-effect-dependencies": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -211,11 +188,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/app/(webapp)/webapp-reset-password/page.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/(webapp)/webapp-signin/_components/external-member-sso-auth.tsx": {
@@ -236,11 +208,6 @@
       "count": 1
     },
     "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
-  "web/app/(webapp)/webapp-signin/page.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -270,16 +237,6 @@
       "count": 1
     }
   },
-  "web/app/account/account-page/personal-access-tokens/saved-token-form.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/account/account-page/personal-access-tokens/scope-details.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/account/account-page/personal-access-tokens/token-form.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
@@ -287,11 +244,6 @@
   },
   "web/app/account/delete-account/_components/feed-back.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/account/delete-account/index.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -4936,11 +4888,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/llm/components/json-schema-config-modal/json-schema-generator/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/nodes/llm/components/json-schema-config-modal/visual-editor/context.tsx": {
     "react/refs": {
       "count": 1
@@ -6205,9 +6152,6 @@
   },
   "web/features/new-rag/documents/tasks/use-task-runtime.ts": {
     "react/exhaustive-effect-dependencies": {
-      "count": 2
-    },
-    "typescript/no-misused-promises": {
       "count": 2
     }
   },

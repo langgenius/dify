@@ -59,7 +59,7 @@ export default function SavedTokenForm({
       {query.isError ? (
         <div role="alert">
           {loadErrorMessage}
-          <Button onClick={() => query.refetch()}>
+          <Button onClick={() => void query.refetch()}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
         </div>

@@ -171,7 +171,7 @@ export function JsonSchemaGenerator({ onApply, alignOffset }: JsonSchemaGenerato
             model={resolvedModel}
             onInstructionChange={setInstruction}
             onCompletionParamsChange={handleCompletionParamsChange}
-            onGenerate={handleGenerate}
+            onGenerate={() => void handleGenerate()}
             onClose={onClose}
             onModelChange={handleModelChange}
           />
@@ -181,7 +181,7 @@ export function JsonSchemaGenerator({ onApply, alignOffset }: JsonSchemaGenerato
             schema={schema!}
             isGenerating={isGenerating}
             onBack={goBackToPromptEditor}
-            onRegenerate={handleRegenerate}
+            onRegenerate={() => void handleRegenerate()}
             onApply={handleApply}
             onClose={onClose}
           />

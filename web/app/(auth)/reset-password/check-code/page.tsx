@@ -105,7 +105,7 @@ export default function CheckCode() {
         <Button type="submit" loading={loading} className="my-3 w-full" variant="primary">
           {t(($) => $['checkCode.verify'], { ns: 'login' })}
         </Button>
-        <Countdown onResend={resendCode} />
+        <Countdown onResend={() => void resendCode()} />
       </Form>
       <div className="py-2">
         <div className="h-px bg-linear-to-r from-background-gradient-mask-transparent via-divider-regular to-background-gradient-mask-transparent"></div>

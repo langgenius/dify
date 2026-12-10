@@ -90,7 +90,7 @@ export default function CheckCode() {
               loading={loading}
               variant="primary"
               className="w-full"
-              onClick={handleGetEMailVerificationCode}
+              onClick={() => void handleGetEMailVerificationCode()}
             >
               {t(($) => $.sendVerificationCode, { ns: 'login' })}
             </Button>
