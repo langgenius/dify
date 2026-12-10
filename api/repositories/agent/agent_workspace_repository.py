@@ -4,7 +4,7 @@ from collections.abc import Generator, Iterable, Sequence
 from contextlib import contextmanager
 from typing import Self
 
-from sqlalchemy import ColumnElement, delete, or_, select, tuple_
+from sqlalchemy import ColumnElement, delete, or_, select, tuple_, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -32,6 +32,7 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.model import App, AppMode, Site
+from models.personal_access_token import PersonalAccessToken
 from models.workflow import Workflow, WorkflowNodeExecutionModel
 from repositories.file.upload_file_repository import lock_added_upload_file_references
 from services.agent.resource_collection_store import (
@@ -764,7 +765,9 @@ class AgentResourceCollectionRepository:
         have no ACTIVE Workspace Binding or Home Snapshot, and all dependent rows
         and Agents are deleted and committed in one transaction; an exception
         before commit leaves the transaction to roll back without a partial
-        aggregate deletion. Workflow-owned binding references are retained.
+        aggregate deletion. Any bound ``difyctl_pat_id`` Personal Access Tokens are
+        atomically bulk-revoked in the same transaction before hard-deleting Agents.
+        Workflow-owned binding references are retained.
         """
         candidates = tuple(sorted({agent_id for agent_id in agent_ids if agent_id}))
         if not candidates:
@@ -810,6 +813,17 @@ class AgentResourceCollectionRepository:
             )
             if active_home_id is not None:
                 raise AgentDeletionInvariantError(f"Agent aggregate still has ACTIVE Home Snapshot {active_home_id}")
+
+            difyctl_pat_ids = [agent.difyctl_pat_id for agent in agents if agent.difyctl_pat_id]
+            if difyctl_pat_ids:
+                session.execute(
+                    update(PersonalAccessToken)
+                    .where(
+                        PersonalAccessToken.id.in_(difyctl_pat_ids),
+                        PersonalAccessToken.revoked_at.is_(None),
+                    )
+                    .values(revoked_at=naive_utc_now())
+                )
 
             for model in (
                 AgentDebugConversation,

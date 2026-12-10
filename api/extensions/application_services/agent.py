@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from clients.agent_backend.factory import create_home_snapshot_client, create_workspace_client
 from clients.agent_backend.resource_cleanup import AgentResourceCleanupGateway
 from configs import dify_config
+from core.tools.signature import get_signed_file_uri_for_plugin
+from core.tools.tool_engine import ToolEngine
 from enums import CloudPlan, DeploymentEdition
 from graphon.model_runtime.entities.model_entities import ModelType
 from machinery.context import RequestContext
@@ -19,9 +21,13 @@ from repositories.agent.agent_knowledge_repository import AgentKnowledgeReposito
 from repositories.agent.agent_observability_repository import SQLAlchemyAgentObservabilityRepository
 from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
+from repositories.app_definition_query_repository import AppDefinitionQueryRepository
+from repositories.file.tool_file_repository import ToolFileRepository
 from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
 from repositories.knowledge_fs_app_bindings import stage_published_agent_knowledge_bindings
+from repositories.plugin_end_user_repository import PluginEndUserRepository
 from repositories.workflow_agent_composer_queries import WorkflowComposerRepository
+from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.agent.agent_app_feature_gateway import AgentAppFeatureValidator
 from services.agent.agent_app_service import (
     AgentApiAccessService,
@@ -39,17 +45,22 @@ from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.config_assets_store import AgentConfigFileReader
 from services.agent.config_service import AgentConfigService
 from services.agent.console_runtime import AgentConsoleRuntime
+from services.agent.file_request_service import AgentFileRequestService
 from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.invite_options_store import AgentInviteOptionsStore
 from services.agent.knowledge_gateway import AgentKnowledgeGateway
 from services.agent.knowledge_spaces import AgentKnowledgeAuthorization
 from services.agent.knowledge_store import AgentKnowledgeAuthoringStore
+from services.agent.llm_inner_service import AgentLLMInnerService
+from services.agent.llm_runtime_gateway import resolve_agent_llm_model, resolve_agent_media_prompt_messages
 from services.agent.observability_contracts import AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.resource_collection_store import AgentResourceCollectionStore
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.sandbox_file_gateway import AgentSandboxFileGateway, create_sandbox_client
 from services.agent.sandbox_service import AgentAppSandboxService
+from services.agent.tool_inner_service import AgentToolInnerService
+from services.agent.tool_runtime_gateway import AgentToolRuntimeGateway
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
 from services.agent.workflow_composer_store import WorkflowComposerCreatedApp, WorkflowComposerStore
@@ -66,6 +77,7 @@ from services.entities.app_entities import AppEvent
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
 from services.file_request_service import FileRequestService
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.knowledge_fs.app_binding_management import KnowledgeFSAppBindingManagementService
 from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
@@ -265,6 +277,50 @@ def build_agent_app_services(
                 files_url=dify_config.FILES_URL,
             ),
         ),
+    )
+
+
+def build_agent_file_request_service(
+    *, database_client: sessionmaker[Session], workspaces: WorkspaceRepository
+) -> AgentFileRequestService:
+    """Wire trusted Agent file requests without carrying ORM identities or sessions into the use case."""
+
+    def resolve_tenant_id(tenant_id: str) -> str | None:
+        """Return the persisted workspace identifier, or None if it does not exist."""
+        workspace = workspaces.get(tenant_id)
+        return workspace.id if workspace is not None else None
+
+    return AgentFileRequestService(
+        resolve_tenant_id=resolve_tenant_id,
+        account_is_member=lambda tenant_id, account_id: workspaces.member_role(tenant_id, account_id) is not None,
+        resolve_end_user_id=PluginEndUserRepository(session_factory=database_client).resolve_id,
+        sign_upload=get_signed_file_uri_for_plugin,
+        download_files=FileRequestService().request_download,
+    )
+
+
+def build_agent_llm_inner_service(*, apps: AppDefinitionQueryRepository) -> AgentLLMInnerService:
+    """Inject detached app lookups and the existing model runtime into the Inner API use case."""
+    return AgentLLMInnerService(
+        get_app_identity=apps.get_runtime_identity,
+        resolve_model=resolve_agent_llm_model,
+        resolve_prompt_messages=resolve_agent_media_prompt_messages,
+    )
+
+
+def build_agent_tool_inner_service(
+    *,
+    apps: AppDefinitionQueryRepository,
+    database_client: sessionmaker[Session],
+    knowledge_retrieval: KnowledgeRetriever,
+) -> AgentToolInnerService:
+    """Wire detached App admission, tool execution and fresh ToolFile metadata reads."""
+    runtime = AgentToolRuntimeGateway(session_factory=database_client, knowledge_retrieval=knowledge_retrieval)
+    return AgentToolInnerService(
+        get_app_identity=apps.get_runtime_identity,
+        execute_tool=runtime.execute,
+        read_tool_files=ToolFileRepository(session_factory=database_client).read_metadata,
+        render_messages=ToolEngine.tool_response_to_str,
     )
 
 

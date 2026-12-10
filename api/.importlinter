@@ -1655,6 +1655,111 @@ forbidden_modules =
     sqlalchemy
 allow_indirect_imports = True
 
+[importlinter:contract:agent-file-request-service-boundary]
+name = Agent file request application service depends on injected identities and file capabilities
+type = forbidden
+source_modules =
+    services.agent.file_request_service
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:inner-agent-file-request-controllers]
+name = Agent file request handlers reach persistence through the composition root
+type = forbidden
+source_modules =
+    controllers.inner_api.agent.files
+forbidden_modules =
+    controllers.common.session
+    controllers.inner_api.plugin.wraps
+    extensions.ext_database
+    models
+    repositories
+    services.agent.file_request_service
+    services.file_request_service
+    sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:agent-llm-inner-service-boundary]
+name = Agent LLM inner service uses injected app and model runtime capabilities
+type = forbidden
+source_modules =
+    services.agent.llm_inner_service
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+    core.db
+    core.plugin
+    factories
+    services.agent.llm_runtime_gateway
+allow_indirect_imports = True
+
+[importlinter:contract:inner-agent-llm-controller]
+name = Agent LLM controller reaches persistence and model resolution through the composition root
+type = forbidden
+source_modules =
+    controllers.inner_api.agent.llm
+forbidden_modules =
+    controllers.common.session
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+    services.agent.llm_inner_service
+    services.agent.llm_runtime_gateway
+allow_indirect_imports = True
+
+[importlinter:contract:agent-tool-inner-service-boundary]
+name = Agent tool inner service uses injected app, execution and metadata capabilities
+type = forbidden
+source_modules =
+    services.agent.tool_inner_service
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+    core.db
+    core.tools.tool_engine
+    core.tools.tool_manager
+    core.tools.utils.message_transformer
+    services.agent.tool_runtime_gateway
+allow_indirect_imports = True
+
+[importlinter:contract:inner-agent-tool-controller]
+name = Agent tool controller reaches persistence and tool execution through the composition root
+type = forbidden
+source_modules =
+    controllers.inner_api.agent.tools
+forbidden_modules =
+    controllers.common.session
+    controllers.console.app.wraps
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+    services.agent.tool_inner_service
+    services.agent.tool_runtime_gateway
+allow_indirect_imports = True
+
 [importlinter:contract:inner-agent-config-controllers]
 name = Agent config and Knowledge handlers reach persistence through the composition root
 type = forbidden

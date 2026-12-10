@@ -101,13 +101,13 @@ The same files install through the Vercel skills installer: `npx skills add lang
 
 Tokens use the OS keychain by default, falling back to `tokens.yml` in the config folder on hosts without one. On Linux without a DBus session (`DBUS_SESSION_BUS_ADDRESS` unset), the keychain would only hold the token until the session ends, so difyctl uses `tokens.yml` there too; `login --no-keyring` chooses the file outright. The catalog cache is kept in the config folder under `catalog/`; `DIFY_CACHE_DIR` is no longer used. Config and cache files are written `0600`, their directory `0700`.
 
-| Env var             | Effect                                                      |
-| ------------------- | ----------------------------------------------------------- |
-| `DIFY_SERVER`       | Server base URL; with `DIFY_TOKEN`, skips interactive login |
-| `DIFY_TOKEN`        | Bearer token; requires `DIFY_SERVER`                        |
-| `DIFY_WORKSPACE_ID` | Overrides the locally pinned workspace                      |
-| `DIFY_OUTPUT`       | `json` or `text`; overrides the terminal/pipe detection     |
-| `DIFY_CONFIG_DIR`   | Overrides the config directory                              |
+| Env var             | Effect                                                                                                                                                         |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DIFY_SERVER`       | Server base URL (`http(s)://host[:port][/base-path]` or `http+unix://<percent-encoded-socket-path>[/<base-path>]`); with `DIFY_TOKEN`, skips interactive login |
+| `DIFY_TOKEN`        | Bearer token; requires `DIFY_SERVER`                                                                                                                           |
+| `DIFY_WORKSPACE_ID` | Overrides the locally pinned workspace                                                                                                                         |
+| `DIFY_OUTPUT`       | `json` or `text`; overrides the terminal/pipe detection                                                                                                        |
+| `DIFY_CONFIG_DIR`   | Overrides the config directory                                                                                                                                 |
 
 Resource access tokens can also be passed through `DIFY_TOKEN`. They can list
 their own workspace and discover only apps bound to that token; workspace

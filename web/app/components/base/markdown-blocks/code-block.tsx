@@ -517,7 +517,7 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
       case 'abc':
         return (
           <ErrorBoundary>
-            <MarkdownMusic children={content} />
+            <MarkdownMusic>{content}</MarkdownMusic>
           </ErrorBoundary>
         )
       default:

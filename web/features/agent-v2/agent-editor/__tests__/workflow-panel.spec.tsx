@@ -75,6 +75,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'agent.byAgentId.debugConversation.refresh.post': api.refreshConversation,
       'agent.byAgentId.chatMessages.get': api.history,
       'apps.byAppId.workflows.draft.nodes.byNodeId.agentComposer.put': api.saveComposer,
+      'agent.byAgentId.difyctlPat.get': async () => ({ enabled: false }),
       'agent.byAgentId.sandbox.get': () => ({ workspace_cwd: '.' }),
       'agent.byAgentId.sandbox.files.get': () => ({
         path: '.',
