@@ -12,7 +12,7 @@ from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.builtin_tool.tool import BuiltinTool
-from core.tools.entities.tool_entities import ToolInvokeMessage, ToolProviderEntity, ToolProviderType
+from core.tools.entities.tool_entities import ToolInvokeMessage, ToolProviderType
 from core.tools.errors import ToolProviderNotFoundError
 
 
@@ -176,22 +176,20 @@ def test_builtin_tool_provider_init_raises_when_provider_yaml_missing() -> None:
 
 
 def test_builtin_tool_provider_handles_empty_credentials_and_oauth() -> None:
-    provider = object.__new__(_ConcreteBuiltinProvider)
-    provider.tools = []
-    provider.entity = ToolProviderEntity.model_validate(
-        {
-            "identity": {
-                "author": "Dify",
-                "name": "fake_provider",
-                "label": {"en_US": "Fake Provider"},
-                "description": {"en_US": "Fake description"},
-                "icon": "icon.svg",
-                "tags": None,
-            },
-            "credentials_schema": [],
-            "oauth_schema": None,
-        },
-    )
+    provider_yaml = _provider_yaml()
+    provider_yaml["identity"]["tags"] = None
+    provider_yaml.pop("credentials_for_provider")
+    provider_yaml["oauth_schema"] = None
+
+    with (
+        patch("core.tools.builtin_tool.provider.load_yaml_file_cached", side_effect=[provider_yaml, _tool_yaml()]),
+        patch("core.tools.builtin_tool.provider.listdir", return_value=["tool_a.yaml"]),
+        patch(
+            "core.tools.builtin_tool.provider.load_single_subclass_from_source",
+            return_value=_FakeBuiltinTool,
+        ),
+    ):
+        provider = _ConcreteBuiltinProvider()
 
     assert provider.get_oauth_client_schema() == []
     assert provider.get_supported_credential_types() == []
