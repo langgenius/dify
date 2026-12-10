@@ -79,9 +79,10 @@ def test_extract_upload_file_ids_parses_pathological_content_in_linear_time(cont
     content += f" ![tail](/files/{_ID_1}/file-preview)"
     assert len(content) >= 200_000
 
-    started_at = time.perf_counter()
+    # Measure this parser's CPU time so parallel CI workers cannot inflate it.
+    started_at = time.thread_time()
     file_ids = extract_upload_file_ids_from_markdown(content)
-    elapsed = time.perf_counter() - started_at
+    elapsed = time.thread_time() - started_at
 
     assert file_ids == (_ID_1,)
     assert elapsed < 1.0

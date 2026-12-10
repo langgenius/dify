@@ -1,33 +1,32 @@
 'use client'
 
 import type { Features as FeaturesData } from '@/app/components/base/features/types'
-import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store'
+import type { InjectWorkflowStoreSliceFn } from '@/app/components/workflow/store/workflow'
 import { Button } from '@langgenius/dify-ui/button'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isWorkflowAppMode } from '@/app/components/apps/app-type'
-import { FeaturesProvider } from '@/app/components/base/features'
+import { FeaturesProvider } from '@/app/components/base/features/context'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import WorkflowWithDefaultContext from '@/app/components/workflow'
 import { CollaborationUpgradeModal } from '@/app/components/workflow/collaboration/upgrade-modal'
 import { WorkflowContextProvider } from '@/app/components/workflow/context'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
 import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resource/state'
-import { useWorkflowStore } from '@/app/components/workflow/store'
 import { useTriggerStatusStore } from '@/app/components/workflow/store/trigger-status'
-import { initialEdges, initialNodes } from '@/app/components/workflow/utils'
+import { initialEdges, initialNodes } from '@/app/components/workflow/utils/workflow-init'
 import { reportRequestError } from '@/app/query-error-toast'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useParams, useSearchParams } from '@/next/navigation'
-import { consoleQuery } from '@/service/console'
-import { fetchRunDetail } from '@/service/log'
+import { consoleClient, consoleQuery } from '@/service/console'
 import { getAppACLCapabilities } from '@/utils/permission'
 import WorkflowAppMain from './components/workflow-main'
 import { useWorkflowInit } from './hooks/use-workflow-init'
+import { useWorkflowAppStore as useWorkflowStore } from './store/workflow'
 import { createWorkflowSlice } from './store/workflow/workflow-slice'
 import { buildInitialFeatures, buildTriggerStatusMap, coerceReplayUserInputs } from './utils'
 
@@ -95,7 +94,8 @@ const WorkflowAppWithAdditionalContext = () => {
 
   useEffect(() => {
     if (!replayRunId || !appACLCapabilities.canTestAndRun) return
-    fetchRunDetail({ kind: 'app', appId }, replayRunId)
+    consoleClient.apps.byAppId.workflowRuns.byRunId
+      .get({ params: { app_id: appId, run_id: replayRunId } })
       .then((res) => {
         const { setInputs, setShowInputsPanel, setShowDebugAndPreviewPanel } =
           workflowStore.getState()
@@ -151,7 +151,7 @@ const WorkflowAppWrapper = () => {
   const collaboration = useQuery({
     ...consoleQuery.features.get.queryOptions(),
     retry: false,
-    select: (features) => features.workflow_collaboration_enabled,
+    select: (features) => features.workflow_collaboration_enabled ?? false,
   })
   const { data: mode } = useSuspenseQuery(
     consoleQuery.apps.byAppId.get.queryOptions({

@@ -10,7 +10,7 @@ import {
   passthroughRequestErrorCodes,
   planLimitMessages,
   requestErrorTemplates,
-} from '../request-error-codes'
+} from '@/service/request-error-codes'
 
 /**
  * Framework codes that only name the HTTP status, such as Werkzeug's `not_found` (`forbidden` is
@@ -120,7 +120,7 @@ describe('request error codes', () => {
       'utf8',
     )
     const backendMessages = [...wraps.matchAll(/abort\(\s*403,\s*"([^"]+)"/g)].map(
-      (match) => match[1],
+      (match) => match[1]!,
     )
 
     expect(Object.keys(planLimitMessages).sort()).toEqual([...new Set(backendMessages)].sort())

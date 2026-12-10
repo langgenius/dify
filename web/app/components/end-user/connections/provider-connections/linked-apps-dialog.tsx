@@ -38,7 +38,7 @@ function LinkedAppItem({ app }: { app: ConsumerAppResponse }) {
         rel="noopener noreferrer"
         aria-labelledby={nameId}
         aria-describedby={descriptionId}
-        className="-ms-2 flex h-full items-center gap-3 rounded-md py-3 ps-2 hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset"
+        className="-ms-2 flex h-full items-center gap-3 rounded-md py-3 ps-2 hover:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         <AppIcon size="small" icon={app} decorative />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -79,13 +79,6 @@ function LinkedAppsContent({ connection }: { connection: EndUserConnection }) {
         const next = page.has_more ? page.next_cursor : null
         return next && next !== cursor && !cursors.includes(next) ? next : undefined
       },
-      queryKey: [
-        ...webAppQuery.me.connections.byConnectionKey.apps.get.key({
-          type: 'infinite',
-          input: input(undefined),
-        }),
-        authSession,
-      ],
       context: { authSession },
       meta: { errorToast: false },
       retry: false,

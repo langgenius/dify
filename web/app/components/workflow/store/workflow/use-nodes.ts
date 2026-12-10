@@ -1,4 +1,4 @@
-import { useStore } from '@/app/components/workflow/store'
+import { useStore } from '@/app/components/workflow/store/workflow'
 
 const useWorkflowNodes = () => useStore((s) => s.nodes)
 

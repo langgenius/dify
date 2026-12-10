@@ -10,7 +10,13 @@ from flask_cors import CORS
 from flask_restx import Resource
 
 from configs import dify_config
-from constants import HEADER_NAME_CATALOG
+from constants import (
+    HEADER_NAME_CATALOG,
+    HEADER_NAME_FILE_RESULT,
+    HEADER_NAME_IDEMPOTENCY_KEY,
+    HEADER_NAME_JOB_WAIT_SECONDS,
+    HEADER_NAME_STREAM_RESULT,
+)
 from dify_app import DifyApp
 from extensions import ext_blueprints
 from extensions.ext_blueprints import (
@@ -70,10 +76,6 @@ class TestCorsCases:
     from tests.unit_tests.controllers.conftest import error_response_contract
 
     error_response_contract = staticmethod(error_response_contract)
-
-    from tests.unit_tests.controllers.conftest import datasource_application_dependencies
-
-    datasource_application_dependencies = staticmethod(datasource_application_dependencies)
 
     from tests.unit_tests.controllers.conftest import pipeline_application
 
@@ -200,6 +202,29 @@ class TestCorsCases:
 
         allow_headers = response.headers.get("Access-Control-Allow-Headers", "").lower()
         assert HEADER_NAME_CATALOG.lower() in allow_headers
+
+    @staticmethod
+    def test_the_job_and_file_result_headers_are_allowed_on_requests() -> None:
+        """Jobs and file results are asked for in request headers, so preflight must admit them."""
+        request_headers = (
+            HEADER_NAME_STREAM_RESULT,
+            HEADER_NAME_JOB_WAIT_SECONDS,
+            HEADER_NAME_IDEMPOTENCY_KEY,
+            HEADER_NAME_FILE_RESULT,
+        )
+        app = _make_app(["https://app.example.com"], "openapi_t8")
+        client = app.test_client()
+        response = client.options(
+            "/openapi/v1/_health",
+            headers={
+                "Origin": "https://app.example.com",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": ", ".join(request_headers),
+            },
+        )
+
+        allow_headers = response.headers.get("Access-Control-Allow-Headers", "").lower()
+        assert all(header.lower() in allow_headers for header in request_headers)
 
 
 """Regression coverage for authenticated browser CORS headers."""

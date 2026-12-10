@@ -1,6 +1,6 @@
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
-import type { ResourceMaintainerPermissionOptions } from '@/utils/permission'
-import { getAppACLCapabilities } from '@/utils/permission'
+import type { ResourceMaintainerPermissionOptions } from './permission'
+import { getAppACLCapabilities } from './permission'
 
 export type AppRedirectionTarget = {
   id: string

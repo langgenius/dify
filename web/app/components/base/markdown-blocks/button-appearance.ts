@@ -1,6 +1,7 @@
 import type { ButtonProps } from '@langgenius/dify-ui/button'
+import type { DistributivePick } from '@/types/distributive'
 
-type MarkdownButtonAppearance = Pick<ButtonProps, 'size' | 'tone' | 'variant'>
+type MarkdownButtonAppearance = DistributivePick<ButtonProps, 'size' | 'tone' | 'variant'>
 
 const MARKDOWN_BUTTON_APPEARANCES = {
   primary: { variant: 'primary' },
@@ -27,7 +28,9 @@ function isButtonSize(value: string): value is NonNullable<ButtonProps['size']> 
 }
 
 function normalizeAttribute(value: unknown) {
-  return value == null ? '' : String(value)
+  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+    ? String(value)
+    : ''
 }
 
 function getMarkdownButtonAppearance(
@@ -36,11 +39,16 @@ function getMarkdownButtonAppearance(
 ): MarkdownButtonAppearance {
   const variant = normalizeAttribute(dataVariant)
   const size = normalizeAttribute(dataSize)
+  const resolvedSize = isButtonSize(size) ? size : undefined
 
-  return {
-    ...(isMarkdownButtonVariant(variant) ? MARKDOWN_BUTTON_APPEARANCES[variant] : undefined),
-    size: isButtonSize(size) ? size : undefined,
+  if (isMarkdownButtonVariant(variant)) {
+    return {
+      ...MARKDOWN_BUTTON_APPEARANCES[variant],
+      size: resolvedSize,
+    }
   }
+
+  return { size: resolvedSize }
 }
 
 export { getMarkdownButtonAppearance }

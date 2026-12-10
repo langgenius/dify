@@ -108,7 +108,7 @@ describe('useNodePluginInstallation', () => {
         type: BlockEnum.LLM,
         title: 'LLM',
         desc: '',
-      } as CommonNodeType),
+      }),
     )
 
     expect(result.current).toMatchObject({

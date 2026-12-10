@@ -3,6 +3,7 @@ import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { API_PREFIX } from '@/config'
+import { startedTaskIconOptions } from '@/service/console/plugin-task-cache'
 import { createHttpError } from '@/service/http-error'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
@@ -10,29 +11,34 @@ import { createPluginDeclarationFixture, createPluginEntity } from '@/test/fixtu
 import { PermissionType, TaskStatus } from '../../../types'
 import InstallFromLocalPackage from '../index'
 
-const { upload, install, installedPlugins, uninstall, pollTask, refresh } = vi.hoisted(() => ({
-  upload: vi.fn(),
-  install: vi.fn(),
-  installedPlugins: vi.fn(),
-  uninstall: vi.fn(),
-  pollTask: vi.fn(),
-  refresh: vi.fn(),
-}))
-vi.mock('@/service/plugins', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/plugins')>()),
-  uploadFile: upload,
-  uninstallPlugin: uninstall,
-  checkTaskStatus: pollTask,
-}))
+const { uploadPkg, uploadBundle, install, installedPlugins, uninstall, pollTask, refresh } =
+  vi.hoisted(() => ({
+    uploadPkg: vi.fn(),
+    uploadBundle: vi.fn(),
+    install: vi.fn(),
+    installedPlugins: vi.fn(),
+    uninstall: vi.fn(),
+    pollTask: vi.fn(),
+    refresh: vi.fn(),
+  }))
+// Package uploads opt out of the client timeout through the upload-progress transport.
+const uploadOptions = { context: { onUploadProgress: expect.any(Function) } }
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'workspaces.current.plugin.tasks.byTaskId.get': pollTask,
+      'workspaces.current.plugin.upload.pkg.post': uploadPkg,
+      'workspaces.current.plugin.upload.bundle.post': uploadBundle,
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.list.installations.ids.post': installedPlugins,
       'workspaces.current.plugin.tasks.get': async () => ({ tasks: [] }),
       'workspaces.current.plugin.install.pkg.post': install,
+      'workspaces.current.plugin.uninstall.post': uninstall,
       'workspaces.current.plugin.permission.fetch.get': async () => ({
         install_permission: PermissionType.everyone,
         debug_permission: PermissionType.everyone,
@@ -54,7 +60,7 @@ const uploadedPackage = { unique_identifier: 'test/local:1.0.0', manifest }
 const file = new File(['package'], 'local.difypkg', { type: 'application/octet-stream' })
 const renderInstaller = (selectedFile = file, options: ConsoleQueryTestOptions = {}) => {
   const onClose = vi.fn()
-  renderWithConsoleQuery(
+  const { queryClient } = renderWithConsoleQuery(
     <InstallFromLocalPackage file={selectedFile} onClose={onClose} onSuccess={vi.fn()} />,
     {
       accountProfileMeta: { currentVersion: '1.0.0' },
@@ -71,7 +77,7 @@ const renderInstaller = (selectedFile = file, options: ConsoleQueryTestOptions =
       ...options,
     },
   )
-  return { onClose }
+  return { onClose, queryClient }
 }
 const installButton = () => screen.getByRole('button', { name: 'plugin.installModal.install' })
 const startInstall = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -82,7 +88,7 @@ const startInstall = async (user: ReturnType<typeof userEvent.setup>) => {
 
 beforeEach(() => {
   vi.resetAllMocks()
-  upload.mockResolvedValue(uploadedPackage)
+  uploadPkg.mockResolvedValue(uploadedPackage)
   installedPlugins.mockResolvedValue({ plugins: [] })
   install.mockResolvedValue({ all_installed: true, task_id: '' })
   uninstall.mockResolvedValue({})
@@ -92,14 +98,15 @@ it('uploads the file, prevents duplicate installs while pending, and shows the c
   const user = userEvent.setup()
   const uploaded = createDeferred<typeof uploadedPackage>()
   const started = createDeferred<PluginInstallTaskStartResponse>()
-  upload.mockReturnValue(uploaded.promise)
+  uploadPkg.mockReturnValue(uploaded.promise)
   install.mockReturnValue(started.promise)
   const { onClose } = renderInstaller()
   expect(screen.getByText(/plugin.installModal.uploadingPackage/)).toHaveTextContent(
     'local.difypkg',
   )
   expect(installButton()).toBeDisabled()
-  expect(upload).toHaveBeenCalledExactlyOnceWith(file, false)
+  expect(uploadPkg).toHaveBeenCalledExactlyOnceWith({ body: { pkg: file } }, uploadOptions)
+  expect(uploadBundle).not.toHaveBeenCalled()
   uploaded.resolve(uploadedPackage)
   await startInstall(user)
   expect(screen.queryByText(/plugin.installModal.uploadingPackage/)).not.toBeInTheDocument()
@@ -129,7 +136,7 @@ it.each(['common.operation.cancel', 'common.operation.close'])(
   'allows %s while upload is pending without installing',
   async (name) => {
     const user = userEvent.setup()
-    upload.mockReturnValue(new Promise(() => {}))
+    uploadPkg.mockReturnValue(new Promise(() => {}))
     const { onClose } = renderInstaller()
     await user.click(screen.getByRole('button', { name }))
     expect(onClose).toHaveBeenCalledOnce()
@@ -150,7 +157,7 @@ it.each([
   },
 ])('shows $reason from upload and allows closing the failure', async ({ error, message }) => {
   const user = userEvent.setup()
-  upload.mockRejectedValue(error)
+  uploadPkg.mockRejectedValue(error)
   const { onClose } = renderInstaller()
   await screen.findByRole('dialog', { name: 'plugin.installModal.uploadFailed' })
   expect(screen.getAllByText(message).length).toBeGreaterThan(0)
@@ -165,7 +172,8 @@ it.each([
 it.each(['local.difypkg', 'local.difybndl'])(
   'rejects an invalid upload response for %s before installing',
   async (name) => {
-    upload.mockResolvedValue({})
+    uploadPkg.mockResolvedValue({})
+    uploadBundle.mockResolvedValue({})
     renderInstaller(new File(['invalid'], name))
     await screen.findByRole('dialog', { name: 'plugin.installModal.uploadFailed' })
     expect(
@@ -193,8 +201,8 @@ it('waits for installed-version lookup, then preserves credentials before replac
   lookup.resolve({ plugins: [previous] })
   await screen.findByText('0.9.0 -> 1.0.0')
   await startInstall(user)
-  expect(uninstall).toHaveBeenCalledExactlyOnceWith('old-installation', {
-    preserveCredentials: true,
+  expect(uninstall).toHaveBeenCalledExactlyOnceWith({
+    body: { plugin_installation_id: 'old-installation', preserve_credentials: true },
   })
   expect(install).not.toHaveBeenCalled()
   removal.resolve()
@@ -216,41 +224,48 @@ it('skips reinstalling an identical package', async () => {
   expect(uninstall).not.toHaveBeenCalled()
 })
 
-it.each([TaskStatus.success, TaskStatus.failed])(
-  'shows the asynchronous task result: %s',
-  async (status) => {
-    const user = userEvent.setup()
-    const task = createDeferred<{
-      task: { plugins: { plugin_unique_identifier: string; status: TaskStatus; message: string }[] }
-    }>()
-    install.mockResolvedValue({ all_installed: false, task_id: 'install-task' })
-    pollTask.mockReturnValue(task.promise)
-    renderInstaller()
-    await startInstall(user)
-    await waitFor(() => expect(pollTask).toHaveBeenCalledExactlyOnceWith('install-task'))
-    expect(screen.getByRole('button', { name: 'plugin.installModal.installing' })).toBeDisabled()
-    task.resolve({
-      task: {
-        plugins: [
-          {
-            plugin_unique_identifier: 'test/local:1.0.0',
-            status,
-            message: 'Dependency unavailable',
-          },
-        ],
-      },
-    })
-    await screen.findByRole('dialog', {
-      name:
-        status === TaskStatus.success
-          ? 'plugin.installModal.installedSuccessfully'
-          : 'plugin.installModal.installFailed',
-    })
-    if (status === TaskStatus.failed)
-      expect(screen.getByText('Dependency unavailable')).toBeInTheDocument()
-    expect(refresh).not.toHaveBeenCalled()
-  },
-)
+const runAsyncTask = async (status: TaskStatus, dialogName: string) => {
+  const user = userEvent.setup()
+  const task = createDeferred<{
+    task: { plugins: { plugin_unique_identifier: string; status: TaskStatus; message: string }[] }
+  }>()
+  install.mockResolvedValue({ all_installed: false, task_id: 'install-task' })
+  pollTask.mockReturnValue(task.promise)
+  const { queryClient } = renderInstaller()
+  await startInstall(user)
+  await waitFor(() =>
+    expect(pollTask).toHaveBeenCalledExactlyOnceWith({ params: { task_id: 'install-task' } }),
+  )
+  expect(
+    queryClient.getQueryData(
+      startedTaskIconOptions('install-task', uploadedPackage.unique_identifier).queryKey,
+    ),
+  ).toMatchObject({ category: manifest.category, icon: expect.stringContaining('test-icon.png') })
+  expect(screen.getByRole('button', { name: 'plugin.installModal.installing' })).toBeDisabled()
+  task.resolve({
+    task: {
+      plugins: [
+        {
+          plugin_unique_identifier: 'test/local:1.0.0',
+          status,
+          message: 'Dependency unavailable',
+        },
+      ],
+    },
+  })
+  await screen.findByRole('dialog', { name: dialogName })
+}
+
+it('shows the asynchronous task success result', async () => {
+  await runAsyncTask(TaskStatus.success, 'plugin.installModal.installedSuccessfully')
+  expect(refresh).not.toHaveBeenCalled()
+})
+
+it('shows the asynchronous task failure result', async () => {
+  await runAsyncTask(TaskStatus.failed, 'plugin.installModal.installFailed')
+  expect(screen.getByText('Dependency unavailable')).toBeInTheDocument()
+  expect(refresh).not.toHaveBeenCalled()
+})
 
 it('shows a generic installation failure when the install request rejects', async () => {
   const user = userEvent.setup()
@@ -265,7 +280,7 @@ it('shows a generic installation failure when the install request rejects', asyn
 it('uploads a bundle and installs its returned package dependency', async () => {
   const user = userEvent.setup()
   const bundle = new File(['bundle'], 'local.difybndl')
-  upload.mockResolvedValue(
+  uploadBundle.mockResolvedValue(
     ['bundled'].map((name) => ({
       type: 'package',
       value: {
@@ -278,7 +293,8 @@ it('uploads a bundle and installs its returned package dependency', async () => 
   await waitFor(() => expect(installButton()).toBeEnabled())
   await user.click(installButton())
   await screen.findByRole('dialog', { name: 'plugin.installModal.installedSuccessfully' })
-  expect(upload).toHaveBeenCalledExactlyOnceWith(bundle, true)
+  expect(uploadBundle).toHaveBeenCalledExactlyOnceWith({ body: { bundle } }, uploadOptions)
+  expect(uploadPkg).not.toHaveBeenCalled()
   expect(install).toHaveBeenCalledExactlyOnceWith({
     body: { plugin_unique_identifiers: ['test/bundled:1.0.0'] },
   })
@@ -287,23 +303,32 @@ it('uploads a bundle and installs its returned package dependency', async () => 
   ).toBeInTheDocument()
 })
 
+const renderWithMinimumVersion = async (
+  currentVersion: string | null,
+  minimum: string | undefined,
+) => {
+  uploadPkg.mockResolvedValue({
+    ...uploadedPackage,
+    manifest: { ...manifest, meta: { version: '1.0.0', minimum_dify_version: minimum } },
+  })
+  renderInstaller(file, { accountProfileMeta: { currentVersion } })
+  await screen.findByText('plugin.installModal.readyToInstall')
+  await waitFor(() => expect(installButton()).toBeEnabled())
+}
+
+it('warns about an incompatible minimum Dify version without blocking installation', async () => {
+  await renderWithMinimumVersion('1.0.0', '2.0.0')
+  expect(screen.getByText(/plugin.difyVersionNotCompatible/)).toHaveTextContent('2.0.0')
+})
+
 it.each([
-  { currentVersion: '1.0.0', minimum: '0.8.0', warns: false },
-  { currentVersion: '1.0.0', minimum: '2.0.0', warns: true },
-  { currentVersion: '1.0.0', minimum: undefined, warns: false },
-  { currentVersion: null, minimum: '2.0.0', warns: false },
+  { currentVersion: '1.0.0', minimum: '0.8.0' },
+  { currentVersion: '1.0.0', minimum: undefined },
+  { currentVersion: null, minimum: '2.0.0' },
 ])(
-  'warns about compatibility for Dify $currentVersion and minimum $minimum without blocking installation',
-  async ({ currentVersion, minimum, warns }) => {
-    upload.mockResolvedValue({
-      ...uploadedPackage,
-      manifest: { ...manifest, meta: { version: '1.0.0', minimum_dify_version: minimum } },
-    })
-    renderInstaller(file, { accountProfileMeta: { currentVersion } })
-    await screen.findByText('plugin.installModal.readyToInstall')
-    await waitFor(() => expect(installButton()).toBeEnabled())
-    if (warns)
-      expect(screen.getByText(/plugin.difyVersionNotCompatible/)).toHaveTextContent('2.0.0')
-    else expect(screen.queryByText(/plugin.difyVersionNotCompatible/)).not.toBeInTheDocument()
+  'does not warn about compatibility for Dify $currentVersion and minimum $minimum',
+  async ({ currentVersion, minimum }) => {
+    await renderWithMinimumVersion(currentVersion, minimum)
+    expect(screen.queryByText(/plugin.difyVersionNotCompatible/)).not.toBeInTheDocument()
   },
 )

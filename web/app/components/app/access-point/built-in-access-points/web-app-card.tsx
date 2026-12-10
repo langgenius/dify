@@ -4,6 +4,7 @@ import type {
   AppDetailWithSite,
   AppSiteUpdatePayload,
 } from '@dify/contracts/api/console/apps/types.gen'
+import type { MutationFilters } from '@tanstack/react-query'
 import type { SelectorParam } from 'i18next'
 import type { PublishedWorkflow } from '../shared/utils'
 import type { AccessPointAvailability } from '@/app/components/base/access-point/status'
@@ -16,13 +17,22 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  createAlertDialogHandle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { useMutation } from '@tanstack/react-query'
+import {
+  skipToken,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
+import { isPlainObject } from 'es-toolkit/predicate'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AccessControl from '@/app/components/app/app-access-control'
+import { hasWhitelistSubjects } from '@/app/components/app/app-access-control/whitelist-subjects'
 import { CustomizeDialog } from '@/app/components/app/overview/customize'
 import { EmbeddedDialogContent } from '@/app/components/app/overview/embedded'
 import { SettingsDialog } from '@/app/components/app/overview/settings'
@@ -33,10 +43,6 @@ import { AccessPointUrl } from '@/app/components/base/access-point/url'
 import AppIcon from '@/app/components/base/app-icon'
 import { toast } from '@/app/notifications'
 import { AccessMode } from '@/models/access-control'
-import {
-  useAppWhiteListSubjects,
-  useGetUserCanAccessApp,
-} from '@/service/access-control/use-app-access-control'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { useAccessPointStatusLabel } from '../shared/use-access-point-status-label'
@@ -90,8 +96,9 @@ export function WebAppAccessPointCard({
     'navigation',
   ])
   const [showAccess, setShowAccess] = useState(false)
-  const [showRegenerate, setShowRegenerate] = useState(false)
+  const [regenerateDialog] = useState(() => createAlertDialogHandle())
   const [showWorkflowLaunch, setShowWorkflowLaunch] = useState(false)
+  const queryClient = useQueryClient()
   const toggleSiteMutation = useMutation(
     consoleQuery.apps.byAppId.siteEnable.post.mutationOptions({
       meta: { errorToast: false },
@@ -106,16 +113,25 @@ export function WebAppAccessPointCard({
       },
     }),
   )
-  const resetSiteAccessToken = useMutation(
-    consoleQuery.apps.byAppId.site.accessTokenReset.post.mutationOptions({
+  const resetSiteAccessTokenMutation = consoleQuery.apps.byAppId.site.accessTokenReset.post
+  const rotationFilter: MutationFilters = {
+    mutationKey: resetSiteAccessTokenMutation.mutationKey(),
+    exact: true,
+    predicate: ({ state: { variables } }) =>
+      isPlainObject(variables) && variables.params?.app_id === appInfo.id,
+  }
+  const regenerating = useIsMutating(rotationFilter) > 0
+  const { mutate: resetSiteAccessToken } = useMutation(
+    resetSiteAccessTokenMutation.mutationOptions({
       meta: { errorToast: false },
-      onSuccess: () => setShowRegenerate(false),
+      onSuccess: (_site, { params }) => {
+        if (params.app_id === appInfo.id) regenerateDialog.close()
+      },
       onError: (error) => {
         toast.error(
           getErrorMessage(error) ??
             t(($) => $['actionMsg.generatedUnsuccessfully'], { ns: 'common' }),
         )
-        setShowRegenerate(false)
       },
     }),
   )
@@ -131,29 +147,33 @@ export function WebAppAccessPointCard({
   const actionsAvailable = running && Boolean(webAppUrl) && !toggleSiteMutation.isPending
   const supportsEmbedded = appInfo.mode !== 'completion' && appInfo.mode !== 'workflow'
   const hiddenLaunchVariables = getHiddenStartInputs(workflow)
-  const { data: accessSubjects } = useAppWhiteListSubjects(
-    appInfo.id,
-    showAccessControl &&
-      canManageAccessPoint &&
-      appInfo.access_mode === AccessMode.SPECIFIC_GROUPS_MEMBERS,
+  const { data: hasAccessSubjects } = useQuery(
+    consoleQuery.enterprise.webAppAuth.getWebAppWhitelistSubjects.queryOptions({
+      input:
+        showAccessControl &&
+        canManageAccessPoint &&
+        appInfo.access_mode === AccessMode.SPECIFIC_GROUPS_MEMBERS
+          ? { query: { appId: appInfo.id } }
+          : skipToken,
+      select: hasWhitelistSubjects,
+    }),
   )
   const accessConfigured =
-    !accessSubjects ||
-    appInfo.access_mode !== AccessMode.SPECIFIC_GROUPS_MEMBERS ||
-    Boolean(accessSubjects?.groups?.length || accessSubjects?.members?.length)
-  const { data: userCanAccessApp, refetch: refetchUserCanAccessApp } = useGetUserCanAccessApp({
-    appId: appInfo.id,
-    enabled: showAccessControl,
-  })
+    appInfo.access_mode !== AccessMode.SPECIFIC_GROUPS_MEMBERS || hasAccessSubjects !== false
+  const { data: userCanAccessApp } = useQuery(
+    consoleQuery.enterprise.webAppAuth.isUserAllowedToAccessWebApp.queryOptions({
+      input: showAccessControl ? { query: { appId: appInfo.id } } : skipToken,
+    }),
+  )
   const noAccessPermission =
     showAccessControl &&
     (appInfo.access_mode === null ||
       (appInfo.access_mode !== AccessMode.EXTERNAL_MEMBERS && !userCanAccessApp?.result))
 
   const handleRegenerate = () => {
-    if (!canManageAccessPoint || resetSiteAccessToken.isPending) return
+    if (!canManageAccessPoint || !site || queryClient.isMutating(rotationFilter)) return
 
-    resetSiteAccessToken.mutate({ params: { app_id: appInfo.id } })
+    resetSiteAccessToken({ params: { app_id: appInfo.id } })
   }
 
   const handleEnabledChange = (enabled: boolean) => {
@@ -239,6 +259,7 @@ export function WebAppAccessPointCard({
           label={t(($) => $['agentDetail.access.webApp.accessUrl'], { ns: 'agentV2' })}
           value={webAppUrl}
           enabled={running}
+          copyDisabled={regenerating}
           loading={siteAvailability === 'loading'}
           unavailable={siteAvailability === 'unavailable'}
           unavailableLabel={t(($) => $['health.ENVIRONMENT_STATUS_FAILED'], {
@@ -251,13 +272,13 @@ export function WebAppAccessPointCard({
           openDisabledReason={
             noAccessPermission ? t(($) => $.noAccessPermission, { ns: 'app' }) : undefined
           }
-          openUrl={actionsAvailable && !noAccessPermission ? webAppUrl : undefined}
+          openUrl={actionsAvailable && !noAccessPermission && !regenerating ? webAppUrl : undefined}
           regenerateLabel={t(($) => $['overview.appInfo.regenerate'], {
             ns: 'appOverview',
           })}
           regenerateDisabled={!site || !canManageAccessPoint}
-          regenerating={resetSiteAccessToken.isPending}
-          onRegenerate={() => setShowRegenerate(true)}
+          regenerateDialogHandle={regenerateDialog}
+          regenerating={regenerating}
         />
         {showAccessControl &&
           (siteAvailability === 'available' && appInfo.access_mode !== null ? (
@@ -277,10 +298,7 @@ export function WebAppAccessPointCard({
         <AccessControl
           app={appInfo}
           onClose={() => setShowAccess(false)}
-          onConfirm={async () => {
-            await refetchUserCanAccessApp()
-            setShowAccess(false)
-          }}
+          onConfirm={() => setShowAccess(false)}
         />
       )}
       <WorkflowLaunchDialog
@@ -290,7 +308,19 @@ export function WebAppAccessPointCard({
         targetUrl={webAppUrl}
         onOpenChange={setShowWorkflowLaunch}
       />
-      <AlertDialog open={showRegenerate} onOpenChange={(open) => !open && setShowRegenerate(false)}>
+      <AlertDialog
+        key={appInfo.id}
+        handle={regenerateDialog}
+        onOpenChange={(open, eventDetails) => {
+          if (
+            !open &&
+            eventDetails.reason !== 'imperative-action' &&
+            (regenerating || queryClient.isMutating(rotationFilter) > 0)
+          ) {
+            eventDetails.cancel()
+          }
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
@@ -301,13 +331,10 @@ export function WebAppAccessPointCard({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancelButton>
+            <AlertDialogCancelButton disabled={regenerating}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              disabled={resetSiteAccessToken.isPending}
-              onClick={handleRegenerate}
-            >
+            <AlertDialogConfirmButton loading={regenerating} onClick={handleRegenerate}>
               {t(($) => $['operation.confirm'], { ns: 'common' })}
             </AlertDialogConfirmButton>
           </AlertDialogFooter>

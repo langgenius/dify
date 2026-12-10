@@ -1,0 +1,78 @@
+---
+title: Textarea
+description: A multiline text input with three sizes that integrates with Field.
+---
+
+import { TextareaAutoHeightDemo } from './demos/auto-height'
+import { TextareaHeroDemo } from './demos/hero'
+import { TextareaSizesDemo } from './demos/sizes'
+import { TextareaStatesDemo } from './demos/states'
+import { TextareaValidationDemo } from './demos/validation'
+
+<Demo preview={<TextareaHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Textarea` for free text that spans several lines, such as descriptions, prompts and notes. A single line of text uses `Input`.
+- Put the textarea in a [`Field`](/components/field) with a `FieldLabel`, and add `FieldDescription` and `FieldError` where they help. Do not use `placeholder` as the label.
+- Match `size` to the surrounding controls. `medium` is the default.
+- The textarea keeps a minimum height; set `rows` only for a taller starting height. Content past the height scrolls.
+- Control the value with both `value` and `onValueChange`; otherwise pass `defaultValue`. `onValueChange` receives the string value, not the change event.
+- `Textarea` renders no character counter. `maxLength` limits the input natively. State the limit in the `FieldDescription`, and keep a visible count outside it so the count is not read with the description.
+- Textareas that save together belong in a real form boundary: [`Form`](/components/form) or a native `<form>`, with a `Button` of `type="submit"`.
+
+## Anatomy
+
+```tsx
+import { Field, FieldDescription, FieldError, FieldLabel } from '@langgenius/dify-ui/field'
+import { Textarea } from '@langgenius/dify-ui/textarea'
+```
+
+```tsx
+<Field>
+  <FieldLabel />
+  <Textarea />
+  <FieldDescription />
+  <FieldError />
+</Field>
+```
+
+## Examples
+
+### Sizes
+
+`small`, `medium` and `large` set the padding, radius and text size together.
+
+<Demo preview={<TextareaSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
+
+### States
+
+Set `invalid` on the `Field` when application code owns the validity, and render `<FieldError match>` while it is invalid; typing at least 20 characters clears the error. A read-only textarea stays focusable so its value can be selected and copied; a disabled one leaves the tab order and is not submitted.
+
+<Demo preview={<TextareaStatesDemo />}>
+  <include meta='title="states.tsx"'>./demos/states.tsx</include>
+</Demo>
+
+### Validation in a form
+
+`required` and `minLength` drive the matching `FieldError` messages. Submit the empty form to see them.
+
+<Demo preview={<TextareaValidationDemo />}>
+  <include meta='title="validation.tsx"'>./demos/validation.tsx</include>
+</Demo>
+
+### Auto height and character count
+
+The `field-sizing-content` utility lets the textarea grow with its content up to `max-h-40`, then scroll. Browsers without `field-sizing` keep the fixed height. The description states the limit that `maxLength` enforces; the running count sits next to it as plain text, outside the description, so screen readers do not read it with the description or announce it on every keystroke.
+
+<Demo preview={<TextareaAutoHeightDemo />}>
+  <include meta='title="auto-height.tsx"'>./demos/auto-height.tsx</include>
+</Demo>
+
+## API reference
+
+<ApiReference module="textarea" />

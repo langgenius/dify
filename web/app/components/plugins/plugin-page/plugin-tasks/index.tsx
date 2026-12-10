@@ -35,7 +35,7 @@ const PluginTasks = ({ animatedSlot = false, anchor }: PluginTasksProps) => {
     isSuccess,
     isFailed,
     handleClearErrorPlugin,
-  } = usePluginTaskStatus()
+  } = usePluginTaskStatus(open)
   const { getIconUrl } = useGetIcon()
   const hasPluginTasks = totalPluginsLength > 0
   const canOpenPopover =

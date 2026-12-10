@@ -13,6 +13,7 @@ from flask import request
 from flask_restx import Resource
 
 from controllers.common.human_input_v2_contracts import (
+    FormAccessRequestPayload,
     FormAccessRequestResponse,
     FormDefinitionResponse,
     FormSubmitResponse,
@@ -52,7 +53,7 @@ from services.human_input_v2.submission_service import (
     HumanInputSubmissionService,
 )
 
-register_schema_models(web_ns, HumanInputV2FormSubmitRequest)
+register_schema_models(web_ns, FormAccessRequestPayload, HumanInputV2FormSubmitRequest)
 register_response_schema_models(
     web_ns,
     FormAccessRequestResponse,
@@ -174,10 +175,14 @@ class FormAccessRequestApi(Resource):
         HumanInputAccessDeliveryError,
         HumanInputV2UnavailableError,
     )
+    @web_ns.expect(web_ns.models[FormAccessRequestPayload.__name__], validate=False)
+    @web_ns.doc(params={"payload": {"required": False}}, responses={422: "Invalid request body"})
     @web_ns.response(200, "Success", web_ns.models[FormAccessRequestResponse.__name__])
-    def post(self, form_token: str):
+    @model_validate(FormAccessRequestPayload)
+    def post(self, payload: FormAccessRequestPayload, form_token: str):
+        """Issue email proof in the page's language, or English when the locale is omitted."""
         try:
-            challenge = build_email_otp_service().request_access(
+            challenge = build_email_otp_service(language_code=payload.language or "en-US").request_access(
                 form_token, ip_address=extract_remote_ip(request) or None
             )
         except EmailOtpError as error:

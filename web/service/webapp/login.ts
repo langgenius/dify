@@ -1,9 +1,9 @@
-import { parseWebAppAddress, removeWebAppBasePath } from '../webapp-address'
+import { parseWebAppAddress, removeWebAppBasePath } from '@/service/webapp-address'
 import {
   captureWebAppAuthSession,
   setWebAppPassport,
   startWebAppAccountSession,
-} from '../webapp-auth'
+} from '@/service/webapp-auth'
 import { webAppClient } from './index'
 import {
   createWebAppLoginProof,

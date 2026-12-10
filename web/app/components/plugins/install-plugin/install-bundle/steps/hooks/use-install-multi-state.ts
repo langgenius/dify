@@ -10,12 +10,17 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
 import { pluginInstallLimit } from '@/app/components/plugins/install-plugin/hooks/use-install-plugin-limit'
+import {
+  getMarketplaceReleaseIcons,
+  pluginManifestToCardPluginProps,
+} from '@/app/components/plugins/install-plugin/utils'
 import { toPluginCard } from '@/app/components/plugins/marketplace/plugin-card-adapter'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { marketplacePluginsByInfoQueryOptions } from '@/service/plugin-list-queries'
 
 type UseInstallMultiStateParams = {
   allPlugins: Dependency[]
+  isFromMarketPlace?: boolean
 }
 
 type MarketplacePluginInfo = {
@@ -64,20 +69,28 @@ function getMarketplacePluginInfo(
   }
 }
 
-function initPluginsFromDependencies(allPlugins: Dependency[]): (Plugin | undefined)[] {
+function initPluginsFromDependencies(
+  allPlugins: Dependency[],
+  isFromMarketPlace: boolean,
+): (Plugin | undefined)[] {
   if (!allPlugins.some((d) => d.type === 'package')) return []
 
   return allPlugins.map((d) => {
     if (d.type !== 'package') return undefined
     const { manifest, unique_identifier } = (d as PackageDependency).value
+    const plugin = pluginManifestToCardPluginProps(manifest)
     return {
-      ...manifest,
+      ...plugin,
       plugin_id: unique_identifier,
-    } as unknown as Plugin
+      ...(isFromMarketPlace && getMarketplaceReleaseIcons(plugin)),
+    }
   })
 }
 
-export function useInstallMultiState({ allPlugins }: UseInstallMultiStateParams) {
+export function useInstallMultiState({
+  allPlugins,
+  isFromMarketPlace = false,
+}: UseInstallMultiStateParams) {
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
 
   // Marketplace plugins filtering and index mapping
@@ -133,23 +146,35 @@ export function useInstallMultiState({ allPlugins }: UseInstallMultiStateParams)
     // Process "by ID" response
     if (!isFetchingById && infoGetById?.data.list) {
       const payloads = infoGetById.data.list
-      const pluginById = new Map(payloads.map((item) => [item.plugin.plugin_id, item.plugin]))
-
-      marketplaceRequests.forEach((request, requestIndex) => {
-        const pluginId = (
+      const releaseIds = payloads.flatMap(({ version }) =>
+        version?.unique_identifier ? [version.unique_identifier] : [],
+      )
+      marketplaceRequests.forEach((request) => {
+        const { organization, plugin, version } = request.info
+        const pluginId = `${organization}/${plugin}`
+        const requestedId =
           request.dependency.value.marketplace_plugin_unique_identifier ||
           request.dependency.value.plugin_unique_identifier
-        )?.split(':')[0]
-        const pluginInfo =
-          (pluginId ? pluginById.get(pluginId) : undefined) || payloads[requestIndex]?.plugin
-
-        if (pluginInfo) {
+        const row = payloads.find((entry) => entry.plugin.plugin_id === pluginId)
+        const matchesRequest = (id: string) => {
+          if (requestedId?.includes('@')) return id === requestedId
+          if (!version) return id === row?.plugin.latest_package_identifier
+          return id.split('@')[0] === `${pluginId}:${version}`
+        }
+        let identifier = releaseIds.find(matchesRequest)
+        if (row && !identifier && !row.version?.unique_identifier) {
+          const latest = row.plugin.latest_package_identifier
+          if (latest && matchesRequest(latest)) identifier = latest
+          else if (requestedId?.includes('@')) identifier = requestedId
+        }
+        if (row && identifier) {
           pluginMap.set(
             request.dslIndex,
             toPluginCard({
-              ...pluginInfo,
+              ...row.plugin,
               from: request.dependency.type,
-              version: pluginInfo.version || pluginInfo.latest_version,
+              plugin_unique_identifier: identifier,
+              version: version || row.plugin.version || row.plugin.latest_version,
             }),
           )
         } else {
@@ -177,7 +202,7 @@ export function useInstallMultiState({ allPlugins }: UseInstallMultiStateParams)
 
   // Merge all plugin sources into a single array
   const plugins = useMemo(() => {
-    const initial = initPluginsFromDependencies(allPlugins)
+    const initial = initPluginsFromDependencies(allPlugins, isFromMarketPlace)
     const result: (Plugin | undefined)[] = allPlugins.map((_, i) => initial[i])
     marketplacePluginMap.forEach((plugin, index) => {
       result[index] = plugin
@@ -186,7 +211,7 @@ export function useInstallMultiState({ allPlugins }: UseInstallMultiStateParams)
       result[index] = plugin
     })
     return result
-  }, [allPlugins, marketplacePluginMap, githubPluginMap])
+  }, [allPlugins, marketplacePluginMap, githubPluginMap, isFromMarketPlace])
 
   // Merge all error sources
   const errorIndexes = useMemo(() => {

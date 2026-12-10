@@ -169,6 +169,8 @@ def test_array_of_files_validates_per_item_file_ref() -> None:
     assert not ok.has_failures
     assert cross_tenant.failures[0].reason is not None
     assert "not accessible" in cross_tenant.failures[0].reason
+    assert denied_reference not in cross_tenant.failures[0].reason
+    assert "t-1" not in cross_tenant.failures[0].reason
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -303,7 +305,7 @@ def test_file_ref_rejects_legacy_id_only_shape() -> None:
     [
         ("not-a-list", "expected array, got str"),
         (123, "expected canonical file mapping object, got int"),
-        ({"transfer_method": "unsupported", "reference": "x"}, "unsupported file transfer_method 'unsupported'"),
+        ({"transfer_method": "unsupported", "reference": "x"}, "unsupported file transfer_method"),
         ({"transfer_method": "remote_url", "url": ""}, "remote_url file mapping missing url"),
     ],
 )
@@ -340,14 +342,15 @@ def test_file_ref_rejects_extra_rich_descriptor_fields() -> None:
             "r": {
                 "transfer_method": "tool_file",
                 "reference": reference,
-                "filename": "report.pdf",
+                "sensitive-extra-field": "report.pdf",
             }
         },
         tenant_id="t-1",
     )
 
     assert outcome.has_failures
-    assert "unexpected filename" in (outcome.failures[0].reason or "")
+    assert "unexpected fields" in (outcome.failures[0].reason or "")
+    assert "sensitive-extra-field" not in (outcome.failures[0].reason or "")
 
 
 def test_file_ref_rejects_non_canonical_reference() -> None:

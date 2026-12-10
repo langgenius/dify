@@ -9,10 +9,12 @@ import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Input } from '@langgenius/dify-ui/input'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
+import PluginIdentityIcon, {
+  PluginIdentityArtwork,
+} from '@/app/components/plugins/marketplace/plugin-identity-icon'
 import Link from '@/next/link'
 import { NEW_KNOWLEDGE_SOURCE_NAME_MAX_LENGTH } from './source-draft'
 import { SyncPolicyField } from './sync-policy-field'
@@ -40,9 +42,7 @@ export function SourceTypeSelector({
 
   return (
     <Fieldset disabled={disabled}>
-      <FieldsetLegend
-        className={cn('py-0 system-sm-medium', appearance === 'embedded' ? 'mb-1.25' : 'mb-1.5')}
-      >
+      <FieldsetLegend className={appearance === 'embedded' ? 'mb-1.25' : 'mb-1.5'}>
         {t(($) => $.sourceTypeLabel, { ns: 'knowledgeSources' })}
       </FieldsetLegend>
       <RadioGroup<NewKnowledgeSourceType>
@@ -59,7 +59,7 @@ export function SourceTypeSelector({
             className={cn(
               'relative flex items-center justify-center gap-1.5 rounded-md system-xs-medium text-text-tertiary outline-hidden data-disabled:cursor-not-allowed',
               appearance === 'embedded' ? 'min-h-7 px-2' : 'h-7',
-              'hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+              'hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
               appearance === 'embedded'
                 ? 'data-checked:bg-components-option-card-option-selected-bg data-checked:text-text-primary data-checked:shadow-xs data-disabled:opacity-60'
                 : 'data-checked:bg-background-default data-checked:text-text-primary data-checked:shadow-xs',
@@ -114,7 +114,7 @@ export function SourceProviderRadioGroup<T extends string>({
             'relative flex items-center justify-center gap-1.5 rounded-lg border border-divider-subtle system-xs-medium text-text-secondary outline-hidden',
             size === 'medium' ? 'h-8.5 px-2.5' : 'h-7.5 px-3',
             surface === 'default' && 'bg-background-default',
-            'hover:bg-state-base-hover focus-visible:ring-2 focus-visible:ring-state-accent-solid',
+            'hover:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             'data-checked:border-[1.5px] data-checked:border-components-option-card-option-selected-border data-checked:bg-components-option-card-option-selected-bg data-checked:text-text-primary',
             'data-disabled:cursor-not-allowed data-disabled:opacity-60',
           )}
@@ -153,49 +153,44 @@ type SourceProviderIconValue =
   | InstalledSourceProviderOption['datasource']['identity']['icon']
   | InstalledSourceProviderOption['plugin']['declaration']['identity']['icon']
 
-function SourceProviderImage({
-  className,
-  fallbackIcon,
-  src,
-}: {
-  className?: string
-  fallbackIcon: string
-  src: string
-}) {
-  const [failed, setFailed] = useState(false)
-
-  if (failed) return <span aria-hidden className={cn(fallbackIcon, 'size-4 shrink-0', className)} />
-
-  return (
-    <img
-      aria-hidden
-      alt=""
-      className={cn('size-4 shrink-0 object-contain', className)}
-      src={src}
-      onError={() => setFailed(true)}
-    />
-  )
-}
-
 export function SourceProviderIcon({
   className,
+  framed = true,
   fallbackIcon,
   icon,
 }: {
   className?: string
+  framed?: boolean
   fallbackIcon: string
   icon?: SourceProviderIconValue
 }) {
   const { getIconUrl } = useGetIcon()
 
+  const fallback = (
+    <span
+      aria-hidden
+      className={cn(
+        fallbackIcon,
+        'size-4 shrink-0 forced-colors:text-[CanvasText] forced-colors:forced-color-adjust-none',
+        className,
+      )}
+    />
+  )
   if (typeof icon === 'string' && icon) {
     const src = /^[a-z][a-z\d+.-]*:/i.test(icon) || icon.startsWith('/') ? icon : getIconUrl(icon)
-    return (
-      <SourceProviderImage key={src} className={className} fallbackIcon={fallbackIcon} src={src} />
+    return framed ? (
+      <PluginIdentityIcon size={16} className={className} fallback={fallback} src={src} />
+    ) : (
+      <PluginIdentityArtwork
+        size={16}
+        className={cn('size-4 shrink-0', className)}
+        fallback={fallback}
+        src={src}
+      />
     )
   }
 
-  return <span aria-hidden className={cn(fallbackIcon, 'size-4 shrink-0', className)} />
+  return fallback
 }
 
 export function SourceProviderSelector({
@@ -225,9 +220,7 @@ export function SourceProviderSelector({
           appearance === 'embedded' ? 'mb-2' : 'mb-1.5',
         )}
       >
-        <FieldsetLegend className="py-0 system-sm-medium">
-          {t(($) => $.providerLabel)}
-        </FieldsetLegend>
+        <FieldsetLegend>{t(($) => $.providerLabel)}</FieldsetLegend>
         <Link
           aria-disabled={disabled || undefined}
           className={cn(

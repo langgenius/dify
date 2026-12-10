@@ -18,29 +18,26 @@ import type {
   RenderResult,
 } from '@testing-library/react'
 import type { ReactElement, ReactNode } from 'react'
+import type { DeepPartial } from './system-features'
 import type { UserProfileWithMeta } from '@/features/account-profile/client'
-import type { DeepPartial } from '@/test/console/system-features'
 import { noop } from '@tanstack/react-query'
 import { render, renderHook } from '@testing-library/react'
 import { consoleQuery } from '@/service/console'
-import { ensureAccountProfileQuery, seedAccountProfileQuery } from '@/test/console/account-profile'
+import { createTestQueryClient } from '@/test/query-client'
+import { ensureAccountProfileQuery, seedAccountProfileQuery } from './account-profile'
 import {
   currentWorkspaceQueryKey,
   ensureCurrentWorkspaceQuery,
   seedCurrentWorkspaceQuery,
-} from '@/test/console/current-workspace'
-import { createFeaturesFixture } from '@/test/console/features-fixture'
-import { consoleQueryKey } from '@/test/console/operation-hooks'
-import { createQueryClientWrapper } from '@/test/console/query-client'
-import {
-  createSystemFeaturesFixture,
-  createSystemFeaturesLicenseFixture,
-} from '@/test/console/system-features'
+} from './current-workspace'
+import { createFeaturesFixture } from './features-fixture'
+import { consoleQueryKey } from './operation-hooks'
+import { createQueryClientWrapper } from './query-client'
+import { createSystemFeaturesFixture, createSystemFeaturesLicenseFixture } from './system-features'
 import {
   ensureWorkspacePermissionsQuery,
   seedWorkspacePermissionsQuery,
-} from '@/test/console/workspace-permissions'
-import { createTestQueryClient } from '@/test/query-client'
+} from './workspace-permissions'
 
 type QueryKeyProvider = {
   queryKey: () => readonly unknown[]
@@ -115,8 +112,8 @@ export const seedSystemFeatures = (
   overrides: DeepPartial<GetSystemFeaturesResponse> = {},
 ): GetSystemFeaturesResponse => {
   const data = createSystemFeaturesFixture(overrides)
-  const queryKey = consoleQuery.systemFeatures.get.queryKey() as readonly unknown[]
-  queryClient.setQueryData<GetSystemFeaturesResponse>(queryKey, data)
+  const queryKey = consoleQuery.systemFeatures.get.queryKey()
+  queryClient.setQueryData(queryKey, data)
   return data
 }
 
@@ -126,7 +123,7 @@ export const seedSystemFeaturesLicense = (
 ): GetSystemFeaturesLicenseResponse => {
   const data = createSystemFeaturesLicenseFixture(overrides)
   const queryKey = consoleQuery.systemFeatures.license.get.queryOptions().queryKey
-  queryClient.setQueryData<GetSystemFeaturesLicenseResponse>(queryKey, data)
+  queryClient.setQueryData(queryKey, data)
   return data
 }
 
@@ -154,6 +151,7 @@ const communityFeatures = {
   documents_upload_quota: { size: 0, limit: 0 },
   trigger_event: { usage: 0, limit: -1, reset_date: -1 },
   api_rate_limit: { usage: 0, limit: -1, reset_date: -1 },
+  app_runs: { usage: 0, limit: -1, reset_date: -1 },
 } satisfies DeepPartial<GetFeaturesResponse>
 
 export const seedFeatures = (
@@ -180,7 +178,7 @@ export const seedKnowledgeFsFeatures = (
 
 const ensureSystemFeatures = (queryClient: QueryClient) => {
   const queryKey = consoleQuery.systemFeatures.get.queryKey()
-  const existingSystemFeatures = queryClient.getQueryData<GetSystemFeaturesResponse>(queryKey)
+  const existingSystemFeatures = queryClient.getQueryData(queryKey)
   if (existingSystemFeatures === undefined) return seedSystemFeatures(queryClient)
 
   return existingSystemFeatures
@@ -266,12 +264,37 @@ export const createConsoleQueryWrapper = (
       seedAccountProfileQuery(queryClient, options.accountProfile, options.accountProfileMeta)
     else ensureAccountProfileQuery(queryClient, { timezone: 'UTC' }, options.accountProfileMeta)
   }
-  if (options.features) seedFeatures(queryClient, options.features)
-  else if (
+  const systemFeatures =
+    options.systemFeatures === null
+      ? null
+      : options.systemFeatures
+        ? seedSystemFeatures(queryClient, options.systemFeatures)
+        : ensureSystemFeatures(queryClient)
+  if (options.systemFeatures === null) seedPendingSystemFeatures(queryClient)
+  const cloudWorkflowMaxTreeDepth =
+    systemFeatures?.deployment_edition === 'CLOUD'
+      ? (options.features?.billing?.subscription?.plan ?? 'sandbox') === 'sandbox'
+        ? 30
+        : 100
+      : undefined
+  if (options.features) {
+    seedFeatures(
+      queryClient,
+      cloudWorkflowMaxTreeDepth !== undefined
+        ? { workflow_max_tree_depth: cloudWorkflowMaxTreeDepth, ...options.features }
+        : options.features,
+    )
+  } else if (
     options.features === undefined &&
     queryClient.getQueryState(consoleQuery.features.get.queryKey()) === undefined
-  )
-    seedFeatures(queryClient, communityFeatures)
+  ) {
+    seedFeatures(
+      queryClient,
+      cloudWorkflowMaxTreeDepth !== undefined
+        ? { ...communityFeatures, workflow_max_tree_depth: cloudWorkflowMaxTreeDepth }
+        : communityFeatures,
+    )
+  }
   if (options.knowledgeFsFeatures !== null) {
     const queryKey = getKnowledgeFsFeaturesQueryKey()
     if (options.knowledgeFsFeatures)
@@ -290,13 +313,6 @@ export const createConsoleQueryWrapper = (
       seedWorkspacePermissionsQuery(queryClient, options.workspacePermissionKeys)
     else ensureWorkspacePermissionsQuery(queryClient)
   }
-  const systemFeatures =
-    options.systemFeatures === null
-      ? null
-      : options.systemFeatures
-        ? seedSystemFeatures(queryClient, options.systemFeatures)
-        : ensureSystemFeatures(queryClient)
-  if (options.systemFeatures === null) seedPendingSystemFeatures(queryClient)
   if (options.trialModels !== null) {
     if (options.trialModels) seedTrialModels(queryClient, options.trialModels)
     else ensureTrialModels(queryClient)
