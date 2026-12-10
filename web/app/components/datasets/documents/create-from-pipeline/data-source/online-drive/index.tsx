@@ -226,7 +226,7 @@ const OnlineDrive = ({
   )
 
   const handleSetting = useCallback(() => {
-    setSettingsDestination('data-source')
+    void setSettingsDestination('data-source')
   }, [setSettingsDestination])
 
   return (

@@ -266,7 +266,7 @@ export class AudioPlayer {
       this.isLoadData = true
       if (this.mediaSource) this.requestPlayback(true)
       else if (this.isAudioContextPaused()) void this.audioContext.resume().catch(() => {})
-      this.loadAudio()
+      void this.loadAudio()
     }
   }
 

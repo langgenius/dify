@@ -78,7 +78,7 @@ const FireCrawl = ({
   }, [])
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const handleSetting = useCallback(() => {
-    setSettingsDestination('data-source')
+    void setSettingsDestination('data-source')
   }, [setSettingsDestination])
   const checkValid = useCallback(
     (url: string) => {

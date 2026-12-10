@@ -80,7 +80,7 @@ const AppsContent = () => {
       {
         onCompleted: (response) => {
           if (response.app_mode)
-            trackCreateApp({
+            void trackCreateApp({
               source: 'external',
               templateId: templateId || undefined,
               appMode: response.app_mode,

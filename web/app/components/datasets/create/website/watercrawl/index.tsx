@@ -58,7 +58,7 @@ const WaterCrawl = ({
   const controlFoldOptions = STEP_CONTROL_FOLD_OPTIONS[step]
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const handleSetting = useCallback(() => {
-    setSettingsDestination('data-source')
+    void setSettingsDestination('data-source')
   }, [setSettingsDestination])
   const checkValid = useCallback(
     (url: string) => {

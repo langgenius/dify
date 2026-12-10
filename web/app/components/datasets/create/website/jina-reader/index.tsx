@@ -54,7 +54,7 @@ const JinaReader = ({
   const [controlFoldOptions, setControlFoldOptions] = useState<number>(0)
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
   const handleSetting = useCallback(() => {
-    setSettingsDestination('data-source')
+    void setSettingsDestination('data-source')
   }, [setSettingsDestination])
   const checkValid = useCallback(
     (url: string) => {

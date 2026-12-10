@@ -776,9 +776,6 @@
     "react/refs": {
       "count": 3
     },
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -818,11 +815,6 @@
   },
   "web/app/components/base/analytics-consent/console-analytics-runtime.tsx": {
     "dify/feature-boundary": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/audio-btn/audio.ts": {
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },
@@ -1290,9 +1282,6 @@
       "count": 1
     },
     "react/jsx-no-useless-fragment": {
-      "count": 1
-    },
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },
@@ -1935,9 +1924,6 @@
     "typescript/no-explicit-any": {
       "count": 5
     },
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -1949,9 +1935,6 @@
   },
   "web/app/components/datasets/create/website/index.tsx": {
     "eslint-react/use-state": {
-      "count": 1
-    },
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },
@@ -1967,9 +1950,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 3
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     },
     "typescript/no-misused-promises": {
       "count": 1
@@ -1992,9 +1972,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 4
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     },
     "typescript/no-misused-promises": {
       "count": 1
@@ -2047,9 +2024,6 @@
       "count": 1
     },
     "react/exhaustive-effect-dependencies": {
-      "count": 1
-    },
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },

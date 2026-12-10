@@ -65,7 +65,7 @@ const Website = ({
   )
 
   const handleOnConfig = useCallback(() => {
-    setSettingsDestination('data-source')
+    void setSettingsDestination('data-source')
   }, [setSettingsDestination])
 
   const source = availableProviders.find((source) => source.provider === selectedProvider)

@@ -89,7 +89,7 @@ const ModerationSettingModal = ({ data, onSave }: ModerationSettingModalProps) =
     [],
   )
   const handleOpenSettingsModal = () => {
-    setSettingsDestination('provider')
+    void setSettingsDestination('provider')
   }
   const { data: codeBasedExtensionList } = useQuery(codeBasedExtensionsQueryOptions('moderation'))
   const openaiProvider = modelProviders?.data.find(
