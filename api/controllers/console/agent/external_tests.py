@@ -15,7 +15,7 @@ from werkzeug.exceptions import BadRequest, Conflict, Forbidden, Gone, NotFound
 
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import ConsoleTargetPolicy, console_account_admission
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import dump_response
@@ -229,7 +229,7 @@ class ExternalAgentTestApi(Resource):
     @console_ns.response(
         202, "Accepted explicit saved-configuration test", console_ns.models[ExternalTestStatusResponse.__name__]
     )
-    @console_account_admission()
+    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
     def post(self, context: RequestContext, agent_id: UUID):
         require_external_execution()
         payload = ExternalTestPayload.model_validate(request.get_json())
@@ -251,7 +251,7 @@ class ExternalAgentTestApi(Resource):
 @console_ns.route("/external-agents/<uuid:agent_id>/tests/<uuid:invocation_id>")
 class ExternalAgentTestResultApi(Resource):
     @console_ns.response(200, "Current test result", console_ns.models[ExternalTestStatusResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
     def get(self, context: RequestContext, agent_id: UUID, invocation_id: UUID):
         result = _call(
             lambda: application_services().external_agents.tests.result(
@@ -264,7 +264,7 @@ class ExternalAgentTestResultApi(Resource):
 @console_ns.route("/external-agents/<uuid:agent_id>/tests/<uuid:invocation_id>/cancel")
 class ExternalAgentTestCancelApi(Resource):
     @console_ns.response(202, "Cancellation requested", console_ns.models[ExternalTestCancelResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
     def post(self, context: RequestContext, agent_id: UUID, invocation_id: UUID):
         services = application_services().external_agents
         _call(lambda: services.tests.cancel(context, agent_id=str(agent_id), invocation_id=str(invocation_id)))
@@ -289,7 +289,7 @@ class ExternalAgentTestFileApi(Resource):
         },
     )
     @console_ns.response(201, "Temporary owned test input", console_ns.models[ExternalTestFileResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
     def post(self, context: RequestContext, agent_id: UUID):
         require_external_execution()
         if len(request.files) != 1 or "file" not in request.files:
@@ -327,7 +327,7 @@ class ExternalAgentTestFileApi(Resource):
 class ExternalAgentTestPasteLinkApi(Resource):
     @console_ns.expect(console_ns.models[ExternalPasteLinkPayload.__name__])
     @console_ns.response(201, "Fetched owned temporary copy", console_ns.models[ExternalTestFileResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
     def post(self, context: RequestContext, agent_id: UUID):
         require_external_execution()
         payload = ExternalPasteLinkPayload.model_validate(request.get_json())
@@ -356,7 +356,7 @@ class ExternalAgentTestInputFileAccessApi(Resource):
     @console_ns.response(
         200, "Fresh scoped URL for a live owned Test input", console_ns.models[ExternalTestFileAccessResponse.__name__]
     )
-    @console_account_admission()
+    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
     def get(self, context: RequestContext, agent_id: UUID, lease_id: UUID):
         """Refresh from the exact input lease and current page/generation, never just file ID."""
         query = ExternalTestFileAccessQuery.model_validate(request.args.to_dict(flat=True))
@@ -376,7 +376,7 @@ class ExternalAgentTestOutputFileAccessApi(Resource):
         "Fresh scoped URL for this exact published Test output",
         console_ns.models[ExternalTestFileAccessResponse.__name__],
     )
-    @console_account_admission()
+    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
     def get(self, context: RequestContext, agent_id: UUID, invocation_id: UUID, file_id: UUID):
         """Refresh only an owned current result's live committed published file."""
         query = ExternalTestFileAccessQuery.model_validate(request.args.to_dict(flat=True))
@@ -395,7 +395,7 @@ class ExternalAgentTestOutputFileAccessApi(Resource):
 @console_ns.route("/external-agents/<uuid:agent_id>/test-files/<uuid:lease_id>")
 class ExternalAgentTestFileReleaseApi(Resource):
     @console_ns.response(204, "Owned unsubmitted input cleared; admitted input remains intact")
-    @console_account_admission()
+    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
     def delete(self, context: RequestContext, agent_id: UUID, lease_id: UUID):
         _call(
             lambda: application_services().external_agents.tests.release_file(

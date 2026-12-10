@@ -12,7 +12,7 @@ from werkzeug.exceptions import BadRequest, Conflict, Forbidden, Gone, NotFound
 
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import ConsoleTargetPolicy, console_account_admission
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import dump_response
@@ -215,7 +215,7 @@ class ExternalAgentMonitoringApi(Resource):
         "Production dispatch metrics under one authorized scope",
         console_ns.models[ExternalMonitoringResponse.__name__],
     )
-    @console_account_admission()
+    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
     def get(self, context: RequestContext, agent_id: UUID):
         query = MonitoringQuery.model_validate(request.args.to_dict(flat=True))
         result = _call(
@@ -265,7 +265,7 @@ class ExternalAgentTracingProviderOverviewApi(Resource):
         "Owner-only configured provider states without configuration values or secrets",
         console_ns.models[ExternalTracingProviderOverviewResponse.__name__],
     )
-    @console_account_admission()
+    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
     def get(self, context: RequestContext, agent_id: UUID):
         result = _call(lambda: application_services().external_agents.tracing_configs.overview(context, str(agent_id)))
         return dump_response(ExternalTracingProviderOverviewResponse, result)
@@ -279,7 +279,7 @@ class ExternalAgentTracingConfigApi(Resource):
         "Write-only-secret external asset target",
         console_ns.models[ExternalTracingConfigEnvelopeResponse.__name__],
     )
-    @console_account_admission()
+    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
     def get(self, context: RequestContext, agent_id: UUID, provider: str):
         result = _call(
             lambda: application_services().external_agents.tracing_configs.get(context, str(agent_id), provider)
@@ -293,7 +293,7 @@ class ExternalAgentTracingConfigApi(Resource):
         "Verified target saved under owner and revision checks",
         console_ns.models[ExternalTracingConfigurationResponse.__name__],
     )
-    @console_account_admission()
+    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
     def put(self, context: RequestContext, agent_id: UUID, provider: str):
         payload = ExternalTracingConfigPayload.model_validate(console_ns.payload or {})
         result = _call(
@@ -307,7 +307,7 @@ class ExternalAgentTracingConfigApi(Resource):
         "delete_external_agent_tracing_config", params=query_params_from_model(ExternalTracingRevisionQuery)
     )
     @console_ns.response(204, "Current external target configuration removed")
-    @console_account_admission()
+    @console_account_admission(target_policy=ConsoleTargetPolicy.EXTERNAL_AGENT)
     def delete(self, context: RequestContext, agent_id: UUID, provider: str):
         query = ExternalTracingRevisionQuery.model_validate(request.args.to_dict(flat=True))
         _call(

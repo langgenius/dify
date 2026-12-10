@@ -111,6 +111,7 @@ class ConsoleTargetPolicy(StrEnum):
     WORKSPACE_USE = auto()
     CATALOG_USE = auto()
     EXPORT_OR_DELETE = auto()
+    EXTERNAL_AGENT = auto()
 
 
 def console_account_admission[T, **P, R](
@@ -137,7 +138,8 @@ def console_account_admission[T, **P, R](
     initialization, edition, license, feature and billing/rate-limit checks, role/RBAC
     checks, then context construction. Named App/Agent targets are checked after
     authorization. Catalog handlers check the actual owning workspace in trial/preview admission.
-    Only management export and deletion may admit a disabled target;
+    External Agent endpoints check asset access without an Apps quota lookup.
+    Only management export and deletion may admit a quota-disabled target;
     that exception never changes identity, role, or resource permission checks.
 
     With ``require_active_workspace=False`` an account without a current workspace is admitted
