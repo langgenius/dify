@@ -326,6 +326,38 @@ function AgentRosterInlineConfigureDialog({
   )
 }
 
+type PanelTriggerProps = {
+  name: string
+  onClick?: () => void
+  isLoading: boolean
+  agentContent: ReactNode
+  loadingContent: ReactNode
+}
+
+function RosterPanelTrigger({
+  name,
+  onClick,
+  isLoading,
+  agentContent,
+  loadingContent,
+}: PanelTriggerProps) {
+  const { t } = useTranslation(['workflowAgent'])
+  return (
+    <button
+      type="button"
+      aria-label={t(($) => $[`${i18nPrefix}.roster.openPanel`], { ns: 'workflowAgent', name })}
+      aria-busy={isLoading || undefined}
+      className="flex h-13 w-full min-w-0 items-center gap-2 rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg py-2 ps-2 pe-4 text-start shadow-xs shadow-shadow-shadow-3 hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+      onClick={onClick}
+    >
+      {isLoading ? loadingContent : agentContent}
+      <span className="flex shrink-0 items-center text-text-tertiary">
+        <span aria-hidden="true" className="i-ri-arrow-right-line size-4" />
+      </span>
+    </button>
+  )
+}
+
 export function AgentRosterField({
   agent,
   agentId,
@@ -409,20 +441,6 @@ export function AgentRosterField({
       </span>
     </>
   )
-  const renderPanelTrigger = (name: string, onClick?: () => void) => (
-    <button
-      type="button"
-      aria-label={t(($) => $[`${i18nPrefix}.roster.openPanel`], { ns: 'workflowAgent', name })}
-      aria-busy={isLoading || undefined}
-      className="flex h-13 w-full min-w-0 items-center gap-2 rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg py-2 ps-2 pe-4 text-start shadow-xs shadow-shadow-shadow-3 hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-      onClick={onClick}
-    >
-      {isLoading ? loadingContent : agentContent}
-      <span className="flex shrink-0 items-center text-text-tertiary">
-        <span aria-hidden className="i-ri-arrow-right-line size-4" />
-      </span>
-    </button>
-  )
 
   return (
     <div role="group" aria-labelledby={labelId} className="grid min-w-0 gap-1 px-4 py-2">
@@ -489,14 +507,27 @@ export function AgentRosterField({
               <AgentRosterInlineConfigureDialog
                 agent={agent}
                 open={panelOpen}
-                trigger={renderPanelTrigger(inlineSetupName)}
+                trigger={
+                  <RosterPanelTrigger
+                    name={inlineSetupName}
+                    isLoading={isLoading}
+                    agentContent={agentContent}
+                    loadingContent={loadingContent}
+                  />
+                }
                 onOpenChange={setPanelOpen}
               >
                 {panelBody}
               </AgentRosterInlineConfigureDialog>
             ) : (
               <>
-                {renderPanelTrigger(agent.name, () => setPanelOpen(true))}
+                <RosterPanelTrigger
+                  name={agent.name}
+                  onClick={() => setPanelOpen(true)}
+                  isLoading={isLoading}
+                  agentContent={agentContent}
+                  loadingContent={loadingContent}
+                />
                 <AgentRosterDrawer
                   agent={agent}
                   mode={panelMode}

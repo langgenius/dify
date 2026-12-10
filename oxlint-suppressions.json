@@ -4739,9 +4739,6 @@
   "web/app/components/workflow/nodes/agent-v2/components/agent-roster-field.tsx": {
     "dify/feature-boundary": {
       "count": 1
-    },
-    "dify/prefer-react-component": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/agent-v2/components/edit-in-console-link.tsx": {
