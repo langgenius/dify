@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import islice
+from time import monotonic
 from typing import Any, Literal
 
 from dify_agent.protocol.tool_call_limits import (
@@ -85,6 +86,17 @@ class WorkflowAgentToolActivityData(BaseModel):
     call_limit: ToolCallLimitMetadata | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
+class WorkflowAgentToolActivityMetadata(BaseModel):
+    """Activity marker plus display hints; ``elapsed_time`` appears only once a call is terminal."""
+
+    model_config = ConfigDict(frozen=True)
+
+    agent_node_version: Literal["2"] = "2"
+    kind: Literal["tool"] = "tool"
+    # Monotonic seconds from the first event seen for the call to its terminal status.
+    elapsed_time: float | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
 class WorkflowAgentToolActivity(BaseModel):
     """One immutable tool-activity snapshot for the chat UI.
 
@@ -101,9 +113,7 @@ class WorkflowAgentToolActivity(BaseModel):
     status: ActivityStatus
     error: str | None = None
     data: WorkflowAgentToolActivityData
-    metadata: dict[str, str] = Field(
-        default_factory=lambda: {"agent_node_version": "2", "kind": "tool"},
-    )
+    metadata: WorkflowAgentToolActivityMetadata = Field(default_factory=WorkflowAgentToolActivityMetadata)
 
 
 class _ToolStreamPart(BaseModel):
@@ -127,6 +137,7 @@ class _ToolCallState:
     tool_call_id: str
     tool_name: str
     tool_input: str
+    started_at: float
     tool_output: str = ""
     history_input: str | None = None
     history_output: str | None = None
@@ -134,6 +145,11 @@ class _ToolCallState:
     status: ActivityStatus = ActivityStatus.STARTED
     error: str | None = None
     call_limit: ToolCallLimitMetadata | None = None
+    elapsed_time: float | None = None
+
+    def stop_clock(self) -> None:
+        """Record terminal duration once; callers invoke it only on the terminal transition."""
+        self.elapsed_time = round(monotonic() - self.started_at, 3)
 
 
 def _bounded_text(value: JsonValue | None) -> str:
@@ -298,6 +314,8 @@ class WorkflowAgentToolActivityProjector:
     ``agent_node_version=2``/``kind=tool`` metadata marker, and preserves the
     invariant that a tool call emits at most one ``started`` preview and one
     ``running`` transition before reaching a terminal status at most once.
+    Terminal snapshots also carry monotonic elapsed seconds since the call
+    was first seen.
     ``finish`` closes calls still in ``started`` or ``running`` state;
     terminal calls are never regressed.
     """
@@ -373,6 +391,7 @@ class WorkflowAgentToolActivityProjector:
                 else:
                     state.status = ActivityStatus.FAILED
                     state.error = bounded_error or _UNFINISHED_TOOL_ERROR
+                state.stop_clock()
                 activities.append(self._snapshot(run_id, state))
         return activities
 
@@ -407,7 +426,7 @@ class WorkflowAgentToolActivityProjector:
                 "status": activity.status,
                 "data": data,
                 "error": error_text,
-                "metadata": {**activity.metadata, "attempt": metadata.get("attempt", 0)},
+                "metadata": {**activity.metadata.model_dump(mode="json"), "attempt": metadata.get("attempt", 0)},
             }
             logs.append(action)
         if _bound_history(logs, dify_config.AGENT_V2_ACTION_LOG_MAX_BYTES):
@@ -460,6 +479,7 @@ class WorkflowAgentToolActivityProjector:
             tool_call_id=part.tool_call_id,
             tool_name=part.tool_name,
             tool_input=bounded_input,
+            started_at=monotonic(),
             history_input=_oversized_history_text(part.args, bounded_input),
         )
         self._calls[key] = state
@@ -483,6 +503,7 @@ class WorkflowAgentToolActivityProjector:
                 tool_call_id=part.tool_call_id,
                 tool_name=part.tool_name,
                 tool_input=bounded_input,
+                started_at=monotonic(),
                 history_input=history_input,
                 status=ActivityStatus.RUNNING,
             )
@@ -530,6 +551,7 @@ class WorkflowAgentToolActivityProjector:
                 tool_call_id=part.tool_call_id,
                 tool_name=part.tool_name,
                 tool_input="",
+                started_at=monotonic(),
             )
             self._calls[key] = state
         if state.status not in {ActivityStatus.STARTED, ActivityStatus.RUNNING}:
@@ -562,6 +584,7 @@ class WorkflowAgentToolActivityProjector:
                 state.history_error = history_output if state.error else None
             else:
                 state.status = ActivityStatus.SUCCEEDED
+        state.stop_clock()
         return [self._snapshot(run_id, state)]
 
     def _snapshot(self, run_id: str, state: _ToolCallState) -> WorkflowAgentToolActivity:
@@ -581,4 +604,5 @@ class WorkflowAgentToolActivityProjector:
                 node_title=self._node_title,
                 call_limit=state.call_limit,
             ),
+            metadata=WorkflowAgentToolActivityMetadata(elapsed_time=state.elapsed_time),
         )

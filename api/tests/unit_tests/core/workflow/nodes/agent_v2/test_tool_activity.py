@@ -25,6 +25,7 @@ from clients.agent_backend import AgentBackendRunEventAdapter, AgentBackendStrea
 from configs import dify_config
 from configs.feature import WorkflowConfig
 from core.tools.entities.common_entities import I18nObject
+from core.workflow.nodes.agent_v2 import tool_activity
 from core.workflow.nodes.agent_v2.tool_activity import (
     _TOOL_FIELD_LIMIT,
     ActivityStatus,
@@ -328,7 +329,7 @@ def test_start_then_result_emits_matching_snapshots_with_full_fields() -> None:
     assert json.loads(activity.data.tool_input) == {"command": "ls -la"}
     assert activity.data.tool_output == ""
     assert activity.data.node_title == "Research agent"
-    assert activity.metadata == {"agent_node_version": "2", "kind": "tool"}
+    assert activity.metadata.model_dump() == {"agent_node_version": "2", "kind": "tool"}
 
     finished = projector.handle(_tool_result("call-1", content="a.txt\nb.txt"))
     assert len(finished) == 1
@@ -1037,3 +1038,80 @@ def test_action_logs_preserve_oversized_json_and_redact_malformed_json() -> None
     assert second["data"]["tool_output"] == '{"password":[REDACTED]'
     assert "private" not in json.dumps(metadata)
     assert "private" in live_call.data.tool_input
+
+
+def _clock(monkeypatch: pytest.MonkeyPatch, *readings: float) -> None:
+    """Allow exactly the given monotonic readings so an extra reading fails the test."""
+    monkeypatch.setattr(tool_activity, "monotonic", iter(readings).__next__)
+
+
+def _not_executed_metadata() -> JsonValue:
+    return {
+        "dify_tool_call_limit": {
+            "tool_identity": "operation",
+            "limit": 1,
+            "used": 1,
+            "execution_status": "not_executed",
+            "reason": "call_limit_reached",
+        }
+    }
+
+
+@pytest.mark.parametrize(
+    ("result", "status"),
+    [
+        pytest.param(_tool_result("a", content="ok"), "succeeded", id="succeeded"),
+        pytest.param(_tool_result("a", content="boom", outcome="failure"), "failed", id="failed"),
+        pytest.param(_retry_result("a"), "failed", id="retry-prompt"),
+        pytest.param(_tool_result("a", metadata=_not_executed_metadata()), "not_executed", id="not-executed"),
+    ],
+)
+def test_elapsed_time_is_recorded_only_on_the_terminal_snapshot(
+    monkeypatch: pytest.MonkeyPatch, result: AgentBackendStreamInternalEvent, status: str
+) -> None:
+    """Duration runs from the first event seen for a call to its terminal status, in seconds."""
+    _clock(monkeypatch, 5.0, 6.23456)
+    projector = _projector()
+    (running,) = projector.handle(_tool_call("a"))
+    (terminal,) = projector.handle(result)
+    assert running.metadata.elapsed_time is None
+    assert "elapsed_time" not in running.metadata.model_dump(mode="json")
+    assert terminal.status == status
+    assert terminal.metadata.elapsed_time == 1.235
+    projector.finish("succeeded")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    assert logs[0]["metadata"] == {"agent_node_version": "2", "kind": "tool", "elapsed_time": 1.235, "attempt": 0}
+
+
+def test_elapsed_time_starts_at_the_early_preview_and_is_not_restamped() -> None:
+    """Promotion to running keeps the start time, and duplicate results keep the first duration."""
+    projector = _projector()
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        _clock(monkeypatch, 1.0, 4.5)
+        projector.handle(_part_start("a"))
+        projector.handle(_tool_call("a"))
+        (terminal,) = projector.handle(_tool_result("a"))
+        assert projector.handle(_tool_result("a")) == []
+    assert terminal.metadata.elapsed_time == 3.5
+
+
+@pytest.mark.parametrize("finish_status", ["failed", "cancelled"])
+def test_elapsed_time_is_recorded_when_finish_closes_unfinished_calls(
+    monkeypatch: pytest.MonkeyPatch, finish_status: Literal["failed", "cancelled"]
+) -> None:
+    _clock(monkeypatch, 2.0, 2.0004)
+    projector = _projector()
+    projector.handle(_tool_call("a"))
+    (closed,) = projector.finish(finish_status)
+    assert closed.status == finish_status
+    assert closed.metadata.elapsed_time == 0.0
+
+
+def test_unmatched_result_has_zero_elapsed_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A result without a seen call starts and ends at the same event."""
+    _clock(monkeypatch, 7.0, 7.0)
+    (terminal,) = _projector().handle(_tool_result("orphan"))
+    assert terminal.metadata.elapsed_time == 0.0

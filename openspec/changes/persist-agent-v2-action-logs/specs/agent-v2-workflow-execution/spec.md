@@ -19,3 +19,10 @@ An authorized trace viewer SHALL be able to review Agent V2 tool calls in start 
 
 - **WHEN** a user reopens an older trace or a caller consumes a non-debugger node event
 - **THEN** existing trace details remain available and no new historical tool data appears in the caller's event
+
+#### Scenario: Show how long each call took
+
+- **WHEN** a tool call reaches a final status, including a call that was rejected without being executed
+- **THEN** its final live update and its saved history entry include the seconds elapsed since the call was first observed
+- **AND** updates for calls that have not finished include no duration
+- **AND** each retry attempt measures its own calls independently

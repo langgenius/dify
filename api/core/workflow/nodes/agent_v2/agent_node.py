@@ -975,7 +975,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             error=activity.error,
             status=activity.status,
             data=activity.data.model_dump(mode="json"),
-            metadata=dict(activity.metadata),
+            metadata=activity.metadata.model_dump(mode="json"),
             node_id=activity.node_id,
         )
 

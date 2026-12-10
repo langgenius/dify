@@ -1,4 +1,5 @@
 import hashlib
+import itertools
 import json
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
@@ -52,7 +53,7 @@ from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunC
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.workflow.agent_log_events import AgentLogEvent, NodeRunAgentLogEvent
 from core.workflow.file_reference import build_file_reference
-from core.workflow.nodes.agent_v2 import DifyAgentNode
+from core.workflow.nodes.agent_v2 import DifyAgentNode, tool_activity
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingBundle, WorkflowAgentBindingResolver
 from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
 from core.workflow.nodes.agent_v2.output_adapter import STREAM_EXHAUSTED_ERROR, WorkflowAgentOutputAdapter
@@ -1624,7 +1625,8 @@ def test_agent_node_records_only_trusted_knowledge_sources_and_deduplicates():
     assert sources[0]["knowledge_fs_citation"]["id"] == citation["id"]
 
 
-def test_agent_node_projects_tool_activity_into_agent_log_events():
+def test_agent_node_projects_tool_activity_into_agent_log_events(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(tool_activity, "monotonic", itertools.count(10.0, 1.25).__next__)
     node = _node(agent_backend_client=ToolActivityBackendClient())
     events = list(node._run())
 
@@ -1644,6 +1646,7 @@ def test_agent_node_projects_tool_activity_into_agent_log_events():
     assert isinstance(running.data["node_title"], str)
     assert finished.error is None
     assert finished.data["tool_output"] == "a.txt"
+    assert finished.metadata == {"agent_node_version": "2", "kind": "tool", "elapsed_time": 1.25}
 
     chunks = [event for event in events if isinstance(event, StreamChunkEvent)]
     assert chunks == [
@@ -1661,7 +1664,7 @@ def test_agent_node_projects_tool_activity_into_agent_log_events():
     assert action["status"] == "succeeded"
     assert action["error"] is None
     assert action["data"]["tool_output"] == "a.txt"
-    assert action["metadata"] == {"agent_node_version": "2", "kind": "tool", "attempt": 0}
+    assert action["metadata"] == {"agent_node_version": "2", "kind": "tool", "elapsed_time": 1.25, "attempt": 0}
 
 
 def test_agent_node_projects_early_started_running_and_succeeded_tool_activity():
@@ -1706,7 +1709,8 @@ def test_agent_node_dispatch_maps_agent_log_to_legacy_node_run_event():
     assert dispatched.metadata == {"agent_node_version": "2", "kind": "tool"}
 
 
-def test_agent_node_structured_run_suppresses_tool_activity_and_stream_chunks():
+def test_agent_node_structured_run_suppresses_tool_activity_and_stream_chunks(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(tool_activity, "monotonic", iter([0.0, 0.5, 2.0]).__next__)
     events = list(
         _node(
             declared_outputs=[{"name": "summary", "type": DeclaredOutputType.STRING}],
@@ -1728,6 +1732,8 @@ def test_agent_node_structured_run_suppresses_tool_activity_and_stream_chunks():
     (action,) = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
     assert json.loads(action["data"]["tool_input"]) == {"script": "ls -la", "timeout": 30}
     assert action["data"]["tool_output"] == "a.txt"
+    # Timed from the early start preview, not from the later complete arguments.
+    assert action["metadata"]["elapsed_time"] == 0.5
 
     agent_backend = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["agent_backend"]
     assert agent_backend["run_id"] == "fake-run-1"
@@ -2124,8 +2130,11 @@ def test_enabled_routes_reject_default_value_before_execution():
         _node(binding_resolver=resolver, error_strategy=ErrorStrategy.DEFAULT_VALUE)
 
 
-def test_agent_node_retains_tool_calls_from_failed_and_successful_output_attempts() -> None:
-    """A retry may reuse tool call IDs, but both backend runs must remain visible."""
+def test_agent_node_retains_tool_calls_from_failed_and_successful_output_attempts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A retry may reuse tool call IDs, but both backend runs must remain visible and timed separately."""
+    monkeypatch.setattr(tool_activity, "monotonic", iter([1.0, 3.0, 100.0, 100.75]).__next__)
 
     class RetryingBackendClient(ToolActivityBackendClient):
         @override
@@ -2145,9 +2154,9 @@ def test_agent_node_retains_tool_calls_from_failed_and_successful_output_attempt
     result = completed.node_run_result
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
     actions = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
-    assert [(a["message_id"], a["metadata"]["attempt"]) for a in actions] == [
-        ("fake-run-1:call-1", 0),
-        ("fake-run-2:call-1", 1),
+    assert [(a["message_id"], a["metadata"]["attempt"], a["metadata"]["elapsed_time"]) for a in actions] == [
+        ("fake-run-1:call-1", 0, 2.0),
+        ("fake-run-2:call-1", 1, 0.75),
     ]
 
 
