@@ -712,11 +712,6 @@
       "count": 2
     }
   },
-  "web/app/components/app/overview/workflow-hidden-input-fields.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
   "web/app/components/app/overview/workflow-launch-dialog/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -1516,11 +1511,6 @@
   },
   "web/app/components/base/image-uploader/__tests__/image-preview-actions.browser.spec.tsx": {
     "react/button-has-type": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/image-uploader/image-list.tsx": {
-    "dify/prefer-react-component": {
       "count": 1
     }
   },
@@ -3975,11 +3965,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 3
-    }
-  },
-  "web/app/components/tools/mcp/detail/tool-item.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
     }
   },
   "web/app/components/tools/mcp/hooks/use-mcp-modal-form.ts": {
