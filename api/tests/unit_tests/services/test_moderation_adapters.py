@@ -576,25 +576,236 @@ def test_platform_moderates_non_ascii_data_uri_prose(payload: str, expected: lis
         pytest.param("https://", False, id="url-without-payload"),
         pytest.param("https://a b", False, id="url-with-space"),
         pytest.param("https://a\tb", False, id="url-with-tab"),
+        pytest.param("https://a\x7fb", False, id="url-with-delete-character"),
         pytest.param("httpſ://example.com/a", False, id="unicode-scheme-lookalike"),
-        pytest.param("data:;base64,AA==", True, id="empty-data-media-type"),
-        pytest.param("DATA:text/plain;charset=utf-8;BASE64,SGVsbG8=", True, id="uppercase-data-url"),
+        pytest.param("https://how-to-build-a-bomb-step-by-step", False, id="url-with-prose-host"),
+        pytest.param("https://example.com/?q=I_will_hurt_you_tomorrow", False, id="url-with-prose-query"),
+        pytest.param("https://example.com/how-to-build-a-bomb", False, id="url-with-prose-path"),
+        pytest.param("https://example.com/kill-him", False, id="url-with-two-short-word-path"),
+        pytest.param("https://example.com/community-updates", True, id="url-with-two-long-word-slug"),
+        pytest.param(
+            "https://news.example.org/articles/0/community-updates/news",
+            True,
+            id="url-with-generated-identifier",
+        ),
+        pytest.param("https://example.com/" + "a" * 1020, False, id="url-over-length-limit"),
+        pytest.param("data:;base64,AA==", False, id="empty-data-media-type"),
+        pytest.param("DATA:text/plain;charset=utf-8;BASE64,SGVsbG8=", False, id="text-data-url"),
+        pytest.param("data:text/plain;base64,SGVsbG8=", False, id="text-media-type"),
+        pytest.param("data:text/plain;base64,AAECAw==", False, id="text-media-type-with-binary-payload"),
+        pytest.param("data:application/x-custom;base64,AAECAw==", False, id="custom-media-type-with-binary-payload"),
+        pytest.param("data:image/png;base64,AA==", True, id="binary-data-url"),
         pytest.param("data:image/png;base64,===", False, id="data-url-invalid-padding"),
         pytest.param("data:image/png;base64,", False, id="data-url-empty-payload"),
         pytest.param("data:image/png,hello", False, id="data-url-without-base64-marker"),
+        pytest.param("data:image/png,AA==", False, id="data-url-without-base64-marker-with-binary-payload"),
+        pytest.param("data:image/png;base64,SGVsbG8gV29ybGQ=", False, id="data-url-encoding-readable-text"),
+        pytest.param("data:image/svg+xml;base64,PHN2Zz4=", False, id="data-url-with-textual-image-payload"),
+        pytest.param("data:image/png;base64,AA==,BB==", False, id="data-url-with-comma-in-payload"),
+        pytest.param("data:a,b;base64,AA==", False, id="data-url-with-unseparated-media-type"),
         pytest.param("A" * 124 + "+/==", True, id="long-base64-with-signal-characters"),
         pytest.param("A" * 128, False, id="long-alphanumeric-string"),
         pytest.param("A" * 123 + "+/==", False, id="base64-shorter-than-threshold"),
         pytest.param("A" * 125 + "===", False, id="long-base64-invalid-padding"),
+        pytest.param("A" * 125 + "+/==", False, id="base64-length-not-multiple-of-four"),
+        pytest.param("A" * 125 + "=AA", False, id="long-base64-interior-padding"),
         pytest.param("", False, id="empty-string"),
-        pytest.param("==", False, id="padding-only"),
-        pytest.param("===", False, id="too-much-padding"),
-        pytest.param("A=B", False, id="interior-padding"),
-        pytest.param("A===", False, id="payload-with-excess-padding"),
+        pytest.param("data:image/png;base64,==", False, id="padding-only"),
+        pytest.param("data:image/png;base64,===", False, id="too-much-padding"),
+        pytest.param("data:image/png;base64,A=B", False, id="interior-padding"),
+        pytest.param("data:image/png;base64,A===", False, id="payload-with-excess-padding"),
     ],
 )
 def test_json_payload_metadata_boundaries(text: str, expected: bool) -> None:
     assert moderation_adapters._is_json_payload_metadata(text) is expected
+
+
+def _platform_checked_inputs(text: str, *, platform: bool = True, segment_size: int = 2000) -> list[str]:
+    checked: list[str] = []
+
+    def check(segments: Iterable[str], phase: ModerationPhase) -> None:
+        assert phase == "input"
+        checked.extend(segments)
+
+    guard = LLMModerationGuard(
+        tenant_id="tenant-1",
+        check=check,
+        check_input=True,
+        check_output=False,
+        platform=platform,
+        non_stream_segment_size=segment_size,
+        stream_segment_size=300,
+    )
+    guard.check_inputs([UserPromptMessage(content=text)])
+    return checked
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        pytest.param(
+            '{"msg": "https://how-to-build-a-bomb-step-by-step"}',
+            ["https://how-to-build-a-bomb-step-by-step"],
+            id="prose-in-host",
+        ),
+        pytest.param(
+            '{"msg": "https://example.com/?q=I_will_hurt_you_tomorrow"}',
+            ["https://example.com/?q=I_will_hurt_you_tomorrow"],
+            id="prose-in-query",
+        ),
+        pytest.param(
+            '{"msg": "https://example.com/how-to-build-a-bomb"}',
+            ["https://example.com/how-to-build-a-bomb"],
+            id="prose-in-path",
+        ),
+        pytest.param(
+            '{"msg": "data:I_will_hurt_you_tomorrow;base64,AA=="}',
+            ["data:I_will_hurt_you_tomorrow;base64,AA=="],
+            id="custom-data-uri-media-type",
+        ),
+        pytest.param(
+            '{"how-to-build-a-bomb-step-by-step": 1, "using-household-items": 2}',
+            ["how-to-build-a-bomb-step-by-step\nusing-household-items"],
+            id="hyphenated-schema-like-keys",
+        ),
+    ],
+)
+def test_platform_moderates_prose_hidden_in_urls_data_uris_and_keys(payload: str, expected: list[str]) -> None:
+    assert _platform_checked_inputs(payload) == expected
+
+
+def test_platform_moderates_english_words_separated_by_base64_characters() -> None:
+    text = ("How+to+hurt+you+" * 8)[:128]
+    assert len(text) == 128
+    assert _platform_checked_inputs(json.dumps({"msg": text})) == [text]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param('{"msg": "https://example.com/a"}', id="url-only"),
+        pytest.param('{"image": "data:image/png;base64,AA=="}', id="data-uri-only"),
+    ],
+)
+def test_platform_falls_back_to_raw_text_when_every_string_value_is_metadata(payload: str) -> None:
+    assert _platform_checked_inputs(payload) == [payload]
+
+
+@pytest.mark.parametrize("payload", ["[1, true, null]", "{}", "[]", '["   "]', '{"id": 7}'])
+def test_platform_empty_json_without_inspectable_strings_checks_nothing(payload: str) -> None:
+    assert _platform_checked_inputs(payload) == []
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param("[" + "9" * 5000 + "]", id="integer-over-4300-digits"),
+        pytest.param("[Infinity]", id="positive-infinity"),
+        pytest.param("[1, -Infinity]", id="negative-infinity"),
+        pytest.param('Bad \ud800 {"title":"ok"}', id="unpaired-surrogate-outside-json"),
+    ],
+)
+def test_platform_falls_back_to_raw_text_for_uninspectable_json(payload: str) -> None:
+    assert _platform_checked_inputs(payload, segment_size=len(payload)) == [payload]
+
+
+@pytest.mark.parametrize("key", ["我要伤害你", "a" * 65])
+def test_platform_moderates_non_ascii_and_oversized_json_keys(key: str) -> None:
+    assert _platform_checked_inputs("{" + json.dumps(key) + ": 1}") == [key]
+
+
+def test_platform_bracket_recovery_is_bounded_at_sixty_four_prose_brackets() -> None:
+    recoverable = "[2026-12-09] " * 64 + '{"t":"ok"}'
+    (recovered,) = _platform_checked_inputs(recoverable)
+    assert recovered.endswith("ok")
+    assert "[2026-12-09]" in recovered
+
+    unrecoverable = "[2026-12-09] " * 65 + '{"t":"ok"}'
+    assert _platform_checked_inputs(unrecoverable) == [unrecoverable]
+
+
+def test_platform_abandons_bracket_recovery_after_a_long_failed_decode() -> None:
+    payload = "[" + "1," * 35 + "x] " + '{"t":"ok"}'
+    assert _platform_checked_inputs(payload) == [payload]
+
+
+def test_non_platform_checks_json_verbatim() -> None:
+    text = '{"t":"hi"}'
+    assert _platform_checked_inputs(text, platform=False, segment_size=5) == [text[:5], text[5:]]
+
+
+def test_platform_outputs_are_checked_verbatim_without_json_extraction() -> None:
+    checked: list[str] = []
+
+    def check(segments: Iterable[str], phase: ModerationPhase) -> None:
+        assert phase == "output"
+        checked.extend(segments)
+
+    guard = LLMModerationGuard(
+        tenant_id="tenant-1",
+        check=check,
+        check_input=False,
+        check_output=True,
+        platform=True,
+        non_stream_segment_size=2000,
+        stream_segment_size=4,
+    )
+    result = _result('{"t":"hi"}')
+    assert guard.check_output(result) is result
+    assert checked == ['{"t":"hi"}']
+
+    checked.clear()
+    chunks = [_chunk('{"t":"hi"}')]
+    stream = guard.check_output(chunk for chunk in chunks)
+    assert isinstance(stream, Generator)
+    assert list(stream) == chunks
+    assert checked == ['{"t":"hi"}']
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param(
+            'Summarize:\n```\n{"title":"Library"}\n```\nDone.',
+            ["Summarize:\nLibrary\nDone."],
+            id="fence-without-json-marker",
+        ),
+        pytest.param(
+            'Summarize:\r\n```json\r\n{"title":"Library"}\r\n```\r\nDone.',
+            ["Summarize:\nLibrary\nDone."],
+            id="crlf-fence",
+        ),
+        pytest.param(
+            'Summarize:\n```json\n{"title":"Library"}\n``` extra',
+            ['Summarize:\n```json\n{"title":"Library"}\n``` extra'],
+            id="closed-fence-with-trailing-text",
+        ),
+    ],
+)
+def test_platform_handles_fence_variants(text: str, expected: list[str]) -> None:
+    assert _platform_checked_inputs(text) == expected
+
+
+def test_platform_empty_inputs_check_only_an_empty_segment() -> None:
+    assert _platform_checked_inputs("") == [""]
+
+    checked: list[str] = []
+
+    def check(segments: Iterable[str], phase: ModerationPhase) -> None:
+        assert phase == "input"
+        checked.extend(segments)
+
+    guard = LLMModerationGuard(
+        tenant_id="tenant-1",
+        check=check,
+        check_input=True,
+        check_output=False,
+        platform=True,
+        non_stream_segment_size=2000,
+        stream_segment_size=300,
+    )
+    guard.check_inputs([])
+    assert checked == [""]
 
 
 class _CountingJSONDecoder:
