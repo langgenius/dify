@@ -752,6 +752,53 @@ def test_search_by_vector_covers_cosine_and_l2_paths(clickzetta_module: ModuleTy
     assert l2_docs[0].metadata["score"] == pytest.approx(1 / 1.2)
 
 
+def test_search_by_vector_score_threshold_sql_matches_reported_score(clickzetta_module: ModuleType) -> None:
+    import re
+
+    vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
+    vector._config = _config(clickzetta_module)
+    vector._table_name = "table_1"
+    vector._table_exists = MagicMock(return_value=True)
+    vector._parse_metadata = MagicMock(return_value={"document_id": "doc-1", "doc_id": "seg-1"})
+
+    executed_sql: list[str] = []
+
+    @contextmanager
+    def _ctx() -> Generator[MagicMock]:
+        connection = MagicMock()
+        cursor = MagicMock()
+        cursor.__enter__.return_value = cursor
+        cursor.__exit__.return_value = None
+
+        def _exec(sql: str, _hints: object = None) -> None:
+            executed_sql.append(sql)
+
+        cursor.execute.side_effect = _exec
+        cursor.fetchall.return_value = []
+        connection.cursor.return_value = cursor
+        yield connection
+
+    vector.get_connection_context = _ctx
+
+    for distance_fn, sql_fn, threshold, expected_max_distance in [
+        ("l2_distance", "L2_DISTANCE", 0.5, 1.0),
+        ("l2_distance", "L2_DISTANCE", 0.3, (1.0 / 0.3) - 1.0),
+        ("l2_distance", "L2_DISTANCE", 1.0, 0.0),
+        ("cosine_distance", "COSINE_DISTANCE", 0.8, 0.4),
+        ("cosine_distance", "COSINE_DISTANCE", 0.5, 1.0),
+        ("cosine_distance", "COSINE_DISTANCE", 1.0, 0.0),
+    ]:
+        executed_sql.clear()
+        vector._config.vector_distance_function = distance_fn
+        vector.search_by_vector([0.1, 0.2], top_k=3, score_threshold=threshold)
+        assert len(executed_sql) == 1
+        match = re.search(rf"WHERE\s+{sql_fn}\(.+?\)\s*<=\s*([0-9.eE+-]+)", executed_sql[0])
+        assert match is not None, f"Expected '<=' threshold filter in SQL: {executed_sql[0]}"
+        bound = float(match.group(1))
+        assert bound == pytest.approx(expected_max_distance)
+        assert vector._distance_to_score(bound) == pytest.approx(threshold)
+
+
 def test_search_by_full_text_success_and_fallback(clickzetta_module: ModuleType) -> None:
     vector = clickzetta_module.ClickzettaVector.__new__(clickzetta_module.ClickzettaVector)
     vector._config = _config(clickzetta_module)
