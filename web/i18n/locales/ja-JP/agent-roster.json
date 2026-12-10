@@ -272,7 +272,6 @@
   "external.workflow.waitLimit.unit": "分",
   "external.workflow.waiting": "外部エージェントの完了を待機しています。このタスクは自動的に再開されます。",
   "roster.clearFilters": "フィルターをクリア",
-  "roster.createAgent": "エージェントを作成",
   "roster.createDialog.description": "このワークスペースに再利用可能な Agent を作成します。",
   "roster.createDialog.title": "エージェントを作成",
   "roster.createForm.changeIcon": "エージェントアイコンを変更",

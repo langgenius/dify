@@ -275,7 +275,6 @@
   "external.workflow.waitLimit.unit": "min",
   "external.workflow.waiting": "In attesa che l’agente esterno termini. Questa attività riprenderà automaticamente.",
   "roster.clearFilters": "Cancella filtri",
-  "roster.createAgent": "Crea agente",
   "roster.createDialog.description": "Crea un Agent riutilizzabile in questo workspace.",
   "roster.createDialog.title": "Crea agente",
   "roster.createForm.changeIcon": "Cambia icona dell’agente",

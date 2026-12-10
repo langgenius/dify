@@ -196,7 +196,9 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
           open={dslImport !== null}
           destination="roster"
           droppedFile={dslImport?.droppedFile}
-          onClose={() => setDSLImport(null)}
+          onOpenChange={(open) => {
+            if (!open) setDSLImport(null)
+          }}
         />
       )}
     </>

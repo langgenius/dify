@@ -1,11 +1,13 @@
 'use client'
 
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { AppType } from '@/app/components/apps/app-type'
 import type { IconPickerValue } from '@/app/components/base/icon-picker'
 import { zPostAppsBody } from '@dify/contracts/api/console/apps/zod.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DialogClose } from '@langgenius/dify-ui/dialog'
 import { Field } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Input } from '@langgenius/dify-ui/input'
@@ -40,7 +42,6 @@ import { hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
 
 type CreateAppProps = {
-  onClose: () => void
   onCreateFromTemplate?: () => void
   defaultAppMode?: AppType
 }
@@ -51,7 +52,7 @@ const shouldExpandBeginnerAppTypes = (appMode?: AppType) => {
   return appMode === 'chat' || appMode === 'agent-chat' || appMode === 'completion'
 }
 
-function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
+function CreateApp({ onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
   const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['app'])
   const { push } = useRouter()
@@ -377,7 +378,9 @@ function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppP
                 </div>
               </button>
               <div className="flex gap-2">
-                <Button onClick={onClose}>{t(($) => $['newApp.Cancel'], { ns: 'app' })}</Button>
+                <DialogClose render={<Button />}>
+                  {t(($) => $['newApp.Cancel'], { ns: 'app' })}
+                </DialogClose>
                 <Button
                   disabled={createDisabled}
                   loading={isCreating}
@@ -423,12 +426,10 @@ function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppP
     </>
   )
 }
-type CreateAppDialogProps = CreateAppProps & {
-  open: boolean
-}
+type CreateAppDialogProps = CreateAppProps & Pick<DialogProps, 'open' | 'onOpenChange'>
 const CreateAppModal = ({
   open,
-  onClose,
+  onOpenChange,
   onCreateFromTemplate,
   defaultAppMode,
 }: CreateAppDialogProps) => {
@@ -437,14 +438,10 @@ const CreateAppModal = ({
   return (
     <CreateAppDialogShell
       open={open}
+      onOpenChange={onOpenChange}
       title={t(($) => $['newApp.startFromBlank'], { ns: 'app' })}
-      onClose={onClose}
     >
-      <CreateApp
-        onClose={onClose}
-        onCreateFromTemplate={onCreateFromTemplate}
-        defaultAppMode={defaultAppMode}
-      />
+      <CreateApp onCreateFromTemplate={onCreateFromTemplate} defaultAppMode={defaultAppMode} />
     </CreateAppDialogShell>
   )
 }

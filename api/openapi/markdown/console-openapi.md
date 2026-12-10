@@ -8260,6 +8260,7 @@ Get dataset error documents
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
+| locale | query | Console display locale for the template help row. | No | string |
 | dataset_id | path |  | Yes | string (uuid) |
 
 #### Responses
@@ -21651,6 +21652,7 @@ Invalid path arguments fail before provider discovery or asset access.
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
+| locale | query | Console display locale for the template help row. | No | string |
 | evaluate_target_id | path |  | Yes | string (uuid) |
 | evaluate_target_type | path |  | Yes | string |
 

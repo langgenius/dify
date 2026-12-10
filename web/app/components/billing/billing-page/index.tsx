@@ -29,7 +29,7 @@ const Billing = () => {
 
   return (
     <div>
-      <div className="grid min-h-132 xl:min-h-120">
+      <div className="grid min-h-146.25">
         <Suspense fallback={<PlanLoading />}>
           <PlanComp loc="billing-page" />
         </Suspense>

@@ -3440,7 +3440,9 @@ export type PostDatasetsByDatasetIdEvaluationTemplateDownloadData = {
   path: {
     dataset_id: string
   }
-  query?: never
+  query?: {
+    locale?: string
+  }
   url: '/datasets/{dataset_id}/evaluation/template/download'
 }
 

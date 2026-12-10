@@ -1,10 +1,12 @@
 'use client'
 
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Dialog,
   DialogBackdrop,
+  DialogClose,
   DialogPopup,
   DialogPortal,
   DialogTitle,
@@ -15,20 +17,13 @@ import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useDifyBuilderEnabled } from '@/features/dify-builder/use-enabled'
 
-type CreateAppDialogShellProps = {
+type CreateAppDialogShellProps = Pick<DialogProps, 'open' | 'onOpenChange' | 'actionsRef'> & {
   children: ReactNode
-  onClose: () => void
-  open: boolean
   /** A visually hidden dialog title; omit it when the content renders its own `DialogTitle`. */
   title?: string
 }
 
-export function CreateAppDialogShell({
-  children,
-  onClose,
-  open,
-  title,
-}: CreateAppDialogShellProps) {
+export function CreateAppDialogShell({ children, title, ...rootProps }: CreateAppDialogShellProps) {
   const { t } = useTranslation(['common'])
   const legacyLayout = !useDifyBuilderEnabled()
   const closeLabel = t(($) => $['operation.close'], { ns: 'common' })
@@ -39,33 +34,29 @@ export function CreateAppDialogShell({
     />
   )
   const closeButton = legacyLayout ? (
-    <button
-      type="button"
+    <DialogClose
       aria-label={closeLabel}
       className="absolute inset-e-3 top-3 z-50 flex h-9 w-9 items-center justify-center rounded-[10px] bg-components-button-tertiary-bg hover:bg-components-button-tertiary-bg-hover"
-      onClick={onClose}
     >
       {closeIcon}
-    </button>
+    </DialogClose>
   ) : (
-    <IconButton
-      aria-label={closeLabel}
-      variant="tertiary"
-      size="xl"
-      className="absolute inset-e-3 top-3"
-      onClick={onClose}
-    >
-      {closeIcon}
-    </IconButton>
+    <DialogClose
+      render={
+        <IconButton
+          aria-label={closeLabel}
+          variant="tertiary"
+          size="xl"
+          className="absolute inset-e-3 top-3"
+        >
+          {closeIcon}
+        </IconButton>
+      }
+    />
   )
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) onClose()
-      }}
-    >
+    <Dialog {...rootProps}>
       <DialogPortal>
         <DialogBackdrop className="bg-background-overlay-backdrop backdrop-blur-[6px]" />
         <DialogPopup className="fixed inset-s-0 top-0 h-screen w-screen overflow-hidden overscroll-contain p-4">

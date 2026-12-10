@@ -6318,9 +6318,6 @@
     }
   },
   "web/features/agent-v2/roster/components/create-agent-dialog.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }

@@ -272,7 +272,6 @@
   "external.workflow.waitLimit.unit": "dəq",
   "external.workflow.waiting": "Xarici agentin tamamlanması gözlənilir. Bu tapşırıq avtomatik davam edir.",
   "roster.clearFilters": "Süzgəcləri təmizlə",
-  "roster.createAgent": "Agent yarat",
   "roster.createDialog.description": "Bu iş sahəsində təkrar istifadə edilə bilən agent yaradın.",
   "roster.createDialog.title": "Agentin yaradılması",
   "roster.createForm.changeIcon": "Agent nişanını dəyiş",

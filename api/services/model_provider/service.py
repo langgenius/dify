@@ -766,7 +766,7 @@ class ModelProviderService:
 
     def remove_model(self, tenant_id: str, provider: str, model_type: str, model: str):
         """
-        remove model credentials.
+        Remove a custom model from the provider's model list, keeping its saved credentials.
 
         :param tenant_id: workspace id
         :param provider: provider name
