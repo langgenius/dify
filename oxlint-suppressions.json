@@ -4104,9 +4104,6 @@
     }
   },
   "web/app/components/workflow/block-selector/tabs.tsx": {
-    "dify/prefer-react-component": {
-      "count": 2
-    },
     "react/no-object-type-as-default-prop": {
       "count": 1
     }

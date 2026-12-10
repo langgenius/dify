@@ -38,6 +38,8 @@ type BlockSelectorPanelsProps = {
   snippetInsertPayload?: Parameters<OnNodeAdd>[1]
 }
 
+const EMPTY_DATA_SOURCES: RagPipelineDatasourceProviderResponse[] = []
+
 type TabFilterState = Record<
   TabType,
   {
@@ -87,6 +89,193 @@ function TabHeaderItem({
   )
 }
 
+type SearchFilterProps = {
+  tab: TabType
+  inputRef?: Ref<HTMLInputElement>
+  searchText: string
+  tags: string[]
+  onSearchTextChange: (value: string) => void
+  onTagsChange: (tags: string[]) => void
+}
+
+function SearchFilter({
+  tab,
+  inputRef,
+  searchText,
+  tags,
+  onSearchTextChange,
+  onTagsChange,
+}: SearchFilterProps) {
+  const { t } = useTranslation(['plugin', 'workflow'])
+  if (tab === TabType.Snippets) return null
+
+  const filter = (() => {
+    if (tab === TabType.Start) {
+      return (
+        <PluginSearchInput
+          ref={inputRef}
+          value={searchText}
+          onValueChange={onSearchTextChange}
+          tags={tags}
+          onTagsChange={onTagsChange}
+          placeholder={t(($) => $['tabs.searchTrigger'], { ns: 'workflow' })}
+        />
+      )
+    }
+
+    if (tab === TabType.Tools) {
+      return (
+        <PluginSearchInput
+          ref={inputRef}
+          value={searchText}
+          onValueChange={onSearchTextChange}
+          tags={tags}
+          onTagsChange={onTagsChange}
+          placeholder={t(($) => $.searchTools, { ns: 'plugin' })}
+        />
+      )
+    }
+
+    return (
+      <SearchInput
+        ref={inputRef}
+        value={searchText}
+        placeholder={
+          tab === TabType.Blocks
+            ? t(($) => $['tabs.searchBlock'], { ns: 'workflow' })
+            : t(($) => $['tabs.searchDataSource'], { ns: 'workflow' })
+        }
+        aria-label={
+          tab === TabType.Blocks
+            ? t(($) => $['tabs.searchBlock'], { ns: 'workflow' })
+            : t(($) => $['tabs.searchDataSource'], { ns: 'workflow' })
+        }
+        onValueChange={onSearchTextChange}
+      />
+    )
+  })()
+
+  return <div className="relative m-2">{filter}</div>
+}
+
+type TabPanelProps = {
+  tab: TabType
+  inputRef?: Ref<HTMLInputElement>
+  filters: TabFilterState
+  onSearchTextChange: (tab: TabType, searchText: string) => void
+  onTagsChange: (tab: TabType, tags: string[]) => void
+  onSelect: OnSelectBlock
+  onRequestClose: () => void
+  availableBlocksTypes?: BlockEnum[]
+  blocks: NodeDefault[]
+  dataSources?: RagPipelineDatasourceProviderResponse[]
+  allowStartNodeSelection: boolean
+  hasUserInputNode: boolean
+  hasTriggerNode: boolean
+  snippetInsertPayload?: Parameters<OnNodeAdd>[1]
+}
+
+function Panel({
+  tab,
+  inputRef,
+  filters,
+  onSearchTextChange,
+  onTagsChange,
+  onSelect,
+  onRequestClose,
+  availableBlocksTypes,
+  blocks,
+  dataSources = EMPTY_DATA_SOURCES,
+  allowStartNodeSelection,
+  hasUserInputNode,
+  hasTriggerNode,
+  snippetInsertPayload,
+}: TabPanelProps) {
+  const searchFilter = (
+    <SearchFilter
+      tab={tab}
+      inputRef={inputRef}
+      searchText={filters[tab].searchText}
+      tags={filters[tab].tags}
+      onSearchTextChange={(value) => onSearchTextChange(tab, value)}
+      onTagsChange={(value) => onTagsChange(tab, value)}
+    />
+  )
+
+  if (tab === TabType.Start) {
+    return (
+      <>
+        {searchFilter}
+        <div className="border-t border-divider-subtle">
+          <AllStartBlocks
+            allowUserInputSelection={allowStartNodeSelection}
+            hasUserInputNode={hasUserInputNode}
+            hasTriggerNode={hasTriggerNode}
+            searchText={filters[TabType.Start].searchText}
+            onSelect={onSelect}
+            availableBlocksTypes={availableBlocksTypes}
+            tags={filters[TabType.Start].tags}
+          />
+        </div>
+      </>
+    )
+  }
+
+  if (tab === TabType.Blocks) {
+    return (
+      <>
+        {searchFilter}
+        <div className="border-t border-divider-subtle">
+          <Blocks
+            searchText={filters[TabType.Blocks].searchText}
+            onSelect={onSelect}
+            availableBlocksTypes={availableBlocksTypes}
+            blocks={blocks}
+          />
+        </div>
+      </>
+    )
+  }
+
+  if (tab === TabType.Sources) {
+    return (
+      <>
+        {searchFilter}
+        <div className="border-t border-divider-subtle">
+          <DataSources
+            searchText={filters[TabType.Sources].searchText}
+            onSelect={onSelect}
+            dataSources={dataSources}
+          />
+        </div>
+      </>
+    )
+  }
+
+  if (tab === TabType.Tools) {
+    return (
+      <>
+        {searchFilter}
+        <ToolPanel
+          searchText={filters[TabType.Tools].searchText}
+          onSelect={onSelect}
+          tags={filters[TabType.Tools].tags}
+          onTagsChange={(value) => onTagsChange(TabType.Tools, value)}
+          dataSources={dataSources}
+        />
+      </>
+    )
+  }
+
+  return (
+    <Snippets
+      searchText={filters[TabType.Snippets].searchText}
+      onSearchTextChange={(value) => onSearchTextChange(TabType.Snippets, value)}
+      insertPayload={snippetInsertPayload}
+      onInserted={onRequestClose}
+    />
+  )
+}
 function BlockSelectorPanels({
   defaultTab,
   standalonePanel,
@@ -120,144 +309,25 @@ function BlockSelectorPanels({
     }))
   }
 
-  const renderSearchFilter = (tab: TabType, inputRef?: Ref<HTMLInputElement>) => {
-    if (tab === TabType.Snippets) return null
-    const { searchText, tags } = filters[tab]
-
-    const filter = (() => {
-      if (tab === TabType.Start) {
-        return (
-          <PluginSearchInput
-            ref={inputRef}
-            value={searchText}
-            onValueChange={(value) => setSearchText(tab, value)}
-            tags={tags}
-            onTagsChange={(value) => setTags(tab, value)}
-            placeholder={t(($) => $['tabs.searchTrigger'], { ns: 'workflow' })}
-          />
-        )
-      }
-
-      if (tab === TabType.Tools) {
-        return (
-          <PluginSearchInput
-            ref={inputRef}
-            value={searchText}
-            onValueChange={(value) => setSearchText(tab, value)}
-            tags={tags}
-            onTagsChange={(value) => setTags(tab, value)}
-            placeholder={t(($) => $.searchTools, { ns: 'plugin' })}
-          />
-        )
-      }
-
-      return (
-        <SearchInput
-          ref={inputRef}
-          value={searchText}
-          placeholder={
-            tab === TabType.Blocks
-              ? t(($) => $['tabs.searchBlock'], { ns: 'workflow' })
-              : t(($) => $['tabs.searchDataSource'], { ns: 'workflow' })
-          }
-          aria-label={
-            tab === TabType.Blocks
-              ? t(($) => $['tabs.searchBlock'], { ns: 'workflow' })
-              : t(($) => $['tabs.searchDataSource'], { ns: 'workflow' })
-          }
-          onValueChange={(value) => setSearchText(tab, value)}
-        />
-      )
-    })()
-
-    return <div className="relative m-2">{filter}</div>
-  }
-
-  const renderPanel = (tab: TabType, inputRef?: Ref<HTMLInputElement>) => {
-    const searchFilter = renderSearchFilter(tab, inputRef)
-
-    if (tab === TabType.Start) {
-      return (
-        <>
-          {searchFilter}
-          <div className="border-t border-divider-subtle">
-            <AllStartBlocks
-              allowUserInputSelection={allowStartNodeSelection}
-              hasUserInputNode={hasUserInputNode}
-              hasTriggerNode={hasTriggerNode}
-              searchText={filters[TabType.Start].searchText}
-              onSelect={onSelect}
-              availableBlocksTypes={availableBlocksTypes}
-              tags={filters[TabType.Start].tags}
-            />
-          </div>
-        </>
-      )
-    }
-
-    if (tab === TabType.Blocks) {
-      return (
-        <>
-          {searchFilter}
-          <div className="border-t border-divider-subtle">
-            <Blocks
-              searchText={filters[TabType.Blocks].searchText}
-              onSelect={onSelect}
-              availableBlocksTypes={availableBlocksTypes}
-              blocks={blocks}
-            />
-          </div>
-        </>
-      )
-    }
-
-    if (tab === TabType.Sources) {
-      return (
-        <>
-          {searchFilter}
-          <div className="border-t border-divider-subtle">
-            <DataSources
-              searchText={filters[TabType.Sources].searchText}
-              onSelect={onSelect}
-              dataSources={dataSources}
-            />
-          </div>
-        </>
-      )
-    }
-
-    if (tab === TabType.Tools) {
-      return (
-        <>
-          {searchFilter}
-          <ToolPanel
-            searchText={filters[TabType.Tools].searchText}
-            onSelect={onSelect}
-            tags={filters[TabType.Tools].tags}
-            onTagsChange={(value) => setTags(TabType.Tools, value)}
-            dataSources={dataSources}
-          />
-        </>
-      )
-    }
-
-    return (
-      <Snippets
-        searchText={filters[TabType.Snippets].searchText}
-        onSearchTextChange={(value) => setSearchText(TabType.Snippets, value)}
-        insertPayload={snippetInsertPayload}
-        onInserted={onRequestClose}
-      />
-    )
-  }
-
   if (standalonePanel) {
     return (
       <div className="w-full min-w-0">
-        {renderPanel(
-          standalonePanel,
-          standalonePanel === TabType.Snippets ? undefined : searchInputRef,
-        )}
+        <Panel
+          tab={standalonePanel}
+          inputRef={standalonePanel === TabType.Snippets ? undefined : searchInputRef}
+          filters={filters}
+          onSearchTextChange={setSearchText}
+          onTagsChange={setTags}
+          onSelect={onSelect}
+          onRequestClose={onRequestClose}
+          availableBlocksTypes={availableBlocksTypes}
+          blocks={blocks}
+          dataSources={dataSources}
+          allowStartNodeSelection={allowStartNodeSelection}
+          hasUserInputNode={hasUserInputNode}
+          hasTriggerNode={hasTriggerNode}
+          snippetInsertPayload={snippetInsertPayload}
+        />
       </div>
     )
   }
@@ -278,10 +348,24 @@ function BlockSelectorPanels({
       </TabsList>
       {tabs.map((tab) => (
         <TabsPanel key={tab.key} value={tab.key} tabIndex={-1}>
-          {renderPanel(
-            tab.key,
-            tab.key === defaultTab && tab.key !== TabType.Snippets ? searchInputRef : undefined,
-          )}
+          <Panel
+            tab={tab.key}
+            inputRef={
+              tab.key === defaultTab && tab.key !== TabType.Snippets ? searchInputRef : undefined
+            }
+            filters={filters}
+            onSearchTextChange={setSearchText}
+            onTagsChange={setTags}
+            onSelect={onSelect}
+            onRequestClose={onRequestClose}
+            availableBlocksTypes={availableBlocksTypes}
+            blocks={blocks}
+            dataSources={dataSources}
+            allowStartNodeSelection={allowStartNodeSelection}
+            hasUserInputNode={hasUserInputNode}
+            hasTriggerNode={hasTriggerNode}
+            snippetInsertPayload={snippetInsertPayload}
+          />
         </TabsPanel>
       ))}
     </Tabs>
