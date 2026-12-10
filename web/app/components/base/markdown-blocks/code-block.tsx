@@ -154,23 +154,92 @@ type EChartsEventParams = {
   [key: string]: unknown
 }
 
+type ChartState = {
+  language: string | undefined
+  children: unknown
+  content: string
+  processed: boolean
+  status: 'loading' | 'success' | 'error'
+  option: EChartsOption | null
+}
+
+const initialChart: ChartState = {
+  language: undefined,
+  children: undefined,
+  content: '',
+  processed: false,
+  status: 'loading',
+  option: null,
+}
+
+const getNextChart = (
+  prev: ChartState,
+  language: string | undefined,
+  children: unknown,
+): ChartState => {
+  const next = { ...prev, language, children }
+  if (language !== 'echarts') return next
+
+  if (!next.content) {
+    next.status = 'loading'
+    next.processed = false
+  }
+
+  const content = String(children).replace(/\n$/, '')
+  if (next.content === content) return next
+  next.content = content
+
+  const trimmedContent = content.trim()
+  if (!trimmedContent || next.processed) return next
+
+  const isCompleteJson =
+    (trimmedContent.startsWith('{') &&
+      trimmedContent.endsWith('}') &&
+      trimmedContent.split('{').length === trimmedContent.split('}').length) ||
+    (trimmedContent.startsWith('[') &&
+      trimmedContent.endsWith(']') &&
+      trimmedContent.split('[').length === trimmedContent.split(']').length)
+  const isIncomplete =
+    trimmedContent.length < 5 ||
+    (trimmedContent.startsWith('{') &&
+      (!trimmedContent.endsWith('}') ||
+        trimmedContent.split('{').length !== trimmedContent.split('}').length)) ||
+    (trimmedContent.startsWith('[') &&
+      (!trimmedContent.endsWith(']') ||
+        trimmedContent.split('[').length !== trimmedContent.split(']').length)) ||
+    trimmedContent.split('"').length % 2 !== 1 ||
+    (trimmedContent.includes('{"') && !trimmedContent.includes('"}'))
+  if (!isCompleteJson && isIncomplete) return next
+
+  // Avoid executing arbitrary code; require valid JSON for chart options.
+  try {
+    const parsed = JSON.parse(trimmedContent)
+    if (typeof parsed !== 'object' || parsed === null) return next
+    return { ...next, status: 'success', option: parsed, processed: true }
+  } catch {
+    return { ...next, status: 'error', processed: true }
+  }
+}
+
 export const CodeBlock: any = memo(({ inline, className, children = '', ...props }: any) => {
   const theme = useResolvedTheme()
   const [isSVG, setIsSVG] = useState(true)
-  const [chartState, setChartState] = useState<'loading' | 'success' | 'error'>('loading')
-  const [finalChartOption, setFinalChartOption] = useState<EChartsOption | null>(null)
   const echartsRef = useRef<EChartsReact | null>(null)
-  const contentRef = useRef<string>('')
-  const processedRef = useRef<boolean>(false) // Track if content was successfully processed
   const isInitialRenderRef = useRef<boolean>(true) // Track if this is initial render
   const chartInstanceRef = useRef<EChartsType | null>(null) // Direct reference to ECharts instance
   const resizeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null) // For debounce handling
   const chartReadyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const finishedEventCountRef = useRef<number>(0) // Track finished event trigger count
+  const finishedEventsRef = useRef<{ option: EChartsOption | null; count: number }>({
+    option: null,
+    count: 0,
+  })
   const match = /language-(\w+)/.exec(className || '')
   const language = match?.[1]
   const languageShowName = getCorrectCapitalizationLanguageName(language || '')
   const isDarkMode = theme === 'dark'
+  const [chart, setChart] = useState(() => getNextChart(initialChart, language, children))
+  if (chart.language !== language || (language === 'echarts' && chart.children !== children))
+    setChart(getNextChart(chart, language, children))
 
   const clearResizeTimer = useCallback(() => {
     if (!resizeTimerRef.current) return
@@ -231,9 +300,12 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
   const echartsEvents = useMemo(
     () => ({
       finished: (_params: EChartsEventParams) => {
+        if (finishedEventsRef.current.option !== chart.option)
+          finishedEventsRef.current = { option: chart.option, count: 0 }
+
         // Limit finished event frequency to avoid infinite loops
-        finishedEventCountRef.current++
-        if (finishedEventCountRef.current > 3) {
+        finishedEventsRef.current.count++
+        if (finishedEventsRef.current.count > 3) {
           // Stop processing after 3 times to avoid infinite loops
           return
         }
@@ -244,7 +316,7 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
         }
       },
     }),
-    [debouncedResize],
+    [chart.option, debouncedResize],
   )
 
   // Handle container resize for echarts
@@ -275,91 +347,6 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
       echartsRef.current = null
     }
   }, [clearResizeTimer, clearChartReadyTimer])
-  // Process chart data when content changes
-  useEffect(() => {
-    // Only process echarts content
-    if (language !== 'echarts') return
-
-    // Reset state when new content is detected
-    if (!contentRef.current) {
-      setChartState('loading')
-      processedRef.current = false
-    }
-
-    const newContent = String(children).replace(/\n$/, '')
-
-    // Skip if content hasn't changed
-    if (contentRef.current === newContent) return
-    contentRef.current = newContent
-
-    const trimmedContent = newContent.trim()
-    if (!trimmedContent) return
-
-    // Detect if this is historical data (already complete)
-    // Historical data typically comes as a complete code block with complete JSON
-    const isCompleteJson =
-      (trimmedContent.startsWith('{') &&
-        trimmedContent.endsWith('}') &&
-        trimmedContent.split('{').length === trimmedContent.split('}').length) ||
-      (trimmedContent.startsWith('[') &&
-        trimmedContent.endsWith(']') &&
-        trimmedContent.split('[').length === trimmedContent.split(']').length)
-
-    // If the JSON structure looks complete, try to parse it right away
-    if (isCompleteJson && !processedRef.current) {
-      try {
-        const parsed = JSON.parse(trimmedContent)
-        if (typeof parsed === 'object' && parsed !== null) {
-          setFinalChartOption(parsed)
-          finishedEventCountRef.current = 0
-          setChartState('success')
-          processedRef.current = true
-          return
-        }
-      } catch {
-        // Avoid executing arbitrary code; require valid JSON for chart options.
-        setChartState('error')
-        processedRef.current = true
-        return
-      }
-    }
-
-    // If we get here, either the JSON isn't complete yet, or we failed to parse it
-    // Check more conditions for streaming data
-    const isIncomplete =
-      trimmedContent.length < 5 ||
-      (trimmedContent.startsWith('{') &&
-        (!trimmedContent.endsWith('}') ||
-          trimmedContent.split('{').length !== trimmedContent.split('}').length)) ||
-      (trimmedContent.startsWith('[') &&
-        (!trimmedContent.endsWith(']') ||
-          trimmedContent.split('[').length !== trimmedContent.split(']').length)) ||
-      trimmedContent.split('"').length % 2 !== 1 ||
-      (trimmedContent.includes('{"') && !trimmedContent.includes('"}'))
-
-    // Only try to parse streaming data if it looks complete and hasn't been processed
-    if (!isIncomplete && !processedRef.current) {
-      let isValidOption = false
-
-      try {
-        const parsed = JSON.parse(trimmedContent)
-        if (typeof parsed === 'object' && parsed !== null) {
-          setFinalChartOption(parsed)
-          isValidOption = true
-        }
-      } catch {
-        // Only accept JSON to avoid executing arbitrary code from the message.
-        setChartState('error')
-        processedRef.current = true
-      }
-
-      if (isValidOption) {
-        finishedEventCountRef.current = 0
-        setChartState('success')
-        processedRef.current = true
-      }
-    }
-  }, [language, children])
 
   // Cache rendered content to avoid unnecessary re-renders
   const renderCodeContent = useMemo(() => {
@@ -369,7 +356,7 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
         return <MermaidDiagram source={content} />
       case 'echarts': {
         // Loading state: show loading indicator
-        if (chartState === 'loading') {
+        if (chart.status === 'loading') {
           return (
             <div
               className="dark:bg-components-input-bg-normal"
@@ -438,7 +425,7 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
         }
 
         // Success state: show the chart
-        if (chartState === 'success' && finalChartOption) {
+        if (chart.status === 'success' && chart.option) {
           return (
             <div
               style={{
@@ -459,7 +446,7 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
                       isInitialRenderRef.current = false
                     }
                   }}
-                  option={finalChartOption}
+                  option={chart.option}
                   style={echartsStyle}
                   theme={isDarkMode ? 'dark' : undefined}
                   opts={echartsOpts}
@@ -533,9 +520,8 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
     children,
     language,
     isSVG,
-    finalChartOption,
+    chart,
     match,
-    chartState,
     isDarkMode,
     echartsStyle,
     echartsOpts,
