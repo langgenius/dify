@@ -2,15 +2,13 @@ import type { ReactElement } from 'react'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { useAtomValue } from 'jotai'
 import { cloneElement, memo, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { ToolType } from '@/app/components/workflow/block-selector/types'
 import { NodeEditorAvatars } from '@/app/components/workflow/collaboration/components/node-editors'
-import { useCollaboration } from '@/app/components/workflow/collaboration/hooks/use-collaboration'
+import { useNodePanelPresence } from '@/app/components/workflow/collaboration/hooks/use-collaboration'
 import { getNodeEditors } from '@/app/components/workflow/collaboration/utils/node-editors'
-import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { hasAgentV2OutputRoutes } from '@/app/components/workflow/nodes/agent-v2/types'
 import { useNodeIterationInteractions } from '@/app/components/workflow/nodes/iteration/use-interactions'
@@ -21,7 +19,7 @@ import { BlockEnum, ControlMode, NodeRunningStatus } from '@/app/components/work
 import { hasRetryNode } from '@/app/components/workflow/utils/node'
 import { hasErrorHandleNode } from '@/app/components/workflow/utils/workflow'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
-import useInspectVarsCrud from '../../hooks/use-inspect-vars-crud'
+import { useHasNodeInspectVars } from '../../hooks/use-inspect-vars-crud'
 import { useNodePluginInstallation } from '../../hooks/use-node-plugin-installation'
 import { useToolIconSources } from '../../hooks/use-tool-icon'
 import { useNodesReadOnly } from '../../hooks/use-workflow'
@@ -65,9 +63,7 @@ const BaseNode = ({ id, data, children }: BaseNodeProps) => {
     ...userProfileQueryOptions(),
     select: (data) => data.profile.id,
   })
-  const appId = useAtomValue(editorAppIdAtom)
-  const canEdit = useHooksStore((s) => s.accessControl.canEdit)
-  const { nodePanelPresence } = useCollaboration(appId, canEdit)
+  const nodePresence = useNodePanelPresence(id)
   const controlMode = useStore((s) => s.controlMode)
   const renderNodeDecoration = useHooksStore((s) => s.renderNodeDecoration)
   const isContextMenuTarget = useStore(
@@ -75,8 +71,8 @@ const BaseNode = ({ id, data, children }: BaseNodeProps) => {
   )
 
   const editors = useMemo(
-    () => getNodeEditors(nodePanelPresence, id, currentUserId),
-    [currentUserId, id, nodePanelPresence],
+    () => getNodeEditors(nodePresence, currentUserId),
+    [currentUserId, nodePresence],
   )
   const {
     shouldDim: pluginDimmed,
@@ -100,11 +96,10 @@ const BaseNode = ({ id, data, children }: BaseNodeProps) => {
     onResize: () => handleNodeLoopChildSizeChange(id),
   })
 
-  const { hasNodeInspectVars } = useInspectVarsCrud()
+  const hasVarValue = useHasNodeInspectVars(id)
   const isLoading =
     data._runningStatus === NodeRunningStatus.Running ||
     data._singleRunningStatus === NodeRunningStatus.Running
-  const hasVarValue = hasNodeInspectVars(id)
   const showSelectedBorder = Boolean(
     data.selected || isContextMenuTarget || data._isBundled || data._isEntering,
   )

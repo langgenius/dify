@@ -522,6 +522,70 @@ it('removes offline cursors and panel viewers while retaining another tab of the
   })
 })
 
+it('keeps the viewers of untouched nodes when others open, move, close or go offline', async () => {
+  const { manager, update, receive } = await createSession()
+  const open = (nodeId: string, clientId: string, userId: string) =>
+    update('node_panel_presence', {
+      nodeId,
+      action: 'open',
+      user: { userId, username: userId },
+      clientId,
+      timestamp: 1000,
+    })
+  open('n-1', 'tab-a', 'user-1')
+  open('n-2', 'tab-b', 'user-2')
+  const n1 = manager.getNodePanelPresence('n-1', 'app-1')
+  expect(n1).toEqual({
+    'tab-a': { userId: 'user-1', username: 'user-1', clientId: 'tab-a', timestamp: 1000 },
+  })
+  expect(manager.getNodePanelPresence('n-1', 'app-2')).toBeUndefined()
+
+  open('n-3', 'tab-b', 'user-2')
+  expect(manager.getNodePanelPresence('n-2', 'app-1')).toBeUndefined()
+  expect(Object.keys(manager.getNodePanelPresence('n-3', 'app-1')!)).toEqual(['tab-b'])
+  expect(manager.getNodePanelPresence('n-1', 'app-1')).toBe(n1)
+
+  update('node_panel_presence', { nodeId: 'n-3', action: 'close', clientId: 'tab-b' })
+  expect(manager.getNodePanelPresence('n-3', 'app-1')).toBeUndefined()
+  expect(manager.getNodePanelPresence('n-1', 'app-1')).toBe(n1)
+
+  open('n-2', 'tab-c', 'user-3')
+  receive('online_users', {
+    users: [{ user_id: 'user-1', username: 'user-1', avatar: '', sid: 'tab-a' }],
+    leader: 'tab-a',
+  })
+  expect(manager.getNodePanelPresence('n-2', 'app-1')).toBeUndefined()
+  expect(manager.getNodePanelPresence('n-1', 'app-1')).toBe(n1)
+})
+
+it('notifies presence subscribers again after a disconnect and reconnect', async () => {
+  const { manager, connectionId, update, store, socket } = await createSession()
+  const listener = vi.fn()
+  manager.subscribeNodePanelPresence(listener)
+  const open = () =>
+    update('node_panel_presence', {
+      nodeId: 'n-1',
+      action: 'open',
+      user: { userId: 'user-1', username: 'Alice' },
+      clientId: 'tab-a',
+      timestamp: 1000,
+    })
+  open()
+  expect(manager.getNodePanelPresence('n-1', 'app-1')).toBeDefined()
+
+  listener.mockClear()
+  manager.disconnect(connectionId)
+  expect(listener).toHaveBeenCalledTimes(1)
+  expect(manager.getNodePanelPresence('n-1', 'app-1')).toBeUndefined()
+
+  socket.connected = true
+  await connect(manager, 'app-1', store)
+  listener.mockClear()
+  open()
+  expect(listener).toHaveBeenCalledTimes(1)
+  expect(manager.getNodePanelPresence('n-1', 'app-1')).toBeDefined()
+})
+
 it('reports connection loss and recovery through the public state subscription', async () => {
   const { manager, receive } = await createSession()
   const state = vi.fn()

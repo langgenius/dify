@@ -18,13 +18,13 @@ const presence: NodePanelPresenceMap = {
 }
 
 it('lists other editors once each, latest entry first, in their collaboration color', () => {
-  expect(getNodeEditors(presence, 'llm', 'me')).toEqual([
+  expect(getNodeEditors(presence.llm, 'me')).toEqual([
     { id: 'ann', name: 'Ann', avatarUrl: null, color: getUserColor('ann') },
     { id: 'bob', name: 'Bob', avatarUrl: 'bob.png', color: getUserColor('bob') },
   ])
 })
 
 it('returns no editors for a node nobody else has open', () => {
-  expect(getNodeEditors(presence, 'start', 'me')).toEqual([])
-  expect(getNodeEditors(undefined, 'llm', 'me')).toEqual([])
+  expect(getNodeEditors(presence.start, 'me')).toEqual([])
+  expect(getNodeEditors(undefined, 'me')).toEqual([])
 })

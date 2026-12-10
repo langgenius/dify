@@ -3,11 +3,16 @@ import type {
   CollaborationState,
   CursorPosition,
   NodePanelPresenceMap,
+  NodePanelPresenceViewers,
   OnlineUser,
 } from '../types/collaboration'
 import { useAtomValue } from 'jotai'
-import { useEffect, useRef, useState } from 'react'
-import { editorCollaborationEnabledAtom } from '@/app/components/workflow/editor-resource/state'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  editorAppIdAtom,
+  editorCollaborationEnabledAtom,
+} from '@/app/components/workflow/editor-resource/state'
+import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { collaborationManager } from '../core/collaboration-manager'
 import { CursorService } from '../services/cursor-service'
 
@@ -157,4 +162,23 @@ export function useCollaboration(
   }
 
   return result
+}
+
+export function useNodePanelPresence(nodeId: string): NodePanelPresenceViewers | undefined {
+  const appId = useAtomValue(editorAppIdAtom)
+  const canEdit = useHooksStore((s) => s.accessControl.canEdit)
+  const isCollaborationEnabled = useAtomValue(editorCollaborationEnabledAtom)
+  const isActive = Boolean(appId && isCollaborationEnabled && canEdit)
+
+  const subscribe = useCallback(
+    (onStoreChange: () => void) =>
+      isActive ? collaborationManager.subscribeNodePanelPresence(onStoreChange) : () => {},
+    [isActive],
+  )
+
+  return useSyncExternalStore(
+    subscribe,
+    () => (isActive ? collaborationManager.getNodePanelPresence(nodeId, appId) : undefined),
+    () => undefined,
+  )
 }

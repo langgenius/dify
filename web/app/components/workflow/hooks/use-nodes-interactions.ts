@@ -436,16 +436,16 @@ export const useNodesInteractions = () => {
       const { nodes, setNodes, edges, setEdges } = collaborativeWorkflow.getState()
       const newNodes = produce(nodes, (draft) => {
         draft.forEach((node) => {
-          node.data._isEntering = false
+          if (node.data._isEntering) node.data._isEntering = false
         })
       })
-      setNodes(newNodes, false)
+      if (newNodes !== nodes) setNodes(newNodes, false)
       const newEdges = produce(edges, (draft) => {
         draft.forEach((edge) => {
-          edge.data._connectedNodeIsHovering = false
+          if (edge.data?._connectedNodeIsHovering) edge.data._connectedNodeIsHovering = false
         })
       })
-      setEdges(newEdges, false)
+      if (newEdges !== edges) setEdges(newEdges, false)
     },
     [collaborativeWorkflow, workflowStore, getNodesReadOnly],
   )
@@ -458,31 +458,27 @@ export const useNodesInteractions = () => {
       const newNodes = produce(nodes, (draft) => {
         draft.forEach((node) => {
           const selected = node.id === nodeId && !cancelSelection
-          node.selected = selected
-          node.data.selected = selected
+          if (Boolean(node.selected) !== selected) node.selected = selected
+          if (Boolean(node.data.selected) !== selected) node.data.selected = selected
         })
       })
-      setNodes(newNodes, false)
+      if (newNodes !== nodes) setNodes(newNodes, false)
 
-      const connectedEdges = getConnectedEdges([{ id: nodeId } as Node], edges).map(
-        (edge) => edge.id,
+      const connectedEdgeIds = new Set(
+        getConnectedEdges([{ id: nodeId } as Node], edges).map((edge) => edge.id),
       )
       const newEdges = produce(edges, (draft) => {
         draft.forEach((edge) => {
-          if (connectedEdges.includes(edge.id)) {
+          const nextSelected = connectedEdgeIds.has(edge.id) ? !cancelSelection : false
+          if (Boolean(edge.data?._connectedNodeIsSelected) !== nextSelected) {
             edge.data = {
               ...edge.data,
-              _connectedNodeIsSelected: !cancelSelection,
-            }
-          } else {
-            edge.data = {
-              ...edge.data,
-              _connectedNodeIsSelected: false,
+              _connectedNodeIsSelected: nextSelected,
             }
           }
         })
       })
-      setEdges(newEdges, false)
+      if (newEdges !== edges) setEdges(newEdges, false)
     },
     [collaborativeWorkflow, workflowStore],
   )

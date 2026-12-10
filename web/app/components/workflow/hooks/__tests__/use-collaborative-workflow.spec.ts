@@ -80,6 +80,24 @@ it('updates the local graph while stripping selection state from broadcasts', as
   expect(nextEdges[0].data).not.toHaveProperty('_connectedNodeIsSelected')
 })
 
+it('shares one sanitized object between the old and new graph for unchanged nodes and edges', async () => {
+  mocks.canApplyLocalGraphMutation.mockReturnValue(true)
+  const { result } = setup()
+  await waitFor(() => expect(result.current.getState().nodes).toHaveLength(2))
+  const currentNodes = result.current.getState().nodes
+  const currentEdges = result.current.getState().edges
+
+  act(() => {
+    result.current.setNodes([currentNodes[0]!, { ...currentNodes[1]!, position: { x: 50, y: 50 } }])
+    result.current.setEdges([currentEdges[0]!])
+  })
+
+  const [beforeNodes, afterNodes] = mocks.setNodes.mock.calls[0]!
+  expect(beforeNodes[0]).toBe(afterNodes[0])
+  const [beforeEdges, afterEdges] = mocks.setEdges.mock.calls[0]!
+  expect(beforeEdges[0]).toBe(afterEdges[0])
+})
+
 it('broadcasts external agent configuration and its connections through edits', async () => {
   mocks.canApplyLocalGraphMutation.mockReturnValue(true)
   const { result } = setup()

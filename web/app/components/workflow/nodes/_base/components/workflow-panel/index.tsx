@@ -150,7 +150,7 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
   }, [id, isConnected, currentUserPresence])
 
   const [latestEditor, ...otherEditors] = useMemo(
-    () => getNodeEditors(nodePanelPresence, id, currentUserPresence.userId),
+    () => getNodeEditors(nodePanelPresence[id], currentUserPresence.userId),
     [currentUserPresence.userId, id, nodePanelPresence],
   )
 

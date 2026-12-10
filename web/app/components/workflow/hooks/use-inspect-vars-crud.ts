@@ -1,3 +1,4 @@
+import type { NodeWithVar } from '@/types/workflow'
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
@@ -71,5 +72,18 @@ const useInspectVarsCrud = () => {
     invalidateConversationVarValues,
   }
 }
+
+const inspectVarNodeIdsCache = new WeakMap<NodeWithVar[], Set<string>>()
+const getInspectVarNodeIds = (nodes: NodeWithVar[]) => {
+  let ids = inspectVarNodeIdsCache.get(nodes)
+  if (!ids) {
+    ids = new Set(nodes.map((node) => node.nodeId))
+    inspectVarNodeIdsCache.set(nodes, ids)
+  }
+  return ids
+}
+
+export const useHasNodeInspectVars = (nodeId: string) =>
+  useStore((s) => getInspectVarNodeIds(s.nodesWithInspectVars).has(nodeId))
 
 export default useInspectVarsCrud

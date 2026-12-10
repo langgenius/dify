@@ -25,7 +25,9 @@ type NodePanelPresenceInfo = NodePanelPresenceUser & {
   timestamp: number
 }
 
-export type NodePanelPresenceMap = Record<string, Record<string, NodePanelPresenceInfo>>
+export type NodePanelPresenceViewers = Record<string, NodePanelPresenceInfo>
+
+export type NodePanelPresenceMap = Record<string, NodePanelPresenceViewers>
 
 export type CollaborationState = {
   appId: string

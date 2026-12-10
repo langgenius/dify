@@ -227,6 +227,32 @@ it('selects a different node for inspection and clears the inspector selection',
   expect(result.current.nodes.every((node) => !node.data.selected)).toBe(true)
 })
 
+it('highlights only the edges of the selected node and keeps other edge data unchanged', () => {
+  const { result } = setup({
+    nodes: [codeNode('a'), codeNode('b'), codeNode('c'), codeNode('d')],
+    edges: [
+      createEdge({ id: 'a-b', source: 'a', target: 'b' }),
+      createEdge({ id: 'c-d', source: 'c', target: 'd' }),
+    ],
+  })
+  const highlighted = () =>
+    result.current.edges.map((edge) => [edge.id, Boolean(edge.data?._connectedNodeIsSelected)])
+  const untouchedData = result.current.edges.find((edge) => edge.id === 'c-d')!.data
+
+  act(() => result.current.handleNodeSelect('b'))
+  expect(highlighted()).toEqual([
+    ['a-b', true],
+    ['c-d', false],
+  ])
+  expect(result.current.edges.find((edge) => edge.id === 'c-d')!.data).toBe(untouchedData)
+
+  act(() => result.current.handleNodeSelect('b', true))
+  expect(highlighted()).toEqual([
+    ['a-b', false],
+    ['c-d', false],
+  ])
+})
+
 it('connects nodes once, records the connection in history, and rejects cross-container links', async () => {
   const { result, store } = setup({
     nodes: [

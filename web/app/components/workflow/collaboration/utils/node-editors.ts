@@ -1,5 +1,5 @@
 import type { Collaborator } from '../components/collaborator-avatar'
-import type { NodePanelPresenceMap } from '../types/collaboration'
+import type { NodePanelPresenceViewers } from '../types/collaboration'
 import { getUserColor } from './user-color'
 
 /**
@@ -7,11 +7,9 @@ import { getUserColor } from './user-color'
  * A user with several open clients is listed once, at their latest entry.
  */
 export const getNodeEditors = (
-  presence: NodePanelPresenceMap | undefined,
-  nodeId: string,
+  viewers: NodePanelPresenceViewers | undefined,
   currentUserId: string,
 ): Collaborator[] => {
-  const viewers = presence?.[nodeId]
   if (!viewers) return []
 
   const seen = new Set<string>()

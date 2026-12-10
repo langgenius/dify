@@ -2,9 +2,14 @@ import type { CursorPosition, NodePanelPresenceMap, OnlineUser } from '../../typ
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
+import {
+  createHooksStore,
+  fullWorkflowAccessControl,
+  HooksStoreContext,
+} from '@/app/components/workflow/hooks-store/store'
 import { createWorkflowStore, WorkflowContext } from '@/app/components/workflow/store/workflow'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { useCollaboration } from '../use-collaboration'
+import { useCollaboration, useNodePanelPresence } from '../use-collaboration'
 
 type HookReactFlowStore = NonNullable<Parameters<typeof useCollaboration>[2]>
 type HookReactFlowInstance = Parameters<
@@ -30,12 +35,20 @@ const unsubscribeCursor = vi.hoisted(() => vi.fn())
 const unsubscribeUsers = vi.hoisted(() => vi.fn())
 const unsubscribePresence = vi.hoisted(() => vi.fn())
 const unsubscribeLeader = vi.hoisted(() => vi.fn())
+const presenceStoreListeners = vi.hoisted(() => new Set<() => void>())
+let mockPresenceSnapshot: NodePanelPresenceMap = {}
 
-let isCollaborationEnabled = true
+const emitMockPresenceSnapshot = (next: NodePanelPresenceMap) => {
+  mockPresenceSnapshot = next
+  presenceStoreListeners.forEach((listener) => listener())
+}
 
-const renderCollaboration = (hook: () => ReturnType<typeof useCollaboration>, enabled: boolean) => {
+const renderCollaboration = <T>(hook: () => T, enabled: boolean, canEdit = true) => {
   const { wrapper: QueryWrapper } = createConsoleQueryWrapper()
   const store = createWorkflowStore({})
+  const hooksStore = createHooksStore({
+    accessControl: { ...fullWorkflowAccessControl, canEdit },
+  })
   return renderHook(hook, {
     wrapper: ({ children }) =>
       createElement(
@@ -48,7 +61,11 @@ const renderCollaboration = (hook: () => ReturnType<typeof useCollaboration>, en
             mode: 'workflow',
             collaborationEnabled: enabled,
           },
-          children: createElement(WorkflowContext, { value: store }, children),
+          children: createElement(
+            HooksStoreContext,
+            { value: hooksStore },
+            createElement(WorkflowContext, { value: store }, children),
+          ),
         }),
       ),
   })
@@ -85,6 +102,14 @@ vi.mock('../../core/collaboration-manager', () => ({
       onPresenceCallback = callback
       return unsubscribePresence
     },
+    subscribeNodePanelPresence: (listener: () => void) => {
+      presenceStoreListeners.add(listener)
+      return () => {
+        presenceStoreListeners.delete(listener)
+        unsubscribePresence()
+      }
+    },
+    getNodePanelPresence: (nodeId: string) => mockPresenceSnapshot[nodeId],
     onLeaderChange: (callback: (isLeader: boolean) => void) => {
       onLeaderCallback = callback
       return unsubscribeLeader
@@ -107,7 +132,8 @@ describe('useCollaboration', () => {
     onUsersCallback = null
     onPresenceCallback = null
     onLeaderCallback = null
-    isCollaborationEnabled = true
+    presenceStoreListeners.clear()
+    mockPresenceSnapshot = {}
     mockConnect.mockResolvedValue('conn-1')
     mockIsConnected.mockReturnValue(true)
   })
@@ -118,7 +144,7 @@ describe('useCollaboration', () => {
     }
     const { result, unmount } = renderCollaboration(
       () => useCollaboration('app-1', true, reactFlowStore),
-      isCollaborationEnabled,
+      true,
     )
 
     await waitFor(() => {
@@ -177,7 +203,6 @@ describe('useCollaboration', () => {
   ])(
     'does not connect or track cursors when a collaboration gate is disabled',
     async (featureEnabled, canEdit) => {
-      isCollaborationEnabled = featureEnabled
       const { result } = renderCollaboration(
         () => useCollaboration('app-1', canEdit),
         featureEnabled,
@@ -192,4 +217,60 @@ describe('useCollaboration', () => {
       expect(mockStartTracking).not.toHaveBeenCalled()
     },
   )
+})
+
+describe('useNodePanelPresence', () => {
+  const nodeAViewers = {
+    sid1: { userId: 'u1', username: 'U1', clientId: 'sid1', timestamp: 2 },
+  }
+  const nodeBViewers = {
+    sid2: { userId: 'u2', username: 'U2', clientId: 'sid2', timestamp: 1 },
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    onCursorCallback = null
+    presenceStoreListeners.clear()
+    mockPresenceSnapshot = {}
+  })
+
+  it('reads the node viewers without connecting or tracking cursors', () => {
+    const { result, unmount } = renderCollaboration(() => useNodePanelPresence('nodeA'), true)
+    expect(result.current).toBeUndefined()
+
+    act(() => emitMockPresenceSnapshot({ nodeA: nodeAViewers }))
+
+    expect(result.current).toBe(nodeAViewers)
+    expect(mockConnect).not.toHaveBeenCalled()
+    expect(onCursorCallback).toBeNull()
+
+    unmount()
+    expect(presenceStoreListeners.size).toBe(0)
+    expect(mockDisconnect).not.toHaveBeenCalled()
+  })
+
+  it('does not re-render when only another node changes', () => {
+    let renders = 0
+    renderCollaboration(() => {
+      renders += 1
+      return useNodePanelPresence('nodeA')
+    }, true)
+    act(() => emitMockPresenceSnapshot({ nodeA: nodeAViewers }))
+    const rendersWithViewers = renders
+
+    act(() => emitMockPresenceSnapshot({ nodeA: nodeAViewers, nodeB: nodeBViewers }))
+
+    expect(renders).toBe(rendersWithViewers)
+  })
+
+  it.each([
+    { name: 'collaboration is disabled', enabled: false, canEdit: true },
+    { name: 'the user cannot edit', enabled: true, canEdit: false },
+  ])('ignores presence when $name', ({ enabled, canEdit }) => {
+    mockPresenceSnapshot = { nodeA: nodeAViewers }
+    const { result } = renderCollaboration(() => useNodePanelPresence('nodeA'), enabled, canEdit)
+
+    expect(result.current).toBeUndefined()
+    expect(presenceStoreListeners.size).toBe(0)
+  })
 })

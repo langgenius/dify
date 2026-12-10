@@ -1,12 +1,24 @@
 import type { MouseEvent } from 'react'
 import type { OnSelectionChangeFunc } from 'reactflow'
-import type { Node } from '../types'
-import { produce } from 'immer'
+import type { Edge, Node } from '../types'
 import { useCallback } from 'react'
 import { useStoreApi } from 'reactflow'
 import { useWorkflowStore } from '../store/workflow'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
 import { useNodesReadOnly } from './use-workflow'
+
+/** Sets `_isBundled` from `selectedIds`; returns `items` itself when nothing changes. */
+const updateBundled = <T extends Node | Edge>(items: T[], selectedIds?: Set<string>): T[] => {
+  let next: T[] | undefined
+  items.forEach((item, index) => {
+    if (!item.data) return
+    const bundled = selectedIds?.has(item.id) ?? false
+    if (Boolean(item.data._isBundled) === bundled) return
+    next ??= items.slice()
+    next[index] = { ...item, data: { ...item.data, _isBundled: bundled } }
+  })
+  return next ?? items
+}
 
 export const useSelectionInteractions = () => {
   const store = useStoreApi()
@@ -19,18 +31,10 @@ export const useSelectionInteractions = () => {
 
     if (!userSelectionRect?.width || !userSelectionRect?.height) {
       const nodes = getNodes()
-      const newNodes = produce(nodes, (draft) => {
-        draft.forEach((node) => {
-          if (node.data._isBundled) node.data._isBundled = false
-        })
-      })
-      collaborativeWorkflow.setNodes(newNodes, false)
-      const newEdges = produce(edges, (draft) => {
-        draft.forEach((edge) => {
-          if (edge.data._isBundled) edge.data._isBundled = false
-        })
-      })
-      collaborativeWorkflow.setEdges(newEdges, false)
+      const newNodes = updateBundled(nodes)
+      if (newNodes !== nodes) collaborativeWorkflow.setNodes(newNodes, false)
+      const newEdges = updateBundled(edges)
+      if (newEdges !== edges) collaborativeWorkflow.setEdges(newEdges, false)
     }
   }, [collaborativeWorkflow, store])
 
@@ -42,24 +46,13 @@ export const useSelectionInteractions = () => {
 
       if (!userSelectionRect?.width || !userSelectionRect?.height) return
 
-      const newNodes = produce(nodes, (draft) => {
-        draft.forEach((node) => {
-          const nodeInSelection = nodesInSelection.find((n) => n.id === node.id)
+      const selectedNodeIds = new Set(nodesInSelection.map((n) => n.id))
+      const newNodes = updateBundled(nodes, selectedNodeIds)
+      if (newNodes !== nodes) collaborativeWorkflow.setNodes(newNodes, false)
 
-          if (nodeInSelection) node.data._isBundled = true
-          else node.data._isBundled = false
-        })
-      })
-      collaborativeWorkflow.setNodes(newNodes, false)
-      const newEdges = produce(edges, (draft) => {
-        draft.forEach((edge) => {
-          const edgeInSelection = edgesInSelection.find((e) => e.id === edge.id)
-
-          if (edgeInSelection) edge.data._isBundled = true
-          else edge.data._isBundled = false
-        })
-      })
-      collaborativeWorkflow.setEdges(newEdges, false)
+      const selectedEdgeIds = new Set(edgesInSelection.map((e) => e.id))
+      const newEdges = updateBundled(edges, selectedEdgeIds)
+      if (newEdges !== edges) collaborativeWorkflow.setEdges(newEdges, false)
     },
     [collaborativeWorkflow, store],
   )
@@ -73,14 +66,19 @@ export const useSelectionInteractions = () => {
       if (getNodesReadOnly()) return
 
       const { nodes, setNodes } = collaborativeWorkflow.getState()
-      const newNodes = produce(nodes, (draft) => {
-        draft.forEach((node) => {
-          const dragNode = nodesWithDrag.find((n) => n.id === node.id)
-
-          if (dragNode) node.position = dragNode.position
-        })
+      const dragPositionById = new Map(nodesWithDrag.map((n) => [n.id, n.position]))
+      let changed = false
+      const newNodes = nodes.map((node) => {
+        const nextPos = dragPositionById.get(node.id)
+        if (!nextPos || (nextPos.x === node.position.x && nextPos.y === node.position.y))
+          return node
+        changed = true
+        return {
+          ...node,
+          position: nextPos,
+        }
       })
-      setNodes(newNodes, true, 'use-selection-interactions:handleSelectionDrag')
+      if (changed) setNodes(newNodes, true, 'use-selection-interactions:handleSelectionDrag')
     },
     [collaborativeWorkflow, getNodesReadOnly, workflowStore],
   )
@@ -94,18 +92,10 @@ export const useSelectionInteractions = () => {
     })
 
     const nodes = getNodes()
-    const newNodes = produce(nodes, (draft) => {
-      draft.forEach((node) => {
-        if (node.data._isBundled) node.data._isBundled = false
-      })
-    })
-    collaborativeWorkflow.setNodes(newNodes, false)
-    const newEdges = produce(edges, (draft) => {
-      draft.forEach((edge) => {
-        if (edge.data._isBundled) edge.data._isBundled = false
-      })
-    })
-    collaborativeWorkflow.setEdges(newEdges, false)
+    const newNodes = updateBundled(nodes)
+    if (newNodes !== nodes) collaborativeWorkflow.setNodes(newNodes, false)
+    const newEdges = updateBundled(edges)
+    if (newEdges !== edges) collaborativeWorkflow.setEdges(newEdges, false)
   }, [collaborativeWorkflow, store])
 
   const handleSelectionContextMenu = useCallback(
