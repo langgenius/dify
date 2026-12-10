@@ -7,7 +7,7 @@ import RadioCard from '../index'
 
 type ExampleMode = 'standard' | 'advanced'
 
-function RadioCardTypeExamples() {
+export function RadioCardTypeExamples() {
   return (
     <RadioGroup<ExampleMode> value="standard" onValueChange={() => {}}>
       <RadioCard<ExampleMode>
@@ -26,8 +26,6 @@ function RadioCardTypeExamples() {
     </RadioGroup>
   )
 }
-
-void RadioCardTypeExamples
 
 function SelectableCards() {
   const [value, setValue] = useState('standard')

@@ -1,6 +1,11 @@
 {
-  "packages/dify-ui-docs/content/components/coachmark/demos/hero.tsx": {
-    "react/refs": {
+  "packages/dify-ui-docs/content/components/alert-dialog/demos/pending.tsx": {
+    "react/invariant": {
+      "count": 1
+    }
+  },
+  "packages/dify-ui-docs/content/components/dialog/demos/async-close.tsx": {
+    "react/invariant": {
       "count": 1
     }
   },
@@ -32,11 +37,6 @@
   "packages/dify-ui/src/autocomplete/__tests__/index.spec.tsx": {
     "react/immutability": {
       "count": 1
-    }
-  },
-  "packages/dify-ui/src/coachmark/__tests__/index.spec.tsx": {
-    "react/refs": {
-      "count": 2
     }
   },
   "packages/dify-ui/src/coachmark/index.tsx": {
@@ -675,6 +675,11 @@
   },
   "web/app/components/app/log/var-panel.tsx": {
     "react/no-array-index-key": {
+      "count": 2
+    }
+  },
+  "web/app/components/app/overview/app-chart-utils.ts": {
+    "typescript/no-deprecated": {
       "count": 2
     }
   },
@@ -1452,6 +1457,9 @@
     }
   },
   "web/app/components/base/markdown-blocks/code-block.tsx": {
+    "react/set-state-in-effect": {
+      "count": 1
+    },
     "typescript/no-explicit-any": {
       "count": 2
     }
@@ -1467,15 +1475,12 @@
     }
   },
   "web/app/components/base/markdown-blocks/mermaid-diagram/diagram-preview.tsx": {
-    "react/refs": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
   },
-  "web/app/components/base/markdown-blocks/mermaid-diagram/index.tsx": {
-    "react/refs": {
+  "web/app/components/base/markdown-blocks/mermaid-diagram/use-diagram.ts": {
+    "react/invariant": {
       "count": 1
     }
   },
@@ -2333,14 +2338,6 @@
     },
     "react/jsx-no-useless-fragment": {
       "count": 1
-    },
-    "react/refs": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/formatted-text/flavours/preview-slice.tsx": {
-    "react/refs": {
-      "count": 1
     }
   },
   "web/app/components/datasets/hit-testing/components/query-input/__tests__/index.spec.tsx": {
@@ -3068,9 +3065,6 @@
   "web/app/components/plugins/marketplace/list/carousel.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    },
-    "react/immutability": {
-      "count": 2
     }
   },
   "web/app/components/plugins/marketplace/plugin-type-switch.tsx": {
@@ -4459,9 +4453,6 @@
   "web/app/components/workflow/nodes/_base/components/variable/var-reference-vars.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    },
-    "react/immutability": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/_base/components/variable/variable-label/base/variable-icon.tsx": {
@@ -5742,6 +5733,11 @@
       "count": 1
     }
   },
+  "web/features/agent-v2/agent-detail/monitoring/chart-utils.ts": {
+    "typescript/no-deprecated": {
+      "count": 2
+    }
+  },
   "web/features/agent-v2/agent-detail/sidebar-actions.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -5867,8 +5863,18 @@
       "count": 1
     }
   },
+  "web/features/agent-v2/external-agent/monitoring/chart.tsx": {
+    "typescript/no-deprecated": {
+      "count": 2
+    }
+  },
   "web/features/agent-v2/external-agent/overview/agent-skills.tsx": {
     "react/no-array-index-key": {
+      "count": 1
+    }
+  },
+  "web/features/agent-v2/external-agent/overview/test-run/use-test-files.ts": {
+    "react/invariant": {
       "count": 1
     }
   },
@@ -6056,7 +6062,10 @@
     }
   },
   "web/features/home/banner/banner.tsx": {
-    "react/immutability": {
+    "react/exhaustive-effect-dependencies": {
+      "count": 1
+    },
+    "react/memo-dependencies": {
       "count": 1
     }
   },
@@ -6322,6 +6331,11 @@
       "count": 1
     }
   },
+  "web/features/new-rag/sources/setup/initial-github-tree-preview.tsx": {
+    "react/invariant": {
+      "count": 1
+    }
+  },
   "web/features/new-rag/sources/source-edit-dialog.tsx": {
     "react/jsx-no-useless-fragment": {
       "count": 1
@@ -6468,11 +6482,6 @@
       "count": 1
     },
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/hooks/use-object-url.ts": {
-    "react/immutability": {
       "count": 1
     }
   },
