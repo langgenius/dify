@@ -5962,31 +5962,8 @@
       "count": 2
     }
   },
-  "web/features/contacts/im-platform/binding-dialog.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 3
-    }
-  },
-  "web/features/contacts/im-platform/email-config-dialog.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
   "web/features/contacts/im-platform/management-surface.tsx": {
     "eslint-react/use-state": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
-  "web/features/contacts/im-platform/sync-details-dialog.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/contacts/im-platform/sync-section.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
