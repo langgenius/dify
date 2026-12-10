@@ -1537,9 +1537,16 @@ def test_list_mode_filters_only_the_root_app_not_its_workflow_tools(
     imported_list_modes: list[str | None] = []
     import_dsl = AppTransferGateway.import_dsl
 
-    def recording_import_dsl(self: AppTransferGateway, context: RequestContext, params: AppImportParams, **kwargs):
+    def recording_import_dsl(
+        self: AppTransferGateway,
+        context: RequestContext,
+        params: AppImportParams,
+        *,
+        package: AppImportPackage | None = None,
+        preserve_agent_bindings: bool = False,
+    ) -> Import:
         imported_list_modes.append(params.list_mode)
-        return import_dsl(self, context, params, **kwargs)
+        return import_dsl(self, context, params, package=package, preserve_agent_bindings=preserve_agent_bindings)
 
     monkeypatch.setattr(AppTransferGateway, "import_dsl", recording_import_dsl)
 
