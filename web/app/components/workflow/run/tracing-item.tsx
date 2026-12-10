@@ -1,5 +1,4 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
 
 /** Card shared by node traces and the tool calls nested in them; `data-open` marks it expanded. */
 export const tracingItemClassName =
@@ -18,6 +17,7 @@ const statusIconClassName: Record<string, string> = {
   exception: 'i-ri-alert-fill text-text-warning-secondary',
   cancelled: 'i-ri-alert-fill text-text-warning-secondary',
   paused: 'i-ri-pause-circle-fill text-text-warning-secondary',
+  running: 'i-ri-loader-2-line animate-spin text-text-accent motion-reduce:animate-none',
 }
 
 type TracingItemStatusProps = {
@@ -29,12 +29,11 @@ type TracingItemStatusProps = {
 
 export function TracingItemStatus({ status, label, className }: TracingItemStatusProps) {
   const iconClassName = statusIconClassName[status]
-  const running = status === 'running'
-  if (!running && !iconClassName) return label ? <span className="sr-only">{label}</span> : null
+  if (!iconClassName) return label ? <span className="sr-only">{label}</span> : null
   return (
     <span className={cn('flex size-4 shrink-0 items-center justify-center', className)}>
       {label && <span className="sr-only">{label}</span>}
-      {running ? <SpinnerIcon /> : <span aria-hidden className={cn('size-4', iconClassName)} />}
+      <span aria-hidden className={cn('size-4', iconClassName)} />
     </span>
   )
 }
