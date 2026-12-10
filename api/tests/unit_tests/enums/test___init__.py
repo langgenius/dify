@@ -17,9 +17,7 @@ def _feature(*, limit: int, usage: int) -> billing.QuotaFeatureInfo:
 
 
 def _quota_info(*, trigger_event: billing.QuotaFeatureInfo) -> billing.QuotaGetInfoReply:
-    return billing.QuotaGetInfoReply(
-        trigger_event=trigger_event, api_rate_limit=_feature(limit=0, usage=0), app_runs=None
-    )
+    return billing.QuotaGetInfoReply(trigger_event=trigger_event, api_rate_limit=_feature(limit=0, usage=0))
 
 
 class TestQuotaType:

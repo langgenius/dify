@@ -20,13 +20,7 @@ A workspace SHALL retain the first N currently available, counted resources in o
 - **WHEN** a lower plan is only scheduled or a newer effective entitlement has superseded the command
 - **THEN** no App or Agent is disabled by that request
 
-#### Scenario: Creation overlaps the change
-
-- **GIVEN** an editor has started creating an App with the previously unlimited allowance
-- **WHEN** a downgrade takes effect concurrently
-- **THEN** the App is included in the retention decision if creation commits first, or creation observes the new limit if the downgrade commits first
-
 #### Scenario: Preview or no excess
 
 - **WHEN** the change is previewed, or no currently available resource exceeds the limit
-- **THEN** no adjustment window opens; preview leaves the workspace unchanged, and retrying a completed zero-change downgrade does not select new resources
+- **THEN** no adjustment window opens; preview leaves the workspace unchanged, and a retry makes no changes while available resources remain within the limit

@@ -2,4 +2,4 @@ Billing compares actual Apps limits while serializing changes to the subscriptio
 
 Billing locks the workspace in Dify's primary database, ranks only available resources, and updates only excess statuses in a single transaction. Repeating this operation on a selection that already fits changes nothing. It writes no transition history or adjustment deadline. Confirmation, restoration and deletion backfill must take the same workspace lock.
 
-When the creation guard is enabled, even a previously unlimited Cloud allowance is refreshed from uncached Billing subscription info under that lock. Deploy uncached lookup and all admission guards before enabling enforcement; no database migrations are needed.
+Creation continues to use the existing Apps quota check. The downgrade operates on resources visible to its retention query; it does not change admission for in-flight creates.

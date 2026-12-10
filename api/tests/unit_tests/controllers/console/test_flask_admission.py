@@ -54,7 +54,7 @@ def cloud_console(
     monkeypatch.setattr(
         billing,
         "quota_get_quota_info",
-        lambda **_: billing.QuotaGetInfoReply(trigger_event=quota, api_rate_limit=quota, app_runs=None),
+        lambda **_: billing.QuotaGetInfoReply(trigger_event=quota, api_rate_limit=quota),
     )
     config_overrides(
         DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,

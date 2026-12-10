@@ -147,9 +147,7 @@ def test_unknown_reason_is_logged_without_foreign_characters(
     ("call", "own", "others"),
     [
         (
-            lambda: billing.subscription_get_subscription_info(
-                tenant_id="t", exclude_vector_space=False, bypass_cache=False
-            ),
+            lambda: billing.subscription_get_subscription_info(tenant_id="t", exclude_vector_space=False),
             billing.BillingSubscriptionUpstreamUnavailableError,
             (billing.BillingQuotaUpstreamError, saas.AccountUpstreamError),
         ),

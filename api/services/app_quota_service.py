@@ -7,7 +7,6 @@ from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import UnboundExecutionError
 from sqlalchemy.orm import Session
 
-from configs import dify_config
 from core.db.session_factory import session_factory
 from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
 from repositories.app_quota_repository import APP_QUOTA_EXCEEDED_MESSAGE, count_app_quota_resources
@@ -17,23 +16,6 @@ from services.errors.base import NoPermissionError
 from services.feature_service import FeatureService
 
 logger = logging.getLogger(__name__)
-
-
-def _current_app_limit(tenant_id: str) -> int | None:
-    """Read the current committed limit for a locked Cloud admission; fail closed if Billing is unavailable."""
-    try:
-        limit = BillingService.get_info(tenant_id, exclude_vector_space=True, bypass_cache=True).apps.limit
-    except Exception as error:
-        raise AppQuotaCheckError("Unable to check the app quota.") from error
-    return limit if limit > 0 else None
-
-
-def _cloud_allowance(limit: int) -> AppQuotaAllowance:
-    """Keep unlimited Cloud growth serialized when the transition guard is enabled."""
-    return AppQuotaAllowance(
-        limit if limit > 0 else None,
-        refresh_limit=_current_app_limit if dify_config.ENABLE_APP_QUOTA_TRANSITION_GUARD else None,
-    )
 
 
 def _session_bind(session: Session | None) -> Engine | Connection | None:
@@ -64,7 +46,7 @@ class AppQuotaService:
             apps = FeatureService.get_features(tenant_id, exclude_vector_space=True).apps
         except Exception as error:
             raise AppQuotaCheckError("Unable to check the app quota.") from error
-        return _cloud_allowance(apps.limit)
+        return AppQuotaAllowance(limit=apps.limit) if apps.limit > 0 else UNLIMITED_APP_QUOTA
 
     @staticmethod
     def resolve_quota_for_app(tenant_id: str, *, is_universal: bool = False) -> AppQuotaAllowance:
@@ -98,7 +80,7 @@ class AppQuotaService:
         except Exception as error:
             raise AppQuotaCheckError("Unable to check the app quota.") from error
         if apps.limit <= 0:
-            return _cloud_allowance(apps.limit)
+            return UNLIMITED_APP_QUOTA
 
         current_usage: int
         if session_factory is not None:
@@ -118,7 +100,7 @@ class AppQuotaService:
 
         if current_usage + added_slots > apps.limit:
             raise NoPermissionError(APP_QUOTA_EXCEEDED_MESSAGE)
-        return _cloud_allowance(apps.limit)
+        return AppQuotaAllowance(limit=apps.limit)
 
     @staticmethod
     def check_workspace_preflight_quota(*, tenant_id: str, added_slots: int = 1) -> AppQuotaAllowance:
