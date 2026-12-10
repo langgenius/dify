@@ -33,10 +33,12 @@ type NodeResizerProps = {
   minHeight?: number
   maxWidth?: number
 }
+const defaultIcon = <Icon />
+
 const NodeResizer = ({
   nodeId,
   nodeData,
-  icon = <Icon />,
+  icon = defaultIcon,
   minWidth = 258,
   minHeight = 152,
   maxWidth,

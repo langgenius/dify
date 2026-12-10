@@ -64,10 +64,12 @@ const MEMORY_DEFAULT: Memory = {
   query_prompt_template: '{{#sys.query#}}\n\n{{#sys.files#}}',
 }
 
+const DEFAULT_CONFIG: NonNullable<Props['config']> = { data: MEMORY_DEFAULT }
+
 const MemoryConfig = ({
   className,
   readonly,
-  config = { data: MEMORY_DEFAULT },
+  config = DEFAULT_CONFIG,
   onChange,
   canSetRoleName = false,
   defaultMemory = MEMORY_DEFAULT,

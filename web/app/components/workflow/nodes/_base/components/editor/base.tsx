@@ -15,6 +15,8 @@ import CodeGeneratorButton from '../code-generator-button'
 import ToggleExpandBtn from '../toggle-expand-btn'
 import Wrap from './wrap'
 
+const EMPTY_FILE_LIST: NonNullable<Props['fileList']> = []
+
 type Props = {
   nodeId?: string
   className?: string
@@ -51,7 +53,7 @@ const Base = ({
   isInNode,
   onGenerated,
   codeLanguages,
-  fileList = [],
+  fileList = EMPTY_FILE_LIST,
   showFileList,
   showCodeGenerator = false,
   tip,

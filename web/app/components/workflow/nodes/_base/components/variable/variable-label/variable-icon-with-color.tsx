@@ -8,10 +8,12 @@ type VariableIconWithColorProps = {
   isExceptionVariable?: boolean
 } & VariableIconProps
 
+const EMPTY_VARIABLES: string[] = []
+
 const VariableIconWithColor = ({
   isExceptionVariable,
   variableCategory,
-  variables = [],
+  variables = EMPTY_VARIABLES,
   className,
 }: VariableIconWithColorProps) => {
   const varColorClassName = useVarColor(variables, isExceptionVariable, variableCategory)

@@ -36,6 +36,12 @@ const VAR_INPUT_SUPPORTED_KEYS: Record<string, VarType> = {
   size: VarType.number,
 }
 
+const EMPTY_CONDITION: NonNullable<Props['condition']> = {
+  key: '',
+  comparison_operator: ComparisonOperator.equal,
+  value: '',
+}
+
 type Props = {
   condition: Condition
   varType: VarType
@@ -204,7 +210,7 @@ const ValueInput = ({
 }
 
 const FilterCondition = ({
-  condition = { key: '', comparison_operator: ComparisonOperator.equal, value: '' },
+  condition = EMPTY_CONDITION,
   varType,
   onChange,
   hasSubVariable,

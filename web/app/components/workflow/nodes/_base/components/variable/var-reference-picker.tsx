@@ -56,6 +56,8 @@ import VarReferencePopup from './var-reference-popup'
 
 const TRIGGER_DEFAULT_WIDTH = 227
 
+const acceptAllVars: NonNullable<Props['filterVar']> = () => true
+
 type Props = {
   className?: string
   nodeId: string
@@ -101,7 +103,7 @@ const VarReferencePicker = ({
   isSupportConstantValue,
   defaultVarKindType = VarKindType.constant,
   onlyLeafNodeVar,
-  filterVar = () => true,
+  filterVar = acceptAllVars,
   isFilterFileVar,
   availableNodes: passedInAvailableNodes,
   availableVars: passedInAvailableVars,

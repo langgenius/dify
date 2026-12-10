@@ -7,7 +7,13 @@ export type VariableIconProps = {
   variables?: string[]
   variableCategory?: string
 }
-const VariableIcon = ({ className, variables = [], variableCategory }: VariableIconProps) => {
+const EMPTY_VARIABLES: string[] = []
+
+const VariableIcon = ({
+  className,
+  variables = EMPTY_VARIABLES,
+  variableCategory,
+}: VariableIconProps) => {
   const iconClassName = getVarIconClass(variables, variableCategory)
 
   return <span aria-hidden className={cn(iconClassName, 'size-3.5 shrink-0', className)} />

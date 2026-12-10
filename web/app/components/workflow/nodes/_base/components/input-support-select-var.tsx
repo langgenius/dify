@@ -12,6 +12,8 @@ import { editorResourceKindAtom } from '@/app/components/workflow/editor-resourc
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 
+const EMPTY_NODES: NonNullable<Props['availableNodes']> = []
+
 type Props = {
   instanceId?: string
   className?: string
@@ -39,7 +41,7 @@ const Editor = ({
   onFocusChange,
   readOnly,
   nodesOutputVars,
-  availableNodes = [],
+  availableNodes = EMPTY_NODES,
   insertVarTipToLeft,
 }: Props) => {
   const { t } = useTranslation(['workflow'] as const)

@@ -4303,9 +4303,6 @@
     }
   },
   "web/app/components/workflow/nodes/_base/components/editor/base.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -4362,20 +4359,12 @@
     "react/jsx-no-useless-fragment": {
       "count": 1
     },
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 1
     }
   },
   "web/app/components/workflow/nodes/_base/components/install-plugin-button.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/memory-config.tsx": {
-    "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },
@@ -4391,11 +4380,6 @@
   },
   "web/app/components/workflow/nodes/_base/components/node-handle.tsx": {
     "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/node-resizer.tsx": {
-    "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },
@@ -4451,9 +4435,6 @@
   "web/app/components/workflow/nodes/_base/components/variable/var-reference-picker.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    },
-    "react/no-object-type-as-default-prop": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/_base/components/variable/var-reference-vars.tsx": {
@@ -4461,16 +4442,6 @@
       "count": 1
     },
     "react/immutability": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/variable/variable-label/base/variable-icon.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/variable/variable-label/variable-icon-with-color.tsx": {
-    "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },
@@ -4921,9 +4892,6 @@
     }
   },
   "web/app/components/workflow/nodes/list-operator/components/filter-condition.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 1
     }
