@@ -488,9 +488,6 @@
     }
   },
   "web/app/components/app/configuration/config/automatic/instruction-editor.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 1
     }
@@ -1196,11 +1193,6 @@
       "count": 2
     }
   },
-  "web/app/components/base/checkbox-list/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/base/copy-feedback/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -1613,11 +1605,6 @@
     }
   },
   "web/app/components/base/prompt-editor/plugins/context-block/context-block-replacement-block.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/context-block/index.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
     }
@@ -2271,11 +2258,6 @@
       "count": 3
     }
   },
-  "web/app/components/datasets/documents/detail/metadata/components/field-info.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/documents/detail/new-segment.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
@@ -2408,9 +2390,6 @@
     }
   },
   "web/app/components/datasets/list/datasets.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -3131,11 +3110,6 @@
   },
   "web/app/components/plugins/plugin-auth/authorize/__tests__/add-oauth-button.spec.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-auth/authorize/add-api-key-button.tsx": {
-    "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },
