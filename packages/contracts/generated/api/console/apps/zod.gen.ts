@@ -19,6 +19,36 @@ export const zErrorResponse = z.object({
 })
 
 /**
+ * AppImportPayload
+ */
+export const zAppImportPayload = z.object({
+  app_id: z.string().nullish(),
+  description: z.string().nullish(),
+  icon: z.string().nullish(),
+  icon_background: z.string().nullish(),
+  icon_type: z.string().nullish(),
+  list_mode: z
+    .enum([
+      'advanced-chat',
+      'agent',
+      'agent-chat',
+      'all',
+      'channel',
+      'chat',
+      'completion',
+      'workflow',
+    ])
+    .nullish(),
+  mode: z.string(),
+  name: z.string().nullish(),
+  package_url: z.string().nullish(),
+  template_id: z.uuid().nullish(),
+  version_id: z.uuid().nullish(),
+  yaml_content: z.string().nullish(),
+  yaml_url: z.string().nullish(),
+})
+
+/**
  * InvalidRosterAgentPackageError
  *
  * The Roster Agent package is invalid.
@@ -1947,32 +1977,6 @@ export const zWorkflowPartial = z.object({
 })
 
 /**
- * AppImportDestination
- *
- * Where the caller lists the imported app: Studio lists every app but Agents, the roster lists only Agents.
- */
-export const zAppImportDestination = z.enum(['roster', 'studio'])
-
-/**
- * AppImportPayload
- */
-export const zAppImportPayload = z.object({
-  app_id: z.string().nullish(),
-  description: z.string().nullish(),
-  destination: zAppImportDestination.nullish(),
-  icon: z.string().nullish(),
-  icon_background: z.string().nullish(),
-  icon_type: z.string().nullish(),
-  mode: z.string(),
-  name: z.string().nullish(),
-  package_url: z.string().nullish(),
-  template_id: z.uuid().nullish(),
-  version_id: z.uuid().nullish(),
-  yaml_content: z.string().nullish(),
-  yaml_url: z.string().nullish(),
-})
-
-/**
  * ImportStatus
  */
 export const zImportStatus = z.enum(['completed', 'completed-with-warnings', 'failed', 'pending'])
@@ -2019,22 +2023,31 @@ export const zAppImportResponse = z.object({
 })
 
 /**
- * AppImportDestinationMismatchDetails
+ * AppImportListModeMismatchDetails
  */
-export const zAppImportDestinationMismatchDetails = z.object({
+export const zAppImportListModeMismatchDetails = z.object({
   app_mode: zAppMode,
-  destination: zAppImportDestination,
+  list_mode: z.enum([
+    'advanced-chat',
+    'agent',
+    'agent-chat',
+    'all',
+    'channel',
+    'chat',
+    'completion',
+    'workflow',
+  ]),
 })
 
 /**
- * AppImportDestinationMismatchError
+ * AppImportListModeMismatchError
  *
- * Agents import only into Agents, and other apps only into Studio.
+ * The imported app is not one the app list filtered by list_mode shows.
  */
-export const zAppImportDestinationMismatchError = zErrorResponse.and(
+export const zAppImportListModeMismatchError = zErrorResponse.and(
   z.object({
-    code: z.literal('app_import_destination_mismatch'),
-    details: zAppImportDestinationMismatchDetails.optional(),
+    code: z.literal('app_import_list_mode_mismatch'),
+    details: zAppImportListModeMismatchDetails.optional(),
     status: z.literal(400),
   }),
 )
@@ -7476,11 +7489,22 @@ export const zPostAppsImportsBody = z.union([
   z.object({
     app_id: z.string().optional(),
     description: z.string().optional(),
-    destination: z.enum(['roster', 'studio']).optional(),
     file: z.custom<Blob | File>((value) => value instanceof Blob || value instanceof File),
     icon: z.string().optional(),
     icon_background: z.string().optional(),
     icon_type: z.string().optional(),
+    list_mode: z
+      .enum([
+        'advanced-chat',
+        'agent',
+        'agent-chat',
+        'all',
+        'channel',
+        'chat',
+        'completion',
+        'workflow',
+      ])
+      .optional(),
     name: z.string().optional(),
   }),
 ])

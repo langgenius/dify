@@ -39,10 +39,11 @@ from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.agent.roster_package_entities import PackageIcon
 from services.app_dsl_service import AppDslService, PendingData
 from services.app_package_service import PreparedAppPackage
-from services.entities.dsl_entities import AppImportDestination, ImportStatus
+from services.entities.app_list_entities import AppListMode
+from services.entities.dsl_entities import ImportStatus
 from services.entities.feature_entities import FeatureModel, LimitationModel
 from services.entities.site_dsl import SiteDsl
-from services.errors.app import AppImportDestinationMismatchError, DraftChangedError, WorkflowNotFoundError
+from services.errors.app import AppImportListModeMismatchError, DraftChangedError, WorkflowNotFoundError
 from services.errors.base import NoPermissionError
 from services.workflow.graph_diff import draft_token
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -1889,53 +1890,55 @@ def _dsl(mode: str, *, version: str = CURRENT_APP_DSL_VERSION) -> str:
 
 
 @pytest.mark.parametrize(
-    ("destination", "mode"),
+    ("list_mode", "mode"),
     [
-        (AppImportDestination.STUDIO, "agent"),
-        (AppImportDestination.ROSTER, "workflow"),
-        (AppImportDestination.ROSTER, "advanced-chat"),
-        (AppImportDestination.ROSTER, "agent-chat"),
+        ("all", "agent"),
+        ("agent", "workflow"),
+        ("agent", "advanced-chat"),
+        ("agent", "agent-chat"),
+        ("workflow", "advanced-chat"),
     ],
 )
 @pytest.mark.parametrize("version", [CURRENT_APP_DSL_VERSION, "99.0.0"])
-def test_import_rejects_an_app_type_that_does_not_belong_in_the_destination(
+def test_import_rejects_an_app_the_list_mode_does_not_show(
     monkeypatch: pytest.MonkeyPatch,
     unbound_session: Session,
-    destination: AppImportDestination,
+    list_mode: AppListMode,
     mode: str,
     version: str,
 ) -> None:
     def unexpected_side_effect(*_args: object, **_kwargs: object) -> None:
-        pytest.fail("A mismatched destination must be rejected before import side effects")
+        pytest.fail("A mismatched list mode must be rejected before import side effects")
 
     monkeypatch.setattr("services.app_dsl_service.redis_client.setex", unexpected_side_effect)
     service = AppDslService(unbound_session)
     monkeypatch.setattr(service, "_check_app_quota", unexpected_side_effect)
     monkeypatch.setattr(service, "_create_or_update_app", unexpected_side_effect)
 
-    with pytest.raises(AppImportDestinationMismatchError) as caught:
+    with pytest.raises(AppImportListModeMismatchError) as caught:
         service.import_app(
             account=_account(),
             import_mode="yaml-content",
             yaml_content=_dsl(mode, version=version),
-            destination=destination,
+            list_mode=list_mode,
         )
 
-    assert (caught.value.destination, caught.value.app_mode) == (destination, mode)
+    assert (caught.value.list_mode, caught.value.app_mode) == (list_mode, mode)
 
 
 @pytest.mark.parametrize(
-    ("destination", "mode"),
+    ("list_mode", "mode"),
     [
         (None, "agent"),
         (None, "workflow"),
-        (AppImportDestination.STUDIO, "workflow"),
-        (AppImportDestination.STUDIO, "agent-chat"),
-        (AppImportDestination.ROSTER, "agent"),
+        ("all", "workflow"),
+        ("all", "agent-chat"),
+        ("agent", "agent"),
+        ("workflow", "workflow"),
     ],
 )
-def test_import_creates_an_app_type_that_belongs_in_the_destination(
-    monkeypatch: pytest.MonkeyPatch, unbound_session: Session, destination: AppImportDestination | None, mode: str
+def test_import_creates_an_app_the_list_mode_shows(
+    monkeypatch: pytest.MonkeyPatch, unbound_session: Session, list_mode: AppListMode | None, mode: str
 ) -> None:
     service = AppDslService(unbound_session)
     monkeypatch.setattr(service, "_check_app_quota", lambda _account: None)
@@ -1949,60 +1952,7 @@ def test_import_creates_an_app_type_that_belongs_in_the_destination(
         account=_account(),
         import_mode="yaml-content",
         yaml_content=_dsl(mode),
-        destination=destination,  # type: ignore[arg-type]
+        list_mode=list_mode,
     )
 
     assert (result.status, result.app_mode) == (ImportStatus.COMPLETED, mode)
-
-
-def test_confirm_import_rechecks_the_pending_destination(
-    monkeypatch: pytest.MonkeyPatch, unbound_session: Session
-) -> None:
-    pending = PendingData(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        import_mode="yaml-content",
-        yaml_content=_dsl("agent", version="99.0.0"),
-        destination=AppImportDestination.STUDIO,
-    )
-    monkeypatch.setattr("services.app_dsl_service.redis_client.get", lambda _key: pending.model_dump_json())
-    deleted: list[str] = []
-    monkeypatch.setattr("services.app_dsl_service.redis_client.delete", deleted.append)
-    service = AppDslService(unbound_session)
-    monkeypatch.setattr(service, "_check_app_quota", lambda _account: None)
-
-    def unexpected_create(**_kwargs: object) -> App:
-        pytest.fail("A mismatched pending import must not be confirmed")
-
-    monkeypatch.setattr(service, "_create_or_update_app", unexpected_create)
-
-    with pytest.raises(AppImportDestinationMismatchError):
-        service.confirm_import(import_id="pending-import", account=_account())
-    assert deleted == []
-
-
-def test_pending_import_keeps_the_destination_for_the_confirm(
-    monkeypatch: pytest.MonkeyPatch, unbound_session: Session
-) -> None:
-    pending_imports: dict[str, str] = {}
-    monkeypatch.setattr(
-        "services.app_dsl_service.redis_client.setex",
-        lambda key, _expiry, value: pending_imports.__setitem__(key, value),
-    )
-    service = AppDslService(unbound_session)
-    monkeypatch.setattr(service, "_check_app_quota", lambda _account: None)
-
-    pending = service.import_app(
-        account=_account(),
-        import_mode="yaml-content",
-        yaml_content=_dsl("agent", version="99.0.0"),
-        destination=AppImportDestination.ROSTER,
-    )
-
-    assert pending.status == ImportStatus.PENDING
-    assert PendingData.model_validate_json(pending_imports[f"app_import_info:{pending.id}"]).destination == "roster"
-
-
-def test_pending_data_without_a_destination_still_reads() -> None:
-    older = PendingData.model_validate_json(_PENDING_DATA_JSON).model_dump_json(exclude={"destination"})
-    assert PendingData.model_validate_json(older).destination is None

@@ -686,19 +686,26 @@ const zAppMode = /* @__PURE__ */ (() =>
     'workflow',
   ]))()
 
-const zAppImportDestination = /* @__PURE__ */ (() => z.enum(['roster', 'studio']))()
-
-const zAppImportDestinationMismatchDetails = /* @__PURE__ */ (() =>
+const zAppImportListModeMismatchDetails = /* @__PURE__ */ (() =>
   z.object({
     app_mode: zAppMode,
-    destination: zAppImportDestination,
+    list_mode: z.enum([
+      'advanced-chat',
+      'agent',
+      'agent-chat',
+      'all',
+      'channel',
+      'chat',
+      'completion',
+      'workflow',
+    ]),
   }))()
 
-const zAppImportDestinationMismatchError = /* @__PURE__ */ (() =>
+const zAppImportListModeMismatchError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
-      code: z.literal('app_import_destination_mismatch'),
-      details: zAppImportDestinationMismatchDetails.optional(),
+      code: z.literal('app_import_list_mode_mismatch'),
+      details: zAppImportListModeMismatchDetails.optional(),
       status: z.literal(400),
     }),
   ))()
@@ -764,13 +771,9 @@ const zTestCredentialsNotReadyError = /* @__PURE__ */ (() =>
 
 export const getErrors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const postErrors = {
-  app_import_destination_mismatch: { status: 400, data: zAppImportDestinationMismatchError },
-}
-
 export const post2Errors = {
   agent_name_conflict_error: { status: 409, data: zAgentNameConflictError },
-  app_import_destination_mismatch: { status: 400, data: zAppImportDestinationMismatchError },
+  app_import_list_mode_mismatch: { status: 400, data: zAppImportListModeMismatchError },
   invalid_roster_agent_package: { status: 400, data: zInvalidRosterAgentPackageError },
   recommended_app_not_found: { status: 404, data: zRecommendedAppNotFoundError },
   roster_agent_package_import_failed: { status: 500, data: zRosterAgentPackageImportFailedError },

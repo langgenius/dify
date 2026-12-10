@@ -87,7 +87,7 @@ from services.entities.dsl_entities import (
     PackagedWorkflowTool,
 )
 from services.entities.feature_entities import FeatureModel, LimitationModel
-from services.errors.app import AppImportDestinationMismatchError
+from services.errors.app import AppImportListModeMismatchError
 from services.errors.base import NoPermissionError
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
@@ -342,23 +342,23 @@ _AGENT_IMPORTS = [
 
 
 @pytest.mark.parametrize(("params", "source"), _AGENT_IMPORTS)
-def test_studio_rejects_agent_packages_before_importing(
+def test_all_list_mode_rejects_agent_packages_before_importing(
     ports: Ports, params: AppImportParams, source: BytesIO | None
 ) -> None:
     service, _apps, access, transfers, _creators = ports
     admitted = _admit_imports(access)
     transfers.read_app_package = lambda _source: None  # type: ignore[method-assign]
 
-    with pytest.raises(AppImportDestinationMismatchError):
-        service.import_app(CONTEXT, params.model_copy(update={"destination": "studio"}), source=source)
+    with pytest.raises(AppImportListModeMismatchError):
+        service.import_app(CONTEXT, params.model_copy(update={"list_mode": "all"}), source=source)
 
     assert admitted == ["agent"]
 
 
 @pytest.mark.parametrize(("params", "source"), _AGENT_IMPORTS)
-@pytest.mark.parametrize("destination", ["roster", None])
-def test_roster_and_unscoped_imports_accept_agent_packages(
-    ports: Ports, params: AppImportParams, source: BytesIO | None, destination: str | None
+@pytest.mark.parametrize("list_mode", ["agent", None])
+def test_agent_and_unscoped_list_modes_accept_agent_packages(
+    ports: Ports, params: AppImportParams, source: BytesIO | None, list_mode: str | None
 ) -> None:
     service, _apps, access, transfers, _creators = ports
     _admit_imports(access)
@@ -368,7 +368,7 @@ def test_roster_and_unscoped_imports_accept_agent_packages(
     transfers.import_agent_package_url = lambda _context, _params: imported  # type: ignore[method-assign]
     transfers.import_agent_package = lambda _context, _source: imported  # type: ignore[method-assign]
 
-    result = service.import_app(CONTEXT, params.model_copy(update={"destination": destination}), source=source)
+    result = service.import_app(CONTEXT, params.model_copy(update={"list_mode": list_mode}), source=source)
 
     assert (result.app_id, result.app_mode) == ("agent-app", AppMode.AGENT)
 
@@ -1522,13 +1522,33 @@ def test_import_rejects_a_mismatched_root_app_before_creating_workflow_tools(
 
     monkeypatch.setattr(AppTransferGateway, "plan_workflow_tools", unexpected_planning)
 
-    with pytest.raises(AppImportDestinationMismatchError):
+    with pytest.raises(AppImportListModeMismatchError):
         _export_and_import(
-            app_services, workspaces, workspaces.target, AppImportParams(mode="yaml-content", destination="roster")
+            app_services, workspaces, workspaces.target, AppImportParams(mode="yaml-content", list_mode="agent")
         )
 
     with sqlite_session_factory() as session:
         assert list(session.scalars(select(App.id).where(App.tenant_id == target_id))) == []
+
+
+def test_list_mode_filters_only_the_root_app_not_its_workflow_tools(
+    app_services: AppServices, workspaces: Workspaces, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    imported_list_modes: list[str | None] = []
+    import_dsl = AppTransferGateway.import_dsl
+
+    def recording_import_dsl(self: AppTransferGateway, context: RequestContext, params: AppImportParams, **kwargs):
+        imported_list_modes.append(params.list_mode)
+        return import_dsl(self, context, params, **kwargs)
+
+    monkeypatch.setattr(AppTransferGateway, "import_dsl", recording_import_dsl)
+
+    result = _export_and_import(
+        app_services, workspaces, workspaces.target, AppImportParams(mode="yaml-content", list_mode="all")
+    )
+
+    assert result.status == ImportStatus.COMPLETED
+    assert imported_list_modes == [None, "all"]
 
 
 @pytest.mark.parametrize("broker_available", [True, False])

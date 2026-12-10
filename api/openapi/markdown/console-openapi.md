@@ -2269,7 +2269,7 @@ Create a new application
 
 | Required | Schema |
 | -------- | ------ |
-| Yes | **application/json**: [AppImportPayload](#appimportpayload)<br>**multipart/form-data**: { **"app_id"**: string, **"description"**: string, **"destination"**: string, <br>**Available values:** "roster", "studio", **"file"**: binary, **"icon"**: string, **"icon_background"**: string, **"icon_type"**: string, **"name"**: string }<br> |
+| Yes | **application/json**: [AppImportPayload](#appimportpayload)<br>**multipart/form-data**: { **"app_id"**: string, **"description"**: string, **"file"**: binary, **"icon"**: string, **"icon_background"**: string, **"icon_type"**: string, **"list_mode"**: string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "all", "channel", "chat", "completion", "workflow", **"name"**: string }<br> |
 
 #### Responses
 
@@ -2277,7 +2277,7 @@ Create a new application
 | ---- | ----------- | ------ |
 | 200 | Import completed | **application/json**: [Import](#import)<br> |
 | 202 | Import pending confirmation | **application/json**: [Import](#import)<br> |
-| 400 | Import failed | **application/json**: [Import](#import)<br>[AppImportDestinationMismatchError](#appimportdestinationmismatcherror)<br>[InvalidRosterAgentPackageError](#invalidrosteragentpackageerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Import failed | **application/json**: [Import](#import)<br>[AppImportListModeMismatchError](#appimportlistmodemismatcherror)<br>[InvalidRosterAgentPackageError](#invalidrosteragentpackageerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Insufficient import permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [RecommendedAppNotFoundError](#recommendedappnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Agent name conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
@@ -2313,7 +2313,7 @@ Create a new application
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Import confirmed | **application/json**: [Import](#import)<br> |
-| 400 | Import failed | **application/json**: [Import](#import)<br>[AppImportDestinationMismatchError](#appimportdestinationmismatcherror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Import failed | **application/json**: [Import](#import)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | The draft changed after the export the import is based on | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
@@ -25346,28 +25346,20 @@ This class is used to store the schema information of an api based tool.
 | number_limits | integer |  | No |
 | transfer_methods | [ [FileTransferMethod](#filetransfermethod) ] |  | No |
 
-#### AppImportDestination
-
-Where the caller lists the imported app: Studio lists every app but Agents, the roster lists only Agents.
-
-| Name | Type | Description | Required |
-| ---- | ---- | ----------- | -------- |
-| AppImportDestination | string | Where the caller lists the imported app: Studio lists every app but Agents, the roster lists only Agents. |  |
-
-#### AppImportDestinationMismatchDetails
+#### AppImportListModeMismatchDetails
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | app_mode | [AppMode](#appmode) |  | Yes |
-| destination | [AppImportDestination](#appimportdestination) |  | Yes |
+| list_mode | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "all", "channel", "chat", "completion", "workflow" | *Enum:* `"advanced-chat"`, `"agent"`, `"agent-chat"`, `"all"`, `"channel"`, `"chat"`, `"completion"`, `"workflow"` | Yes |
 
-#### AppImportDestinationMismatchError
+#### AppImportListModeMismatchError
 
-Agents import only into Agents, and other apps only into Studio.
+The imported app is not one the app list filtered by list_mode shows.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| AppImportDestinationMismatchError |  | Agents import only into Agents, and other apps only into Studio. |  |
+| AppImportListModeMismatchError |  | The imported app is not one the app list filtered by list_mode shows. |  |
 
 #### AppImportPayload
 
@@ -25375,10 +25367,10 @@ Agents import only into Agents, and other apps only into Studio.
 | ---- | ---- | ----------- | -------- |
 | app_id | string |  | No |
 | description | string |  | No |
-| destination | [AppImportDestination](#appimportdestination) | Where the imported app must appear: studio rejects Agents, roster accepts only Agents. Omitted, any app type is imported. | No |
 | icon | string |  | No |
 | icon_background | string |  | No |
 | icon_type | string |  | No |
+| list_mode | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "all", "channel", "chat", "completion", "workflow" | Import only an app that the app list filtered by this mode shows: 'all' rejects Agents, 'agent' accepts only Agents. Omitted, any app type is imported. | No |
 | mode | string | Import mode | Yes |
 | name | string |  | No |
 | package_url | string |  | No |

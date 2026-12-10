@@ -24,7 +24,7 @@ from controllers.console.app import app as app_module
 from controllers.console.app import app_import as console
 from controllers.console.app import app_import as controller
 from controllers.console.app import app_import as import_module
-from controllers.console.app.error import AppImportDestinationMismatchHttpError, AppNotFoundError, DraftWorkflowNotSync
+from controllers.console.app.error import AppImportListModeMismatchHttpError, AppNotFoundError, DraftWorkflowNotSync
 from controllers.inner_api.app import dsl as inner
 from controllers.openapi import app_dsl as openapi
 from controllers.openapi._errors import OpenApiErrorFormatter
@@ -45,7 +45,6 @@ from services.app_package_service import AppPackageService, PreparedAppPackage
 from services.billing_client import transport
 from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.dsl_entities import (
-    AppImportDestination,
     AppImportPackage,
     AppImportParams,
     DslImportWarning,
@@ -53,7 +52,7 @@ from services.entities.dsl_entities import (
     ImportStatus,
 )
 from services.entities.feature_entities import FeatureModel, LimitationModel
-from services.errors.app import AppImportDestinationMismatchError, DraftChangedError
+from services.errors.app import AppImportListModeMismatchError, DraftChangedError
 from services.errors.base import NoPermissionError
 from services.feature_service import FeatureService
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
@@ -284,38 +283,32 @@ class TestAppImportApiCases:
         assert exc_info.value.code == 409
 
     @staticmethod
-    @pytest.mark.parametrize("confirm", [False, True])
-    def test_destination_mismatch_is_a_documented_bad_request(
-        app_query_services: ControllerTestServices, app: Flask, monkeypatch: pytest.MonkeyPatch, confirm: bool
+    def test_list_mode_mismatch_is_a_documented_bad_request(
+        app_query_services: ControllerTestServices, app: Flask, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         def mismatched(*_args: object, **_kwargs: object) -> Never:
-            raise AppImportDestinationMismatchError(destination=AppImportDestination.STUDIO, app_mode=AppMode.AGENT)
+            raise AppImportListModeMismatchError(list_mode="all", app_mode=AppMode.AGENT)
 
-        monkeypatch.setattr(app_query_services.apps.console, "confirm_import" if confirm else "import_app", mismatched)
+        monkeypatch.setattr(app_query_services.apps.console, "import_app", mismatched)
         context = RequestContext("request", None, "actor", "workspace")
-        path = "/console/api/apps/imports" + ("/import-1/confirm" if confirm else "")
-        body = {"mode": "yaml-content", "destination": "studio"}
         console_app = Flask(__name__)
         console_app.extensions["application_services"] = app.extensions["application_services"]
         console_app.register_blueprint(console_bp)
-        with console_app.test_request_context(path, method="POST", json=body):
-            if confirm:
-                confirm_api = controller.AppImportConfirmApi()
-                with pytest.raises(AppImportDestinationMismatchHttpError) as exc_info:
-                    unwrap(confirm_api.post)(confirm_api, context, import_id="import-1")
-            else:
-                import_api = controller.AppImportApi()
-                with pytest.raises(AppImportDestinationMismatchHttpError) as exc_info:
-                    unwrap(import_api.post)(import_api, context)
+        with console_app.test_request_context(
+            "/console/api/apps/imports", method="POST", json={"mode": "yaml-content", "list_mode": "all"}
+        ):
+            import_api = controller.AppImportApi()
+            with pytest.raises(AppImportListModeMismatchHttpError) as exc_info:
+                unwrap(import_api.post)(import_api, context)
             served = Response(json.dumps(exc_info.value.data), status=400, mimetype="application/json")
             assert request.url_rule is not None
             assert violation(console_api, served) is None
 
         assert exc_info.value.data == {
-            "code": "app_import_destination_mismatch",
-            "message": "An app of type 'agent' cannot be imported into studio.",
+            "code": "app_import_list_mode_mismatch",
+            "message": "An app of type 'agent' is not listed in mode 'all'.",
             "status": 400,
-            "details": {"destination": "studio", "app_mode": "agent"},
+            "details": {"list_mode": "all", "app_mode": "agent"},
         }
 
     @staticmethod
@@ -586,14 +579,14 @@ class TestRosterPackageRoutesCases:
         assert imports.agent_calls == []
 
     @staticmethod
-    def test_json_destination_reaches_the_import(app: Flask, imports: Imports) -> None:
-        _post(app, imports, json={"mode": "yaml-content", "yaml_content": "app: {}", "destination": "roster"})
-        assert [params.destination for params in imports.dsl_calls] == ["roster"]
+    def test_json_list_mode_reaches_the_import(app: Flask, imports: Imports) -> None:
+        _post(app, imports, json={"mode": "yaml-content", "yaml_content": "app: {}", "list_mode": "agent"})
+        assert [params.list_mode for params in imports.dsl_calls] == ["agent"]
 
     @staticmethod
-    def test_studio_rejects_an_uploaded_agent_package_before_importing(app: Flask, imports: Imports) -> None:
-        with pytest.raises(AppImportDestinationMismatchHttpError):
-            _post(app, imports, data={"destination": "studio", "file": (_roster_archive(), "agent.ifpkg")})
+    def test_all_list_mode_rejects_an_uploaded_agent_package_before_importing(app: Flask, imports: Imports) -> None:
+        with pytest.raises(AppImportListModeMismatchHttpError):
+            _post(app, imports, data={"list_mode": "all", "file": (_roster_archive(), "agent.ifpkg")})
         assert imports.agent_calls == []
 
     @staticmethod

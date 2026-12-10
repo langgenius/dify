@@ -1,6 +1,5 @@
 import type {
-  AppImportDestination,
-  AppImportDestinationMismatchDetails,
+  AppImportListModeMismatchDetails,
   Import,
   PostAppsImportsData,
 } from '@dify/contracts/api/console/apps/types.gen'
@@ -23,10 +22,16 @@ import { getRedirection } from '@/utils/app-redirection'
 import { getErrorMessage } from '@/utils/error-message'
 import { resolveImportedAppRedirectionTarget } from '@/utils/imported-app-redirection'
 
-type WithoutDestination<Body> = Body extends unknown ? Omit<Body, 'destination'> : never
+/** The list an import is for, Studio (`all`) or the Agents roster (`agent`); the server rejects an app it does not show. */
+export type AppImportListMode = Extract<
+  AppImportListModeMismatchDetails['list_mode'],
+  'all' | 'agent'
+>
+
+type WithoutListMode<Body> = Body extends unknown ? Omit<Body, 'list_mode'> : never
 
 /** A request body, or a local file: an `.ifpkg` package is uploaded, any other file is read as DSL. */
-export type AppImportSource = WithoutDestination<PostAppsImportsData['body']> | File
+export type AppImportSource = WithoutListMode<PostAppsImportsData['body']> | File
 
 /** Callbacks are captured when the import starts and reused if it completes after the version confirmation. */
 export type AppImportCallbacks = {
@@ -48,32 +53,35 @@ type PendingImport = {
 
 const toImportBody = async (
   source: AppImportSource,
-  destination: AppImportDestination | undefined,
+  listMode: AppImportListMode | undefined,
 ): Promise<PostAppsImportsData['body']> => {
-  const scope = destination ? { destination } : {}
+  const scope = listMode ? { list_mode: listMode } : {}
   if (!(source instanceof File)) return { ...source, ...scope }
   if (source.name.toLowerCase().endsWith('.ifpkg')) return { file: source, ...scope }
   return { mode: 'yaml-content', yaml_content: await source.text(), ...scope }
 }
 
-export function useAppImport({ destination }: { destination?: AppImportDestination } = {}) {
+export function useAppImport({ listMode }: { listMode?: AppImportListMode } = {}) {
   const { t } = useTranslation(['app'], { useSuspense: false })
   const { push } = useRouter()
   const queryClient = useQueryClient()
   const { handleCheckPluginDependencies } = usePluginDependencies()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const importRequest = useMutation(
+    consoleQuery.apps.imports.post.mutationOptions({ meta: { errorToast: false } }),
+  )
   const importMutation = useMutation({
     meta: { errorToast: false },
     mutationFn: async (source: AppImportSource) =>
-      safe(consoleQuery.apps.imports.post.call({ body: await toImportBody(source, destination) })),
-  })
-  const confirmMutation = useMutation({
-    meta: { errorToast: false },
-    mutationFn: (importId: string) =>
-      safe(
-        consoleQuery.apps.imports.byImportId.confirm.post.call({ params: { import_id: importId } }),
+      safe<Import, NonNullable<typeof importRequest.error>>(
+        importRequest.mutateAsync({ body: await toImportBody(source, listMode) }),
       ),
   })
+  const confirmMutation = useMutation(
+    consoleQuery.apps.imports.byImportId.confirm.post.mutationOptions({
+      meta: { errorToast: false },
+    }),
+  )
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null)
   const versionConfirmActionsRef = useRef<AlertDialogActions>(null)
 
@@ -85,15 +93,17 @@ export function useAppImport({ destination }: { destination?: AppImportDestinati
       },
     )
 
-  const destinationMismatchMessage = (details?: AppImportDestinationMismatchDetails) => {
-    switch (details?.destination) {
-      case 'studio':
-        return t(($) => $['newApp.importBelongsInAgents'], { ns: 'app' })
-      case 'roster':
-        return t(($) => $['newApp.importBelongsInStudio'], { ns: 'app' })
-      default:
-        return undefined
-    }
+  const listModeMismatchMessage = (details?: AppImportListModeMismatchDetails) => {
+    if (!details) return undefined
+    return t(
+      ($) =>
+        $[
+          details.app_mode === 'agent'
+            ? 'newApp.importBelongsInAgents'
+            : 'newApp.importBelongsInStudio'
+        ],
+      { ns: 'app' },
+    )
   }
 
   const completeImport = async (response: Import, callbacks: AppImportCallbacks) => {
@@ -151,8 +161,8 @@ export function useAppImport({ destination }: { destination?: AppImportDestinati
     const [error, response, isDefined] = result
     if (error) {
       notifyFailure(
-        isDefined && error.code === 'app_import_destination_mismatch'
-          ? destinationMismatchMessage(error.data.details)
+        isDefined && error.code === 'app_import_list_mode_mismatch'
+          ? listModeMismatchMessage(error.data.details)
           : getErrorMessage(error),
       )
       callbacks.onAbandoned?.()
@@ -183,13 +193,11 @@ export function useAppImport({ destination }: { destination?: AppImportDestinati
   const confirmPendingImport = async () => {
     if (!pendingImport?.open || confirmMutation.isPending) return
 
-    const [error, response, isDefined] = await confirmMutation.mutateAsync(pendingImport.id)
-    if (error) {
-      notifyFailure(
-        isDefined && error.code === 'app_import_destination_mismatch'
-          ? destinationMismatchMessage(error.data.details)
-          : getErrorMessage(error),
-      )
+    let response: Import
+    try {
+      response = await confirmMutation.mutateAsync({ params: { import_id: pendingImport.id } })
+    } catch (error) {
+      notifyFailure(getErrorMessage(error))
       return
     }
 

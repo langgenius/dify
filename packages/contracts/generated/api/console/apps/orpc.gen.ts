@@ -11,7 +11,7 @@ import {
   zAgentSoulLockedError,
   zAgentVersionConflictError,
   zAgentVersionNotFoundError,
-  zAppImportDestinationMismatchError,
+  zAppImportListModeMismatchError,
   zAppNotFoundError,
   zAppSuggestedQuestionsAfterAnswerDisabledError,
   zAppTriggerNotFoundError,
@@ -665,9 +665,6 @@ export const post = oc
   })
   .input(z.object({ params: zPostAppsImportsByImportIdConfirmPath }))
   .output(zPostAppsImportsByImportIdConfirmResponse)
-  .errors({
-    app_import_destination_mismatch: { status: 400, data: zAppImportDestinationMismatchError },
-  })
 
 export const confirm = {
   post,
@@ -689,7 +686,7 @@ export const post2 = oc
   .output(zPostAppsImportsResponse)
   .errors({
     agent_name_conflict_error: { status: 409, data: zAgentNameConflictError },
-    app_import_destination_mismatch: { status: 400, data: zAppImportDestinationMismatchError },
+    app_import_list_mode_mismatch: { status: 400, data: zAppImportListModeMismatchError },
     invalid_roster_agent_package: { status: 400, data: zInvalidRosterAgentPackageError },
     recommended_app_not_found: { status: 404, data: zRecommendedAppNotFoundError },
     roster_agent_package_import_failed: { status: 500, data: zRosterAgentPackageImportFailedError },

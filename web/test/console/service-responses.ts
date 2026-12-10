@@ -50,7 +50,6 @@ export function withConsoleResponses(
         const value = Reflect.get(current, property, receiver)
         if (typeof property !== 'string') return value
         const handler = responses[path]
-        if (handler && property === 'call') return (input: never) => handler(input)
         if (handler && ['queryOptions', 'infiniteOptions', 'mutationOptions'].includes(property)) {
           return (options: { input?: unknown } = {}) => {
             const originalOptions = (value as (options: unknown) => object)(options)

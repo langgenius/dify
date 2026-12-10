@@ -194,7 +194,7 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
       {canImport && (
         <CreateFromDSLDialog
           open={dslImport !== null}
-          destination="roster"
+          listMode="agent"
           droppedFile={dslImport?.droppedFile}
           onOpenChange={(open) => {
             if (!open) setDSLImport(null)

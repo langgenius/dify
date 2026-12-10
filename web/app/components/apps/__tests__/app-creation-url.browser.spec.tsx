@@ -199,7 +199,7 @@ it('submits the import shortcut while focus rests on the dialog itself', async (
           body: {
             mode: 'yaml-url',
             yaml_url: 'https://example.com/app.yml',
-            destination: 'studio',
+            list_mode: 'all',
           },
         },
       ],

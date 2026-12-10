@@ -1,3 +1,6 @@
+from services.entities.app_list_entities import AppListMode
+
+
 class AppDiscoveryNotFoundError(Exception):
     pass
 
@@ -30,12 +33,12 @@ class DraftChangedError(Exception):
     """The draft no longer matches the export an overwrite is based on."""
 
 
-class AppImportDestinationMismatchError(Exception):
-    """The imported app's type does not belong in the destination the caller imports into."""
+class AppImportListModeMismatchError(Exception):
+    """The imported app is not one the app list the caller imports into shows."""
 
-    def __init__(self, *, destination: str, app_mode: str) -> None:
-        super().__init__(f"An app of type '{app_mode}' cannot be imported into {destination}.")
-        self.destination = destination
+    def __init__(self, *, list_mode: AppListMode, app_mode: str) -> None:
+        super().__init__(f"An app of type '{app_mode}' is not listed in mode '{list_mode}'.")
+        self.list_mode = list_mode
         self.app_mode = app_mode
 
 

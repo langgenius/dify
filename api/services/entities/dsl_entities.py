@@ -1,6 +1,5 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import Any, Literal, Protocol, Self, TypedDict
 from uuid import UUID
 
@@ -13,41 +12,37 @@ from core.tools.entities.tool_entities import EmojiIconDict, WorkflowToolParamet
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from libs.helper import alphanumeric, uuid_value
 from models.model import App, AppMode, IconType
+from services.entities.app_list_entities import AppListMode, app_list_mode_includes
 from services.entities.dsl_import_status import ImportStatus
-from services.errors.app import AppImportDestinationMismatchError
+from services.errors.app import AppImportListModeMismatchError
 
 
-class AppImportDestination(StrEnum):
-    """Where the caller lists the imported app: Studio lists every app but Agents, the roster lists only Agents."""
-
-    STUDIO = "studio"
-    ROSTER = "roster"
-
-
-def dsl_app_mode(data: object) -> object:
-    """The ``app.mode`` a parsed DSL declares, unvalidated; None when the DSL has no app section."""
+def dsl_app_mode(data: object) -> AppMode | None:
+    """The ``app.mode`` a parsed DSL declares; None when it declares none or an unknown one."""
     app_data = data.get("app") if isinstance(data, Mapping) else None
-    return app_data.get("mode") if isinstance(app_data, Mapping) else None
+    mode = app_data.get("mode") if isinstance(app_data, Mapping) else None
+    try:
+        return AppMode(mode) if isinstance(mode, str) else None
+    except ValueError:
+        return None
 
 
-def ensure_import_destination(destination: AppImportDestination | None, app_mode: object) -> None:
-    """Reject an app of ``app_mode`` that does not belong in ``destination``.
+def ensure_import_listed(list_mode: AppListMode | None, app_mode: AppMode | None) -> None:
+    """Reject an app the list filtered by ``list_mode`` does not show.
 
-    Without a destination every mode passes. A missing or unknown mode also passes: the import's own
-    validation reports it.
+    Without a list mode or an app mode nothing is checked: the import's own validation reports a DSL without
+    a valid mode.
     """
-    if destination is None or not isinstance(app_mode, str) or app_mode not in AppMode._value2member_map_:
-        return
-    if (app_mode == AppMode.AGENT) != (destination == AppImportDestination.ROSTER):
-        raise AppImportDestinationMismatchError(destination=destination, app_mode=AppMode(app_mode))
+    if list_mode is not None and app_mode is not None and not app_list_mode_includes(list_mode, app_mode):
+        raise AppImportListModeMismatchError(list_mode=list_mode, app_mode=app_mode)
 
 
 class AppImportParams(BaseModel):
     mode: str = Field(..., description="Import mode")
-    destination: AppImportDestination | None = Field(
+    list_mode: AppListMode | None = Field(
         default=None,
-        description="Where the imported app must appear: studio rejects Agents, roster accepts only Agents. "
-        "Omitted, any app type is imported.",
+        description="Import only an app that the app list filtered by this mode shows: 'all' rejects Agents, "
+        "'agent' accepts only Agents. Omitted, any app type is imported.",
     )
     template_id: UUID | None = None
     version_id: UUID | None = None

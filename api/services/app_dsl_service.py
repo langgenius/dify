@@ -70,9 +70,9 @@ from services.dsl_dataset_reference import export_dataset_reference, restore_dat
 from services.dsl_version import check_version_compatibility
 from services.enterprise import rbac_service
 from services.enterprise.rbac_service import RBACService
+from services.entities.app_list_entities import AppListMode
 from services.entities.dsl_entities import (
     AppDslExportData,
-    AppImportDestination,
     AppImportPackage,
     CheckDependenciesResult,
     DslImportWarning,
@@ -80,14 +80,14 @@ from services.entities.dsl_entities import (
     ImportStatus,
     PendingImportOwner,
     dsl_app_mode,
-    ensure_import_destination,
+    ensure_import_listed,
     make_app_dsl,
     serialize_app_dsl,
 )
 from services.entities.dsl_import_status import ImportMode
 from services.entities.site_dsl import SiteDsl, apply_site_dsl
 from services.errors.app import (
-    AppImportDestinationMismatchError,
+    AppImportListModeMismatchError,
     AppQuotaCheckError,
     DraftChangedError,
     WorkflowNotFoundError,
@@ -156,7 +156,6 @@ def missing_app_section_error(top_level_keys: list[str]) -> str:
 
 class PendingData(PendingImportOwner):
     import_mode: str
-    destination: AppImportDestination | None = None
     yaml_content: str
     name: str | None = None
     description: str | None = None
@@ -278,14 +277,14 @@ class AppDslService:
         package: AppImportPackage | None = None,
         preserve_agent_bindings: bool = False,
         draft_hash: str | None = None,
-        destination: AppImportDestination | None = None,
+        list_mode: AppListMode | None = None,
     ) -> Import:
         """Import an App DSL after validating applicable entitlements and staging archive resources.
 
         With ``draft_hash``, an overwrite saves only while the draft's ``draft_token`` still equals it and
         raises DraftChangedError otherwise; a pending import keeps it for the confirm.
-        With ``destination``, an app type that does not belong there raises AppImportDestinationMismatchError,
-        here and again at the confirm of a pending import.
+        With ``list_mode``, an app the list filtered by it does not show raises AppImportListModeMismatchError
+        before any side effect, so a pending import never holds one.
         """
         self._warnings = []
         import_id = str(uuid.uuid4())
@@ -382,7 +381,7 @@ class AppDslService:
                     error=missing_app_section_error(original_top_level_keys),
                 )
 
-            ensure_import_destination(destination, dsl_app_mode(data))
+            ensure_import_listed(list_mode, dsl_app_mode(data))
 
             if not app_id:
                 self._check_app_quota(account)
@@ -442,7 +441,6 @@ class AppDslService:
                     tenant_id=tenant_id,
                     account_id=account.id,
                     import_mode=import_mode,
-                    destination=destination,
                     yaml_content=content,
                     name=name,
                     description=description,
@@ -521,7 +519,7 @@ class AppDslService:
                 error=f"Invalid YAML format: {str(e)}",
             )
 
-        except (NoPermissionError, DraftChangedError, AppQuotaCheckError, AppImportDestinationMismatchError):
+        except (NoPermissionError, DraftChangedError, AppQuotaCheckError, AppImportListModeMismatchError):
             raise
 
         except Exception as e:
@@ -564,11 +562,10 @@ class AppDslService:
                     status=ImportStatus.FAILED,
                     error="Import information expired or does not exist",
                 )
-            data = yaml.safe_load(pending_data.yaml_content)
-            ensure_import_destination(pending_data.destination, dsl_app_mode(data))
             if not pending_data.app_id:
                 # Workspace usage may have changed since the pending import was staged.
                 self._check_app_quota(account)
+            data = yaml.safe_load(pending_data.yaml_content)
             self._warnings = list(pending_data.warnings)
 
             allow_premium_site_settings = True
@@ -621,7 +618,7 @@ class AppDslService:
                 warnings=self._warnings,
             )
 
-        except (NoPermissionError, DraftChangedError, AppQuotaCheckError, AppImportDestinationMismatchError):
+        except (NoPermissionError, DraftChangedError, AppQuotaCheckError):
             raise
 
         except Exception as e:
