@@ -20,16 +20,9 @@ const render = (ui: ReactElement) =>
     systemFeatures: { webapp_auth: mockWebappAuth },
   })
 
-const { mockMutateAsync } = vi.hoisted(() => ({
+const { mockMutateAsync, mockGetSubjects } = vi.hoisted(() => ({
   mockMutateAsync: vi.fn(),
-}))
-const mockUseAppWhiteListSubjects = vi.fn()
-const mockUseSearchForWhiteListCandidates = vi.fn()
-
-vi.mock('@/service/access-control', () => ({
-  useAppWhiteListSubjects: (...args: unknown[]) => mockUseAppWhiteListSubjects(...args),
-  useSearchForWhiteListCandidates: (...args: unknown[]) =>
-    mockUseSearchForWhiteListCandidates(...args),
+  mockGetSubjects: vi.fn(),
 }))
 
 vi.mock('@/service/console', async (importOriginal) => {
@@ -39,6 +32,8 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'enterprise.webAppAuth.updateWebAppWhitelistSubjects': (input) => mockMutateAsync(input),
+      'enterprise.webAppAuth.getWebAppWhitelistSubjects': (input) => mockGetSubjects(input),
+      'enterprise.webAppAuth.searchForWhilteListCandidates': () => ({ subjects: [] }),
     }),
   }
 })
@@ -54,22 +49,7 @@ describe('AccessControl', () => {
       allow_public_access: true,
     }
     mockMutateAsync.mockResolvedValue(undefined)
-    mockUseAppWhiteListSubjects.mockReturnValue({
-      isPending: false,
-      isFetching: false,
-      isError: false,
-      refetch: vi.fn(),
-      data: {
-        groups: [],
-        members: [],
-      },
-    })
-    mockUseSearchForWhiteListCandidates.mockReturnValue({
-      isLoading: false,
-      isFetchingNextPage: false,
-      fetchNextPage: vi.fn(),
-      data: { pages: [] },
-    })
+    mockGetSubjects.mockResolvedValue({ groups: [], members: [] })
   })
 
   it('should initialize the mode from the app and update it on confirm', async () => {
@@ -98,23 +78,15 @@ describe('AccessControl', () => {
 
   it('should submit the successfully loaded specific subjects', async () => {
     const user = userEvent.setup()
-    mockUseAppWhiteListSubjects.mockReturnValue({
-      isPending: false,
-      isFetching: false,
-      isError: false,
-      refetch: vi.fn(),
-      data: {
-        groups: [{ id: 'group-1', name: 'Group', groupSize: 2 }],
-        members: [
-          {
-            id: 'member-1',
-            name: 'Member',
-            email: 'member@example.com',
-            avatar: '',
-            avatarUrl: '',
-          },
-        ],
-      },
+    mockGetSubjects.mockResolvedValue({
+      groups: [
+        { id: 'group-1', name: 'Group', groupSize: 2 },
+        { id: 'group-without-name', groupSize: 1 },
+      ],
+      members: [
+        { id: 'member-1', name: 'Member', email: 'member@example.com' },
+        { id: 'member-without-email', name: 'No Email' },
+      ],
     })
 
     render(
@@ -123,7 +95,8 @@ describe('AccessControl', () => {
         onClose={vi.fn()}
       />,
     )
-    await user.click(screen.getByRole('button', { name: 'common.operation.confirm' }))
+    expect(mockGetSubjects).toHaveBeenCalledWith({ query: { appId: 'app-id-2' } })
+    await user.click(await screen.findByRole('button', { name: 'common.operation.confirm' }))
 
     await waitFor(() => {
       expect(mockMutateAsync.mock.calls[0]?.[0]).toEqual({
@@ -141,14 +114,7 @@ describe('AccessControl', () => {
 
   it('should disable confirmation and preserve the error when specific subjects fail to load', async () => {
     const user = userEvent.setup()
-    const refetch = vi.fn()
-    mockUseAppWhiteListSubjects.mockReturnValue({
-      isPending: false,
-      isFetching: false,
-      isError: true,
-      refetch,
-      data: undefined,
-    })
+    mockGetSubjects.mockRejectedValue(new Error('subjects failed'))
 
     render(
       <AccessControl
@@ -157,13 +123,14 @@ describe('AccessControl', () => {
       />,
     )
 
-    expect(screen.getByRole('alert')).toHaveTextContent('common.dynamicSelect.error')
+    expect(await screen.findByRole('alert')).toHaveTextContent('common.dynamicSelect.error')
     expect(screen.queryByText('app.accessControlDialog.noGroupsOrMembers')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'common.operation.confirm' })).toBeDisabled()
     expect(mockMutateAsync).not.toHaveBeenCalled()
 
+    expect(mockGetSubjects).toHaveBeenCalledTimes(1)
     await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
-    expect(refetch).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(mockGetSubjects).toHaveBeenCalledTimes(2))
   })
 
   it('should show the external-members option when the SSO tip is visible', () => {

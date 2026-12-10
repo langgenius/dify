@@ -12,6 +12,7 @@ import type { ChatItem, ChatItemInTree, OnSend } from '@/app/components/base/cha
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { SpeechToTextTarget } from '@/app/components/base/voice-input/types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -20,10 +21,12 @@ import { agentComposerDraftAtom } from '@/features/agent-v2/agent-composer/store
 import { agentComposerModelAtom } from '@/features/agent-v2/agent-composer/store-modules/model'
 import { agentComposerPromptAtom } from '@/features/agent-v2/agent-composer/store-modules/prompt'
 import { deploymentEditionAtom } from '@/features/system-features/state'
+import { consoleQuery } from '@/service/console'
 import { buildChatConfig, getAgentSoulInputs, getAgentSoulInputsForm } from './chat-config'
 import { AgentPreviewChatConversation } from './chat-conversation'
+import styles from './chat-layout.module.css'
 
-const chatMaxWidthClassName = 'max-w-150 min-[1920px]:max-w-200 min-[2560px]:max-w-240'
+const chatContentClassName = 'w-full max-w-150 min-[1920px]:max-w-200 min-[2560px]:max-w-240'
 
 export function AgentPreviewChatSession({
   conversationSessionKey,
@@ -80,14 +83,20 @@ export function AgentPreviewChatSession({
   const prompt = useAtomValue(agentComposerPromptAtom)
   const currentModel = useAtomValue(agentComposerModelAtom)
   const composerDraft = useAtomValue(agentComposerDraftAtom)
+  const { data: fileUploadConfig, isPending: isFileUploadConfigPending } = useQuery(
+    consoleQuery.files.upload.get.queryOptions({
+      enabled: !!agentSoulConfig?.app_features?.file_upload?.enabled,
+    }),
+  )
   const config = useMemo(
     () =>
       buildChatConfig({
         agentSoulConfig,
         currentModel,
+        fileUploadConfig,
         prompt,
       }),
-    [agentSoulConfig, currentModel, prompt],
+    [agentSoulConfig, currentModel, fileUploadConfig, prompt],
   )
   const inputsForm = useMemo(() => getAgentSoulInputsForm(agentSoulConfig), [agentSoulConfig])
   const inputs = useMemo(() => getAgentSoulInputs(inputsForm), [inputsForm])
@@ -160,7 +169,7 @@ export function AgentPreviewChatSession({
       autoFocus={isEmptyChat ? inputAutoFocus : undefined}
       sendButtonLoading={sendButtonLoading}
       showFileUpload={false}
-      visionConfig={config.file_upload}
+      visionConfig={isFileUploadConfigPending ? undefined : config.file_upload}
       speechToTextConfig={config.speech_to_text}
       speechToTextTarget={speechToTextTarget}
       onBeforeSpeechToText={onBeforeSpeechToText}
@@ -178,10 +187,7 @@ export function AgentPreviewChatSession({
 
   return (
     <div
-      className={cn(
-        'relative mx-auto flex h-full min-h-0 w-full flex-col overflow-hidden',
-        chatMaxWidthClassName,
-      )}
+      className={cn('relative flex h-full min-h-0 w-full flex-col overflow-hidden', styles.session)}
     >
       <div className="min-h-0 flex-1">
         <AgentPreviewChatConversation
@@ -190,6 +196,7 @@ export function AgentPreviewChatSession({
           agentId={agentId}
           answerActionPosition={answerActionPosition}
           agentSoulConfig={agentSoulConfig}
+          chatContentClassName={chatContentClassName}
           clearChatList={clearChatList}
           config={config}
           conversationId={conversationId}
@@ -215,14 +222,15 @@ export function AgentPreviewChatSession({
         data-testid={isEmptyChat ? undefined : 'agent-chat-footer'}
         className={cn(
           'z-10 shrink-0',
-          isEmptyChat ? 'absolute inset-0 flex items-center justify-center' : 'relative px-3 pb-2',
+          isEmptyChat ? 'absolute inset-0 flex items-center justify-center' : 'relative pb-2',
         )}
       >
         <div
           className={cn(
+            chatContentClassName,
             isEmptyChat
-              ? cn('flex w-full flex-col items-start text-start', chatMaxWidthClassName)
-              : 'pointer-events-none relative w-full',
+              ? 'flex flex-col items-start text-start'
+              : 'pointer-events-none relative mx-auto px-3',
           )}
         >
           {isEmptyChat && (

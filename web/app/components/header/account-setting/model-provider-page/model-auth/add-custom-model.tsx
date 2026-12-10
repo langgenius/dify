@@ -124,9 +124,7 @@ const AddCustomModel = ({
                 key={model.model}
                 className={cn(
                   'flex h-8 w-full items-center rounded-lg px-2 text-start',
-                  canUseCredential
-                    ? 'cursor-pointer hover:bg-state-base-hover'
-                    : 'cursor-not-allowed opacity-50',
+                  canUseCredential ? 'hover:bg-state-base-hover' : 'cursor-not-allowed opacity-50',
                 )}
                 disabled={!canUseCredential}
                 onClick={() => {
@@ -138,7 +136,6 @@ const AddCustomModel = ({
               >
                 <ModelIcon
                   className="me-1 size-5 shrink-0"
-                  iconClassName="h-5 w-5"
                   provider={provider}
                   modelName={model.model}
                 />
@@ -154,7 +151,7 @@ const AddCustomModel = ({
           {!notAllowCustomCredential && canCreateCredential && (
             <button
               type="button"
-              className="flex w-full cursor-pointer items-center border-t border-t-divider-subtle p-3 system-xs-medium text-text-accent-light-mode-only"
+              className="flex w-full items-center border-t border-t-divider-subtle p-3 system-xs-medium text-text-accent-light-mode-only"
               onClick={() => {
                 setOpen(false)
                 handleOpenModalForAddNewCustomModel()

@@ -181,24 +181,98 @@ class FakeHttpxModule:
 
 
 @pytest.mark.parametrize(
-    "path",
+    ("method", "path"),
     [
-        "/runs",
-        "/execution-bindings",
-        "/home-snapshots/from-binding",
-        "/execution-bindings/files/list",
+        ("POST", "/runs"),
+        ("GET", "/runs/run-1"),
+        ("POST", "/runs/run-1/cancel"),
+        ("GET", "/runs/run-1/events"),
+        ("GET", "/runs/run-1/events/sse"),
+        ("POST", "/execution-bindings"),
+        ("POST", "/execution-bindings/destroy"),
+        ("POST", "/home-snapshots/from-binding"),
+        ("POST", "/home-snapshots/delete"),
+        ("POST", "/execution-bindings/files/list"),
+        ("POST", "/execution-bindings/files/read"),
+        ("POST", "/execution-bindings/files/download"),
     ],
 )
 def test_create_app_authenticates_control_plane_routes(
     monkeypatch: pytest.MonkeyPatch,
+    method: str,
     path: str,
 ) -> None:
     _patch_app_lifecycle(monkeypatch)
     settings = ServerSettings(redis_url="redis://example.invalid/0", api_token="secret-token")
 
     with TestClient(create_app(settings)) as client:
-        assert client.post(path, json={}).status_code == 401
-        assert client.post(path, headers={"Authorization": "Bearer secret-token"}, json={}).status_code != 401
+        request_kwargs = {"json": {}} if method == "POST" else {}
+        assert client.request(method, path, **request_kwargs).status_code == 401
+        assert (
+            client.request(
+                method,
+                path,
+                headers={"Authorization": "Bearer wrong-token"},
+                **request_kwargs,
+            ).status_code
+            == 401
+        )
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/runs"),
+        ("GET", "/runs/run-1"),
+        ("POST", "/runs/run-1/cancel"),
+        ("GET", "/runs/run-1/events"),
+        ("GET", "/runs/run-1/events/sse"),
+        ("POST", "/execution-bindings"),
+        ("POST", "/execution-bindings/destroy"),
+        ("POST", "/home-snapshots/from-binding"),
+        ("POST", "/home-snapshots/delete"),
+        ("POST", "/execution-bindings/files/list"),
+        ("POST", "/execution-bindings/files/read"),
+        ("POST", "/execution-bindings/files/download"),
+        ("POST", "/internal/e2b/usage/collect"),
+    ],
+)
+@pytest.mark.parametrize("api_token", [None, "", "   "])
+def test_create_app_fails_closed_on_control_plane_routes_when_api_token_unconfigured(
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    path: str,
+    api_token: str | None,
+) -> None:
+    _patch_app_lifecycle(monkeypatch)
+    settings = ServerSettings(redis_url="redis://example.invalid/0", api_token=api_token)
+
+    with TestClient(create_app(settings)) as client:
+        request_kwargs = {"json": {}} if method == "POST" else {}
+        assert client.request(method, path, **request_kwargs).status_code == 503
+        assert (
+            client.request(
+                method,
+                path,
+                headers={"Authorization": "Bearer any-token"},
+                **request_kwargs,
+            ).status_code
+            == 503
+        )
+
+
+def test_create_app_allows_authenticated_control_plane_post_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_app_lifecycle(monkeypatch)
+    settings = ServerSettings(redis_url="redis://example.invalid/0", api_token="secret-token")
+
+    with TestClient(create_app(settings)) as client:
+        for path in (
+            "/runs",
+            "/execution-bindings",
+            "/home-snapshots/from-binding",
+            "/execution-bindings/files/list",
+        ):
+            assert client.post(path, headers={"Authorization": "Bearer secret-token"}, json={}).status_code != 401
 
 
 def test_create_app_wires_authenticated_agent_stub_connection_route(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -265,6 +339,65 @@ def test_create_app_wires_authenticated_agent_stub_file_upload_route(monkeypatch
     assert FakeRunScheduler.created[0].shutdown_called is True
     assert fake_http_client.is_closed is True
     assert fake_redis.closed is True
+
+
+def test_create_app_external_and_embedded_agent_stub_routing_matrix(monkeypatch: pytest.MonkeyPatch) -> None:
+    secret = _base64url_secret(b"9" * 32)
+
+    # Case A: tunnel mode (even with agent_stub_api_base_url set) -> external route NOT mounted, embedded app IS built.
+    _patch_app_lifecycle(monkeypatch)
+    app_tunnel = create_app(
+        ServerSettings(
+            _env_file=None,
+            redis_url="redis://example.invalid/0",
+            agent_stub_channel_mode="tunnel",
+            agent_stub_api_base_url="https://stub.example/agent-stub",
+            server_secret_key=secret,
+        )
+    )
+    with TestClient(app_tunnel) as client:
+        assert client.post("/agent-stub/connections", json={"protocol_version": 1, "argv": []}).status_code == 404
+    assert FakeRunScheduler.created[-1].services.agent_stub_channel_mode == "tunnel"
+    assert FakeRunScheduler.created[-1].services.embedded_agent_stub_app is not None
+
+    # Case B: auto mode WITHOUT agent_stub_api_base_url -> external route NOT mounted, embedded app IS built.
+    _patch_app_lifecycle(monkeypatch)
+    app_auto_no_url = create_app(
+        ServerSettings(_env_file=None, redis_url="redis://example.invalid/0", agent_stub_channel_mode="auto")
+    )
+    with TestClient(app_auto_no_url) as client:
+        assert client.post("/agent-stub/connections", json={"protocol_version": 1, "argv": []}).status_code == 404
+    assert FakeRunScheduler.created[-1].services.embedded_agent_stub_app is not None
+
+    # Case C: auto mode WITH agent_stub_api_base_url -> external route IS mounted (401) AND embedded app IS built.
+    _patch_app_lifecycle(monkeypatch)
+    app_auto_with_url = create_app(
+        ServerSettings(
+            _env_file=None,
+            redis_url="redis://example.invalid/0",
+            agent_stub_channel_mode="auto",
+            agent_stub_api_base_url="https://stub.example/agent-stub",
+            server_secret_key=secret,
+        )
+    )
+    with TestClient(app_auto_with_url) as client:
+        assert client.post("/agent-stub/connections", json={"protocol_version": 1, "argv": []}).status_code == 401
+    assert FakeRunScheduler.created[-1].services.embedded_agent_stub_app is not None
+
+    # Case D: direct mode WITH agent_stub_api_base_url -> external route mounted (401), embedded app None.
+    _patch_app_lifecycle(monkeypatch)
+    app_direct = create_app(
+        ServerSettings(
+            _env_file=None,
+            redis_url="redis://example.invalid/0",
+            agent_stub_channel_mode="direct",
+            agent_stub_api_base_url="https://stub.example/agent-stub",
+            server_secret_key=secret,
+        )
+    )
+    with TestClient(app_direct) as client:
+        assert client.post("/agent-stub/connections", json={"protocol_version": 1, "argv": []}).status_code == 401
+    assert FakeRunScheduler.created[-1].services.embedded_agent_stub_app is None
 
 
 def test_create_plugin_daemon_http_client_uses_generic_outbound_httpx_construction_args(
@@ -447,3 +580,9 @@ def test_optional_metering_never_starts_a_collector_or_blocks_runtime_startup(
         )
         assert response.status_code == 503
     assert FakeRunScheduler.created[-1].shutdown_called
+
+
+def test_default_outbound_http_keepalive_limits_avoid_api_pool_exhaustion() -> None:
+    settings = ServerSettings(_env_file=None)
+    assert settings.outbound_http_max_keepalive_connections == 4
+    assert settings.outbound_http_keepalive_expiry == 5.0

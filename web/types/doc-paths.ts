@@ -1,7 +1,8 @@
 // GENERATE BY script
 // DON NOT EDIT IT MANUALLY
 //
-// Generated from: https://raw.githubusercontent.com/langgenius/dify-docs/refs/heads/main/docs.json
+// Generated from: https://raw.githubusercontent.com/langgenius/dify-docs/refs/heads/docs/evaluation/docs.json
+// External Agent guide navigation from: https://github.com/langgenius/dify-docs/pull/1298
 
 // Language prefixes
 export type DocLanguage = 'en' | 'zh' | 'ja'
@@ -14,6 +15,7 @@ type UseDifyPath =
   | '/use-dify/build/chatbot'
   | '/use-dify/build/goto-anything'
   | '/use-dify/build/new-agent/build'
+  | '/use-dify/build/new-agent/external-agents'
   | '/use-dify/build/new-agent/overview'
   | '/use-dify/build/orchestrate-node'
   | '/use-dify/build/predefined-error-handling-logic'
@@ -28,6 +30,9 @@ type UseDifyPath =
   | '/use-dify/debug/history-and-logs'
   | '/use-dify/debug/step-run'
   | '/use-dify/debug/variable-inspect'
+  | '/use-dify/evaluate/custom-evaluators'
+  | '/use-dify/evaluate/metrics'
+  | '/use-dify/evaluate/run-evaluations'
   | '/use-dify/getting-started/introduction'
   | '/use-dify/knowledge-base/create-knowledge-base'
   | '/use-dify/knowledge-base/maintain-knowledge-base'
@@ -430,6 +435,7 @@ export const docPathProductAvailability = {
   '/use-dify/build/chatbot': ['cloud', 'self-host'],
   '/use-dify/build/goto-anything': ['cloud', 'self-host'],
   '/use-dify/build/new-agent/build': ['cloud', 'self-host'],
+  '/use-dify/build/new-agent/external-agents': ['self-host'],
   '/use-dify/build/new-agent/overview': ['cloud', 'self-host'],
   '/use-dify/build/orchestrate-node': ['cloud', 'self-host'],
   '/use-dify/build/predefined-error-handling-logic': ['cloud', 'self-host'],
@@ -444,6 +450,9 @@ export const docPathProductAvailability = {
   '/use-dify/debug/history-and-logs': ['cloud', 'self-host'],
   '/use-dify/debug/step-run': ['cloud', 'self-host'],
   '/use-dify/debug/variable-inspect': ['cloud', 'self-host'],
+  '/use-dify/evaluate/custom-evaluators': ['cloud'],
+  '/use-dify/evaluate/metrics': ['cloud'],
+  '/use-dify/evaluate/run-evaluations': ['cloud'],
   '/use-dify/getting-started/introduction': ['cloud', 'self-host'],
   '/use-dify/knowledge-base/create-knowledge-base': ['cloud'],
   '/use-dify/knowledge-base/maintain-knowledge-base': ['cloud'],
@@ -462,8 +471,8 @@ export const docPathProductAvailability = {
   '/use-dify/knowledge/create-knowledge/introduction': ['cloud', 'self-host'],
   '/use-dify/knowledge/create-knowledge/setting-indexing-methods': ['cloud', 'self-host'],
   '/use-dify/knowledge/external-knowledge-api': ['cloud', 'self-host'],
-  '/use-dify/knowledge/file-security-scan': ['self-host'],
-  '/use-dify/knowledge/file-security-scan-custom-endpoint': ['self-host'],
+  '/use-dify/knowledge/file-security-scan': ['cloud', 'self-host'],
+  '/use-dify/knowledge/file-security-scan-custom-endpoint': ['cloud', 'self-host'],
   '/use-dify/knowledge/integrate-knowledge-within-application': ['cloud', 'self-host'],
   '/use-dify/knowledge/knowledge-pipeline/authorize-data-source': ['cloud', 'self-host'],
   '/use-dify/knowledge/knowledge-pipeline/create-knowledge-pipeline': ['cloud', 'self-host'],

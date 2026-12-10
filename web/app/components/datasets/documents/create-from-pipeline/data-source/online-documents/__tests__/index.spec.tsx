@@ -10,8 +10,7 @@ import { DatasourceType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
-import { createDataSourceStore } from '../../store'
-import { DataSourceContext } from '../../store/provider'
+import { createDataSourceStore, DataSourceContext } from '../../store'
 import OnlineDocuments from '../index'
 
 const streamEvents = vi.hoisted(() => vi.fn<typeof import('@/service/event-stream').streamEvents>())
@@ -137,7 +136,7 @@ function callbacks(): {
 function lastRun() {
   void streamEvents.mock.lastCall![0]({
     signal: new AbortController().signal,
-    context: { silent: true, stream: true },
+    context: { stream: true },
   })
   return runNode.mock.lastCall!.slice(0, 2)
 }

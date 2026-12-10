@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
 import ConfigContext from '@/context/debug-configuration'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { PromptRole } from '@/models/debug'
 import {
   createDebugConfigurationFixture,
@@ -30,7 +31,8 @@ function renderPrompt(initialValue = 'Hello') {
     const [type, setType] = useState<PromptRole>(PromptRole.user)
     return (
       <EventEmitterContextProvider>
-        <ConfigContext.Provider
+        <ContextSelectorProvider
+          context={ConfigContext}
           value={createDebugConfigurationFixture({
             modelConfig,
             setModelConfig,
@@ -56,7 +58,7 @@ function renderPrompt(initialValue = 'Hello') {
             isContextMissing={false}
             onHideContextMissingTip={vi.fn()}
           />
-        </ConfigContext.Provider>
+        </ContextSelectorProvider>
       </EventEmitterContextProvider>
     )
   }
@@ -67,7 +69,7 @@ beforeEach(() => vi.clearAllMocks())
 
 it('edits the prompt and role, copies the current text once, and deletes the segment', async () => {
   const user = userEvent.setup()
-  const { container, onChange, onTypeChange, onDelete } = renderPrompt()
+  const { onChange, onTypeChange, onDelete } = renderPrompt()
   const editor = screen.getByRole('textbox')
   await replacePromptEditorText(editor, 'Hello world')
   await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('Hello world'))
@@ -78,8 +80,7 @@ it('edits the prompt and role, copies the current text once, and deletes the seg
   await user.click(copyButton)
   await user.keyboard('{Enter} ')
   expect(copy).toHaveBeenCalledExactlyOnceWith('Hello world')
-  // The delete icon currently has no accessible button role.
-  await user.click(container.querySelector<SVGElement>('svg.cursor-pointer')!)
+  await user.click(screen.getByRole('button', { name: 'common.operation.delete' }))
   expect(onDelete).toHaveBeenCalledTimes(1)
 })
 

@@ -1,5 +1,6 @@
 import type { AnyFieldApi, AnyFormApi } from '@tanstack/react-form'
-import type { BaseFieldProps } from '.'
+import type { ReactNode } from 'react'
+import type { BaseFieldProps } from './base-field'
 import type {
   FieldState,
   FormRef,
@@ -8,15 +9,16 @@ import type {
 } from '@/app/components/base/form/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useForm, useSelector } from '@tanstack/react-form'
-import { memo, useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { useGetFormValues, useGetValidators } from '@/app/components/base/form/hooks'
+import { Fragment, memo, useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { useGetFormValues } from '@/app/components/base/form/hooks/use-get-form-values'
+import { useGetValidators } from '@/app/components/base/form/hooks/use-get-validators'
 import { FormItemValidateStatusEnum } from '@/app/components/base/form/types'
-import { BaseField } from '.'
+import BaseField from './base-field'
 
 export type BaseFormProps = {
+  id?: string
   formSchemas?: FormSchema[]
   defaultValues?: Record<string, any>
-  id?: string
   formClassName?: string
   ref?: FormRef
   disabled?: boolean
@@ -24,14 +26,17 @@ export type BaseFormProps = {
   onChange?: (field: string, value: any) => void
   onSubmit?: (e: React.SubmitEvent<HTMLFormElement>) => void
   preventDefaultSubmit?: boolean
+  renderAfterField?: (schema: FormSchema) => ReactNode
 } & Pick<
   BaseFieldProps,
   'fieldClassName' | 'labelClassName' | 'inputContainerClassName' | 'inputClassName'
 >
 
+const EMPTY_FORM_SCHEMAS: FormSchema[] = []
+
 const BaseForm = ({
   id,
-  formSchemas = [],
+  formSchemas = EMPTY_FORM_SCHEMAS,
   defaultValues,
   formClassName,
   fieldClassName,
@@ -44,6 +49,7 @@ const BaseForm = ({
   onChange,
   onSubmit,
   preventDefaultSubmit = false,
+  renderAfterField,
 }: BaseFormProps) => {
   const initialDefaultValues = useMemo(() => {
     if (defaultValues) return defaultValues
@@ -55,7 +61,7 @@ const BaseForm = ({
       },
       {} as Record<string, any>,
     )
-  }, [defaultValues])
+  }, [defaultValues, formSchemas])
   const formFromHook = useForm({
     defaultValues: initialDefaultValues,
   })
@@ -184,12 +190,15 @@ const BaseForm = ({
       if (!show) return null
 
       return (
-        <form.Field key={name} name={name} validators={validators}>
-          {renderField}
-        </form.Field>
+        <Fragment key={name}>
+          <form.Field name={name} validators={validators}>
+            {renderField}
+          </form.Field>
+          {renderAfterField?.(formSchema)}
+        </Fragment>
       )
     },
-    [renderField, form, getValidators, showOnValues],
+    [renderField, form, getValidators, showOnValues, renderAfterField],
   )
 
   if (!formSchemas?.length) return null

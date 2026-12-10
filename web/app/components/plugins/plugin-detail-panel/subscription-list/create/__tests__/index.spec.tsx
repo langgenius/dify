@@ -4,6 +4,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SupportedCreationMethods } from '@/app/components/plugins/types'
 import { consoleQuery } from '@/service/console'
+import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
 import {
   createTriggerOAuthConfigResponseFixture,
@@ -56,8 +57,7 @@ const { mockInitiateOAuth, mockCreateBuilder, mockBuildSubscription, mockGetOAut
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses, withConsoleResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
@@ -67,8 +67,6 @@ vi.mock('@/service/console', async (importOriginal) => {
       },
       'workspaces.current.triggerProvider.byProvider.subscriptions.builder.logs.bySubscriptionBuilderId.get':
         async () => ({ logs: [] }),
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'workspaces.current.triggerProvider.byProvider.subscriptions.oauth.authorize.get':
         mockInitiateOAuth,
       'workspaces.current.triggerProvider.byProvider.subscriptions.builder.create.post':
@@ -149,13 +147,10 @@ describe('CreateSubscriptionButton', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'pluginTrigger.modal.manual.title' })
     await waitFor(() =>
-      expect(mockCreateBuilder).toHaveBeenCalledWith(
-        {
-          params: { provider: 'test-provider' },
-          body: { credential_type: 'unauthorized' },
-        },
-        { context: { silent: true } },
-      ),
+      expect(mockCreateBuilder).toHaveBeenCalledWith({
+        params: { provider: 'test-provider' },
+        body: { credential_type: 'unauthorized' },
+      }),
     )
     expect(
       within(dialog).getByRole('textbox', { name: /subscriptionName.label/ }),
@@ -185,13 +180,10 @@ describe('CreateSubscriptionButton', () => {
       within(dialog).getByRole('button', { name: 'pluginTrigger.modal.common.verify' }),
     ).toBeInTheDocument()
     await waitFor(() =>
-      expect(mockCreateBuilder).toHaveBeenCalledWith(
-        {
-          params: { provider: 'test-provider' },
-          body: { credential_type: 'api-key' },
-        },
-        { context: { silent: true } },
-      ),
+      expect(mockCreateBuilder).toHaveBeenCalledWith({
+        params: { provider: 'test-provider' },
+        body: { credential_type: 'api-key' },
+      }),
     )
   })
 
@@ -221,8 +213,11 @@ describe('CreateSubscriptionButton', () => {
     render(<CreateSubscriptionButton />)
 
     await user.click(screen.getByRole('button', { name: /subscription\.createButton\.oauth/ }))
+    const listbox = await screen.findByRole('listbox')
     await user.click(
-      screen.getByLabelText('pluginTrigger.subscription.addType.options.oauth.clientSettings'),
+      within(listbox).getByLabelText(
+        'pluginTrigger.subscription.addType.options.oauth.clientSettings',
+      ),
     )
     const settings = await screen.findByRole('dialog', { name: 'pluginTrigger.modal.oauth.title' })
     await user.click(within(settings).getByRole('button', { name: 'common.operation.cancel' }))
@@ -268,15 +263,44 @@ describe('CreateSubscriptionButton', () => {
       within(dialog).getByRole('button', { name: 'pluginTrigger.modal.common.create' }),
     )
     await waitFor(() =>
-      expect(mockBuildSubscription).toHaveBeenCalledWith(
-        {
-          params: { provider: 'test-provider', subscription_builder_id: 'builder-1' },
-          body: { name: 'OAuth updates' },
-        },
-        { context: { silent: true } },
-      ),
+      expect(mockBuildSubscription).toHaveBeenCalledWith({
+        params: { provider: 'test-provider', subscription_builder_id: 'builder-1' },
+        body: { name: 'OAuth updates' },
+      }),
     )
     expect(toastMocks.success).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    [
+      'the translated reason',
+      createHttpError(new Response(null, { status: 400 }), {
+        code: 'paid_plan_required',
+        message: 'Server says why',
+      }),
+      'requestErrors.code.paid_plan_required',
+    ],
+    [
+      'the localized fallback',
+      new TypeError('Failed to fetch'),
+      'pluginTrigger.modal.oauth.authorization.authFailed',
+    ],
+  ])('reports %s when OAuth cannot start', async (_case, error, message) => {
+    const user = userEvent.setup()
+    mockProviderInfo = providerInfo([SupportedCreationMethods.OAUTH])
+    mockOAuthConfig = oauthConfig(true)
+    mockInitiateOAuth.mockRejectedValueOnce(error)
+    render(<CreateSubscriptionButton />)
+
+    await user.click(screen.getByRole('button', { name: /subscription\.createButton\.oauth/ }))
+    await user.click(
+      within(await screen.findByRole('listbox')).getByRole('option', {
+        name: /subscription\.addType\.options\.oauth\.title/,
+      }),
+    )
+
+    await waitFor(() => expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith(message))
+    expect(mockOpenOAuthPopup).not.toHaveBeenCalled()
   })
 
   it('does not create more than ten subscriptions', async () => {
@@ -294,5 +318,35 @@ describe('CreateSubscriptionButton', () => {
     expect(createButton).toHaveAttribute('aria-disabled', 'true')
     expect(createButton).toHaveFocus()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('exposes the OAuth client settings control as a sibling native button reachable by keyboard', async () => {
+    const user = userEvent.setup()
+    mockProviderInfo = providerInfo([SupportedCreationMethods.OAUTH])
+    mockOAuthConfig = oauthConfig(false)
+    render(<CreateSubscriptionButton />)
+
+    const createButton = screen.getByRole('button', {
+      name: /subscription\.createButton\.oauth/,
+    })
+    const clientSettingsButton = screen.getByRole('button', {
+      name: 'pluginTrigger.subscription.addType.options.oauth.clientSettings',
+    })
+
+    expect(createButton.contains(clientSettingsButton)).toBe(false)
+    expect(clientSettingsButton.parentElement?.closest('button')).toBeNull()
+
+    while (document.activeElement !== clientSettingsButton) {
+      const previous = document.activeElement
+      await user.tab()
+      expect(document.activeElement).not.toBe(previous)
+    }
+
+    expect(clientSettingsButton).toHaveFocus()
+    await user.keyboard('{Enter}')
+
+    expect(
+      await screen.findByRole('dialog', { name: 'pluginTrigger.modal.oauth.title' }),
+    ).toBeInTheDocument()
   })
 })

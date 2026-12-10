@@ -14,6 +14,7 @@ import { AppToaster } from '@/app/notifications/app-toaster'
 import ConfigContext from '@/context/debug-configuration'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { consoleQuery } from '@/service/console'
 import {
   createCatalogModelFixture,
@@ -31,15 +32,11 @@ import { APP_CHAT_WITH_MULTIPLE_MODEL_RESTART } from '../../types'
 import DebugWithMultipleModel from '../index'
 
 const api = vi.hoisted(() => ({
-  stream: vi.fn<typeof import('@/service/base').ssePost>(),
-  upload: vi.fn<typeof import('@/service/base').upload>(),
+  stream: vi.fn<import('@/test/stream-recorder').RecordedStreamCall>(),
+  upload: vi.fn<typeof import('@/service/console').consoleClient.files.upload.post>(),
   messages: vi.fn<typeof consoleClient.apps.byAppId.chatMessages.get>(),
   suggestions:
     vi.fn<typeof consoleClient.apps.byAppId.chatMessages.byMessageId.suggestedQuestions.get>(),
-}))
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  upload: api.upload,
 }))
 const streams = await vi.hoisted(async () => {
   const { createStreamRecorder } = await import('@/test/stream-recorder')
@@ -67,6 +64,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'files.upload.post': api.upload,
       'apps.byAppId.chatMessages.get': (input) => api.messages(input),
       'apps.byAppId.chatMessages.byMessageId.suggestedQuestions.get': (input) =>
         api.suggestions(input),
@@ -140,8 +138,7 @@ function setup({
   })
   renderWithConsoleQuery(
     <NuqsTestingAdapter>
-      {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its own Provider. */}
-      <ConfigContext.Provider value={config}>
+      <ContextSelectorProvider context={ConfigContext} value={config}>
         <FeaturesProvider features={{ ...createFeaturesStore().getState().features, ...features }}>
           <EventEmitterContextProvider>
             <Restart />
@@ -156,7 +153,7 @@ function setup({
             <AppToaster manager={appConfigurationToastManager} />
           </EventEmitterContextProvider>
         </FeaturesProvider>
-      </ConfigContext.Provider>
+      </ContextSelectorProvider>
     </NuqsTestingAdapter>,
     { queryClient },
   )
@@ -184,7 +181,7 @@ beforeEach(() => {
   onOpenFeatures.mockClear()
   onOpenLog.mockClear()
   api.stream.mockResolvedValue(undefined)
-  api.upload.mockResolvedValue({ id: 'uploaded-file-1' })
+  api.upload.mockResolvedValue({ id: 'uploaded-file-1', name: 'upload', size: 1 })
   api.messages.mockResolvedValue({ data: [], has_more: false, limit: 10 })
   api.suggestions.mockResolvedValue({ data: [] })
 })
@@ -315,9 +312,9 @@ it('uploads once and includes the attachment only for the model supporting visio
     },
   })
   const file = new File(['image'], 'diagram.png', { type: 'image/png' })
-  fireEvent.drop(screen.getByRole('textbox'), { dataTransfer: { files: [file] } })
+  fireEvent.drop(screen.getByRole('textbox'), { dataTransfer: { types: ['Files'], files: [file] } })
   await waitFor(() => expect(api.upload).toHaveBeenCalledTimes(1))
-  expect(api.upload.mock.lastCall![0].data.get('file')).toEqual(file)
+  expect(api.upload.mock.lastCall![0].body.file).toEqual(file)
   await send(user, 'Describe this diagram')
   expect(api.stream).toHaveBeenCalledTimes(2)
   expect(api.stream.mock.calls[0]?.[1].body).toHaveProperty('files', [

@@ -20,14 +20,11 @@ const api = vi.hoisted(() => ({
 vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: api.push }) }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses, withConsoleResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.customizedSnippets.post': api.create,
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'snippets.bySnippetId.workflows.draft.post': api.save,
     }),
   }
@@ -210,7 +207,7 @@ describe('useCreateSnippetFromSelection', () => {
 
     const submitted = await submitDialog(user)
     expect(submitted.input_fields).toEqual([])
-    expect((submitted.graph?.nodes[0]?.data as LLMNodeType).model_selector).toEqual([
+    expect((submitted.graph?.nodes[0]?.data as LLMNodeType | undefined)?.model_selector).toEqual([
       'start',
       'MODEL_NAME',
     ])

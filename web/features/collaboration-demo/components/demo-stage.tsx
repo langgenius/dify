@@ -1,18 +1,20 @@
 'use client'
 
+import type { TourOutcome } from '../analytics'
 import type { DemoEndState } from '../end-state'
 import { Button } from '@langgenius/dify-ui/button'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useHotkey } from '@tanstack/react-hotkeys'
-import { useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import WorkflowPreview from '@/app/components/workflow/workflow-preview'
 import { createDemoGraph } from '../demo-graph'
 import { demoUsers } from '../demo-users'
 import { DemoViewportFit } from '../demo-viewport'
-import { demoDuration, demoMessages, getPlaybackFrame } from '../playback-script'
+import { demoDuration, demoMessages, visibleMessagesAt } from '../playback-script'
+import { createTimeline, isFinished, isPlaying } from '../timeline'
 import { useMessageContent } from '../use-message-content'
-import { usePlayback } from '../use-playback'
+import { TimelineContext, useTimeline } from '../use-timeline'
 import { DemoCanvasLayer } from './demo-canvas-layer'
 import { DemoEndPanel } from './demo-end-panel'
 
@@ -22,38 +24,75 @@ type DemoStageProps = {
   /** Whether the guide has handed over to playback. */
   playing: boolean
   endState: DemoEndState
+  onOutcome: (outcome: TourOutcome) => void
   onExit: () => void
+}
+
+function DemoMessageLog() {
+  const { t } = useTranslation(['collaborationDemo'])
+  const messageContent = useMessageContent()
+  const playing = useTimeline(isPlaying)
+  const visibleMessages = useTimeline(({ seconds }) => visibleMessagesAt(seconds))
+
+  return (
+    <div
+      role="log"
+      aria-live={playing ? 'polite' : 'off'}
+      aria-relevant="additions"
+      className="sr-only"
+    >
+      {demoMessages.slice(0, visibleMessages).map((message) => (
+        <p key={message.id}>
+          {t(($) => $['playback.messageLine'], {
+            author: demoUsers[message.author].name,
+            message: messageContent(message),
+          })}
+        </p>
+      ))}
+    </div>
+  )
 }
 
 /**
  * The demo canvas and its playback: what moves with the canvas renders inside React Flow, and
- * the controls, end panel and message log beside it.
+ * the controls, end panel and message log beside it. The clock lives outside React state, so only
+ * the parts that show the time render as it advances; the canvas does not.
  */
-export function DemoStage({ playing, endState, onExit }: DemoStageProps) {
+export function DemoStage({ playing, endState, onOutcome, onExit }: DemoStageProps) {
   const { t } = useTranslation(['collaborationDemo'])
-  const messageContent = useMessageContent()
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)', { noSsr: true })
-  const playback = usePlayback(demoDuration, playing)
+  const [timeline] = useState(() => createTimeline(demoDuration))
+  const timelinePlaying = useTimeline(isPlaying, timeline)
+  const finished = useTimeline(isFinished, timeline)
   const [replays, setReplays] = useState(0)
   const [threadOpen, setThreadOpen] = useState(true)
   const [threadReopened, setThreadReopened] = useState(false)
-  const frame = getPlaybackFrame(playback.seconds, reducedMotion)
+  useEffect(() => {
+    if (!playing) return
+    timeline.play()
+    return timeline.pause
+  }, [playing, timeline])
 
-  useHotkey('Escape', playback.pause, { enabled: playback.playing })
+  useHotkey('Escape', timeline.pause, { enabled: timelinePlaying })
+
+  const onFinished = useEffectEvent(() => onOutcome({ action: 'tour_completed' }))
+  useEffect(() => {
+    if (finished) onFinished()
+  }, [finished])
 
   const changeThreadOpen = (open: boolean, fromMarker: boolean) => {
-    if (!open) playback.pause()
+    if (!open) timeline.pause()
     setThreadReopened(fromMarker)
     setThreadOpen(open)
   }
   const resume = () => {
     setThreadReopened(false)
     setThreadOpen(true)
-    playback.play()
+    timeline.play()
   }
 
   return (
-    <>
+    <TimelineContext value={timeline}>
       <WorkflowPreview
         {...createDemoGraph({
           start: t(($) => $['nodes.start']),
@@ -68,9 +107,6 @@ export function DemoStage({ playing, endState, onExit }: DemoStageProps) {
         <DemoViewportFit key={replays} />
         {playing && (
           <DemoCanvasLayer
-            frame={frame}
-            markerInteractive={!playback.playing}
-            finished={playback.finished}
             reducedMotion={reducedMotion}
             threadOpen={threadOpen}
             onThreadOpenChange={changeThreadOpen}
@@ -80,22 +116,8 @@ export function DemoStage({ playing, endState, onExit }: DemoStageProps) {
       </WorkflowPreview>
       {playing && (
         <>
-          <div
-            role="log"
-            aria-live={playback.playing ? 'polite' : 'off'}
-            aria-relevant="additions"
-            className="sr-only"
-          >
-            {demoMessages.slice(0, frame.visibleMessages).map((message) => (
-              <p key={message.id}>
-                {t(($) => $['playback.messageLine'], {
-                  author: demoUsers[message.author].name,
-                  message: messageContent(message),
-                })}
-              </p>
-            ))}
-          </div>
-          {playback.finished ? (
+          <DemoMessageLog />
+          {finished ? (
             <DemoEndPanel
               state={endState}
               onExit={onExit}
@@ -103,7 +125,7 @@ export function DemoStage({ playing, endState, onExit }: DemoStageProps) {
                 setThreadOpen(true)
                 setThreadReopened(false)
                 setReplays((count) => count + 1)
-                playback.restart()
+                timeline.restart()
               }}
             />
           ) : (
@@ -114,21 +136,27 @@ export function DemoStage({ playing, endState, onExit }: DemoStageProps) {
               <Button
                 ref={focusOnMount}
                 variant="ghost"
-                onClick={playback.playing ? playback.pause : resume}
+                onClick={timelinePlaying ? timeline.pause : resume}
               >
                 <span
                   aria-hidden
-                  className={playback.playing ? 'i-ri-pause-line size-4' : 'i-ri-play-line size-4'}
+                  className={timelinePlaying ? 'i-ri-pause-line size-4' : 'i-ri-play-line size-4'}
                 />
-                {playback.playing ? t(($) => $['playback.pause']) : t(($) => $['playback.resume'])}
+                {timelinePlaying ? t(($) => $['playback.pause']) : t(($) => $['playback.resume'])}
               </Button>
-              <Button variant="ghost" onClick={playback.skip}>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  onOutcome({ action: 'tour_skipped', step: 'playback' })
+                  timeline.skip()
+                }}
+              >
                 {t(($) => $['playback.skip'])}
               </Button>
             </div>
           )}
         </>
       )}
-    </>
+    </TimelineContext>
   )
 }

@@ -1,14 +1,25 @@
 import * as React from 'react'
+import { describe, expect, it } from 'vite-plus/test'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
+import { Button } from '../../button'
 import { IconButton } from '../../icon-button'
 import {
   createDialogHandle,
   Dialog,
+  DialogBackdrop,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogHeaderCloseButton,
+  DialogPopup,
+  DialogPortal,
   DialogTitle,
   DialogTrigger,
+  DialogViewport,
 } from '../index'
 
 describe('Dialog wrapper', () => {
@@ -47,7 +58,7 @@ describe('Dialog wrapper', () => {
     it('should apply backdrop props to a nested dialog backdrop', async () => {
       const screen = await render(
         <Dialog open>
-          <DialogContent>
+          <DialogContent data-testid="parent-dialog">
             <DialogTitle>Parent dialog</DialogTitle>
             <Dialog open>
               <DialogContent
@@ -67,6 +78,9 @@ describe('Dialog wrapper', () => {
       const backdrop = document.querySelector('#nested-dialog-backdrop')
       expect(backdrop).toBeInstanceOf(HTMLElement)
       expect(getComputedStyle(backdrop as HTMLElement).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+      await expect
+        .element(screen.getByTestId('parent-dialog'))
+        .toHaveAttribute('data-nested-dialog-open')
       await expect
         .element(screen.getByRole('dialog', { name: 'Nested dialog' }))
         .not.toHaveAttribute('id', 'nested-dialog-backdrop')
@@ -166,6 +180,177 @@ describe('Dialog wrapper', () => {
       )
 
       await expect.element(screen.getByRole('button', { name: 'Close dialog' })).toBeDisabled()
+    })
+  })
+
+  describe('User flows', () => {
+    it('should open from a trigger, close via DialogClose, and restore focus to the trigger', async () => {
+      const screen = await render(
+        <Dialog>
+          <DialogTrigger render={<Button />}>Start onboarding</DialogTrigger>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Welcome to Dify</DialogTitle>
+              <DialogDescription>
+                Setup takes about a minute and prepares your default models, datasets and API keys.
+              </DialogDescription>
+              <DialogHeaderCloseButton aria-label="Close dialog" />
+            </DialogHeader>
+            <DialogBody>
+              <p>Connect a model provider</p>
+            </DialogBody>
+            <DialogFooter>
+              <DialogClose render={<Button />}>Skip for now</DialogClose>
+              <Button variant="primary">Start setup</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>,
+      )
+
+      const trigger = screen.getByRole('button', { name: 'Start onboarding' })
+      await trigger.click()
+      const dialog = screen.getByRole('dialog', { name: 'Welcome to Dify' })
+      await expect.element(dialog).toBeVisible()
+      await expect.element(dialog).toHaveAccessibleDescription(/Setup takes about a minute/)
+
+      await screen.getByRole('button', { name: 'Skip for now' }).click()
+      await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument()
+      await expect.element(trigger).toHaveFocus()
+    })
+
+    it('should scroll long content inside DialogBody while keeping the dialog surface fixed', async () => {
+      const notes = Array.from({ length: 24 }, (_, index) => ({
+        id: `improvement-${index + 1}`,
+        title: `Improvement #${index + 1}`,
+      }))
+
+      const screen = await render(
+        <Dialog>
+          <DialogTrigger render={<Button />}>Review release notes</DialogTrigger>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Release notes</DialogTitle>
+              <DialogDescription>Highlights from the latest workspace update.</DialogDescription>
+              <DialogHeaderCloseButton aria-label="Close dialog" />
+            </DialogHeader>
+            <DialogBody role="region" aria-label="Release notes" tabIndex={0}>
+              <ol className="flex flex-col gap-3">
+                {notes.map((note) => (
+                  <li key={note.id} className="p-3">
+                    <h3>{note.title}</h3>
+                    <p>Refined workflow behavior so long content overflows and scrolls.</p>
+                  </li>
+                ))}
+              </ol>
+            </DialogBody>
+            <DialogFooter>
+              <DialogClose render={<Button />}>Close</DialogClose>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>,
+      )
+
+      await screen.getByRole('button', { name: 'Review release notes' }).click()
+      const dialog = screen.getByRole('dialog', { name: 'Release notes' })
+      const region = screen.getByRole('region', { name: 'Release notes' })
+      await expect
+        .poll(() => region.element().scrollHeight > region.element().clientHeight)
+        .toBe(true)
+      expect(dialog.element().scrollHeight).toBe(dialog.element().clientHeight)
+
+      region.element().scrollTop = region.element().scrollHeight
+      expect(region.element().scrollTop).toBeGreaterThan(0)
+      expect(dialog.element().scrollTop).toBe(0)
+    })
+
+    it('should scroll DialogViewport when using explicit portal and popup anatomy', async () => {
+      const notes = Array.from({ length: 24 }, (_, index) => ({
+        id: `change-${index + 1}`,
+        title: `Improvement #${index + 1}`,
+      }))
+
+      const screen = await render(
+        <Dialog>
+          <DialogTrigger render={<Button />}>Read the full changelog</DialogTrigger>
+          <DialogPortal>
+            <DialogBackdrop />
+            <DialogViewport className="overflow-y-auto">
+              <DialogPopup className="mx-auto my-16 w-120 max-w-[calc(100vw-2rem)] rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl">
+                <DialogHeader>
+                  <DialogTitle>Changelog</DialogTitle>
+                  <DialogDescription>
+                    Every improvement shipped since the last release.
+                  </DialogDescription>
+                  <DialogHeaderCloseButton aria-label="Close dialog" />
+                </DialogHeader>
+                <DialogBody>
+                  <ol className="flex flex-col gap-3">
+                    {notes.map((note) => (
+                      <li key={note.id} className="p-3">
+                        <h3>{note.title}</h3>
+                        <p>Refined workflow behavior so long content overflows.</p>
+                      </li>
+                    ))}
+                  </ol>
+                </DialogBody>
+                <DialogFooter>
+                  <DialogClose render={<Button />}>Close</DialogClose>
+                </DialogFooter>
+              </DialogPopup>
+            </DialogViewport>
+          </DialogPortal>
+        </Dialog>,
+      )
+
+      await screen.getByRole('button', { name: 'Read the full changelog' }).click()
+      const dialog = screen.getByRole('dialog', { name: 'Changelog' })
+      await expect.element(dialog).toBeVisible()
+      const viewport = dialog.element().parentElement as HTMLElement
+      await expect.poll(() => viewport.scrollHeight > viewport.clientHeight).toBe(true)
+      expect(dialog.element().scrollHeight).toBe(dialog.element().clientHeight)
+      expect(dialog.element().getBoundingClientRect().top).toBeGreaterThan(0)
+
+      viewport.scrollTop = viewport.scrollHeight
+      await expect.poll(() => dialog.element().getBoundingClientRect().top < 0).toBe(true)
+      expect(dialog.element().scrollTop).toBe(0)
+    })
+  })
+
+  describe('accessibility', () => {
+    it('should have no violations in light and dark themes when open', async () => {
+      await expectA11yThemes({
+        render: () => (
+          <Dialog defaultOpen>
+            <DialogTrigger render={<Button />}>Start onboarding</DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Welcome to Dify</DialogTitle>
+                <DialogDescription>
+                  Setup takes about a minute and prepares your default models, datasets and API
+                  keys.
+                </DialogDescription>
+                <DialogHeaderCloseButton aria-label="Close dialog" />
+              </DialogHeader>
+              <DialogBody>
+                <ol className="list-inside list-decimal space-y-1 system-sm-regular text-text-secondary">
+                  <li>Connect a model provider</li>
+                  <li>Import your first knowledge base</li>
+                  <li>Create an API key for your app</li>
+                </ol>
+              </DialogBody>
+              <DialogFooter>
+                <DialogClose render={<Button />}>Skip for now</DialogClose>
+                <Button variant="primary">Start setup</Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        ),
+        play: async ({ screen }) => {
+          await expect
+            .element(screen.getByRole('dialog', { name: 'Welcome to Dify' }))
+            .toBeVisible()
+        },
+      })
     })
   })
 })

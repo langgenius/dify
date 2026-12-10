@@ -1,7 +1,7 @@
 'use client'
 
 import type { WorkflowProps } from '@/app/components/workflow'
-import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store'
+import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store/store'
 import type { InputVar } from '@/models/pipeline'
 import type { SnippetCanvasData, SnippetDetailPayload } from '@/models/snippet'
 import type { SnippetDraftSyncPayload } from '@/types/snippet'
@@ -14,14 +14,13 @@ import { snippetIdentityAtom } from '@/app/components/workflow/editor-resource/s
 import { useSetWorkflowVarsWithValue } from '@/app/components/workflow/hooks/use-fetch-workflow-inspect-vars'
 import { useInspectVarsCrudCommon as useInspectVarsCrud } from '@/app/components/workflow/hooks/use-inspect-vars-crud-common'
 import { useWorkflowNodeCatalog } from '@/app/components/workflow/node-catalog'
-import { useStore, useWorkflowStore } from '@/app/components/workflow/store'
+import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { initialEdges, initialNodes } from '@/app/components/workflow/utils'
+import { initialEdges, initialNodes } from '@/app/components/workflow/utils/workflow-init'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { useSnippetDraftStore } from '../draft-store'
 import { useFileSettings } from '../hooks/use-file-settings'
-import { useGetRunAndTraceUrl } from '../hooks/use-get-run-and-trace-url'
 import { useNodesSyncDraft } from '../hooks/use-nodes-sync-draft'
 import { useSnippetRefreshDraft } from '../hooks/use-snippet-refresh-draft'
 import { useSnippetRun } from '../hooks/use-snippet-run'
@@ -198,7 +197,6 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
   const { handleStartWorkflowRun, handleWorkflowStartRunInWorkflow } = useSnippetStartRun({
     handleRun,
   })
-  const { getWorkflowRunAndTraceUrl } = useGetRunAndTraceUrl(snippetId)
   useEffect(() => {
     reset()
 
@@ -313,7 +311,6 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
       handleStartWorkflowRun,
       handleWorkflowStartRunInWorkflow,
       handleExportDSL,
-      getWorkflowRunAndTraceUrl,
       availableNodesMetaData,
       fetchInspectVars,
       hasNodeInspectVars,
@@ -360,7 +357,6 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
     handleStopRun,
     handleWorkflowStartRunInWorkflow,
     handleExportDSL,
-    getWorkflowRunAndTraceUrl,
     hasNodeInspectVars,
     hasSetInspectVar,
     invalidateConversationVarValues,

@@ -13,7 +13,7 @@ import {
 import { useSetWorkflowVarsWithValue } from '@/app/components/workflow/hooks/use-fetch-workflow-inspect-vars'
 import { useWorkflowRunEvent } from '@/app/components/workflow/hooks/use-workflow-run-event/use-workflow-run-event'
 import { useWorkflowUpdate } from '@/app/components/workflow/hooks/use-workflow-update'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import {
   toEnvironmentVariables,
@@ -23,6 +23,7 @@ import {
 } from '@/app/components/workflow/utils/published-workflow'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { streamEvents } from '@/service/event-stream'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { lastRunQueryKey, workflowRunHistoryQueryOptions } from '@/service/workflow-queries'
 import { toPipelineVariables } from '../utils/query-select'
 import { useNodesSyncDraftByCanEdit } from './use-nodes-sync-draft'
@@ -94,14 +95,11 @@ const usePipelineRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
   const resource = useAtomValue(editorResourceAtom)
   const queryClient = useQueryClient()
   const invalidAllLastRun = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: lastRunQueryKey(resource) }),
+    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource)]),
     [queryClient, resource],
   )
   const invalidateRunHistory = useCallback(
-    () =>
-      queryClient.invalidateQueries({
-        queryKey: workflowRunHistoryQueryOptions(resource).queryKey,
-      }),
+    () => invalidateQueryKeys(queryClient, [workflowRunHistoryQueryOptions(resource).queryKey]),
     [queryClient, resource],
   )
   const { fetchInspectVars } = useSetWorkflowVarsWithValue()

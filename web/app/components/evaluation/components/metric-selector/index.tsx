@@ -246,8 +246,10 @@ const MetricSelector = ({ resourceType, resourceId, triggerClassName }: MetricSe
               <div className="mt-1">
                 <SelectorFooter
                   title={t(($) => $['metrics.custom.footerTitle'])}
+                  addLabel={t(($) => $['metrics.addCustom'])}
                   infoLabel={t(($) => $['metrics.custom.title'])}
                   infoDescription={t(($) => $['metrics.custom.info'])}
+                  infoDocPath="/use-dify/evaluate/custom-evaluators"
                   createLabel={t(($) => $['metrics.custom.createWorkflow'])}
                   createHref={canCreateWorkflowApp ? createWorkflowAppHref : undefined}
                   description={

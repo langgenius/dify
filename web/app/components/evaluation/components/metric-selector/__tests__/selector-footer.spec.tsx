@@ -2,16 +2,21 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import SelectorFooter from '../selector-footer'
 
+vi.mock('@/context/i18n', () => ({
+  useDocLink: () => (path?: string) => `https://docs.example.com${path || ''}`,
+}))
+
 const props = {
-  title: 'Custom metrics',
-  description: 'Connect a published evaluation workflow',
+  title: 'Custom Evaluator',
+  addLabel: 'Add Custom Evaluator',
+  description: 'Connect your published custom evaluators',
   infoLabel: 'Custom Evaluator',
-  infoDescription: 'A custom evaluator uses a published evaluation workflow.',
+  infoDescription: 'A custom evaluator is a workflow published as a custom evaluator.',
   createLabel: 'Create workflow',
   createHref: '/apps?create=blank&mode=workflow',
 }
 
-it('explains custom evaluators and opens workflow creation separately from adding a metric', async () => {
+it('explains custom evaluators and opens workflow creation separately from adding one', async () => {
   const user = userEvent.setup()
   const onClick = vi.fn()
   render(<SelectorFooter {...props} onClick={onClick} />)
@@ -25,18 +30,37 @@ it('explains custom evaluators and opens workflow creation separately from addin
   expect(createLink).toHaveAttribute('target', '_blank')
   expect(createLink).toHaveAttribute('rel', 'noopener noreferrer')
 
-  await user.click(screen.getByRole('button', { name: 'Custom metrics' }))
+  await user.click(screen.getByRole('button', { name: 'Add Custom Evaluator' }))
   expect(onClick).toHaveBeenCalledOnce()
 })
 
-it('keeps help and creation available when the custom metric limit disables adding', async () => {
+it('keeps help and creation available when the custom evaluator limit disables adding', async () => {
   const user = userEvent.setup()
   const onClick = vi.fn()
   render(<SelectorFooter {...props} disabled onClick={onClick} />)
 
-  expect(screen.getByRole('button', { name: 'Custom metrics' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Add Custom Evaluator' })).toBeDisabled()
   await user.click(screen.getByRole('button', { name: 'Custom Evaluator' }))
   expect(await screen.findByText(props.infoDescription)).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Create workflow' })).toBeInTheDocument()
   expect(onClick).not.toHaveBeenCalled()
+})
+
+it('links the custom evaluator guide from its explanation', async () => {
+  const user = userEvent.setup()
+  render(
+    <SelectorFooter
+      {...props}
+      infoDocPath="/use-dify/evaluate/custom-evaluators"
+      onClick={vi.fn()}
+    />,
+  )
+
+  await user.click(screen.getByRole('button', { name: 'Custom Evaluator' }))
+  const docLink = await screen.findByRole('link', { name: /operation\.learnMore/ })
+  expect(docLink).toHaveAttribute(
+    'href',
+    'https://docs.example.com/use-dify/evaluate/custom-evaluators',
+  )
+  expect(docLink).toHaveAttribute('target', '_blank')
 })

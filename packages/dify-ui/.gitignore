@@ -1,5 +1,5 @@
 /coverage
 /.vitest-browser
 /dist
-/storybook-static
+/docs
 .vitest/

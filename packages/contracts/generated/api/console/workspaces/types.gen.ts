@@ -18,6 +18,30 @@ export type ErrorResponse = {
   status: number
 }
 
+export type WorkspaceActivationPayload = {
+  name: string
+}
+
+export type WorkspaceActivationResponse = {
+  first_workspace_created_at: number | null
+  workspace_id: string
+}
+
+export type AccountNotFoundError = ErrorResponse & {
+  code: 'account_not_found'
+  status: 400
+}
+
+export type LimitExceededError = ErrorResponse & {
+  code: 'limit_exceeded'
+  status: 400
+}
+
+export type NotAllowedCreateWorkspaceError = ErrorResponse & {
+  code: 'not_allowed_create_workspace'
+  status: 400
+}
+
 export type AgentProviderResponse = {
   declaration: AgentProviderEntityWithPlugin
   meta: Meta
@@ -148,6 +172,34 @@ export type ParserPostDefault = {
 
 export type SimpleResultResponse = {
   result: string
+}
+
+export type DifyBuilderPolicyResponse = {
+  available: boolean
+  default_model_id: string | null
+  enabled: boolean
+  fallback_model_ids: Array<string>
+  models: Array<CognitionModelResponse>
+  reason_code: 'builder_disabled' | 'model_availability_unknown' | 'model_unavailable' | null
+  revision: number
+  source: 'explicit' | 'workspace_default'
+}
+
+export type DifyBuilderFeatureUnavailableResponse = {
+  code: 'feature_unavailable'
+}
+
+export type DifyBuilderPolicyPayload = {
+  default_model_id: string | null
+  enabled: boolean
+  expected_revision: number
+  fallback_model_ids?: Array<string>
+  models: Array<CognitionModelPayload>
+}
+
+export type BuilderPolicyConflictError = ErrorResponse & {
+  code: 'builder_policy_conflict'
+  status: 409
 }
 
 export type EndpointCreatePayload = {
@@ -421,6 +473,12 @@ export type HumanInputTestChannelsResponse = {
   channels: Array<DebugChannel>
 }
 
+export type WorkspaceMemberListResponse = {
+  accounts: Array<AccountWithRoleResponse>
+  pending_total?: number | null
+  total?: number | null
+}
+
 export type MemberInvitePayload = {
   emails: Array<string>
   language?: string | null
@@ -443,11 +501,6 @@ export type MemberInviteErrorResponse = {
 
 export type InvalidRoleError = ErrorResponse & {
   code: 'invalid_role'
-  status: 400
-}
-
-export type LimitExceededError = ErrorResponse & {
-  code: 'limit_exceeded'
   status: 400
 }
 
@@ -1210,6 +1263,8 @@ export type SkillAssistMessagePayload = {
   target_path?: string | null
 }
 
+export type BinaryFileResponse = Blob | File
+
 export type SkillDraftFileOperationPayload = {
   content?: string | null
   expected_updated_at?: number | null
@@ -1405,6 +1460,11 @@ export type BuiltinToolAddPayload = {
   name?: string | null
   type: CredentialType
   visibility?: string | null
+}
+
+export type BuiltinToolProviderCreateResponse = {
+  id: string
+  result: string
 }
 
 export type ToolProviderCredentialInfoApiEntity = {
@@ -1947,6 +2007,27 @@ export type Inner = {
   model?: string | null
   model_type: ModelType
   provider?: string | null
+}
+
+export type CognitionModelResponse = {
+  completion_params: {
+    [key: string]: unknown
+  }
+  health: 'configured' | 'unavailable' | 'unknown'
+  id: string
+  mode: string
+  name: string
+  provider: string
+}
+
+export type CognitionModelPayload = {
+  completion_params?: {
+    [key: string]: unknown
+  }
+  id: string
+  mode: 'chat' | 'completion'
+  name: string
+  provider: string
 }
 
 export type EndpointListItemResponse = {
@@ -3995,10 +4076,12 @@ export type EndpointProviderConfigScope =
   | 'workflow'
 
 export type DefaultValueType =
+  | 'array[boolean]'
   | 'array[file]'
   | 'array[number]'
   | 'array[object]'
   | 'array[string]'
+  | 'boolean'
   | 'number'
   | 'object'
   | 'string'
@@ -4202,6 +4285,12 @@ export type DeleteImBindingResponseWritable = {
   [key: string]: unknown
 }
 
+export type WorkspaceMemberListResponseWritable = {
+  accounts: Array<AccountWithRoleResponseWritable>
+  pending_total?: number | null
+  total?: number | null
+}
+
 export type AccountWithRoleResponseWritable = {
   avatar?: string | null
   created_at?: number | null
@@ -4383,6 +4472,28 @@ export type GetWorkspacesResponses = {
 }
 
 export type GetWorkspacesResponse = GetWorkspacesResponses[keyof GetWorkspacesResponses]
+
+export type PostWorkspacesActivateData = {
+  body: WorkspaceActivationPayload
+  path?: never
+  query?: never
+  url: '/workspaces/activate'
+}
+
+export type PostWorkspacesActivateErrors = {
+  400: AccountNotFoundError | LimitExceededError | NotAllowedCreateWorkspaceError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostWorkspacesActivateError =
+  PostWorkspacesActivateErrors[keyof PostWorkspacesActivateErrors]
+
+export type PostWorkspacesActivateResponses = {
+  200: WorkspaceActivationResponse
+}
+
+export type PostWorkspacesActivateResponse =
+  PostWorkspacesActivateResponses[keyof PostWorkspacesActivateResponses]
 
 export type GetWorkspacesCurrentAgentProviderByProviderNameData = {
   body?: never
@@ -4812,6 +4923,51 @@ export type PostWorkspacesCurrentDefaultModelResponses = {
 
 export type PostWorkspacesCurrentDefaultModelResponse =
   PostWorkspacesCurrentDefaultModelResponses[keyof PostWorkspacesCurrentDefaultModelResponses]
+
+export type GetWorkspacesCurrentDifyBuilderPolicyData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/workspaces/current/dify-builder/policy'
+}
+
+export type GetWorkspacesCurrentDifyBuilderPolicyErrors = {
+  403: DifyBuilderFeatureUnavailableResponse | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentDifyBuilderPolicyError =
+  GetWorkspacesCurrentDifyBuilderPolicyErrors[keyof GetWorkspacesCurrentDifyBuilderPolicyErrors]
+
+export type GetWorkspacesCurrentDifyBuilderPolicyResponses = {
+  200: DifyBuilderPolicyResponse
+}
+
+export type GetWorkspacesCurrentDifyBuilderPolicyResponse =
+  GetWorkspacesCurrentDifyBuilderPolicyResponses[keyof GetWorkspacesCurrentDifyBuilderPolicyResponses]
+
+export type PutWorkspacesCurrentDifyBuilderPolicyData = {
+  body: DifyBuilderPolicyPayload
+  path?: never
+  query?: never
+  url: '/workspaces/current/dify-builder/policy'
+}
+
+export type PutWorkspacesCurrentDifyBuilderPolicyErrors = {
+  403: DifyBuilderFeatureUnavailableResponse | ErrorResponse
+  409: BuilderPolicyConflictError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PutWorkspacesCurrentDifyBuilderPolicyError =
+  PutWorkspacesCurrentDifyBuilderPolicyErrors[keyof PutWorkspacesCurrentDifyBuilderPolicyErrors]
+
+export type PutWorkspacesCurrentDifyBuilderPolicyResponses = {
+  200: DifyBuilderPolicyResponse
+}
+
+export type PutWorkspacesCurrentDifyBuilderPolicyResponse =
+  PutWorkspacesCurrentDifyBuilderPolicyResponses[keyof PutWorkspacesCurrentDifyBuilderPolicyResponses]
 
 export type PostWorkspacesCurrentEndpointsData = {
   body: EndpointCreatePayload
@@ -5901,7 +6057,10 @@ export type GetWorkspacesCurrentMembersData = {
   body?: never
   path?: never
   query?: {
+    keyword?: string
     language?: 'en' | 'ja' | 'zh'
+    limit?: number
+    page?: number
   }
   url: '/workspaces/current/members'
 }
@@ -5914,7 +6073,7 @@ export type GetWorkspacesCurrentMembersError =
   GetWorkspacesCurrentMembersErrors[keyof GetWorkspacesCurrentMembersErrors]
 
 export type GetWorkspacesCurrentMembersResponses = {
-  200: AccountWithRoleListResponse
+  200: WorkspaceMemberListResponse
 }
 
 export type GetWorkspacesCurrentMembersResponse =
@@ -7574,7 +7733,9 @@ export type PostWorkspacesCurrentPluginUpgradeMarketplaceResponse =
   PostWorkspacesCurrentPluginUpgradeMarketplaceResponses[keyof PostWorkspacesCurrentPluginUpgradeMarketplaceResponses]
 
 export type PostWorkspacesCurrentPluginUploadBundleData = {
-  body?: never
+  body: {
+    bundle: Blob | File
+  }
   path?: never
   query?: never
   url: '/workspaces/current/plugin/upload/bundle'
@@ -9390,9 +9551,7 @@ export type GetWorkspacesCurrentSkillsBySkillIdExportError =
   GetWorkspacesCurrentSkillsBySkillIdExportErrors[keyof GetWorkspacesCurrentSkillsBySkillIdExportErrors]
 
 export type GetWorkspacesCurrentSkillsBySkillIdExportResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: BinaryFileResponse
 }
 
 export type GetWorkspacesCurrentSkillsBySkillIdExportResponse =
@@ -9926,7 +10085,7 @@ export type PostWorkspacesCurrentToolProviderBuiltinByProviderAddError =
   PostWorkspacesCurrentToolProviderBuiltinByProviderAddErrors[keyof PostWorkspacesCurrentToolProviderBuiltinByProviderAddErrors]
 
 export type PostWorkspacesCurrentToolProviderBuiltinByProviderAddResponses = {
-  200: SimpleResultResponse
+  200: BuiltinToolProviderCreateResponse
 }
 
 export type PostWorkspacesCurrentToolProviderBuiltinByProviderAddResponse =

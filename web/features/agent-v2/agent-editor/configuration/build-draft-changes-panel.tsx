@@ -35,7 +35,7 @@ export function AgentBuildDraftChangesPanel({
         </p>
         <button
           type="button"
-          className="flex min-w-0 cursor-pointer items-center gap-0.5 rounded-sm text-text-tertiary hover:text-text-secondary focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+          className="flex min-w-0 items-center gap-0.5 rounded-sm text-text-tertiary hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           onClick={onToggle}
         >
           <span className="min-w-0 truncate system-xs-regular">{changesLabel}</span>

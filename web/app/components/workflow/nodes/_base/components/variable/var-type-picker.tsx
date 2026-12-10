@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Select,
@@ -13,15 +12,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
+import { memo } from 'react'
 import { VarType } from '@/app/components/workflow/types'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   readonly: boolean
   value: VarType
   onChange: (value: VarType) => void
-}>
+}
 
 const TYPES = [
   VarType.string,
@@ -33,7 +32,7 @@ const TYPES = [
   VarType.arrayObject,
   VarType.object,
 ]
-const VarReferencePicker: FC<Props> = ({ readonly, className, value, onChange }) => {
+const VarReferencePicker = ({ readonly, className, value, onChange }: Props) => {
   return (
     <div className={cn(className, !readonly && 'cursor-pointer select-none')}>
       <Select<VarType>
@@ -44,7 +43,7 @@ const VarReferencePicker: FC<Props> = ({ readonly, className, value, onChange })
         }}
       >
         <SelectTrigger
-          className="h-8 w-30 cursor-pointer rounded-lg px-2.5 text-[13px] text-text-primary"
+          className="h-8 w-30 rounded-lg px-2.5 text-[13px] text-text-primary"
           title={value}
         >
           <SelectValue className="capitalize" />
@@ -71,4 +70,4 @@ const VarReferencePicker: FC<Props> = ({ readonly, className, value, onChange })
     </div>
   )
 }
-export default React.memo(VarReferencePicker)
+export default memo(VarReferencePicker)

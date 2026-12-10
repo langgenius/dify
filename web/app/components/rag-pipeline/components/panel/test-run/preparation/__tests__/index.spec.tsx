@@ -1,17 +1,18 @@
 import type { FileResponse } from '@dify/contracts/api/console/files/types.gen'
 import type { DataSourceNodeType } from '@/app/components/workflow/nodes/data-source/types'
-// oxlint-disable-next-line no-restricted-imports -- Test the existing upload transport boundary without replacing its consumers.
-import type { upload } from '@/service/base'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { createDataSourceStore } from '@/app/components/datasets/documents/create-from-pipeline/data-source/store'
-import { DataSourceContext } from '@/app/components/datasets/documents/create-from-pipeline/data-source/store/provider'
+import {
+  createDataSourceStore,
+  DataSourceContext,
+} from '@/app/components/datasets/documents/create-from-pipeline/data-source/store'
 import { createRagPipelineSliceSlice } from '@/app/components/rag-pipeline/store'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { BlockEnum } from '@/app/components/workflow/types'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { DatasourceType, PipelineInputVarType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -24,17 +25,13 @@ import Preparation from '../index'
 
 const api = vi.hoisted(() => ({
   stream: vi.fn<typeof import('@/service/event-stream').streamEvents>(),
-  upload: vi.fn<typeof upload>(),
-}))
-vi.mock('@/service/base', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/base')>()),
-  upload: api.upload,
+  upload: vi.fn<typeof import('@/service/console').consoleClient.files.upload.post>(),
 }))
 vi.mock('@/service/event-stream', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/event-stream')>()),
   streamEvents: api.stream,
 }))
-vi.mock('@/app/components/base/amplitude', () => ({ trackEvent: vi.fn() }))
+vi.mock('@/app/components/base/amplitude/utils', () => ({ trackEvent: vi.fn() }))
 // Virtualizer measurement is supplied by the browser in production.
 vi.mock('@tanstack/react-virtual')
 
@@ -47,6 +44,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'files.upload.post': api.upload,
       'rag.pipelines.byPipelineId.workflows.draft.datasource.nodes.byNodeId.run.post': echo,
       'rag.pipelines.byPipelineId.workflows.published.datasource.nodes.byNodeId.run.post': echo,
     }),
@@ -157,7 +155,7 @@ beforeEach(() => {
   api.stream.mockReset().mockImplementation(async (request, callbacks) => {
     const { body } = (await request({
       signal: new AbortController().signal,
-      context: { silent: true, stream: true },
+      context: { stream: true },
     })) as { body: unknown }
     if (!body || typeof body !== 'object' || !('datasource_type' in body))
       throw new Error('Expected a datasource request')
@@ -232,14 +230,14 @@ const setup = async () => {
   }
   const rendered = renderWorkflowFlowComponent(
     <NuqsTestingAdapter>
-      {/* oxlint-disable-next-line eslint-react/no-context-provider -- use-context-selector requires its Provider component. */}
-      <DatasetDetailContext.Provider
+      <ContextSelectorProvider
+        context={DatasetDetailContext}
         value={{ dataset: createDatasetFixture({ pipeline_id: 'pipeline-1' }) }}
       >
         <DataSourceContext value={sourceStore}>
           <Preparation />
         </DataSourceContext>
-      </DatasetDetailContext.Provider>
+      </ContextSelectorProvider>
     </NuqsTestingAdapter>,
     {
       nodes,
@@ -261,7 +259,7 @@ const back = () =>
 const selectItem = async (id: string, user: ReturnType<typeof userEvent.setup>) => {
   if (id === 'local') {
     await user.upload(
-      screen.getByLabelText('datasetCreation.stepOne.uploader.browse'),
+      globalThis.document.querySelector<HTMLInputElement>('input[type="file"]')!,
       new File(['text'], 'guide.txt', { type: 'text/plain' }),
     )
   } else if (id === 'website') {
@@ -311,7 +309,7 @@ it('waits for upload completion before opening processing and preserves the sour
   api.upload.mockReturnValueOnce(uploading.promise)
   const { user } = await setup()
   await user.upload(
-    screen.getByLabelText('datasetCreation.stepOne.uploader.browse'),
+    globalThis.document.querySelector<HTMLInputElement>('input[type="file"]')!,
     new File(['text'], 'guide.txt', { type: 'text/plain' }),
   )
   expect(next()).toBeDisabled()

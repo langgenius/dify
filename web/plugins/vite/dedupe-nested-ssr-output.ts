@@ -3,8 +3,12 @@ import { Buffer } from 'node:buffer'
 import fs from 'node:fs'
 import path from 'node:path'
 
-// Sidecar modules written to every server output directory after the bundles are generated.
-const SIDECARS = ['vinext-client-assets.js', '__vite_rsc_assets_manifest.js']
+// Only chunks built entirely from JSON modules are shared: they hold plain data, so one instance
+// behaves the same for both environments, while code could carry module-level state that must
+// stay per environment.
+function isJsonOnlyChunk(moduleIds: readonly string[]) {
+  return moduleIds.length > 0 && moduleIds.every((id) => id.split('?')[0]!.endsWith('.json'))
+}
 
 function importPath(fromFile: string, toFile: string) {
   const relative = path.relative(path.dirname(fromFile), toFile).split(path.sep).join('/')
@@ -14,16 +18,15 @@ function importPath(fromFile: string, toFile: string) {
 /**
  * When the ssr output is nested in the rsc output (Cloudflare `childEnvironments: ['ssr']`), both
  * environments ship in one Worker, and every module both of them use is emitted twice. In Dify that
- * is about 17 MiB, mostly i18n JSON chunks, against the Worker's 64 MiB upload limit.
+ * is about 14 MiB of i18n JSON chunks, against the Worker's 64 MiB upload limit.
  *
- * Every ssr chunk that imports nothing and is byte-identical to the rsc chunk with the same file
- * name becomes a re-export of that rsc chunk. A chunk with no imports holds data or self-contained
- * code, so one instance behaves the same for both environments. A chunk with imports keeps its own
- * copy, because sharing it could merge state that must stay per environment.
+ * Every ssr chunk that is made only of JSON modules, imports nothing and is byte-identical to the
+ * rsc chunk with the same file name becomes a re-export of that rsc chunk.
  *
  * plugin-rsc builds rsc before ssr, so the rsc chunks are known when the ssr bundle is generated.
- * The two sidecars are written to disk after both builds, so they are compared in a post buildApp
- * hook. Upstream: https://github.com/cloudflare/vinext/issues/4766
+ * The sidecars (`vinext-client-assets.js`, `__vite_rsc_assets_manifest.js`) are already written
+ * once by vinext >= 1.4.7 and plugin-rsc >= 0.5.40. vinext recommends moving these files to static
+ * assets instead of deduplicating them: https://github.com/cloudflare/vinext/issues/4766
  */
 export function dedupeNestedSsrOutput(): Plugin {
   const rscChunks = new Map<string, string>()
@@ -49,7 +52,12 @@ export function dedupeNestedSsrOutput(): Plugin {
           rscOutDir = outDir
           rscChunks.clear()
           for (const chunk of Object.values(bundle)) {
-            if (chunk.type === 'chunk' && !chunk.imports.length && !chunk.dynamicImports.length)
+            if (
+              chunk.type === 'chunk' &&
+              !chunk.imports.length &&
+              !chunk.dynamicImports.length &&
+              isJsonOnlyChunk(chunk.moduleIds)
+            )
               rscChunks.set(chunk.fileName, chunk.code)
           }
           return
@@ -63,6 +71,7 @@ export function dedupeNestedSsrOutput(): Plugin {
         for (const chunk of Object.values(bundle)) {
           if (chunk.type !== 'chunk' || chunk.isEntry) continue
           if (chunk.imports.length || chunk.dynamicImports.length) continue
+          if (!isJsonOnlyChunk(chunk.moduleIds)) continue
           if (!chunk.exports.length || rscChunks.get(chunk.fileName) !== chunk.code) continue
           const twin = importPath(
             path.join(ssrOutDir, chunk.fileName),
@@ -100,19 +109,6 @@ export function dedupeNestedSsrOutput(): Plugin {
               .map(([fileName]) => fileName)
               .join(', ')}`,
           )
-        }
-        for (const sidecar of SIDECARS) {
-          const ssrFile = path.join(ssrOutDir!, sidecar)
-          const rscFile = path.join(rscOutDir!, sidecar)
-          if (!fs.existsSync(ssrFile) || !fs.existsSync(rscFile)) continue
-          const code = fs.readFileSync(ssrFile, 'utf8')
-          if (code !== fs.readFileSync(rscFile, 'utf8')) continue
-          fs.writeFileSync(
-            ssrFile,
-            `export { default } from ${JSON.stringify(importPath(ssrFile, rscFile))}\n`,
-          )
-          sharedChunks++
-          sharedBytes += Buffer.byteLength(code)
         }
         if (!sharedChunks) {
           logger.warn(

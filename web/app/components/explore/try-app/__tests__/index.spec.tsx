@@ -1,6 +1,8 @@
-import type { ComponentProps } from 'react'
+import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import type { consoleClient } from '@/service/console'
+import { zRecommendedAppResponse } from '@dify/contracts/api/console/explore/zod.gen'
 import { zParameters } from '@dify/contracts/api/console/trial-apps/zod.gen'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
@@ -14,7 +16,7 @@ import TryApp from '../index'
 
 const api = vi.hoisted(() => ({
   detail: vi.fn<typeof consoleClient.trialApps.byAppId.get>(),
-  stream: vi.fn<(typeof import('@/service/base'))['ssePost']>(),
+  stream: vi.fn<import('@/test/stream-recorder').RecordedStreamCall>(),
   parameters: vi.fn<typeof consoleClient.trialApps.byAppId.parameters.get>(),
   workflow: vi.fn<typeof consoleClient.trialApps.byAppId.workflows.get>(),
 }))
@@ -63,7 +65,11 @@ vi.mock('@/service/console', async (importOriginal) => {
   }
 })
 
-type Props = Omit<ComponentProps<typeof TryApp>, 'onClose' | 'onCreate'>
+type TemplateOptions = {
+  categories?: string[]
+  canTrial?: boolean
+  canCreate?: boolean
+}
 const fixture = () =>
   createTrialAppDetailFixture({ id: 'canonical-template', name: 'Sample template' })
 const createButton = () =>
@@ -71,35 +77,48 @@ const createButton = () =>
 const detailTab = () => screen.getByRole('tab', { name: 'explore.tryApp.tabHeader.detail' })
 const tryTab = () => screen.getByRole('tab', { name: 'explore.tryApp.tabHeader.try' })
 
-function Harness({ onCreate, ...props }: Props & { onCreate: () => void }) {
-  const [open, setOpen] = useState(true)
+function Harness({
+  categories,
+  canTrial = true,
+  canCreate = true,
+  onCreate,
+}: TemplateOptions & { onCreate: () => void }) {
+  const [handle] = useState(() => createDialogHandle<RecommendedAppResponse>())
+  const template = zRecommendedAppResponse.parse({
+    app_id: 'canonical-template',
+    can_trial: canTrial,
+    categories,
+    app: { id: 'canonical-template', name: 'Sample template', icon_url: null },
+  })
   return (
     <>
-      <button onClick={() => setOpen(true)}>Preview template</button>
-      {open && <TryApp {...props} onCreate={onCreate} onClose={() => setOpen(false)} />}
+      <button type="button" onClick={() => handle.openWithPayload(template)}>
+        Preview template
+      </button>
+      <TryApp handle={handle} canCreate={() => canCreate} onCreate={onCreate} />
     </>
   )
 }
-async function setup(props: Partial<Props> = {}) {
+async function setup(options: TemplateOptions = {}) {
   const queryClient = createConsoleQueryClient()
   seedModelProviderQueries(queryClient)
   const onCreate = vi.fn()
   await act(async () =>
     renderWithConsoleQuery(
       <NuqsTestingAdapter>
-        <Harness
-          appId="canonical-template"
-          templateName="Sample template"
-          canTrial
-          onCreate={onCreate}
-          {...props}
-        />
+        <Harness onCreate={onCreate} {...options} />
       </NuqsTestingAdapter>,
       { queryClient, features: {} },
     ),
   )
-  return { user: userEvent.setup(), onCreate }
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Preview template' }))
+  return { user, onCreate }
 }
+
+beforeAll(async () => {
+  await Promise.all([import('../app'), import('../app-info'), import('../preview')])
+})
 
 const parameters = (overrides: Partial<Awaited<ReturnType<typeof api.parameters>>> = {}) =>
   zParameters.parse({

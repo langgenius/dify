@@ -1,6 +1,6 @@
 import { keepPreviousData } from '@tanstack/react-query'
-import { consoleClient, consoleQuery } from '@/service/console'
-import { isNotFoundError } from '@/service/http-error'
+import { consoleClient, consoleQuery } from './console'
+import { isNotFoundError } from './http-error'
 
 type SnippetListParams = {
   page?: number
@@ -57,14 +57,9 @@ export function snippetPublishedWorkflowQueryOptions(snippetId: string) {
 
 export const fetchSnippetDraftWorkflow = async (snippetId: string) => {
   try {
-    return await consoleClient.snippets.bySnippetId.workflows.draft.get(
-      {
-        params: { snippet_id: snippetId },
-      },
-      {
-        context: { silent: true },
-      },
-    )
+    return await consoleClient.snippets.bySnippetId.workflows.draft.get({
+      params: { snippet_id: snippetId },
+    })
   } catch (error) {
     if (isNotFoundError(error)) return undefined
 

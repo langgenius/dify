@@ -2,13 +2,13 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { useShallow } from 'zustand/react/shallow'
-import { selectEvaluationEntry } from '@/app/components/evaluation/entry'
-import { SnippetCollapsedPreview } from '@/app/components/snippets/components/snippet-collapsed-preview'
-import { SnippetSidebarContent } from '@/app/components/snippets/components/snippet-sidebar'
+import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import { useSnippetDraftStore } from '@/app/components/snippets/draft-store'
 import { useSnippetDetailStore } from '@/app/components/snippets/store'
 import { usePathname } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { SnippetCollapsedPreview } from './snippet-collapsed-preview'
+import { SnippetSidebarContent } from './snippet-sidebar'
 
 type SnippetDetailSectionProps = {
   expand: boolean
@@ -16,11 +16,9 @@ type SnippetDetailSectionProps = {
 
 export function SnippetDetailSection({ expand }: SnippetDetailSectionProps) {
   const pathname = usePathname()
-  const { data: evaluationEntry } = useQuery(
-    consoleQuery.features.get.queryOptions({ select: selectEvaluationEntry }),
+  const { data: isEvaluationVisible = false } = useQuery(
+    consoleQuery.features.get.queryOptions({ select: selectEvaluationEntryVisible }),
   )
-  const isEvaluationVisible = evaluationEntry?.visible ?? false
-  const evaluationRequiresUpgrade = evaluationEntry?.requiresUpgrade ?? false
   const section =
     isEvaluationVisible && pathname.endsWith('/evaluation') ? 'evaluation' : 'orchestrate'
   const snippetNavigation = useSnippetDetailStore(
@@ -38,9 +36,7 @@ export function SnippetDetailSection({ expand }: SnippetDetailSectionProps) {
         inputFieldCount={snippetInputFields.length}
         snippetId={snippetNavigation.snippet?.id}
         section={section}
-        isPublished={snippetNavigation.snippet?.is_published}
         evaluationEnabled={isEvaluationVisible}
-        evaluationRequiresUpgrade={evaluationRequiresUpgrade}
       />
     )
 
@@ -58,7 +54,6 @@ export function SnippetDetailSection({ expand }: SnippetDetailSectionProps) {
       readonly={snippetNavigation.readonly}
       onFieldsChange={snippetNavigation.onFieldsChange}
       evaluationEnabled={isEvaluationVisible}
-      evaluationRequiresUpgrade={evaluationRequiresUpgrade}
     />
   )
 }
