@@ -96,30 +96,68 @@ export function SuspensionNotice({
   if (!suspended || !appId) return null
 
   const noticeVariant = variant ?? (accessPoint ? 'accessPoint' : 'deploy')
-  const description =
-    noticeVariant === 'accessPoint'
-      ? t(($) => $['studio.pauseNotice.accessPoint'])
-      : noticeVariant === 'publish'
-        ? t(($) => $['studio.pauseNotice.publish'])
-        : t(($) => $['studio.pauseNotice.deploy'])
+  const isAccessPoint = noticeVariant === 'accessPoint'
+  const description = isAccessPoint
+    ? t(($) => $['studio.pauseNotice.accessPoint'])
+    : noticeVariant === 'publish'
+      ? t(($) => $['studio.pauseNotice.publish'])
+      : t(($) => $['studio.pauseNotice.deploy'])
+
+  const content = (
+    <>
+      {isAccessPoint ? (
+        <div className="system-sm-medium wrap-break-word text-text-primary">
+          {t(($) => $['studio.pauseNotice.title'])}
+        </div>
+      ) : (
+        <AlertTitle>{t(($) => $['studio.pauseNotice.title'])}</AlertTitle>
+      )}
+      <AlertDescription>{description}</AlertDescription>
+      {canDeploy && (
+        <AlertActions>
+          <Link
+            href={`/app/${appId}/deploy`}
+            className={cn(
+              buttonVariants({
+                size: 'small',
+                variant: isAccessPoint ? 'primary' : 'secondary',
+              }),
+              !isAccessPoint && 'mt-1',
+            )}
+          >
+            {t(($) => $['studio.pauseNotice.goToDeploy'])}
+            <span
+              aria-hidden
+              className={cn('i-ri-arrow-right-line', isAccessPoint ? 'size-3.5' : 'size-3')}
+            />
+          </Link>
+        </AlertActions>
+      )}
+    </>
+  )
 
   return (
     <div className={className}>
-      <Alert type="warning">
-        <AlertTitle>{t(($) => $['studio.pauseNotice.title'])}</AlertTitle>
-        <AlertDescription>{description}</AlertDescription>
-        {canDeploy && (
-          <AlertActions>
-            <Link
-              href={`/app/${appId}/deploy`}
-              className={cn(buttonVariants({ size: 'small', variant: 'secondary' }), 'mt-1 gap-1')}
-            >
-              {t(($) => $['studio.pauseNotice.goToDeploy'])}
-              <span aria-hidden className="i-ri-arrow-right-line size-3" />
-            </Link>
-          </AlertActions>
-        )}
-      </Alert>
+      {isAccessPoint ? (
+        <div
+          role="status"
+          className="relative flex items-start gap-0.5 overflow-hidden rounded-xl border border-components-panel-border bg-components-panel-bg-blur p-2 shadow-xs shadow-shadow-shadow-3 backdrop-blur-[5px]"
+        >
+          <div
+            aria-hidden="true"
+            className="absolute -inset-px bg-linear-108 from-components-badge-status-light-warning-halo to-background-gradient-mask-transparent opacity-40"
+          />
+          <div className="relative flex shrink-0 items-center justify-center p-1">
+            <span
+              aria-hidden
+              className="i-ri-pause-circle-fill size-4 text-text-warning-secondary"
+            />
+          </div>
+          <div className="relative flex min-w-0 flex-1 flex-col gap-1 px-0.5 py-1">{content}</div>
+        </div>
+      ) : (
+        <Alert type="warning">{content}</Alert>
+      )}
     </div>
   )
 }

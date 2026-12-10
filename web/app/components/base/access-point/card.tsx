@@ -106,7 +106,7 @@ export function AccessPointCard({
               className={cn(
                 'flex shrink-0 items-center gap-1 system-xs-semibold-uppercase',
                 status === 'paused'
-                  ? 'text-util-colors-orange-orange-700'
+                  ? 'text-util-colors-warning-warning-600'
                   : status === 'inService'
                     ? 'text-text-secondary'
                     : 'text-text-tertiary',
