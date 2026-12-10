@@ -32,6 +32,86 @@ type IntegrationSectionRendererProps = {
   title?: ReactNode
 }
 
+type SectionHeaderProps = {
+  title?: ReactNode
+  description?: ReactNode
+  frameClassName: string
+  toolbar?: ReactNode
+}
+
+const SectionHeader = ({ title, description, frameClassName, toolbar }: SectionHeaderProps) => (
+  <IntegrationPageHeader
+    align="start"
+    title={title}
+    description={description}
+    descriptionClassName="system-xs-regular"
+    frameClassName={frameClassName}
+    toolbar={toolbar}
+  />
+)
+
+type SectionScrollBodyProps = {
+  label?: string
+  bodyClassName: string
+  children: ReactNode
+}
+
+const SectionScrollBody = ({ label, bodyClassName, children }: SectionScrollBodyProps) => (
+  <IntegrationSectionLayout label={label} bodyClassName={bodyClassName}>
+    {children}
+  </IntegrationSectionLayout>
+)
+
+type PluginCategorySectionProps = {
+  category: PluginCategoryEnum
+  canInstall: boolean
+  canDeletePlugin: boolean
+  isInstallPermissionLoading: boolean
+  canUpdatePlugin: boolean
+  onSwitchToMarketplace?: () => void
+  toolbarAction?: ReactNode
+  layout: (parts: { body: ReactNode; toolbar: ReactNode }) => ReactNode
+}
+
+const PluginCategorySection = ({
+  category,
+  canInstall,
+  canDeletePlugin,
+  isInstallPermissionLoading,
+  canUpdatePlugin,
+  onSwitchToMarketplace,
+  toolbarAction,
+  layout,
+}: PluginCategorySectionProps) => (
+  <PluginCategoryPage
+    canInstall={canInstall}
+    canDeletePlugin={canDeletePlugin}
+    isInstallPermissionLoading={isInstallPermissionLoading}
+    canUpdatePlugin={canUpdatePlugin}
+    category={category}
+    layout={layout}
+    onSwitchToMarketplace={onSwitchToMarketplace}
+    toolbarAction={toolbarAction}
+  />
+)
+
+type MarketplaceInstallSectionProps = {
+  category: PluginCategoryEnum
+  canInstallPlugin: boolean
+  isPermissionLoading: boolean
+}
+
+const MarketplaceInstallSection = ({
+  category,
+  canInstallPlugin,
+  isPermissionLoading,
+}: MarketplaceInstallSectionProps) => (
+  <InstallFromMarketplaceQuery
+    canInstallPlugin={canInstallPlugin}
+    isPermissionLoading={isPermissionLoading}
+    installContextCategory={category}
+  />
+)
 const IntegrationSectionRenderer = ({
   canInstallPlugin = true,
   canDeletePlugin = true,
@@ -47,54 +127,29 @@ const IntegrationSectionRenderer = ({
   title,
 }: IntegrationSectionRendererProps) => {
   const compactFrameClassName = `${toolsContentFrameClassNames.compact} ${toolsContentInsetClassNames.compact}`
-  const renderHeader = (toolbar?: ReactNode) => (
-    <IntegrationPageHeader
-      align="start"
-      title={title}
-      description={description}
-      descriptionClassName="system-xs-regular"
-      frameClassName={compactFrameClassName}
-      toolbar={toolbar}
-    />
-  )
-  const renderScrollBody = (body: ReactNode) => (
-    <IntegrationSectionLayout
-      label={scrollAreaLabel}
-      bodyClassName={`${compactFrameClassName} pt-1`}
-    >
-      {body}
-    </IntegrationSectionLayout>
-  )
   const renderScrollableLayout = ({ body, toolbar }: { body: ReactNode; toolbar: ReactNode }) => (
     <>
-      {renderHeader(toolbar)}
-      {renderScrollBody(body)}
+      <SectionHeader
+        title={title}
+        description={description}
+        frameClassName={compactFrameClassName}
+        toolbar={toolbar}
+      />
+      <SectionScrollBody label={scrollAreaLabel} bodyClassName={`${compactFrameClassName} pt-1`}>
+        {body}
+      </SectionScrollBody>
     </>
   )
   const renderDirectLayout = ({ body, toolbar }: { body: ReactNode; toolbar: ReactNode }) => (
     <>
-      {renderHeader(toolbar)}
+      <SectionHeader
+        title={title}
+        description={description}
+        frameClassName={compactFrameClassName}
+        toolbar={toolbar}
+      />
       {body}
     </>
-  )
-  const renderPluginCategoryPage = (category: PluginCategoryEnum) => (
-    <PluginCategoryPage
-      canInstall={canInstallPlugin}
-      canDeletePlugin={canDeletePlugin}
-      isInstallPermissionLoading={isInstallPermissionLoading}
-      canUpdatePlugin={canUpdatePlugin}
-      category={category}
-      layout={renderDirectLayout}
-      onSwitchToMarketplace={onSwitchToMarketplace}
-      toolbarAction={pluginCategoryToolbarAction}
-    />
-  )
-  const renderMarketplaceInstallQuery = (category: PluginCategoryEnum) => (
-    <InstallFromMarketplaceQuery
-      canInstallPlugin={canInstallPlugin}
-      isPermissionLoading={isInstallPermissionLoading}
-      installContextCategory={category}
-    />
   )
 
   switch (section) {
@@ -108,11 +163,26 @@ const IntegrationSectionRenderer = ({
             stickyToolbar
             onSearchTextChange={onProviderSearchTextChange}
           />
-          {renderMarketplaceInstallQuery(PluginCategoryEnum.model)}
+          <MarketplaceInstallSection
+            category={PluginCategoryEnum.model}
+            canInstallPlugin={canInstallPlugin}
+            isPermissionLoading={isInstallPermissionLoading}
+          />
         </>
       )
     case 'builtin':
-      return renderPluginCategoryPage(PluginCategoryEnum.tool)
+      return (
+        <PluginCategorySection
+          category={PluginCategoryEnum.tool}
+          canInstall={canInstallPlugin}
+          canDeletePlugin={canDeletePlugin}
+          isInstallPermissionLoading={isInstallPermissionLoading}
+          canUpdatePlugin={canUpdatePlugin}
+          onSwitchToMarketplace={onSwitchToMarketplace}
+          toolbarAction={pluginCategoryToolbarAction}
+          layout={renderDirectLayout}
+        />
+      )
     case 'mcp':
       return <ToolProviderList category="mcp" contentInset="compact" layout={renderDirectLayout} />
     case 'custom-tool':
@@ -129,7 +199,11 @@ const IntegrationSectionRenderer = ({
             layout={renderScrollableLayout}
             onOpenMarketplace={onSwitchToMarketplace}
           />
-          {renderMarketplaceInstallQuery(PluginCategoryEnum.datasource)}
+          <MarketplaceInstallSection
+            category={PluginCategoryEnum.datasource}
+            canInstallPlugin={canInstallPlugin}
+            isPermissionLoading={isInstallPermissionLoading}
+          />
         </>
       )
     case 'custom-endpoint':
@@ -137,11 +211,44 @@ const IntegrationSectionRenderer = ({
     case 'file-scan':
       return <FileScanProvidersPage layout={renderScrollableLayout} />
     case 'trigger':
-      return renderPluginCategoryPage(PluginCategoryEnum.trigger)
+      return (
+        <PluginCategorySection
+          category={PluginCategoryEnum.trigger}
+          canInstall={canInstallPlugin}
+          canDeletePlugin={canDeletePlugin}
+          isInstallPermissionLoading={isInstallPermissionLoading}
+          canUpdatePlugin={canUpdatePlugin}
+          onSwitchToMarketplace={onSwitchToMarketplace}
+          toolbarAction={pluginCategoryToolbarAction}
+          layout={renderDirectLayout}
+        />
+      )
     case 'agent-strategy':
-      return renderPluginCategoryPage(PluginCategoryEnum.agent)
+      return (
+        <PluginCategorySection
+          category={PluginCategoryEnum.agent}
+          canInstall={canInstallPlugin}
+          canDeletePlugin={canDeletePlugin}
+          isInstallPermissionLoading={isInstallPermissionLoading}
+          canUpdatePlugin={canUpdatePlugin}
+          onSwitchToMarketplace={onSwitchToMarketplace}
+          toolbarAction={pluginCategoryToolbarAction}
+          layout={renderDirectLayout}
+        />
+      )
     case 'extension':
-      return renderPluginCategoryPage(PluginCategoryEnum.extension)
+      return (
+        <PluginCategorySection
+          category={PluginCategoryEnum.extension}
+          canInstall={canInstallPlugin}
+          canDeletePlugin={canDeletePlugin}
+          isInstallPermissionLoading={isInstallPermissionLoading}
+          canUpdatePlugin={canUpdatePlugin}
+          onSwitchToMarketplace={onSwitchToMarketplace}
+          toolbarAction={pluginCategoryToolbarAction}
+          layout={renderDirectLayout}
+        />
+      )
     default:
       return null
   }

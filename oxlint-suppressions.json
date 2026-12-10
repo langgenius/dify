@@ -2990,11 +2990,6 @@
       "count": 1
     }
   },
-  "web/app/components/integrations/section-renderer.tsx": {
-    "dify/prefer-react-component": {
-      "count": 4
-    }
-  },
   "web/app/components/integrations/tool-provider-list.tsx": {
     "typescript/no-misused-promises": {
       "count": 3
