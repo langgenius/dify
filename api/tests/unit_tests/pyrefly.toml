@@ -46,7 +46,6 @@ project-excludes = [
   "services/test_workflow_persistence.py",
   "core/workflow/test_node_factory.py",
   "core/app/workflow/layers/test_observability.py",
-  "core/callback_handler/test_workflow_tool_callback_handler.py",
   "core/llm_generator/test_llm_generator.py",
   "core/mcp/auth/test_auth_flow.py",
   "core/mcp/client/test_sse_client.py",
@@ -61,7 +60,6 @@ project-excludes = [
   "core/plugin/entities/test_plugin_daemon.py",
   "core/plugin/impl/test_plugin.py",
   "core/rag/datasource/test_retrieval_service.py",
-  "core/rag/extractor/test_excel_extractor.py",
   "core/rag/extractor/test_helpers.py",
   "core/rag/rerank/test_rerank_model.py",
   "core/rag/splitter/test_text_splitter.py",
@@ -83,7 +81,7 @@ project-excludes = [
   "../e2e_tests/contracts/core/workflow/nodes/llm/test_node.py",
   "../e2e_tests/contracts/core/workflow/nodes/test_document_extractor_node.py",
   "../e2e_tests/contracts/core/workflow/nodes/tool/test_tool_node.py",
-  "core/workflow/nodes/trigger_webhook/test_node.py",
+  "core/workflow/test_node_runtime.py",
   "core/workflow/test_workflow_entry.py",
   "dev/test_generate_knowledge_fs_contract.py",
   "enterprise/telemetry/test_enterprise_trace.py",
@@ -104,7 +102,6 @@ project-excludes = [
   "services/test_workflow_service.py",
   "tasks/app_generate/test_workflow_execute_task.py",
   "services/agent/test_dsl_service.py",
-  "core/workflow/test_node_runtime.py",
 ]
 
 [errors]

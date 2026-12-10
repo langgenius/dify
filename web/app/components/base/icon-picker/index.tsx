@@ -7,7 +7,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useMutation } from '@tanstack/react-query'
-import { createContext, use, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, use, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { DISABLE_UPLOAD_IMAGE_AS_ICON } from '@/config'
@@ -64,8 +64,12 @@ function useIconPicker(part: string) {
 /** Owns the committed icon and the open state for `IconPickerTrigger`, `IconPickerIcon` and `IconPickerContent`. */
 export function IconPicker({ value, onValueChange, children }: IconPickerProps) {
   const [open, setOpen] = useState(false)
+  const contextValue = useMemo(
+    () => ({ value, onValueChange, open, setOpen }),
+    [value, onValueChange, open],
+  )
   return (
-    <IconPickerContext value={{ value, onValueChange, open, setOpen }}>
+    <IconPickerContext value={contextValue}>
       <Dialog open={open} onOpenChange={setOpen}>
         {children}
       </Dialog>

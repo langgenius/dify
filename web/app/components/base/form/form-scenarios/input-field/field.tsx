@@ -40,7 +40,7 @@ const InputField = withForm({
       })
     })
 
-    if (!isAllConditionsMet) return <></>
+    if (!isAllConditionsMet) return null
 
     if (type === InputFieldType.textInput) {
       return (
@@ -196,7 +196,7 @@ const InputField = withForm({
       )
     }
 
-    return <></>
+    return null
   },
 })
 
