@@ -123,7 +123,7 @@ const Debug = ({
   }
 
   const handleConfirm = () => {
-    clearConversation()
+    void clearConversation()
     setFormattingChanged(false)
   }
 
@@ -296,7 +296,7 @@ const Debug = ({
     let res: string[] = []
 
     setIsResponding(true)
-    sendCompletionMessage(appId, data, {
+    void sendCompletionMessage(appId, data, {
       onData: (data: string, _isFirstMessage: boolean, { messageId }) => {
         res.push(data)
         setCompletionRes(res.join(''))
@@ -330,7 +330,7 @@ const Debug = ({
       return
     }
 
-    sendTextCompletion()
+    void sendTextCompletion()
   }
 
   const varList = modelConfig.configs.prompt_variables.map((item) => {

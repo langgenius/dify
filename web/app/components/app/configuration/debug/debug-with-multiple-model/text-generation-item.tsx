@@ -122,7 +122,7 @@ const TextGenerationItem = ({ modelAndParameter }: TextGenerationItemProps) => {
       })
     }
 
-    handleSend(appCompletionMessagesSender(appId), data, {
+    void handleSend(appCompletionMessagesSender(appId), data, {
       onNotifyError: (message) => toast.error(message),
     })
   }

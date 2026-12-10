@@ -60,7 +60,7 @@ const ExternalMemberSSOAuth = () => {
   }, [protocol, redirectUrl, router])
 
   useEffect(() => {
-    handleSSOLogin()
+    void handleSSOLogin()
   }, [handleSSOLogin])
 
   if (protocol === null) {

@@ -139,7 +139,7 @@ export default function InviteSettingsPage() {
             t(($) => $['api.actionFailed'], { ns: 'common' }),
           ),
         )
-        recheck()
+        void recheck()
         return
       }
       if (res.result === 'success') {
@@ -150,7 +150,7 @@ export default function InviteSettingsPage() {
         replaceLoginRedirect(resolvePostLoginRedirect(searchParams), router.replace, basePath)
       }
     } catch {
-      recheck()
+      void recheck()
       setIsActivating(false)
     }
   }, [

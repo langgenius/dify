@@ -83,7 +83,7 @@ export default function CheckCode() {
 
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
-    verify()
+    void verify()
   }
 
   const resendCode = async () => {

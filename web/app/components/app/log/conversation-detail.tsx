@@ -200,7 +200,7 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
     })
 
     if (isNearTop && hasMore && !isLoading) {
-      loadMoreMessages()
+      void loadMoreMessages()
     }
   }, [hasMore, isLoading, loadMoreMessages])
 

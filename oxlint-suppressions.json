@@ -150,9 +150,6 @@
     }
   },
   "web/app/(auth)/device/page.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -170,11 +167,6 @@
   "web/app/(auth)/signin/_components/turnstile.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    }
-  },
-  "web/app/(auth)/signin/invite-settings/page.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 2
     }
   },
   "web/app/(auth)/signup/check-code/page.tsx": {
@@ -218,15 +210,7 @@
       "count": 1
     }
   },
-  "web/app/(webapp)/webapp-signin/_components/external-member-sso-auth.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/(webapp)/webapp-signin/check-code/page.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -544,9 +528,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 5
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/app/configuration/debug/debug-with-multiple-model/index.tsx": {
@@ -560,9 +541,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 8
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/app/configuration/debug/debug-with-single-model/index.tsx": {
@@ -593,9 +571,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 3
     },
     "typescript/no-misused-promises": {
       "count": 1
@@ -658,9 +633,6 @@
   "web/app/components/app/log/conversation-detail.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/app/log/index.tsx": {
@@ -681,9 +653,6 @@
   "web/app/components/app/overview/embedded/index.tsx": {
     "react/refs": {
       "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 3
     }
   },
   "web/app/components/app/overview/settings/index.tsx": {
@@ -702,11 +671,6 @@
   "web/app/components/app/overview/workflow-launch-dialog/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/app/text-generate/item/action-groups.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 2
     }
   },
   "web/app/components/app/text-generate/item/index.tsx": {

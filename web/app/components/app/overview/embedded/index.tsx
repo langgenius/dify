@@ -206,11 +206,11 @@ const EmbeddedContent = ({
 
     if (selectedOption === 'chromePlugin') {
       const splitUrl = getChromePluginContent(latestIframeUrl).split(': ')
-      if (splitUrl.length > 1) copy(splitUrl[1]!)
+      if (splitUrl.length > 1) void copy(splitUrl[1]!)
     } else if (selectedOption === 'iframe') {
-      copy(getEmbeddedIframeSnippet(latestIframeUrl))
+      void copy(getEmbeddedIframeSnippet(latestIframeUrl))
     } else {
-      copy(scriptsContent)
+      void copy(scriptsContent)
     }
     setCopiedOption(selectedOption)
   }

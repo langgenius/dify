@@ -336,7 +336,7 @@ export default function DevicePage() {
             className="w-full"
             onClick={() => {
               setErrMsg(null)
-              if (view.userCode) advanceFromCode(view.userCode)
+              if (view.userCode) void advanceFromCode(view.userCode)
               else setView({ kind: 'code_entry' })
             }}
           >

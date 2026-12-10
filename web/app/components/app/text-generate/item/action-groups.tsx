@@ -101,8 +101,8 @@ const GenerationActionGroups = ({
             title={t(($) => $['operation.copy'], { ns: 'common' })}
             onClick={() => {
               const copyContent = getCopyContent({ content, isWorkflow, workflowProcessData })
-              if (typeof copyContent === 'string') copy(copyContent)
-              else copy(JSON.stringify(copyContent))
+              if (typeof copyContent === 'string') void copy(copyContent)
+              else void copy(JSON.stringify(copyContent))
               toast.success(t(($) => $['actionMsg.copySuccessfully'], { ns: 'common' }))
             }}
           >
