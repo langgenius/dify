@@ -159,6 +159,119 @@ function ExternalAgentOutputHelp({ titleId }: { titleId: string }) {
   )
 }
 
+const EMPTY_CHILD_PATH: number[] = []
+
+type ChildOutputGroupProps = {
+  output: DeclaredOutputConfig
+  outputIndex: number
+  depth: number
+  childOutputs: DeclaredOutputChildConfig[]
+  editable: boolean
+  parentPath: number[]
+  editingState: EditingState | null
+  onEditOutput: (index: number) => void
+  onNewChild: (outputIndex: number, parentPath: number[]) => void
+  onEditChild: (outputIndex: number, childPath: number[], child: DeclaredOutputChildConfig) => void
+  onDeleteChild: (outputIndex: number, childPath: number[]) => void
+  onConfirm: (output: DeclaredOutputConfig, state: EditingState) => void | false
+  onCancel: () => void
+}
+
+function ChildOutputGroup({
+  output,
+  outputIndex,
+  depth,
+  childOutputs,
+  editable,
+  parentPath,
+  editingState,
+  onEditOutput,
+  onNewChild,
+  onEditChild,
+  onDeleteChild,
+  onConfirm,
+  onCancel,
+}: ChildOutputGroupProps) {
+  return (
+    <>
+      {childOutputs.map((child, childIndex) => {
+        const childPath = [...parentPath, childIndex]
+        const nestedChildren = getOutputChildren(child)
+        const isEditingChild =
+          editingState?.outputIndex === outputIndex && pathsEqual(editingState.childPath, childPath)
+        return (
+          <div
+            key={`${childPath.join('.')}-${child.name}-${getOutputTypeOptionValue(child)}`}
+            className="flex flex-col"
+          >
+            {isEditingChild ? (
+              <ChildOutputFrame depth={depth}>
+                <OutputEditCard
+                  allowDefaultValue={false}
+                  editingIndex={childIndex}
+                  existingOutputs={getOutputChildrenAtPath(output, parentPath)}
+                  parentOutput={{
+                    name: output.name,
+                    onEdit: () => onEditOutput(outputIndex),
+                  }}
+                  state={editingState}
+                  onCancel={onCancel}
+                  onConfirm={onConfirm}
+                />
+              </ChildOutputFrame>
+            ) : (
+              <ChildOutputFrame depth={depth}>
+                <OutputRow
+                  output={child}
+                  editable={editable}
+                  onAddChild={
+                    editable && canOutputHaveChildren(child)
+                      ? () => onNewChild(outputIndex, childPath)
+                      : undefined
+                  }
+                  onDelete={() => onDeleteChild(outputIndex, childPath)}
+                  onEdit={() => onEditChild(outputIndex, childPath, child)}
+                />
+              </ChildOutputFrame>
+            )}
+            <ChildOutputGroup
+              output={output}
+              outputIndex={outputIndex}
+              depth={depth + 1}
+              childOutputs={nestedChildren}
+              editable={editable}
+              parentPath={childPath}
+              editingState={editingState}
+              onEditOutput={onEditOutput}
+              onNewChild={onNewChild}
+              onEditChild={onEditChild}
+              onDeleteChild={onDeleteChild}
+              onConfirm={onConfirm}
+              onCancel={onCancel}
+            />
+            {editingState?.outputIndex === outputIndex &&
+              pathsEqual(editingState.parentPath, childPath) && (
+                <ChildOutputFrame depth={depth + 1}>
+                  <OutputEditCard
+                    allowDefaultValue={false}
+                    existingOutputs={nestedChildren}
+                    parentOutput={{
+                      name: output.name,
+                      onEdit: () => onEditOutput(outputIndex),
+                    }}
+                    state={editingState}
+                    onCancel={onCancel}
+                    onConfirm={onConfirm}
+                  />
+                </ChildOutputFrame>
+              )}
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
 export function AgentOutputVariables({
   outputs,
   onChange,
@@ -194,6 +307,9 @@ export function AgentOutputVariables({
   function handleDeleteOutput(index: number) {
     onChange(outputs.filter((_, outputIndex) => outputIndex !== index))
   }
+  function cancelEditing() {
+    setEditingState(null)
+  }
   function handleDeleteChild(outputIndex: number, childPath: number[]) {
     const parent = outputs[outputIndex]
     if (!parent) return
@@ -224,80 +340,7 @@ export function AgentOutputVariables({
     }
     setEditingState(null)
   }
-  function renderChildren(
-    output: DeclaredOutputConfig,
-    outputIndex: number,
-    depth: number,
-    children: DeclaredOutputChildConfig[],
-    editable: boolean,
-    parentPath: number[] = [],
-  ) {
-    return (
-      <>
-        {children.map((child, childIndex) => {
-          const childPath = [...parentPath, childIndex]
-          const nestedChildren = getOutputChildren(child)
-          const isEditingChild =
-            editingState?.outputIndex === outputIndex &&
-            pathsEqual(editingState.childPath, childPath)
-          return (
-            <div
-              key={`${childPath.join('.')}-${child.name}-${getOutputTypeOptionValue(child)}`}
-              className="flex flex-col"
-            >
-              {isEditingChild ? (
-                <ChildOutputFrame depth={depth}>
-                  <OutputEditCard
-                    allowDefaultValue={false}
-                    editingIndex={childIndex}
-                    existingOutputs={getOutputChildrenAtPath(output, parentPath)}
-                    parentOutput={{
-                      name: output.name,
-                      onEdit: () => handleEditOutput(outputIndex),
-                    }}
-                    state={editingState}
-                    onCancel={() => setEditingState(null)}
-                    onConfirm={handleConfirm}
-                  />
-                </ChildOutputFrame>
-              ) : (
-                <ChildOutputFrame depth={depth}>
-                  <OutputRow
-                    output={child}
-                    editable={editable}
-                    onAddChild={
-                      editable && canOutputHaveChildren(child)
-                        ? () => handleNewChild(outputIndex, childPath)
-                        : undefined
-                    }
-                    onDelete={() => handleDeleteChild(outputIndex, childPath)}
-                    onEdit={() => handleEditChild(outputIndex, childPath, child)}
-                  />
-                </ChildOutputFrame>
-              )}
-              {renderChildren(output, outputIndex, depth + 1, nestedChildren, editable, childPath)}
-              {editingState?.outputIndex === outputIndex &&
-                pathsEqual(editingState.parentPath, childPath) && (
-                  <ChildOutputFrame depth={depth + 1}>
-                    <OutputEditCard
-                      allowDefaultValue={false}
-                      existingOutputs={nestedChildren}
-                      parentOutput={{
-                        name: output.name,
-                        onEdit: () => handleEditOutput(outputIndex),
-                      }}
-                      state={editingState}
-                      onCancel={() => setEditingState(null)}
-                      onConfirm={handleConfirm}
-                    />
-                  </ChildOutputFrame>
-                )}
-            </div>
-          )
-        })}
-      </>
-    )
-  }
+
   return (
     <OutputVars
       collapsed={isCollapsed}
@@ -343,7 +386,21 @@ export function AgentOutputVariables({
                     onEdit={() => handleEditOutput(index)}
                   />
                 )}
-                {renderChildren(output, index, 1, children, editable)}
+                <ChildOutputGroup
+                  output={output}
+                  outputIndex={index}
+                  depth={1}
+                  childOutputs={children}
+                  editable={editable}
+                  parentPath={EMPTY_CHILD_PATH}
+                  editingState={editingState}
+                  onEditOutput={handleEditOutput}
+                  onNewChild={handleNewChild}
+                  onEditChild={handleEditChild}
+                  onDeleteChild={handleDeleteChild}
+                  onConfirm={handleConfirm}
+                  onCancel={cancelEditing}
+                />
                 {editingState?.outputIndex === index &&
                   editingState.parentPath &&
                   !editingState.parentPath.length && (
