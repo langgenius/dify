@@ -7,6 +7,7 @@ import type { InputForm } from '@/app/components/base/chat/chat/type'
 import type { ChatConfig } from '@/app/components/base/chat/types'
 import type { FileUpload } from '@/app/components/base/features/types'
 import type { AgentComposerModel } from '@/features/agent-v2/agent-composer/form-state'
+import type { FileUploadConfigResponse } from '@/models/common'
 import type { Inputs } from '@/models/debug'
 import { InputVarType, SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { DEFAULT_CHAT_PROMPT_CONFIG, DEFAULT_COMPLETION_PROMPT_CONFIG } from '@/config'
@@ -31,35 +32,26 @@ export type AgentPreviewChatConfig = ChatConfig & {
   }
 }
 
-const defaultSystemParameters: ChatConfig['system_parameters'] = {
-  audio_file_size_limit: 0,
-  file_size_limit: 0,
-  image_file_size_limit: 0,
-  video_file_size_limit: 0,
-  workflow_file_upload_limit: 0,
-}
-
 const disabledFileUploadConfig = {
   enabled: false,
   allowed_file_upload_methods: [TransferMethod.local_file, TransferMethod.remote_url],
   allowed_file_types: [],
-  fileUploadConfig: defaultSystemParameters,
   image: {
     enabled: false,
     transfer_methods: [],
     number_limits: 0,
-    image_file_size_limit: 0,
     detail: 'low',
   },
   max_length: 0,
   number_limits: 0,
-} as ChatConfig['file_upload'] & {
-  fileUploadConfig: ChatConfig['system_parameters']
-}
+} satisfies FileUpload & NonNullable<ChatConfig['file_upload']>
 
 const defaultFileUploadMethods = [TransferMethod.local_file, TransferMethod.remote_url]
 
-const toPreviewFileUploadConfig = (fileUpload: FileUpload | undefined) => {
+const toPreviewFileUploadConfig = (
+  fileUpload: FileUpload | undefined,
+  fileUploadConfig: FileUploadConfigResponse | undefined,
+) => {
   if (!fileUpload?.enabled) return disabledFileUploadConfig
 
   const allowedFileUploadMethods = fileUpload.allowed_file_upload_methods?.length
@@ -76,7 +68,7 @@ const toPreviewFileUploadConfig = (fileUpload: FileUpload | undefined) => {
       : [SupportUploadFileTypes.image],
     allowed_file_upload_methods: allowedFileUploadMethods,
     number_limits: numberLimits,
-    fileUploadConfig: fileUpload.fileUploadConfig ?? defaultSystemParameters,
+    fileUploadConfig,
     image: {
       ...disabledFileUploadConfig.image,
       ...fileUpload.image,
@@ -187,10 +179,12 @@ const toLegacyPreviewDatasetConfigs = (
 export const buildChatConfig = ({
   agentSoulConfig,
   currentModel,
+  fileUploadConfig,
   prompt,
 }: {
   agentSoulConfig?: AgentSoulConfig
   currentModel?: AgentComposerModel
+  fileUploadConfig?: FileUploadConfigResponse
   prompt: string
 }): AgentPreviewChatConfig => {
   const modelSettings = currentModel?.model_settings ?? getModelSettings(agentSoulConfig)
@@ -256,8 +250,17 @@ export const buildChatConfig = ({
       },
     },
     dataset_configs: toLegacyPreviewDatasetConfigs(agentSoulConfig?.knowledge),
-    file_upload: toPreviewFileUploadConfig(appFeatures.file_upload as FileUpload | undefined),
-    system_parameters: defaultSystemParameters,
+    file_upload: toPreviewFileUploadConfig(
+      appFeatures.file_upload as FileUpload | undefined,
+      fileUploadConfig,
+    ),
+    system_parameters: {
+      audio_file_size_limit: fileUploadConfig?.audio_file_size_limit ?? 0,
+      file_size_limit: fileUploadConfig?.file_size_limit ?? 0,
+      image_file_size_limit: Number(fileUploadConfig?.image_file_size_limit ?? 0),
+      video_file_size_limit: fileUploadConfig?.video_file_size_limit ?? 0,
+      workflow_file_upload_limit: fileUploadConfig?.workflow_file_upload_limit ?? 0,
+    },
     supportCitationHitInfo: true,
   }
 }
