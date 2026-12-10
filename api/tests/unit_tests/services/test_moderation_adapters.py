@@ -808,7 +808,7 @@ def test_platform_moderates_prose_in_url_authority(url: str) -> None:
 
 @pytest.mark.parametrize("url", ["https://news.example.org/a", "https://news.example.org:8443/a"])
 def test_platform_skips_plain_three_label_hosts(url: str) -> None:
-    """Three plain hostname labels with an optional numeric port stay metadata."""
+    """A short path leaves plain three-label hosts as metadata, with or without a numeric port."""
     payload = json.dumps({"title": "ok", "x": url})
     assert _platform_checked_inputs(payload) == ["ok"]
 

@@ -285,39 +285,48 @@ def _is_word_shaped(word: str) -> bool:
 
 
 def _is_prose_window(words: Sequence[str]) -> bool:
-    """Return whether one run of separator-joined words reads as written prose.
+    """Return whether a run of short alphabetic tokens reads as prose.
 
-    A long run reads as prose in any case. A shorter run needs written word
-    shapes and two words of four or more letters, because base64 spreads case
-    across the alphabet and rarely produces such a run.
+    A long run reads as prose in any case. A shorter run needs enough
+    word-shaped tokens, including two of four or more letters. It can contain
+    one mixed-case token, such as a proper name.
     """
     if len(words) >= _BASE64_PROSE_ANY_CASE_MIN_WORDS:
         return True
+    if len(words) < _BASE64_PROSE_MIN_WORDS:
+        return False
+    word_shaped = [word for word in words if _is_word_shaped(word)]
+    full_word_count = sum(1 for word in word_shaped if len(word) >= _BASE64_PROSE_FULL_WORD_LENGTH)
     return (
-        len(words) >= _BASE64_PROSE_MIN_WORDS
-        and sum(1 for word in words if len(word) >= _BASE64_PROSE_FULL_WORD_LENGTH) >= _BASE64_PROSE_MIN_FULL_WORDS
-        and all(_is_word_shaped(word) for word in words)
+        len(words) - len(word_shaped) <= 1
+        and len(word_shaped) >= _BASE64_PROSE_MIN_WORDS
+        and full_word_count >= _BASE64_PROSE_MIN_FULL_WORDS
     )
 
 
 def _is_token_separated_prose(text: str) -> bool:
-    """Return whether ``+`` and ``/`` join readable words rather than base64 output.
+    """Return whether base64 separators join a readable run of short words.
 
-    Words are alphabetic runs. Digits and mixed-case prose do not hide a
-    sentence, and a mixed alphanumeric token only ends the current run instead
-    of discarding prose elsewhere in the text.
+    Digit-only tokens leave both runs intact. Short mixed-case words end the
+    word-shaped run. Other non-word and overlong tokens end both runs.
     """
-    window: list[str] = []
+    any_case_run: list[str] = []
+    word_shaped_run: list[str] = []
     for word in "".join(" " if character in "+/=" else character for character in text).split():
-        if word.isdigit():
-            continue
         if word.isalpha() and len(word) <= _BASE64_PROSE_MAX_WORD_LENGTH:
-            window.append(word)
-            continue
-        if _is_prose_window(window):
-            return True
-        window = []
-    return _is_prose_window(window)
+            any_case_run.append(word)
+            if _is_word_shaped(word):
+                word_shaped_run.append(word)
+            else:
+                word_shaped_run.clear()
+            if _is_prose_window(word_shaped_run):
+                return True
+        elif not word.isdigit():
+            if _is_prose_window(any_case_run):
+                return True
+            any_case_run.clear()
+            word_shaped_run.clear()
+    return _is_prose_window(any_case_run)
 
 
 def _is_opaque_base64(text: str) -> bool:
@@ -401,9 +410,9 @@ def _is_metadata_url(text: str) -> bool:
     """Return whether a URL carries no readable prose worth inspecting.
 
     Generated identifiers, short paths, and random tokens stay metadata.
-    Readable words in a hyphenated host, a dotted host with enough labels, any
-    path segment, or a query string keep the whole URL for moderation, and a
-    URL longer than the metadata limit is never treated as an opaque identifier.
+    Check the authority for prose when it has enough dot-separated labels or
+    punctuation beyond dots and a numeric port. Prose in the authority, path,
+    or query keeps the whole URL for moderation, as does an overlong URL.
     Percent-encoded non-ASCII text keeps the URL for moderation too, because the
     raw ASCII hides prose that the escaped bytes carry.
     """
@@ -423,9 +432,11 @@ def _is_metadata_url(text: str) -> bool:
         if character in "?#":
             path_end = index
             break
-    host_is_prose = _url_prose(authority, 3) and (
-        "-" in authority or "_" in authority or authority.count(".") + 1 >= _URL_HOST_PROSE_MIN_LABELS
-    )
+    host, colon, port = authority.rpartition(":")
+    host = host if colon and port.isdigit() else authority
+    host_has_separators = any(not (character.isalnum() or character == ".") for character in host)
+    host_label_count = host.count(".") + 1
+    host_is_prose = (host_has_separators or host_label_count >= _URL_HOST_PROSE_MIN_LABELS) and _url_prose(authority, 3)
     path_is_prose = _url_path_prose(tail[:path_end])
     query_is_prose = _url_prose(tail[path_end:], 2)
     return not (host_is_prose or path_is_prose or query_is_prose)
