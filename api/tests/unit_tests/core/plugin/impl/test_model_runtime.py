@@ -6,13 +6,15 @@ import datetime
 import inspect
 import uuid
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from unittest.mock import call, patch, sentinel
 
 import pytest
 from redis import Redis
 from redis.lock import Lock
 
+from core.app.llm.output_cap import resolve_metered_output_cap
+from core.app.llm.usage_capture import RawLLMUsageTracker, capture_raw_llm_usage, stream_with_usage_capture
 from core.plugin.entities.plugin import PluginInstallationSource
 from core.plugin.entities.plugin_daemon import PluginModelProviderEntity
 from core.plugin.impl import model_runtime as model_runtime_module
@@ -29,7 +31,13 @@ from graphon.model_runtime.entities.llm_entities import (
     LLMUsage,
 )
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessageTool
-from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
+from graphon.model_runtime.entities.model_entities import (
+    AIModelEntity,
+    FetchFrom,
+    ModelType,
+    ParameterRule,
+    ParameterType,
+)
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, ProviderEntity
 from graphon.model_runtime.protocols.tts_runtime import TTSChunk
 
@@ -418,6 +426,155 @@ class TestPluginModelRuntime:
                 plugin_unique_identifier="langgenius/openai:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             )
         ]
+
+    @pytest.mark.parametrize("explicit_usage", [False, True])
+    def test_non_stream_observes_raw_usage_before_normalization(
+        self, monkeypatch: pytest.MonkeyPatch, explicit_usage: bool
+    ) -> None:
+        client, results, calls = _recording_model_client(monkeypatch)
+        zero = LLMUsage.empty_usage()
+        chunk = LLMResultChunk(
+            model="gpt-4o-mini",
+            delta=LLMResultChunkDelta(
+                index=0,
+                message=AssistantPromptMessage(content="response"),
+                usage=zero if explicit_usage else None,
+            ),
+        )
+        results["invoke_llm"] = (item for item in [chunk])
+        runtime = PluginModelRuntime(tenant_id="tenant", user_id="user", client=client, plugin_service=PluginService)
+        runtime.fetch_model_providers()
+        tracker = RawLLMUsageTracker()
+        schema = _build_model_schema()
+        schema.parameter_rules = [
+            ParameterRule(name="max_tokens", type=ParameterType.INT, label=I18nObject(en_US="Max tokens"), max=16384)
+        ]
+        cap = resolve_metered_output_cap(schema, {"max_completion_tokens": 20000, "temperature": 0.2})
+        with capture_raw_llm_usage(tracker):
+            result = runtime.invoke_llm(
+                provider="langgenius/openai/openai",
+                model="gpt-4o-mini",
+                credentials={},
+                model_parameters=cap.enforced_model_parameters,
+                prompt_messages=[],
+                tools=None,
+                stop=None,
+                stream=False,
+            )
+        # Graphon normalizes both cases to a zero-usage result, but the raw
+        # tracker must preserve the distinction.
+        assert result.usage == zero
+        assert tracker.usage_present is explicit_usage
+        assert tracker.latest_usage == (zero if explicit_usage else None)
+        assert calls["invoke_llm"][0][1]["model_parameters"] == {
+            "max_tokens": cap.effective_output_cap,
+            "temperature": 0.2,
+        }
+        assert cap.effective_output_cap == 16384
+
+    @pytest.mark.parametrize("explicit_usage", [False, True])
+    def test_non_stream_failure_keeps_usage_already_observed(
+        self, monkeypatch: pytest.MonkeyPatch, explicit_usage: bool
+    ) -> None:
+        client, results, _ = _recording_model_client(monkeypatch)
+        closed: list[bool] = []
+        usage = LLMUsage.from_metadata({"prompt_tokens": 100, "completion_tokens": 25})
+
+        def raw() -> Generator[LLMResultChunk]:
+            try:
+                yield LLMResultChunk(
+                    model="gpt-4o-mini",
+                    delta=LLMResultChunkDelta(
+                        index=0, message=AssistantPromptMessage(), usage=usage if explicit_usage else None
+                    ),
+                )
+                raise TimeoutError("provider timeout")
+            finally:
+                closed.append(True)
+
+        results["invoke_llm"] = raw()
+        runtime = PluginModelRuntime(tenant_id="tenant", user_id="user", client=client, plugin_service=PluginService)
+        runtime.fetch_model_providers()
+        tracker = RawLLMUsageTracker()
+        with capture_raw_llm_usage(tracker), pytest.raises(TimeoutError, match="provider timeout"):
+            runtime.invoke_llm(
+                provider="langgenius/openai/openai",
+                model="gpt-4o-mini",
+                credentials={},
+                model_parameters={},
+                prompt_messages=[],
+                tools=None,
+                stop=None,
+                stream=False,
+            )
+        assert closed == [True]
+        assert tracker.usage_present is explicit_usage
+        assert tracker.latest_usage == (usage if explicit_usage else None)
+
+    @pytest.mark.parametrize("usage_kind", ["absent", "zero", "cumulative"])
+    def test_stream_observes_each_raw_chunk_before_delivery(
+        self, monkeypatch: pytest.MonkeyPatch, usage_kind: str
+    ) -> None:
+        client, results, _ = _recording_model_client(monkeypatch)
+        events: list[str] = []
+        middle = LLMUsage.from_metadata({"prompt_tokens": 100, "completion_tokens": 25})
+        latest = (
+            LLMUsage.from_metadata({"prompt_tokens": 100, "completion_tokens": 50})
+            if usage_kind == "cumulative"
+            else LLMUsage.empty_usage()
+            if usage_kind == "zero"
+            else None
+        )
+
+        def raw() -> Generator[LLMResultChunk]:
+            try:
+                for index, usage in enumerate([None, middle if usage_kind == "cumulative" else None, latest]):
+                    events.append(f"chunk {index}")
+                    yield LLMResultChunk(
+                        model="gpt-4o-mini",
+                        delta=LLMResultChunkDelta(
+                            index=index, message=AssistantPromptMessage(content="x"), usage=usage
+                        ),
+                    )
+            finally:
+                events.append("closed")
+
+        results["invoke_llm"] = raw()
+        runtime = PluginModelRuntime(tenant_id="tenant", user_id="user", client=client, plugin_service=PluginService)
+        runtime.fetch_model_providers()
+        tracker = RawLLMUsageTracker()
+        finalized: list[RawLLMUsageTracker] = []
+
+        def invoke() -> Generator[LLMResultChunk]:
+            return runtime.invoke_llm(
+                provider="langgenius/openai/openai",
+                model="gpt-4o-mini",
+                credentials={},
+                model_parameters={},
+                prompt_messages=[],
+                tools=None,
+                stop=None,
+                stream=True,
+            )
+
+        stream = stream_with_usage_capture(invoke, tracker, finalized.append)
+        assert next(stream).delta.usage is None
+        assert events == ["chunk 0"]
+        assert not tracker.usage_present
+        next(stream)
+        assert events == ["chunk 0", "chunk 1"]
+        assert tracker.latest_usage == (middle if usage_kind == "cumulative" else None)
+        delivered = next(stream)
+        assert events == ["chunk 0", "chunk 1", "chunk 2"]
+        assert tracker.latest_usage == latest
+        assert tracker.usage_present is (latest is not None)
+        if delivered.delta.usage is not None:
+            delivered.delta.usage.prompt_tokens = 999
+            assert tracker.latest_usage is not None
+            assert tracker.latest_usage.prompt_tokens != 999
+        assert list(stream) == []
+        assert events[-1] == "closed"
+        assert finalized == [tracker]
 
     def test_start_llm_polling_resolves_plugin_fields(self, monkeypatch: pytest.MonkeyPatch) -> None:
         client, client_results, client_calls = _recording_model_client(monkeypatch)

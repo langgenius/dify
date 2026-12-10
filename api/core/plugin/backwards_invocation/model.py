@@ -2,7 +2,6 @@ import tempfile
 from binascii import hexlify, unhexlify
 from collections.abc import Generator, Mapping
 from enum import Enum
-from operator import itemgetter
 from typing import Any
 
 from pydantic import BaseModel
@@ -80,27 +79,14 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
         if schema is None:
             return None
 
-        def positive_limit(value: Any) -> int | None:
-            if isinstance(value, bool) or not isinstance(value, int | float):
-                return None
-            if not 0 < value <= 1_000_000_000 or value != int(value):
-                return None
-            return int(value)
+        from core.app.llm.output_cap import positive_schema_limit, resolve_schema_output_limit
 
-        output_rules = [
-            rule
-            for rule in schema.parameter_rules
-            if rule.name in {"max_tokens", "max_output_tokens", "max_completion_tokens", "maxtoken"}
-            or rule.use_template == "max_tokens"
-        ]
-        bounded_rules = [(rule, positive_limit(rule.max)) for rule in output_rules]
-        bounded_rules = [(rule, limit) for rule, limit in bounded_rules if limit is not None]
-        # Multiple declared aliases must not let the caller bypass the tighter bound.
-        selected = min(bounded_rules, key=itemgetter(1)) if bounded_rules else None
+        parameter, maximum = resolve_schema_output_limit(schema)
         return InvokableModelTokenLimits(
-            context_tokens=positive_limit(schema.model_properties.get("context_size")),
-            max_output_tokens=selected[1] if selected else None,
-            output_parameter=selected[0].name if selected else None,
+            context_tokens=positive_schema_limit(schema.model_properties.get("context_size")),
+            max_output_tokens=maximum,
+            # A catalog limit is advertised only when its bound is known.
+            output_parameter=parameter if maximum is not None else None,
         )
 
     @staticmethod
