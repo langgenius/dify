@@ -32,6 +32,7 @@ from redis.asyncio import Redis
 from dify_agent.agent_stub.server.knowledge import AgentStubKnowledgeHandler
 from dify_agent.agent_stub.shell_env import ShellAgentStubTokenFactory
 from dify_agent.agent_stub.server.router import create_agent_stub_router
+from dify_agent.agent_stub.server.routes.difyctl import create_difyctl_router
 from dify_agent.agent_stub.tunnel.types import ASGIApp
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.runtime.context import Services
@@ -63,13 +64,13 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
     def get_knowledge_store() -> RedisKnowledgeSessionStore:
         return cast(RedisKnowledgeSessionStore, state["knowledge_store"])
 
-    def get_knowledge_http_client() -> httpx.AsyncClient:
-        return cast(httpx.AsyncClient, state["knowledge_http"])
+    def get_dify_api_inner_http_client() -> httpx.AsyncClient:
+        return cast(httpx.AsyncClient, state["dify_api_inner_http"])
 
     knowledge_request_handler = (
         AgentStubKnowledgeHandler(
             get_store=get_knowledge_store,
-            get_http_client=get_knowledge_http_client,
+            get_http_client=get_dify_api_inner_http_client,
             inner_api_url=resolved_settings.inner_api_url,
             inner_api_key=resolved_settings.inner_api_key or "",
         )
@@ -103,6 +104,12 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
                 file_request_handler=agent_stub_file_request_handler,
                 config_request_handler=agent_stub_config_request_handler,
                 knowledge_request_handler=knowledge_request_handler,
+            )
+        )
+        embedded_app.include_router(
+            create_difyctl_router(
+                inner_api_url=resolved_settings.inner_api_url,
+                get_http_client=get_dify_api_inner_http_client,
             )
         )
         embedded_agent_stub_app = embedded_app
@@ -144,7 +151,7 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
         dify_api_inner_http_client = create_dify_api_inner_http_client(resolved_settings)
         knowledge_store = RedisKnowledgeSessionStore(redis, prefix=resolved_settings.redis_prefix)
         state["knowledge_store"] = knowledge_store
-        state["knowledge_http"] = dify_api_inner_http_client
+        state["dify_api_inner_http"] = dify_api_inner_http_client
         store = RedisRunStore(
             redis,
             prefix=resolved_settings.redis_prefix,

@@ -2456,3 +2456,46 @@ def test_unreferenced_workflow_image_is_not_attached(monkeypatch: pytest.MonkeyP
 
     assert "workflow_user_prompt" in _request_layers(result)
     assert "stale-image" not in _workflow_user_prompt(result)
+
+
+def test_workflow_agent_runtime_decrypts_difyctl_pat_into_shell_layer_and_omits_when_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    decrypt_calls: list[tuple[str, str]] = []
+
+    def fake_decrypt(tenant_id: str, ciphertext: str) -> str:
+        decrypt_calls.append((tenant_id, ciphertext))
+        return "dpat_workflow_decrypted_secret"
+
+    monkeypatch.setattr(
+        "core.workflow.nodes.agent_v2.runtime_request_builder.decrypt_token",
+        fake_decrypt,
+    )
+    builder = WorkflowAgentRuntimeRequestBuilder(
+        dify_tools_builder=CapturingPluginLayerBuilder(),  # type: ignore[arg-type]
+    )
+
+    context_without = _context()
+    context_without.agent.difyctl_pat_encrypted = None
+    result_without = builder.build(context_without)
+    shell_without = next(
+        layer.config for layer in result_without.request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID
+    )
+    assert "difyctl_token" not in shell_without
+    assert decrypt_calls == []
+
+    context_with = _context()
+    context_with.agent.difyctl_pat_encrypted = "enc:workflow-pat"
+    result_with = builder.build(context_with)
+    shell_with = next(
+        layer.config for layer in result_with.request.composition.layers if layer.name == DIFY_SHELL_LAYER_ID
+    )
+    assert decrypt_calls == [("tenant-1", "enc:workflow-pat")]
+    assert shell_with["difyctl_token"] == "dpat_workflow_decrypted_secret"
+    redacted_shell = next(
+        layer["config"]
+        for layer in result_with.redacted_request["composition"]["layers"]
+        if layer["name"] == DIFY_SHELL_LAYER_ID
+    )
+    assert redacted_shell["difyctl_token"] == "[REDACTED]"
+    assert "dpat_workflow_decrypted_secret" not in json.dumps(result_with.redacted_request)

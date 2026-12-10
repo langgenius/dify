@@ -177,11 +177,6 @@
       "count": 2
     }
   },
-  "web/app/(auth)/signup/_components/input-mail.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
   "web/app/(auth)/signup/check-code/page.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -411,11 +406,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/app-publisher/__tests__/suggested-action.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 6
-    }
-  },
   "web/app/components/app/app-publisher/built-in-publisher/summary-section.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -523,11 +513,6 @@
   "web/app/components/app/configuration/config/index.tsx": {
     "react/jsx-no-useless-fragment": {
       "count": 1
-    }
-  },
-  "web/app/components/app/configuration/dataset-config/params-config/__tests__/weighted-score.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
     }
   },
   "web/app/components/app/configuration/dataset-config/params-config/config-content.tsx": {
@@ -642,11 +627,6 @@
   },
   "web/app/components/app/configuration/prompt-value-panel/index.tsx": {
     "react/preserve-manual-memoization": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/configuration/tools/__tests__/external-data-tool-loading.spec.tsx": {
-    "react/button-has-type": {
       "count": 1
     }
   },
@@ -801,11 +781,6 @@
       "count": 1
     }
   },
-  "web/app/components/apps/list-navigation.tsx": {
-    "react/jsx-no-constructed-context-values": {
-      "count": 1
-    }
-  },
   "web/app/components/auth-shell/header.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -871,17 +846,11 @@
     }
   },
   "web/app/components/base/carousel/index.tsx": {
-    "react/button-has-type": {
-      "count": 3
-    },
     "react/no-array-index-key": {
       "count": 1
     }
   },
   "web/app/components/base/chat/__tests__/file-input-defaults.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
-    },
     "react/no-object-type-as-default-prop": {
       "count": 1
     }
@@ -974,11 +943,6 @@
   "web/app/components/base/chat/chat/__tests__/use-chat-layout.spec.tsx": {
     "react/refs": {
       "count": 3
-    }
-  },
-  "web/app/components/base/chat/chat/answer/__tests__/agent-content.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
     }
   },
   "web/app/components/base/chat/chat/answer/agent-content.tsx": {
@@ -1097,11 +1061,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/chat/chat/citation/__tests__/index.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/app/components/base/chat/chat/citation/popup.tsx": {
     "dify/feature-boundary": {
       "count": 1
@@ -1130,16 +1089,8 @@
     }
   },
   "web/app/components/base/chat/chat/question.tsx": {
-    "react/capitalized-calls": {
-      "count": 1
-    },
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    }
-  },
-  "web/app/components/base/chat/chat/thought/__tests__/index.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
     }
   },
   "web/app/components/base/chat/chat/thought/index.tsx": {
@@ -1206,9 +1157,6 @@
   "web/app/components/base/chat/embedded-chatbot/header/index.tsx": {
     "dify/feature-boundary": {
       "count": 1
-    },
-    "react/capitalized-calls": {
-      "count": 3
     }
   },
   "web/app/components/base/chat/embedded-chatbot/hooks.tsx": {
@@ -1361,23 +1309,8 @@
       "count": 1
     }
   },
-  "web/app/components/base/file-thumb/index.tsx": {
-    "react/capitalized-calls": {
-      "count": 1
-    }
-  },
   "web/app/components/base/file-uploader/__tests__/hooks.spec.ts": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/file-uploader/__tests__/store.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/file-uploader/file-from-link-or-local/__tests__/index.browser.spec.tsx": {
-    "react/button-has-type": {
       "count": 1
     }
   },
@@ -1391,11 +1324,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/file-uploader/file-uploader-in-attachment/__tests__/file-item.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
-    }
-  },
   "web/app/components/base/file-uploader/file-uploader-in-attachment/file-item.tsx": {
     "dify/feature-boundary": {
       "count": 1
@@ -1404,11 +1332,6 @@
   "web/app/components/base/file-uploader/file-uploader-in-attachment/index.tsx": {
     "dify/prefer-react-component": {
       "count": 1
-    }
-  },
-  "web/app/components/base/file-uploader/file-uploader-in-chat-input/__tests__/file-item.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
     }
   },
   "web/app/components/base/file-uploader/file-uploader-in-chat-input/file-list.tsx": {
@@ -1439,11 +1362,6 @@
   },
   "web/app/components/base/filter-empty-state/index.tsx": {
     "react/no-array-index-key": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/form/__tests__/index.browser.spec.tsx": {
-    "react/no-children-prop": {
       "count": 1
     }
   },
@@ -1490,19 +1408,9 @@
       "count": 1
     }
   },
-  "web/app/components/base/form/form-scenarios/base/field.tsx": {
-    "react/no-children-prop": {
-      "count": 7
-    }
-  },
   "web/app/components/base/form/form-scenarios/base/types.ts": {
     "typescript/no-explicit-any": {
       "count": 1
-    }
-  },
-  "web/app/components/base/form/form-scenarios/input-field/field.tsx": {
-    "react/no-children-prop": {
-      "count": 9
     }
   },
   "web/app/components/base/form/form-scenarios/input-field/types.ts": {
@@ -1522,11 +1430,6 @@
   },
   "web/app/components/base/icon-picker/__tests__/image-input.browser.spec.tsx": {
     "react/button-has-type": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/icon-picker/index.tsx": {
-    "react/jsx-no-constructed-context-values": {
       "count": 1
     }
   },
@@ -1572,17 +1475,11 @@
     }
   },
   "web/app/components/base/markdown-blocks/code-block.tsx": {
-    "react/no-children-prop": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 2
     }
   },
   "web/app/components/base/markdown-blocks/form.tsx": {
-    "react/capitalized-calls": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -1630,11 +1527,6 @@
       "count": 4
     }
   },
-  "web/app/components/base/markdown-with-directive/index.tsx": {
-    "react/no-children-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/base/message-log-modal/index.tsx": {
     "dify/feature-boundary": {
       "count": 1
@@ -1669,9 +1561,6 @@
   "web/app/components/base/premium-badge/index.tsx": {
     "react/button-has-type": {
       "count": 1
-    },
-    "react/capitalized-calls": {
-      "count": 2
     }
   },
   "web/app/components/base/prompt-editor/__tests__/hooks.spec.tsx": {
@@ -1936,9 +1825,6 @@
     "eslint-react/use-state": {
       "count": 2
     },
-    "react/button-has-type": {
-      "count": 2
-    },
     "typescript/no-misused-promises": {
       "count": 2
     }
@@ -1997,11 +1883,6 @@
   "web/app/components/datasets/common/image-uploader/image-uploader-in-chunk/__tests__/upload.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 4
-    }
-  },
-  "web/app/components/datasets/common/image-uploader/image-uploader-in-retrieval-testing/__tests__/index.spec.tsx": {
-    "react/button-has-type": {
-      "count": 3
     }
   },
   "web/app/components/datasets/create-from-pipeline/create-options/create-from-dsl-modal/dsl-confirm-modal.tsx": {
@@ -2278,9 +2159,6 @@
     }
   },
   "web/app/components/datasets/documents/create-from-pipeline/process-documents/form.tsx": {
-    "react/no-children-prop": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 3
     },
@@ -2318,7 +2196,7 @@
   },
   "web/app/components/datasets/documents/detail/completed/child-segment-list.tsx": {
     "dify/prefer-react-component": {
-      "count": 2
+      "count": 1
     },
     "typescript/no-misused-promises": {
       "count": 1
@@ -2406,9 +2284,6 @@
     }
   },
   "web/app/components/datasets/documents/detail/embedding/__tests__/index.spec.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -2504,11 +2379,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/external-knowledge-base/create/__tests__/ExternalApiSelection.browser.spec.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/extra-info/api-access/card.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -2545,9 +2415,6 @@
   },
   "web/app/components/datasets/hit-testing/index.tsx": {
     "dify/no-mutation-policy-bypass": {
-      "count": 2
-    },
-    "dify/prefer-react-component": {
       "count": 2
     },
     "react/no-array-index-key": {
@@ -3261,11 +3128,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/marketplace/home/__tests__/home-search.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
-    }
-  },
   "web/app/components/plugins/marketplace/home/__tests__/use-banner-viewability.spec.ts": {
     "react/refs": {
       "count": 1
@@ -3292,9 +3154,6 @@
     }
   },
   "web/app/components/plugins/marketplace/list/carousel.tsx": {
-    "react/capitalized-calls": {
-      "count": 1
-    },
     "react/exhaustive-effect-dependencies": {
       "count": 1
     },
@@ -3325,16 +3184,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/plugin-auth/authorize/__tests__/api-key-modal.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-auth/authorize/__tests__/oauth-client-settings.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/plugin-auth/authorize/add-api-key-button.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -3342,11 +3191,6 @@
   },
   "web/app/components/plugins/plugin-auth/authorize/api-key-modal.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-auth/authorize/index.tsx": {
-    "react/jsx-no-useless-fragment": {
       "count": 1
     }
   },
@@ -3371,11 +3215,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 5
-    }
-  },
-  "web/app/components/plugins/plugin-auth/connections/__tests__/edit-connection-modal.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
     }
   },
   "web/app/components/plugins/plugin-auth/hooks/__tests__/use-credential.spec.ts": {
@@ -3408,11 +3247,6 @@
   },
   "web/app/components/plugins/plugin-auth/workspace-auth/workspace-connection-selector.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/app-selector/__tests__/app-inputs-form.spec.tsx": {
-    "react/button-has-type": {
       "count": 1
     }
   },
@@ -3541,9 +3375,6 @@
     "eslint-react/use-state": {
       "count": 1
     },
-    "react/button-has-type": {
-      "count": 2
-    },
     "typescript/no-explicit-any": {
       "count": 2
     },
@@ -3553,11 +3384,6 @@
   },
   "web/app/components/plugins/plugin-detail-panel/tool-selector/components/__tests__/schema-dialog.spec.tsx": {
     "typescript/no-floating-promises": {
-      "count": 2
-    }
-  },
-  "web/app/components/plugins/plugin-detail-panel/tool-selector/components/__tests__/tool-item.spec.tsx": {
-    "react/button-has-type": {
       "count": 2
     }
   },
@@ -3585,21 +3411,6 @@
   "web/app/components/plugins/plugin-item/action.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-item/index.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 4
-    }
-  },
-  "web/app/components/plugins/plugin-page/__tests__/context-provider.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
-    }
-  },
-  "web/app/components/plugins/plugin-page/__tests__/plugins-panel.spec.tsx": {
-    "react/button-has-type": {
-      "count": 4
     }
   },
   "web/app/components/plugins/plugin-page/category-marketplace-panel.tsx": {
@@ -3646,20 +3457,7 @@
     }
   },
   "web/app/components/plugins/update-plugin/__tests__/github-update-dialog.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
-    },
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/provider/__tests__/i18n-direction.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
-    }
-  },
-  "web/app/components/provider/__tests__/i18n-hydration.browser.spec.tsx": {
-    "react/button-has-type": {
       "count": 1
     }
   },
@@ -3993,11 +3791,6 @@
   },
   "web/app/components/snippets/snippet-evaluation-page.tsx": {
     "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
-  "web/app/components/step-by-step-tour/checklist.tsx": {
-    "react/jsx-no-constructed-context-values": {
       "count": 1
     }
   },
@@ -4363,11 +4156,6 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/comment/placement-preview.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/comment/thread-view.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -4398,11 +4186,6 @@
   },
   "web/app/components/workflow/features.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/header/__tests__/run-mode.browser.spec.tsx": {
-    "react/jsx-no-constructed-context-values": {
       "count": 1
     }
   },
@@ -4465,11 +4248,6 @@
   "web/app/components/workflow/hooks-store/store.ts": {
     "typescript/no-explicit-any": {
       "count": 6
-    }
-  },
-  "web/app/components/workflow/hooks/__tests__/selection-interactions.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
     }
   },
   "web/app/components/workflow/hooks/__tests__/use-auto-generate-webhook-url.spec.ts": {
@@ -4817,11 +4595,6 @@
   "web/app/components/workflow/nodes/_base/components/variable/variable-label/variable-icon-with-color.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/_base/components/workflow-panel/__tests__/index.spec.tsx": {
-    "react/button-has-type": {
-      "count": 3
     }
   },
   "web/app/components/workflow/nodes/_base/components/workflow-panel/index.tsx": {
@@ -5283,11 +5056,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/llm/components/__tests__/config-prompt.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/llm/components/config-prompt.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -5469,11 +5237,6 @@
   "web/app/components/workflow/nodes/start/use-single-run-form-params.ts": {
     "typescript/no-explicit-any": {
       "count": 3
-    }
-  },
-  "web/app/components/workflow/nodes/template-transform/panel.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/template-transform/use-config.ts": {
@@ -5935,15 +5698,7 @@
     }
   },
   "web/app/components/workflow/shortcuts/__tests__/workflow-canvas-fixture.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    },
     "react/immutability": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/shortcuts/__tests__/workflow-canvas-test-env.tsx": {
-    "react/button-has-type": {
       "count": 1
     }
   },
@@ -6054,11 +5809,6 @@
       "count": 4
     }
   },
-  "web/app/components/workflow/workflow-preview/components/node-handle.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/workflow-preview/components/nodes/base.tsx": {
     "react/no-clone-element": {
       "count": 2
@@ -6069,11 +5819,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/workflow-preview/components/nodes/index.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/workflow-preview/components/nodes/question-classifier/node.tsx": {
     "react/no-array-index-key": {
       "count": 1
@@ -6081,11 +5826,6 @@
   },
   "web/app/components/workflow/workflow-preview/components/note-node/index.tsx": {
     "react/refs": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/workflow-preview/index.tsx": {
-    "react/jsx-no-useless-fragment": {
       "count": 1
     }
   },

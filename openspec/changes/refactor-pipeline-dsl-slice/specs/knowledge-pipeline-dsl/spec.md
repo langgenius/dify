@@ -34,6 +34,11 @@ owner, admin, or editor role. Access SHALL be decided before the pipeline is loo
 - **WHEN** the member exports a pipeline that does not exist
 - **THEN** the request is rejected as forbidden, not as a missing pipeline
 
+#### Scenario: Malformed pipeline identifier
+
+- **WHEN** a permitted editor checks dependencies or exports using a malformed pipeline identifier
+- **THEN** the operation reports a missing pipeline with the code `pipeline_not_found` and message "Pipeline not found."
+
 #### Scenario: EE - Import requires the workspace permission to create and manage knowledge bases
 
 - **GIVEN** Enterprise RBAC is enabled and the member lacks the workspace permission to create and manage

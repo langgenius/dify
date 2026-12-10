@@ -289,6 +289,20 @@ class AgentBackendAgentAppRunInput(BaseModel):
         return value
 
 
+def _shell_layer_spec(shell_config: DifyShellLayerConfig | None) -> RunLayerSpec:
+    resolved = shell_config or DifyShellLayerConfig()
+    return RunLayerSpec(
+        name=DIFY_SHELL_LAYER_ID,
+        # Omit ``difyctl_token`` when unset so rolling upgrades remain compatible with
+        # older ``dify-agent`` builds whose ``DifyShellLayerConfig(extra="forbid")``
+        # would reject ``"difyctl_token": null`` with HTTP 422.
+        config=resolved.model_dump(
+            mode="json",
+            exclude={"difyctl_token"} if resolved.difyctl_token is None else set(),
+        ),
+    )
+
+
 class AgentBackendRunRequestBuilder:
     """Converts API product state into the public ``dify-agent`` run protocol."""
 
@@ -344,10 +358,7 @@ class AgentBackendRunRequestBuilder:
                     ),
                     # Sandboxed bash workspace (dify.shell). It enters before config so
                     # eager pulls materialize content in the same filesystem used by model commands.
-                    RunLayerSpec(
-                        name=DIFY_SHELL_LAYER_ID,
-                        config=(run_input.shell_config or DifyShellLayerConfig()).model_dump(mode="json"),
-                    ),
+                    _shell_layer_spec(run_input.shell_config),
                 ]
             )
 
@@ -495,10 +506,7 @@ class AgentBackendRunRequestBuilder:
                     ),
                     # Sandboxed bash workspace (dify.shell). It enters before config so
                     # eager pulls materialize content in the same filesystem used by model commands.
-                    RunLayerSpec(
-                        name=DIFY_SHELL_LAYER_ID,
-                        config=(run_input.shell_config or DifyShellLayerConfig()).model_dump(mode="json"),
-                    ),
+                    _shell_layer_spec(run_input.shell_config),
                 ]
             )
 
