@@ -11,8 +11,10 @@ type DSLImportWarningDescriptionProps = {
 
 const MAX_VISIBLE_IMPORT_WARNINGS = 3
 
+const EMPTY_WARNINGS: NonNullable<DSLImportWarningDescriptionProps['warnings']> = []
+
 const DSLImportWarningDescription = ({
-  warnings = [],
+  warnings = EMPTY_WARNINGS,
   fallback,
 }: DSLImportWarningDescriptionProps) => {
   const messages = [...new Set(warnings.map((warning) => warning.message.trim()).filter(Boolean))]

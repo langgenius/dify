@@ -10,7 +10,9 @@ type UserInputProps = {
   initialExpanded?: boolean
 }
 
-const UserInput = ({ variables = [], initialExpanded = true }: UserInputProps) => {
+const EMPTY_VARIABLES: NonNullable<UserInputProps['variables']> = []
+
+const UserInput = ({ variables = EMPTY_VARIABLES, initialExpanded = true }: UserInputProps) => {
   const { t } = useTranslation(['workflow'])
   const [expanded, setExpanded] = useState(initialExpanded)
 

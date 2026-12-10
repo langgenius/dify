@@ -35,7 +35,11 @@ const VarItem = ({ prefix, name, type }: VarItemProps) => {
   )
 }
 
-export const OutputVariablesContent = ({ variables = [] }: OutputVariablesContentProps) => {
+const EMPTY_VARIABLES: NonNullable<OutputVariablesContentProps['variables']> = []
+
+export const OutputVariablesContent = ({
+  variables = EMPTY_VARIABLES,
+}: OutputVariablesContentProps) => {
   if (!variables || variables.length === 0) {
     return <div className="py-2 system-sm-regular text-text-tertiary">No output variables</div>
   }

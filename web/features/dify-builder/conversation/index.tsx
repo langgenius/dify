@@ -98,9 +98,11 @@ const addLocalEntries = (
   return entries
 }
 
+const EMPTY_ATTACHMENTS: NonNullable<DifyBuilderMaterialReceiptResponse[]> = []
+
 export const DifyBuilderConversation = memo(
   ({
-    attachments = [],
+    attachments = EMPTY_ATTACHMENTS,
     busy,
     interrupted,
     items,

@@ -5235,11 +5235,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/trigger-webhook/components/header-table.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/trigger-webhook/panel.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -5247,9 +5242,6 @@
   },
   "web/app/components/workflow/nodes/trigger-webhook/utils/render-output-vars.tsx": {
     "react/no-array-index-key": {
-      "count": 1
-    },
-    "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },
@@ -5334,11 +5326,6 @@
   "web/app/components/workflow/panel/chat-record/index.tsx": {
     "typescript/no-explicit-any": {
       "count": 7
-    }
-  },
-  "web/app/components/workflow/panel/chat-record/user-input.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
     }
   },
   "web/app/components/workflow/panel/chat-variable-panel/__tests__/index.spec.tsx": {
@@ -5770,11 +5757,6 @@
       "count": 1
     }
   },
-  "web/features/agent-v2/agent-editor/configuration/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/agent-editor/configuration/knowledge/classic-settings.tsx": {
     "react/jsx-no-useless-fragment": {
       "count": 1
@@ -5886,9 +5868,6 @@
     }
   },
   "web/features/agent-v2/external-agent/workflow-preview/agent-options.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -6000,11 +5979,6 @@
       "count": 1
     }
   },
-  "web/features/dify-builder/conversation/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/features/dify-builder/conversation/thinking.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
@@ -6065,11 +6039,6 @@
   },
   "web/features/dify-builder/session/use-session-mutations.ts": {
     "react/memo-dependencies": {
-      "count": 1
-    }
-  },
-  "web/features/dsl-import/warning-description.tsx": {
-    "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },

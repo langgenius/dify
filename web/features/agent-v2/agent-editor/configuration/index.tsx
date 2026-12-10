@@ -36,6 +36,8 @@ import { AgentTemplateTools, AgentTools } from './tools'
 
 const EMPTY_BUILD_DRAFT_CHANGED_KEYS: readonly AgentBuildDraftChangedKey[] = []
 
+const EMPTY_CHANGED_KEYS: NonNullable<AgentConfigurationPanelProps['buildDraftChangedKeys']> = []
+
 type AgentConfigurationPanelProps = {
   agentId: string
   appId?: string
@@ -74,7 +76,7 @@ export function AgentConfigurationPanel({
   trialVersionId,
   selectedVersionSnapshot,
   isBuildDraftActive = false,
-  buildDraftChangedKeys = [],
+  buildDraftChangedKeys = EMPTY_CHANGED_KEYS,
   showHeader = true,
   showPublishBar = true,
   headerAction,

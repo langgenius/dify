@@ -11,7 +11,9 @@ type HeaderTableProps = {
   onChange: (headers: WebhookHeader[]) => void
 }
 
-const HeaderTable = ({ readonly = false, headers = [], onChange }: HeaderTableProps) => {
+const EMPTY_HEADERS: NonNullable<HeaderTableProps['headers']> = []
+
+const HeaderTable = ({ readonly = false, headers = EMPTY_HEADERS, onChange }: HeaderTableProps) => {
   const { t } = useTranslation(['workflowIntegrations'])
 
   // Define columns for header table - matching prototype design

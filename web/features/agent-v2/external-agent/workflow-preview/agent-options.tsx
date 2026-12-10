@@ -9,10 +9,12 @@ import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/wor
 import { consoleQuery } from '@/service/console'
 import { toExternalAgentListItem } from '../model'
 
+const EMPTY_TAG_IDS: string[] = []
+
 export function ExternalAgentOptions({
   keyword,
   showInitialLoading,
-  tagIds = [],
+  tagIds = EMPTY_TAG_IDS,
   showEmpty,
   showError,
   onSelect,
