@@ -577,6 +577,26 @@ export const zDatasetPartialMemberPayload = z.object({
 export const zDatasetPermission = z.enum(['all_team_members', 'only_me', 'partial_members'])
 
 /**
+ * DatasetAccessPayload
+ *
+ * Who may reach a knowledge base under RBAC. The whole setting is replaced.
+ *
+ * Workspace owners and admins reach every knowledge base, and its creator always keeps access.
+ */
+export const zDatasetAccessPayload = z.object({
+  partial_member_list: z.array(zDatasetPartialMemberPayload).optional(),
+  permission: zDatasetPermission,
+})
+
+/**
+ * DatasetAccessResponse
+ */
+export const zDatasetAccessResponse = z.object({
+  partial_member_list: z.array(z.string()),
+  permission: zDatasetPermission,
+})
+
+/**
  * DatasetProvider
  *
  * Whether the knowledge base indexes locally or proxies an external knowledge API.
@@ -4620,6 +4640,18 @@ export const zPatchWorkspacesByWorkspaceIdDatasetsByDatasetIdPath = z.object({
  * Knowledge base updated
  */
 export const zPatchWorkspacesByWorkspaceIdDatasetsByDatasetIdResponse = zDatasetDetailResponse
+
+export const zPutWorkspacesByWorkspaceIdDatasetsByDatasetIdAccessBody = zDatasetAccessPayload
+
+export const zPutWorkspacesByWorkspaceIdDatasetsByDatasetIdAccessPath = z.object({
+  dataset_id: z.string(),
+  workspace_id: z.string(),
+})
+
+/**
+ * Access after the change
+ */
+export const zPutWorkspacesByWorkspaceIdDatasetsByDatasetIdAccessResponse = zDatasetAccessResponse
 
 export const zGetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentBatchesByBatchPath = z.object({
   batch: z.string(),

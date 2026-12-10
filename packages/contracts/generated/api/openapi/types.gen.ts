@@ -476,6 +476,16 @@ export type CustomModelRow = {
   model_type: string
 }
 
+export type DatasetAccessPayload = {
+  partial_member_list?: Array<DatasetPartialMemberPayload>
+  permission: DatasetPermission
+}
+
+export type DatasetAccessResponse = {
+  partial_member_list: Array<string>
+  permission: DatasetPermission
+}
+
 export type DatasetCreatePayload = {
   description?: string
   embedding_model?: string | null
@@ -4996,6 +5006,31 @@ export type PatchWorkspacesByWorkspaceIdDatasetsByDatasetIdResponses = {
 
 export type PatchWorkspacesByWorkspaceIdDatasetsByDatasetIdResponse =
   PatchWorkspacesByWorkspaceIdDatasetsByDatasetIdResponses[keyof PatchWorkspacesByWorkspaceIdDatasetsByDatasetIdResponses]
+
+export type PutWorkspacesByWorkspaceIdDatasetsByDatasetIdAccessData = {
+  body: DatasetAccessPayload
+  path: {
+    dataset_id: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/datasets/{dataset_id}/access'
+}
+
+export type PutWorkspacesByWorkspaceIdDatasetsByDatasetIdAccessErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PutWorkspacesByWorkspaceIdDatasetsByDatasetIdAccessError =
+  PutWorkspacesByWorkspaceIdDatasetsByDatasetIdAccessErrors[keyof PutWorkspacesByWorkspaceIdDatasetsByDatasetIdAccessErrors]
+
+export type PutWorkspacesByWorkspaceIdDatasetsByDatasetIdAccessResponses = {
+  200: DatasetAccessResponse
+}
+
+export type PutWorkspacesByWorkspaceIdDatasetsByDatasetIdAccessResponse =
+  PutWorkspacesByWorkspaceIdDatasetsByDatasetIdAccessResponses[keyof PutWorkspacesByWorkspaceIdDatasetsByDatasetIdAccessResponses]
 
 export type GetWorkspacesByWorkspaceIdDatasetsByDatasetIdDocumentBatchesByBatchData = {
   body?: never
