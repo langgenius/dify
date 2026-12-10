@@ -271,6 +271,8 @@
   "external.workflow.waitLimit.title": "外部 Agent 等待时限",
   "external.workflow.waitLimit.unit": "分钟",
   "external.workflow.waiting": "正在等待外部 Agent 完成。此任务将自动恢复。",
+  "roster.callAgentDetails.dify": "Dify Agent",
+  "roster.callAgentDetails.publishedVersion": "已发布版本",
   "roster.clearFilters": "清除筛选",
   "roster.createDialog.description": "在当前工作区创建一个可复用 Agent。",
   "roster.createDialog.title": "创建 Agent",

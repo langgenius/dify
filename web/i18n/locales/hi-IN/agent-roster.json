@@ -271,6 +271,8 @@
   "external.workflow.waitLimit.title": "बाहरी एजेंट प्रतीक्षा सीमा",
   "external.workflow.waitLimit.unit": "मिनट",
   "external.workflow.waiting": "बाहरी एजेंट के पूरा होने की प्रतीक्षा की जा रही है। यह कार्य अपने आप फिर शुरू होगा।",
+  "roster.callAgentDetails.dify": "Dify एजेंट",
+  "roster.callAgentDetails.publishedVersion": "प्रकाशित संस्करण",
   "roster.clearFilters": "फ़िल्टर साफ़ करें",
   "roster.createDialog.description": "इस वर्कस्पेस में एक पुनः उपयोग योग्य Agent बनाएँ।",
   "roster.createDialog.title": "एजेंट बनाएँ",

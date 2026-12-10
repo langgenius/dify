@@ -4,9 +4,9 @@ import type {
   AgentCallCandidateRef,
   CallTargetIdentity,
 } from '@dify/contracts/api/console/agent/types.gen'
-import type { AgentCallConfiguration } from './types'
+import type { AgentCallConfiguration, CallAgentDetailsTarget } from './types'
 import { Button } from '@langgenius/dify-ui/button'
-import { createDialogHandle } from '@langgenius/dify-ui/dialog'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import {
   createPopoverHandle,
   Popover,
@@ -22,6 +22,7 @@ import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { ConfigureSectionEmpty } from '../common/empty'
 import { ConfigureSection } from '../common/section'
+import { CallAgentDetailsDialogContent } from './details-dialog'
 import { CallAgentPicker } from './picker'
 import { CallAgentRow } from './row'
 
@@ -31,16 +32,19 @@ export function AgentCallAgents({
   canReadReferences,
   onAdd,
   onRemove,
+  onReplace,
 }: AgentCallConfiguration & { agentId: string }) {
   const { t } = useTranslation(['agentV2', 'agentRoster', 'common'])
   const labelId = useId()
   const addButtonRef = useRef<HTMLButtonElement>(null)
   const inFlightRef = useRef(false)
+  const focusAddOnCloseRef = useRef(false)
   const connectRequestRef = useRef<{ replace?: AgentCallCandidateRef; waitingForPicker: boolean }>(
     undefined,
   )
   const [picker] = useState(() => createPopoverHandle<AgentCallCandidateRef>())
   const [connectDialog] = useState(() => createDialogHandle())
+  const [detailsDialog] = useState(() => createDialogHandle<CallAgentDetailsTarget>())
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pendingTargetId, setPendingTargetId] = useState<string>()
   const [error, setError] = useState<string>()
@@ -52,7 +56,9 @@ export function AgentCallAgents({
       meta: { errorToast: false },
     }),
   )
-  const referenceById = new Map(references.data?.items.map((item) => [item.target.id, item]))
+  const referencesByTarget = new Map(
+    references.data?.items.map((item) => [`${item.target.kind}:${item.target.id}`, item]),
+  )
   const description = t(($) => $['agentDetail.configure.callAgents.description'])
   const pending = pendingTargetId !== undefined
 
@@ -76,14 +82,14 @@ export function AgentCallAgents({
     }
   }
 
-  async function addTarget(target: CallTargetIdentity, replace?: AgentCallCandidateRef) {
-    if (!onAdd) return
-    const saved = await runChange(target.id, async () => {
-      const result = await onAdd(target)
-      if (result === false || !replace || !onRemove) return result
-      return onRemove(replace)
-    })
-    if (saved) picker.close()
+  async function selectTarget(target: CallTargetIdentity, replace?: AgentCallCandidateRef) {
+    const change = replace
+      ? onReplace && (() => onReplace(replace, target))
+      : onAdd && (() => onAdd(target))
+    if (!change || !(await runChange(target.id, change))) return
+
+    focusAddOnCloseRef.current = replace !== undefined
+    picker.close()
   }
 
   function removeTarget(target: AgentCallCandidateRef, trigger: HTMLButtonElement) {
@@ -99,11 +105,17 @@ export function AgentCallAgents({
 
   return (
     <>
+      <Dialog handle={detailsDialog}>
+        {({ payload }) =>
+          payload && <CallAgentDetailsDialogContent parentAgentId={agentId} target={payload} />
+        }
+      </Dialog>
       <Popover
         handle={picker}
         onOpenChange={(open) => {
           if (open) {
             connectRequestRef.current = undefined
+            focusAddOnCloseRef.current = false
             setError(undefined)
           }
           setPickerOpen(open)
@@ -121,7 +133,10 @@ export function AgentCallAgents({
             align="end"
             className="w-100 max-w-[calc(100vw-1rem)] overflow-hidden backdrop-blur-[5px]"
             initialFocus={(interaction) => interaction === 'keyboard' || interaction === 'touch'}
-            finalFocus={() => !connectRequestRef.current}
+            finalFocus={() => {
+              if (connectRequestRef.current) return false
+              return focusAddOnCloseRef.current ? addButtonRef.current : true
+            }}
           >
             <PopoverTitle className="sr-only">
               {t(($) => $['roster.nodeSelector.dialogLabel'], { ns: 'agentRoster' })}
@@ -132,7 +147,7 @@ export function AgentCallAgents({
               pending={pending}
               pendingTargetId={pendingTargetId}
               error={pickerOpen ? error : undefined}
-              onSelect={(target) => void addTarget(target, payload)}
+              onSelect={(target) => void selectTarget(target, payload)}
               onConnectExternal={() => {
                 connectRequestRef.current = { replace: payload, waitingForPicker: true }
                 picker.close()
@@ -148,7 +163,7 @@ export function AgentCallAgents({
           onConnected={(id) => {
             const replace = connectRequestRef.current?.replace
             connectRequestRef.current = undefined
-            void addTarget({ kind: 'external', id }, replace)
+            void selectTarget({ kind: 'external', id }, replace)
           }}
         />
       )}
@@ -185,8 +200,9 @@ export function AgentCallAgents({
                 <CallAgentRow
                   key={`${target.kind}:${target.agent_id}`}
                   target={target}
-                  reference={referenceById.get(target.agent_id)}
-                  picker={onAdd && onRemove ? picker : undefined}
+                  reference={referencesByTarget.get(`${target.kind}:${target.agent_id}`)}
+                  picker={onReplace ? picker : undefined}
+                  detailsDialog={detailsDialog}
                   disabled={pending}
                   onRemove={onRemove ? removeTarget : undefined}
                 />

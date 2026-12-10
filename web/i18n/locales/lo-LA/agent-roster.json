@@ -271,6 +271,8 @@
   "external.workflow.waitLimit.title": "ຂີດຈຳກັດການລໍຖ້າຂອງຕົວແທນພາຍນອກ",
   "external.workflow.waitLimit.unit": "ນາທີ",
   "external.workflow.waiting": "ກຳລັງລໍຖ້າຕົວແທນພາຍນອກເຮັດວຽກສຳເລັດ. ວຽກນີ້ຈະດຳເນີນຕໍ່ອັດຕະໂນມັດ.",
+  "roster.callAgentDetails.dify": "ຕົວແທນ Dify",
+  "roster.callAgentDetails.publishedVersion": "ເວີຊັນທີ່ເຜີຍແຜ່",
   "roster.clearFilters": "ລ້າງຕົວກັ່ນຕອງ",
   "roster.createDialog.description": "ສ້າງຕົວແທນທີ່ສາມາດນຳມາໃຊ້ໃໝ່ໄດ້ໃນພື້ນທີ່ເຮັດວຽກນີ້.",
   "roster.createDialog.title": "ສ້າງຕົວແທນ",

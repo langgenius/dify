@@ -271,6 +271,8 @@
   "external.workflow.waitLimit.title": "Giới hạn chờ của tác nhân bên ngoài",
   "external.workflow.waitLimit.unit": "phút",
   "external.workflow.waiting": "Đang chờ tác nhân bên ngoài hoàn tất. Tác vụ này sẽ tự động tiếp tục.",
+  "roster.callAgentDetails.dify": "Tác nhân Dify",
+  "roster.callAgentDetails.publishedVersion": "Phiên bản đã xuất bản",
   "roster.clearFilters": "Xóa bộ lọc",
   "roster.createDialog.description": "Tạo một Agent có thể tái sử dụng trong workspace này.",
   "roster.createDialog.title": "Tạo tác nhân",

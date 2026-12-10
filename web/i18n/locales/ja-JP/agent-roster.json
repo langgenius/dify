@@ -271,6 +271,8 @@
   "external.workflow.waitLimit.title": "外部エージェントの待機上限",
   "external.workflow.waitLimit.unit": "分",
   "external.workflow.waiting": "外部エージェントの完了を待機しています。このタスクは自動的に再開されます。",
+  "roster.callAgentDetails.dify": "Dify エージェント",
+  "roster.callAgentDetails.publishedVersion": "公開済みバージョン",
   "roster.clearFilters": "フィルターをクリア",
   "roster.createDialog.description": "このワークスペースに再利用可能な Agent を作成します。",
   "roster.createDialog.title": "エージェントを作成",

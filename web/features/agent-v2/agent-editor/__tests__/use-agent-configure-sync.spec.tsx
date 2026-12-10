@@ -3,7 +3,10 @@ import type { PropsWithChildren } from 'react'
 import type { AgentConfigurePublishResult } from '../use-agent-configure-sync'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
-import { zAgentAppComposerResponse } from '@dify/contracts/api/console/agent/zod.gen'
+import {
+  zAgentAppComposerResponse,
+  zCallTargetCardResponse,
+} from '@dify/contracts/api/console/agent/zod.gen'
 import { zToolProviderListResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
@@ -34,6 +37,7 @@ const toastMock = vi.hoisted(() => ({
 
 const trackEventMock = vi.hoisted(() => vi.fn())
 const composerGetQueryFn = vi.hoisted(() => vi.fn())
+const callableCardQueryFn = vi.hoisted(() => vi.fn())
 
 const toolProviderState = vi.hoisted(() => ({
   builtInTools: [] as ToolWithProvider[] | undefined,
@@ -175,6 +179,9 @@ vi.mock('@/service/marketplace', async (importOriginal) => {
 vi.mock('@/service/console', async () => {
   const { consoleOperationStub } = await import('@/test/console/operation-hooks')
   const composerGet = consoleOperationStub('agent.byAgentId.composer.get')
+  const callableCardGet = consoleOperationStub(
+    'agent.byAgentId.composer.callAgents.byKind.byTargetId.card.get',
+  )
   return {
     consoleQuery: {
       workspaces: {
@@ -204,6 +211,23 @@ vi.mock('@/service/console', async () => {
             },
             put: {
               mutationOptions: composerPutMutationOptions,
+            },
+            callAgents: {
+              byKind: {
+                byTargetId: {
+                  card: {
+                    get: {
+                      ...callableCardGet,
+                      queryOptions: (
+                        options: Parameters<typeof callableCardGet.queryOptions>[0],
+                      ) => ({
+                        ...callableCardGet.queryOptions(options),
+                        queryFn: callableCardQueryFn,
+                      }),
+                    },
+                  },
+                },
+              },
             },
           },
           publish: {
@@ -328,6 +352,25 @@ function createComposerState(agentSoul: AgentAppComposerResponse['agent_soul'], 
     variant: 'agent_app',
   })
 }
+
+const previousCallableAgent = { kind: 'dify', agent_id: 'agent-2' } as const
+const keptCallableAgent = { kind: 'dify', agent_id: 'agent-3' } as const
+const replacementCallableAgent = { kind: 'external', id: 'agent-4' } as const
+const replacedCallableAgent = { kind: 'external', agent_id: replacementCallableAgent.id } as const
+
+const replacementAgentCard = zCallTargetCardResponse.parse({
+  target: replacementCallableAgent,
+  can_edit: false,
+  card: {
+    name: 'Replacement Agent',
+    description: '',
+    inputs: [],
+    input_modes: [],
+    output_modes: [],
+    skills: [],
+    version_id: 'active-version',
+  },
+})
 
 const credentialRequiredProvider = {
   id: 'google',
@@ -459,6 +502,141 @@ describe('useAgentConfigureSync', () => {
       },
     })
     expect(store.get(agentComposerPromptAtom)).toBe('Local unsaved prompt')
+  })
+
+  it('replaces a callable agent in place with one revision-guarded write', async () => {
+    const composerState = createComposerState(
+      {
+        call_agents: [previousCallableAgent, keptCallableAgent],
+        allow_temporary_agents: true,
+        prompt: { system_prompt: 'A shared prompt' },
+      },
+      'revision-1',
+    )
+    const { result, store } = renderUseAgentConfigureSync({ composerState })
+    composerGetQueryFn.mockResolvedValueOnce(composerState)
+    callableCardQueryFn.mockResolvedValueOnce(replacementAgentCard)
+
+    act(() => {
+      store.set(agentComposerPromptAtom, 'An unsaved prompt')
+    })
+    await act(async () => {
+      await expect(
+        result.current.replaceCallAgent(previousCallableAgent, replacementCallableAgent),
+      ).resolves.toBe(true)
+    })
+
+    expect(composerPutMutationFn).toHaveBeenCalledExactlyOnceWith({
+      params: { agent_id: 'agent-1' },
+      body: {
+        variant: 'agent_app',
+        save_strategy: 'save_to_current_version',
+        expected_config_revision: 'revision-1',
+        agent_soul: {
+          call_agents: [replacedCallableAgent, keptCallableAgent],
+          config_note: '',
+          prompt: { system_prompt: 'A shared prompt' },
+          schema_version: 1,
+        },
+      },
+    })
+    expect(store.get(agentComposerPromptAtom)).toBe('An unsaved prompt')
+  })
+
+  it.each([
+    ['the replacement is already selected', [previousCallableAgent, replacedCallableAgent]],
+    ['the original reference no longer exists', [keptCallableAgent]],
+  ] as const)('skips replacement when %s', async (_, callAgents) => {
+    const composerState = createComposerState(
+      { call_agents: [previousCallableAgent] },
+      'revision-1',
+    )
+    const { result } = renderUseAgentConfigureSync({ composerState })
+    composerGetQueryFn.mockResolvedValueOnce(
+      createComposerState({ call_agents: [...callAgents] }, 'revision-2'),
+    )
+
+    await act(async () => {
+      await expect(
+        result.current.replaceCallAgent(previousCallableAgent, replacementCallableAgent),
+      ).resolves.toBe(false)
+    })
+
+    expect(callableCardQueryFn).not.toHaveBeenCalled()
+    expect(composerPutMutationFn).not.toHaveBeenCalled()
+  })
+
+  it('keeps the original reference when the replacement is no longer visible', async () => {
+    const composerState = createComposerState(
+      { call_agents: [previousCallableAgent] },
+      'revision-1',
+    )
+    const { result } = renderUseAgentConfigureSync({ composerState })
+    const unavailable = createHttpError(new Response(null, { status: 404 }))
+    composerGetQueryFn.mockResolvedValueOnce(composerState)
+    callableCardQueryFn.mockRejectedValueOnce(unavailable)
+
+    await act(async () => {
+      await expect(
+        result.current.replaceCallAgent(previousCallableAgent, replacementCallableAgent),
+      ).rejects.toBe(unavailable)
+    })
+
+    expect(composerPutMutationFn).not.toHaveBeenCalled()
+  })
+
+  it('refreshes the draft after a stale replacement without overwriting another edit', async () => {
+    const composerState = createComposerState(
+      { call_agents: [previousCallableAgent] },
+      'revision-1',
+    )
+    const { result } = renderUseAgentConfigureSync({ composerState })
+    const conflict = createHttpError(new Response(null, { status: 409 }))
+    composerGetQueryFn
+      .mockResolvedValueOnce(composerState)
+      .mockResolvedValueOnce(
+        createComposerState({ call_agents: [keptCallableAgent] }, 'revision-2'),
+      )
+    callableCardQueryFn.mockResolvedValueOnce(replacementAgentCard)
+    composerPutMutationFn.mockRejectedValueOnce(conflict)
+
+    await act(async () => {
+      await expect(
+        result.current.replaceCallAgent(previousCallableAgent, replacementCallableAgent),
+      ).rejects.toBe(conflict)
+    })
+
+    expect(composerGetQueryFn).toHaveBeenCalledTimes(2)
+    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('recognizes a committed replacement after losing the response without replaying the write', async () => {
+    const composerState = createComposerState(
+      { call_agents: [previousCallableAgent, keptCallableAgent] },
+      'revision-1',
+    )
+    const { result } = renderUseAgentConfigureSync({ composerState })
+    composerGetQueryFn
+      .mockResolvedValueOnce(composerState)
+      .mockResolvedValueOnce(
+        createComposerState(
+          { call_agents: [replacedCallableAgent, keptCallableAgent] },
+          'revision-2',
+        ),
+      )
+    callableCardQueryFn.mockResolvedValueOnce(replacementAgentCard)
+    composerPutMutationFn.mockRejectedValueOnce(
+      new TypeError('Connection closed before the response'),
+    )
+
+    await act(async () => {
+      await expect(
+        result.current.replaceCallAgent(previousCallableAgent, replacementCallableAgent),
+      ).resolves.toBe(true)
+    })
+
+    expect(composerGetQueryFn).toHaveBeenCalledTimes(2)
+    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
   })
 
   it('retries a draft save when the intervening revision only changed preserved fields', async () => {

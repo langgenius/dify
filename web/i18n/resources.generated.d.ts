@@ -449,6 +449,8 @@ export default interface Resources {
     'external.workflow.waitLimit.title': 'External agent wait limit'
     'external.workflow.waitLimit.unit': 'min'
     'external.workflow.waiting': 'Waiting for the external agent to finish. This task resumes automatically.'
+    'roster.callAgentDetails.dify': 'Dify agent'
+    'roster.callAgentDetails.publishedVersion': 'Published version'
     'roster.clearFilters': 'Clear filters'
     'roster.createDialog.description': 'Create a reusable Agent in this workspace.'
     'roster.createDialog.title': 'Create agent'

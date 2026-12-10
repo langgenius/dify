@@ -271,6 +271,8 @@
   "external.workflow.waitLimit.title": "Wachtlimiet voor externe agent",
   "external.workflow.waitLimit.unit": "min",
   "external.workflow.waiting": "Wachten tot de externe agent klaar is. Deze taak wordt automatisch hervat.",
+  "roster.callAgentDetails.dify": "Dify-agent",
+  "roster.callAgentDetails.publishedVersion": "Gepubliceerde versie",
   "roster.clearFilters": "Filters wissen",
   "roster.createDialog.description": "Maak een herbruikbare Agent in deze workspace.",
   "roster.createDialog.title": "Agent aanmaken",

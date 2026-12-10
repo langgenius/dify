@@ -271,6 +271,8 @@
   "external.workflow.waitLimit.title": "Harici ajan bekleme sınırı",
   "external.workflow.waitLimit.unit": "dk",
   "external.workflow.waiting": "Harici ajanın tamamlanması bekleniyor. Bu görev otomatik olarak devam eder.",
+  "roster.callAgentDetails.dify": "Dify ajanı",
+  "roster.callAgentDetails.publishedVersion": "Yayınlanan sürüm",
   "roster.clearFilters": "Filtreleri temizle",
   "roster.createDialog.description": "Bu workspace içinde yeniden kullanılabilir bir Agent oluşturun.",
   "roster.createDialog.title": "Ajan oluştur",

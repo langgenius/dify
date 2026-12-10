@@ -274,6 +274,8 @@
   "external.workflow.waitLimit.title": "Limite de espera do agente externo",
   "external.workflow.waitLimit.unit": "min",
   "external.workflow.waiting": "Aguardando o agente externo terminar. Esta tarefa será retomada automaticamente.",
+  "roster.callAgentDetails.dify": "Agente do Dify",
+  "roster.callAgentDetails.publishedVersion": "Versão publicada",
   "roster.clearFilters": "Limpar filtros",
   "roster.createDialog.description": "Crie um Agent reutilizável neste workspace.",
   "roster.createDialog.title": "Criar agente",

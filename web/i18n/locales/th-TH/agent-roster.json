@@ -271,6 +271,8 @@
   "external.workflow.waitLimit.title": "ขีดจำกัดเวลารอของเอเจนต์ภายนอก",
   "external.workflow.waitLimit.unit": "นาที",
   "external.workflow.waiting": "กำลังรอให้เอเจนต์ภายนอกทำงานเสร็จ งานนี้จะดำเนินต่อโดยอัตโนมัติ",
+  "roster.callAgentDetails.dify": "ตัวแทน Dify",
+  "roster.callAgentDetails.publishedVersion": "เวอร์ชันที่เผยแพร่",
   "roster.clearFilters": "ล้างตัวกรอง",
   "roster.createDialog.description": "สร้าง Agent ที่นำกลับมาใช้ใหม่ได้ในเวิร์กสเปซนี้",
   "roster.createDialog.title": "สร้างตัวแทน",

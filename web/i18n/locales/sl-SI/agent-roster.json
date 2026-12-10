@@ -277,6 +277,8 @@
   "external.workflow.waitLimit.title": "Omejitev čakanja zunanjega agenta",
   "external.workflow.waitLimit.unit": "min",
   "external.workflow.waiting": "Čakanje, da zunanji agent konča. To opravilo se nadaljuje samodejno.",
+  "roster.callAgentDetails.dify": "Agent Dify",
+  "roster.callAgentDetails.publishedVersion": "Objavljena različica",
   "roster.clearFilters": "Počisti filtre",
   "roster.createDialog.description": "Ustvarite ponovno uporabnega Agent v tem workspace.",
   "roster.createDialog.title": "Ustvari agenta",

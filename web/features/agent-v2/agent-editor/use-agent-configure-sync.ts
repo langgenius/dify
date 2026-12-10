@@ -52,11 +52,11 @@ const COMPOSER_BASELINE_FIELDS_TO_IGNORE = [...SERVER_OWNED_DRAFT_FIELDS, 'confi
 type AgentCallCommand =
   | { type: 'add'; target: CallTargetIdentity }
   | { type: 'remove'; target: AgentCallCandidateRef }
+  | { type: 'replace'; previous: AgentCallCandidateRef; target: CallTargetIdentity }
 
 type ComposerDraftBaseline = Pick<AgentAppComposerResponse, 'agent_soul' | 'config_revision'>
 
 type DraftSave = {
-  type?: 'save'
   configSnapshot: AgentSoulConfig
   draftBaseline: AgentSoulConfigFormState
   publish?: boolean
@@ -227,19 +227,24 @@ export function useAgentConfigureSync({
     if (!enabledRef.current || !getCurrentPermissions().canEdit) return false
 
     const composer =
-      queryClient.getQueryData(composerOptions.queryKey) ?? (await readLatestComposer())
+      (command.type === 'replace'
+        ? undefined
+        : queryClient.getQueryData(composerOptions.queryKey)) ?? (await readLatestComposer())
     const { target } = command
-    const candidateId = command.type === 'add' ? command.target.id : command.target.agent_id
+    const candidateId = command.type === 'remove' ? command.target.agent_id : command.target.id
     const candidateKey = `${target.kind}:${candidateId}`
     const candidates = composer.agent_soul.call_agents ?? []
-    const isSelected = candidates.some(
-      (candidate) => candidate.kind === target.kind && candidate.agent_id === candidateId,
+    const previous =
+      command.type === 'replace' ? command.previous : { kind: target.kind, agent_id: candidateId }
+    const previousIndex = candidates.findIndex(
+      (candidate) => candidate.kind === previous.kind && candidate.agent_id === previous.agent_id,
     )
     const pendingAddition = pendingCallAdditionsRef.current.get(candidateKey)
     const revision = composer.config_revision ?? '0'
     let body: ComposerSavePayloadWritable
+    let replacedCandidates: AgentCallCandidateRef[] | undefined
     if (command.type === 'add') {
-      if (isSelected && !pendingAddition) return false
+      if (previousIndex >= 0 && !pendingAddition) return false
 
       body = pendingAddition ?? {
         variant: 'agent_app',
@@ -251,7 +256,25 @@ export function useAgentConfigureSync({
       }
       pendingCallAdditionsRef.current.set(candidateKey, body)
     } else {
-      if (!isSelected) return false
+      if (previousIndex < 0) return false
+
+      if (command.type === 'replace') {
+        if (candidates.some((candidate) => candidate.agent_id === candidateId)) return false
+
+        // Check current catalog visibility before adding a new target via the full-save entry point.
+        await queryClient.query(
+          consoleQuery.agent.byAgentId.composer.callAgents.byKind.byTargetId.card.get.queryOptions({
+            input: { params: { agent_id: agentId, kind: target.kind, target_id: candidateId } },
+            meta: { errorToast: false },
+            staleTime: 0,
+          }),
+        )
+        if (!enabledRef.current || !getCurrentPermissions().canEdit) return false
+
+        replacedCandidates = candidates.map((candidate, index) =>
+          index === previousIndex ? { kind: target.kind, agent_id: candidateId } : candidate,
+        )
+      }
 
       body = {
         variant: 'agent_app',
@@ -259,9 +282,8 @@ export function useAgentConfigureSync({
         expected_config_revision: revision,
         agent_soul: {
           ...omit(composer.agent_soul, ['config_files', 'allow_temporary_agents']),
-          call_agents: candidates.filter(
-            (candidate) => candidate.kind !== target.kind || candidate.agent_id !== candidateId,
-          ),
+          call_agents:
+            replacedCandidates ?? candidates.filter((_, index) => index !== previousIndex),
         },
       }
     }
@@ -276,16 +298,23 @@ export function useAgentConfigureSync({
       return true
     } catch (error) {
       const status = getHttpErrorStatus(error)
-      // A missing response or a server failure can follow a committed addition.
-      if (command.type === 'add' && status !== undefined && status < 500 && status !== 408)
-        pendingCallAdditionsRef.current.delete(candidateKey)
-      if (status === 409) await readLatestComposer().catch(() => undefined)
+      // A missing response or a server failure can follow a committed mutation.
+      const uncertain = status === undefined || status >= 500 || status === 408
+      if (command.type === 'add' && !uncertain) pendingCallAdditionsRef.current.delete(candidateKey)
+      if (status === 409 || (uncertain && replacedCandidates)) {
+        const latest = await readLatestComposer().catch(() => undefined)
+        if (uncertain && latest && isEqual(latest.agent_soul.call_agents, replacedCandidates)) {
+          pendingCallAdditionsRef.current.delete(candidateKey)
+          advanceComposerBaseline(latest, getAgentSoulDraft())
+          return true
+        }
+      }
       throw error
     }
   }
 
   const saveComposer = useSerialAsyncCallback(async (command: DraftSave | AgentCallCommand) => {
-    if (command.type === 'add' || command.type === 'remove') return saveAgentCall(command)
+    if ('target' in command) return saveAgentCall(command)
 
     const { configSnapshot, draftBaseline, publish = false, silent = true } = command
     const permissions = getCurrentPermissions()
@@ -647,6 +676,8 @@ export function useAgentConfigureSync({
   return {
     addCallAgent: (target: CallTargetIdentity) => saveComposer({ type: 'add', target }),
     removeCallAgent: (target: AgentCallCandidateRef) => saveComposer({ type: 'remove', target }),
+    replaceCallAgent: (previous: AgentCallCandidateRef, target: CallTargetIdentity) =>
+      saveComposer({ type: 'replace', previous, target }),
     isPublishing,
     publishDraft,
     saveDraft,

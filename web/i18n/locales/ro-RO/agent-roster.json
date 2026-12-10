@@ -274,6 +274,8 @@
   "external.workflow.waitLimit.title": "Limită de așteptare pentru agentul extern",
   "external.workflow.waitLimit.unit": "min",
   "external.workflow.waiting": "Se așteaptă finalizarea agentului extern. Această sarcină se reia automat.",
+  "roster.callAgentDetails.dify": "Agent Dify",
+  "roster.callAgentDetails.publishedVersion": "Versiune publicată",
   "roster.clearFilters": "Șterge filtrele",
   "roster.createDialog.description": "Creați un Agent reutilizabil în acest workspace.",
   "roster.createDialog.title": "Creează agent",

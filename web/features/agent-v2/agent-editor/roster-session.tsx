@@ -282,9 +282,10 @@ function AgentRosterEditorContent({
     [rebaseComposerDraft],
   )
   const [currentModel, setConfigureModel] = useAtom(agentComposerModelAtom)
+  const canReadCallAgentReferences = capabilities.canEdit && composerQuery.isSuccess
   const isNormalDraft = composerQuery.isSuccess && !isViewingVersion && !buildDraft.isActive
   const canEditDraft = capabilities.canEdit && isNormalDraft
-  const { addCallAgent, isPublishing, publishDraft, removeCallAgent, saveDraft } =
+  const { addCallAgent, isPublishing, publishDraft, removeCallAgent, replaceCallAgent, saveDraft } =
     useAgentConfigureSync({
       agentId,
       agentName: agentQuery.data?.name,
@@ -464,9 +465,10 @@ function AgentRosterEditorContent({
           readOnly={!canEditDraft || buildDraftActionsDisabled}
           callAgents={{
             candidates: buildDraft.agentSoulConfig?.call_agents ?? [],
-            canReadReferences: canEditDraft,
+            canReadReferences: canReadCallAgentReferences,
             onAdd: canEditCallAgents ? addCallAgent : undefined,
             onRemove: canEditCallAgents ? removeCallAgent : undefined,
+            onReplace: canEditCallAgents ? replaceCallAgent : undefined,
           }}
           selectedVersionSnapshot={isViewingVersion ? activeConfigSnapshot : undefined}
           isBuildDraftActive={buildDraft.isActive}

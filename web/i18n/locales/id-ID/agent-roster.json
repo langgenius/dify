@@ -271,6 +271,8 @@
   "external.workflow.waitLimit.title": "Batas tunggu agen eksternal",
   "external.workflow.waitLimit.unit": "mnt",
   "external.workflow.waiting": "Menunggu agen eksternal selesai. Tugas ini akan dilanjutkan secara otomatis.",
+  "roster.callAgentDetails.dify": "Agen Dify",
+  "roster.callAgentDetails.publishedVersion": "Versi yang diterbitkan",
   "roster.clearFilters": "Hapus filter",
   "roster.createDialog.description": "Buat Agent yang dapat digunakan kembali di ruang kerja ini.",
   "roster.createDialog.title": "Buat agen",

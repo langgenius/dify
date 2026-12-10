@@ -271,6 +271,8 @@
   "external.workflow.waitLimit.title": "외부 에이전트 대기 제한",
   "external.workflow.waitLimit.unit": "분",
   "external.workflow.waiting": "외부 에이전트가 완료되기를 기다리는 중입니다. 이 작업은 자동으로 재개됩니다.",
+  "roster.callAgentDetails.dify": "Dify 에이전트",
+  "roster.callAgentDetails.publishedVersion": "게시된 버전",
   "roster.clearFilters": "필터 지우기",
   "roster.createDialog.description": "이 워크스페이스에 재사용 가능한 Agent 를 만듭니다.",
   "roster.createDialog.title": "에이전트 만들기",
