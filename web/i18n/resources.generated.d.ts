@@ -3718,6 +3718,9 @@ export default interface Resources {
     'studio.moreEnvironments': 'More environments'
     'studio.noCredentialsYet': 'No credentials yet'
     'studio.noCredentialsYetDescription': 'Add credentials in Integrations or node settings'
+    'studio.pauseConfirm.builtIn': 'Built-in'
+    'studio.pauseConfirm.description': 'Pausing will stop {{app}} from serving in the {{environment}} environment. The deployed version will be preserved. Other environments will not be affected.'
+    'studio.pauseConfirm.title': 'Pause service'
     'studio.pauseNotice.accessPoint': 'None of the endpoints below are reachable. You can still change the configuration here, and it takes effect when you resume.'
     'studio.pauseNotice.deploy': "Deploying won't resume the service."
     'studio.pauseNotice.goToDeploy': 'Go to Deploy'

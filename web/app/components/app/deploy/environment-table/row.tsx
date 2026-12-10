@@ -1,7 +1,7 @@
 import type { EnvironmentDeployment } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { OpenDeploymentDialog } from '../types'
 import type { DeploymentVersion } from '../utils/version'
-import type { OpenUndeployDialog } from './types'
+import type { OpenPauseDialog, OpenUndeployDialog } from './types'
 import type { AccessPoint } from '@/models/app-access-point'
 import { RuntimeState } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import { memo } from 'react'
@@ -21,6 +21,7 @@ export const EnvironmentRow = memo(
     latestVersion,
     row,
     onOpenDeployment,
+    onOpenPause,
     onOpenUndeploy,
   }: {
     appId: string
@@ -28,6 +29,7 @@ export const EnvironmentRow = memo(
     latestVersion?: DeploymentVersion
     row: EnvironmentDeployment
     onOpenDeployment: OpenDeploymentDialog
+    onOpenPause: OpenPauseDialog
     onOpenUndeploy: OpenUndeployDialog
   }) => {
     const suspendedAt = row.deployment?.suspended_at
@@ -100,6 +102,7 @@ export const EnvironmentRow = memo(
             latestVersion={latestVersion}
             row={row}
             onOpenDeployment={onOpenDeployment}
+            onOpenPause={onOpenPause}
             onOpenUndeploy={onOpenUndeploy}
           />
         </td>

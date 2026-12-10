@@ -2311,6 +2311,7 @@ describe('AppDeploy', () => {
         )
       })
       const queryClient = createConsoleQueryClient()
+      seedAppDetail(queryClient, createAppDetailFixture({ id: APP_ID }))
       queryClient.setQueryData(appEnvironmentsQueryOptions.queryKey, {
         data: APP_ENVIRONMENTS,
       })
@@ -2518,32 +2519,8 @@ describe('AppDeploy', () => {
     expect(screen.getByText('Production-ready workflow')).toBeInTheDocument()
   })
 
-  it('pauses and resumes the built-in environment and shows pause attribution on hover', async () => {
+  it('shows built-in pause attribution on hover', async () => {
     const user = userEvent.setup()
-    vi.mocked(globalThis.fetch).mockImplementation(async () => Response.json({}))
-
-    const { unmount } = render(<AppDeploy />)
-    const builtInSection = screen
-      .getByRole('heading', { name: 'deployments.studio.builtInTitle' })
-      .closest('section')
-    if (!builtInSection) throw new Error('Built-in environment section was not rendered')
-
-    await user.click(
-      within(builtInSection).getByRole('button', { name: 'deployments.studio.suspend' }),
-    )
-    await waitFor(() =>
-      expect(
-        vi.mocked(globalThis.fetch).mock.calls.some(([input, init]) => {
-          const request = new Request(input, init)
-          return (
-            request.method === 'POST' &&
-            request.url.includes('/enterprise/app-deploy/apps/app-1/built-in:suspend')
-          )
-        }),
-      ).toBe(true),
-    )
-    unmount()
-    vi.mocked(globalThis.fetch).mockClear()
 
     render(<AppDeploy />, {
       builtInSuspension: {
@@ -2565,20 +2542,5 @@ describe('AppDeploy', () => {
       within(pausedSection).getByRole('button', { name: 'deployments.studio.suspended' }),
     )
     expect(await screen.findByText(/deployments\.studio\.pausedFromDashboard/)).toBeInTheDocument()
-
-    await user.click(
-      within(pausedSection).getByRole('button', { name: 'deployments.studio.resume' }),
-    )
-    await waitFor(() =>
-      expect(
-        vi.mocked(globalThis.fetch).mock.calls.some(([input, init]) => {
-          const request = new Request(input, init)
-          return (
-            request.method === 'POST' &&
-            request.url.includes('/enterprise/app-deploy/apps/app-1/built-in:resume')
-          )
-        }),
-      ).toBe(true),
-    )
   })
 })

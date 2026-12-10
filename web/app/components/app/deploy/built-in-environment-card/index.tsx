@@ -3,11 +3,12 @@
 import type { WorkflowVersion } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import type { Node } from '@/app/components/workflow/types'
 import { RuntimeState } from '@dify/contracts/enterprise-app-deploy/types.gen'
+import { AlertDialog } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo } from 'react'
+import { memo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getAccessPointHref } from '@/app/components/app/access-point/routes'
 import { BlockEnum, isTriggerNode } from '@/app/components/workflow/types'
@@ -15,8 +16,10 @@ import useTimestamp from '@/hooks/use-timestamp'
 import { ACCESS_POINT_ORDER } from '@/models/app-access-point'
 import { useParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 import { AccessPointIcon } from '../shared/access-point-icon'
+import { PauseConfirmDialogContent } from '../shared/pause-confirm-dialog'
 import { RuntimeStateIndicator } from '../shared/runtime-state'
 import { PausedStateIndicator } from '../shared/suspension-notice'
 import { VersionLabel } from '../shared/version-label'
@@ -43,14 +46,22 @@ export const BuiltInEnvironmentCard = memo(
       }),
     )
     const builtInSuspension = useAtomValue(builtInSuspensionAtom)
+    const pauseTriggerRef = useRef<HTMLButtonElement | null>(null)
+    const pauseSubmittingRef = useRef(false)
+    const [pauseSession, setPauseSession] = useState<{
+      open: boolean
+      appId: string
+      appName: string
+    }>()
     const queryClient = useQueryClient()
     const invalidate = () =>
-      queryClient.invalidateQueries({
-        queryKey: consoleQuery.enterprise.appDeploy.deploymentService.key(),
-      })
+      invalidateQueryKeys(queryClient, [consoleQuery.enterprise.appDeploy.deploymentService.key()])
     const suspend = useMutation(
       consoleQuery.enterprise.appDeploy.deploymentService.suspendBuiltInApp.mutationOptions({
         onSuccess: invalidate,
+        onSettled: () => {
+          pauseSubmittingRef.current = false
+        },
       }),
     )
     const resume = useMutation(
@@ -64,7 +75,17 @@ export const BuiltInEnvironmentCard = memo(
     const handleToggleSuspension = () => {
       const input = { params: { app_id: appId } }
       if (suspended) resume.mutate(input)
-      else suspend.mutate(input)
+      else setPauseSession({ open: true, appId, appName: appDetail.name })
+    }
+    const confirmPause = () => {
+      if (!pauseSession?.open || pauseSubmittingRef.current || suspensionPending) return
+      pauseSubmittingRef.current = true
+      suspend.mutate(
+        { params: { app_id: pauseSession.appId } },
+        {
+          onSuccess: () => setPauseSession((session) => session && { ...session, open: false }),
+        },
+      )
     }
     const publishedNodes = Array.isArray(publishedWorkflow?.graph.nodes)
       ? (publishedWorkflow.graph.nodes as Node[])
@@ -146,6 +167,7 @@ export const BuiltInEnvironmentCard = memo(
               </div>
             </div>
             <Button
+              ref={pauseTriggerRef}
               size="small"
               variant="secondary"
               disabled={suspensionPending}
@@ -185,6 +207,27 @@ export const BuiltInEnvironmentCard = memo(
               : '--'}
           </p>
         </div>
+        <AlertDialog
+          open={pauseSession?.open ?? false}
+          onOpenChange={(open, details) => {
+            if (open) return
+            if (pauseSubmittingRef.current) details.cancel()
+            else setPauseSession((session) => session && { ...session, open: false })
+          }}
+          onOpenChangeComplete={(open) => {
+            if (!open) setPauseSession((session) => (session?.open ? session : undefined))
+          }}
+        >
+          {pauseSession && (
+            <PauseConfirmDialogContent
+              appName={pauseSession.appName}
+              environmentName={t(($) => $['studio.pauseConfirm.builtIn'])}
+              finalFocus={pauseTriggerRef}
+              isPending={suspend.isPending}
+              onConfirm={confirmPause}
+            />
+          )}
+        </AlertDialog>
       </section>
     )
   },

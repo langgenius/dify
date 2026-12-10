@@ -2,7 +2,7 @@ import type { EnvironmentDeployment } from '@dify/contracts/enterprise-app-deplo
 import type { DeploymentDialogRequest, OpenDeploymentDialog } from '../types'
 import type { EnvironmentDeploymentAction } from '../utils/environment-deployment'
 import type { DeploymentVersion } from '../utils/version'
-import type { OpenUndeployDialog } from './types'
+import type { OpenPauseDialog, OpenUndeployDialog } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
@@ -12,6 +12,7 @@ import { Fragment, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
 import { consoleQuery } from '@/service/console'
+import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { getEnvironmentDeploymentActions } from '../utils/environment-deployment'
 import { toDeploymentVersion } from '../utils/version'
 
@@ -90,12 +91,14 @@ export function EnvironmentRowActions({
   latestVersion,
   row,
   onOpenDeployment,
+  onOpenPause,
   onOpenUndeploy,
 }: {
   appId: string
   latestVersion?: DeploymentVersion
   row: EnvironmentDeployment
   onOpenDeployment: OpenDeploymentDialog
+  onOpenPause: OpenPauseDialog
   onOpenUndeploy: OpenUndeployDialog
 }) {
   const { t } = useTranslation(['deployments'])
@@ -107,14 +110,7 @@ export function EnvironmentRowActions({
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null)
   const queryClient = useQueryClient()
   const invalidate = () =>
-    queryClient.invalidateQueries({
-      queryKey: consoleQuery.enterprise.appDeploy.deploymentService.key(),
-    })
-  const suspend = useMutation(
-    consoleQuery.enterprise.appDeploy.deploymentService.suspendDeployment.mutationOptions({
-      onSuccess: invalidate,
-    }),
-  )
+    invalidateQueryKeys(queryClient, [consoleQuery.enterprise.appDeploy.deploymentService.key()])
   const resume = useMutation(
     consoleQuery.enterprise.appDeploy.deploymentService.resumeDeployment.mutationOptions({
       onSuccess: invalidate,
@@ -141,17 +137,13 @@ export function EnvironmentRowActions({
   const primaryAction = actions[0]
   const moreActions = suspended ? actions : actions.slice(1)
   const suspensionDisabled =
-    !workflowId ||
-    suspend.isPending ||
-    resume.isPending ||
-    row.environment.status !== 'ENVIRONMENT_STATUS_READY'
-  const changeSuspension = () => {
+    !workflowId || resume.isPending || row.environment.status !== 'ENVIRONMENT_STATUS_READY'
+  const resumeDeployment = () => {
     if (!workflowId) return
     const input = {
       params: { app_id: appId, environment_id: row.environment.id, workflow_id: workflowId },
     }
-    if (suspended) resume.mutate(input)
-    else suspend.mutate(input)
+    resume.mutate(input)
   }
 
   if (!primaryAction) return null
@@ -166,7 +158,7 @@ export function EnvironmentRowActions({
         focusableWhenDisabled
         className="min-w-0 gap-1 px-2"
         onClick={() =>
-          suspended ? changeSuspension() : handleAction(primaryAction, primaryTriggerRef.current)
+          suspended ? resumeDeployment() : handleAction(primaryAction, primaryTriggerRef.current)
         }
       >
         <span
@@ -200,7 +192,18 @@ export function EnvironmentRowActions({
           {workflowId && !suspended && deployment?.runtimeState !== 'RUNTIME_STATE_UNDEPLOYED' && (
             <MenuItem
               disabled={suspensionDisabled}
-              onClick={changeSuspension}
+              onClick={() => {
+                if (!workflowId) return
+                onOpenPause(
+                  {
+                    appId,
+                    environmentId: row.environment.id,
+                    environmentName: row.environment.display_name,
+                    workflowId,
+                  },
+                  menuTriggerRef.current,
+                )
+              }}
               className="gap-2 px-2"
             >
               <span
