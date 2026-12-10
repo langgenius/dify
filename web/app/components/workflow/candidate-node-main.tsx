@@ -75,15 +75,15 @@ const CandidateNodeMain = ({ candidateNode }: Props) => {
     if (candidateNode.type === CUSTOM_NOTE_NODE) handleNodeSelect(candidateNode.id)
 
     if (candidateNode.data.type === BlockEnum.TriggerWebhook) {
-      handleSyncWorkflowDraft(true, true, {
+      void handleSyncWorkflowDraft(true, true, {
         onSuccess: () => autoGenerateWebhookUrl(candidateNode.id),
       })
     }
 
     if (shouldCreateInlineAgentBinding) {
       workflowStore.getState().setOpenInlineAgentPanelNodeId(candidateNode.id)
-      handleSyncWorkflowDraft(true, true)
-      createInlineAgentBinding(candidateNode.id, {
+      void handleSyncWorkflowDraft(true, true)
+      void createInlineAgentBinding(candidateNode.id, {
         onError: () => {
           const { nodes, setNodes } = collaborativeWorkflow.getState()
           setNodes(nodes.filter((node) => node.id !== candidateNode.id))
@@ -101,7 +101,7 @@ const CandidateNodeMain = ({ candidateNode }: Props) => {
               }
             }),
           )
-          handleSyncWorkflowDraft(true, true)
+          void handleSyncWorkflowDraft(true, true)
         },
       })
       return
@@ -111,7 +111,7 @@ const CandidateNodeMain = ({ candidateNode }: Props) => {
       isAgentV2NodeData(candidateNode.data) ||
       isExternalAgentWorkflowPreviewData(candidateNode.data)
     )
-      handleSyncWorkflowDraft(true, true)
+      void handleSyncWorkflowDraft(true, true)
   })
 
   const handleContextMenu = useEffectEvent((e: MouseEvent) => {

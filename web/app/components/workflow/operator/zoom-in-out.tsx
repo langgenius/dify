@@ -143,7 +143,7 @@ const ZoomInOut = ({
     if (type === ZoomType.zoomTo75) zoomTo(0.75)
     if (type === ZoomType.zoomTo100) zoomTo(1)
     if (type === ZoomType.zoomTo200) zoomTo(2)
-    handleSyncWorkflowDraft()
+    void handleSyncWorkflowDraft()
   }
 
   function selectZoom(type: ZoomType) {
@@ -171,7 +171,7 @@ const ZoomInOut = ({
               e.stopPropagation()
               handleViewportUserInteraction()
               zoomOut()
-              handleSyncWorkflowDraft()
+              void handleSyncWorkflowDraft()
             }}
           >
             <span
@@ -279,7 +279,7 @@ const ZoomInOut = ({
               e.stopPropagation()
               handleViewportUserInteraction()
               zoomIn()
-              handleSyncWorkflowDraft()
+              void handleSyncWorkflowDraft()
             }}
           >
             <span

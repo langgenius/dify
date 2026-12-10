@@ -41,7 +41,7 @@ const useConfig = (id: string, payload: StartNodeType) => {
           ?.vars.find((varItem) => {
             return varItem.name === moreInfo?.payload?.payload?.beforeKey
           })?.id
-        if (varId) deleteInspectVar(id, varId)
+        if (varId) void deleteInspectVar(id, varId)
       }
 
       const newInputs = produce(inputs, (draft) => {
@@ -55,10 +55,14 @@ const useConfig = (id: string, payload: StartNodeType) => {
           [id, inputs.variables[moreInfo.index]!.variable],
           [id, changedVar!.variable],
         )
-        renameInspectVarName(id, inputs.variables[moreInfo.index]!.variable, changedVar!.variable)
+        void renameInspectVarName(
+          id,
+          inputs.variables[moreInfo.index]!.variable,
+          changedVar!.variable,
+        )
       } else if (moreInfo?.payload?.type !== ChangeType.remove) {
         // edit var type
-        deleteNodeInspectorVars(id)
+        void deleteNodeInspectorVars(id)
       }
     },
     [
@@ -81,7 +85,7 @@ const useConfig = (id: string, payload: StartNodeType) => {
     const varId = nodesWithInspectVars
       .find((node) => node.nodeId === id)
       ?.vars.find((variable) => variable.name === removedVar[1])?.id
-    if (varId) deleteInspectVar(id, varId)
+    if (varId) void deleteInspectVar(id, varId)
     setInputs(newInputs)
     removeUsedVarInNodes(removedVar)
     setIsShowRemoveVarConfirm(false)

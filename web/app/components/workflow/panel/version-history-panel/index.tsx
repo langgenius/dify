@@ -130,7 +130,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
   )
 
   const handleNextPage = () => {
-    if (hasNextPage) fetchNextPage()
+    if (hasNextPage) void fetchNextPage()
   }
 
   const handleClose = () => {
@@ -180,7 +180,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
           setDeleteConfirmOpen(true)
           break
         case VersionHistoryContextMenuOptions.copyId:
-          copy(item.id)
+          void copy(item.id)
           toast.success(
             t(($) => $['versionHistory.action.copyIdSuccess'], { ns: 'workflowHistory' }),
           )
@@ -192,7 +192,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
             break
           }
           if (!canImportExportDSL) return
-          handleExportDSL?.(false, item.id)
+          void handleExportDSL?.(false, item.id)
           break
       }
     },
@@ -287,7 +287,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
           t(($) => $['versionHistory.action.restoreSuccess'], { ns: 'workflowHistory' }),
         )
         deleteAllInspectVars()
-        invalidAllLastRun()
+        void invalidAllLastRun()
         await emitRestoreComplete(item, true)
         await emitWorkflowUpdate()
       } catch (error) {
@@ -297,7 +297,7 @@ export const VersionHistoryPanel = ({ latestVersionId }: VersionHistoryPanelProp
         )
         await emitRestoreComplete(item, false, 'restore failed')
       } finally {
-        resetWorkflowVersionHistory()
+        void resetWorkflowVersionHistory()
       }
     },
     [
