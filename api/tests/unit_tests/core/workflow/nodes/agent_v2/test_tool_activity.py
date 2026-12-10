@@ -30,6 +30,7 @@ from core.workflow.nodes.agent_v2 import tool_activity
 from core.workflow.nodes.agent_v2.tool_activity import (
     _TOOL_FIELD_LIMIT,
     ActivityStatus,
+    FinishStatus,
     WorkflowAgentToolActivityProjector,
 )
 
@@ -1101,7 +1102,7 @@ def test_elapsed_time_starts_at_the_early_preview_and_is_not_restamped() -> None
 
 @pytest.mark.parametrize("finish_status", ["failed", "cancelled"])
 def test_elapsed_time_is_recorded_when_finish_closes_unfinished_calls(
-    monkeypatch: pytest.MonkeyPatch, finish_status: Literal["failed", "cancelled"]
+    monkeypatch: pytest.MonkeyPatch, finish_status: FinishStatus
 ) -> None:
     _clock(monkeypatch, 2.0, 2.0004)
     projector = _projector()

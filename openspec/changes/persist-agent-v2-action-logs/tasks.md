@@ -3,6 +3,8 @@
 - [x] Store final call states across attempts and verify buffered and parallel cases.
 - [x] Test configurable byte and count limits, UTF-8 accounting and credential filtering.
 - [x] Check debugger and public response separation.
+- [x] Record terminal elapsed time and provider icons for each call.
+- [x] Mark requests and responses that the field limit or history budget shortened.
 
 ## 2. Review trace details
 
