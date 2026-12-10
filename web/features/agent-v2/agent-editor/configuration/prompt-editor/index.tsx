@@ -6,7 +6,7 @@ import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
 } from 'react'
-import type { AgentPromptCallAgents } from './agent-mentions'
+import type { AgentPromptCallAgents, AgentPromptMentionActions } from './agent-mentions'
 import type { TextRange } from './options'
 import type { SlashMenuCategory, SlashMenuView } from './slash'
 import type { RosterReferenceToken } from '@/app/components/base/prompt-editor/plugins/roster-reference-block/utils'
@@ -319,6 +319,8 @@ const slashMenuViewportPadding = 8
 const slashMenuMainWidth = 200
 const slashMenuSubmenuWidth = 360
 const agentPromptSlashMenuId = 'agent-configure-prompt-slash-menu'
+const promptToolbarActionClassName =
+  'flex shrink-0 items-center gap-px rounded-md py-1 ps-1.25 pe-0.75 system-xs-medium whitespace-nowrap hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid'
 
 const getRangeRect = (range: Range) => {
   const rects = range.getClientRects()
@@ -460,7 +462,7 @@ function AgentPromptSelectionBridge({
 }
 
 export function AgentPromptEditor({ callAgents }: { callAgents?: AgentPromptCallAgents } = {}) {
-  const { t } = useTranslation(['agentV2'])
+  const { t } = useTranslation(['agentV2', 'workflowAgent'])
   const readOnly = useAgentOrchestrateReadOnly()
   const callAgentCandidates = callAgents?.candidates
   const { data: enableSkill } = useQuery(
@@ -509,6 +511,7 @@ export function AgentPromptEditor({ callAgents }: { callAgents?: AgentPromptCall
   const [isSlashMenuOpen, setIsSlashMenuOpen] = useState(false)
   const [isAgentPickerOpen, setIsAgentPickerOpen] = useState(false)
   const agentPickerId = useId()
+  const agentMentionActionsRef = useRef<AgentPromptMentionActions>(null)
   const canMentionAgents = !readOnly && !!callAgents?.onAdd
   const [slashMenuPosition, setSlashMenuPosition] = useState<SlashMenuPosition | null>(null)
   const [selectionRestoreRequest, setSelectionRestoreRequest] =
@@ -1257,6 +1260,7 @@ export function AgentPromptEditor({ callAgents }: { callAgents?: AgentPromptCall
               />
               {!readOnly && callAgents?.onAdd && (
                 <AgentPromptMentions
+                  ref={agentMentionActionsRef}
                   agentId={callAgents.agentId}
                   candidates={callAgents.candidates}
                   onAdd={callAgents.onAdd}
@@ -1275,18 +1279,35 @@ export function AgentPromptEditor({ callAgents }: { callAgents?: AgentPromptCall
                 canMentionAgents && isAgentPickerOpen && 'opacity-100',
               )}
             >
-              <div className="flex min-w-0 items-center gap-3">
+              <div className="flex min-w-0 items-center gap-1">
                 <button
                   type="button"
                   aria-haspopup="dialog"
                   aria-expanded={isSlashMenuOpen}
                   aria-controls={isSlashMenuOpen ? agentPromptSlashMenuId : undefined}
-                  className="flex items-center gap-1 system-xs-medium hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+                  className={promptToolbarActionClassName}
                   onClick={handleInsertSlash}
                 >
                   <span aria-hidden className="i-ri-slash-commands-2 size-3.5" />
-                  {t(($) => $['agentDetail.configure.prompt.insert.label'])}
+                  <span className="px-0.75">
+                    {t(($) => $['agentDetail.configure.prompt.insert.label'])}
+                  </span>
                 </button>
+                {canMentionAgents && (
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-expanded={isAgentPickerOpen}
+                    aria-controls={isAgentPickerOpen ? agentPickerId : undefined}
+                    className={promptToolbarActionClassName}
+                    onClick={() => agentMentionActionsRef.current?.insertMention()}
+                  >
+                    <span aria-hidden className="i-ri-at-line size-3.5" />
+                    <span className="px-0.75">
+                      {t(($) => $['nodes.agent.task.mention'], { ns: 'workflowAgent' })}
+                    </span>
+                  </button>
+                )}
               </div>
               <div className="rounded-sm border border-divider-regular bg-background-default px-1 system-2xs-regular text-text-tertiary">
                 {value.length}

@@ -13,6 +13,7 @@ import agentRoster from '@/i18n/locales/en-US/agent-roster.json'
 import agentV2 from '@/i18n/locales/en-US/agent-v-2.json'
 import common from '@/i18n/locales/en-US/common.json'
 import requestErrors from '@/i18n/locales/en-US/request-errors.json'
+import workflowAgent from '@/i18n/locales/en-US/workflow-agent.json'
 import { consoleQuery } from '@/service/console'
 import {
   createExternalAgentAsset,
@@ -130,7 +131,7 @@ async function setup({
     lng: 'en-US',
     keySeparator: false,
     interpolation: { escapeValue: false },
-    resources: { 'en-US': { agentRoster, agentV2, common, requestErrors } },
+    resources: { 'en-US': { agentRoster, agentV2, common, requestErrors, workflowAgent } },
   })
 
   function ConfigurePanel() {
@@ -215,6 +216,24 @@ it.each(availableAgents)(
     await expect.element(roster.getByText(agent.name, { exact: true })).toBeVisible()
   },
 )
+
+it('opens the picker from Mention and inserts the chosen Agent at the end of Prompt', async () => {
+  const { editor, picker, roster, readPrompt, onAdd } = await setup()
+  await editor.fill('Review today')
+  await userEvent.keyboard('{Home}')
+  await page.getByRole('button', { name: 'Mention', exact: true }).click()
+
+  await expect.element(picker.getByRole('searchbox', { name: 'Search agents' })).toHaveFocus()
+  expect(readPrompt()).toBe('Review today @')
+  await picker.getByRole('button', { name: new RegExp(nativeAgent.name) }).click()
+  await expect.element(picker).not.toBeInTheDocument()
+  await expect.element(editor.getByText(nativeAgent.name, { exact: true })).toBeVisible()
+  await expect.element(roster.getByText(nativeAgent.name, { exact: true })).toBeVisible()
+  await expect
+    .poll(() => readPrompt().trimEnd())
+    .toBe(`Review today ${promptReference(nativeAgent)}`)
+  expect(onAdd).toHaveBeenCalledExactlyOnceWith(nativeAgent.target)
+})
 
 it('marks Prompt references Added and reuses saved Call agents without another save', async () => {
   const { editor, picker, roster, readPrompt, onAdd } = await setup({

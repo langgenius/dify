@@ -3,6 +3,7 @@ import type {
   CallTargetIdentity,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { LexicalEditor, NodeKey } from 'lexical'
+import type { Ref } from 'react'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import {
   Popover,
@@ -17,11 +18,12 @@ import { useAtomValue } from 'jotai'
 import {
   $createTextNode,
   $getNodeByKey,
+  $getRoot,
   $getSelection,
   $isRangeSelection,
   $isTextNode,
 } from 'lexical'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { $createRosterReferenceBlockNode } from '@/app/components/base/prompt-editor/plugins/roster-reference-block/node'
 import { agentComposerPromptAtom } from '@/features/agent-v2/agent-composer/store-modules/prompt'
@@ -35,6 +37,10 @@ export type AgentPromptCallAgents = {
   agentId: string
   candidates: readonly AgentCallCandidateRef[]
   onAdd?: (target: CallTargetIdentity) => Promise<unknown>
+}
+
+export type AgentPromptMentionActions = {
+  insertMention: () => void
 }
 
 type MentionMatch = {
@@ -113,10 +119,12 @@ export function AgentPromptMentions({
   onAdd,
   pickerId,
   onPickerOpenChange,
+  ref,
 }: Omit<AgentPromptCallAgents, 'onAdd'> & {
   onAdd: NonNullable<AgentPromptCallAgents['onAdd']>
   pickerId: string
   onPickerOpenChange: (open: boolean) => void
+  ref?: Ref<AgentPromptMentionActions>
 }) {
   const [editor] = useLexicalComposerContext()
   const { t } = useTranslation(['agentRoster', 'common'])
@@ -137,6 +145,25 @@ export function AgentPromptMentions({
   const restoreFocusRef = useRef(false)
   const connectRequestRef = useRef<{ session: MentionSession; waitingForPicker: boolean }>(
     undefined,
+  )
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      insertMention() {
+        if (!editor.isEditable() || openRef.current || savingRef.current) return
+
+        editor.focus(() => {
+          editor.update(() => {
+            const root = $getRoot()
+            const text = root.getTextContent()
+            const trigger = text && !/\s$/u.test(text) ? ' @' : '@'
+            root.selectEnd().insertText(trigger)
+          })
+        })
+      },
+    }),
+    [editor],
   )
 
   useEffect(() => {
