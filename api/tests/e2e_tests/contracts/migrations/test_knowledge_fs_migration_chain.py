@@ -55,9 +55,9 @@ def test_knowledge_fs_chain_ends_in_the_single_head() -> None:
     auth_merge = scripts.get_revision(END_USER_AUTH_MERGE_REVISION)
     assert auth_merge is not None
     assert auth_merge.down_revision == (BUILDER_MERGE_REVISION, END_USER_AUTH_REVISION)
-    builder_merge = scripts.get_revision(BUILDER_MERGE_REVISION)
-    assert builder_merge is not None
-    assert builder_merge.down_revision == (BUILDER_REVISION, KNOWLEDGE_AGENT_REVISION)
+    knowledge_fs_merge = scripts.get_revision(BUILDER_MERGE_REVISION)
+    assert knowledge_fs_merge is not None
+    assert knowledge_fs_merge.down_revision == (BUILDER_REVISION, KNOWLEDGE_AGENT_REVISION)
     builder = scripts.get_revision(BUILDER_REVISION)
     assert builder is not None
     assert builder.down_revision == BUILDER_MAIN_REVISION

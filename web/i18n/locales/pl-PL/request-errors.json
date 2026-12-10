@@ -127,7 +127,7 @@
   "code.password_mismatch": "Hasła nie są zgodne.",
   "code.pending_invitation_not_found": "Brak oczekującego zaproszenia dla tego adresu e-mail w przestrzeni roboczej.",
   "code.pipeline_not_found": "Nie znaleziono potoku.",
-  "code.provider_configuration_updated": "Konfiguracja kanału została zaktualizowana. Odśwież stronę i spróbuj ponownie.",
+  "code.provider_configuration_updated": "Konfiguracja kanału powiadomień została zaktualizowana. Odśwież stronę i spróbuj ponownie.",
   "code.provider_not_support_speech_to_text": "Dostawca modelu nie obsługuje zamiany mowy na tekst.",
   "code.provider_not_support_text_to_speech": "Dostawca modelu nie obsługuje zamiany tekstu na mowę.",
   "code.provider_quota_exceeded": "Limit hostowanego dostawcy modelu został wyczerpany. Dodaj własne poświadczenia w Ustawienia > Dostawca modelu.",

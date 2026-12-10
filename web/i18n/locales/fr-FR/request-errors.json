@@ -127,7 +127,7 @@
   "code.password_mismatch": "Les mots de passe ne correspondent pas.",
   "code.pending_invitation_not_found": "Aucune invitation en attente pour cette adresse e-mail dans l'espace de travail.",
   "code.pipeline_not_found": "Le pipeline est introuvable.",
-  "code.provider_configuration_updated": "La configuration du canal a été mise à jour. Actualisez la page et réessayez.",
+  "code.provider_configuration_updated": "La configuration du canal de notification a été mise à jour. Actualisez la page et réessayez.",
   "code.provider_not_support_speech_to_text": "Le fournisseur de modèle ne prend pas en charge la reconnaissance vocale.",
   "code.provider_not_support_text_to_speech": "Le fournisseur de modèles ne prend pas en charge la synthèse vocale.",
   "code.provider_quota_exceeded": "Le quota du fournisseur de modèle hébergé est épuisé. Ajoutez vos propres identifiants dans Paramètres > Fournisseur de Modèle.",

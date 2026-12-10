@@ -127,7 +127,7 @@
   "code.password_mismatch": "Mật khẩu không khớp.",
   "code.pending_invitation_not_found": "Không có lời mời đang chờ nào cho email này trong không gian làm việc.",
   "code.pipeline_not_found": "Không tìm thấy pipeline.",
-  "code.provider_configuration_updated": "Cấu hình kênh đã được cập nhật. Hãy làm mới trang và thử lại.",
+  "code.provider_configuration_updated": "Cấu hình kênh thông báo đã được cập nhật. Hãy tải lại trang rồi thử lại.",
   "code.provider_not_support_speech_to_text": "Nhà cung cấp mô hình không hỗ trợ chuyển giọng nói thành văn bản.",
   "code.provider_not_support_text_to_speech": "Nhà cung cấp mô hình không hỗ trợ chuyển văn bản thành giọng nói.",
   "code.provider_quota_exceeded": "Hạn mức của nhà cung cấp mô hình được lưu trữ đã hết. Hãy thêm thông tin xác thực của riêng bạn trong Cài đặt > Nhà cung cấp mô hình.",

@@ -127,7 +127,7 @@
   "code.password_mismatch": "兩次輸入的密碼不一致。",
   "code.pending_invitation_not_found": "此工作空間中沒有這個電子郵件的待處理邀請。",
   "code.pipeline_not_found": "找不到此管道。",
-  "code.provider_configuration_updated": "頻道設定已更新。請重新整理頁面後再試。",
+  "code.provider_configuration_updated": "通知渠道設定已更新。請重新整理頁面後重試。",
   "code.provider_not_support_speech_to_text": "此模型供應商不支援語音轉文字。",
   "code.provider_not_support_text_to_speech": "此模型供應商不支援文字轉語音。",
   "code.provider_quota_exceeded": "託管模型供應商的額度已用完。請在 設定 > 模型供應商 中新增你自己的憑證。",

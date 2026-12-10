@@ -1,6 +1,7 @@
 import type {
   ListContactOptionsResponse,
   ListContactsResponse,
+  WorkspaceMemberContactCountResponse,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { HumanInputV2NodeType } from '../types'
 import type { Node } from '@/app/components/workflow/types'
@@ -18,6 +19,7 @@ import { createChannelsQueryClient } from './channel-fixtures'
 
 const hitlIm = vi.hoisted(() => ({ enabled: true }))
 
+// boundary: Supply workspace contact data without an API server.
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
@@ -28,6 +30,8 @@ vi.mock('@/service/console', async (importOriginal) => {
         ({ data: [], total: 0, page: 1, limit: 1 }) satisfies ListContactsResponse,
       'workspaces.current.humanInput.v2.contactOptions.get': async () =>
         ({ data: [], total: 0, page: 1, limit: 20 }) satisfies ListContactOptionsResponse,
+      'workspaces.current.humanInput.v2.memberContacts.count.get': async () =>
+        ({ total: 0 }) satisfies WorkspaceMemberContactCountResponse,
     }),
   }
 })

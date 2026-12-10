@@ -127,7 +127,7 @@
   "code.password_mismatch": "Die Passwörter stimmen nicht überein.",
   "code.pending_invitation_not_found": "Für diese E-Mail-Adresse gibt es in diesem Arbeitsbereich keine ausstehende Einladung.",
   "code.pipeline_not_found": "Die Pipeline wurde nicht gefunden.",
-  "code.provider_configuration_updated": "Die Kanalkonfiguration wurde aktualisiert. Aktualisieren Sie die Seite und versuchen Sie es erneut.",
+  "code.provider_configuration_updated": "Die Konfiguration des Benachrichtigungskanals wurde aktualisiert. Laden Sie die Seite neu und versuchen Sie es erneut.",
   "code.provider_not_support_speech_to_text": "Der Modellanbieter unterstützt keine Sprache-zu-Text-Funktion.",
   "code.provider_not_support_text_to_speech": "Der Modellanbieter unterstützt keine Text-zu-Sprache-Funktion.",
   "code.provider_quota_exceeded": "Das Kontingent des gehosteten Modellanbieters ist aufgebraucht. Fügen Sie unter Einstellungen > Modellanbieter Ihre eigenen Anmeldedaten hinzu.",

@@ -20,7 +20,7 @@ BUILDER_MIGRATION_PATH = MIGRATIONS_DIR / "versions" / "2026_11_23_1100-430a56d9
 
 
 def resolve_single_head_after_final_merge(scripts: ScriptDirectory) -> tuple[str, list[str]]:
-    """Return ``(head_revision, post_merge_revisions)`` in upgrade order.
+    """Return the single head and the revisions still pending from the final Builder merge.
 
     Enforces two invariants:
     1. The Alembic migration graph has exactly one head.
@@ -34,10 +34,8 @@ def resolve_single_head_after_final_merge(scripts: ScriptDirectory) -> tuple[str
     assert FINAL_MERGE_REVISION in ancestors, (
         f"Single head {head_revision} is not a descendant of {FINAL_MERGE_REVISION}"
     )
-    post_merge = [
-        revision.revision for revision in reversed(list(scripts.iterate_revisions(head_revision, FINAL_MERGE_REVISION)))
-    ]
-    return head_revision, post_merge
+    remaining = scripts.iterate_revisions(head_revision, FINAL_MERGE_REVISION, implicit_base=True)
+    return head_revision, [revision.revision for revision in reversed(list(remaining))]
 
 
 def load_builder_migration() -> ModuleType:

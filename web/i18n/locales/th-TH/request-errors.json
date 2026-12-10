@@ -127,7 +127,7 @@
   "code.password_mismatch": "รหัสผ่านไม่ตรงกัน",
   "code.pending_invitation_not_found": "ไม่มีคำเชิญที่รอดำเนินการสำหรับอีเมลนี้ในพื้นที่ทำงาน",
   "code.pipeline_not_found": "ไม่พบไปป์ไลน์",
-  "code.provider_configuration_updated": "การกำหนดค่าช่องทางได้รับการอัปเดตแล้ว โปรดรีเฟรชหน้าแล้วลองอีกครั้ง",
+  "code.provider_configuration_updated": "อัปเดตการตั้งค่าช่องทางการแจ้งเตือนแล้ว โปรดรีเฟรชหน้าแล้วลองอีกครั้ง",
   "code.provider_not_support_speech_to_text": "ผู้ให้บริการโมเดลไม่รองรับการแปลงคำพูดเป็นข้อความ",
   "code.provider_not_support_text_to_speech": "ผู้ให้บริการโมเดลไม่รองรับการแปลงข้อความเป็นเสียงพูด",
   "code.provider_quota_exceeded": "โควต้าของผู้ให้บริการโมเดลแบบโฮสต์ถูกใช้หมดแล้ว โปรดเพิ่มข้อมูลรับรองของคุณเองใน การตั้งค่า > ผู้ให้บริการโมเดล",

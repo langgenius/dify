@@ -127,7 +127,7 @@
   "code.password_mismatch": "The passwords don't match.",
   "code.pending_invitation_not_found": "There is no pending invitation for this email in the workspace.",
   "code.pipeline_not_found": "The pipeline was not found.",
-  "code.provider_configuration_updated": "The channel configuration was updated. Refresh and try again.",
+  "code.provider_configuration_updated": "The notification channel configuration was updated. Refresh and try again.",
   "code.provider_not_support_speech_to_text": "The model provider doesn't support speech to text.",
   "code.provider_not_support_text_to_speech": "The model provider doesn't support text to speech.",
   "code.provider_quota_exceeded": "The quota for the hosted model provider is used up. Add your own credentials in Settings > Model Provider.",

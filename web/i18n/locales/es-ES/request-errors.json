@@ -127,7 +127,7 @@
   "code.password_mismatch": "Las contraseñas no coinciden.",
   "code.pending_invitation_not_found": "No hay ninguna invitación pendiente para este correo electrónico en el espacio de trabajo.",
   "code.pipeline_not_found": "No se encontró la canalización.",
-  "code.provider_configuration_updated": "La configuración del canal se ha actualizado. Actualiza la página e inténtalo de nuevo.",
+  "code.provider_configuration_updated": "La configuración del canal de notificación se ha actualizado. Recarga la página e inténtalo de nuevo.",
   "code.provider_not_support_speech_to_text": "El proveedor de modelo no admite la conversión de voz a texto.",
   "code.provider_not_support_text_to_speech": "El proveedor de modelos no admite texto a voz.",
   "code.provider_quota_exceeded": "Se agotó la cuota del proveedor de modelo alojado. Añade tus propias credenciales en Configuraciones > Proveedor de Modelo.",

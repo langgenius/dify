@@ -118,8 +118,9 @@ function AccountSettingContent({
     systemFeatures.deployment_edition === 'CLOUD' && !isCurrentWorkspaceDatasetOperator
   const canViewWorkflowLogArchives =
     systemFeatures.deployment_edition === 'CLOUD' && isCurrentWorkspaceManager
+  const canManageChannels = hasPermission(workspacePermissionKeys, 'channel.manage')
   const canViewContactsImPlatform =
-    isCurrentWorkspaceManager &&
+    canManageChannels &&
     featuresQuery.isSuccess &&
     isContactsImPlatformEnabled(selectIMCentrallyManaged(featuresQuery.data))
   const canViewIpPolicies = useAtomValue(canReadNetworkAccessAtom)
@@ -355,12 +356,13 @@ function AccountSettingContent({
                 {/* First-use translations and queries must not suspend the dialog shell. */}
                 <Suspense fallback={<LoadingPlaceholder className="py-10" />}>
                   {deferredMenu === ACCOUNT_SETTING_TAB.MEMBERS && <MembersPage />}
-                  {deferredMenu === ACCOUNT_SETTING_TAB.IM_PLATFORM && (
-                    <ContactsImPlatformAccountSettingPage
-                      canManage={isCurrentWorkspaceManager}
-                      organizationId={currentWorkspace.id}
-                    />
-                  )}
+                  {deferredMenu === ACCOUNT_SETTING_TAB.IM_PLATFORM &&
+                    canViewContactsImPlatform && (
+                      <ContactsImPlatformAccountSettingPage
+                        canManage={canManageChannels}
+                        organizationId={currentWorkspace.id}
+                      />
+                    )}
                   {deferredMenu === ACCOUNT_SETTING_TAB.IP_POLICIES && <IpPoliciesPage />}
                   {deferredMenu === ACCOUNT_SETTING_TAB.ROLES_AND_PERMISSIONS && (
                     <PermissionsPage containerRef={scrollContainerRef} />

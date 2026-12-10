@@ -127,7 +127,7 @@
   "code.password_mismatch": "Le password non corrispondono.",
   "code.pending_invitation_not_found": "Non c'è alcun invito in sospeso per questa email nel workspace.",
   "code.pipeline_not_found": "Pipeline non trovata.",
-  "code.provider_configuration_updated": "La configurazione del canale è stata aggiornata. Aggiorna la pagina e riprova.",
+  "code.provider_configuration_updated": "La configurazione del canale di notifica è stata aggiornata. Aggiorna la pagina e riprova.",
   "code.provider_not_support_speech_to_text": "Il fornitore di modelli non supporta la conversione da voce a testo.",
   "code.provider_not_support_text_to_speech": "Il fornitore di modelli non supporta la sintesi vocale.",
   "code.provider_quota_exceeded": "La quota del fornitore di modelli ospitato è esaurita. Aggiungi le tue credenziali in Impostazioni > Fornitore di Modelli.",
