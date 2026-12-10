@@ -921,6 +921,19 @@ export default interface Resources {
     'toolCallLimit.summary': '{{count}} call / run' | '{{count}} calls / run'
     'toolCallLimit.title': 'Call limit per run'
     'toolCallLimit.used': '{{used}} of {{limit}} call used' | '{{used}} of {{limit}} calls used'
+    'toolCalls.cancelled': 'Tool call was cancelled before its result returned.'
+    'toolCalls.cancelledWithUsage':
+      | 'Tool call was cancelled before its result returned. {{used}} of {{limit}} call used in this run.'
+      | 'Tool call was cancelled before its result returned. {{used}} of {{limit}} calls used in this run.'
+    'toolCalls.duplicate': 'Duplicate tool call. This request was not executed.'
+    'toolCalls.notExecutedCount': '{{count}} not executed' | '{{count}} not executed'
+    'toolCalls.notSaved': 'Too large to save.'
+    'toolCalls.partialHistory': 'Only part of the tool call history was saved.'
+    'toolCalls.stopUnconfirmed': 'Stop unconfirmed'
+    'toolCalls.title': 'Tool Calls'
+    'toolCalls.usedInRun':
+      | '{{used}} of {{limit}} call used in this run'
+      | '{{used}} of {{limit}} calls used in this run'
   }
   app: {
     'accessControlDialog.accessItems.anyone': 'Anyone with the link'

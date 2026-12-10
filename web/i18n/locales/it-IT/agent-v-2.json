@@ -399,5 +399,17 @@
   "toolCallLimit.summary_other": "{{count}} chiamate / esecuzione",
   "toolCallLimit.title": "Limite di chiamate per esecuzione",
   "toolCallLimit.used_one": "{{used}} chiamata utilizzata su {{limit}}",
-  "toolCallLimit.used_other": "{{used}} chiamate utilizzate su {{limit}}"
+  "toolCallLimit.used_other": "{{used}} chiamate utilizzate su {{limit}}",
+  "toolCalls.cancelled": "La chiamata allo strumento è stata annullata prima che restituisse il risultato.",
+  "toolCalls.cancelledWithUsage_one": "La chiamata allo strumento è stata annullata prima che restituisse il risultato. {{used}} di {{limit}} chiamata usata in questa esecuzione.",
+  "toolCalls.cancelledWithUsage_other": "La chiamata allo strumento è stata annullata prima che restituisse il risultato. {{used}} di {{limit}} chiamate usate in questa esecuzione.",
+  "toolCalls.duplicate": "Chiamata allo strumento duplicata. Questa richiesta non è stata eseguita.",
+  "toolCalls.notExecutedCount_one": "{{count}} non eseguita",
+  "toolCalls.notExecutedCount_other": "{{count}} non eseguite",
+  "toolCalls.notSaved": "Troppo grande per essere salvato.",
+  "toolCalls.partialHistory": "È stata salvata solo una parte della cronologia delle chiamate agli strumenti.",
+  "toolCalls.stopUnconfirmed": "Arresto non confermato",
+  "toolCalls.title": "Chiamate agli strumenti",
+  "toolCalls.usedInRun_one": "{{used}} di {{limit}} chiamata usata in questa esecuzione",
+  "toolCalls.usedInRun_other": "{{used}} di {{limit}} chiamate usate in questa esecuzione"
 }

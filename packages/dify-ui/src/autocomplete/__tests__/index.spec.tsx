@@ -22,7 +22,7 @@ import {
   useAutocompleteFilteredItems,
 } from '../index'
 
-function AutocompleteTypeExamples() {
+export function AutocompleteTypeExamples() {
   const filteredItems = useAutocompleteFilteredItems<string>()
 
   // @ts-expect-error internally filtered items are read-only
@@ -30,8 +30,6 @@ function AutocompleteTypeExamples() {
 
   return null
 }
-
-void AutocompleteTypeExamples
 
 const renderWithSafeViewport = (ui: React.ReactNode) =>
   render(<div style={{ minHeight: '100vh', minWidth: '100vw', padding: '240px' }}>{ui}</div>)
