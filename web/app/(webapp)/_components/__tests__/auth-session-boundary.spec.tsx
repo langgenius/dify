@@ -103,6 +103,15 @@ describe('Web App account session boundary', () => {
       </QueryClientProvider>,
     )
 
+  it('mounts children immediately on initial load without a blocking loading placeholder', () => {
+    vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise<Response>(() => {}))
+
+    renderApp()
+
+    expect(screen.getByText('Loading account')).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  })
+
   it('replaces the old account draft and public App data before mounting the next account', async () => {
     const user = userEvent.setup()
     let resolveNextAccount!: (response: Response) => void

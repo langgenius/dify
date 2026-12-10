@@ -19,11 +19,12 @@ const isWebAppSessionQueryKey = (queryKey: readonly unknown[]) =>
     queryKey[1] === 'user-can-access-app' &&
     queryKey[4] === false)
 
-function SessionContent({ children }: PropsWithChildren) {
+function SessionContent({ children, needsReset }: PropsWithChildren<{ needsReset: boolean }>) {
   const queryClient = useQueryClient()
-  const [ready, setReady] = useState(false)
+  const [ready, setReady] = useState(!needsReset)
 
   useEffect(() => {
+    if (!needsReset) return
     let cancelled = false
     const filters = {
       predicate: (query: { queryKey: readonly unknown[] }) =>
@@ -43,7 +44,7 @@ function SessionContent({ children }: PropsWithChildren) {
     return () => {
       cancelled = true
     }
-  }, [queryClient])
+  }, [needsReset, queryClient])
 
   return ready ? children : <LoadingPlaceholder />
 }
@@ -56,11 +57,15 @@ export default function AuthSessionBoundary({ children }: PropsWithChildren) {
     getWebAppAuthSessionSnapshot,
     getServerSession,
   )
+  const [initialSession] = useState(session)
+
   return isWebAppAccountCallback(pathname, params) ? (
     <AccountLoginCallback
       key={`${pathname}:${params.get('redirect_url')}:${params.get('login_code')}`}
     />
   ) : (
-    <SessionContent key={session}>{children}</SessionContent>
+    <SessionContent key={session} needsReset={session !== initialSession}>
+      {children}
+    </SessionContent>
   )
 }

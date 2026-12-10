@@ -70,13 +70,7 @@ const WebAppStoreProvider = ({ children }: PropsWithChildren) => {
     if (accessModeResult?.accessMode) updateWebAppAccessMode(accessModeResult.accessMode)
   }, [accessModeResult, updateWebAppAccessMode, shareCode])
 
-  if (isLoading) {
-    return (
-      <div className="flex size-full items-center justify-center">
-        <LoadingPlaceholder />
-      </div>
-    )
-  }
+  if (isLoading) return <LoadingPlaceholder />
   return <>{children}</>
 }
 export default WebAppStoreProvider
