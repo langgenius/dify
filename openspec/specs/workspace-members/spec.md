@@ -32,7 +32,7 @@ Workspace members SHALL be able to list the full roster or a paginated, filtered
 
 ### Requirement: Enforce member management authorization
 
-Operators SHALL NOT add, update, or remove themselves. Without RBAC, only `owner` and `admin` SHALL manage members; an `admin` SHALL NOT remove an `owner`, direct owner updates SHALL be forbidden, and only the owner SHALL transfer ownership. With RBAC, member add/remove SHALL require `workspace.member.manage`, role update SHALL require `workspace.role.manage`, and direct operations on the RBAC owner SHALL be forbidden.
+Operators SHALL NOT add, update, or remove themselves. Without RBAC, only `owner` and `admin` SHALL manage members; an `admin` SHALL NOT remove an `owner`, direct owner updates SHALL be forbidden, and only the owner SHALL transfer ownership. With RBAC, member add/remove SHALL require workspace member-management permission, role update SHALL require workspace role-management permission, and direct operations on the RBAC owner SHALL be forbidden.
 
 #### Scenario: Self-operation is rejected for member updates and removal
 
@@ -51,7 +51,7 @@ Operators SHALL NOT add, update, or remove themselves. Without RBAC, only `owner
 #### Scenario: EE - RBAC-enabled member management enforces workspace member and role permissions
 
 - **GIVEN** an Enterprise workspace with RBAC enabled
-- **WHEN** a member without `workspace.member.manage` attempts to add or remove a member, a member without `workspace.role.manage` attempts to update a role, or anyone attempts to remove or directly update the RBAC workspace owner
+- **WHEN** a member without workspace member-management permission attempts to add or remove a member, a member without workspace role-management permission attempts to update a role, or anyone attempts to remove or directly update the RBAC workspace owner
 - **THEN** each unauthorized attempt is rejected as forbidden
 - **AND** members holding the required permission may perform the corresponding non-owner operation
 
