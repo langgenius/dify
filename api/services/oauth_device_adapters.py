@@ -20,9 +20,8 @@ from libs.device_flow_security import (
     verify_approval_grant,
 )
 from libs.helper import RateLimiter
-from libs.oauth_bearer import sha256_hex
 from libs.rate_limit import LIMIT_APPROVE_EXT_PER_EMAIL
-from services.authorization_server.contracts import ACCOUNT_ISSUER_SENTINEL
+from services.authorization_server.contracts import ACCOUNT_ISSUER_SENTINEL, sha256_hex
 from services.entities.account_entities import AccountSnapshot
 from services.oauth_device_application_service import (
     ExternalApprovalLimiter,

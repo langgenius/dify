@@ -14,6 +14,7 @@ from configs import dify_config
 from controllers.openapi._catalog import CATALOG_HEADER, current_catalog
 from controllers.openapi._errors import CatalogStale
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.grant_access import CheckGrant
 from controllers.openapi.auth.loaders import load_caller
 from controllers.openapi.auth.personal_access import CheckPersonalAccess
 from controllers.openapi.auth.requirements import (
@@ -107,7 +108,7 @@ class _RequiresCurrentCatalog(Requirement):
 
 
 class AccountPipeline(Pipeline, serves=AccountSubject):
-    fixed = (_RequiresCurrentCatalog(), CheckPersonalAccess(), ResolveCaller())
+    fixed = (_RequiresCurrentCatalog(), CheckPersonalAccess(), CheckGrant(), ResolveCaller())
 
 
 class ResourceAccessPipeline(Pipeline, serves=ResourceAccessSubject):

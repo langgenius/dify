@@ -78,13 +78,13 @@ from controllers.openapi.human_input_form import CheckFormSurface
 from enums import DeploymentEdition
 from enums import WebAppAccessMode as _auth_matrix_WebAppAccessMode
 from extensions.ext_application_services import ApplicationServices
-from libs.oauth_bearer import BearerAuthenticator, ResolvedRow, sha256_hex
 from models import AppMode as _requirements_AppMode
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from models.enums import EndUserType
 from models.model import App, EndUser
 from models.model import AppMode as _auth_matrix_AppMode
 from models.oauth import OAuthAccessToken
+from services.authorization_server.contracts import sha256_hex
 from services.enterprise.enterprise_service import EnterpriseService, WebAppSettings
 from services.enterprise.enterprise_service import WebAppAccessMode as _requirements_WebAppAccessMode
 from services.entities.feature_entities import (
@@ -95,6 +95,7 @@ from services.system_feature_service import SystemFeatureService
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.controllers.openapi.auth._world import (
     APP_ID,
+    BEARER_VERIFIER,
     CLIENT_ID,
     TOKEN_ID,
     account_subject,
@@ -104,6 +105,7 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     make_membership,
     make_tenant,
     never_reached,
+    openapi_verifier,
     persist,
     sso_subject,
     system_features,
@@ -390,9 +392,9 @@ every one of those.
 
 Requests run through the real Flask blueprint with the real router, the real
 pipeline and real database rows. The only substitutions are at process seams the
-router already treats as pluggable: the bound `BearerAuthenticator` (so a token's
-subject kind and scope set are chosen per row), the enterprise HTTP clients, and
-the flask-login mount. The RBAC backend and the enterprise web-app service are
+router already treats as pluggable: the shared bearer check, pointed at the test
+database (so a token's subject kind is chosen per row), the enterprise HTTP clients,
+and the flask-login mount. The RBAC backend and the enterprise web-app service are
 stubbed per row, so those rows pin how *this* code handles each answer they can
 give — never what the real services decide.
 
@@ -2404,26 +2406,6 @@ def _admit_on_mount(*_args: object, **_kwargs: object) -> None:
     raise ImATeapot("admitted")
 
 
-class _MemoryResolver:
-    """Stands in for the DB-backed token resolver.
-
-    Token resolution is an input to the matrix, not part of it, and the shipped
-    resolver compares a timezone-aware expiry against a column SQLite hands back
-    naive.
-    """
-
-    def __init__(self, rows: dict[str, ResolvedRow]) -> None:
-        self._rows = rows
-
-    def resolve(self, token_hash: str) -> ResolvedRow | None:
-        return self._rows.get(token_hash)
-
-
-def _authenticator(rows: dict[str, ResolvedRow]) -> BearerAuthenticator:
-    resolver = _MemoryResolver(rows)
-    return BearerAuthenticator({TokenType.OAUTH_ACCOUNT: resolver, TokenType.OAUTH_EXTERNAL_SSO: resolver})
-
-
 def _system_features(
     *, edition: DeploymentEdition, webapp_auth: bool, license_status: LicenseStatus
 ) -> SystemFeatureModel:
@@ -2525,14 +2507,14 @@ def _run_case(
     scenario: Scenario,
     app: Flask,
     world: World,
-    token_rows: dict[str, ResolvedRow],
+    sessions: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> TestResponse:
     edition = scenario.edition or (
         DeploymentEdition.ENTERPRISE if Trait.ENTERPRISE_ONLY in route.traits else DeploymentEdition.COMMUNITY
     )
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=edition, RBAC_ENABLED=scenario.rbac_enabled)
-    monkeypatch.setattr(oauth_bearer_module, "_authenticator", _authenticator(token_rows))
+    monkeypatch.setattr(BEARER_VERIFIER, lambda: openapi_verifier(sessions))
     if scenario.narrow_scopes:
         # No shipped token can fail `CheckScope`: `dfoa_` carries `Scope.FULL` and
         # `dfoe_` exactly the scopes its routes ask for. Scopes are a constant of
@@ -2906,11 +2888,6 @@ def _operations(document: dict[str, object]) -> Iterator[tuple[tuple[str, str], 
 
 class TestAuthMatrixCases:
     @staticmethod
-    @pytest.fixture
-    def token_rows() -> dict[str, ResolvedRow]:
-        return {}
-
-    @staticmethod
     @pytest.fixture(scope="module")
     def _matrix_app() -> Flask:
         """Register the matrix's unchanging routes once; each case gets a fresh client."""
@@ -2947,7 +2924,7 @@ class TestAuthMatrixCases:
 
     @staticmethod
     @pytest.fixture
-    def world(sqlite_session_factory: sessionmaker[Session], token_rows: dict[str, ResolvedRow]) -> World:
+    def world(sqlite_session_factory: sessionmaker[Session]) -> World:
         """One workspace with an owner, a normal member and an outsider; two apps."""
         built = World(
             workspace_id=str(uuid.uuid4()),
@@ -3001,20 +2978,12 @@ class TestAuthMatrixCases:
         ]
 
         def mint(bearer: Bearer, prefix: str, *, account_id: str | None, email: str) -> None:
-            """Register a bearer with the fake resolver *and* persist the session row it
-            names, so the access service's ownership check has something real to match against.
+            """Persist the device token row a bearer names: admission and the access service's
+            ownership check both read it.
             """
             raw = prefix + uuid.uuid4().hex
             token_id = uuid.uuid4()
             issuer = "dify:account" if account_id else "https://idp.example"
-            token_rows[sha256_hex(raw)] = ResolvedRow(
-                subject_email=email,
-                subject_issuer=issuer,
-                account_id=uuid.UUID(account_id) if account_id else None,
-                client_id="difyctl",
-                token_id=token_id,
-                expires_at=None,
-            )
             row = OAuthAccessToken(
                 token_hash=sha256_hex(raw),
                 prefix=prefix,
@@ -3065,7 +3034,7 @@ class TestAuthMatrixCases:
         expected: Expect,
         matrix_app: Flask,
         world: World,
-        token_rows: dict[str, ResolvedRow],
+        sqlite_session_factory: sessionmaker[Session],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         response = _run_case(
@@ -3073,7 +3042,7 @@ class TestAuthMatrixCases:
             scenario=SCENARIOS[case],
             app=matrix_app,
             world=world,
-            token_rows=token_rows,
+            sessions=sqlite_session_factory,
             monkeypatch=monkeypatch,
         )
 

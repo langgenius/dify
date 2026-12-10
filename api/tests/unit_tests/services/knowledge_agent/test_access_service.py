@@ -12,12 +12,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.oauth_bearer import TokenType
-from libs.oauth_bearer import InvalidBearerError, build_authenticator, sha256_hex
 from models.account import TenantAccountJoin
 from models.knowledge_agent import KnowledgeAgentWorkspaceSetting
 from models.oauth import OAuthAccessToken, OAuthGrant
 from repositories.oauth_access_token_repository import SQLAlchemyOAuthAccessTokenRepository
-from services.authorization_server.contracts import AccessError, ConsentSection
+from services.authorization_server.contracts import AccessError, ConsentSection, sha256_hex
 from services.authorization_server.oauth import OAuthError
 from services.knowledge_agent.access_service import (
     KnowledgeAgentAuthFailure,
@@ -75,15 +74,10 @@ def test_registered_client_signs_in_with_pkce_and_reads_only_its_chosen_bases(wo
         assert row.grant_id == principal.grant_id
 
 
-def test_knowledge_agent_bearers_and_account_bearers_never_cross(
-    world: World, sqlite_session_factory: sessionmaker[Session]
-) -> None:
+def test_knowledge_agent_bearers_and_account_bearers_never_cross(world: World) -> None:
+    """Openapi refusing knowledge bearers is pinned by the openapi admission tests (`test_grant_access`)."""
     tokens = _exchange(world, _authorize(world, client_id=_register(world), spaces=["kb-handbook"]))
-    # The openapi authenticator (difyctl, dfoa_) does not resolve knowledge-agent bearers at all.
-    general = build_authenticator(sqlite_session_factory, world.redis)
-    with pytest.raises(InvalidBearerError):
-        general.authenticate(tokens["access_token"])
-    # And the knowledge MCP endpoint does not accept device-flow account tokens.
+    # The knowledge MCP endpoint does not accept device-flow account tokens.
     assert world.service.authenticate("dfoa_" + secrets.token_urlsafe(32)) == KnowledgeAgentAuthFailure(
         401, "invalid_token"
     )

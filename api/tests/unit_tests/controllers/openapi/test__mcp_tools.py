@@ -46,7 +46,7 @@ from controllers.openapi.human_input_form import OpenApiWorkflowHumanInputFormSu
 from controllers.openapi.transfers import PREPARE_UPLOAD_OP
 from core.mcp import types as mcp_types
 from services.skill_management_service import PublishedSkillArchive, SkillManagementService
-from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
+from tests.unit_tests.controllers.openapi.conftest import ADMITTED_TOKEN, AdmittedWorld
 from tests.unit_tests.controllers.openapi.test_transfers import (
     _HOST,
     TransferWorld,
@@ -318,7 +318,7 @@ def test_each_listed_op_names_the_tool_for_its_effect() -> None:
     assert all(len(tools) == 1 for tools in by_effect.values())
 
 
-_TOKEN = "dfoa_admitted"
+_TOKEN = ADMITTED_TOKEN
 _LATEST = "2025-06-18"
 _OLDER = "2025-03-26"
 

@@ -35,9 +35,9 @@ from controllers.openapi._stream_result import StreamResult
 from controllers.openapi._transfer import FileResult
 from controllers.openapi.jobs import WAIT_JOB_OP
 from extensions.ext_application_services import ApplicationServices
-from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
+from tests.unit_tests.controllers.openapi.conftest import ADMITTED_TOKEN, AdmittedWorld
 
-_BEARER = "Bearer dfoa_admitted"
+_BEARER = f"Bearer {ADMITTED_TOKEN}"
 _TRACE_ID = "trace-mcp-call"
 _OUTER = "outer"
 _CALLER_ADDR = "203.0.113.7"

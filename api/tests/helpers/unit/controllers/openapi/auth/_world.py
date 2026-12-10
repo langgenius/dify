@@ -7,20 +7,41 @@ those models had to be chased through six files.
 
 from __future__ import annotations
 
+import secrets
 import uuid
-from typing import NoReturn
+from dataclasses import replace
+from datetime import timedelta
+from typing import Final, NoReturn, override
+from unittest.mock import patch
 
-from sqlalchemy.orm import Session
+import pytest
+from flask import Flask
+from sqlalchemy.orm import Session, sessionmaker
+from werkzeug.test import TestResponse
 
+import libs.rate_limit as rate_limit_module
 from constants.oauth_bearer import SubjectType, TokenType
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.router import subject_router
+from controllers.openapi.auth.spec import CatalogMeta, EndpointSpec, Kind
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, Subject
 from enums import DeploymentEdition
-from libs.oauth_bearer import AuthContext
-from models import Account, App, Tenant, TenantAccountJoin
+from libs.oauth_bearer import AuthContext, GrantLimits
+from machinery.scope import IdScope
+from models import Account, App, OAuthAccessToken, Tenant, TenantAccountJoin
 from models.account import AccountStatus, TenantAccountRole, TenantStatus
 from models.enums import AppStatus
 from models.model import AppMode, IconType
+from repositories.oauth_token_repository import SQLAlchemyOAuthTokenLookup
+from services.authorization_server.contracts import (
+    ACCOUNT_ISSUER_SENTINEL,
+    BearerVerifier,
+    VerifiedBearer,
+    sha256_hex,
+    utcnow,
+)
+from services.authorization_server.registry import ResourceRegistry
+from services.authorization_server.verify import TokenVerifier
 from services.enterprise.enterprise_service import WebAppSettings
 from services.entities.feature_entities import (
     LicenseStatus,
@@ -28,6 +49,7 @@ from services.entities.feature_entities import (
     SystemFeatureModel,
     WebAppAuthModel,
 )
+from tests.helpers.unit.knowledge_agent import DeploymentSwitch, FakeRedis, openapi_server
 
 APP_ID = "00000000-0000-0000-0000-000000000001"
 TENANT_ID = "00000000-0000-0000-0000-000000000002"
@@ -39,6 +61,11 @@ CLIENT_ID = "openapi-client"
 ACCOUNT_EMAIL = "account@example.com"
 SSO_EMAIL = "user@sso.com"
 SSO_ISSUER = "https://idp.example"
+GRANT_ID = "00000000-0000-0000-0000-000000000007"
+
+# Where openapi admission looks up the shared bearer check.
+BEARER_VERIFIER: Final = "controllers.openapi.auth.grant_access.bearer_verifier"
+MOUNT: Final = "controllers.openapi.auth.pipelines._mount_flask_login"
 
 
 def make_auth(token_type: TokenType, **overrides: object) -> AuthContext:
@@ -55,6 +82,16 @@ def make_auth(token_type: TokenType, **overrides: object) -> AuthContext:
     }
     fields.update(overrides)
     return AuthContext(**fields)  # type: ignore[arg-type]
+
+
+def grant_auth(*, scopes: set[str], tenant_ids: set[str] | None) -> AuthContext:
+    """An account token bound to an OAuth grant of ``scopes``; ``tenant_ids`` None reaches every workspace."""
+    limits = GrantLimits(
+        grant_id=uuid.UUID(GRANT_ID),
+        scopes=frozenset(scopes),
+        tenant_ids=None if tenant_ids is None else frozenset(tenant_ids),
+    )
+    return make_auth(TokenType.OAUTH_ACCOUNT, grant=limits)
 
 
 def account_subject(**overrides: object) -> AccountSubject:
@@ -129,3 +166,130 @@ def webapp_settings(access_mode: str) -> WebAppSettings:
 def never_reached(*_args: object, **_kwargs: object) -> NoReturn:
     """Stand-in for anything a test's own setup says the code under test must not reach."""
     raise AssertionError("reached a call this test's setup says nothing should have made")
+
+
+def unlimited_bearers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Turn the per-token rate limit off; the unit tests have no Redis to count in."""
+    limit = rate_limit_module.LIMIT_BEARER_PER_TOKEN
+    monkeypatch.setattr(
+        rate_limit_module, "LIMIT_BEARER_PER_TOKEN", rate_limit_module.RateLimit(0, limit.window, limit.scopes)
+    )
+
+
+def openapi_verifier(sessions: sessionmaker[Session]) -> BearerVerifier:
+    """The shared bearer check over the test database, with no Redis entries and no MCP server registered.
+
+    Only tokens with no grant (device tokens) pass it, as they do on openapi.
+    """
+    redis = FakeRedis()
+    openapi = openapi_server(redis, switch=DeploymentSwitch())
+    return TokenVerifier(
+        lookup=SQLAlchemyOAuthTokenLookup(session_maker=sessions, redis_client=redis),
+        resources=ResourceRegistry([openapi], default=openapi),
+        ungranted_path=openapi.spec.path,
+    )
+
+
+def seed_token(sessions: sessionmaker[Session], auth: AuthContext, *, token: str | None = None) -> str:
+    """A live device token row matching ``auth``, which must not be grant-bound; returns its bearer.
+
+    ``token`` None mints a random one.
+    """
+    assert auth.grant is None, "a grant-bound token is issued through sign-in"
+    token = token or auth.token_type.prefix + secrets.token_urlsafe(32)
+    row = OAuthAccessToken(
+        subject_email=auth.subject_email or ACCOUNT_EMAIL,
+        client_id=auth.client_id or CLIENT_ID,
+        device_label="laptop",
+        prefix=auth.token_type.prefix,
+        expires_at=auth.expires_at or utcnow() + timedelta(days=1),
+        subject_issuer=auth.subject_issuer or ACCOUNT_ISSUER_SENTINEL,
+        account_id=str(auth.account_id) if auth.account_id else None,
+        token_hash=sha256_hex(token),
+    )
+    row.id = str(auth.token_id)
+    with sessions.begin() as session:
+        session.add(row)
+    return token
+
+
+def admit_for_real(
+    monkeypatch: pytest.MonkeyPatch, sessions: sessionmaker[Session], auth: AuthContext, *, token: str | None = None
+) -> str:
+    """Seed a row for ``auth`` and point openapi admission at the real bearer check; returns the bearer."""
+    unlimited_bearers(monkeypatch)
+    monkeypatch.setattr(BEARER_VERIFIER, lambda: openapi_verifier(sessions))
+    return seed_token(sessions, auth, token=token)
+
+
+class AdmittingVerifier(BearerVerifier):
+    """Verifies any bearer as ``auth``: what the shared check answers for a row and grant matching it."""
+
+    def __init__(self, auth: AuthContext) -> None:
+        self._auth = auth
+
+    @override
+    def verify(self, token: str, *, resource: str) -> VerifiedBearer:
+        auth = self._auth
+        verified = VerifiedBearer(
+            token_type=auth.token_type,
+            token_id=str(auth.token_id),
+            account_id=str(auth.account_id) if auth.account_id else None,
+            subject_email=auth.subject_email,
+            subject_issuer=auth.subject_issuer,
+            client_id=auth.client_id,
+            grant_id=None,
+            scopes=auth.token_type.subject.scopes,
+            tenant_ids=None,
+            expires_at=auth.expires_at,
+        )
+        grant = auth.grant
+        if grant is None:
+            return verified
+        return replace(verified, grant_id=str(grant.grant_id), scopes=grant.scopes, tenant_ids=grant.tenant_ids)
+
+
+PROBE: Final = "/probe"
+_PROBE_SCOPE: Final = "probe_workspace_scope"
+# Replays a read op, so its 401 comes from the operation, not from the MCP route's own admission.
+CALL_READ_OP: Final[dict[str, object]] = {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "tools/call",
+    "params": {"name": "dify_read", "arguments": {"op": "get.workspace", "input": {}}},
+}
+
+
+def mount_probe(app: Flask) -> None:
+    """A view behind the router at ``PROBE``, with and without a ``<workspace_id>``; it records the workspace scope."""
+
+    def probe(*, ctx: Context, workspace_id: str | None = None) -> dict[str, bool]:
+        app.extensions[_PROBE_SCOPE] = ctx.personal_workspace_ids
+        return {"ok": True}
+
+    spec = EndpointSpec(requirements=(), catalog=CatalogMeta(op="test.probe", kind=Kind.OBJECT, summary="probe"))
+    view = subject_router.guard(spec)(probe)
+    methods = ["GET", "POST", "DELETE"]
+    app.add_url_rule(PROBE, "probe", view, methods=methods)
+    app.add_url_rule(f"{PROBE}/<workspace_id>", "probe_in_workspace", view, methods=methods)
+
+
+def call_route(app: Flask, *, auth: AuthContext, method: str, path: str) -> TestResponse:
+    """``method`` on ``path`` with a bearer that admission verifies as ``auth``."""
+    with patch(BEARER_VERIFIER, return_value=AdmittingVerifier(auth)):
+        return app.test_client().open(
+            path, method=method, headers={"Authorization": f"Bearer {auth.token_type.prefix}admitted"}
+        )
+
+
+def call_op(app: Flask, *, auth: AuthContext, method: str, workspace_id: str | None = None) -> TestResponse:
+    """``method`` on the probe, in ``workspace_id`` when given, with ``auth`` admitted."""
+    path = PROBE if workspace_id is None else f"{PROBE}/{workspace_id}"
+    return call_route(app, auth=auth, method=method, path=path)
+
+
+def seen_workspace_scope(app: Flask, *, auth: AuthContext) -> IdScope:
+    """The workspaces a listing on the workspace-less probe would be narrowed to for ``auth``."""
+    response = call_op(app, auth=auth, method="GET")
+    assert response.status_code == 200, response.get_data(as_text=True)
+    return app.extensions[_PROBE_SCOPE]

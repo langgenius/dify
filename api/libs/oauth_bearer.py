@@ -2,41 +2,35 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
-import logging
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from functools import wraps
-from typing import Literal, NotRequired, Protocol
+from typing import Protocol
 
-from pydantic import TypeAdapter
-from sqlalchemy import update
-from sqlalchemy.orm import Session
-from typing_extensions import TypedDict
 from werkzeug.exceptions import ServiceUnavailable
 
 from configs import dify_config
-from constants.oauth_bearer import TOKEN_CACHE_KEY_FMT, Scope, SubjectType, TokenType
-from libs.rate_limit import enforce_bearer_rate_limit
-from models import OAuthAccessToken
-
-logger = logging.getLogger(__name__)
+from constants.oauth_bearer import GRANT_BOUND_SCOPES, TOKEN_CACHE_KEY_FMT, Scope, SubjectType, TokenType
 
 
-# ============================================================================
-# Contract — types, enums, protocols
-# ============================================================================
+@dataclass(frozen=True, slots=True)
+class GrantLimits:
+    """The OAuth grant a bearer is bound to: its consented scopes and the workspaces it reaches."""
+
+    grant_id: uuid.UUID
+    scopes: frozenset[str]
+    # None means every workspace the account belongs to.
+    tenant_ids: frozenset[str] | None
 
 
 @dataclass(frozen=True, slots=True)
 class AuthContext:
     """Per-request identity published via :data:`_auth_ctx_var`. Subject and
     scopes derive from the token type, never from the row, so a corrupt row
-    cannot elevate scope.
+    cannot elevate scope. A token bound to a grant never carries ``Scope.FULL``.
     """
 
     token_type: TokenType
@@ -46,6 +40,8 @@ class AuthContext:
     client_id: str | None
     token_id: uuid.UUID
     expires_at: datetime | None
+    # None means the token is not bound to a grant: `sk-`, `dpat_` and device tokens.
+    grant: GrantLimits | None = None
 
     @property
     def subject_type(self) -> SubjectType:
@@ -53,6 +49,8 @@ class AuthContext:
 
     @property
     def scopes(self) -> frozenset[Scope]:
+        if self.grant is not None:
+            return GRANT_BOUND_SCOPES
         if self.token_type is TokenType.PERSONAL_ACCESS:
             return frozenset()
         return self.token_type.subject.scopes
@@ -77,272 +75,12 @@ def try_get_auth_ctx() -> AuthContext | None:
     return _auth_ctx_var.get(None)
 
 
-class _CachedResolvedRow(TypedDict):
-    subject_email: str | None
-    subject_issuer: str | None
-    account_id: str | None
-    client_id: NotRequired[str | None]
-    token_id: str
-    expires_at: str | None
-    # Required so an entry that does not state its grant binding (the enterprise Go server's, or
-    # one written before grant-bound rows) fails validation and is read as a miss.
-    grant_id: None
-
-
-_RESOLVED_ROW_CACHE_ADAPTER = TypeAdapter(_CachedResolvedRow)
-
-
-@dataclass(frozen=True, slots=True)
-class ResolvedRow:
-    subject_email: str | None
-    subject_issuer: str | None
-    account_id: uuid.UUID | None
-    client_id: str | None
-    token_id: uuid.UUID
-    expires_at: datetime | None
-
-    def to_cache(self) -> _CachedResolvedRow:
-        return {
-            "subject_email": self.subject_email,
-            "subject_issuer": self.subject_issuer,
-            "account_id": str(self.account_id) if self.account_id else None,
-            "client_id": self.client_id,
-            "token_id": str(self.token_id),
-            "expires_at": self.expires_at.isoformat() if self.expires_at else None,
-            "grant_id": None,
-        }
-
-    @classmethod
-    def from_cache(cls, data: _CachedResolvedRow) -> ResolvedRow:
-        return cls(
-            subject_email=data["subject_email"],
-            subject_issuer=data["subject_issuer"],
-            account_id=uuid.UUID(data["account_id"]) if data["account_id"] else None,
-            client_id=data.get("client_id"),
-            token_id=uuid.UUID(data["token_id"]),
-            expires_at=datetime.fromisoformat(data["expires_at"]) if data["expires_at"] else None,
-        )
-
-
-class Resolver(Protocol):
-    def resolve(self, token_hash: str) -> ResolvedRow | None:  # pragma: no cover - contract
-        ...
-
-
-class InvalidBearerError(Exception):
-    """Token missing, unknown prefix, or no live row."""
-
-
-# ============================================================================
-# Authenticator
-# ============================================================================
-
-
-def sha256_hex(token: str) -> str:
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
-
-
-class BearerAuthenticator:
-    def __init__(self, resolvers: Mapping[TokenType, Resolver]) -> None:
-        self._resolvers = resolvers
-
-    def authenticate(self, token: str) -> AuthContext:
-        """Identity + per-token rate limit (single source).
-
-        The openapi auth pipeline is the only caller, so the rate limit fires
-        exactly once per request.
-        """
-        token_type = TokenType.for_token(token)
-        if token_type is None or token_type not in self._resolvers:
-            raise InvalidBearerError("invalid_bearer")
-        token_hash = sha256_hex(token)
-        enforce_bearer_rate_limit(token_hash)
-        row = self._resolvers[token_type].resolve(token_hash)
-        if row is None:
-            raise InvalidBearerError("invalid_bearer")
-        return AuthContext(
-            token_type=token_type,
-            subject_email=row.subject_email,
-            subject_issuer=row.subject_issuer,
-            account_id=row.account_id,
-            client_id=row.client_id,
-            token_id=row.token_id,
-            expires_at=row.expires_at,
-        )
-
-
-# ============================================================================
-# OAuth access token resolver (PAT resolver would be a sibling class)
-# ============================================================================
-
-POSITIVE_TTL_SECONDS = 60
-NEGATIVE_TTL_SECONDS = 10
-AUDIT_OAUTH_EXPIRED = "oauth.token_expired"
-
-
 class _TokenCacheClient(Protocol):
     def delete(self, *names: str | bytes) -> object: ...
 
 
 def invalidate_oauth_token_cache(client: _TokenCacheClient, token_hash: str) -> None:
     client.delete(TOKEN_CACHE_KEY_FMT.format(hash=token_hash))
-
-
-class OAuthAccessTokenResolver:
-    """``for_token_type()`` returns a view scoped to one token type, sharing DB + cache plumbing."""
-
-    def __init__(
-        self,
-        session_factory,
-        redis_client,
-        positive_ttl: int = POSITIVE_TTL_SECONDS,
-        negative_ttl: int = NEGATIVE_TTL_SECONDS,
-    ) -> None:
-        self.session_factory = session_factory
-        self._redis = redis_client
-        self._positive_ttl = positive_ttl
-        self._negative_ttl = negative_ttl
-
-    def for_token_type(self, token_type: TokenType, *, grant_bound: bool = False) -> Resolver:
-        """A view that resolves only rows bound to an OAuth grant, or only rows that are not."""
-        return _TokenTypeResolver(self, token_type, grant_bound=grant_bound)
-
-    def _cache_key(self, token_hash: str) -> str:
-        return TOKEN_CACHE_KEY_FMT.format(hash=token_hash)
-
-    def cache_get(self, token_hash: str) -> ResolvedRow | None | Literal["invalid"]:
-        raw = self._redis.get(self._cache_key(token_hash))
-        if raw is None:
-            return None
-        if raw in ("invalid", b"invalid"):
-            return "invalid"
-        try:
-            data = _RESOLVED_ROW_CACHE_ADAPTER.validate_json(raw, strict=True)
-            return ResolvedRow.from_cache(data)
-        except (ValueError, KeyError):
-            logger.warning("auth:token cache entry malformed; treating as miss")
-            return None
-
-    def cache_set_positive(self, token_hash: str, row: ResolvedRow) -> None:
-        self._redis.setex(
-            self._cache_key(token_hash),
-            self._positive_ttl,
-            json.dumps(row.to_cache()),
-        )
-
-    def cache_set_negative(self, token_hash: str) -> None:
-        self._redis.setex(self._cache_key(token_hash), self._negative_ttl, "invalid")
-
-    def hard_expire(self, session: Session, row_id: uuid.UUID | str, token_hash: str) -> None:
-        """Atomic CAS — only the worker that flips revoked_at emits audit;
-        replays are idempotent.
-        """
-        stmt = (
-            update(OAuthAccessToken)
-            .where(OAuthAccessToken.id == row_id, OAuthAccessToken.revoked_at.is_(None))
-            .values(revoked_at=datetime.now(UTC), token_hash=None)
-        )
-        result = session.execute(stmt)
-        session.commit()
-        if result.rowcount == 1:  # type: ignore
-            logger.warning(
-                "audit: %s token_id=%s",
-                AUDIT_OAUTH_EXPIRED,
-                row_id,
-                extra={"audit": True, "token_id": str(row_id)},
-            )
-        invalidate_oauth_token_cache(self._redis, token_hash)
-        self.cache_set_negative(token_hash)
-
-
-class _TokenTypeResolver:
-    def __init__(self, parent: OAuthAccessTokenResolver, token_type: TokenType, *, grant_bound: bool = False) -> None:
-        self._parent = parent
-        self._token_type = token_type
-        self._grant_bound = grant_bound
-
-    def resolve(self, token_hash: str) -> ResolvedRow | None:
-        # Grant-bound rows are never cached, so their view always reads the database.
-        cached = None if self._grant_bound else self._parent.cache_get(token_hash)
-        if cached == "invalid":
-            return None
-        if cached is not None and not isinstance(cached, str):
-            if not self._matches_subject(cached):
-                return None
-            return cached
-
-        # Flask-SQLAlchemy's scoped_session is request-bound and not a
-        # context manager; use it directly.
-        session = self._parent.session_factory()
-        row = self._load_from_db(session, token_hash)
-        if row is None:
-            self._parent.cache_set_negative(token_hash)
-            return None
-
-        now = datetime.now(UTC)
-        expires_at = row.expires_at
-        # Dialects without zone-aware DATETIME (MySQL, SQLite) return naive values stored in UTC.
-        if expires_at is not None and expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=UTC)
-        if expires_at is not None and expires_at <= now:
-            self._parent.hard_expire(session, row.id, token_hash)
-            return None
-
-        # Valid for the other view, so no negative entry.
-        if (row.grant_id is not None) != self._grant_bound:
-            return None
-
-        if not (self._matches_subject(row) and row.prefix in self._token_type.prefixes):
-            logger.error(
-                "internal_state_invariant: account_id/prefix mismatch token_id=%s prefix=%s",
-                row.id,
-                row.prefix,
-            )
-            return None
-
-        resolved = ResolvedRow(
-            subject_email=row.subject_email,
-            subject_issuer=row.subject_issuer,
-            account_id=uuid.UUID(str(row.account_id)) if row.account_id else None,
-            client_id=row.client_id,
-            token_id=uuid.UUID(str(row.id)),
-            expires_at=expires_at,
-        )
-        if not self._grant_bound:
-            self._parent.cache_set_positive(token_hash, resolved)
-        return resolved
-
-    def _matches_subject(self, row: ResolvedRow | OAuthAccessToken) -> bool:
-        return (row.account_id is not None) == self._token_type.subject.bound_to_account
-
-    def _load_from_db(self, session: Session, token_hash: str) -> OAuthAccessToken | None:
-        return (
-            session.query(OAuthAccessToken)
-            .filter(
-                OAuthAccessToken.token_hash == token_hash,
-                OAuthAccessToken.revoked_at.is_(None),
-            )
-            .one_or_none()
-        )
-
-
-# ============================================================================
-# Decorator — route-level bearer gate
-# ============================================================================
-
-
-_authenticator: BearerAuthenticator | None = None
-
-
-def bind_authenticator(authenticator: BearerAuthenticator) -> None:
-    global _authenticator
-    _authenticator = authenticator
-
-
-def get_authenticator() -> BearerAuthenticator:
-    if _authenticator is None:
-        raise RuntimeError("BearerAuthenticator not bound; call bind_authenticator at startup")
-    return _authenticator
 
 
 def extract_bearer(req) -> str | None:
@@ -360,9 +98,7 @@ def extract_bearer(req) -> str | None:
 
 
 def assert_bearer_feature_enabled() -> None:
-    """503 if ENABLE_OAUTH_BEARER is off: the authenticator is never bound then,
-    so minted tokens would be unusable and guarded routes would 500.
-    """
+    """503 if ENABLE_OAUTH_BEARER is off, so minted tokens are refused as a disabled feature, not a bad bearer."""
     if not dify_config.ENABLE_OAUTH_BEARER:
         raise ServiceUnavailable("bearer_auth_disabled: set ENABLE_OAUTH_BEARER=true to enable")
 
@@ -374,24 +110,3 @@ def bearer_feature_required[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
         return fn(*args, **kwargs)
 
     return inner
-
-
-# ============================================================================
-# Wiring — called once from the app factory
-# ============================================================================
-
-
-def build_authenticator(session_factory, redis_client) -> BearerAuthenticator:
-    oauth = OAuthAccessTokenResolver(session_factory, redis_client)
-    return BearerAuthenticator(
-        {
-            TokenType.OAUTH_ACCOUNT: oauth.for_token_type(TokenType.OAUTH_ACCOUNT),
-            TokenType.OAUTH_EXTERNAL_SSO: oauth.for_token_type(TokenType.OAUTH_EXTERNAL_SSO),
-        }
-    )
-
-
-def build_and_bind(session_factory, redis_client) -> BearerAuthenticator:
-    auth = build_authenticator(session_factory, redis_client)
-    bind_authenticator(auth)
-    return auth

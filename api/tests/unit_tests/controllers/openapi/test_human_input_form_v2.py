@@ -20,7 +20,7 @@ from core.workflow.nodes.human_input_v2.entities import Initiator
 from enums import DeploymentEdition, WebAppAccessMode
 from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import naive_utc_now
-from libs.oauth_bearer import AuthContext, BearerAuthenticator
+from libs.oauth_bearer import AuthContext
 from models import Account, App
 from models.enums import CreatorUserRole, EndUserType, WorkflowRunTriggeredFrom
 from models.human_input_v2 import (
@@ -46,6 +46,7 @@ from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchem
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
 from services.entities.feature_entities import SystemFeatureModel
+from tests.helpers.unit.controllers.openapi.auth._world import seed_token
 from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
 
 
@@ -317,13 +318,11 @@ def test_external_sso_can_only_approve_its_own_initiator_grant(
         token_id=uuid4(),
         expires_at=None,
     )
-    authenticator = BearerAuthenticator({})
-    monkeypatch.setattr(authenticator, "authenticate", lambda _token: token)
-    monkeypatch.setattr("controllers.openapi.auth.router.get_authenticator", lambda: authenticator)
+    headers = {**admitted_bearer.headers, "Authorization": f"Bearer {seed_token(sqlite_session_factory, token)}"}
     url = approval.url(admitted_bearer.app_id)
-    read = admitted_bearer.client.get(url, headers=admitted_bearer.headers)
+    read = admitted_bearer.client.get(url, headers=headers)
     submitted = admitted_bearer.client.post(
-        f"{url}:submit", headers=admitted_bearer.headers, json={"action": "approve", "inputs": {"note": "Accepted"}}
+        f"{url}:submit", headers=headers, json={"action": "approve", "inputs": {"note": "Accepted"}}
     )
     assert (read.status_code, submitted.status_code) == ((200, 200) if original_end_user else (404, 404))
     assert resumed == ([approval.run_id] if original_end_user else [])

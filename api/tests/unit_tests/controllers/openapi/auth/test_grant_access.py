@@ -1,0 +1,213 @@
+"""A grant-bound bearer on openapi: its grant bounds read and write and the workspaces it reaches."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from typing import override
+from unittest.mock import patch
+
+import pytest
+from flask import Flask
+from sqlalchemy.orm import Session, sessionmaker
+
+from app_factory import create_flask_app_with_configs
+from constants.oauth_bearer import GRANT_BOUND_SCOPES, Scope, TokenType
+from controllers.openapi import bp as openapi_bp
+from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
+from extensions.ext_application_services import ApplicationServices
+from machinery.scope import UNRESTRICTED
+from services.authorization_server.contracts import BearerVerifier, InvalidToken, VerifiedBearer
+from tests.helpers.unit.controllers.openapi.auth._world import (
+    BEARER_VERIFIER,
+    CALL_READ_OP,
+    MOUNT,
+    OTHER_TENANT_ID,
+    PROBE,
+    SESSION_ID,
+    TENANT_ID,
+    call_op,
+    call_route,
+    grant_auth,
+    make_account,
+    make_auth,
+    make_membership,
+    make_tenant,
+    mount_probe,
+    persist,
+    seen_workspace_scope,
+    unlimited_bearers,
+)
+from tests.helpers.unit.knowledge_agent import (
+    INITIALIZE,
+    OPENAPI_URL,
+    URLS,
+    DeploymentSwitch,
+    FakeRedis,
+    World,
+    authorize,
+    bearer,
+    exchange,
+    issue_tokens,
+    knowledge_agent_world,
+    openapi_server,
+    register,
+    token_verifier,
+)
+
+
+@pytest.fixture
+def world(sqlite_session_factory: sessionmaker[Session]) -> Iterator[World]:
+    redis = FakeRedis()
+    openapi = openapi_server(redis, switch=DeploymentSwitch())
+    with knowledge_agent_world(sqlite_session_factory, redis, other_resources=[openapi]) as built:
+        yield built
+
+
+@pytest.fixture
+def tokens(world: World) -> dict[str, str]:
+    return issue_tokens(world)
+
+
+@pytest.fixture
+def app(
+    world: World,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    account_application_services: ApplicationServices,
+) -> Flask:
+    """The openapi blueprint and the probe, admitting bearers against the world's database and Redis."""
+    config_overrides(SERVICE_API_URL=URLS.issuer, RBAC_ENABLED=False)
+    persist(sqlite_session, make_account(), make_tenant(), make_tenant(tenant_id=OTHER_TENANT_ID))
+    unlimited_bearers(monkeypatch)
+    monkeypatch.setattr(BEARER_VERIFIER, lambda: token_verifier(world))
+    monkeypatch.setattr(MOUNT, lambda _user: None)
+    monkeypatch.setattr("controllers.openapi.account.application_services", lambda: account_application_services)
+    built = create_flask_app_with_configs()
+    built.config["TESTING"] = True
+    built.register_blueprint(openapi_bp)
+    mount_probe(built)
+    return built
+
+
+@pytest.mark.parametrize(
+    ("scopes", "method", "status"),
+    [
+        ({"openapi:read"}, "GET", 200),
+        ({"openapi:read"}, "POST", 403),
+        ({"openapi:read"}, "DELETE", 403),
+        ({"openapi:read", "openapi:write"}, "DELETE", 200),
+        ({"openapi:write"}, "GET", 200),
+    ],
+)
+def test_a_grant_runs_the_ops_its_scopes_allow(app: Flask, scopes: set[str], method: str, status: int) -> None:
+    response = call_op(app, auth=grant_auth(scopes=scopes, tenant_ids=None), method=method)
+    assert response.status_code == status
+    if status == 403:
+        assert 'error="insufficient_scope"' in response.headers["WWW-Authenticate"]
+        assert 'scope="openapi:write"' in response.headers["WWW-Authenticate"]
+
+
+def test_a_workspace_grant_is_refused_another_workspace_and_sees_only_its_own(app: Flask) -> None:
+    auth = grant_auth(scopes={"openapi:read"}, tenant_ids={TENANT_ID})
+    assert call_op(app, auth=auth, method="GET", workspace_id=OTHER_TENANT_ID).status_code == 403
+    assert call_op(app, auth=auth, method="GET", workspace_id=TENANT_ID).status_code == 200
+    assert seen_workspace_scope(app, auth=auth) == frozenset({TENANT_ID})
+
+
+def test_a_grant_never_reaches_a_full_only_route_and_a_device_token_does(app: Flask) -> None:
+    path = f"/openapi/v1/account/sessions/{SESSION_ID}"
+    granted = call_route(
+        app, auth=grant_auth(scopes={"openapi:read", "openapi:write"}, tenant_ids=None), method="DELETE", path=path
+    )
+    assert granted.status_code == 403
+    assert "WWW-Authenticate" not in granted.headers  # CheckScope(FULL), not CheckGrant
+    assert call_route(app, auth=make_auth(TokenType.OAUTH_ACCOUNT), method="DELETE", path=path).status_code == 404
+
+
+def test_a_device_token_is_not_narrowed(app: Flask) -> None:
+    assert seen_workspace_scope(app, auth=make_auth(TokenType.OAUTH_ACCOUNT)) is UNRESTRICTED
+
+
+def test_a_grant_that_reaches_every_workspace_reaches_only_the_accounts_own(
+    app: Flask, sqlite_session: Session
+) -> None:
+    """Reaching every workspace means every membership of the account, never a workspace it is not in."""
+    persist(sqlite_session, make_membership())
+    auth = grant_auth(scopes={"openapi:read"}, tenant_ids=None)
+    listed = call_route(app, auth=auth, method="GET", path="/openapi/v1/workspaces")
+    assert [row["id"] for row in listed.get_json()["data"]] == [TENANT_ID]
+    foreign = f"/openapi/v1/workspaces/{OTHER_TENANT_ID}/members"
+    assert call_route(app, auth=auth, method="GET", path=foreign).status_code == 404
+
+
+def test_a_signed_in_token_is_admitted_only_through_its_grant(app: Flask, tokens: dict[str, str]) -> None:
+    headers = {**bearer(tokens["openapi_dfoa"]), CATALOG_HEADER: catalog_for(app)[1]}
+    assert app.test_client().get(PROBE, headers=headers).status_code == 200
+    assert app.test_client().delete(PROBE, headers=headers).status_code == 403
+
+
+@pytest.mark.parametrize(("chosen", "status"), [(["openapi:read", "openapi:write"], 200), (["openapi:read"], 403)])
+def test_consenting_to_write_is_what_lets_a_signed_in_token_write(
+    app: Flask, world: World, chosen: list[str], status: int
+) -> None:
+    flow = authorize(world, client_id=register(world, "Cursor"), resource=OPENAPI_URL, scopes=chosen)
+    token = exchange(world, flow)["access_token"]
+    response = app.test_client().delete(PROBE, headers=bearer(token))
+    assert response.status_code == status
+    if status == 403:
+        assert 'error="insufficient_scope"' in response.headers["WWW-Authenticate"]
+
+
+def test_a_signed_in_token_reaches_only_the_workspace_it_was_granted(app: Flask, world: World) -> None:
+    token = exchange(world, authorize(world, client_id=register(world, "Cursor"), resource=OPENAPI_URL))["access_token"]
+    assert app.test_client().get(f"{PROBE}/{world.tenant}", headers=bearer(token)).status_code == 200
+    assert app.test_client().get(f"{PROBE}/{TENANT_ID}", headers=bearer(token)).status_code == 403
+
+
+@pytest.mark.parametrize("token_of", ["knowledge_dfoa", "knowledge_dfok", "refresh_dfor"])
+def test_a_knowledge_token_is_401_on_every_openapi_route(app: Flask, tokens: dict[str, str], token_of: str) -> None:
+    assert app.test_client().get(PROBE, headers=bearer(tokens[token_of])).status_code == 401
+
+
+@pytest.mark.parametrize("body", [INITIALIZE, CALL_READ_OP])
+def test_the_mcp_endpoint_challenges_with_its_own_metadata(
+    app: Flask, tokens: dict[str, str], body: dict[str, object]
+) -> None:
+    response = app.test_client().post("/openapi/v1/mcp", json=body, headers=bearer(tokens["knowledge_dfoa"]))
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"].startswith(
+        'Bearer resource_metadata="https://dify.test/.well-known/oauth-protected-resource/openapi/v1/mcp", '
+        'scope="openapi:read"'
+    )
+
+
+def test_grant_bound_scopes_are_every_route_scope_and_never_the_umbrella_or_a_grant_scope() -> None:
+    assert Scope.FULL not in GRANT_BOUND_SCOPES
+    assert GRANT_BOUND_SCOPES.isdisjoint({Scope.OPENAPI_READ, Scope.OPENAPI_WRITE, Scope.KNOWLEDGE_READ})
+    assert grant_auth(scopes={"openapi:read", "openapi:write"}, tenant_ids=None).scopes == GRANT_BOUND_SCOPES
+
+
+class _RecordingVerifier(BearerVerifier):
+    def __init__(self, steps: list[str]) -> None:
+        self._steps = steps
+
+    @override
+    def verify(self, token: str, *, resource: str) -> VerifiedBearer:
+        self._steps.append("verify")
+        raise InvalidToken
+
+
+@pytest.mark.parametrize(
+    ("token", "steps"), [("dfoa_revoked", ["limit", "verify"]), ("zzz_unknown", [])], ids=["known", "unknown"]
+)
+def test_a_known_bearer_is_counted_against_its_limit_before_it_is_verified(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, token: str, steps: list[str]
+) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr(
+        "controllers.openapi.auth.grant_access.enforce_bearer_rate_limit", lambda _hash: seen.append("limit")
+    )
+    with patch(BEARER_VERIFIER, return_value=_RecordingVerifier(seen)):
+        assert app.test_client().get(PROBE, headers=bearer(token)).status_code == 401
+    assert seen == steps

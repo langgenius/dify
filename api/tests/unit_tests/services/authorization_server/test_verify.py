@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import secrets
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
 
-from constants.oauth_bearer import TOKEN_CACHE_KEY_FMT, SubjectType
-from services.authorization_server.contracts import BearerVerifier, InvalidToken, sha256_hex
+from constants.oauth_bearer import TOKEN_CACHE_KEY_FMT, SubjectType, TokenType
+from models.oauth import OAuthAccessToken
+from services.authorization_server.contracts import BearerVerifier, InvalidToken, sha256_hex, utcnow
 from tests.helpers.unit.knowledge_agent import World, revoke_form
 
 
@@ -96,3 +99,25 @@ def test_a_grant_token_never_leaves_a_positive_cache_entry(
     verifier.verify(tokens["knowledge_dfoa"], resource="/openapi/v1/mcp/knowledge")
     for token_of in ("openapi_dfoa", "knowledge_dfoa"):
         assert world.redis.get(TOKEN_CACHE_KEY_FMT.format(hash=sha256_hex(tokens[token_of]))) is None
+
+
+@pytest.mark.parametrize("token_type", [TokenType.OAUTH_ACCOUNT, TokenType.OAUTH_EXTERNAL_SSO])
+def test_a_row_whose_account_binding_disagrees_with_its_type_is_refused(
+    verifier: BearerVerifier, world: World, token_type: TokenType
+) -> None:
+    token = token_type.prefix + secrets.token_urlsafe(32)
+    with world.sessions.begin() as session:
+        session.add(
+            OAuthAccessToken(
+                subject_email="m@acme.test",
+                client_id="difyctl",
+                device_label="laptop",
+                prefix=token_type.prefix,
+                expires_at=utcnow() + timedelta(days=1),
+                subject_issuer="https://idp.example.test",
+                account_id=None if token_type.subject.bound_to_account else world.member,
+                token_hash=sha256_hex(token),
+            )
+        )
+    with pytest.raises(InvalidToken):
+        verifier.verify(token, resource="/openapi/v1/mcp")

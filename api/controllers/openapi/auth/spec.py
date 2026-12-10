@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from constants.oauth_bearer import TokenType
+from constants.oauth_bearer import Scope, TokenType
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.openapi.auth.requirements import Requirement
 from enums import DeploymentEdition
@@ -38,18 +38,21 @@ class Effect(StrEnum):
 
     Each member owns the HTTP methods that imply it; an op overrides that default
     through `endpoint(effect=...)` when its method understates what it does.
+    `scope` is the grant scope an MCP sign-in needs to run an op of this effect.
     """
 
     methods: frozenset[str]
+    scope: Scope
 
-    READ = ("read", frozenset({"GET"}))
-    WRITE = ("write", frozenset({"POST", "PUT", "PATCH"}))
-    DESTRUCTIVE = ("destructive", frozenset({"DELETE"}))
+    READ = ("read", frozenset({"GET"}), Scope.OPENAPI_READ)
+    WRITE = ("write", frozenset({"POST", "PUT", "PATCH"}), Scope.OPENAPI_WRITE)
+    DESTRUCTIVE = ("destructive", frozenset({"DELETE"}), Scope.OPENAPI_WRITE)
 
-    def __new__(cls, value: str, methods: frozenset[str]) -> Effect:
+    def __new__(cls, value: str, methods: frozenset[str], scope: Scope) -> Effect:
         obj = str.__new__(cls, value)
         obj._value_ = value
         obj.methods = methods
+        obj.scope = scope
         return obj
 
     @classmethod
@@ -70,7 +73,7 @@ class Example:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CatalogMeta:
-    """What the catalog (`_catalog.py`) says about a route; the router never reads it.
+    """What the catalog (`_catalog.py`) says about a route; the router reads only its effect.
 
     `internal` hides the op from the CLI's default listing; `deprecated` marks it
     as kept for compatibility only. `effect` overrides the effect the op's HTTP
@@ -88,6 +91,10 @@ class CatalogMeta:
     deprecated: bool = False
     effect: Effect | None = None
     examples: tuple[Example, ...] = ()
+
+    def effect_for(self, method: str) -> Effect:
+        """The effect of running the op with ``method``: the declared override, else what the method implies."""
+        return self.effect or Effect.for_method(method)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

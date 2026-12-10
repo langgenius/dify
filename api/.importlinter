@@ -192,7 +192,6 @@ ignore_imports =
     libs.login -> models
     libs.login -> models.model
     libs.login -> extensions.ext_login
-    libs.oauth_bearer -> models
     libs.rsa -> extensions.ext_storage
     libs.workspace_permission -> services.enterprise.enterprise_service
     services.app_generate_service -> controllers.console.app.workflow

@@ -26,6 +26,17 @@ class Scope(StrEnum):
     KNOWLEDGE_READ = "knowledge:read"
 
 
+# What a token bound to an OAuth grant carries on openapi: every per-route scope, never the `FULL`
+# umbrella, and not the grant scopes themselves, which `CheckGrant` reads off the grant. A new
+# `Scope` member joins it unless it is added to this exclusion.
+GRANT_BOUND_SCOPES: Final[frozenset[Scope]] = frozenset(Scope) - {
+    Scope.FULL,
+    Scope.OPENAPI_READ,
+    Scope.OPENAPI_WRITE,
+    Scope.KNOWLEDGE_READ,
+}
+
+
 class SubjectType(StrEnum):
     # Annotation-only names are not members; they declare what `__new__` attaches.
     scopes: frozenset[Scope]
@@ -56,20 +67,25 @@ class TokenType(StrEnum):
 
     prefix: str
     subject: SubjectType
+    # Whether the type's rows live in `oauth_access_tokens`.
+    oauth_stored: bool
     # Older prefixes still accepted for this type but never issued again.
     aliases: tuple[str, ...]
 
-    RESOURCE_ACCESS = ("resource_access", "sk-", SubjectType.RESOURCE_ACCESS)
-    PERSONAL_ACCESS = ("personal_access", "dpat_", SubjectType.ACCOUNT)
+    RESOURCE_ACCESS = ("resource_access", "sk-", SubjectType.RESOURCE_ACCESS, False)
+    PERSONAL_ACCESS = ("personal_access", "dpat_", SubjectType.ACCOUNT, False)
     # Device-flow and MCP sign-in tokens alike; the row's grant_id says whether an OAuth grant applies.
-    OAUTH_ACCOUNT = ("oauth_account", "dfoa_", SubjectType.ACCOUNT, ("dfok_",))
-    OAUTH_EXTERNAL_SSO = ("oauth_external_sso", "dfoe_", SubjectType.EXTERNAL_SSO)
+    OAUTH_ACCOUNT = ("oauth_account", "dfoa_", SubjectType.ACCOUNT, True, ("dfok_",))
+    OAUTH_EXTERNAL_SSO = ("oauth_external_sso", "dfoe_", SubjectType.EXTERNAL_SSO, True)
 
-    def __new__(cls, value: str, prefix: str, subject: SubjectType, aliases: tuple[str, ...] = ()) -> TokenType:
+    def __new__(
+        cls, value: str, prefix: str, subject: SubjectType, oauth_stored: bool, aliases: tuple[str, ...] = ()
+    ) -> TokenType:
         obj = str.__new__(cls, value)
         obj._value_ = value
         obj.prefix = prefix
         obj.subject = subject
+        obj.oauth_stored = oauth_stored
         obj.aliases = aliases
         return obj
 

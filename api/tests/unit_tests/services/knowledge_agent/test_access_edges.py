@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from constants.oauth_bearer import TOKEN_CACHE_KEY_FMT
 from core.helper.ssrf_proxy import ResponseTooLargeError
-from libs.oauth_bearer import ResolvedRow
 from models.account import Tenant
 from models.knowledge_agent import KnowledgeAgentGrantSpace
 from models.oauth import OAuthAccessToken, OAuthGrant, OAuthRefreshToken
@@ -442,15 +441,16 @@ def test_a_rotated_access_token_is_refused_even_if_its_cache_entry_comes_back(
     assert old_key not in redis.values
     rotated = _refresh(world, tokens, client_id)
     # What a concurrent request that read the row just before the rotation committed would leave behind.
-    stale = ResolvedRow(
-        subject_email=None,
-        subject_issuer="dify:account",
-        account_id=uuid.UUID(world.member),
-        client_id=client_id,
-        token_id=uuid.uuid4(),
-        expires_at=None,
-    )
-    redis.setex(old_key, 60, json.dumps(stale.to_cache()))
+    stale = {
+        "subject_email": None,
+        "subject_issuer": "dify:account",
+        "account_id": world.member,
+        "client_id": client_id,
+        "token_id": str(uuid.uuid4()),
+        "expires_at": None,
+        "grant_id": None,
+    }
+    redis.setex(old_key, 60, json.dumps(stale))
     assert world.service.authenticate(tokens["access_token"]) == INVALID
     assert isinstance(world.service.authenticate(rotated["access_token"]), KnowledgeAgentPrincipal)
     # Revocation still applies at once, cached bearer or not.

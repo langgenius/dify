@@ -19,9 +19,6 @@ from services.authorization_server.registry import ProtectedResource, ResourceRe
 
 logger = logging.getLogger(__name__)
 
-# The token types whose rows live in ``oauth_access_tokens``.
-_STORED_TOKEN_TYPES = frozenset({TokenType.OAUTH_ACCOUNT, TokenType.OAUTH_EXTERNAL_SSO})
-
 
 class TokenVerifier(BearerVerifier):
     """Checks a bearer against its stored row and the server it was sent to.
@@ -59,7 +56,7 @@ def _stored_token_type(token: str) -> TokenType:
     token_type = TokenType.for_token(token)
     if token_type is None:
         raise InvalidToken
-    if token_type not in _STORED_TOKEN_TYPES:
+    if not token_type.oauth_stored:
         raise InvalidToken
     return token_type
 

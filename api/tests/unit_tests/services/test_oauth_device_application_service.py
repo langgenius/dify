@@ -8,9 +8,8 @@ from unittest.mock import create_autospec, patch
 import pytest
 
 from constants.oauth_bearer import TokenType
-from libs.oauth_bearer import sha256_hex
 from machinery.context import RequestContext
-from services.authorization_server.contracts import ACCOUNT_ISSUER_SENTINEL
+from services.authorization_server.contracts import ACCOUNT_ISSUER_SENTINEL, sha256_hex
 from services.entities.account_entities import AccountSnapshot
 from services.oauth_device_adapters import OAuthDeviceTokenIssuanceGateway
 from services.oauth_device_application_service import (
