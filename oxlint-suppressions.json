@@ -855,11 +855,6 @@
       "count": 2
     }
   },
-  "web/app/components/base/auto-height-textarea/__tests__/index.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/app/components/base/carousel/index.tsx": {
     "react/button-has-type": {
       "count": 3
@@ -1510,11 +1505,6 @@
       "count": 15
     }
   },
-  "web/app/components/base/icon-picker/__tests__/image-input.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/app/components/base/image-gallery/index.tsx": {
     "react/no-array-index-key": {
       "count": 1
@@ -1523,11 +1513,6 @@
   "web/app/components/base/image-uploader/__tests__/hooks.spec.ts": {
     "typescript/no-floating-promises": {
       "count": 5
-    }
-  },
-  "web/app/components/base/image-uploader/__tests__/image-preview-actions.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
     }
   },
   "web/app/components/base/image-uploader/image-list.tsx": {
@@ -1860,11 +1845,6 @@
       "count": 4
     }
   },
-  "web/app/components/base/prompt-log-modal/__tests__/index.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/app/components/base/prompt-log-modal/card.tsx": {
     "react/no-array-index-key": {
       "count": 1
@@ -1872,11 +1852,6 @@
   },
   "web/app/components/base/svg-gallery/index.tsx": {
     "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/tag-input/__tests__/index.browser.spec.tsx": {
-    "react/button-has-type": {
       "count": 1
     }
   },
@@ -2257,11 +2232,6 @@
       "count": 3
     }
   },
-  "web/app/components/datasets/documents/create-from-pipeline/process-documents/__tests__/form.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/documents/create-from-pipeline/process-documents/form.tsx": {
     "react/no-children-prop": {
       "count": 1
@@ -2575,11 +2545,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/metadata/metadata-dataset/__tests__/create-metadata-modal.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/metadata/metadata-dataset/dataset-metadata-drawer.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
@@ -2738,11 +2703,6 @@
   "web/app/components/goto-anything/search-session.tsx": {
     "react/preserve-manual-memoization": {
       "count": 3
-    }
-  },
-  "web/app/components/header/account-menu/__tests__/focus.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
     }
   },
   "web/app/components/header/account-menu/compliance.tsx": {
@@ -3131,11 +3091,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/card/base/__tests__/card-icon.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/install-plugin/hooks.ts": {
     "typescript/no-explicit-any": {
       "count": 4
@@ -3169,11 +3124,6 @@
       "count": 2
     },
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/install-plugin/install-from-github/__tests__/background-update.browser.spec.tsx": {
-    "react/button-has-type": {
       "count": 1
     }
   },
@@ -3602,11 +3552,6 @@
       "count": 3
     }
   },
-  "web/app/components/plugins/reference-setting-modal/auto-update-setting/__tests__/tool-picker.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/types.ts": {
     "typescript/no-explicit-any": {
       "count": 8
@@ -3637,11 +3582,6 @@
   },
   "web/app/components/rag-pipeline/components/export-confirm-modal.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/rag-pipeline/components/panel/input-field/editor/form/__tests__/show-all-settings.spec.tsx": {
-    "react/button-has-type": {
       "count": 1
     }
   },
