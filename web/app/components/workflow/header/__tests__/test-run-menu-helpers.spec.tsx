@@ -23,7 +23,9 @@ describe('test-run-menu helpers', () => {
 
     rerender(
       <SingleOptionTrigger runSoleOption={runSoleOption}>
-        <button onClick={originalOnClick}>Child trigger</button>
+        <button type="button" onClick={originalOnClick}>
+          Child trigger
+        </button>
       </SingleOptionTrigger>,
     )
 
@@ -34,6 +36,7 @@ describe('test-run-menu helpers', () => {
     rerender(
       <SingleOptionTrigger runSoleOption={runSoleOption}>
         <button
+          type="button"
           onClick={(event) => {
             event.preventDefault()
             originalOnClick()

@@ -112,7 +112,9 @@ it('opens the real menu with the page shortcut, ignores repeats and inputs, and 
     <>
       <RunMode />
       <input aria-label="Prompt" />
-      <button onKeyDown={(event) => event.preventDefault()}>Local control</button>
+      <button type="button" onKeyDown={(event) => event.preventDefault()}>
+        Local control
+      </button>
     </>,
   )
   await user.keyboard('{Alt>}{r>3/}{/Alt}')

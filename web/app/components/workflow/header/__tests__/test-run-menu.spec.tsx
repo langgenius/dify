@@ -28,7 +28,9 @@ describe('TestRunMenu', () => {
         }}
         onSelect={onSelect}
       >
-        <button onClick={originalOnClick}>Run now</button>
+        <button type="button" onClick={originalOnClick}>
+          Run now
+        </button>
       </TestRunMenu>,
     )
 
@@ -47,7 +49,9 @@ describe('TestRunMenu', () => {
 
       return (
         <>
-          <button onClick={() => ref.current?.toggle()}>Toggle via ref</button>
+          <button type="button" onClick={() => ref.current?.toggle()}>
+            Toggle via ref
+          </button>
           <TestRunMenu
             ref={ref}
             options={{
@@ -63,7 +67,7 @@ describe('TestRunMenu', () => {
             }}
             onSelect={onSelect}
           >
-            <button>Open menu</button>
+            <button type="button">Open menu</button>
           </TestRunMenu>
         </>
       )
@@ -90,7 +94,7 @@ describe('TestRunMenu', () => {
         }}
         onSelect={onSelect}
       >
-        <button>Open menu</button>
+        <button type="button">Open menu</button>
       </TestRunMenu>,
     )
     await user.click(screen.getByRole('button', { name: 'Open menu' }))
@@ -118,7 +122,7 @@ describe('TestRunMenu', () => {
         }}
         onSelect={vi.fn()}
       >
-        <button>Open menu</button>
+        <button type="button">Open menu</button>
       </TestRunMenu>,
     )
 
