@@ -16,7 +16,7 @@ export const InvitationLink = ({ value }: IInvitationLinkProps) => {
 
   const copyHandle = useCallback(() => {
     // No prefix is needed here because the backend has already processed it
-    copy(`${!value.url.startsWith('http') ? window.location.origin : ''}${value.url}`)
+    void copy(`${!value.url.startsWith('http') ? window.location.origin : ''}${value.url}`)
     setIsCopied(true)
   }, [value])
 

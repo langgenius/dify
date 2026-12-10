@@ -101,7 +101,7 @@ export function ApiBasedExtensionSelector({ value, onChange }: ApiBasedExtension
                       className="flex items-center border-none bg-transparent p-0 text-xs text-text-accent"
                       onClick={() => {
                         setOpen(false)
-                        setSettingsDestination('custom-endpoint')
+                        void setSettingsDestination('custom-endpoint')
                       }}
                     >
                       {t(($) => $['apiBasedExtension.selector.manage'], { ns: 'common' })}

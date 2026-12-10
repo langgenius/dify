@@ -166,7 +166,7 @@ function RenameDatasetForm({
       className="contents"
       onSubmit={(event) => {
         event.preventDefault()
-        onConfirm()
+        void onConfirm()
       }}
     >
       <DialogHeader>

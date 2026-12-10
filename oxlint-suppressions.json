@@ -2067,9 +2067,6 @@
     "typescript/no-explicit-any": {
       "count": 1
     },
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -2123,11 +2120,6 @@
       "count": 1
     },
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/documents/detail/batch-modal/csv-uploader.tsx": {
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },
@@ -2259,9 +2251,6 @@
     },
     "react/preserve-manual-memoization": {
       "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/datasets/documents/detail/settings/pipeline-settings/index.tsx": {
@@ -2322,9 +2311,6 @@
     }
   },
   "web/app/components/datasets/extra-info/api-access/card.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -2371,11 +2357,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/list/datasets.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/list/index.tsx": {
     "dify/feature-boundary": {
       "count": 4
@@ -2409,11 +2390,6 @@
   "web/app/components/datasets/metadata/metadata-document/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/app/components/datasets/rename-modal/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/datasets/settings/form/hooks/use-form-state.ts": {
@@ -2580,9 +2556,6 @@
   "web/app/components/header/account-setting/api-based-extension-page/selector.tsx": {
     "eslint-react/use-state": {
       "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/header/account-setting/data-source-page-new/card.tsx": {
@@ -2635,11 +2608,6 @@
   },
   "web/app/components/header/account-setting/members-page/index.tsx": {
     "dify/feature-boundary": {
-      "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/members-page/invitation-results-content/invitation-link.tsx": {
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },

@@ -67,7 +67,7 @@ const DocumentSettings = ({ datasetId, documentId }: DocumentSettingsProps) => {
   const { indexingTechnique, dataset } = useDatasetDetailContext()
   const { data: embeddingsDefaultModel } = useDefaultModel(ModelTypeEnum.textEmbedding)
   const handleOpenAccountSetting = useCallback(() => {
-    setSettingsDestination('provider')
+    void setSettingsDestination('provider')
   }, [setSettingsDestination])
 
   const saveHandler = () => {

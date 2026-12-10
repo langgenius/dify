@@ -49,7 +49,7 @@ const Card = ({ apiEnabled }: CardProps) => {
       const { result } = await updateDatasetServiceApiStatus({
         params: { dataset_id: datasetId ?? '', status: state ? 'enable' : 'disable' },
       })
-      if (result === 'success') mutateDatasetRes?.()
+      if (result === 'success') void mutateDatasetRes?.()
     },
     [datasetId, updateDatasetServiceApiStatus, mutateDatasetRes],
   )

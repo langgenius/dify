@@ -66,7 +66,7 @@ const Options = ({ variables, step, runDisabled, onSubmit }: OptionsProps) => {
       onSubmit={(e) => {
         e.preventDefault()
         e.stopPropagation()
-        form.handleSubmit()
+        void form.handleSubmit()
       }}
     >
       <div className="flex items-center gap-x-1 px-4 py-2">

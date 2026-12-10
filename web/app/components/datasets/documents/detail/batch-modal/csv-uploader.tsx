@@ -95,7 +95,7 @@ const CSVUploader = ({ file, updateFile }: Props) => {
         progress: -1,
       }
       updateFile(newFile)
-      uploadFile(newFile)
+      void uploadFile(newFile)
     },
     [updateFile, uploadFile],
   )
