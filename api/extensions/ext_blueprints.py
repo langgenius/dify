@@ -146,7 +146,7 @@ def init_app(app: DifyApp):
 
     app.register_blueprint(inner_api_bp)
     app.register_blueprint(mcp_bp)
-    # OAuth discovery for the knowledge MCP endpoint lives at the API root (`/.well-known/...`).
+    # OAuth discovery for the MCP servers lives at the API root (`/.well-known/...`).
     app.register_blueprint(well_known_bp)
 
     # Register trigger blueprint with CORS for webhook calls

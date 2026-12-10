@@ -110,12 +110,19 @@ class AuthorizationWorkspace:
 
 
 @dataclass(frozen=True, slots=True)
+class AuthorizationResource:
+    path: str
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
 class ConsentRequest:
     """What the consent page shows for a valid authorization request."""
 
     agent_access_enabled: bool
     blocked_knowledge_base_ids: tuple[str, ...]
     client: AuthorizationClient
+    resource: AuthorizationResource
     scopes: tuple[str, ...]
     workspace: AuthorizationWorkspace
 

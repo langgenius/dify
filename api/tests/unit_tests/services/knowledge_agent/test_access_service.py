@@ -20,11 +20,11 @@ from repositories.oauth_access_token_repository import SQLAlchemyOAuthAccessToke
 from services.authorization_server.contracts import AccessError
 from services.authorization_server.oauth import OAuthError
 from services.knowledge_agent.access_service import (
-    KnowledgeAgentAccessService,
     KnowledgeAgentAuthFailure,
     KnowledgeAgentPrincipal,
 )
-from tests.helpers.unit.knowledge_agent import CALLBACK, SETTINGS, URLS, World, knowledge_agent_world
+from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
+from tests.helpers.unit.knowledge_agent import CALLBACK, MCP_URL, URLS, World, knowledge_agent_world
 from tests.helpers.unit.knowledge_agent import authorize as _authorize
 from tests.helpers.unit.knowledge_agent import exchange as _exchange
 from tests.helpers.unit.knowledge_agent import pkce as _pkce
@@ -42,11 +42,13 @@ def world(sqlite_session_factory: sessionmaker[Session]) -> Iterator[World]:
         yield built
 
 
-def test_discovery_documents_advertise_pkce_metadata_documents_and_the_resource() -> None:
-    resource = KnowledgeAgentAccessService.protected_resource_metadata(URLS)
-    assert resource["resource"] == URLS.resource
+def test_discovery_documents_advertise_pkce_metadata_documents_and_the_resource(world: World) -> None:
+    resource = world.authorization.resource_metadata(KNOWLEDGE_RESOURCE.path, URLS)
+    assert resource is not None
+    assert resource["resource"] == MCP_URL
     assert resource["authorization_servers"] == [URLS.issuer]
-    server = KnowledgeAgentAccessService.authorization_server_metadata(URLS, SETTINGS)
+    server = world.authorization.server_metadata(URLS)
+    assert server is not None
     assert server["code_challenge_methods_supported"] == ["S256"]
     assert server["client_id_metadata_document_supported"] is True
     assert server["token_endpoint_auth_methods_supported"] == ["none"]
@@ -98,7 +100,7 @@ def test_pkce_resource_and_redirect_are_enforced(world: World) -> None:
     client_id = _register(world)
     flow = _authorize(world, client_id=client_id, spaces=["kb-handbook"])
     with pytest.raises(OAuthError, match="PKCE"):
-        world.service.exchange_token(
+        world.authorization.exchange_token(
             {
                 **{"grant_type": "authorization_code", "client_id": client_id, "code": flow["code"]},
                 "code_verifier": "x" * 43,
@@ -153,7 +155,7 @@ def test_a_replayed_code_revokes_what_the_first_exchange_issued(world: World) ->
 def test_refresh_tokens_rotate_and_reuse_ends_the_connection(world: World) -> None:
     client_id = _register(world)
     tokens = _exchange(world, _authorize(world, client_id=client_id, spaces=["kb-handbook"]))
-    rotated = world.service.exchange_token(
+    rotated = world.authorization.exchange_token(
         {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id}, URLS
     )
     assert rotated["refresh_token"] != tokens["refresh_token"]
@@ -161,7 +163,7 @@ def test_refresh_tokens_rotate_and_reuse_ends_the_connection(world: World) -> No
     assert world.service.authenticate(tokens["access_token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
     assert isinstance(world.service.authenticate(rotated["access_token"]), KnowledgeAgentPrincipal)
     with pytest.raises(OAuthError, match="already used"):
-        world.service.exchange_token(
+        world.authorization.exchange_token(
             {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id}, URLS
         )
     assert world.service.authenticate(rotated["access_token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
@@ -169,9 +171,9 @@ def test_refresh_tokens_rotate_and_reuse_ends_the_connection(world: World) -> No
 
 def test_revocation_endpoint_ends_the_connection(world: World) -> None:
     tokens = _exchange(world, _authorize(world, client_id=_register(world), spaces=["kb-handbook"]))
-    world.service.revoke_token({"token": tokens["refresh_token"]})
+    world.authorization.revoke_token({"token": tokens["refresh_token"]})
     assert world.service.authenticate(tokens["access_token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
-    world.service.revoke_token({"token": "unknown"})  # unknown tokens are fine (RFC 7009)
+    world.authorization.revoke_token({"token": "unknown"})  # unknown tokens are fine (RFC 7009)
 
 
 def test_revoking_the_row_from_the_account_session_list_ends_the_connection(
@@ -186,7 +188,7 @@ def test_revoking_the_row_from_the_account_session_list_ends_the_connection(
     revoked = repository.revoke(account_id=world.member, token_id=sessions[0].id, revoked_at=datetime.now(UTC))
     assert revoked.owned
     with pytest.raises(OAuthError):
-        world.service.exchange_token(
+        world.authorization.exchange_token(
             {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id}, URLS
         )
 
@@ -217,7 +219,7 @@ def test_client_metadata_documents_are_fetched_and_validated(world: World) -> No
         )
     assert error.value.code == "invalid_client"
     with pytest.raises(OAuthError) as bad:
-        world.service.register_client({"redirect_uris": ["http://evil.example/cb"]}, ip_address="10.0.0.9")
+        world.authorization.register_client({"redirect_uris": ["http://evil.example/cb"]}, ip_address="10.0.0.9")
     assert bad.value.error == "invalid_redirect_uri"
 
 
@@ -307,7 +309,7 @@ def test_connections_can_change_their_bases_and_reconnecting_replaces_the_old_on
     )
     assert sorted(updated["knowledge_base_ids"]) == ["kb-finance", "kb-handbook"]
     mine = world.grants.list_mine(account_id=world.member, tenant_id=world.tenant, urls=URLS)
-    assert mine["mcp_url"] == URLS.resource
+    assert mine["mcp_url"] == MCP_URL
     assert [grant["client_name"] for grant in mine["grants"]] == ["Claude Code"]
     with world.sessions() as session:
         assert session.scalar(select(OAuthGrant).where(OAuthGrant.revoked_at.is_(None))) is not None

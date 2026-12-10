@@ -16,7 +16,7 @@ from core.helper.ssrf_proxy import ResponseTooLargeError
 from models.account import Tenant
 from models.knowledge_agent import KnowledgeAgentGrantSpace
 from models.oauth import OAuthAccessToken, OAuthGrant, OAuthRefreshToken
-from services import knowledge_agent
+from services import mcp_authorization
 from services.authorization_server.authorization import CODE_REPLAY_MEMORY_SECONDS
 from services.authorization_server.clients import (
     CLIENT_METADATA_MAX_BYTES,
@@ -96,35 +96,35 @@ def _personal_token(world: World, name: str = "CI") -> tuple[str, str]:
 def test_client_registration_is_rate_limited_per_address_for_an_hour(world: World) -> None:
     body = {"client_name": "Agent", "redirect_uris": ["http://127.0.0.1/callback"]}
     for _ in range(SETTINGS.client_registrations_per_ip_per_hour):
-        world.service.register_client(body, ip_address="10.0.0.7")
+        world.authorization.register_client(body, ip_address="10.0.0.7")
     with pytest.raises(OAuthError) as refused:
-        world.service.register_client(body, ip_address="10.0.0.7")
+        world.authorization.register_client(body, ip_address="10.0.0.7")
     assert refused.value.error == "slow_down"
     assert refused.value.status == 429
     # The window is opened by the first registration and is one hour long.
     assert DCR_RATE_WINDOW_SECONDS == 3600
     assert world.redis.expiries["authorization_server:dcr:10.0.0.7"] == DCR_RATE_WINDOW_SECONDS
     # Another address, and callers without one, have their own counters.
-    world.service.register_client(body, ip_address="10.0.0.8")
-    world.service.register_client(body, ip_address=None)
+    world.authorization.register_client(body, ip_address="10.0.0.8")
+    world.authorization.register_client(body, ip_address=None)
     assert world.redis.values["authorization_server:dcr:unknown"] == 1
     assert world.redis.expiries["authorization_server:dcr:unknown"] == DCR_RATE_WINDOW_SECONDS
 
 
 def test_the_rate_window_is_not_extended_by_later_registrations(world: World) -> None:
     body = {"redirect_uris": ["http://127.0.0.1/callback"]}
-    world.service.register_client(body, ip_address="10.0.0.7")
+    world.authorization.register_client(body, ip_address="10.0.0.7")
     world.redis.expiries["authorization_server:dcr:10.0.0.7"] = 12  # time has passed
-    world.service.register_client(body, ip_address="10.0.0.7")
+    world.authorization.register_client(body, ip_address="10.0.0.7")
     assert world.redis.expiries["authorization_server:dcr:10.0.0.7"] == 12
 
 
 def test_refused_registrations_still_count_against_the_limit(world: World) -> None:
     for _ in range(SETTINGS.client_registrations_per_ip_per_hour):
         with pytest.raises(OAuthError, match="redirect_uris"):
-            world.service.register_client({"redirect_uris": []}, ip_address="10.0.0.7")
+            world.authorization.register_client({"redirect_uris": []}, ip_address="10.0.0.7")
     with pytest.raises(OAuthError) as refused:
-        world.service.register_client({"redirect_uris": ["http://127.0.0.1/callback"]}, ip_address="10.0.0.7")
+        world.authorization.register_client({"redirect_uris": ["http://127.0.0.1/callback"]}, ip_address="10.0.0.7")
     assert refused.value.error == "slow_down"
 
 
@@ -144,10 +144,10 @@ def test_a_rate_counter_never_exists_without_an_expiry(sqlite_session_factory: s
     with knowledge_agent_world(sqlite_session_factory, redis) as world:
         # The limit is reached within the very first window, and refusals keep counting.
         for _ in range(SETTINGS.client_registrations_per_ip_per_hour):
-            world.service.register_client(body, ip_address="10.0.0.7")
+            world.authorization.register_client(body, ip_address="10.0.0.7")
         for _ in range(3):
             with pytest.raises(OAuthError) as refused:
-                world.service.register_client(body, ip_address="10.0.0.7")
+                world.authorization.register_client(body, ip_address="10.0.0.7")
             assert refused.value.retry_after == DCR_RATE_WINDOW_SECONDS
         assert redis.ttl("authorization_server:dcr:10.0.0.7") == DCR_RATE_WINDOW_SECONDS
         assert redis.ttl("authorization_server:dcr-global") == DCR_RATE_WINDOW_SECONDS
@@ -155,7 +155,7 @@ def test_a_rate_counter_never_exists_without_an_expiry(sqlite_session_factory: s
         assert redis.values["authorization_server:dcr-global"] == SETTINGS.client_registrations_per_ip_per_hour
         # Once the window lapses the address registers again, in a new window.
         redis.lapse("authorization_server:dcr:10.0.0.7")
-        world.service.register_client(body, ip_address="10.0.0.7")
+        world.authorization.register_client(body, ip_address="10.0.0.7")
         assert redis.values["authorization_server:dcr:10.0.0.7"] == 1
         assert redis.ttl("authorization_server:dcr:10.0.0.7") == DCR_RATE_WINDOW_SECONDS
 
@@ -166,13 +166,13 @@ def test_a_counter_left_without_an_expiry_is_given_one_and_reports_the_time_left
     world.redis.values["authorization_server:dcr:10.0.0.7"] = SETTINGS.client_registrations_per_ip_per_hour
     assert world.redis.ttl("authorization_server:dcr:10.0.0.7") == -1
     with pytest.raises(OAuthError) as refused:
-        world.service.register_client(body, ip_address="10.0.0.7")
+        world.authorization.register_client(body, ip_address="10.0.0.7")
     assert refused.value.retry_after == DCR_RATE_WINDOW_SECONDS
     assert world.redis.ttl("authorization_server:dcr:10.0.0.7") == DCR_RATE_WINDOW_SECONDS
     # Later refusals report what is left of the window rather than a full hour.
     world.redis.expiries["authorization_server:dcr:10.0.0.7"] = 90
     with pytest.raises(OAuthError) as refused:
-        world.service.register_client(body, ip_address="10.0.0.7")
+        world.authorization.register_client(body, ip_address="10.0.0.7")
     assert refused.value.retry_after == 90
     assert world.redis.ttl("authorization_server:dcr:10.0.0.7") == 90
 
@@ -181,17 +181,17 @@ def test_registration_stops_deployment_wide_at_the_hourly_ceiling_whatever_the_a
     body = {"redirect_uris": ["http://127.0.0.1/callback"]}
     # Every address stays far below its own limit.
     for index in range(SETTINGS.client_registrations_per_hour):
-        world.service.register_client(body, ip_address=f"10.{index // 250}.{index % 250}.1")
+        world.authorization.register_client(body, ip_address=f"10.{index // 250}.{index % 250}.1")
     world.redis.expiries["authorization_server:dcr-global"] = 1200  # twenty minutes of the window remain
     with pytest.raises(OAuthError) as refused:
-        world.service.register_client(body, ip_address="192.0.2.1")
+        world.authorization.register_client(body, ip_address="192.0.2.1")
     assert refused.value.error == "temporarily_unavailable"
     assert refused.value.status == 429
     assert refused.value.retry_after == 1200
     assert "try again later" in refused.value.description
     # The ceiling lifts with its window; per-address counters are untouched by it.
     world.redis.lapse("authorization_server:dcr-global")
-    world.service.register_client(body, ip_address="192.0.2.1")
+    world.authorization.register_client(body, ip_address="192.0.2.1")
     assert world.redis.values["authorization_server:dcr-global"] == 1
 
 
@@ -233,7 +233,7 @@ def test_a_second_redemption_is_refused_and_revokes_the_grant_and_its_tokens(wor
         assert row.token_hash is None
         assert row.revoked_at is not None
     with pytest.raises(OAuthError, match="refresh token is invalid"):
-        world.service.exchange_token(
+        world.authorization.exchange_token(
             {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id}, URLS
         )
 
@@ -280,7 +280,7 @@ def test_a_failed_redemption_burns_the_code_without_leaving_a_replay_marker(worl
     client_id = register(world)
     flow = authorize(world, client_id=client_id, spaces=["kb-handbook"])
     with pytest.raises(OAuthError, match="PKCE"):
-        world.service.exchange_token({**code_form(flow), "code_verifier": "x" * 43}, URLS)
+        world.authorization.exchange_token({**code_form(flow), "code_verifier": "x" * 43}, URLS)
     with pytest.raises(OAuthError) as retry:
         exchange(world, flow)
     assert retry.value.description == "The authorization code is invalid or expired"
@@ -424,7 +424,7 @@ def test_a_connection_revoked_while_its_bases_are_being_checked_is_not_written_t
 
 
 def _refresh(world: World, tokens: dict[str, str], client_id: str) -> dict[str, str]:
-    return world.service.exchange_token(
+    return world.authorization.exchange_token(
         {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id}, URLS
     )
 
@@ -445,7 +445,7 @@ def test_a_rotated_access_token_is_refused_even_if_its_cache_entry_comes_back(
     assert world.service.authenticate(tokens["access_token"]) == INVALID
     assert isinstance(world.service.authenticate(rotated["access_token"]), KnowledgeAgentPrincipal)
     # Revocation still applies at once, cached bearer or not.
-    world.service.revoke_token({"token": rotated["refresh_token"]})
+    world.authorization.revoke_token({"token": rotated["refresh_token"]})
     assert world.service.authenticate(rotated["access_token"]) == INVALID
 
 
@@ -496,7 +496,7 @@ def test_refreshing_requires_the_client_to_name_itself(world: World) -> None:
     ]
     for form in absent:
         with pytest.raises(OAuthError) as missing:
-            world.service.exchange_token(form, URLS)
+            world.authorization.exchange_token(form, URLS)
         assert (missing.value.error, missing.value.status) == ("invalid_request", 400)
     with pytest.raises(OAuthError) as other:
         _refresh(world, tokens, register(world, "Another client"))
@@ -532,16 +532,16 @@ def test_an_oversized_client_metadata_document_is_refused_without_being_read_to_
         requests.append({"method": method, "url": url, **kwargs})
         return httpx.Response(200, stream=body)
 
-    monkeypatch.setattr(knowledge_agent.ssrf_proxy, "make_request", make_request)
+    monkeypatch.setattr(mcp_authorization.ssrf_proxy, "make_request", make_request)
     with pytest.raises(ResponseTooLargeError):
-        knowledge_agent.fetch_client_metadata("https://agent.example/client.json")
+        mcp_authorization.fetch_client_metadata("https://agent.example/client.json")
     assert body.served <= CLIENT_METADATA_MAX_BYTES // body.size + 1
     assert requests[0]["stream_response"] is True
     assert requests[0]["follow_redirects"] is False
 
     small = httpx.Response(200, content=b'{"client_id": "x"}')
-    monkeypatch.setattr(knowledge_agent.ssrf_proxy, "make_request", lambda *_args, **_kwargs: small)
-    assert knowledge_agent.fetch_client_metadata("https://agent.example/client.json") == (200, b'{"client_id": "x"}')
+    monkeypatch.setattr(mcp_authorization.ssrf_proxy, "make_request", lambda *_args, **_kwargs: small)
+    assert mcp_authorization.fetch_client_metadata("https://agent.example/client.json") == (200, b'{"client_id": "x"}')
 
 
 def test_a_metadata_document_that_cannot_be_bounded_is_an_invalid_client(

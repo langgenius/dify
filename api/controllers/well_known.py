@@ -1,4 +1,4 @@
-"""Root-level OAuth discovery for the knowledge MCP endpoint (RFC 9728 and RFC 8414).
+"""Root-level OAuth discovery for the deployment's MCP servers (RFC 9728 and RFC 8414).
 
 MCP clients look these up at the API origin's root, so they cannot live under a blueprint prefix.
 
@@ -10,46 +10,39 @@ one is derived from the request's ``Host`` header (no public URL configured), th
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from flask import Blueprint, Response, request
 
-from configs import dify_config
-from services.knowledge_agent import (
-    KnowledgeAgentAccessService,
-    authorization_server_settings,
-    knowledge_agent_urls,
-    knowledge_agent_urls_configured,
-)
+from services.knowledge_agent.oauth import RESOURCE_PATH
+from services.mcp_authorization import authorization_urls, authorization_urls_configured, mcp_authorization_server
 
 bp = Blueprint("well_known", __name__)
 
 
-def _metadata(body: dict) -> Response:
+def _metadata(body: dict[str, Any] | None) -> Response:
+    if body is None:
+        return Response(json.dumps({"error": "not_found"}), status=404, mimetype="application/json")
     response = Response(json.dumps(body), status=200, mimetype="application/json")
-    response.headers["Cache-Control"] = "public, max-age=3600" if knowledge_agent_urls_configured() else "no-store"
+    response.headers["Cache-Control"] = "public, max-age=3600" if authorization_urls_configured() else "no-store"
     # Browser-based MCP inspectors read discovery documents cross-origin; they carry no secrets.
     response.headers["Access-Control-Allow-Origin"] = "*"
     return response
 
 
-def _not_found() -> Response:
-    return Response(json.dumps({"error": "not_found"}), status=404, mimetype="application/json")
+@bp.get("/.well-known/oauth-protected-resource/<path:resource_path>")
+def oauth_protected_resource(resource_path: str) -> Response:
+    return _metadata(
+        mcp_authorization_server().resource_metadata(f"/{resource_path}", authorization_urls(request.host_url))
+    )
 
 
 @bp.get("/.well-known/oauth-protected-resource")
-@bp.get("/.well-known/oauth-protected-resource/mcp/knowledge")
-def oauth_protected_resource() -> Response:
-    if not dify_config.KNOWLEDGE_AGENT_ACCESS_ENABLED:
-        return _not_found()
-    return _metadata(KnowledgeAgentAccessService.protected_resource_metadata(knowledge_agent_urls(request.host_url)))
+def oauth_protected_resource_root() -> Response:
+    """The knowledge server's RFC 9728 document, which clients have saved at the root; 404 while it is off."""
+    return _metadata(mcp_authorization_server().resource_metadata(RESOURCE_PATH, authorization_urls(request.host_url)))
 
 
 @bp.get("/.well-known/oauth-authorization-server")
 def oauth_authorization_server() -> Response:
-    if not dify_config.KNOWLEDGE_AGENT_ACCESS_ENABLED:
-        return _not_found()
-    return _metadata(
-        KnowledgeAgentAccessService.authorization_server_metadata(
-            knowledge_agent_urls(request.host_url), authorization_server_settings()
-        )
-    )
+    return _metadata(mcp_authorization_server().server_metadata(authorization_urls(request.host_url)))

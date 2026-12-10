@@ -13,8 +13,8 @@ from models.oauth import OAuthRefreshToken
 from services.authorization_server.clients import ClientRegistry
 from services.authorization_server.contracts import AccessError, aware
 from services.authorization_server.oauth import OAuthError
-from services.knowledge_agent import authorization_server_settings
 from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
+from services.mcp_authorization import authorization_server_settings
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     SETTINGS,
@@ -52,7 +52,9 @@ def test_with_registration_off_no_client_registers_or_signs_in_by_registration(
             "invalid_client",
             "Unknown client",
         )
-        assert "registration_endpoint" not in world.service.authorization_server_metadata(URLS, settings)
+        metadata = world.authorization.server_metadata(URLS)
+        assert metadata is not None
+        assert "registration_endpoint" not in metadata
 
 
 def test_a_metadata_url_of_an_unlisted_host_is_refused_before_it_is_fetched(
@@ -89,12 +91,12 @@ def test_registration_limits_follow_the_configuration(
     )
     body = {"redirect_uris": [CALLBACK]}
     with knowledge_agent_world(sqlite_session_factory, settings=authorization_server_settings()) as world:
-        world.service.register_client(body, ip_address="10.0.0.1")
+        world.authorization.register_client(body, ip_address="10.0.0.1")
         with pytest.raises(OAuthError, match="Too many client registrations"):
-            world.service.register_client(body, ip_address="10.0.0.1")
-        world.service.register_client(body, ip_address="10.0.0.2")
+            world.authorization.register_client(body, ip_address="10.0.0.1")
+        world.authorization.register_client(body, ip_address="10.0.0.2")
         with pytest.raises(OAuthError, match="temporarily unavailable"):
-            world.service.register_client(body, ip_address="10.0.0.3")
+            world.authorization.register_client(body, ip_address="10.0.0.3")
 
 
 def test_a_sign_in_lasts_as_many_days_as_configured(

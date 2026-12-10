@@ -1,14 +1,16 @@
-"""The OAuth 2.1 authorization server for one protected resource: consent, codes, the token endpoint.
+"""The deployment's OAuth 2.1 authorization server: discovery, consent, codes, the token endpoint.
 
-PKCE S256 only, public clients, resource-bound tokens. Resources share the tables and Redis, so
-every code and grant is looked up together with the resource it was issued for. The consent page
-lives in the Console; the token and revocation endpoints are called by the agent itself.
+PKCE S256 only, public clients, resource-bound tokens. One server issues the tokens of every
+registered resource: the ``resource`` parameter picks it at consent, and from then on the code and
+the grant say which resource they are for. The consent page lives in the Console; the token and
+revocation endpoints are called by the agent itself.
 """
 
 from __future__ import annotations
 
 import json
 import secrets
+from collections.abc import Iterable
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -20,6 +22,7 @@ from models.account import Tenant
 from models.oauth import OAuthAccessToken, OAuthClient, OAuthGrant, OAuthRefreshToken
 from services.authorization_server.clients import ClientRegistry
 from services.authorization_server.contracts import (
+    CONNECTIONS_UNAVAILABLE,
     AccessError,
     AuthorizationRedis,
     AuthorizationServerSettings,
@@ -38,8 +41,9 @@ from services.authorization_server.oauth import (
     sha256_hex,
     verify_pkce,
 )
-from services.authorization_server.profile import ResourcePolicy, ResourceSpec
-from services.authorization_server.tokens import GrantStore, member_active
+from services.authorization_server.profile import ResourceSpec
+from services.authorization_server.registry import ProtectedResource, ResourceRegistry
+from services.authorization_server.tokens import member_active
 
 CODE_REPLAY_MEMORY_SECONDS = 600
 _CODE_KEY = "authorization_server:code:{ref}"
@@ -50,7 +54,7 @@ _CODE_REPLAYED_KEY = "authorization_server:code_replayed:{ref}"
 def protected_resource_metadata(spec: ResourceSpec, urls: AuthorizationUrls) -> dict[str, Any]:
     """RFC 9728 metadata for the resource."""
     return {
-        "resource": urls.resource,
+        "resource": urls.resource_url(spec.path),
         "authorization_servers": [urls.issuer],
         "bearer_methods_supported": ["header"],
         "resource_name": spec.name,
@@ -59,7 +63,7 @@ def protected_resource_metadata(spec: ResourceSpec, urls: AuthorizationUrls) -> 
 
 
 def authorization_server_metadata(
-    spec: ResourceSpec, urls: AuthorizationUrls, settings: AuthorizationServerSettings
+    specs: Iterable[ResourceSpec], urls: AuthorizationUrls, settings: AuthorizationServerSettings
 ) -> dict[str, Any]:
     """RFC 8414 metadata: PKCE S256 only, public clients, metadata documents and, if enabled, registration."""
     return {
@@ -73,7 +77,7 @@ def authorization_server_metadata(
         "code_challenge_methods_supported": ["S256"],
         "token_endpoint_auth_methods_supported": ["none"],
         "revocation_endpoint_auth_methods_supported": ["none"],
-        "scopes_supported": list(spec.scopes),
+        "scopes_supported": list(dict.fromkeys(scope for spec in specs for scope in spec.scopes)),
         "client_id_metadata_document_supported": True,
         "authorization_response_iss_parameter_supported": True,
     }
@@ -85,21 +89,45 @@ class AuthorizationServer:
     def __init__(
         self,
         *,
-        spec: ResourceSpec,
-        policy: ResourcePolicy,
+        settings: AuthorizationServerSettings,
+        resources: ResourceRegistry,
         session_maker: sessionmaker[Session],
         redis_client: AuthorizationRedis,
         clients: ClientRegistry,
-        tokens: GrantStore,
         clock: Clock,
     ) -> None:
-        self._spec = spec
-        self._policy = policy
+        self._settings = settings
+        self._resources = resources
         self._sessions = session_maker
         self._redis = redis_client
         self._clients = clients
-        self._tokens = tokens
         self._now = clock
+
+    # -- Discovery and registration ---------------------------------------------------------------
+
+    def resource_metadata(self, path: str, urls: AuthorizationUrls) -> dict[str, Any] | None:
+        """The RFC 9728 document of the resource at ``path``, if this deployment offers one there."""
+        entry = self._resources.by_path(path)
+        if entry is None or not entry.policy.enabled():
+            return None
+        return protected_resource_metadata(entry.spec, urls)
+
+    def server_metadata(self, urls: AuthorizationUrls) -> dict[str, Any] | None:
+        """The RFC 8414 document, unless this deployment offers no resource at all."""
+        enabled = self._resources.enabled()
+        if not enabled:
+            return None
+        return authorization_server_metadata([entry.spec for entry in enabled], urls, self._settings)
+
+    def require_enabled(self) -> None:
+        """Raise the 404 access error when this deployment offers no resource at all."""
+        if not self._resources.enabled():
+            raise access_unavailable()
+
+    def register_client(self, body: dict[str, Any], *, ip_address: str | None) -> dict[str, Any]:
+        """Dynamic client registration (RFC 7591); a client may then ask for any resource."""
+        self.require_enabled()
+        return self._clients.register(body, ip_address=ip_address)
 
     # -- Consent page ---------------------------------------------------------------------------
 
@@ -107,12 +135,13 @@ class AuthorizationServer:
         self, *, account_id: str, tenant_id: str, params: dict[str, Any], urls: AuthorizationUrls
     ) -> dict[str, Any]:
         """What the consent page shows for a valid request: the resource's own fields, client, scopes, workspace."""
-        self._require_enabled()
         request = self._parse_request(params, urls)
+        entry: ProtectedResource = request["entry"]
         with self._sessions() as session:
             tenant_name = session.scalar(sa.select(Tenant.name).where(Tenant.id == tenant_id)) or ""
         return {
-            **self._policy.describe_consent(account_id=account_id, tenant_id=tenant_id),
+            **entry.policy.describe_consent(account_id=account_id, tenant_id=tenant_id),
+            "resource": {"path": entry.spec.path, "name": entry.spec.name},
             "client": {
                 "kind": request["client"].kind,
                 "name": request["client"].name,
@@ -126,14 +155,14 @@ class AuthorizationServer:
         self, *, account_id: str, tenant_id: str, body: dict[str, Any], urls: AuthorizationUrls
     ) -> dict[str, str]:
         """The member's answer: where the browser goes next, with a code on approval or `access_denied`."""
-        self._require_enabled()
         request = self._parse_request(body, urls)
+        entry: ProtectedResource = request["entry"]
         redirect = _with_query(
             request["redirect_uri"], {"iss": urls.issuer, **({"state": request["state"]} if request["state"] else {})}
         )
         if body.get("approve") is not True:
             return {"redirect_to": _with_query(redirect, {"error": "access_denied"})}
-        limits = self._policy.check_consent(account_id=account_id, tenant_id=tenant_id, body=body)
+        limits = entry.policy.check_consent(account_id=account_id, tenant_id=tenant_id, body=body)
         code = secrets.token_urlsafe(32)
         payload = {
             "client_ref": request["client"].id,
@@ -145,22 +174,14 @@ class AuthorizationServer:
             "limits": limits,
             "redirect_uri": request["redirect_uri"],
             "code_challenge": request["code_challenge"],
-            "resource": urls.resource,
+            "resource": urls.resource_url(entry.spec.path),
+            "resource_path": entry.spec.path,
         }
-        self._redis.setex(
-            _CODE_KEY.format(ref=self._code_ref(code)), AUTHORIZATION_CODE_TTL_SECONDS, json.dumps(payload)
-        )
+        self._redis.setex(_CODE_KEY.format(ref=sha256_hex(code)), AUTHORIZATION_CODE_TTL_SECONDS, json.dumps(payload))
         return {"redirect_to": _with_query(redirect, {"code": code})}
 
-    def _require_enabled(self) -> None:
-        if not self._policy.enabled():
-            raise access_unavailable()
-
-    def _code_ref(self, code: str) -> str:
-        """The Redis key part of a code; it names the resource, so no other resource can redeem the code."""
-        return f"{self._spec.path}:{sha256_hex(code)}"
-
     def _parse_request(self, params: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any]:
+        self.require_enabled()
         if params.get("response_type") != "code":
             raise AccessError(422, "unsupported_response_type", "response_type must be code")
         client = self._clients.resolve(params.get("client_id"))
@@ -169,20 +190,23 @@ class AuthorizationServer:
             raise AccessError(422, "invalid_redirect_uri", "redirect_uri is not registered for this client")
         if params.get("code_challenge_method") != "S256" or not is_pkce_challenge(params.get("code_challenge")):
             raise AccessError(422, "invalid_request", "PKCE with code_challenge_method=S256 is required")
-        resource = params.get("resource")
-        if resource not in (None, "") and (not isinstance(resource, str) or not same_resource(resource, urls.resource)):
-            raise AccessError(422, "invalid_target", "resource must be this server's MCP endpoint")
+        entry = self._resources.requested(params.get("resource"), urls)
+        if entry is None:
+            raise AccessError(422, "invalid_target", "resource must be the URL of an MCP server of this deployment")
+        if not entry.policy.enabled():
+            raise access_unavailable()
         state = params.get("state") if isinstance(params.get("state"), str) and params.get("state") else None
         if state and len(state) > 1024:
             raise AccessError(422, "invalid_request", "state is too long")
         scope = params.get("scope")
         return {
+            "entry": entry,
             "client": client,
             "redirect_uri": redirect_uri,
             "code_challenge": params["code_challenge"],
             "state": state,
             "scopes": parse_requested_scopes(
-                scope if isinstance(scope, str) else None, self._spec.scopes, self._spec.default_scope
+                scope if isinstance(scope, str) else None, entry.spec.scopes, entry.spec.default_scope
             ),
         }
 
@@ -190,13 +214,13 @@ class AuthorizationServer:
 
     def exchange_token(self, form: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any]:
         """RFC 6749 token endpoint: redeem an authorization code or rotate a refresh token."""
-        if not self._policy.enabled():
-            raise OAuthError("invalid_request", "Agent connections are not enabled", 400)
+        if not self._resources.enabled():
+            raise _unavailable()
         grant_type = form.get("grant_type")
         if grant_type == "authorization_code":
-            outcome = self._exchange_code(form, urls)
+            outcome = self._exchange_code(form)
         elif grant_type == "refresh_token":
-            outcome = self._refresh(form)
+            outcome = self._refresh(form, urls)
         else:
             raise OAuthError("unsupported_grant_type", "grant_type must be authorization_code or refresh_token")
         # Refusals are returned, not raised, inside the transactions above so revocations commit.
@@ -204,22 +228,27 @@ class AuthorizationServer:
             raise outcome
         return outcome
 
-    def _exchange_code(self, form: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any] | OAuthError:
+    def _exchange_code(self, form: dict[str, Any]) -> dict[str, Any] | OAuthError:
         code = form.get("code") if isinstance(form.get("code"), str) else ""
         client_id = form.get("client_id")
         if not code or not isinstance(client_id, str):
             raise OAuthError("invalid_request", "code and client_id are required")
-        code_ref = self._code_ref(code)
+        code_ref = sha256_hex(code)
         used_key = _CODE_USED_KEY.format(ref=code_ref)
         raw = self._redis.get(_CODE_KEY.format(ref=code_ref))
+        if raw is None:
+            return self._refuse_spent_code(code_ref)
+        payload = json.loads(raw)
+        entry = self._resources.by_path(payload["resource_path"])
+        if entry is None or not entry.policy.enabled():
+            return _unavailable()
         # Single use. The id of the connection this redemption will create is reserved under the
         # "used" marker atomically, and before the code itself goes away: any other presentation
         # of the code, however it interleaves with this one, finds the marker and so the grant.
         grant_id = str(uuidv7())
-        if raw is None or not self._redis.set(used_key, grant_id, ex=CODE_REPLAY_MEMORY_SECONDS, nx=True):
+        if not self._redis.set(used_key, grant_id, ex=CODE_REPLAY_MEMORY_SECONDS, nx=True):
             return self._refuse_spent_code(code_ref)
         self._redis.delete(_CODE_KEY.format(ref=code_ref))
-        payload = json.loads(raw)
         rejection = _check_redemption(form, payload, client_id)
         if rejection is not None:
             # The code is burnt but nothing was issued for it: it is simply invalid from now on.
@@ -229,7 +258,7 @@ class AuthorizationServer:
             # Connecting the same client again in the same workspace replaces the earlier connection.
             previous = session.scalars(
                 sa.select(OAuthGrant.id).where(
-                    OAuthGrant.resource == self._spec.path,
+                    OAuthGrant.resource == entry.spec.path,
                     OAuthGrant.account_id == payload["account_id"],
                     OAuthGrant.tenant_id == payload["tenant_id"],
                     OAuthGrant.client_ref == payload["client_ref"],
@@ -237,8 +266,8 @@ class AuthorizationServer:
                 )
             ).all()
             for previous_id in previous:
-                self._tokens.revoke_grant(session, previous_id, reason="replaced")
-            grant = self._tokens.create_grant(
+                entry.tokens.revoke_grant(session, previous_id, reason="replaced")
+            grant = entry.tokens.create_grant(
                 session,
                 account_id=payload["account_id"],
                 tenant_id=payload["tenant_id"],
@@ -249,9 +278,9 @@ class AuthorizationServer:
                 expires_at=None,
                 grant_id=grant_id,
             )
-            self._policy.on_grant_created(session, grant, payload["limits"])
+            entry.policy.on_grant_created(session, grant, payload["limits"])
             self._clients.mark_used(session, payload["client_ref"])
-            tokens = self._tokens.issue_tokens(session, grant)
+            tokens = entry.tokens.issue_tokens(session, grant)
         if self._redis.get(_CODE_REPLAYED_KEY.format(ref=code_ref)) is not None:
             # The code was presented again while this redemption was in flight, before there was a
             # committed connection for that caller to revoke. End it here instead.
@@ -270,44 +299,47 @@ class AuthorizationServer:
     def _revoke_replayed(self, grant_id: str) -> OAuthError:
         # A replayed code may be stolen: end what the first exchange issued (RFC 6749 §4.1.2).
         with self._sessions.begin() as session:
-            self._tokens.revoke_grant(session, grant_id, reason="authorization_code_replayed")
+            # A redemption that has not committed has no row yet; it finds the replay marker and ends itself.
+            path = session.scalar(sa.select(OAuthGrant.resource).where(OAuthGrant.id == grant_id))
+            entry = self._resources.by_path(path) if path else None
+            if entry is not None:
+                entry.tokens.revoke_grant(session, grant_id, reason="authorization_code_replayed")
         return OAuthError("invalid_grant", "The authorization code was already used")
 
-    def _refresh(self, form: dict[str, Any]) -> dict[str, Any] | OAuthError:
+    def _refresh(self, form: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any] | OAuthError:
         refresh_token = form.get("refresh_token") if isinstance(form.get("refresh_token"), str) else ""
         # Clients are public (no client authentication), so RFC 6749 §6 binds the refresh token to
         # the client it was issued to: the client must name itself, as it does when redeeming a code.
         client_id = form.get("client_id")
         if not isinstance(client_id, str) or not client_id:
             raise OAuthError("invalid_request", "refresh_token and client_id are required")
-        if not refresh_token.startswith(self._spec.refresh_token_prefix):
-            return OAuthError("invalid_grant", "The refresh token is invalid")
         with self._sessions.begin() as session:
             row = session.scalar(
                 sa.select(OAuthRefreshToken)
                 .where(OAuthRefreshToken.token_hash == sha256_hex(refresh_token))
                 .with_for_update()
             )
-            grant = (
-                session.scalar(
-                    sa.select(OAuthGrant).where(OAuthGrant.id == row.grant_id, OAuthGrant.resource == self._spec.path)
-                )
-                if row
-                else None
-            )
-            if row is None or grant is None or grant.revoked_at is not None:
+            grant = session.get(OAuthGrant, row.grant_id) if row else None
+            entry = self._resources.by_path(grant.resource) if grant else None
+            if row is None or grant is None or entry is None:
+                return OAuthError("invalid_grant", "The refresh token is invalid")
+            if not entry.policy.enabled():
+                return _unavailable()
+            if grant.revoked_at is not None:
                 return OAuthError("invalid_grant", "The refresh token is invalid")
             client = session.get(OAuthClient, grant.client_ref) if grant.client_ref else None
             if client is None or client_id != client.client_id:
                 return OAuthError("invalid_grant", "The refresh token belongs to another client")
             if row.rotated_at is not None:
                 # Refresh tokens rotate: a second use means a copy leaked. End the whole connection.
-                self._tokens.revoke_grant(session, grant.id, reason="refresh_token_reused")
+                entry.tokens.revoke_grant(session, grant.id, reason="refresh_token_reused")
                 return OAuthError("invalid_grant", "The refresh token was already used")
             if aware(row.expires_at) <= self._now() or not member_active(session, grant):
                 return OAuthError("invalid_grant", "The refresh token is no longer valid")
+            if not _names_resource(form, urls.resource_url(entry.spec.path)):
+                return OAuthError("invalid_target", "resource does not match the authorization")
             row.rotated_at = self._now()
-            return self._tokens.issue_tokens(session, grant)
+            return entry.tokens.issue_tokens(session, grant)
 
     def revoke_token(self, form: dict[str, Any]) -> None:
         """RFC 7009: revoking any token of a connection ends the connection; unknown tokens are fine."""
@@ -316,8 +348,8 @@ class AuthorizationServer:
             raise OAuthError("invalid_request", "token is required")
         token_hash = sha256_hex(token)
         with self._sessions.begin() as session:
-            grants = sa.select(OAuthGrant.id).where(OAuthGrant.resource == self._spec.path)
-            grant_id = session.scalar(
+            grants = sa.select(OAuthGrant)
+            grant = session.scalar(
                 grants.join(OAuthAccessToken, OAuthAccessToken.grant_id == OAuthGrant.id).where(
                     OAuthAccessToken.token_hash == token_hash
                 )
@@ -326,8 +358,20 @@ class AuthorizationServer:
                     OAuthRefreshToken.token_hash == token_hash
                 )
             )
-            if grant_id:
-                self._tokens.revoke_grant(session, grant_id, reason="client_revocation")
+            entry = self._resources.by_path(grant.resource) if grant else None
+            if grant is not None and entry is not None:
+                entry.tokens.revoke_grant(session, grant.id, reason="client_revocation")
+
+
+def _unavailable() -> OAuthError:
+    """The token endpoint's refusal while the deployment does not offer the resource."""
+    return OAuthError("invalid_request", CONNECTIONS_UNAVAILABLE)
+
+
+def _names_resource(form: dict[str, Any], resource_url: str) -> bool:
+    """Whether a token request is for the resource; one without a ``resource`` parameter is."""
+    resource = form.get("resource")
+    return not isinstance(resource, str) or not resource or same_resource(resource, resource_url)
 
 
 def _check_redemption(form: dict[str, Any], payload: dict[str, Any], client_id: str) -> OAuthError | None:
@@ -336,8 +380,7 @@ def _check_redemption(form: dict[str, Any], payload: dict[str, Any], client_id: 
         return OAuthError("invalid_grant", "The authorization code is invalid")
     if form.get("redirect_uri") not in (None, payload["redirect_uri"]):
         return OAuthError("invalid_grant", "redirect_uri does not match the authorization")
-    resource = form.get("resource")
-    if isinstance(resource, str) and resource and not same_resource(resource, payload["resource"]):
+    if not _names_resource(form, payload["resource"]):
         return OAuthError("invalid_target", "resource does not match the authorization")
     if not verify_pkce(form.get("code_verifier"), payload["code_challenge"]):
         return OAuthError("invalid_grant", "PKCE verification failed")

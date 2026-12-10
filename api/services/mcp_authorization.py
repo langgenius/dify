@@ -1,0 +1,118 @@
+"""The OAuth sign-in of this deployment's MCP servers: one authorization server over every one of them.
+
+``build_authorization_server`` is where an MCP server is registered.
+
+Public URLs and the ``Host`` header
+-----------------------------------
+The issuer, the MCP servers and the token endpoints live on ``SERVICE_API_URL``; the consent page
+lives on ``CONSOLE_WEB_URL``. A deployment that sets neither still works: the URLs are then built
+from the request's own host, which is whatever the caller put in the ``Host`` header. That value
+is good enough to answer the caller, but it is never trusted for a security decision: a discovery
+document that contains a Host-derived URL is answered ``Cache-Control: no-store``, so a shared
+cache cannot hand one caller's ``Host`` to the next. Only a document built entirely from
+configured URLs is publicly cacheable.
+
+Production deployments should set both variables.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+from sqlalchemy.orm import Session, sessionmaker
+
+from configs import dify_config
+from core.db.session_factory import session_factory
+from core.helper import ssrf_proxy
+from extensions.ext_redis import redis_client
+from services.authorization_server.authorization import AuthorizationServer
+from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES, ClientRegistry
+from services.authorization_server.contracts import AuthorizationServerSettings, AuthorizationUrls, utcnow
+from services.authorization_server.registry import ProtectedResource, ResourceRegistry
+from services.authorization_server.tokens import GrantStore
+from services.knowledge_agent import knowledge_agent_policy
+from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
+from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
+
+
+def fetch_client_metadata(url: str) -> tuple[int, bytes]:
+    """Client metadata documents come from arbitrary HTTPS URLs: go through the SSRF proxy.
+
+    The body is streamed and reading stops at the size cap, so an oversized (or endless) document
+    is refused without being loaded: ``ResponseLimitError`` for the registry to report.
+    """
+    response = ssrf_proxy.make_request(
+        "GET",
+        url,
+        max_retries=0,
+        stream_response=True,
+        timeout=5.0,
+        follow_redirects=False,
+        # The cap is on decoded bytes, which only an identity response lets the reader enforce.
+        headers={"Accept": "application/json", "Accept-Encoding": "identity"},
+    )
+    buffered = ssrf_proxy.buffer_response(response, max_response_bytes=CLIENT_METADATA_MAX_BYTES)
+    return buffered.status_code, buffered.content
+
+
+def authorization_server_settings() -> AuthorizationServerSettings:
+    """The authorization server's settings from this deployment's configuration."""
+    return AuthorizationServerSettings(
+        refresh_token_ttl=timedelta(days=dify_config.OAUTH_TTL_DAYS),
+        client_registration_enabled=dify_config.OAUTH_DYNAMIC_CLIENT_REGISTRATION_ENABLED,
+        client_metadata_hosts=dify_config.OAUTH_CLIENT_METADATA_ALLOWED_HOSTS,
+        client_registrations_per_ip_per_hour=dify_config.OAUTH_CLIENT_REGISTRATION_RATE_LIMIT_PER_IP_PER_HOUR,
+        client_registrations_per_hour=dify_config.OAUTH_CLIENT_REGISTRATION_RATE_LIMIT_PER_HOUR,
+    )
+
+
+def build_authorization_server(session_maker: sessionmaker[Session]) -> AuthorizationServer:
+    """The authorization server with every MCP server that offers OAuth sign-in."""
+    settings = authorization_server_settings()
+    knowledge = ProtectedResource(
+        spec=KNOWLEDGE_RESOURCE,
+        policy=KnowledgeAgentResourcePolicy(knowledge_agent_policy(session_maker)),
+        tokens=GrantStore(spec=KNOWLEDGE_RESOURCE, settings=settings, redis_client=redis_client, clock=utcnow),
+    )
+    return AuthorizationServer(
+        settings=settings,
+        resources=ResourceRegistry([knowledge]),
+        session_maker=session_maker,
+        redis_client=redis_client,
+        clients=ClientRegistry(
+            settings=settings,
+            session_maker=session_maker,
+            redis_client=redis_client,
+            fetch_client_metadata=fetch_client_metadata,
+            client_id_prefix=DCR_CLIENT_ID_PREFIX,
+            clock=utcnow,
+        ),
+        clock=utcnow,
+    )
+
+
+def mcp_authorization_server() -> AuthorizationServer:
+    """The authorization server over this process's database sessions."""
+    return build_authorization_server(session_factory.get_session_maker())
+
+
+def authorization_urls_configured() -> bool:
+    """Whether every public URL comes from configuration, none from the request's ``Host`` header."""
+    return bool(dify_config.SERVICE_API_URL and dify_config.CONSOLE_WEB_URL)
+
+
+def authorization_urls(request_root: str) -> AuthorizationUrls:
+    """Public URLs: the token endpoints on the API host, consent in the web app.
+
+    ``request_root`` (the request's own host) stands in for a URL that is not configured; see the
+    module docstring for what such a URL may and may not be used for.
+    """
+    api_base = (dify_config.SERVICE_API_URL or request_root).rstrip("/")
+    web_base = (dify_config.CONSOLE_WEB_URL or request_root).rstrip("/")
+    return AuthorizationUrls(
+        issuer=api_base,
+        authorize=f"{web_base}/account/knowledge-agent/authorize",
+        token=f"{api_base}/mcp/knowledge/oauth/token",
+        register=f"{api_base}/mcp/knowledge/oauth/register",
+        revocation=f"{api_base}/mcp/knowledge/oauth/revoke",
+    )

@@ -27,6 +27,7 @@ from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, K
 from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
+    MCP_URL,
     SETTINGS,
     URLS,
     FakeRedis,
@@ -124,7 +125,7 @@ def _refused_request(world: World, params: dict[str, object]) -> AccessError:
 
 def _token_error(world: World, form: Mapping[str, object]) -> OAuthError:
     with pytest.raises(OAuthError) as error:
-        world.service.exchange_token(dict(form), URLS)
+        world.authorization.exchange_token(dict(form), URLS)
     return error.value
 
 
@@ -192,7 +193,7 @@ def test_state_is_echoed_when_it_is_a_string_and_refused_when_it_is_too_long(wor
 
 def test_an_empty_resource_and_this_servers_own_resource_are_accepted(world: World) -> None:
     client_id = register(world)
-    for resource in ("", None, URLS.resource, f"{URLS.resource}/"):
+    for resource in ("", None, MCP_URL, f"{MCP_URL}/"):
         assert _describe(world, _request(client_id, resource=resource))["scopes"] == ["knowledge:read"]
     for foreign in ("https://other.example/mcp/knowledge", ["https://dify.test/mcp/knowledge"]):
         assert _refused_request(world, _request(client_id, resource=foreign)).code == "invalid_target"
@@ -231,7 +232,7 @@ def test_the_token_endpoint_is_closed_while_the_deployment_switch_is_off(world: 
     closed = _token_error(world, code_form(flow))
     assert (closed.error, closed.description, closed.status) == (
         "invalid_request",
-        "Agent connections are not enabled",
+        "MCP connections are not enabled",
         400,
     )
     assert _live_grants(world) == []
@@ -239,10 +240,10 @@ def test_the_token_endpoint_is_closed_while_the_deployment_switch_is_off(world: 
     tokens = exchange(world, flow)
     world.deployment.on = False
     refresh = {"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"], "client_id": client_id}
-    assert _token_error(world, refresh).description == "Agent connections are not enabled"
+    assert _token_error(world, refresh).description == "MCP connections are not enabled"
     world.deployment.on = True
     # The refusal did not rotate the refresh token.
-    assert world.service.exchange_token(refresh, URLS)["refresh_token"] != tokens["refresh_token"]
+    assert world.authorization.exchange_token(refresh, URLS)["refresh_token"] != tokens["refresh_token"]
 
 
 @pytest.mark.parametrize(
@@ -278,7 +279,7 @@ def test_a_code_presented_with_the_wrong_details_is_burnt_and_issues_nothing(
 
 def test_a_code_is_redeemed_with_the_redirect_uri_it_was_issued_for(world: World) -> None:
     flow = authorize(world, client_id=register(world), spaces=["kb-handbook"])
-    tokens = world.service.exchange_token({**code_form(flow), "redirect_uri": CALLBACK, "resource": ""}, URLS)
+    tokens = world.authorization.exchange_token({**code_form(flow), "redirect_uri": CALLBACK, "resource": ""}, URLS)
     principal = world.service.authenticate(tokens["access_token"])
     assert isinstance(principal, KnowledgeAgentPrincipal)
     assert principal.control_space_ids == ("kb-handbook",)
@@ -305,7 +306,9 @@ def test_only_a_refresh_token_this_server_issued_and_still_holds_can_be_rotated(
     # Expiry is not reuse: the connection is left alone and nothing was rotated.
     assert len(_live_grants(world)) == 1
     clock.advance(-timedelta(seconds=1))
-    assert world.service.exchange_token(refresh(tokens["refresh_token"]), URLS)["access_token"].startswith("dfok_")
+    assert world.authorization.exchange_token(refresh(tokens["refresh_token"]), URLS)["access_token"].startswith(
+        "dfok_"
+    )
 
 
 def test_a_member_who_left_the_workspace_cannot_refresh(world: World) -> None:
@@ -337,10 +340,10 @@ def test_revocation_needs_a_token_and_an_access_token_ends_the_connection_too(wo
     forms: list[dict[str, object]] = [{}, {"token": ""}, {"token": ["dfok_x"]}, {"token_type_hint": "access_token"}]
     for form in forms:
         with pytest.raises(OAuthError) as error:
-            world.service.revoke_token(form)
+            world.authorization.revoke_token(form)
         assert (error.value.error, error.value.description) == ("invalid_request", "token is required")
     assert isinstance(world.service.authenticate(tokens["access_token"]), KnowledgeAgentPrincipal)
-    world.service.revoke_token({"token": tokens["access_token"]})
+    world.authorization.revoke_token({"token": tokens["access_token"]})
     assert world.service.authenticate(tokens["access_token"]) == KnowledgeAgentAuthFailure(401, "invalid_token")
     assert _live_grants(world) == []
 
@@ -353,12 +356,14 @@ def test_registration_requires_the_authorization_code_grant_and_cleans_the_clien
     refused_grant_types: list[object] = [["refresh_token"], list[str](), "authorization_code"]
     for grant_types in refused_grant_types:
         with pytest.raises(OAuthError) as error:
-            world.service.register_client({"redirect_uris": uris, "grant_types": grant_types}, ip_address="10.0.0.1")
+            world.authorization.register_client(
+                {"redirect_uris": uris, "grant_types": grant_types}, ip_address="10.0.0.1"
+            )
         assert (error.value.error, error.value.status) == ("invalid_client_metadata", 400)
         assert error.value.retry_after is None
 
     def name_of(raw: object) -> str:
-        registered = world.service.register_client(
+        registered = world.authorization.register_client(
             {"redirect_uris": uris, "client_name": raw, "grant_types": ["authorization_code", "refresh_token"]},
             ip_address="10.0.0.2",
         )
@@ -372,7 +377,7 @@ def test_registration_requires_the_authorization_code_grant_and_cleans_the_clien
     assert name_of("n" * 300) == "n" * 120
     for count in (0, 11):
         with pytest.raises(OAuthError) as error:
-            world.service.register_client({"redirect_uris": uris * count}, ip_address="10.0.0.3")
+            world.authorization.register_client({"redirect_uris": uris * count}, ip_address="10.0.0.3")
         assert error.value.error == "invalid_redirect_uri"
 
 
@@ -568,7 +573,7 @@ def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_get_a
     unavailable = _refused_token(world)
     assert (unavailable.status, unavailable.code) == (404, "agent_access_unavailable")
     with pytest.raises(AccessError) as required:
-        world.service.require_enabled()
+        world.authorization.require_enabled()
     assert required.value.status == 404
     assert _refused_request(world, _request(client_id)).code == "agent_access_unavailable"
     with pytest.raises(AccessError) as decided:
@@ -587,7 +592,7 @@ def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_get_a
     assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
 
     world.deployment.on = True
-    world.service.require_enabled()
+    world.authorization.require_enabled()
     assert isinstance(world.service.authenticate(token), KnowledgeAgentPrincipal)
 
 

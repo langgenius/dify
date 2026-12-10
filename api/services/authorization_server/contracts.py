@@ -13,6 +13,8 @@ from typing import Any, Protocol, overload
 ClientMetadataFetcher = Callable[[str], tuple[int, bytes]]
 Clock = Callable[[], datetime]
 
+CONNECTIONS_UNAVAILABLE = "MCP connections are not enabled"
+
 
 class AccessError(Exception):
     """A client-visible failure of a Console call (consent page, connection management)."""
@@ -27,7 +29,7 @@ class AccessError(Exception):
 
 def access_unavailable() -> AccessError:
     """The refusal of a Console or registration call while the deployment does not offer the resource."""
-    return AccessError(404, "agent_access_unavailable", "Agent connections are not enabled")
+    return AccessError(404, "agent_access_unavailable", CONNECTIONS_UNAVAILABLE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,14 +48,23 @@ class AuthorizationServerSettings:
 
 @dataclass(frozen=True, slots=True)
 class AuthorizationUrls:
-    """Public URLs of one protected resource and its OAuth endpoints, as the request reaches this deployment."""
+    """Public URLs of the authorization server, as the request reaches this deployment.
+
+    The resources it protects live on the issuer's host.
+    """
 
     issuer: str
-    resource: str
     authorize: str
     token: str
     register: str
     revocation: str
+
+    def resource_url(self, path: str) -> str:
+        return f"{self.issuer}{path}"
+
+    def resource_metadata_url(self, path: str) -> str:
+        """Where the RFC 9728 document of the resource is; a 401 points the client to it."""
+        return f"{self.issuer}/.well-known/oauth-protected-resource{path}"
 
 
 class AuthorizationRedis(Protocol):

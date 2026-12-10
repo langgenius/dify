@@ -59,7 +59,7 @@ class KnowledgeAgentGrantConsole:
             "blocked_knowledge_base_ids": self._policy.blocked_knowledge_bases(
                 tenant_id=tenant_id, account_id=account_id
             ),
-            "mcp_url": urls.resource,
+            "mcp_url": urls.resource_url(RESOURCE_PATH),
             "grants": grants,
         }
 

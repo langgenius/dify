@@ -21,20 +21,17 @@ from enums.account import TenantAccountRole
 from libs.exception import RelayedHTTPError
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
-from services.authorization_server.authorization import AuthorizationServer
-from services.authorization_server.clients import ClientRegistry
 from services.authorization_server.contracts import AccessError, utcnow
 from services.authorization_server.tokens import GrantStore
-from services.knowledge_agent import knowledge_agent_urls
 from services.knowledge_agent.access_service import KnowledgeAgentPrincipal
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
-from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
-from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
+from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections, KnowledgeAgentConsent
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     SETTINGS,
+    URLS,
     World,
     console_account,
     knowledge_agent_world,
@@ -75,29 +72,11 @@ def _knowledge_fs(world: World) -> _KnowledgeFS:
         session_maker=world.sessions, spaces=world.spaces, enabled=lambda: world.deployment.on
     )
     tokens = GrantStore(spec=KNOWLEDGE_RESOURCE, settings=SETTINGS, redis_client=world.redis, clock=utcnow)
-    clients = ClientRegistry(
-        settings=SETTINGS,
-        session_maker=world.sessions,
-        redis_client=world.redis,
-        fetch_client_metadata=None,
-        client_id_prefix=DCR_CLIENT_ID_PREFIX,
-        clock=utcnow,
-    )
     return _KnowledgeFS(
         agent_connections=KnowledgeAgentConnections(
             grants=KnowledgeAgentGrantConsole(session_maker=world.sessions, tokens=tokens, policy=policy, clock=utcnow)
         ),
-        agent_consent=KnowledgeAgentConsent(
-            server=AuthorizationServer(
-                spec=KNOWLEDGE_RESOURCE,
-                policy=KnowledgeAgentResourcePolicy(policy),
-                session_maker=world.sessions,
-                redis_client=world.redis,
-                clients=clients,
-                tokens=tokens,
-                clock=utcnow,
-            )
-        ),
+        agent_consent=KnowledgeAgentConsent(server=world.authorization),
     )
 
 
@@ -360,14 +339,14 @@ def test_approving_sends_the_browser_back_with_a_code_for_the_chosen_bases(app: 
     assert query["iss"] == ["https://dify.test"]
     assert "error" not in query
 
-    tokens = world.service.exchange_token(
+    tokens = world.authorization.exchange_token(
         {
             "grant_type": "authorization_code",
             "code": query["code"][0],
             "client_id": request["client_id"],
             "code_verifier": verifier,
         },
-        knowledge_agent_urls("https://dify.test/"),
+        URLS,
     )
     principal = world.service.authenticate(tokens["access_token"])
     assert isinstance(principal, KnowledgeAgentPrincipal)

@@ -22,7 +22,6 @@ from libs.helper import dump_response
 from libs.login import current_account_with_tenant
 from machinery.context import RequestContext
 from services.authorization_server.contracts import AccessError, AuthorizationUrls
-from services.knowledge_agent import knowledge_agent_urls
 from services.knowledge_fs.agent_access.contracts import (
     AuthorizationAnswer,
     AuthorizationRequest,
@@ -30,6 +29,7 @@ from services.knowledge_fs.agent_access.contracts import (
     KnowledgeAgentGrantKind,
     PersonalTokenRequest,
 )
+from services.mcp_authorization import authorization_urls
 
 
 class KnowledgeAgentGrantAccountResponse(ResponseModel):
@@ -81,10 +81,18 @@ class KnowledgeAgentAuthorizationWorkspaceResponse(ResponseModel):
     name: str
 
 
+class KnowledgeAgentAuthorizationResourceResponse(ResponseModel):
+    path: str
+    name: str
+
+
 class KnowledgeAgentAuthorizationResponse(ResponseModel):
     agent_access_enabled: bool
     blocked_knowledge_base_ids: list[str]
     client: KnowledgeAgentAuthorizationClientResponse
+    resource: KnowledgeAgentAuthorizationResourceResponse = Field(
+        description="The MCP server the agent asks to connect to"
+    )
     scopes: list[str]
     workspace: KnowledgeAgentAuthorizationWorkspaceResponse
 
@@ -171,7 +179,7 @@ def _role() -> TenantAccountRole | None:
 
 
 def _urls() -> AuthorizationUrls:
-    return knowledge_agent_urls(request.host_url)
+    return authorization_urls(request.host_url)
 
 
 def _authorization_request(query: KnowledgeAgentAuthorizationQuery) -> AuthorizationRequest:

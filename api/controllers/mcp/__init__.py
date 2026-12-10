@@ -20,12 +20,12 @@ mcp_ns = Namespace("mcp", description="MCP operations", path="/")
 def _register_controllers() -> tuple[ModuleType, ...]:
     """Load route modules after their namespaces and schema models exist."""
 
-    from . import knowledge_agent, mcp
+    from . import knowledge_agent, mcp, oauth
 
-    return (knowledge_agent, mcp)
+    return (knowledge_agent, mcp, oauth)
 
 
-(knowledge_agent, mcp) = _register_controllers()
+(knowledge_agent, mcp, oauth) = _register_controllers()
 
 api.add_namespace(mcp_ns)
 
@@ -35,4 +35,5 @@ __all__ = [
     "knowledge_agent",
     "mcp",
     "mcp_ns",
+    "oauth",
 ]

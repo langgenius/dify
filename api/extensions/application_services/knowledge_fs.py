@@ -4,7 +4,6 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from configs import dify_config
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
@@ -13,13 +12,13 @@ from repositories.sqlalchemy_knowledge_fs_capability_issuance_auditor import (
     SQLAlchemyKnowledgeFSCapabilityIssuanceAuditor,
 )
 from services.authorization_server.contracts import utcnow
+from services.authorization_server.tokens import GrantStore
 from services.feature_service import FeatureService
 from services.file_scan import FileScanService
 from services.file_service import UploadFileCreator
-from services.knowledge_agent import authorization_server_settings, fetch_client_metadata
-from services.knowledge_agent.components import KnowledgeAgentComponents, build_knowledge_agent_components
+from services.knowledge_agent import knowledge_agent_policy
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
-from services.knowledge_agent.spaces import SQLKnowledgeAgentSpacePort
+from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections, KnowledgeAgentConsent
 from services.knowledge_fs.agent_access.contracts import AgentConnections, AgentConsent
 from services.knowledge_fs.app_bindings.adapters import ManagedAppBindings
@@ -84,6 +83,7 @@ from services.knowledge_fs.uploads.adapters import (
 )
 from services.knowledge_fs.uploads.application import UploadsService
 from services.knowledge_fs_capability import create_configured_knowledge_fs_capability_issuer
+from services.mcp_authorization import authorization_server_settings, build_authorization_server
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,17 +131,21 @@ def build_knowledge_fs_services(
         policy_revisions=policy_revisions,
         finisher=CeleryImportFinisher(),
     )
-    agent_components = _knowledge_agent_components(database_client=database_client)
     return KnowledgeFSServices(
         agent_connections=KnowledgeAgentConnections(
             grants=KnowledgeAgentGrantConsole(
                 session_maker=database_client,
-                tokens=agent_components.tokens,
-                policy=agent_components.policy,
+                tokens=GrantStore(
+                    spec=KNOWLEDGE_RESOURCE,
+                    settings=authorization_server_settings(),
+                    redis_client=redis_client,
+                    clock=utcnow,
+                ),
+                policy=knowledge_agent_policy(database_client),
                 clock=utcnow,
             )
         ),
-        agent_consent=KnowledgeAgentConsent(server=agent_components.authorization),
+        agent_consent=KnowledgeAgentConsent(server=build_authorization_server(database_client)),
         capability_keys=ConfiguredPublicKeySource(
             load_issuer=lambda: create_configured_knowledge_fs_capability_issuer(
                 audit=SQLAlchemyKnowledgeFSCapabilityIssuanceAuditor(database_client)
@@ -222,17 +226,4 @@ def build_knowledge_fs_services(
             readiness=RuntimeKnowledgeFSReadiness(load_runtime=load_runtime),
             clock=utcnow,
         ),
-    )
-
-
-def _knowledge_agent_components(*, database_client: sessionmaker[Session]) -> KnowledgeAgentComponents:
-    """The knowledge-agent records and Redis state behind the console's connection and consent ports."""
-    return build_knowledge_agent_components(
-        settings=authorization_server_settings(),
-        session_maker=database_client,
-        redis_client=redis_client,
-        spaces=SQLKnowledgeAgentSpacePort(database_client),
-        fetch_client_metadata=fetch_client_metadata,
-        enabled=lambda: bool(dify_config.KNOWLEDGE_AGENT_ACCESS_ENABLED),
-        clock=utcnow,
     )

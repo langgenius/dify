@@ -27,6 +27,7 @@ from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
 from services.authorization_server.authorization import AuthorizationServer
 from services.authorization_server.clients import ClientRegistry
 from services.authorization_server.contracts import AuthorizationServerSettings, AuthorizationUrls, utcnow
+from services.authorization_server.registry import ProtectedResource, ResourceRegistry
 from services.authorization_server.tokens import GrantStore
 from services.knowledge_agent.access_service import KnowledgeAgentAccessService
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
@@ -65,12 +66,12 @@ from tests.helpers.unit.knowledge_fs_space_access import space_grant
 
 URLS = AuthorizationUrls(
     issuer="https://dify.test",
-    resource="https://dify.test/mcp/knowledge",
     authorize="https://cloud.dify.test/account/knowledge-agent/authorize",
     token="https://dify.test/mcp/knowledge/oauth/token",
     register="https://dify.test/mcp/knowledge/oauth/register",
     revocation="https://dify.test/mcp/knowledge/oauth/revoke",
 )
+MCP_URL = URLS.resource_url(KNOWLEDGE_RESOURCE.path)
 CALLBACK = "http://127.0.0.1:33418/callback"
 SETTINGS = AuthorizationServerSettings(
     refresh_token_ttl=timedelta(days=14),
@@ -538,11 +539,12 @@ def knowledge_agent_world(
     *,
     clock: Callable[[], datetime] = utcnow,
     settings: AuthorizationServerSettings = SETTINGS,
+    other_resources: Iterable[ProtectedResource] = (),
 ) -> Generator[World]:
     """Seed the workspace and build the service.
 
-    ``redis`` lets a test supply an instrumented fake, ``clock`` a time it controls and ``settings``
-    what the deployment configured.
+    ``redis`` lets a test supply an instrumented fake, ``clock`` a time it controls, ``settings``
+    what the deployment configured and ``other_resources`` what is registered besides the knowledge endpoint.
     """
     with session_factory.begin() as session:
         tenant = Tenant(name="Acme")
@@ -568,18 +570,14 @@ def knowledge_agent_world(
     def fetch_client_metadata(url: str) -> tuple[int, bytes]:
         return (200, json.dumps(documents[url]).encode()) if url in documents else (404, b"")
 
+    policy = KnowledgeAgentAccessPolicy(session_maker=session_factory, spaces=spaces, enabled=lambda: deployment.on)
     service = KnowledgeAgentAccessService(
-        settings=settings,
         session_maker=session_factory,
         bearer_session=bearer_session,
         redis_client=redis,
-        spaces=spaces,
-        fetch_client_metadata=fetch_client_metadata,
-        enabled=lambda: deployment.on,
+        policy=policy,
         clock=clock,
     )
-    # The Console half, wired as the composition root does, over the same records, Redis and clock.
-    policy = KnowledgeAgentAccessPolicy(session_maker=session_factory, spaces=spaces, enabled=lambda: deployment.on)
     tokens = GrantStore(spec=KNOWLEDGE_RESOURCE, settings=settings, redis_client=redis, clock=clock)
     clients = ClientRegistry(
         settings=settings,
@@ -590,13 +588,13 @@ def knowledge_agent_world(
         clock=clock,
     )
     grants = KnowledgeAgentGrantConsole(session_maker=session_factory, tokens=tokens, policy=policy, clock=clock)
+    knowledge = ProtectedResource(spec=KNOWLEDGE_RESOURCE, policy=KnowledgeAgentResourcePolicy(policy), tokens=tokens)
     authorization = AuthorizationServer(
-        spec=KNOWLEDGE_RESOURCE,
-        policy=KnowledgeAgentResourcePolicy(policy),
+        settings=settings,
+        resources=ResourceRegistry([knowledge, *other_resources]),
         session_maker=session_factory,
         redis_client=redis,
         clients=clients,
-        tokens=tokens,
         clock=clock,
     )
     try:
@@ -636,7 +634,7 @@ def authorize(world: World, *, client_id: str, spaces: list[str], redirect_uri: 
         "code_challenge": challenge,
         "code_challenge_method": "S256",
         "state": "s-1",
-        "resource": URLS.resource,
+        "resource": MCP_URL,
     }
     decided = world.authorization.decide(
         account_id=world.member,
@@ -652,7 +650,7 @@ def authorize(world: World, *, client_id: str, spaces: list[str], redirect_uri: 
 
 def register(world: World, name: str = "Claude Code") -> str:
     """Dynamically register a loopback client and return its client id."""
-    registered = world.service.register_client(
+    registered = world.authorization.register_client(
         {"client_name": name, "redirect_uris": ["http://127.0.0.1/callback"]}, ip_address="10.0.0.1"
     )
     assert registered["token_endpoint_auth_method"] == "none"
@@ -666,10 +664,10 @@ def code_form(flow: dict[str, str]) -> dict[str, str]:
         "code": flow["code"],
         "client_id": flow["client_id"],
         "code_verifier": flow["verifier"],
-        "resource": URLS.resource,
+        "resource": MCP_URL,
     }
 
 
 def exchange(world: World, flow: dict[str, str]) -> dict[str, str]:
     """Redeem an authorization code at the token endpoint."""
-    return world.service.exchange_token(code_form(flow), URLS)
+    return world.authorization.exchange_token(code_form(flow), URLS)
