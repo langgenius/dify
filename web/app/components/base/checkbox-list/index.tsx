@@ -17,8 +17,6 @@ type CheckboxListOption = {
   disabled?: boolean
 }
 
-const EMPTY_VALUE: string[] = []
-
 type CheckboxListProps = {
   name?: string
   'aria-labelledby'?: string
@@ -37,6 +35,8 @@ type CheckboxListProps = {
   showSearch?: boolean
   maxHeight?: string | number
 }
+
+const EMPTY_VALUE: string[] = []
 
 export const CheckboxList = ({
   name,

@@ -200,7 +200,7 @@ export function ContactImBindingContent({
   }
 
   const handleSave = () => {
-    return save(replaceTenant)
+    void save(replaceTenant)
   }
 
   const confirmReplacement = () => {
@@ -213,7 +213,7 @@ export function ContactImBindingContent({
         !required ||
         Boolean((field === ContactImProviderField.Secret ? secret : values[field])?.trim()),
     )
-    if (hasCompleteCredentials) return save(true)
+    if (hasCompleteCredentials) void save(true)
   }
 
   const fieldLabels: Record<ContactImProviderField, string> = {
@@ -412,7 +412,9 @@ export function ContactImBindingContent({
               aria-labelledby={testLabelId}
               disabled={saveCredentials.isPending || savedDetailsUnavailable}
               loading={testConnection.isPending}
-              onClick={handleTestConnection}
+              onClick={() => {
+                void handleTestConnection()
+              }}
             >
               <span aria-hidden className="i-ri-send-plane-2-line size-4" />
               <span id={testLabelId}>

@@ -44,10 +44,13 @@ const Consumer = () => {
         {selectedItem ? `${selectedItem.type}:${selectedItem.id}` : 'none'}
       </output>
       <output aria-label="Available tabs">{options.length}</output>
-      <button onClick={() => setSelectedItem({ type: 'builtinTool', id: 'builtin-1' })}>
+      <button
+        type="button"
+        onClick={() => setSelectedItem({ type: 'builtinTool', id: 'builtin-1' })}
+      >
         select builtin tool
       </button>
-      <button onClick={() => setSelectedItem({ type: 'plugin', id: 'plugin-1' })}>
+      <button type="button" onClick={() => setSelectedItem({ type: 'plugin', id: 'plugin-1' })}>
         select plugin
       </button>
     </div>

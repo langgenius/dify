@@ -3,6 +3,7 @@
 import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { RefObject } from 'react'
+import type { AppImportListMode } from '../use-app-import'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Dialog,
@@ -34,6 +35,8 @@ import { useAppImport } from '../use-app-import'
 import { CreateFromDSLModalTab } from './types'
 
 type CreateFromDSLDialogProps = Pick<DialogProps, 'open' | 'onOpenChange'> & {
+  /** The app list mode the import is for; the server rejects an app that list does not show. */
+  listMode: AppImportListMode
   /** Preselects a file dropped outside the dialog; read when the dialog content mounts. */
   droppedFile?: File
 }
@@ -47,9 +50,10 @@ const CREATE_FROM_DSL_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
 export default function CreateFromDSLDialog({
   open,
   onOpenChange,
+  listMode,
   droppedFile,
 }: CreateFromDSLDialogProps) {
-  const appImport = useAppImport()
+  const appImport = useAppImport({ listMode })
   const actionsRef = useRef<DialogActions>(null)
   const browseButtonRef = useRef<HTMLButtonElement>(null)
   const formRef = useRef<HTMLFormElement>(null)

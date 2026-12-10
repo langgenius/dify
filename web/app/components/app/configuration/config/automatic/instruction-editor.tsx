@@ -11,8 +11,6 @@ import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 
-const defaultGetVarType: NonNullable<Props['getVarType']> = () => Type.string
-
 type Props = {
   'aria-labelledby'?: string
   editorKey: string
@@ -27,6 +25,8 @@ type Props = {
 }
 
 const i18nPrefix = 'generate'
+
+const defaultGetVarType = (): Type => Type.string
 
 const InstructionEditor = ({
   'aria-labelledby': ariaLabelledBy,

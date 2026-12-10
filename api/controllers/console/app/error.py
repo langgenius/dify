@@ -2,6 +2,9 @@ from http import HTTPStatus
 
 from fields.base import ResponseModel
 from libs.exception import BaseHTTPException
+from models.model import AppMode
+from services.entities.app_list_entities import AppListMode
+from services.errors.app import AppImportListModeMismatchError
 
 
 class AnnotationIdsRequiredError(BaseHTTPException):
@@ -181,6 +184,25 @@ class DraftWorkflowNotSync(BaseHTTPException):
     error_code = "draft_workflow_not_sync"
     description = "Workflow graph might have been modified, please refresh and resubmit."
     code = 409
+
+
+class AppImportListModeMismatchDetails(ResponseModel):
+    list_mode: AppListMode
+    app_mode: AppMode
+
+
+class AppImportListModeMismatchHttpError(BaseHTTPException):
+    error_code = "app_import_list_mode_mismatch"
+    description = "The imported app is not one the app list filtered by list_mode shows."
+    code = HTTPStatus.BAD_REQUEST
+    details_model = AppImportListModeMismatchDetails
+
+    def __init__(self, error: AppImportListModeMismatchError) -> None:
+        super().__init__(str(error))
+        assert self.data is not None
+        self.data["details"] = AppImportListModeMismatchDetails(
+            list_mode=error.list_mode, app_mode=AppMode(error.app_mode)
+        ).model_dump(mode="json")
 
 
 class SecretVariableResetUnsupportedHTTPError(BaseHTTPException):
