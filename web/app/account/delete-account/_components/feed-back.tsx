@@ -56,7 +56,7 @@ export function FeedBackContent({ onCancel, onConfirm }: DeleteAccountProps) {
 
   const handleSkip = useCallback(() => {
     onCancel()
-    handleSuccess()
+    void handleSuccess()
   }, [handleSuccess, onCancel])
 
   return (

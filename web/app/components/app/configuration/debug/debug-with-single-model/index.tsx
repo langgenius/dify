@@ -125,7 +125,7 @@ const DebugWithSingleModel = ({
 
       if ((config.file_upload as any)?.enabled && files?.length) data.files = files
 
-      handleSend(appChatMessagesSender(appId), data, {
+      void handleSend(appChatMessagesSender(appId), data, {
         onNotifyError: (message) => toast.error(message),
         onGetConversationMessages: (conversationId, getAbortController) =>
           fetchConversationMessages(appId, conversationId, getAbortController),

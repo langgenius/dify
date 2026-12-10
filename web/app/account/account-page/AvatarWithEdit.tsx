@@ -79,7 +79,7 @@ const AvatarWithEdit = ({ avatar, name, size }: AvatarWithEditProps) => {
       if (imageFile.progress === 100 && imageFile.fileId) {
         setUploading(false)
         setInputImageInfo(null)
-        handleSaveAvatar(imageFile.fileId)
+        void handleSaveAvatar(imageFile.fileId)
       }
 
       // Error

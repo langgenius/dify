@@ -69,7 +69,7 @@ const Result = ({
             variant="secondary"
             size="lg"
             onClick={() => {
-              copy(current.modified)
+              void copy(current.modified)
               toast.success(t(($) => $['actionMsg.copySuccessfully'], { ns: 'common' }))
             }}
           >

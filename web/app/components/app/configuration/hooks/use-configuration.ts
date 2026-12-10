@@ -433,7 +433,7 @@ export const useConfiguration = (): ConfigurationViewModel => {
     onCloseSelectDataSet: hideSelectDataSet,
     onCompletionParamsChange: setCompletionParams,
     onConfirmUseGPT4: () => {
-      setSettingsDestination('provider')
+      void setSettingsDestination('provider')
       setShowUseGPT4Confirm(false)
     },
     onEnableMultipleModelDebug: enableMultipleModelDebug,

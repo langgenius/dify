@@ -250,17 +250,11 @@
     }
   },
   "web/app/account/account-page/AvatarWithEdit.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 2
     }
   },
   "web/app/account/account-page/personal-access-tokens/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -283,11 +277,6 @@
   "web/app/account/account-page/personal-access-tokens/token-form.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/app/account/delete-account/_components/feed-back.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/account/delete-account/index.tsx": {
@@ -391,11 +380,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/app-access-control/add-member-or-group-pop/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/app/app-metadata/__tests__/index.spec.tsx": {
     "react/button-has-type": {
       "count": 1
@@ -424,11 +408,6 @@
   },
   "web/app/components/app/app-publisher/publisher-content/use-publish-controller.ts": {
     "dify/feature-boundary": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/configuration/config-prompt/advanced-prompt-input.tsx": {
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },
@@ -494,11 +473,6 @@
   },
   "web/app/components/app/configuration/config/automatic/prompt-res-in-workflow.tsx": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/configuration/config/automatic/result.tsx": {
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },
@@ -569,9 +543,6 @@
     "typescript/no-explicit-any": {
       "count": 4
     },
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -613,9 +584,6 @@
   },
   "web/app/components/app/configuration/hooks/use-configuration.ts": {
     "eslint-react/no-unused-state": {
-      "count": 1
-    },
-    "typescript/no-floating-promises": {
       "count": 1
     },
     "typescript/no-misused-promises": {

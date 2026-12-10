@@ -116,7 +116,7 @@ export default function AddMemberOrGroupDialog({
     if (anchorRef.current) {
       observer = new IntersectionObserver(
         (entries) => {
-          if (entries[0]!.isIntersecting && !isLoading && hasMore) fetchNextPage()
+          if (entries[0]!.isIntersecting && !isLoading && hasMore) void fetchNextPage()
         },
         { root: scrollRootRef.current, rootMargin: '20px' },
       )

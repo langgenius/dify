@@ -172,7 +172,7 @@ const AdvancedPromptInput = ({
                 size="md"
                 onClick={() => {
                   if (isCopied) return
-                  copy(value)
+                  void copy(value)
                   setIsCopied(true)
                 }}
               >

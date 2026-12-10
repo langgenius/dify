@@ -245,7 +245,7 @@ export default function PersonalAccessTokens() {
               page={page}
               totalPages={totalPages}
               onPageChange={(nextPage) => {
-                if (!query.isPlaceholderData) setRequestedPage(nextPage)
+                if (!query.isPlaceholderData) void setRequestedPage(nextPage)
               }}
               labels={{
                 previous: t(($) => $['resourceAccessToken.previous']),
