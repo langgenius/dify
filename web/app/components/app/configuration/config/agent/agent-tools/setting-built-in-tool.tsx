@@ -1,6 +1,8 @@
 'use client'
 import type { Collection, Tool } from '@/app/components/tools/types'
+import type { ToolFormSchema } from '@/app/components/tools/utils/to-form-schema'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
+import type { PluginLanguage } from '@/i18n/metadata'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -91,6 +93,50 @@ const SettingBuiltInTool = ({ open = true, collection, toolName, onHide, ...rest
         </DrawerViewport>
       </DrawerPortal>
     </Drawer>
+  )
+}
+
+type SchemaDetailsProps = {
+  schemas: ToolFormSchema[]
+  language: PluginLanguage
+}
+
+function SchemaDetails({ schemas, language }: SchemaDetailsProps) {
+  const { t } = useTranslation(['tools'])
+
+  const getType = (type: string) => {
+    if (type === 'number-input') return t(($) => $['setBuiltInTools.number'], { ns: 'tools' })
+    if (type === 'text-input') return t(($) => $['setBuiltInTools.string'], { ns: 'tools' })
+    if (type === 'checkbox') return 'boolean'
+    if (type === 'file') return t(($) => $['setBuiltInTools.file'], { ns: 'tools' })
+    return type
+  }
+
+  return (
+    <div className="">
+      {schemas.length > 0 && (
+        <div className="space-y-1 py-2">
+          {schemas.map((item) => (
+            <div key={item.name} className="py-1">
+              <div className="flex items-center gap-2">
+                <div className="code-sm-semibold text-text-secondary">{item.label[language]}</div>
+                <div className="system-xs-regular text-text-tertiary">{getType(item.type)}</div>
+                {item.required && (
+                  <div className="system-xs-medium text-text-warning-secondary">
+                    {t(($) => $['setBuiltInTools.required'], { ns: 'tools' })}
+                  </div>
+                )}
+              </div>
+              {item.human_description && (
+                <div className="mt-0.5 system-xs-regular text-text-tertiary">
+                  {item.human_description?.[language]}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -194,42 +240,8 @@ function SettingBuiltInToolContent({
     return !item.required || (value !== undefined && value !== null && value !== '')
   })
 
-  const getType = (type: string) => {
-    if (type === 'number-input') return t(($) => $['setBuiltInTools.number'], { ns: 'tools' })
-    if (type === 'text-input') return t(($) => $['setBuiltInTools.string'], { ns: 'tools' })
-    if (type === 'checkbox') return 'boolean'
-    if (type === 'file') return t(($) => $['setBuiltInTools.file'], { ns: 'tools' })
-    return type
-  }
-
-  const renderSchemaDetails = (schemas: typeof formSchemas) => (
-    <div className="">
-      {schemas.length > 0 && (
-        <div className="space-y-1 py-2">
-          {schemas.map((item) => (
-            <div key={item.name} className="py-1">
-              <div className="flex items-center gap-2">
-                <div className="code-sm-semibold text-text-secondary">{item.label[language]}</div>
-                <div className="system-xs-regular text-text-tertiary">{getType(item.type)}</div>
-                {item.required && (
-                  <div className="system-xs-medium text-text-warning-secondary">
-                    {t(($) => $['setBuiltInTools.required'], { ns: 'tools' })}
-                  </div>
-                )}
-              </div>
-              {item.human_description && (
-                <div className="mt-0.5 system-xs-regular text-text-tertiary">
-                  {item.human_description?.[language]}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-  const infoUI = renderSchemaDetails(infoSchemas)
-  const settingDetailsUI = renderSchemaDetails(settingSchemas)
+  const infoUI = <SchemaDetails schemas={infoSchemas} language={language} />
+  const settingDetailsUI = <SchemaDetails schemas={settingSchemas} language={language} />
 
   const settingUI = (
     <Form

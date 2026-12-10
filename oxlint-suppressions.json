@@ -477,9 +477,6 @@
     }
   },
   "web/app/components/app/configuration/config/agent/agent-tools/setting-built-in-tool.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    },
     "react/no-object-type-as-default-prop": {
       "count": 1
     },
@@ -683,11 +680,6 @@
   },
   "web/app/components/app/log/index.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/log/list.tsx": {
-    "dify/prefer-react-component": {
       "count": 1
     }
   },
@@ -3014,9 +3006,6 @@
     }
   },
   "web/app/components/main-nav/components/workspace-card.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    },
     "eslint-react/use-state": {
       "count": 2
     },
@@ -3419,9 +3408,6 @@
     }
   },
   "web/app/components/plugins/plugin-detail-panel/tool-selector/index.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }

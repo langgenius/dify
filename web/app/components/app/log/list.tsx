@@ -119,6 +119,56 @@ const statusTdRender = (statusCount: StatusCount | null | undefined) => {
   }
 }
 
+type TdValueProps = {
+  value: string | number | null
+  isEmptyStyle: boolean
+  isHighlight?: boolean
+  annotation?: ConversationAnnotation | null
+  isChatMode: boolean
+}
+
+// Annotated data needs to be highlighted
+const TdValue = ({
+  value,
+  isEmptyStyle,
+  isHighlight = false,
+  annotation,
+  isChatMode,
+}: TdValueProps) => {
+  const { t } = useTranslation(['appLog'])
+  const { formatTime } = useTimestamp()
+
+  return (
+    <Tooltip disabled={isEmptyStyle}>
+      <TooltipTrigger
+        render={
+          <div
+            className={cn(
+              isEmptyStyle ? 'text-text-quaternary' : 'text-text-secondary',
+              !isHighlight ? '' : 'bg-orange-100',
+              'truncate system-sm-regular',
+            )}
+          >
+            {value || '-'}
+          </div>
+        }
+      />
+      <TooltipContent className="flex items-center gap-1">
+        {isHighlight && !isChatMode ? (
+          <>
+            <span aria-hidden="true" className="i-ri-edit-fill size-3 shrink-0" />
+            <span>
+              {`${t(($) => $['detail.annotationTip'], { ns: 'appLog', user: annotation?.account?.name ?? '-' })} ${formatTime(annotation?.created_at || dayjs().unix(), 'MM-DD hh:mm A')}`}
+            </span>
+          </>
+        ) : (
+          value
+        )}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
 /**
  * Conversation list component including basic information
  */
@@ -142,44 +192,6 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
   const onCloseDialog = () => {
     onRefresh()
     void setConversationIdInUrl(null, { history: 'replace' })
-  }
-
-  // Annotated data needs to be highlighted
-  const renderTdValue = (
-    value: string | number | null,
-    isEmptyStyle: boolean,
-    isHighlight = false,
-    annotation?: ConversationAnnotation | null,
-  ) => {
-    return (
-      <Tooltip disabled={isEmptyStyle}>
-        <TooltipTrigger
-          render={
-            <div
-              className={cn(
-                isEmptyStyle ? 'text-text-quaternary' : 'text-text-secondary',
-                !isHighlight ? '' : 'bg-orange-100',
-                'truncate system-sm-regular',
-              )}
-            >
-              {value || '-'}
-            </div>
-          }
-        />
-        <TooltipContent className="flex items-center gap-1">
-          {isHighlight && !isChatMode ? (
-            <>
-              <span aria-hidden="true" className="i-ri-edit-fill size-3 shrink-0" />
-              <span>
-                {`${t(($) => $['detail.annotationTip'], { ns: 'appLog', user: annotation?.account?.name ?? '-' })} ${formatTime(annotation?.created_at || dayjs().unix(), 'MM-DD hh:mm A')}`}
-              </span>
-            </>
-          ) : (
-            value
-          )}
-        </TooltipContent>
-      </Tooltip>
-    )
   }
 
   return (
@@ -296,14 +308,19 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
                         )}
                       </td>
                       <td className="w-40 p-3 pe-2" style={{ maxWidth: isChatMode ? 300 : 200 }}>
-                        {renderTdValue(
-                          leftValue,
-                          isLeftEmpty,
-                          isChatMode && 'annotated' in log && log.annotated,
-                        )}
+                        <TdValue
+                          value={leftValue}
+                          isEmptyStyle={isLeftEmpty}
+                          isHighlight={isChatMode && 'annotated' in log && !!log.annotated}
+                          isChatMode={isChatMode}
+                        />
                       </td>
                       <td className="p-3 pe-2">
-                        {renderTdValue(endUser || defaultValue, !endUser)}
+                        <TdValue
+                          value={endUser || defaultValue}
+                          isEmptyStyle={!endUser}
+                          isChatMode={isChatMode}
+                        />
                       </td>
                       {isChatflow && (
                         <td className="w-40 p-3 pe-2" style={{ maxWidth: isChatMode ? 300 : 200 }}>
@@ -311,16 +328,19 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
                         </td>
                       )}
                       <td className="p-3 pe-2" style={{ maxWidth: isChatMode ? 100 : 200 }}>
-                        {renderTdValue(
-                          rightValue,
-                          isRightEmpty,
-                          !isChatMode && 'annotation' in log && !!log.annotation?.content,
-                          'annotation' in log ? log.annotation : undefined,
-                        )}
+                        <TdValue
+                          value={rightValue}
+                          isEmptyStyle={isRightEmpty}
+                          isHighlight={
+                            !isChatMode && 'annotation' in log && !!log.annotation?.content
+                          }
+                          annotation={'annotation' in log ? log.annotation : undefined}
+                          isChatMode={isChatMode}
+                        />
                       </td>
                       <td className="p-3 pe-2">
                         {!log.user_feedback_stats?.like && !log.user_feedback_stats?.dislike ? (
-                          renderTdValue(defaultValue, true)
+                          <TdValue value={defaultValue} isEmptyStyle isChatMode={isChatMode} />
                         ) : (
                           <>
                             {!!log.user_feedback_stats?.like && (
@@ -340,7 +360,7 @@ const ConversationList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ICo
                       </td>
                       <td className="p-3 pe-2">
                         {!log.admin_feedback_stats?.like && !log.admin_feedback_stats?.dislike ? (
-                          renderTdValue(defaultValue, true)
+                          <TdValue value={defaultValue} isEmptyStyle isChatMode={isChatMode} />
                         ) : (
                           <>
                             {!!log.admin_feedback_stats?.like && (

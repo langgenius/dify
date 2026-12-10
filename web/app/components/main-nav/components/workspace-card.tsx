@@ -39,6 +39,18 @@ import { WorkspaceMenuItemContent } from './workspace-menu-content'
 import WorkspacePlanBadge from './workspace-plan-badge'
 import { WorkspaceSwitcher } from './workspace-switcher'
 
+type WorkspaceStatusProps = {
+  deploymentEdition: string | undefined
+  workspacePlan: GetWorkspacesCurrentSummaryResponse['plan']
+}
+
+const WorkspaceStatus = ({ deploymentEdition, workspacePlan }: WorkspaceStatusProps) => {
+  if (deploymentEdition === 'CLOUD')
+    return workspacePlan ? <WorkspacePlanBadge plan={workspacePlan} /> : null
+  if (deploymentEdition === 'ENTERPRISE') return <LicenseBadge />
+  return null
+}
+
 const workspaceMenuTriggerHeight = 36
 const workspaceMenuAlignOffset = -28
 const workspaceCardSkeletonClassName =
@@ -299,13 +311,6 @@ export function WorkspaceCard() {
     { ns: 'billing' },
   )
   const showInviteMembers = hasPermission(workspacePermissionKeys, 'workspace.member.manage')
-  const renderWorkspaceStatus = () => {
-    if (deploymentEdition === 'CLOUD')
-      return workspacePlan ? <WorkspacePlanBadge plan={workspacePlan} /> : null
-    if (deploymentEdition === 'ENTERPRISE') return <LicenseBadge />
-    return null
-  }
-
   const handleSwitchWorkspace = async (tenant_id: string) => {
     try {
       if (currentWorkspace.id === tenant_id) return
@@ -324,7 +329,9 @@ export function WorkspaceCard() {
       <>
         <WorkspaceCardTrigger
           name={currentWorkspace.name}
-          status={renderWorkspaceStatus()}
+          status={
+            <WorkspaceStatus deploymentEdition={deploymentEdition} workspacePlan={workspacePlan} />
+          }
           credits={currentWorkspace.credits}
           showCloudBilling={showCloudBilling}
           showPlanAction={showPlanAction}
@@ -341,7 +348,12 @@ export function WorkspaceCard() {
         >
           <WorkspaceMenuHeader
             name={currentWorkspace.name}
-            status={renderWorkspaceStatus()}
+            status={
+              <WorkspaceStatus
+                deploymentEdition={deploymentEdition}
+                workspacePlan={workspacePlan}
+              />
+            }
             showInviteMembers={showInviteMembers}
             settingsLabel={t(($) => $['mainNav.workspace.settings'], { ns: 'navigation' })}
             inviteMembersLabel={t(($) => $['mainNav.workspace.inviteMembers'], {

@@ -49,6 +49,34 @@ type Props = {
   nodeId?: string
 } & TriggerProps
 
+type ToolSelectorErrorTipProps = {
+  hasCurrentTool: boolean
+}
+
+const ToolSelectorErrorTip = ({ hasCurrentTool }: ToolSelectorErrorTipProps) => {
+  const { t } = useTranslation(['plugin'])
+
+  return (
+    <div className="max-w-60 space-y-1 text-xs">
+      <h3 className="font-semibold text-text-primary">
+        {hasCurrentTool
+          ? t(($) => $['detailPanel.toolSelector.uninstalledTitle'], { ns: 'plugin' })
+          : t(($) => $['detailPanel.toolSelector.unsupportedTitle'], { ns: 'plugin' })}
+      </h3>
+      <p className="tracking-tight text-text-secondary">
+        {hasCurrentTool
+          ? t(($) => $['detailPanel.toolSelector.uninstalledContent'], { ns: 'plugin' })
+          : t(($) => $['detailPanel.toolSelector.unsupportedContent'], { ns: 'plugin' })}
+      </p>
+      <p>
+        <TextLink className="tracking-tight" render={<Link href="/plugins" />}>
+          {t(($) => $['detailPanel.toolSelector.uninstalledLink'], { ns: 'plugin' })}
+        </TextLink>
+      </p>
+    </div>
+  )
+}
+
 function ToolSelector({
   value,
   selectedTools,
@@ -110,26 +138,6 @@ function ToolSelector({
     onPortalOpenChange?.(nextOpen)
   }
 
-  const renderErrorTip = () => (
-    <div className="max-w-60 space-y-1 text-xs">
-      <h3 className="font-semibold text-text-primary">
-        {currentTool
-          ? t(($) => $['detailPanel.toolSelector.uninstalledTitle'], { ns: 'plugin' })
-          : t(($) => $['detailPanel.toolSelector.unsupportedTitle'], { ns: 'plugin' })}
-      </h3>
-      <p className="tracking-tight text-text-secondary">
-        {currentTool
-          ? t(($) => $['detailPanel.toolSelector.uninstalledContent'], { ns: 'plugin' })
-          : t(($) => $['detailPanel.toolSelector.unsupportedContent'], { ns: 'plugin' })}
-      </p>
-      <p>
-        <TextLink className="tracking-tight" render={<Link href="/plugins" />}>
-          {t(($) => $['detailPanel.toolSelector.uninstalledLink'], { ns: 'plugin' })}
-        </TextLink>
-      </p>
-    </div>
-  )
-
   return (
     <Popover open={portalOpen} onOpenChange={handlePortalOpenChange}>
       {trigger ? <PopoverTrigger render={trigger} /> : null}
@@ -174,7 +182,7 @@ function ToolSelector({
           installInfo={manifest?.latest_package_identifier}
           onInstall={handleInstall}
           isError={(!currentProvider || !currentTool) && !inMarketPlace}
-          errorTip={renderErrorTip()}
+          errorTip={<ToolSelectorErrorTip hasCurrentTool={!!currentTool} />}
         />
       ) : null}
 
