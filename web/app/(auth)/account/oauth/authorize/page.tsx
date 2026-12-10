@@ -184,6 +184,7 @@ export default function OAuthAuthorize() {
               : t(($) => $['tips.notLoggedIn'], { ns: 'oauth' })
           }
           subject={appLabel}
+          subjectFirst={!isLoggedIn}
         />
         <div className="body-md-regular text-text-secondary">
           {isLoggedIn

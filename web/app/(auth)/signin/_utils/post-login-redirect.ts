@@ -1,4 +1,5 @@
 import type { ReadonlyURLSearchParams } from '@/next/navigation'
+import { MCP_AUTHORIZATION_PARAMS } from '@/features/mcp-authorize/authorization-params'
 import { getClientLoginFallback, resolveLoginRedirectTarget } from '@/utils/login-redirect'
 import { basePath } from '@/utils/var'
 import { getEndUserSignInUrl } from './end-user-login'
@@ -7,21 +8,10 @@ const REDIRECT_URL_KEY = 'redirect_url'
 const DEVICE_REDIRECT_KEY = 'dify_post_login_redirect'
 const DEVICE_TTL_MS = 15 * 60 * 1000
 
-const MCP_AUTHORIZATION_PARAMS = new Set([
-  'response_type',
-  'client_id',
-  'redirect_uri',
-  'code_challenge',
-  'code_challenge_method',
-  'state',
-  'scope',
-  'resource',
-])
-
 const ALLOWED: Record<string, ReadonlySet<string>> = {
   '/device': new Set(['user_code', 'sso_verified']),
-  '/account/mcp/authorize': MCP_AUTHORIZATION_PARAMS,
-  '/account/knowledge-agent/authorize': MCP_AUTHORIZATION_PARAMS,
+  '/account/mcp/authorize': new Set(MCP_AUTHORIZATION_PARAMS),
+  '/account/knowledge-agent/authorize': new Set(MCP_AUTHORIZATION_PARAMS),
   '/account/oauth/authorize': new Set([
     'client_id',
     'redirect_uri',

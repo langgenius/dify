@@ -36,21 +36,11 @@ import useDocumentTitle from '@/hooks/use-document-title'
 import { useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { isUnauthorizedError } from '@/service/http-error'
+import { MCP_AUTHORIZATION_PARAMS } from './authorization-params'
 
 const MCP_AUTHORIZE_PATH = '/account/mcp/authorize'
 
-const AUTHORIZATION_PARAMS = [
-  'response_type',
-  'client_id',
-  'redirect_uri',
-  'code_challenge',
-  'code_challenge_method',
-  'state',
-  'scope',
-  'resource',
-] as const
-
-type AuthorizationParams = Partial<Record<(typeof AUTHORIZATION_PARAMS)[number], string>>
+type AuthorizationParams = Partial<Record<(typeof MCP_AUTHORIZATION_PARAMS)[number], string>>
 type SectionAnswers = NonNullable<McpAuthorizationPayload['sections']>
 
 type ConsentSectionComponent<S extends ConsentSection> = ComponentType<{
@@ -84,7 +74,7 @@ function isLoopbackHost(host: string): boolean {
 
 function authorizationParams(searchParams: URLSearchParams): AuthorizationParams {
   const params: AuthorizationParams = {}
-  for (const key of AUTHORIZATION_PARAMS) {
+  for (const key of MCP_AUTHORIZATION_PARAMS) {
     const value = searchParams.get(key)
     if (value !== null) params[key] = value
   }
