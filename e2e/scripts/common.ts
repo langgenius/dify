@@ -116,6 +116,35 @@ export const runCommandOrThrow = async (options: RunCommandOptions) => {
   return result
 }
 
+export const retryAsync = async <T>(
+  operation: () => Promise<T>,
+  {
+    attempts,
+    delayMs,
+    description,
+    wait = sleep,
+  }: {
+    attempts: number
+    delayMs: number
+    description: string
+    wait?: (ms: number) => Promise<void>
+  },
+): Promise<T> => {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await operation()
+    } catch (error) {
+      if (attempt >= attempts) throw error
+
+      const reason = error instanceof Error ? error.message : String(error)
+      console.warn(
+        `${description} failed on attempt ${attempt}/${attempts}; retrying in ${delayMs}ms. ${reason}`,
+      )
+      await wait(delayMs)
+    }
+  }
+}
+
 export const getTcpPortListenerDescription = async (port: number) => {
   if (process.platform === 'win32') return ''
 
