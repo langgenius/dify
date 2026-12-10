@@ -100,7 +100,7 @@ it('shows pause provenance and allows resuming a failed initial deployment', asy
   )
 })
 
-it('explains paused access without blocking existing requests and links to Deploy', async () => {
+it('explains endpoint unavailability while paused and links to Deploy', async () => {
   const i18n = createInstance()
   await i18n.init({ lng: 'en-US', resources: { 'en-US': { deployments } }, keySeparator: false })
   const client = new QueryClient({
@@ -136,10 +136,12 @@ it('explains paused access without blocking existing requests and links to Deplo
     </QueryClientProvider>
   )
   const screen = await render(content(true))
-  await expect.element(page.getByText('This environment is paused')).toBeVisible()
+  await expect.element(page.getByText('Service in this environment is paused')).toBeVisible()
   await expect
     .element(
-      page.getByText(/New runs are paused. Existing runs and other requests remain available/),
+      page.getByText(
+        'None of the endpoints below are reachable. You can still change the configuration here, and it takes effect when you resume.',
+      ),
     )
     .toBeVisible()
   await expect
@@ -148,6 +150,6 @@ it('explains paused access without blocking existing requests and links to Deplo
   await screen.rerender(content(false))
   await expect.element(page.getByText("Deploying won't resume the service.")).toBeVisible()
   await screen.rerender(content(true, false))
-  await expect.element(page.getByText('This environment is paused')).toBeVisible()
+  await expect.element(page.getByText('Service in this environment is paused')).toBeVisible()
   await expect.element(page.getByRole('link', { name: 'Go to Deploy' })).not.toBeInTheDocument()
 })

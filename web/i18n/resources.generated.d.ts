@@ -3718,11 +3718,11 @@ export default interface Resources {
     'studio.moreEnvironments': 'More environments'
     'studio.noCredentialsYet': 'No credentials yet'
     'studio.noCredentialsYetDescription': 'Add credentials in Integrations or node settings'
-    'studio.pauseNotice.accessPoint': 'New runs are paused. Existing runs and other requests remain available. You can still change the configuration here.'
+    'studio.pauseNotice.accessPoint': 'None of the endpoints below are reachable. You can still change the configuration here, and it takes effect when you resume.'
     'studio.pauseNotice.deploy': "Deploying won't resume the service."
     'studio.pauseNotice.goToDeploy': 'Go to Deploy'
     'studio.pauseNotice.publish': "Publishing won't resume the service."
-    'studio.pauseNotice.title': 'This environment is paused'
+    'studio.pauseNotice.title': 'Service in this environment is paused'
     'studio.pausedBy': 'Paused by {{name}} · {{time}}'
     'studio.pausedFromDashboard': 'Paused from Admin Dashboard · {{time}}'
     'studio.precheck.description': 'It contains node types that are not yet supported:'

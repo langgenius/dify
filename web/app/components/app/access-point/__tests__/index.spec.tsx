@@ -255,7 +255,7 @@ describe('AccessPoint', () => {
 
     renderAccessPoint()
 
-    expect(await screen.findByText('This environment is paused')).toBeInTheDocument()
+    expect(await screen.findByText('Service in this environment is paused')).toBeInTheDocument()
     expect(screen.queryByRole('tab')).not.toBeInTheDocument()
     expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'common.appMenus.accessPoint' })).toBeInTheDocument()
@@ -333,10 +333,10 @@ describe('AccessPoint', () => {
       builtInSuspension: { suspended: true, suspended_at: 1_710_000_000 },
     })
 
-    expect(screen.getByText('This environment is paused')).toBeInTheDocument()
+    expect(screen.getByText('Service in this environment is paused')).toBeInTheDocument()
     expect(
       screen.getByText(
-        'New runs are paused. Existing runs and other requests remain available. You can still change the configuration here.',
+        'None of the endpoints below are reachable. You can still change the configuration here, and it takes effect when you resume.',
       ),
     ).toBeInTheDocument()
     expect(screen.getAllByText('Paused').length).toBeGreaterThan(0)
@@ -351,7 +351,7 @@ describe('AccessPoint', () => {
       searchParams: '?environment=canary',
     })
 
-    expect(screen.getByText('This environment is paused')).toBeInTheDocument()
+    expect(screen.getByText('Service in this environment is paused')).toBeInTheDocument()
     expect(screen.getAllByText('Paused').length).toBeGreaterThan(0)
     for (const control of screen.getAllByRole('switch'))
       expect(control).not.toHaveAttribute('aria-disabled', 'true')
