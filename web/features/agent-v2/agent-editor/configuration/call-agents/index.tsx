@@ -199,27 +199,26 @@ export function AgentCallAgents({
           )
         }
       >
+        <p className="pb-1 system-xs-regular text-text-tertiary">{description}</p>
         {candidates.length > 0 ? (
-          <>
-            <p className="pb-1 system-xs-regular text-text-tertiary">{description}</p>
-            <ul className="mt-1 flex flex-col gap-1">
-              {candidates.map((target) => (
-                <CallAgentRow
-                  key={`${target.kind}:${target.agent_id}`}
-                  target={target}
-                  reference={referencesByTarget.get(`${target.kind}:${target.agent_id}`)}
-                  picker={onReplace ? picker : undefined}
-                  detailsDialog={detailsDialog}
-                  disabled={pending}
-                  onRemove={onRemove ? removeTarget : undefined}
-                />
-              ))}
-            </ul>
-          </>
+          <ul className="mt-1 flex flex-col gap-1">
+            {candidates.map((target) => (
+              <CallAgentRow
+                key={`${target.kind}:${target.agent_id}`}
+                target={target}
+                reference={referencesByTarget.get(`${target.kind}:${target.agent_id}`)}
+                picker={onReplace ? picker : undefined}
+                detailsDialog={detailsDialog}
+                disabled={pending}
+                onRemove={onRemove ? removeTarget : undefined}
+              />
+            ))}
+          </ul>
         ) : (
           <ConfigureSectionEmpty
+            className="mt-2 rounded-[10px]"
             title={t(($) => $['agentDetail.configure.callAgents.empty.title'])}
-            description={description}
+            description={t(($) => $['agentDetail.configure.callAgents.empty.description'])}
           />
         )}
         {references.isError && !references.data && (

@@ -71,7 +71,10 @@ it('enables and disables temporary agents without saved Call agents and waits fo
     .mockResolvedValue(true)
   const setting = await setup({ onSave })
 
-  await expect.element(page.getByText('No call agents yet', { exact: true })).toBeVisible()
+  await expect.element(page.getByText('No agents yet', { exact: true })).toBeVisible()
+  await expect
+    .element(page.getByText('Use Add agent, or type @ in Prompt.', { exact: true }))
+    .toBeVisible()
   await expect.element(setting).not.toBeChecked()
   await setting.click()
   await expect.element(setting).toHaveAttribute('aria-busy', 'true')

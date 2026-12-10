@@ -235,9 +235,7 @@ it('resolves saved targets independently and passes the selected callable identi
   const requests = fake.console.agent.byAgentId.composer.callAgents
   const disabledRow = page.getByRole('listitem').filter({ hasText: disabledAgentName })
   await expect.element(disabledRow.getByText('Disabled', { exact: true })).toBeVisible()
-  await expect
-    .element(page.getByText('No call agents yet', { exact: true }))
-    .not.toBeInTheDocument()
+  await expect.element(page.getByText('No agents yet', { exact: true })).not.toBeInTheDocument()
   expect(requests.references.get).toHaveBeenCalledWith({ params: { agent_id: TEST_AGENT_ID } })
   expect(requests.get).not.toHaveBeenCalled()
 
@@ -475,7 +473,7 @@ it('opens read-only details from a disabled row and keeps Remove a separate acti
 it('opens the connection dialog from the picker and restores its anchor when the dialog closes', async () => {
   const { add, picker } = await setup()
   const section = page.getByRole('region', { name: 'Call agents', exact: true })
-  await expect.element(section.getByText('No call agents yet', { exact: true })).toBeVisible()
+  await expect.element(section.getByText('No agents yet', { exact: true })).toBeVisible()
   await expect
     .element(section.getByText('Delegate tasks and use the returned results.', { exact: true }))
     .toBeVisible()
