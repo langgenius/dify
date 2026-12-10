@@ -41706,6 +41706,7 @@ This Secret variable cannot be restored to its last run value. Rerun the node th
 | ---- | ---- | ----------- | -------- |
 | job_id | string |  | Yes |
 | job_status | string |  | Yes |
+| result | [SegmentImportResult](#segmentimportresult) |  | No |
 
 #### SegmentCreatePayload
 
@@ -41728,6 +41729,25 @@ This Secret variable cannot be restored to its last run value. Rerun the node th
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | segment_id | [ string ] | Segment IDs | No |
+
+#### SegmentImportIssue
+
+The first physical CSV line of an affected record, or None for a job-wide issue.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| message | string |  | Yes |
+| row | integer |  | No |
+
+#### SegmentImportResult
+
+Counts refer to data records. Headers and file-level diagnostics are not records.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| errors | [ [SegmentImportIssue](#segmentimportissue) ] |  | Yes |
+| failed_count | integer |  | Yes |
+| success_count | integer |  | Yes |
 
 #### SegmentListQuery
 
