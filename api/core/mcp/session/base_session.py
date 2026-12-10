@@ -1,5 +1,6 @@
 import logging
 import queue
+import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError
 from datetime import timedelta
@@ -227,18 +228,35 @@ class BaseSession[
             )
 
             self._write_stream.put(SessionMessage(message=JSONRPCMessage(jsonrpc_request), metadata=metadata))
-            timeout = DEFAULT_RESPONSE_READ_TIMEOUT
+
+            total_timeout: float | None = None
             if request_read_timeout_seconds is not None:
-                timeout = request_read_timeout_seconds.total_seconds()
+                total_timeout = request_read_timeout_seconds.total_seconds()
             elif self._session_read_timeout_seconds is not None:
-                timeout = self._session_read_timeout_seconds.total_seconds()
-            while True:
-                try:
-                    response_or_error = response_queue.get(timeout=timeout)
-                    break
-                except queue.Empty:
-                    self.check_receiver_status()
-                    continue
+                total_timeout = self._session_read_timeout_seconds.total_seconds()
+            deadline = time.monotonic() + total_timeout if total_timeout is not None else None
+
+            try:
+                while True:
+                    poll_timeout = DEFAULT_RESPONSE_READ_TIMEOUT
+                    if deadline is not None:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise TimeoutError(f"Timed out waiting for response to request {request_id}")
+                        poll_timeout = min(poll_timeout, remaining)
+                    try:
+                        response_or_error = response_queue.get(timeout=poll_timeout)
+                        break
+                    except queue.Empty:
+                        self.check_receiver_status()
+                        continue
+            except BaseException as exc:
+                # Let the server abort the in-flight request. `initialize` is
+                # excluded because the MCP spec forbids cancelling it.
+                if jsonrpc_request.method != "initialize":
+                    reason = "Request timed out" if isinstance(exc, TimeoutError) else "Request interrupted"
+                    self._send_cancelled_notification(request_id, reason)
+                raise
 
             match response_or_error:
                 case None:
@@ -268,6 +286,24 @@ class BaseSession[
 
         finally:
             self._response_streams.pop(request_id, None)
+
+    def _send_cancelled_notification(self, request_id: RequestId, reason: str) -> None:
+        """Best-effort MCP `notifications/cancelled` for an in-flight request."""
+        try:
+            notification = JSONRPCNotification(
+                jsonrpc="2.0",
+                method="notifications/cancelled",
+                params={"requestId": request_id, "reason": reason},
+            )
+            self._write_stream.put(
+                SessionMessage(
+                    message=JSONRPCMessage(notification),
+                    metadata=ServerMessageMetadata(related_request_id=request_id),
+                )
+            )
+        except BaseException:
+            # Cleanup must never mask the original timeout / receiver error.
+            logger.warning("Failed to emit notifications/cancelled for request %s", request_id, exc_info=True)
 
     def send_notification(
         self,
