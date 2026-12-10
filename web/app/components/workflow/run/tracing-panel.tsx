@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { BlockEnum } from '../types'
 import { useCollapsedNodes, useLogs } from './hooks'
 import SpecialResultPanel from './special-result-panel'
+import { ToolCallsPanel } from './tool-calls/tool-calls-panel'
 import TracingList from './tracing-list'
 import formatNodeList from './utils/format-log'
 import { getIterationDurationMap, getIterationResultList } from './utils/format-log/iteration'
@@ -48,6 +49,7 @@ const TracingPanel = ({
   const container = containerId ? findExecution(treeNodes, containerId) : undefined
   const iteration = container?.node_type === BlockEnum.Iteration ? container : undefined
   const loop = container?.node_type === BlockEnum.Loop ? container : undefined
+  const toolCallsNode = container && !iteration && !loop ? container : undefined
   // Keep parallel collapse state above TracingList so it survives unmounting during detail navigation.
   const { collapsedNodes, toggleCollapse } = useCollapsedNodes()
 
@@ -62,6 +64,8 @@ const TracingPanel = ({
         onBack={() => setWorkflowTool(null)}
         renderTracingPanel={renderTracingPanel}
       />
+    ) : toolCallsNode ? (
+      <ToolCallsPanel nodeInfo={toolCallsNode} onBack={() => setContainerId(null)} />
     ) : container || logs.showSpecialResultPanel ? (
       <SpecialResultPanel
         {...logs}
@@ -97,6 +101,7 @@ const TracingPanel = ({
           onShowIterationDetail={setContainerId}
           onShowLoopDetail={setContainerId}
           onShowRetryDetail={logs.handleShowRetryResultList}
+          onShowToolCalls={setContainerId}
           onShowAgentOrToolLog={logs.handleShowAgentOrToolLog}
         />
       </div>

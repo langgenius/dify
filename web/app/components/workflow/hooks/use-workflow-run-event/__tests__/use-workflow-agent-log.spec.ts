@@ -85,22 +85,46 @@ it('merges log updates into their execution when another round ran the same node
   expect(traces[0]).toEqual(other)
 })
 
-it('skips Agent v2 tool snapshots so they never enter node tracing', () => {
+it('records Agent V2 tool snapshots in node tracing with their kind and icon', () => {
   const tracing = createNodeTracing({ id: 'execution-1', node_id: 'n1' })
   const { result, store } = renderWorkflowHook(useWorkflowAgentLog, {
     initialStoreState: {
       workflowRunningData: baseRunningData({ tracing: [tracing] }),
     },
   })
+  const icon = { content: '🔎', background: '#fff' }
   act(() =>
     result.current.handleWorkflowAgentLog(
       event('tool-1', {
-        metadata: { agent_node_version: '2', kind: 'tool' },
-        data: { tool_name: 'shell_run', tool_call_id: 'call-1' },
+        metadata: { agent_node_version: '2', kind: 'tool', icon },
+        data: { tool_name: 'search', tool_call_id: 'call-1' },
       }),
     ),
   )
-  const traces = store.getState().workflowRunningData!.tracing!
-  expect(traces).toHaveLength(1)
-  expect(traces[0]!.execution_metadata?.agent_log).toBeUndefined()
+  const agentLog = store.getState().workflowRunningData!.tracing![0]!.execution_metadata?.agent_log
+  expect(agentLog).toEqual([
+    expect.objectContaining({
+      message_id: 'tool-1',
+      metadata: { agent_node_version: '2', kind: 'tool', icon },
+    }),
+  ])
+})
+
+it('does not overwrite saved Agent V2 metadata with a late legacy event', () => {
+  const agent_log = { agent_backend: {}, action_logs: [] }
+  const tracing = createNodeTracing({
+    id: 'execution-1',
+    node_id: 'n1',
+    execution_metadata: { total_tokens: 0, total_price: 0, currency: 'USD', agent_log },
+  })
+  const { result, store } = renderWorkflowHook(useWorkflowAgentLog, {
+    initialStoreState: {
+      workflowRunningData: baseRunningData({ tracing: [tracing] }),
+    },
+  })
+
+  act(() => result.current.handleWorkflowAgentLog(event('legacy')))
+  expect(store.getState().workflowRunningData!.tracing![0]!.execution_metadata?.agent_log).toEqual(
+    agent_log,
+  )
 })
