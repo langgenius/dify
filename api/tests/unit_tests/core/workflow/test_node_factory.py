@@ -1455,16 +1455,14 @@ class TestNodeFactoryCasesWorkflow:
 
             assert checker("segment-id") is False
 
-        def test_checker_rejects_non_knowledge_context_items(self, monkeypatch: pytest.MonkeyPatch, factory):
-            monkeypatch.setattr(
-                VariablePool,
-                "get",
-                lambda _self, _selector: ArrayObjectSegment.model_construct(
+        def test_checker_rejects_non_knowledge_context_items(self, factory):
+            factory.runtime_state.variable_pool.variable_dictionary["knowledge-node"]["result"] = (
+                ArrayObjectSegment.model_construct(
                     value=[
                         "plain-text",
                         {"metadata": "not-a-mapping"},
                     ]
-                ),
+                )
             )
 
             checker = factory._build_retriever_segment_access_checker(["knowledge-node", "result"])
@@ -1594,7 +1592,7 @@ class TestNodeFactoryCasesWorkflow:
 
         def test_ignores_non_string_segment_conversation_ids(self, monkeypatch: pytest.MonkeyPatch, factory):
             memory_config = sentinel.memory_config
-            monkeypatch.setattr(VariablePool, "get", lambda _self, _selector: sentinel.segment)
+            factory.runtime_state.variable_pool.variable_dictionary["sys"]["conversation_id"] = sentinel.segment
             fetch_memory = MagicMock(return_value=sentinel.memory)
             monkeypatch.setattr(node_factory, "fetch_memory", fetch_memory)
 
