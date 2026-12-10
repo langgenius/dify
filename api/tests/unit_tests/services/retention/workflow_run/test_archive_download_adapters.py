@@ -1,7 +1,6 @@
 import sys
 from collections.abc import Callable
 from types import ModuleType
-from unittest.mock import Mock
 
 import pytest
 
@@ -104,13 +103,26 @@ def test_sign_workflow_run_archive_download_url_resolves_export_storage_lazily(
         ARCHIVE_STORAGE_ACCESS_KEY="access",
         ARCHIVE_STORAGE_SECRET_KEY="secret",
     )
-    client = Mock(spec_set=["head_bucket", "generate_presigned_url"])
-    client.generate_presigned_url.return_value = "https://download.example/archive.zip"
-    monkeypatch.setattr(archive_storage.boto3, "client", Mock(return_value=client))
-    get_export_storage = Mock(side_effect=lambda: ArchiveStorage(bucket="export-bucket"))
+    signed_url = "https://download.example/archive.zip"
+    bucket_checks: list[str] = []
+    signing_calls: list[dict[str, object]] = []
+
+    class ArchiveS3Client:
+        def head_bucket(self, **kwargs: str) -> None:
+            bucket_checks.append(kwargs["Bucket"])
+
+        def generate_presigned_url(self, **kwargs: object) -> str:
+            signing_calls.append(kwargs)
+            return signed_url
+
+    monkeypatch.setattr(archive_storage.boto3, "client", lambda *_args, **_kwargs: ArchiveS3Client())
+
+    def get_export_storage() -> ArchiveStorage:
+        return ArchiveStorage(bucket="export-bucket")
+
     monkeypatch.setattr(archive_download_adapters, "get_export_storage", get_export_storage)
 
-    get_export_storage.assert_not_called()
+    assert bucket_checks == []
 
     result = sign_workflow_run_archive_download_url(
         "downloads/archive.zip",
@@ -118,15 +130,17 @@ def test_sign_workflow_run_archive_download_url_resolves_export_storage_lazily(
         filename="workflow-run-logs-2025-03.zip",
     )
 
-    assert result == "https://download.example/archive.zip"
-    get_export_storage.assert_called_once_with()
-    client.generate_presigned_url.assert_called_once_with(
-        ClientMethod="get_object",
-        Params={
-            "Bucket": "export-bucket",
-            "Key": "downloads/archive.zip",
-            "ResponseContentDisposition": "attachment; filename*=UTF-8''workflow-run-logs-2025-03.zip",
-            "ResponseContentType": "application/zip",
-        },
-        ExpiresIn=900,
-    )
+    assert result == signed_url
+    assert bucket_checks == ["export-bucket"]
+    assert signing_calls == [
+        {
+            "ClientMethod": "get_object",
+            "Params": {
+                "Bucket": "export-bucket",
+                "Key": "downloads/archive.zip",
+                "ResponseContentDisposition": "attachment; filename*=UTF-8''workflow-run-logs-2025-03.zip",
+                "ResponseContentType": "application/zip",
+            },
+            "ExpiresIn": 900,
+        }
+    ]
