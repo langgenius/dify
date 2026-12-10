@@ -4325,11 +4325,6 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/comment/placement-preview.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/comment/thread-view.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -4422,11 +4417,6 @@
   "web/app/components/workflow/hooks-store/store.ts": {
     "typescript/no-explicit-any": {
       "count": 6
-    }
-  },
-  "web/app/components/workflow/hooks/__tests__/selection-interactions.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
     }
   },
   "web/app/components/workflow/hooks/__tests__/use-auto-generate-webhook-url.spec.ts": {
@@ -5887,15 +5877,7 @@
     }
   },
   "web/app/components/workflow/shortcuts/__tests__/workflow-canvas-fixture.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    },
     "react/immutability": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/shortcuts/__tests__/workflow-canvas-test-env.tsx": {
-    "react/button-has-type": {
       "count": 1
     }
   },
