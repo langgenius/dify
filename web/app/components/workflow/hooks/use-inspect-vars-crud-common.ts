@@ -140,11 +140,11 @@ export const useInspectVarsCrudCommon = () => {
       const isSystemVar = nodeId === 'sys'
       const isConversationVar = nodeId === 'conversation'
       if (isSystemVar) {
-        invalidateSysVarValues()
+        void invalidateSysVarValues()
         return
       }
       if (isConversationVar) {
-        invalidateConversationVarValues()
+        void invalidateConversationVarValues()
         return
       }
       const { getNodes } = store.getState()
@@ -249,7 +249,7 @@ export const useInspectVarsCrudCommon = () => {
   const resetConversationVar = useCallback(
     async (varId: string) => {
       await doResetInspectorVar(varId)
-      invalidateConversationVarValues()
+      void invalidateConversationVarValues()
     },
     [doResetInspectorVar, invalidateConversationVarValues],
   )
@@ -293,8 +293,8 @@ export const useInspectVarsCrudCommon = () => {
         value,
       })
       setInspectVarValue(nodeId, varId, value)
-      if (nodeId === VarInInspectType.conversation) invalidateConversationVarValues()
-      if (nodeId === VarInInspectType.system) invalidateSysVarValues()
+      if (nodeId === VarInInspectType.conversation) void invalidateConversationVarValues()
+      if (nodeId === VarInInspectType.system) void invalidateSysVarValues()
     },
     [doEditInspectorVar, invalidateConversationVarValues, invalidateSysVarValues, workflowStore],
   )
@@ -331,7 +331,7 @@ export const useInspectVarsCrudCommon = () => {
       const isSysVar = nodeId === 'sys'
       const data = await doResetInspectorVar(varId)
 
-      if (isSysVar) invalidateSysVarValues()
+      if (isSysVar) void invalidateSysVarValues()
       else if (data && typeof data === 'object' && 'value' in data)
         resetToLastRunVar(nodeId, varId, data.value)
       else workflowStore.getState().deleteInspectVar(nodeId, varId)

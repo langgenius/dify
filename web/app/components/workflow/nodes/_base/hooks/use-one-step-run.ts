@@ -418,7 +418,7 @@ const useOneStepRun = <T>({
       appendNodeInspectVars(id, vars, nodes)
       updateNodeInspectRunningState(id, false)
       if (data?.status === NodeRunningStatus.Succeeded) {
-        invalidLastRun()
+        void invalidLastRun()
         if (isStartNode || isTriggerNode) invalidateSysVarValues()
         invalidateConversationVarValues() // loop, iteration, variable assigner node can update the conversation variables, but to simple the logic(some nodes may also can update in the future), all nodes refresh.
       }
@@ -908,7 +908,7 @@ const useOneStepRun = <T>({
             })
             const { data: iterationData } = params
             _runResult.created_by = iterationData.created_by.name
-            setRunResult(_runResult)
+            void setRunResult(_runResult)
           },
           onIterationStart: (params) => {
             const newIterationRunResult = produce(_iterationResult, (draft) => {
@@ -927,7 +927,7 @@ const useOneStepRun = <T>({
           },
           onIterationFinish: (params) => {
             _runResult = params.data
-            setRunResult(_runResult)
+            void setRunResult(_runResult)
             const iterationRunResult = _iterationResult
             const currentIndex = iterationRunResult.findIndex(
               (trace) => trace.id === params.data.id,
@@ -1006,7 +1006,7 @@ const useOneStepRun = <T>({
             })
             const { data: loopData } = params
             _runResult.created_by = loopData.created_by.name
-            setRunResult(_runResult)
+            void setRunResult(_runResult)
           },
           onLoopStart: (params) => {
             const newLoopRunResult = produce(_loopResult, (draft) => {
@@ -1024,7 +1024,7 @@ const useOneStepRun = <T>({
           },
           onLoopFinish: (params) => {
             _runResult = params.data
-            setRunResult(_runResult)
+            void setRunResult(_runResult)
 
             const loopRunResult = _loopResult
             const currentIndex = loopRunResult.findIndex((trace) => trace.id === params.data.id)
@@ -1096,7 +1096,7 @@ const useOneStepRun = <T>({
       console.error(e)
       reportRequestError(e)
       hasError = true
-      invalidLastRun()
+      void invalidLastRun()
       if (!isIteration && !isLoop) {
         if (isPausedRef.current) return
         handleNodeDataUpdate({
@@ -1115,7 +1115,7 @@ const useOneStepRun = <T>({
       if (isTriggerNode) stopTriggerListening()
       if (!isIteration && !isLoop) updateNodeInspectRunningState(id, false)
       if (!isPausedRef.current && !isIteration && !isLoop && res) {
-        setRunResult({
+        void setRunResult({
           ...res,
           total_tokens: res.execution_metadata?.total_tokens || 0,
           created_by: res.created_by_account?.name || '',

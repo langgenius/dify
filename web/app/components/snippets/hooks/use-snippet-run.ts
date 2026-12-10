@@ -64,7 +64,7 @@ export const useSnippetRun = () => {
         viewport: getViewport(),
         environmentVariables: [],
       })
-      doSyncWorkflowDraft()
+      void doSyncWorkflowDraft()
     }
   }, [doSyncWorkflowDraft, reactflow, store, workflowStore])
 
@@ -161,9 +161,9 @@ export const useSnippetRun = () => {
           },
           onWorkflowFinished: (params) => {
             handleWorkflowFinished(params)
-            invalidateRunHistory()
-            fetchInspectVars({})
-            invalidAllLastRun()
+            void invalidateRunHistory()
+            void fetchInspectVars({})
+            void invalidAllLastRun()
 
             onWorkflowFinished?.(params)
           },

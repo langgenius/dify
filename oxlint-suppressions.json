@@ -3494,7 +3494,7 @@
       "count": 1
     },
     "typescript/no-floating-promises": {
-      "count": 6
+      "count": 2
     }
   },
   "web/app/components/rag-pipeline/hooks/use-pipeline-start-run.tsx": {
@@ -3661,7 +3661,7 @@
   },
   "web/app/components/snippets/hooks/use-snippet-run.ts": {
     "typescript/no-floating-promises": {
-      "count": 6
+      "count": 2
     }
   },
   "web/app/components/snippets/import-snippet-dsl-dialog.tsx": {
@@ -4176,11 +4176,6 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/hooks/use-inspect-vars-crud-common.ts": {
-    "typescript/no-floating-promises": {
-      "count": 6
-    }
-  },
   "web/app/components/workflow/hooks/use-node-data-update.ts": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -4238,7 +4233,7 @@
       "count": 1
     },
     "typescript/no-floating-promises": {
-      "count": 4
+      "count": 1
     }
   },
   "web/app/components/workflow/nodes/__tests__/panel-agent-routing.spec.tsx": {
@@ -4519,9 +4514,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 20
-    },
-    "typescript/no-floating-promises": {
-      "count": 7
     }
   },
   "web/app/components/workflow/nodes/_base/hooks/use-output-var-list.ts": {

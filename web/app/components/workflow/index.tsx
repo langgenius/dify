@@ -315,7 +315,7 @@ export const Workflow = memo(
 
       if (isCollaborationEnabled && !collaborationManager.canFlushGraphOnPageClose()) return
 
-      handleSyncWorkflowDraft(true, true, {
+      void handleSyncWorkflowDraft(true, true, {
         onError: (error) => {
           toast.error(
             describeRequestError(
@@ -472,7 +472,7 @@ export const Workflow = memo(
 
     useOnViewportChange({
       onEnd: () => {
-        handleSyncWorkflowDraft()
+        void handleSyncWorkflowDraft()
       },
     })
 
@@ -528,7 +528,7 @@ export const Workflow = memo(
     }, [resource])
     useEffect(() => {
       if (schemaTypeDefinitions && isLoadedVars) {
-        fetchInspectVars({
+        void fetchInspectVars({
           passInVars: true,
           vars,
           passedInAllPluginInfoList: {

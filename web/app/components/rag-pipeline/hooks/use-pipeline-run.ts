@@ -70,7 +70,7 @@ const usePipelineRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
         environmentVariables,
         ragPipelineVariables,
       })
-      doSyncWorkflowDraft()
+      void doSyncWorkflowDraft()
     }
   }, [reactflow, workflowStore, store, doSyncWorkflowDraft])
 
@@ -171,9 +171,9 @@ const usePipelineRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
           },
           onWorkflowFinished: (params) => {
             handleWorkflowFinished(params)
-            invalidateRunHistory()
-            fetchInspectVars({})
-            invalidAllLastRun()
+            void invalidateRunHistory()
+            void fetchInspectVars({})
+            void invalidAllLastRun()
 
             if (onWorkflowFinished) onWorkflowFinished(params)
           },
