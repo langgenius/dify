@@ -156,7 +156,7 @@ const Loaded = ({
         <Button
           variant="primary"
           className="min-w-18"
-          onClick={handleInstall}
+          onClick={() => void handleInstall()}
           disabled={isLoading}
           loading={isInstalling}
           aria-labelledby={installButtonLabelId}

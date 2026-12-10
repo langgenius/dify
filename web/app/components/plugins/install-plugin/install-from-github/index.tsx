@@ -205,7 +205,7 @@ const InstallFromGitHub = ({
           onCancel={onClose}
         />
       ) : state.step === InstallStepFromGitHub.setUrl ? (
-        <Form className="contents" onFormSubmit={handleUrlSubmit}>
+        <Form className="contents" onFormSubmit={() => void handleUrlSubmit()}>
           <DialogBody>
             <Field name="repoUrl" className="gap-4">
               <FieldLabel className="flex w-full flex-col items-start justify-center p-0 text-text-secondary">

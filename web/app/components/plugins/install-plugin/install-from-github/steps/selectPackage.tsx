@@ -162,7 +162,7 @@ const SelectPackage = ({
         <Button
           variant="primary"
           className="min-w-18"
-          onClick={handleUploadPackage}
+          onClick={() => void handleUploadPackage()}
           disabled={!selectedVersion || !selectedPackage || isUploading}
         >
           {t(($) => $['installModal.next'], { ns: 'plugin' })}

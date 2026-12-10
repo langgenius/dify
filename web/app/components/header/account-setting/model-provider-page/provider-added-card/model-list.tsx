@@ -165,7 +165,7 @@ const ModelList = ({ provider, models, onCollapse, onChange }: ModelListProps) =
                 isLoadBalancingDisabled:
                   loadingModelKey !== null && loadingModelKey !== getModelKey(model),
                 onChange,
-                onModifyLoadBalancing,
+                onModifyLoadBalancing: (model: ModelItem) => void onModifyLoadBalancing(model),
               }}
             />
           ))}

@@ -62,7 +62,7 @@ const createFoldAnimInto = (onClose: () => void) => {
     startInstalling: () => {
       isInstalling = true
       clearCountDown()
-      countDownRunId = window.setTimeout(foldIntoAnim, COUNT_DOWN_TIME)
+      countDownRunId = window.setTimeout(() => void foldIntoAnim(), COUNT_DOWN_TIME)
     },
     setIsInstalling: (value: boolean) => {
       isInstalling = value

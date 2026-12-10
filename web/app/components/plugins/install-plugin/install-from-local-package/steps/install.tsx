@@ -178,7 +178,7 @@ const Installed = ({
           variant="primary"
           className="flex min-w-18"
           disabled={isInstalling || isLoading}
-          onClick={handleInstall}
+          onClick={() => void handleInstall()}
         >
           {isInstalling && (
             <span aria-hidden="true" className="i-ri-loader-2-line size-4 animate-spin-slow" />

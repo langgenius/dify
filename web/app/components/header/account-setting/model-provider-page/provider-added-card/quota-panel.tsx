@@ -284,7 +284,7 @@ const QuotaPanel = ({ providers }: QuotaPanelProps) => {
                           'relative size-6 border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
                           !providerType && canInstallPlugin && 'hover:opacity-80',
                         )}
-                        onClick={() => handleIconClick(key)}
+                        onClick={() => void handleIconClick(key)}
                       >
                         <ProviderLogo provider={key} size={24} />
                         {isLoadingPlugin && (

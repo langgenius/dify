@@ -91,7 +91,7 @@ export default function ContactSupport({
 
   if (deploymentEdition === 'CLOUD' && plan === 'sandbox') {
     return (
-      <MenuItem className="h-8 gap-1 px-3 py-1" onClick={() => setPricing('open')}>
+      <MenuItem className="h-8 gap-1 px-3 py-1" onClick={() => void setPricing('open')}>
         <MenuItemContent
           iconClassName="i-ri-chat-smile-2-line text-text-disabled"
           label={<span className="text-text-disabled">{label}</span>}

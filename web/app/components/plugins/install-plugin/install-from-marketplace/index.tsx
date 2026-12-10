@@ -145,7 +145,7 @@ function InstallFromMarketplaceContent({
               onInstalled={handleInstalled}
               onFailed={handleFailed}
               onStartToInstall={handleStartToInstall}
-              onTaskStarted={foldIntoTaskTrigger}
+              onTaskStarted={() => void foldIntoTaskTrigger()}
             />
           )}
           {completedSteps.includes(step) && (

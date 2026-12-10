@@ -61,7 +61,7 @@ const OAuthVisibilityDialog = ({
           <Button disabled={loading} onClick={() => handleOpenChange(false)}>
             {t(($) => $['operation.cancel'], { ns: 'common' })}
           </Button>
-          <Button variant="primary" loading={loading} onClick={onConfirm}>
+          <Button variant="primary" loading={loading} onClick={() => void onConfirm()}>
             {t(($) => $['auth.authorize'], { ns: 'plugin' })}
           </Button>
         </DialogFooter>

@@ -2776,11 +2776,6 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-list.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-load-balancing-configs.tsx": {
     "react/jsx-no-useless-fragment": {
       "count": 1
@@ -2809,11 +2804,6 @@
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/provider-card-actions.tsx": {
     "typescript/no-misused-promises": {
       "count": 3
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/provider-added-card/quota-panel.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/header/account-setting/model-provider-page/system-model-selector/session.tsx": {
@@ -2862,9 +2852,6 @@
     },
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/header/account-setting/workspace-role-picker.tsx": {
@@ -2897,9 +2884,6 @@
   },
   "web/app/components/main-nav/components/contact-support.tsx": {
     "eslint-react/use-state": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -2942,11 +2926,6 @@
       "count": 4
     }
   },
-  "web/app/components/plugins/install-plugin/hooks/create-fold-anim-into.ts": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/install-plugin/hooks/use-hide-logic.ts": {
     "react/refs": {
       "count": 1
@@ -2968,9 +2947,6 @@
     },
     "react/preserve-manual-memoization": {
       "count": 2
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/plugins/install-plugin/install-from-github/index.tsx": {
@@ -2979,38 +2955,10 @@
     },
     "typescript/no-explicit-any": {
       "count": 2
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/install-plugin/install-from-github/steps/loaded.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/install-plugin/install-from-github/steps/selectPackage.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/install-plugin/install-from-local-package/steps/install.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/plugins/install-plugin/install-from-local-package/steps/uploading.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/install-plugin/install-from-marketplace/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/install-plugin/install-from-marketplace/steps/install.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -3087,24 +3035,9 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/plugin-auth/authorize/api-key-modal.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/plugin-auth/authorize/oauth-client-settings.tsx": {
     "typescript/no-misused-promises": {
       "count": 3
-    }
-  },
-  "web/app/components/plugins/plugin-auth/authorize/oauth-visibility-dialog.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-auth/authorized-in-node.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/plugins/plugin-auth/authorized/index.tsx": {

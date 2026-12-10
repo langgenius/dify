@@ -232,7 +232,7 @@ const ApiKeyModalContent = ({
           <Button onClick={() => handleOpenChange(false)} disabled={isDisabled}>
             {t(($) => $['operation.cancel'], { ns: 'common' })}
           </Button>
-          <Button variant="primary" onClick={handleConfirm} disabled={isDisabled}>
+          <Button variant="primary" onClick={() => void handleConfirm()} disabled={isDisabled}>
             {t(($) => $['operation.save'], { ns: 'common' })}
           </Button>
         </DialogFooter>

@@ -145,7 +145,7 @@ const AuthorizedInNode = ({
       extraAuthorizationItems={extraAuthorizationItems}
       showItemSelectedIcon
       selectedCredentialId={credentialId || '__workspace_default__'}
-      onUpdate={invalidPluginCredentialInfo}
+      onUpdate={() => void invalidPluginCredentialInfo()}
       notAllowCustomCredential={notAllowCustomCredential}
     />
   )
