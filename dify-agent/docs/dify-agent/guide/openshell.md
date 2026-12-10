@@ -165,7 +165,7 @@ Build from the repository root (the directory containing `dify-agent-runtime/`):
 
 ```bash
 docker build -f dify-agent-runtime/docker/Dockerfile \
-  -t dify-agent-runtime:latest dify-agent-runtime
+  -t dify-agent-runtime:latest .
 ```
 
 Set the **exact built image reference** in `dify-agent/.env` for a local Agent

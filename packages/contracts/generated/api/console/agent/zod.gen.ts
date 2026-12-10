@@ -458,6 +458,18 @@ export const zAgentDebugConversationRefreshResponse = z.object({
 })
 
 /**
+ * AgentArchivedError
+ *
+ * Archived agent cannot be modified.
+ */
+export const zAgentArchivedError = zErrorResponse.and(
+  z.object({
+    code: z.literal('agent_archived_error'),
+    status: z.literal(409),
+  }),
+)
+
+/**
  * AppMessageFeedbackPayload
  */
 export const zAppMessageFeedbackPayload = z.object({
@@ -1318,6 +1330,23 @@ export const zAgentConfigSkillInspectResponse = z.object({
   skill_md: zAgentConfigSkillMarkdownResponse,
   source: z.literal('config_skill_zip'),
   warnings: z.array(z.string()).optional(),
+})
+
+/**
+ * AgentDifyctlPatHealth
+ */
+export const zAgentDifyctlPatHealth = z.enum(['access_issue', 'active', 'revoked'])
+
+/**
+ * AgentDifyctlPatResponse
+ */
+export const zAgentDifyctlPatResponse = z.object({
+  enabled: z.boolean(),
+  is_owner: z.boolean().nullish(),
+  issuer_name: z.string().nullish(),
+  last_used_at: z.iso.datetime().nullish(),
+  secret_last_four: z.string().nullish(),
+  status: zAgentDifyctlPatHealth.nullish(),
 })
 
 /**
@@ -4800,6 +4829,33 @@ export const zPostAgentByAgentIdDebugConversationRefreshPath = z.object({
  */
 export const zPostAgentByAgentIdDebugConversationRefreshResponse =
   zAgentDebugConversationRefreshResponse
+
+export const zDeleteAgentByAgentIdDifyctlPatPath = z.object({
+  agent_id: z.uuid(),
+})
+
+/**
+ * Agent difyctl PAT disabled and revoked
+ */
+export const zDeleteAgentByAgentIdDifyctlPatResponse = zAgentDifyctlPatResponse
+
+export const zGetAgentByAgentIdDifyctlPatPath = z.object({
+  agent_id: z.uuid(),
+})
+
+/**
+ * Agent difyctl PAT status
+ */
+export const zGetAgentByAgentIdDifyctlPatResponse = zAgentDifyctlPatResponse
+
+export const zPostAgentByAgentIdDifyctlPatPath = z.object({
+  agent_id: z.uuid(),
+})
+
+/**
+ * Agent difyctl PAT enabled or rotated
+ */
+export const zPostAgentByAgentIdDifyctlPatResponse = zAgentDifyctlPatResponse
 
 export const zPostAgentByAgentIdFeaturesBody = zAgentAppFeaturesPayload
 

@@ -177,11 +177,6 @@
       "count": 2
     }
   },
-  "web/app/(auth)/signup/_components/input-mail.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
   "web/app/(auth)/signup/check-code/page.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -1125,9 +1120,6 @@
     }
   },
   "web/app/components/base/chat/chat/question.tsx": {
-    "react/capitalized-calls": {
-      "count": 1
-    },
     "react/exhaustive-effect-dependencies": {
       "count": 1
     }
@@ -1201,9 +1193,6 @@
   "web/app/components/base/chat/embedded-chatbot/header/index.tsx": {
     "dify/feature-boundary": {
       "count": 1
-    },
-    "react/capitalized-calls": {
-      "count": 3
     }
   },
   "web/app/components/base/chat/embedded-chatbot/hooks.tsx": {
@@ -1353,11 +1342,6 @@
   },
   "web/app/components/base/features/types.ts": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/file-thumb/index.tsx": {
-    "react/capitalized-calls": {
       "count": 1
     }
   },
@@ -1570,9 +1554,6 @@
     }
   },
   "web/app/components/base/markdown-blocks/form.tsx": {
-    "react/capitalized-calls": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -1659,9 +1640,6 @@
   "web/app/components/base/premium-badge/index.tsx": {
     "react/button-has-type": {
       "count": 1
-    },
-    "react/capitalized-calls": {
-      "count": 2
     }
   },
   "web/app/components/base/prompt-editor/__tests__/hooks.spec.tsx": {
@@ -2396,9 +2374,6 @@
     }
   },
   "web/app/components/datasets/documents/detail/embedding/__tests__/index.spec.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -2491,11 +2466,6 @@
   },
   "web/app/components/datasets/external-knowledge-base/connector/index.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/external-knowledge-base/create/__tests__/ExternalApiSelection.browser.spec.tsx": {
-    "react/jsx-no-useless-fragment": {
       "count": 1
     }
   },
@@ -3282,9 +3252,6 @@
     }
   },
   "web/app/components/plugins/marketplace/list/carousel.tsx": {
-    "react/capitalized-calls": {
-      "count": 1
-    },
     "react/exhaustive-effect-dependencies": {
       "count": 1
     },
@@ -3332,11 +3299,6 @@
   },
   "web/app/components/plugins/plugin-auth/authorize/api-key-modal.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-auth/authorize/index.tsx": {
-    "react/jsx-no-useless-fragment": {
       "count": 1
     }
   },
@@ -3575,11 +3537,6 @@
   "web/app/components/plugins/plugin-item/action.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-item/index.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 4
     }
   },
   "web/app/components/plugins/plugin-page/__tests__/context-provider.spec.tsx": {
@@ -5451,11 +5408,6 @@
       "count": 3
     }
   },
-  "web/app/components/workflow/nodes/template-transform/panel.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/template-transform/use-config.ts": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
@@ -6034,11 +5986,6 @@
       "count": 4
     }
   },
-  "web/app/components/workflow/workflow-preview/components/node-handle.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/workflow-preview/components/nodes/base.tsx": {
     "react/no-clone-element": {
       "count": 2
@@ -6049,11 +5996,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/workflow-preview/components/nodes/index.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/workflow-preview/components/nodes/question-classifier/node.tsx": {
     "react/no-array-index-key": {
       "count": 1
@@ -6061,11 +6003,6 @@
   },
   "web/app/components/workflow/workflow-preview/components/note-node/index.tsx": {
     "react/refs": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/workflow-preview/index.tsx": {
-    "react/jsx-no-useless-fragment": {
       "count": 1
     }
   },

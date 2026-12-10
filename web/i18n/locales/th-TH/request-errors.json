@@ -6,6 +6,7 @@
   "code.account_not_found": "ไม่พบบัญชี",
   "code.account_not_initialized": "บัญชียังไม่ได้รับการตั้งค่า โปรดตั้งค่าให้เสร็จก่อน",
   "code.account_not_link_tenant": "บัญชีนี้ไม่ได้อยู่ในพื้นที่ทำงานใด",
+  "code.agent_archived_error": "The archived Agent cannot be modified.",
   "code.agent_build_sandbox_not_found": "แซนด์บ็อกซ์สำหรับบิลด์ไม่พร้อมใช้งานแล้ว",
   "code.agent_model_not_configured": "โปรดกำหนดค่าโมเดลสำหรับ Soul ของเอเจนต์ก่อน",
   "code.agent_name_conflict_error": "มีเอเจนต์ที่ใช้ชื่อนี้อยู่แล้ว",

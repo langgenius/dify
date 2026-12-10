@@ -611,6 +611,20 @@ export default interface Resources {
     'agentDetail.configure.clearSessionConfirm.description': 'This will clear the current session and discard unapplied Agent configuration changes.'
     'agentDetail.configure.clearSessionConfirm.title': 'Clear session and discard changes?'
     'agentDetail.configure.communityEditionIsolationTip': 'Disclaimer: In Community Edition, sandbox runs as a non-root user under Docker’s default capability configuration and only provides limited Landlock-based protection for the agent’s own files and session files. The server and all shell subprocesses share the same PID namespace and container-level capability boundary, so it should not be considered a strongly isolated multi-layer security sandbox.'
+    'agentDetail.configure.difyctl.actions.disable': 'Disable & Revoke'
+    'agentDetail.configure.difyctl.actions.editPermissions': 'Edit Permissions'
+    'agentDetail.configure.difyctl.actions.enable': 'Enable'
+    'agentDetail.configure.difyctl.actions.reissue': 'Reissue / Take Over'
+    'agentDetail.configure.difyctl.description': 'Allow this agent to call Dify OpenAPI via the built-in difyctl CLI using a managed Personal Access Token. New tokens start with no workspace or app scopes until granted in Account settings.'
+    'agentDetail.configure.difyctl.fields.issuer': 'Issuer'
+    'agentDetail.configure.difyctl.fields.lastUsed': 'Last used'
+    'agentDetail.configure.difyctl.fields.neverUsed': 'Never'
+    'agentDetail.configure.difyctl.fields.token': 'Token'
+    'agentDetail.configure.difyctl.fields.unknownIssuer': 'Unknown'
+    'agentDetail.configure.difyctl.status.accessIssue': 'Access issue'
+    'agentDetail.configure.difyctl.status.active': 'Active'
+    'agentDetail.configure.difyctl.status.revoked': 'Revoked'
+    'agentDetail.configure.difyctl.title': 'Dify CLI'
     'agentDetail.configure.files.add': 'Add file'
     'agentDetail.configure.files.buildNote.generated': 'Generated'
     'agentDetail.configure.files.buildNote.richTooltip': "The agent's record of what it set up in Build mode. It reads this at the start of every conversation, alongside your Prompt. <docLink>Learn more</docLink>"
@@ -6548,6 +6562,7 @@ export default interface Resources {
     'code.account_not_found': 'The account was not found.'
     'code.account_not_initialized': "The account hasn't been set up yet. Complete the setup first."
     'code.account_not_link_tenant': "The account doesn't belong to any workspace."
+    'code.agent_archived_error': 'The archived Agent cannot be modified.'
     'code.agent_build_sandbox_not_found': 'The build sandbox is no longer available.'
     'code.agent_model_not_configured': "Configure the model for the Agent's Soul first."
     'code.agent_name_conflict_error': 'An Agent with this name already exists.'
