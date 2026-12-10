@@ -61,7 +61,7 @@ function WorkflowLaunchForm({
   }
 
   return (
-    <form className="contents" onSubmit={handleSubmit}>
+    <form className="contents" onSubmit={(event) => void handleSubmit(event)}>
       <DialogBody className="space-y-4">
         <WorkflowHiddenInputFields
           hiddenVariables={hiddenVariables}

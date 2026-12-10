@@ -30,7 +30,7 @@ const Actions = ({ CustomActions }: ActionsProps) => {
       variant="primary"
       disabled={!canSubmit && !isSubmitting}
       loading={isSubmitting}
-      onClick={() => form.handleSubmit()}
+      onClick={() => void form.handleSubmit()}
     >
       {t(($) => $['operation.submit'], { ns: 'common' })}
     </Button>

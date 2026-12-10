@@ -281,7 +281,11 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
   )
 
   return (
-    <form autoComplete="off" className="flex flex-col self-stretch" onSubmit={onSubmit}>
+    <form
+      autoComplete="off"
+      className="flex flex-col self-stretch"
+      onSubmit={(event) => void onSubmit(event)}
+    >
       {elementChildren.map((child, index) => {
         const key = getElementKey(child, index)
         if (child.tagName === SUPPORTED_TAGS.LABEL) {

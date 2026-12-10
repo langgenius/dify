@@ -191,7 +191,7 @@ function ImportFromMarketplaceTemplateModalContent({
           variant="primary"
           disabled={isLoading || isError}
           loading={importing}
-          onClick={handleConfirm}
+          onClick={() => void handleConfirm()}
         >
           {t(($) => $['marketplace.template.importConfirm'], { ns: 'app' })}
         </Button>

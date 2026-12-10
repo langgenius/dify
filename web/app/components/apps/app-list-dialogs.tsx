@@ -184,16 +184,18 @@ export function AppListDialogs({ handles }: { handles: AppListDialogHandles }) {
               envList={payload.envList}
               errorMessage={secretExport.errorMessage}
               isExporting={secretExport.isExporting}
-              onConfirm={async (includeSecret) => {
-                if (secretExport.isExporting) return
-                const result = await secretExport.exportAppDsl({
-                  appId: payload.app.id,
-                  appName: payload.app.name,
-                  includeSecret,
-                  feedback: 'dialog',
-                })
-                if (result.status === 'downloaded') handles.exportSecrets.close()
-              }}
+              onConfirm={(includeSecret) =>
+                void (async () => {
+                  if (secretExport.isExporting) return
+                  const result = await secretExport.exportAppDsl({
+                    appId: payload.app.id,
+                    appName: payload.app.name,
+                    includeSecret,
+                    feedback: 'dialog',
+                  })
+                  if (result.status === 'downloaded') handles.exportSecrets.close()
+                })()
+              }
             />
           )
         }

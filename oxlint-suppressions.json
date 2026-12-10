@@ -704,11 +704,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/overview/workflow-launch-dialog/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/app/text-generate/item/action-groups.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
@@ -737,11 +732,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/workflow-log/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/app/workflow-log/list.tsx": {
     "dify/prefer-react-component": {
       "count": 1
@@ -757,21 +747,6 @@
       "count": 8
     }
   },
-  "web/app/components/apps/app-card/interactions.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/apps/app-list-dialogs.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/apps/import-from-marketplace-template-modal.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/apps/index.tsx": {
     "react/refs": {
       "count": 3
@@ -779,11 +754,6 @@
     "typescript/no-floating-promises": {
       "count": 1
     },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/auth-shell/header.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -973,9 +943,6 @@
     },
     "react/no-array-index-key": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/base/chat/chat/answer/human-input-content/submitted-content-item.tsx": {
@@ -1024,9 +991,6 @@
       "count": 1
     },
     "react/jsx-no-useless-fragment": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -1219,9 +1183,6 @@
     },
     "eslint-react/use-state": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/base/features/new-feature-panel/annotation-reply/index.tsx": {
@@ -1233,9 +1194,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 3
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/base/features/new-feature-panel/annotation-reply/use-annotation-config.ts": {
@@ -1390,11 +1348,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/form/components/form/actions.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/base/form/form-scenarios/auth/index.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -1459,11 +1412,6 @@
   "web/app/components/base/markdown-blocks/code-block.tsx": {
     "typescript/no-explicit-any": {
       "count": 2
-    }
-  },
-  "web/app/components/base/markdown-blocks/form.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/base/markdown-blocks/link.tsx": {

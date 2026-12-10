@@ -483,7 +483,10 @@ function Operation({
             </div>
           )}
           <DialogContent finalFocus={feedbackRef} backdropProps={{ forceRender: true }}>
-            <FeedbackForm isSubmitting={isSubmittingFeedback} onSubmit={handleFeedbackSubmit} />
+            <FeedbackForm
+              isSubmitting={isSubmittingFeedback}
+              onSubmit={(content) => void handleFeedbackSubmit(content)}
+            />
           </DialogContent>
         </Dialog>
         {availableLogAction && !isOpeningStatement && (

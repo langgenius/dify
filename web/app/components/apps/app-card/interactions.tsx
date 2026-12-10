@@ -196,7 +196,7 @@ function AppCardOperationsMenuItems({
         </ActionItem>
       )}
       {shouldShowOpenInExploreOption && (
-        <ActionItem className="gap-2 px-3" onClick={handleOpenInstalledApp}>
+        <ActionItem className="gap-2 px-3" onClick={(event) => void handleOpenInstalledApp(event)}>
           <span className="system-sm-regular text-text-secondary">
             {t(($) => $.openInExplore, { ns: 'app' })}
           </span>

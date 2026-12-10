@@ -104,7 +104,7 @@ const AnnotationReply = ({ disabled, onChange }: Props) => {
         }
         title={t(($) => $['feature.annotation.title'], { ns: 'appDebug' })}
         value={!!annotationReply?.enabled}
-        onChange={(state) => handleSwitch(state)}
+        onChange={(state) => void handleSwitch(state)}
         onMouseEnter={() => setIsHovering(true)}
         onMouseLeave={() => setIsHovering(false)}
         disabled={disabled || (!annotationReply?.enabled && isAnnotationQuotaUnavailable)}

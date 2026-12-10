@@ -151,7 +151,7 @@ const ConfigParamModal = ({
 
         <DialogFooter>
           <Button onClick={onHide}>{t(($) => $['operation.cancel'], { ns: 'common' })}</Button>
-          <Button variant="primary" onClick={handleSave} loading={isLoading}>
+          <Button variant="primary" onClick={() => void handleSave()} loading={isLoading}>
             <div>
               {t(($) => $[`initSetup.${isInit ? 'confirmBtn' : 'configConfirmBtn'}`], {
                 ns: 'appAnnotation',

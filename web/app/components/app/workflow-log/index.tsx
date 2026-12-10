@@ -158,7 +158,7 @@ const Logs = ({ appDetail }: ILogsProps) => {
             logs={workflowLogs}
             appDetail={appDetail}
             isPlaceholderData={isPlaceholderData}
-            onRefresh={mutate}
+            onRefresh={() => void mutate()}
           />
         ) : (
           <EmptyElement appDetail={appDetail} />

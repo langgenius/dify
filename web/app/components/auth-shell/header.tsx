@@ -32,9 +32,11 @@ const Header = ({ className, compact = false }: { className?: string; compact?: 
           compact={compact}
           value={locale}
           items={languages.filter((item) => item.supported)}
-          onChange={async (value) => {
-            await setLocaleOnClient(value)
-            router.refresh()
+          onChange={(value) => {
+            void (async () => {
+              await setLocaleOnClient(value)
+              router.refresh()
+            })()
           }}
         />
         <div className="flex shrink-0 items-center gap-1">

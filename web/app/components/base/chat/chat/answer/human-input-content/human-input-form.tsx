@@ -83,7 +83,9 @@ const HumanInputFormContent = ({ formData, disabled = false, onSubmit }: HumanIn
             key={action.id}
             disabled={isActionDisabled}
             variant={getButtonStyle(action.button_style)}
-            onClick={() => formToken && submit(formToken, action.id, inputs)}
+            onClick={() => {
+              if (formToken) void submit(formToken, action.id, inputs)
+            }}
           >
             {action.title}
           </Button>
