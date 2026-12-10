@@ -1,7 +1,6 @@
 import logging
 import time
 from collections.abc import Generator, Iterable, Mapping, Sequence
-from dataclasses import dataclass
 from typing import Any, TypedDict
 from uuid import uuid4
 
@@ -34,28 +33,23 @@ from core.workflow.variable_pool_initializer import add_node_inputs_to_pool, add
 from core.workflow.variable_prefixes import ENVIRONMENT_VARIABLE_NODE_ID
 from extensions.otel.runtime import is_instrument_flag_enabled
 from factories import file_factory
-from graphon.entities import WorkflowStartReason
 from graphon.entities.graph_config import NodeConfigDictAdapter
-from graphon.enums import NodeExecutionType
 from graphon.errors import WorkflowNodeRunFailedError
 from graphon.file import File
 from graphon.filters import GraphEventFilterContext, ResponseStreamFilter, filter_graph_events
 from graphon.graph import Graph
 from graphon.graph_engine import GraphEngine, GraphEngineConfig
 from graphon.graph_engine.command_channels import CommandChannel, InMemoryChannel
-from graphon.graph_engine.filters.response_stream import ResponseSession, ResponseStreamFilterState
 from graphon.graph_engine.layers import DebugLoggingLayer, ExecutionLimitsLayer, GraphEngineLayer
 from graphon.graph_events import (
     GraphEngineEvent,
     GraphNodeEventBase,
     GraphRunFailedEvent,
-    GraphRunStartedEvent,
     NodeRunStreamChunkEvent,
     is_node_result_event,
 )
 from graphon.nodes import BuiltinNodeTypes
 from graphon.nodes.base.node import Node
-from graphon.nodes.base.template import VariableSegment
 from graphon.nodes.container_effects import ContainerAwaitRequest
 from graphon.runtime import GraphRuntimeState, ReadOnlyGraphRuntimeStateWrapper, VariablePool
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader, load_into_variable_pool
@@ -65,119 +59,30 @@ logger = logging.getLogger(__name__)
 _file_access_controller = DatabaseFileAccessController()
 
 
-type _Selector = tuple[str, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class _ClosedStreamOwner:
-    execution_id: str
-    in_container: bool
-
-
-def _is_container_scoped(event: NodeRunStreamChunkEvent) -> bool:
-    return bool(event.in_loop_id or event.in_iteration_id)
-
-
 class _ContainerStreamFilter:
-    """Keep later container executions from reopening streams used only by nested replies.
+    """Drop frame-local stream chunks before they reach the root response buffer.
 
-    Graphon 0.7 buffers these selectors globally. Keep the first execution's
-    chunks in the native pause snapshot. Dify delivers each nested Answer
-    separately when its node succeeds.
+    Graphon 0.7.0 tracks buffered streams globally by selector and registers
+    nested response nodes, so multi-round Loop/Iteration runs fail on round 2
+    when a producer re-emits chunks for an already closed selector. Dify
+    publishes completed nested Answers on ``NodeRunSucceededEvent``, while
+    UI-authored outer responses only reference root or container-level outputs.
     """
-
-    def __init__(self, response_stream_filter: ResponseStreamFilter) -> None:
-        self._response_stream_filter = response_stream_filter
-        self._only_nested_selectors: frozenset[_Selector] = frozenset()
-        self._closed_streams: dict[_Selector, _ClosedStreamOwner] = {}
-        self._resume_pending = False
 
     @property
     def filter_id(self) -> str:
         return "dify-container-stream"
 
     def initialize(self, context: GraphEventFilterContext) -> None:
-        self._only_nested_selectors = self._collect_only_nested_selectors(context)
-        self._closed_streams.clear()
-        self._resume_pending = False
+        _ = context
 
     def on_event(self, event: GraphEngineEvent) -> Iterable[GraphEngineEvent]:
-        if isinstance(event, GraphRunStartedEvent):
-            self._resume_pending = event.reason == WorkflowStartReason.RESUMPTION
-            return (event,)
-
-        if not isinstance(event, NodeRunStreamChunkEvent) or not self._only_nested_selectors:
-            return (event,)
-
-        selector = tuple(event.selector)
-        if selector not in self._only_nested_selectors:
-            return (event,)
-
-        if self._resume_pending:
-            self._hydrate_closed_streams_from_snapshot()
-            self._resume_pending = False
-
-        in_container = _is_container_scoped(event)
-        owner = self._closed_streams.get(selector)
-        if owner is not None:
-            if event.id and owner.execution_id != event.id and (owner.in_container or in_container):
-                return ()
-            return (event,)
-
-        if event.is_final and event.id:
-            self._closed_streams[selector] = _ClosedStreamOwner(execution_id=event.id, in_container=in_container)
+        if isinstance(event, NodeRunStreamChunkEvent) and (event.in_loop_id or event.in_iteration_id):
+            return ()
         return (event,)
 
     def flush(self) -> Iterable[GraphEngineEvent]:
         return ()
-
-    @staticmethod
-    def _collect_only_nested_selectors(context: GraphEventFilterContext) -> frozenset[_Selector]:
-        graph = context.graph
-        reachable: set[str] = set()
-        pending = [graph.root_node.id]
-        while pending:
-            node_id = pending.pop()
-            if node_id in reachable:
-                continue
-            reachable.add(node_id)
-            pending.extend(edge.head for edge in graph.get_outgoing_edges(node_id))
-
-        if reachable.issuperset(graph.nodes):
-            return frozenset()
-
-        root_selectors: set[_Selector] = set()
-        nested_selectors: set[_Selector] = set()
-        for node_id, node in graph.nodes.items():
-            if node.execution_type != NodeExecutionType.RESPONSE:
-                continue
-            target = root_selectors if node_id in reachable else nested_selectors
-            template = ResponseSession.from_node(node).template
-            target.update(
-                tuple(segment.selector) for segment in template.segments if isinstance(segment, VariableSegment)
-            )
-
-        return frozenset(nested_selectors - root_selectors)
-
-    def _hydrate_closed_streams_from_snapshot(self) -> None:
-        state = ResponseStreamFilterState.model_validate_json(self._response_stream_filter.dumps())
-        if state.version != "1.0":
-            return
-
-        closed_candidates = self._only_nested_selectors.intersection(state.closed_streams)
-        if not closed_candidates:
-            return
-
-        for stream_buffer in state.stream_buffers:
-            if stream_buffer.selector not in closed_candidates or not stream_buffer.events:
-                continue
-            closing_event = stream_buffer.events[-1]
-            if not closing_event.is_final or not closing_event.id:
-                continue
-            self._closed_streams[stream_buffer.selector] = _ClosedStreamOwner(
-                execution_id=closing_event.id,
-                in_container=_is_container_scoped(closing_event),
-            )
 
 
 def iter_dify_graph_engine_events(
@@ -196,16 +101,13 @@ def iter_dify_graph_engine_events(
     the filter's ``paths_map`` reflects everything the engine has actually
     streamed for this run.
     """
-    native_response_stream_filter = (
-        response_stream_filter if response_stream_filter is not None else ResponseStreamFilter()
-    )
     yield from filter_graph_events(
         engine.run(),
         context=GraphEventFilterContext.from_engine(engine),
         filters=[
             HumanInputFormEventFilter(form_repository=HumanInputFormSubmissionRepository()),
-            _ContainerStreamFilter(response_stream_filter=native_response_stream_filter),
-            native_response_stream_filter,
+            _ContainerStreamFilter(),
+            response_stream_filter or ResponseStreamFilter(),
         ],
     )
 

@@ -1,16 +1,11 @@
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, build_dify_run_context
 from core.workflow.variable_pool_initializer import add_node_inputs_to_pool, add_variables_to_pool
 from graphon.entities import GraphInitParams
 from graphon.runtime import VariablePool
 from graphon.variables.variables import Variable
-
-if TYPE_CHECKING:
-    from core.workflow.workflow_entry import WorkflowEntry
-    from graphon.filters import ResponseStreamFilter
-    from graphon.runtime import GraphRuntimeState
 
 
 def build_test_run_context(
@@ -72,31 +67,3 @@ def build_test_variable_pool(
     if node_id is not None and inputs is not None:
         add_node_inputs_to_pool(variable_pool, node_id=node_id, inputs=inputs)
     return variable_pool
-
-
-def build_test_workflow_entry(
-    graph_config: Mapping[str, Any],
-    state: "GraphRuntimeState",
-    response_filter: "ResponseStreamFilter | None" = None,
-) -> "WorkflowEntry":
-    """Construct the standard test run with its response filter and an entry node named start."""
-    from core.workflow.node_factory import DifyNodeFactory
-    from core.workflow.workflow_entry import WorkflowEntry
-    from graphon.graph import Graph
-
-    params = build_test_graph_init_params(graph_config=graph_config)
-    graph = Graph.init(graph_config=graph_config, node_factory=DifyNodeFactory(params, state), root_node_id="start")
-    return WorkflowEntry(
-        tenant_id="tenant",
-        app_id="app",
-        workflow_id=params.workflow_id,
-        graph_config=graph_config,
-        graph=graph,
-        user_id="user",
-        user_from=UserFrom.ACCOUNT,
-        invoke_from=InvokeFrom.DEBUGGER,
-        call_depth=0,
-        variable_pool=state.variable_pool,
-        graph_runtime_state=state,
-        response_stream_filter=response_filter,
-    )
