@@ -48,6 +48,26 @@ export type ModelProviderPluginSummary = ModelProviderPluginSummaryResponse & {
   latestUniqueIdentifier?: string
 }
 
+type SystemModelSelectorProps = {
+  className: string
+  canConfigureModels: boolean
+  notConfigured: boolean
+  isLoading: boolean
+}
+
+const SystemModelSelector = ({
+  className,
+  canConfigureModels,
+  notConfigured,
+  isLoading,
+}: SystemModelSelectorProps) => {
+  if (!canConfigureModels) return null
+
+  return (
+    <SystemModelTrigger className={className} notConfigured={notConfigured} isLoading={isLoading} />
+  )
+}
+
 const ModelProviderPage = ({
   layout,
   onOpenMarketplace,
@@ -175,18 +195,6 @@ const ModelProviderPage = ({
       : null
   const showWarning =
     canConfigureModels && !isLoadingModelProviders && !isDefaultModelLoading && !!warningTextKey
-  const systemModelSelector = (className: string) => {
-    if (!canConfigureModels) return null
-
-    return (
-      <SystemModelTrigger
-        className={className}
-        notConfigured={showWarning}
-        isLoading={isDefaultModelLoading}
-      />
-    )
-  }
-
   const [filteredConfiguredProviders, filteredNotConfiguredProviders] = useMemo(() => {
     const filteredConfiguredProviders = configuredProviders.filter(
       (provider) =>
@@ -251,9 +259,14 @@ const ModelProviderPage = ({
             </>
           )}
           <div className={showWarning ? 'relative shrink-0' : 'contents'}>
-            {systemModelSelector(
-              showWarning ? 'h-6 px-1.5 text-xs font-medium' : 'h-8 px-3 system-sm-medium',
-            )}
+            <SystemModelSelector
+              className={
+                showWarning ? 'h-6 px-1.5 text-xs font-medium' : 'h-8 px-3 system-sm-medium'
+              }
+              canConfigureModels={canConfigureModels}
+              notConfigured={showWarning}
+              isLoading={isDefaultModelLoading}
+            />
           </div>
         </div>
         {canSetPluginPreferences && <UpdateSettingDialog category={PluginCategoryEnum.model} />}

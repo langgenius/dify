@@ -2731,9 +2731,6 @@
     "dify/feature-boundary": {
       "count": 2
     },
-    "dify/prefer-react-component": {
-      "count": 1
-    },
     "eslint-react/no-unused-state": {
       "count": 1
     }
@@ -2782,11 +2779,6 @@
   "web/app/components/header/account-setting/model-provider-page/declarations.ts": {
     "typescript/no-explicit-any": {
       "count": 4
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/index.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
     }
   },
   "web/app/components/header/account-setting/model-provider-page/model-auth/authorized/index.tsx": {
@@ -5920,9 +5912,6 @@
     }
   },
   "web/features/agent-v2/agent-editor/configuration/advanced/env.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    },
     "react/refs": {
       "count": 2
     }
@@ -6021,11 +6010,6 @@
   },
   "web/features/agent-v2/build-draft-refresh.ts": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/external-agent/invocation-trace.tsx": {
-    "dify/prefer-react-component": {
       "count": 1
     }
   },
@@ -6232,11 +6216,6 @@
   },
   "web/features/dsl-import/warning-description.tsx": {
     "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/features/file-scan/file-scan-setting.tsx": {
-    "dify/prefer-react-component": {
       "count": 1
     }
   },

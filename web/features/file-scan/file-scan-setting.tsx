@@ -106,6 +106,22 @@ function FallbackField({
   )
 }
 
+type PolicyRowProps = {
+  label: ReactNode
+  children: ReactNode
+  rowClassName: string
+  labelClassName: string
+}
+
+function PolicyRow({ label, children, rowClassName, labelClassName }: PolicyRowProps) {
+  return (
+    <div className={rowClassName}>
+      <div className={labelClassName}>{label}</div>
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  )
+}
+
 function FileScanPolicyEditor({ className, controller }: FileScanSettingProps) {
   const { t } = useTranslation(['fileScan'])
   const { t: tCommon } = useTranslation(['common'])
@@ -125,19 +141,17 @@ function FileScanPolicyEditor({ className, controller }: FileScanSettingProps) {
     layout.label,
   )
 
-  const row = (label: ReactNode, children: ReactNode) => (
-    <div className={rowClassName}>
-      <div className={labelClassName}>{label}</div>
-      <div className="min-w-0 flex-1">{children}</div>
-    </div>
-  )
-
   return (
     <section aria-labelledby={titleId} className={cn('flex flex-col gap-4', className)}>
-      {row(
-        <h2 id={titleId} className="system-sm-semibold text-text-secondary">
-          {t(($) => $['policy.title'])}
-        </h2>,
+      <PolicyRow
+        rowClassName={rowClassName}
+        labelClassName={labelClassName}
+        label={
+          <h2 id={titleId} className="system-sm-semibold text-text-secondary">
+            {t(($) => $['policy.title'])}
+          </h2>
+        }
+      >
         <div className="flex min-h-7 items-center gap-2">
           <Switch
             aria-label={t(($) => $['policy.enable'])}
@@ -152,12 +166,11 @@ function FileScanPolicyEditor({ className, controller }: FileScanSettingProps) {
           >
             {t(($) => $['policy.enableDescription'])}
           </p>
-        </div>,
-      )}
+        </div>
+      </PolicyRow>
 
-      {isError &&
-        row(
-          null,
+      {isError && (
+        <PolicyRow rowClassName={rowClassName} labelClassName={labelClassName} label={null}>
           <div role="alert" className="flex items-center gap-2">
             <p className="system-xs-regular text-text-destructive">
               {t(($) => $['policy.loadFailed'])}
@@ -165,14 +178,18 @@ function FileScanPolicyEditor({ className, controller }: FileScanSettingProps) {
             <Button size="small" type="button" onClick={refetch}>
               {tCommon(($) => $['operation.retry'])}
             </Button>
-          </div>,
-        )}
+          </div>
+        </PolicyRow>
+      )}
 
       {current.enabled && (
         <>
           {providersQuery.isSuccess && !providers.length ? (
-            row(
-              t(($) => $['policy.scanner']),
+            <PolicyRow
+              rowClassName={rowClassName}
+              labelClassName={labelClassName}
+              label={t(($) => $['policy.scanner'])}
+            >
               <div className="flex min-h-7 flex-wrap items-center gap-2 rounded-lg bg-state-warning-hover px-3 py-2">
                 <p className="min-w-0 flex-1 system-xs-regular text-text-secondary">
                   {t(($) =>
@@ -187,8 +204,8 @@ function FileScanPolicyEditor({ className, controller }: FileScanSettingProps) {
                     {t(($) => $['policy.openSettings'])}
                   </Link>
                 )}
-              </div>,
-            )
+              </div>
+            </PolicyRow>
           ) : (
             <Field name="provider_id" invalid={scannerMissing} className={rowClassName}>
               <Select<string | null>
@@ -268,16 +285,16 @@ function FileScanPolicyEditor({ className, controller }: FileScanSettingProps) {
         </>
       )}
 
-      {saveError &&
-        row(
-          null,
+      {saveError && (
+        <PolicyRow rowClassName={rowClassName} labelClassName={labelClassName} label={null}>
           <p
             role="alert"
             className="rounded-lg bg-state-destructive-hover px-3 py-2 system-xs-regular text-text-destructive"
           >
             {getErrorMessage(saveError) ?? t(($) => $['policy.saveFailed'])}
-          </p>,
-        )}
+          </p>
+        </PolicyRow>
+      )}
     </section>
   )
 }

@@ -2,6 +2,7 @@
 
 import type { NetworkAccessGroupResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { DialogChangeEventDetails } from '@langgenius/dify-ui/dialog'
+import type { RefObject } from 'react'
 import type { DeletePolicyPayload, PolicyDialogPayload } from './policy-dialog-payload'
 import type { IpPolicyFormContext } from '@/features/network-access/analytics'
 import type { IpPolicyDialogSubmit } from '@/features/network-access/policy-editor'
@@ -131,6 +132,58 @@ function IpPoliciesStatusMessage({ reason }: { reason: 'error' | 'read-only' }) 
     : t(($) => $['studio.accessControl.emptyPoliciesReadOnly'], { ns: 'deployments' })
 }
 
+type IpPolicyCreateButtonProps = {
+  source: 'list_add_button' | 'list_empty_state'
+  entitled: boolean
+  createButtonRef: RefObject<HTMLButtonElement | null>
+  createDialog: ReturnType<typeof createDialogHandle>
+  onOpen: (context: IpPolicyFormContext) => void
+  onRequestPricing: () => void
+}
+
+function IpPolicyCreateButton({
+  source,
+  entitled,
+  createButtonRef,
+  createDialog,
+  onOpen,
+  onRequestPricing,
+}: IpPolicyCreateButtonProps) {
+  const { t } = useTranslation(['common'])
+  const isEmptyAction = source === 'list_empty_state'
+  const content = (
+    <>
+      <span aria-hidden className="i-ri-add-line size-4" />
+      {isEmptyAction
+        ? t(($) => $['settings.ipPolicyEmptyCreate'], { ns: 'common' })
+        : t(($) => $['settings.ipPolicyAddEntry'], { ns: 'common' })}
+    </>
+  )
+  const size = isEmptyAction ? undefined : 'small'
+  if (!entitled) {
+    return (
+      <Button
+        variant="primary"
+        size={size}
+        onClick={() => {
+          onRequestPricing()
+        }}
+      >
+        {content}
+      </Button>
+    )
+  }
+  return (
+    <DialogTrigger
+      handle={createDialog}
+      onClick={() => onOpen({ mode: 'create', source })}
+      render={<Button variant="primary" size={size} ref={createButtonRef} />}
+    >
+      {content}
+    </DialogTrigger>
+  )
+}
+
 export default function IpPoliciesPage() {
   const { t } = useTranslation(['common'])
   const titleId = useId()
@@ -213,41 +266,6 @@ export default function IpPoliciesPage() {
     }
     if (open) setRecovery(undefined)
     else formAnalyticsRef.current = null
-  }
-
-  const renderCreateButton = (source: 'list_add_button' | 'list_empty_state') => {
-    const isEmptyAction = source === 'list_empty_state'
-    const content = (
-      <>
-        <span aria-hidden className="i-ri-add-line size-4" />
-        {isEmptyAction
-          ? t(($) => $['settings.ipPolicyEmptyCreate'], { ns: 'common' })
-          : t(($) => $['settings.ipPolicyAddEntry'], { ns: 'common' })}
-      </>
-    )
-    const size = isEmptyAction ? undefined : 'small'
-    if (!entitled) {
-      return (
-        <Button
-          variant="primary"
-          size={size}
-          onClick={() => {
-            void setPricing('open')
-          }}
-        >
-          {content}
-        </Button>
-      )
-    }
-    return (
-      <DialogTrigger
-        handle={createDialog}
-        onClick={() => handleFormOpen({ mode: 'create', source })}
-        render={<Button variant="primary" size={size} ref={createButtonRef} />}
-      >
-        {content}
-      </DialogTrigger>
-    )
   }
 
   const submitPolicy = (
@@ -355,11 +373,18 @@ export default function IpPoliciesPage() {
             </p>
           )}
         </div>
-        {canManagePolicies &&
-          !isPending &&
-          !isError &&
-          groups.length > 0 &&
-          renderCreateButton('list_add_button')}
+        {canManagePolicies && !isPending && !isError && groups.length > 0 && (
+          <IpPolicyCreateButton
+            source="list_add_button"
+            entitled={entitled}
+            createButtonRef={createButtonRef}
+            createDialog={createDialog}
+            onOpen={handleFormOpen}
+            onRequestPricing={() => {
+              void setPricing('open')
+            }}
+          />
+        )}
       </div>
 
       {isPending && <IpPoliciesListSkeleton />}
@@ -388,7 +413,18 @@ export default function IpPoliciesPage() {
               )}
             </p>
           </div>
-          {canManagePolicies && renderCreateButton('list_empty_state')}
+          {canManagePolicies && (
+            <IpPolicyCreateButton
+              source="list_empty_state"
+              entitled={entitled}
+              createButtonRef={createButtonRef}
+              createDialog={createDialog}
+              onOpen={handleFormOpen}
+              onRequestPricing={() => {
+                void setPricing('open')
+              }}
+            />
+          )}
         </div>
       )}
 

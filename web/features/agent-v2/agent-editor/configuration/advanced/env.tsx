@@ -324,6 +324,36 @@ function EnvEditorRow({
   )
 }
 
+function DraftPlaceholder({ label }: { label: string }) {
+  return (
+    <span className="min-w-0 truncate px-3 system-xs-regular text-components-input-text-placeholder">
+      {label}
+    </span>
+  )
+}
+
+function DraftValueCell({
+  onAdd,
+  valuePlaceholder,
+}: {
+  onAdd?: (options?: { focusField?: 'key' | 'value'; scope?: EnvScope }) => void
+  valuePlaceholder: string
+}) {
+  const { t } = useTranslation(['agentV2'])
+  if (!onAdd) return <DraftPlaceholder label={valuePlaceholder} />
+
+  return (
+    <button
+      type="button"
+      aria-label={t(($) => $['agentDetail.configure.advancedSettings.envEditor.add'])}
+      onClick={() => onAdd({ focusField: 'value' })}
+      className="flex h-full w-full min-w-0 items-center px-3 text-start system-xs-regular text-components-input-text-placeholder hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
+    >
+      {valuePlaceholder}
+    </button>
+  )
+}
+
 function EnvEditorDraftRow({
   onAdd,
   showScope = true,
@@ -338,31 +368,14 @@ function EnvEditorDraftRow({
   const valuePlaceholder = t(
     ($) => $['agentDetail.configure.advancedSettings.envEditor.valuePlaceholder'],
   )
-  const renderDraftPlaceholder = (label: string) => (
-    <span className="min-w-0 truncate px-3 system-xs-regular text-components-input-text-placeholder">
-      {label}
-    </span>
-  )
-
-  const renderDraftValueCell = () => {
-    if (!onAdd) return renderDraftPlaceholder(valuePlaceholder)
-
-    return (
-      <button
-        type="button"
-        aria-label={t(($) => $['agentDetail.configure.advancedSettings.envEditor.add'])}
-        onClick={() => onAdd({ focusField: 'value' })}
-        className="flex h-full w-full min-w-0 items-center px-3 text-start system-xs-regular text-components-input-text-placeholder hover:bg-state-base-hover focus-visible:bg-state-base-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-      >
-        {valuePlaceholder}
-      </button>
-    )
-  }
-
   return (
     <tr className="border-t border-divider-subtle">
-      <EnvEditorCell>{renderDraftPlaceholder(keyPlaceholder)}</EnvEditorCell>
-      <EnvEditorCell>{renderDraftValueCell()}</EnvEditorCell>
+      <EnvEditorCell>
+        <DraftPlaceholder label={keyPlaceholder} />
+      </EnvEditorCell>
+      <EnvEditorCell>
+        <DraftValueCell onAdd={onAdd} valuePlaceholder={valuePlaceholder} />
+      </EnvEditorCell>
       {showScope && (
         <EnvEditorCell>
           <EnvEditorScope scope="plain" />

@@ -104,6 +104,36 @@ function TraceStep({
     </li>
   )
 }
+const EMPTY_STEP_KEYS: ReadonlySet<string> = new Set()
+
+type TraceStepGroupProps = {
+  parent: string
+  visited: ReadonlySet<string>
+  groupedSteps: ReadonlyMap<string, ExternalTraceStepResponse[]>
+  invocationId: string
+}
+
+function TraceStepGroup({ parent, visited, groupedSteps, invocationId }: TraceStepGroupProps) {
+  const group = groupedSteps.get(parent)
+  if (!group?.length) return null
+  return (
+    <ul className={cn('space-y-1', parent && 'ms-3 border-s border-divider-subtle ps-2')}>
+      {group
+        .filter((step) => !visited.has(step.key))
+        .map((step) => (
+          <TraceStep key={step.key} invocationId={invocationId} step={step}>
+            <TraceStepGroup
+              parent={step.key}
+              visited={new Set([...visited, step.key])}
+              groupedSteps={groupedSteps}
+              invocationId={invocationId}
+            />
+          </TraceStep>
+        ))}
+    </ul>
+  )
+}
+
 function TraceSession({ invocationId }: { invocationId: string }) {
   const { t } = useTranslation(['agentRoster', 'workflow'])
   const client = useQueryClient()
@@ -148,21 +178,6 @@ function TraceSession({ invocationId }: { invocationId: string }) {
     group.push(step)
     children.set(parent, group)
   }
-  const renderSteps = (parent: string, visited: ReadonlySet<string>): React.ReactNode => {
-    const group = children.get(parent)
-    if (!group?.length) return null
-    return (
-      <ul className={cn('space-y-1', parent && 'ms-3 border-s border-divider-subtle ps-2')}>
-        {group
-          .filter((step) => !visited.has(step.key))
-          .map((step) => (
-            <TraceStep key={step.key} invocationId={invocationId} step={step}>
-              {renderSteps(step.key, new Set([...visited, step.key]))}
-            </TraceStep>
-          ))}
-      </ul>
-    )
-  }
   const emptyMessage =
     first.state === 'not_requested'
       ? t(($) => $['external.overview.testRun.tracingOff'])
@@ -182,7 +197,12 @@ function TraceSession({ invocationId }: { invocationId: string }) {
               count: first.received_steps,
             })}
           </p>
-          {renderSteps('', new Set())}
+          <TraceStepGroup
+            parent=""
+            visited={EMPTY_STEP_KEYS}
+            groupedSteps={children}
+            invocationId={invocationId}
+          />
         </>
       ) : first.state === 'collecting' ? (
         !trace.error && <TraceLoading />
