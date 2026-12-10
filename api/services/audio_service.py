@@ -39,7 +39,11 @@ from services.workflow_service import WorkflowService
 FILE_SIZE = 30
 FILE_SIZE_LIMIT = FILE_SIZE * 1024 * 1024
 _ASR_MIME_TYPE_ALIASES = {
+    "audio/mpeg": "audio/mp3",
     "audio/x-m4a": "audio/m4a",
+    "audio/x-wav": "audio/wav",
+    "audio/wave": "audio/wav",
+    "audio/vnd.wave": "audio/wav",
 }
 
 logger = logging.getLogger(__name__)
@@ -195,8 +199,9 @@ class AudioService:
         if audio is None:
             raise NoAudioUploadedServiceError()
 
-        mimetype = _ASR_MIME_TYPE_ALIASES.get(audio.mime_type, audio.mime_type)
-        if mimetype not in [f"audio/{ext}" for ext in AUDIO_EXTENSIONS]:
+        normalized_mime = audio.mime_type.split(";", 1)[0].strip().lower()
+        mimetype = _ASR_MIME_TYPE_ALIASES.get(normalized_mime, normalized_mime)
+        if mimetype not in {f"audio/{ext.lower()}" for ext in AUDIO_EXTENSIONS}:
             raise UnsupportedAudioTypeServiceError()
 
         file_content = audio.stream.read()

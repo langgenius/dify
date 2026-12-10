@@ -100,6 +100,25 @@ class TestAudioInputsCases:
             AudioService.invoke_speech_to_text(app, audio)
         assert caught.value is error
 
+    @staticmethod
+    @pytest.mark.parametrize(
+        "mime_type",
+        [
+            "audio/mpeg",
+            "audio/x-wav",
+            "audio/wave",
+            "audio/vnd.wave",
+            "audio/x-m4a",
+            "AUDIO/MPEG",
+            "audio/x-wav; charset=binary",
+        ],
+    )
+    def test_asr_accepts_standard_audio_mime_aliases(monkeypatch: pytest.MonkeyPatch, mime_type: str) -> None:
+        app = AudioAppRef(app_id="app", tenant_id="owner", app_mode="chat")
+        monkeypatch.setattr(audio_provider_gateway, "speech_to_text", lambda **_: "ok")
+        upload = AudioUpload(stream=BytesIO(b"audio-bytes"), mime_type=mime_type)
+        assert AudioService.invoke_speech_to_text(app, upload) == {"text": "ok"}
+
 
 """
 Comprehensive unit tests for AudioService.
