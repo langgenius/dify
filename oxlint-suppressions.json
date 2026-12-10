@@ -6271,11 +6271,6 @@
       "count": 5
     }
   },
-  "web/features/log-export/dialog.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/features/log-export/use-log-export.ts": {
     "react/refs": {
       "count": 1
@@ -6303,11 +6298,6 @@
   },
   "web/features/new-rag/create/page.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/new-rag/create/upload-queue.tsx": {
-    "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },
@@ -6502,11 +6492,6 @@
       "count": 2
     }
   },
-  "web/features/new-rag/sources/setup/fields.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/features/new-rag/sources/source-edit-dialog.tsx": {
     "react/jsx-no-useless-fragment": {
       "count": 1
@@ -6514,11 +6499,6 @@
   },
   "web/features/new-rag/space/shell.tsx": {
     "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
-  "web/features/new-rag/tidy/pair-card.tsx": {
-    "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },
@@ -6613,11 +6593,6 @@
       "count": 1
     }
   },
-  "web/features/skills/list/skill-card-tags.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/features/tag-management/__tests__/tag-management-dialog.browser.spec.tsx": {
     "react/button-has-type": {
       "count": 1
@@ -6625,16 +6600,6 @@
   },
   "web/features/tag-management/tag-bindings.ts": {
     "dify/no-mutation-policy-bypass": {
-      "count": 1
-    }
-  },
-  "web/features/tag-management/tag-filter.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/features/tag-management/tag-selector.tsx": {
-    "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },

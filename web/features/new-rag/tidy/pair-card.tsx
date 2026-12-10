@@ -16,6 +16,8 @@ import {
 } from './card-parts'
 import { newestDocument, relativeTime } from './review'
 
+const EMPTY_RELATED_FINDINGS: readonly Finding[] = []
+
 export function PairCard({
   busy,
   canManage,
@@ -23,7 +25,7 @@ export function PairCard({
   finding,
   onConfirm,
   onRun,
-  related = [],
+  related = EMPTY_RELATED_FINDINGS,
   spaceId,
 }: CardProps & {
   finding: Finding

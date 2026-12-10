@@ -25,10 +25,12 @@ const sourceTypeOptions = [
   { icon: 'i-ri-hard-drive-3-line', iconSize: 'size-3.5', value: 'onlineDrive' },
 ] as const
 
+const EMPTY_DISABLED_VALUES: readonly NewKnowledgeSourceType[] = []
+
 export function SourceTypeSelector({
   appearance = 'page',
   disabled = false,
-  disabledValues = [],
+  disabledValues = EMPTY_DISABLED_VALUES,
   value,
   onChange,
 }: {

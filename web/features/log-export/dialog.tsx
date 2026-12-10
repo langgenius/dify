@@ -35,6 +35,8 @@ function formatList(items: string[], locale: string) {
   return new Intl.ListFormat(locale, { style: 'short', type: 'conjunction' }).format(items)
 }
 
+const EMPTY_LOG_SOURCES: NonNullable<LastLogExportDetails['sources']> = []
+
 function LastLogExport({
   task,
   fileUrl,
@@ -43,7 +45,7 @@ function LastLogExport({
   keyword,
   statusLabel,
   identities,
-  sources = [],
+  sources = EMPTY_LOG_SOURCES,
   onViewProgress,
   timezone,
 }: LastLogExportDetails & { timezone: string }) {
