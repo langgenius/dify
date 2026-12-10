@@ -445,12 +445,70 @@ export type DashboardBuiltInSuspension = {
   suspendedBy?: Operator
 }
 
+export type DashboardEnvironmentTrigger = {
+  nodeId?: string
+  triggerType?: string
+  status?: string
+  nextRunAt?: string
+  nativeEnabled?: boolean
+  title?: string
+  providerName?: string
+}
+
+export type DashboardEnvironmentTriggerNodeUpdate = {
+  status?: string
+}
+
+export type DashboardListEnvironmentTriggersResponse = {
+  data: Array<DashboardEnvironmentTrigger>
+}
+
+export type DashboardListTriggerLogsResponse = {
+  data?: Array<DashboardTriggerLogEntry>
+  nextCursor?: string
+  hasMore?: boolean
+}
+
+export type DashboardRerunTriggerLogRequest = {
+  appId: string
+  environmentId: string
+  logId: string
+}
+
+export type DashboardRerunTriggerLogResponse = {
+  eventId?: string
+}
+
 export type DashboardResumeBuiltInAppResponse = {
   suspension: DashboardBuiltInSuspension
 }
 
 export type DashboardSuspendBuiltInAppResponse = {
   suspension: DashboardBuiltInSuspension
+}
+
+export type DashboardTriggerLogEntry = {
+  id?: string
+  nodeId?: string
+  triggerType?: string
+  status?: string
+  failureReason?: string
+  workflowRunId?: string
+  createdAt?: string
+  run?: DashboardTriggerRunResult
+  rerunOf?: string
+  createdBy?: string
+}
+
+export type DashboardTriggerRunResult = {
+  status?: string
+  duration?: number
+  tokens?: string
+  error?: string
+}
+
+export type DashboardUpdateEnvironmentTriggerNodeResponse = {
+  [key: string]: unknown
 }
 
 export type DeleteEnvironmentApiKeyResponse = {
@@ -672,7 +730,6 @@ export type EnvironmentTrigger = {
   node_id?: string
   trigger_type?: string
   status?: string
-  webhook_url?: string
   next_run_at?: string
   native_enabled?: boolean
   title?: string
@@ -1284,6 +1341,40 @@ export type UpdateServiceApiConversationVariableRequest = {
   value: GoogleProtobufValue
 }
 
+export type WebhookTriggerEventRequest = {
+  tenantId?: string
+  appId?: string
+  nodeId?: string
+  triggerId?: string
+  revisionId?: string
+  admission_epoch?: string
+  eventId?: string
+  method?: string
+  headers?: {
+    [key: string]: string
+  }
+  queryString?: string
+  body?: string
+  trigger_admission_epoch?: string
+}
+
+export type WebhookTriggerTarget = {
+  trigger_id?: string
+  revision_id?: string
+  admission_epoch?: string
+  trigger_admission_epoch?: string
+}
+
+export type WebhookTriggerTargetsRequest = {
+  tenantId?: string
+  appId?: string
+  nodeId?: string
+}
+
+export type WebhookTriggerTargetsResponse = {
+  data?: Array<WebhookTriggerTarget>
+}
+
 export type WorkflowAsToolDependency = {
   paths: Array<WorkflowPath>
 }
@@ -1337,6 +1428,10 @@ export type Pagination = {
 
 export type CreateEnvironmentResponseWritable = {
   environment: EnvironmentWritable
+}
+
+export type DashboardUpdateEnvironmentTriggerNodeResponseWritable = {
+  [key: string]: unknown
 }
 
 export type DeleteEnvironmentApiKeyResponseWritable = {

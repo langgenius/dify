@@ -1704,6 +1704,10 @@ class CeleryScheduleTasksConfig(BaseSettings):
         description="Enable workflow schedule poller task",
         default=True,
     )
+    ENABLE_WEBHOOK_DELIVERY_RECOVERY_TASK: bool = Field(
+        description="Recover durable webhook target deliveries after broker or worker failures",
+        default=True,
+    )
     WORKFLOW_SCHEDULE_POLLER_INTERVAL: int = Field(
         description="Workflow schedule poller interval in minutes",
         default=1,

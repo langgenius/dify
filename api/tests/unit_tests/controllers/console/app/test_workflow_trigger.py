@@ -279,11 +279,7 @@ def test_list_empty_triggers(harness: _Harness) -> None:
 
 def test_list_orders_and_serializes_triggers_without_leaking_other_owners(harness: _Harness) -> None:
     app_id = harness.create_app()
-    webhook_id = harness.create_webhook(app_id)
-    with harness.session_factory() as session:
-        webhook = session.get(WorkflowWebhookTrigger, webhook_id)
-        assert webhook is not None
-        external_webhook_id = webhook.webhook_id
+    harness.create_webhook(app_id)
     older = harness.create_trigger(app_id, created_at=datetime(2025, 1, 1))
     same_time = [
         harness.create_trigger(app_id, trigger_type=trigger_type, status=status)
@@ -308,7 +304,6 @@ def test_list_orders_and_serializes_triggers_without_leaking_other_owners(harnes
             "provider_name",
             "icon",
             "status",
-            "webhook_url",
             "created_at",
             "updated_at",
         }
@@ -323,10 +318,7 @@ def test_list_orders_and_serializes_triggers_without_leaking_other_owners(harnes
             )
         else:
             assert item["icon"] == ""
-        if item["trigger_type"] == AppTriggerType.TRIGGER_WEBHOOK:
-            assert item["webhook_url"] == f"{str(base_url).rstrip('/')}/triggers/webhook/{external_webhook_id}"
-        else:
-            assert item["webhook_url"] == ""
+        assert "webhook_url" not in item
         if item["id"] in same_time:
             assert item["created_at"] == "2026-01-02T03:04:05"
             assert item["updated_at"] == "2026-01-02T03:04:05"
@@ -347,9 +339,9 @@ def test_triggers_omit_webhook_url_when_trigger_base_url_has_no_host(harness: _H
         trigger_endpoint.base_url = previous
 
     assert listed.status_code == HTTPStatus.OK
-    assert listed.get_json()["data"][0]["webhook_url"] == ""
+    assert "webhook_url" not in listed.get_json()["data"][0]
     assert updated.status_code == HTTPStatus.OK
-    assert updated.get_json()["webhook_url"] == ""
+    assert "webhook_url" not in updated.get_json()
 
 
 @pytest.mark.parametrize("role", [TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR])

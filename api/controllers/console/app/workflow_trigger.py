@@ -5,7 +5,6 @@ from uuid import UUID
 
 from flask_restx import Resource
 from pydantic import BaseModel, field_validator
-from yarl import URL
 
 from configs import dify_config
 from controllers.common.rbac import PlainApp, RBACCheck
@@ -51,7 +50,6 @@ class WorkflowTriggerResponse(ResponseModel):
     provider_name: str
     icon: str
     status: str
-    webhook_url: str = ""
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
@@ -63,7 +61,6 @@ class WorkflowTriggerResponse(ResponseModel):
         "provider_name",
         "icon",
         "status",
-        "webhook_url",
         mode="before",
     )
     @classmethod
@@ -111,13 +108,7 @@ def _serialize_trigger(trigger: AppTriggerRecord) -> dict[str, object]:
             + (trigger.provider_name or "")
             + "/icon"
         )
-    webhook_url = ""
-    if trigger.trigger_type == AppTriggerType.TRIGGER_WEBHOOK and trigger.webhook_id:
-        candidate = generate_webhook_trigger_endpoint(trigger.webhook_id)
-        parsed = URL(candidate)
-        if parsed.scheme in {"http", "https"} and parsed.host:
-            webhook_url = candidate
-    return {**asdict(trigger), "icon": icon, "webhook_url": webhook_url}
+    return {**asdict(trigger), "icon": icon}
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/triggers/webhook")

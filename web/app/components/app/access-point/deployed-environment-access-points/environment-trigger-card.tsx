@@ -44,7 +44,6 @@ function EnvironmentTriggerItem({
       title={trigger.title}
       triggerType={trigger.trigger_type}
       providerName={trigger.provider_name}
-      webhookUrl={trigger.webhook_url || undefined}
       enabled={status === 'enabled'}
       paused={paused}
       canManageAccessPoint={canManageAccessPoint}

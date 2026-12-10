@@ -14,6 +14,7 @@ from dify_app import DifyApp
 from enums import DeploymentEdition
 from extensions.redis_names import normalize_redis_key_prefix
 from extensions.workflow_warm_shutdown import setup_workflow_warm_shutdown_handler
+from services.system_feature_service import SystemFeatureService
 
 logger = logging.getLogger(__name__)
 
@@ -291,6 +292,15 @@ def init_app(app: DifyApp) -> Celery:
 
     # if you add a new task, please add the switch to CeleryScheduleTasksConfig
     beat_schedule: dict[str, CeleryBeatScheduleEntry] = {}
+    if (
+        SystemFeatureService.supports_app_runner_trigger_broadcast()
+        and dify_config.ENABLE_WEBHOOK_DELIVERY_RECOVERY_TASK
+    ):
+        beat_schedule["webhook-delivery-recovery"] = {
+            "task": "tasks.app_deploy_trigger_tasks.recover_webhook_deliveries",
+            "schedule": timedelta(seconds=30),
+            "options": {"queue": "triggered_workflow_dispatcher", "expires": 25},
+        }
     if dify_config.ENABLE_LOG_EXPORT_QUEUE_RECOVERY_TASK:
         beat_schedule["log-export-queue-recovery"] = {
             "task": "tasks.log_export_tasks.recover_log_export_queues",

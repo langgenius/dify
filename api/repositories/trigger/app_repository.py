@@ -8,10 +8,11 @@ from typing import override
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from graphon.entities.graph_config import NodeConfigDictAdapter
 from machinery.context import RequestContext
 from models.enums import AppTriggerStatus, AppTriggerType
 from models.model import App, AppMode
-from models.trigger import AppTrigger, WorkflowWebhookTrigger
+from models.trigger import AppTrigger, WebhookDelivery, WebhookReceipt, WorkflowWebhookTrigger
 from models.workflow import NodeNotFoundError, Workflow
 from repositories.app.console_repository import require_console_app
 from services.app.console_service import ConsoleAppNotFoundError
@@ -32,7 +33,7 @@ def _require_workflow_app(session: Session, context: RequestContext, app_id: str
         raise ConsoleAppNotFoundError(f"App mode is not in the supported list: {{{AppMode.WORKFLOW.value!r}}}")
 
 
-def _trigger_record(trigger: AppTrigger, *, webhook_id: str | None = None) -> AppTriggerRecord:
+def _trigger_record(trigger: AppTrigger) -> AppTriggerRecord:
     return AppTriggerRecord(
         id=trigger.id,
         trigger_type=trigger.trigger_type,
@@ -42,13 +43,51 @@ def _trigger_record(trigger: AppTrigger, *, webhook_id: str | None = None) -> Ap
         status=trigger.status,
         created_at=trigger.created_at,
         updated_at=trigger.updated_at,
-        webhook_id=webhook_id,
     )
 
 
 class SQLAlchemyAppTriggerRepository(AppTriggerStore):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
+
+    def get_logical_webhook(self, webhook_id: str) -> WebhookContext:
+        """Resolve URL identity and canonical publication response independently of switches.
+
+        A draft-only binding is not public. The latest published node snapshot
+        survives later graph deletion so older deployments retain their URL.
+        """
+        with self._session_factory() as session:
+            webhook = session.scalar(
+                select(WorkflowWebhookTrigger)
+                .join(
+                    App, (App.id == WorkflowWebhookTrigger.app_id) & (App.tenant_id == WorkflowWebhookTrigger.tenant_id)
+                )
+                .where(WorkflowWebhookTrigger.webhook_id == webhook_id)
+            )
+            if webhook is None:
+                raise WebhookNotFoundError(webhook_id)
+            trigger = session.scalar(
+                select(AppTrigger).where(
+                    AppTrigger.tenant_id == webhook.tenant_id,
+                    AppTrigger.app_id == webhook.app_id,
+                    AppTrigger.node_id == webhook.node_id,
+                    AppTrigger.trigger_type == AppTriggerType.TRIGGER_WEBHOOK,
+                )
+            )
+            config = webhook.published_node_config
+            workflow_id = webhook.published_workflow_id
+            if config is None or workflow_id is None:
+                raise WebhookNotFoundError(f"Webhook has not been published: {webhook_id}")
+            return WebhookContext(
+                tenant_id=webhook.tenant_id,
+                app_id=webhook.app_id,
+                webhook_id=webhook.webhook_id,
+                node_id=webhook.node_id,
+                created_by=webhook.created_by,
+                workflow_id=workflow_id,
+                node_config=NodeConfigDictAdapter.validate_json(config),
+                status=AppTriggerStatus(trigger.status) if trigger is not None else None,
+            )
 
     def get_webhook_context(self, *, webhook_id: str, debug: bool) -> WebhookContext | UnavailableWebhook:
         with self._session_factory() as session:
@@ -125,7 +164,6 @@ class SQLAlchemyAppTriggerRepository(AppTriggerStore):
                 app_id=app_id,
                 created_by=created_by,
                 node_ids=node_ids,
-                remove_stale=False,
             )
 
     def sync_webhooks(
@@ -136,9 +174,14 @@ class SQLAlchemyAppTriggerRepository(AppTriggerStore):
         app_id: str,
         created_by: str | None,
         node_ids: Sequence[str],
-        remove_stale: bool,
+        workflow_id: str | None = None,
     ) -> None:
-        """Retain URLs across draft undo; published deletion joins the publisher transaction."""
+        """Retain logical bindings across graph deletion; snapshot publication atomically.
+
+        The owning app lock serializes URL allocation. Publication supplies the
+        explicit workflow identity; drafts never change the canonical response.
+        Missing nodes never delete bindings needed by older deployed graphs.
+        """
         app = session.scalar(select(App).where(App.tenant_id == tenant_id, App.id == app_id).with_for_update())
         if app is None:
             raise WebhookNotFoundError(f"App not found: {app_id}")
@@ -153,19 +196,31 @@ class SQLAlchemyAppTriggerRepository(AppTriggerStore):
         for node_id in desired - existing.keys():
             if created_by is None:
                 raise RuntimeError("App is missing created_by; cannot create webhook trigger")
-            session.add(
-                WorkflowWebhookTrigger(
-                    tenant_id=tenant_id,
-                    app_id=app_id,
-                    created_by=created_by,
-                    node_id=node_id,
-                    webhook_id=secrets.token_urlsafe(18)[:24],
+            row = WorkflowWebhookTrigger(
+                tenant_id=tenant_id,
+                app_id=app_id,
+                created_by=created_by,
+                node_id=node_id,
+                webhook_id=secrets.token_urlsafe(18)[:24],
+            )
+            session.add(row)
+            existing[node_id] = row
+        if workflow_id is not None:
+            workflow = session.scalar(
+                select(Workflow).where(
+                    Workflow.id == workflow_id,
+                    Workflow.tenant_id == tenant_id,
+                    Workflow.app_id == app_id,
+                    Workflow.version != Workflow.VERSION_DRAFT,
                 )
             )
-        if remove_stale:
-            for row in rows:
-                if row.node_id not in desired:
-                    session.delete(row)
+            if workflow is None:
+                raise WebhookNotFoundError(f"Published workflow not found: {workflow_id}")
+            for node_id in desired:
+                existing[node_id].published_node_config = NodeConfigDictAdapter.dump_json(
+                    workflow.get_node_config_by_id(node_id)
+                ).decode()
+                existing[node_id].published_workflow_id = workflow_id
 
     @override
     def get_webhook(self, context: RequestContext, app_id: str, node_id: str) -> WebhookTriggerRecord:
@@ -196,33 +251,23 @@ class SQLAlchemyAppTriggerRepository(AppTriggerStore):
                 .where(AppTrigger.tenant_id == context.active_workspace_id, AppTrigger.app_id == app_id)
                 .order_by(AppTrigger.created_at.desc(), AppTrigger.id.desc())
             ).all()
-            webhook_node_ids = [
-                trigger.node_id
-                for trigger in triggers
-                if trigger.trigger_type == AppTriggerType.TRIGGER_WEBHOOK and trigger.node_id
-            ]
-            webhook_ids: dict[str, str] = {}
-            if webhook_node_ids:
-                webhook_ids = dict(
-                    session.execute(
-                        select(WorkflowWebhookTrigger.node_id, WorkflowWebhookTrigger.webhook_id).where(
-                            WorkflowWebhookTrigger.tenant_id == context.active_workspace_id,
-                            WorkflowWebhookTrigger.app_id == app_id,
-                            WorkflowWebhookTrigger.node_id.in_(webhook_node_ids),
-                        )
-                    ).all()
-                )
-            return tuple(
-                _trigger_record(
-                    trigger,
-                    webhook_id=webhook_ids.get(trigger.node_id) if trigger.node_id else None,
-                )
-                for trigger in triggers
-            )
+            return tuple(_trigger_record(trigger) for trigger in triggers)
 
     @override
     def set_enabled(self, context: RequestContext, app_id: str, trigger_id: str, *, enabled: bool) -> AppTriggerRecord:
+        """Toggle an owned trigger atomically with cancellation of its unscheduled Built-in receipts.
+
+        Disabling a webhook terminally fences pending/running Built-in deliveries,
+        so re-enabling never replays them. Remote siblings and existing workflow
+        logs retain their independent execution semantics.
+        """
         with self._session_factory.begin() as session:
+            session.scalar(
+                select(App.id)
+                .where(App.tenant_id == context.active_workspace_id, App.id == app_id)
+                .with_for_update()
+                .execution_options(autoflush=False)
+            )
             _require_workflow_app(session, context, app_id)
             trigger = session.scalar(
                 select(AppTrigger).where(
@@ -234,17 +279,26 @@ class SQLAlchemyAppTriggerRepository(AppTriggerStore):
             if trigger is None:
                 raise AppTriggerNotFoundError("Trigger not found")
             trigger.status = AppTriggerStatus.ENABLED if enabled else AppTriggerStatus.DISABLED
-            session.flush()
-            webhook_id: str | None = None
-            if trigger.trigger_type == AppTriggerType.TRIGGER_WEBHOOK and trigger.node_id:
-                webhook_id = session.scalar(
-                    select(WorkflowWebhookTrigger.webhook_id).where(
-                        WorkflowWebhookTrigger.tenant_id == context.active_workspace_id,
-                        WorkflowWebhookTrigger.app_id == app_id,
-                        WorkflowWebhookTrigger.node_id == trigger.node_id,
-                    )
+            if not enabled and trigger.trigger_type == AppTriggerType.TRIGGER_WEBHOOK:
+                receipt_ids = select(WebhookReceipt.id).where(
+                    WebhookReceipt.tenant_id == context.active_workspace_id,
+                    WebhookReceipt.app_id == app_id,
+                    WebhookReceipt.node_id == trigger.node_id,
                 )
-            return _trigger_record(trigger, webhook_id=webhook_id)
+                session.execute(
+                    update(WebhookDelivery)
+                    .where(
+                        WebhookDelivery.tenant_id == context.active_workspace_id,
+                        WebhookDelivery.app_id == app_id,
+                        WebhookDelivery.receipt_id.in_(receipt_ids),
+                        WebhookDelivery.target_key == "builtin",
+                        WebhookDelivery.status.in_(("pending", "running")),
+                    )
+                    .values(status="failed", lease_token=None, error="Built-in webhook disabled")
+                    .execution_options(synchronize_session=False)
+                )
+            session.flush()
+            return _trigger_record(trigger)
 
     def sync_publication(
         self, *, session: Session, tenant_id: str, app_id: str, triggers: Sequence[PublishedAppTrigger]
@@ -255,6 +309,14 @@ class SQLAlchemyAppTriggerRepository(AppTriggerStore):
         lock. Do not commit or create a second transaction here. Remove this borrowed
         Session once publication exposes a unit of work for all graph registrations.
         """
+        app = session.scalar(
+            select(App.id)
+            .where(App.tenant_id == tenant_id, App.id == app_id)
+            .with_for_update()
+            .execution_options(autoflush=False)
+        )
+        if app is None:
+            raise ConsoleAppNotFoundError("App not found")
         existing = {
             trigger.node_id: trigger
             for trigger in session.scalars(

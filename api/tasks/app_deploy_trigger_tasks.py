@@ -83,3 +83,19 @@ def submit_deployed_trigger_result(payload: dict[str, Any]) -> None:
             dispatch_deployed_triggers.delay(PluginTriggerDispatchData.model_validate(payload).model_dump(mode="json"))
         else:
             raise
+
+
+@shared_task(queue="triggered_workflow_dispatcher", acks_late=True, reject_on_worker_lost=True)
+def deliver_webhook_target(delivery_id: str) -> None:
+    """Wake one durable delivery; leases and recovery cover worker/broker failures."""
+    from extensions.ext_application_services import application_services
+
+    application_services().triggers.webhook_broadcast.deliver(delivery_id=delivery_id)
+
+
+@shared_task(queue="triggered_workflow_dispatcher")
+def recover_webhook_deliveries() -> None:
+    """Recover a bounded batch without rediscovering or adding execution targets."""
+    from extensions.ext_application_services import application_services
+
+    application_services().triggers.webhook_broadcast.recover()

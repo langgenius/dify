@@ -23,7 +23,7 @@ def handle(sender: App, synced_draft_workflow: Workflow, **kwargs: object) -> No
 def handle_published(sender: App, published_workflow: Workflow, *, session: Session, **kwargs: object) -> None:
     if sender.mode != AppMode.WORKFLOW.value:
         return
-    application_services().triggers.create_webhook_publication_service(session).sync(
+    application_services().triggers.create_webhook_publication_service(session, published_workflow.id).sync(
         tenant_id=sender.tenant_id,
         app_id=sender.id,
         created_by=sender.created_by,

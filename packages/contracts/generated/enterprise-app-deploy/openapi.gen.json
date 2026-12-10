@@ -1900,9 +1900,6 @@
           "status": {
             "type": "string"
           },
-          "webhook_url": {
-            "type": "string"
-          },
           "next_run_at": {
             "type": "string"
           },

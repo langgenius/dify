@@ -289,6 +289,62 @@ export const zDashboardAppAccess = z.object({
   trigger: zDashboardAppTriggerChannel,
 })
 
+export const zDashboardEnvironmentTrigger = z.object({
+  nodeId: z.string().optional(),
+  triggerType: z.string().optional(),
+  status: z.string().optional(),
+  nextRunAt: z.string().optional(),
+  nativeEnabled: z.boolean().optional(),
+  title: z.string().optional(),
+  providerName: z.string().optional(),
+})
+
+export const zDashboardEnvironmentTriggerNodeUpdate = z.object({
+  status: z.string().optional(),
+})
+
+export const zDashboardListEnvironmentTriggersResponse = z.object({
+  data: z.array(zDashboardEnvironmentTrigger),
+})
+
+export const zDashboardRerunTriggerLogRequest = z.object({
+  appId: z.string(),
+  environmentId: z.string(),
+  logId: z.string(),
+})
+
+export const zDashboardRerunTriggerLogResponse = z.object({
+  eventId: z.string().optional(),
+})
+
+export const zDashboardTriggerRunResult = z.object({
+  status: z.string().optional(),
+  duration: z.number().optional(),
+  tokens: z.string().optional(),
+  error: z.string().optional(),
+})
+
+export const zDashboardTriggerLogEntry = z.object({
+  id: z.string().optional(),
+  nodeId: z.string().optional(),
+  triggerType: z.string().optional(),
+  status: z.string().optional(),
+  failureReason: z.string().optional(),
+  workflowRunId: z.string().optional(),
+  createdAt: z.string().optional(),
+  run: zDashboardTriggerRunResult.optional(),
+  rerunOf: z.string().optional(),
+  createdBy: z.string().optional(),
+})
+
+export const zDashboardListTriggerLogsResponse = z.object({
+  data: z.array(zDashboardTriggerLogEntry).optional(),
+  nextCursor: z.string().optional(),
+  hasMore: z.boolean().optional(),
+})
+
+export const zDashboardUpdateEnvironmentTriggerNodeResponse = z.record(z.string(), z.unknown())
+
 export const zDeleteEnvironmentApiKeyResponse = z.record(z.string(), z.unknown())
 
 export const zDeleteEnvironmentResponse = z.record(z.string(), z.unknown())
@@ -423,7 +479,6 @@ export const zEnvironmentTrigger = z.object({
   node_id: z.string().optional(),
   trigger_type: z.string().optional(),
   status: z.string().optional(),
-  webhook_url: z.string().optional(),
   next_run_at: z.string().optional(),
   native_enabled: z.boolean().optional(),
   title: z.string().optional(),
@@ -1126,6 +1181,38 @@ export const zUpdateServiceApiConversationVariableRequest = z.object({
   value: zGoogleProtobufValue,
 })
 
+export const zWebhookTriggerEventRequest = z.object({
+  tenantId: z.string().optional(),
+  appId: z.string().optional(),
+  nodeId: z.string().optional(),
+  triggerId: z.string().optional(),
+  revisionId: z.string().optional(),
+  admission_epoch: z.string().optional(),
+  eventId: z.string().optional(),
+  method: z.string().optional(),
+  headers: z.record(z.string(), z.string()).optional(),
+  queryString: z.string().optional(),
+  body: z.string().optional(),
+  trigger_admission_epoch: z.string().optional(),
+})
+
+export const zWebhookTriggerTarget = z.object({
+  trigger_id: z.string().optional(),
+  revision_id: z.string().optional(),
+  admission_epoch: z.string().optional(),
+  trigger_admission_epoch: z.string().optional(),
+})
+
+export const zWebhookTriggerTargetsRequest = z.object({
+  tenantId: z.string().optional(),
+  appId: z.string().optional(),
+  nodeId: z.string().optional(),
+})
+
+export const zWebhookTriggerTargetsResponse = z.object({
+  data: z.array(zWebhookTriggerTarget).optional(),
+})
+
 export const zWorkflowEnvironmentVariableInputGroup = z.object({
   workflow_id: z.string(),
   environment_variables: z.array(zEnvironmentVariableInput),
@@ -1384,6 +1471,11 @@ export const zListOperationAppsResponse = z.object({
   data: z.array(zOperationApp),
   pagination: zPagination,
 })
+
+export const zDashboardUpdateEnvironmentTriggerNodeResponseWritable = z.record(
+  z.string(),
+  z.unknown(),
+)
 
 export const zDeleteEnvironmentApiKeyResponseWritable = z.record(z.string(), z.unknown())
 

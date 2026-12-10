@@ -68,8 +68,6 @@ describe('DeployedEnvironmentAccessPoints', () => {
             title: 'Published webhook',
             trigger_type: 'trigger-webhook',
             status: 'enabled',
-            webhook_url:
-              'https://staging.trigger.example.com/environment/trigger/webhook/1234567890abcdef',
           },
         ],
       },

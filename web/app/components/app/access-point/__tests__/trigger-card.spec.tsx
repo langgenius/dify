@@ -269,19 +269,11 @@ describe('TriggerAccessPointCard', () => {
     expect(triggerSwitch).toHaveAttribute('aria-checked', 'true')
   })
 
-  it('displays webhook URLs with copy action even when disabled and omits URLs for other trigger types', async () => {
-    const user = userEvent.setup()
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText },
-      configurable: true,
-    })
-    const webhookUrl = 'https://trigger.dify.test/triggers/webhook/abcdef1234567890'
+  it('keeps webhook and schedule access points as node controls without URL copy actions', () => {
     mocks.triggerQuery.data = {
       data: [
         createTrigger('hook', 'disabled', {
           provider_name: '',
-          webhook_url: webhookUrl,
         }),
         createTrigger('sched', 'enabled', {
           trigger_type: 'trigger-schedule',
@@ -292,15 +284,9 @@ describe('TriggerAccessPointCard', () => {
 
     renderCard('available')
 
-    const urlContainer = screen.getByText(
-      (_, element) => element?.tagName === 'SPAN' && element.textContent === webhookUrl,
-    )
-    expect(urlContainer).toHaveClass('text-text-tertiary')
-    expect(urlContainer).not.toHaveAttribute('title')
-
-    const copyButtons = screen.getAllByRole('button', { name: 'common.operation.copy' })
-    expect(copyButtons).toHaveLength(1)
-    await user.click(copyButtons[0]!)
-    expect(writeText).toHaveBeenCalledWith(webhookUrl)
+    expect(screen.getAllByRole('switch')).toHaveLength(2)
+    expect(screen.getByRole('switch', { name: 'Trigger hook' })).not.toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Trigger sched' })).toBeChecked()
+    expect(screen.queryByRole('button', { name: 'common.operation.copy' })).not.toBeInTheDocument()
   })
 })

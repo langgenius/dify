@@ -61,7 +61,7 @@ def test_draft_listener_preserves_url_for_undo(
 
 
 @pytest.mark.parametrize("commit", [True, False], ids=["commit", "rollback"])
-def test_published_listener_removes_stale_bindings_in_publishers_transaction(
+def test_published_listener_retains_old_urls_and_snapshots_new_nodes_in_publishers_transaction(
     sqlite_session_factory: sessionmaker[Session], webhook_seed: WebhookSeed, commit: bool
 ) -> None:
     with sqlite_session_factory() as session:
@@ -71,7 +71,12 @@ def test_published_listener_removes_stale_bindings_in_publishers_transaction(
         session.add(published)
         app.workflow_id = published.id
         handle_published(app, published_workflow=published, session=session)
-        assert set(_bindings(session, app.id)) == {"new"}
+        assert set(_bindings(session, app.id)) == {"hook", "new"}
+        new_binding = session.scalar(select(WorkflowWebhookTrigger).where(WorkflowWebhookTrigger.node_id == "new"))
+        assert new_binding is not None
+        assert new_binding.published_workflow_id == published.id
+        assert new_binding.published_node_config is not None
+        assert json.loads(new_binding.published_node_config)["id"] == "new"
         if commit:
             session.commit()
         else:
@@ -81,9 +86,8 @@ def test_published_listener_removes_stale_bindings_in_publishers_transaction(
         assert app is not None
         assert app.workflow_id == (published.id if commit else webhook_seed.workflow_id)
         bindings = _bindings(session, app.id)
-        assert set(bindings) == ({"new"} if commit else {"hook"})
-        if not commit:
-            assert bindings["hook"] == webhook_seed.webhook_id
+        assert set(bindings) == ({"hook", "new"} if commit else {"hook"})
+        assert bindings["hook"] == webhook_seed.webhook_id
 
 
 def test_non_workflow_app_is_ignored(sqlite_session_factory: sessionmaker[Session], webhook_seed: WebhookSeed) -> None:

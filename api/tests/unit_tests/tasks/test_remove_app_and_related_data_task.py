@@ -25,6 +25,7 @@ from models import AccountWebApp, AppModelConfig, AppStar, UploadFile
 from models.agent import WorkflowAgentBindingType, WorkflowAgentNodeBinding
 from models.end_user_connection import AppConnection, EndUserConnection, SessionConnection
 from models.enums import WorkflowRunTriggeredFrom
+from models.trigger import WebhookDelivery, WebhookReceipt
 from models.workflow import (
     ExecutionOffLoadType,
     WorkflowArchiveLog,
@@ -227,6 +228,8 @@ def test_app_cleanup_removes_agent_bindings_before_workflows(
         "_delete_app_triggers",
         "_delete_workflow_plugin_triggers",
         "_delete_workflow_webhook_triggers",
+        "_delete_webhook_deliveries",
+        "_delete_webhook_receipts",
         "_delete_workflow_schedule_plans",
         "_delete_workflow_trigger_logs",
     )
@@ -631,6 +634,61 @@ def test_app_cleanup_completes_and_removes_end_users_when_every_step_succeeds(
 
     assert events[:2] == ["network access cleanup", "cleanup_app_storage"]
     assert events[-2:] == ["cleanup_app_uploads", "_delete_end_users"]
+
+
+@pytest.mark.parametrize("status", ["pending", "running", "succeeded", "failed"])
+def test_webhook_cleanup_erases_raw_requests_and_all_delivery_states_only_for_app(
+    sqlite_session: Session, status: str
+) -> None:
+    rows: list[tuple[str, str]] = []
+    for tenant_id, app_id in [("tenant-1", "app-1"), ("tenant-1", "other-app"), ("other-tenant", "app-1")]:
+        receipt = WebhookReceipt(
+            id=str(uuid4()), tenant_id=tenant_id, app_id=app_id, node_id="hook", payload='{"body":"sensitive"}'
+        )
+        delivery = WebhookDelivery(
+            id=str(uuid4()),
+            tenant_id=tenant_id,
+            app_id=app_id,
+            receipt_id=receipt.id,
+            target_key="builtin",
+            target="{}",
+            status=status,
+            available_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+        rows.append((receipt.id, delivery.id))
+        sqlite_session.add_all([receipt, delivery])
+    sqlite_session.commit()
+
+    for _ in range(2):
+        remove_app_task_module._delete_webhook_deliveries("tenant-1", "app-1")
+        remove_app_task_module._delete_webhook_receipts("tenant-1", "app-1")
+
+    sqlite_session.expire_all()
+    for index, (receipt_id, delivery_id) in enumerate(rows):
+        assert (sqlite_session.get(WebhookReceipt, receipt_id) is None) == (index == 0)
+        assert (sqlite_session.get(WebhookDelivery, delivery_id) is None) == (index == 0)
+
+
+@pytest.mark.parametrize("delivery_failure", [False, True])
+def test_app_cleanup_deletes_webhook_deliveries_before_receipts(
+    monkeypatch: pytest.MonkeyPatch, delivery_failure: bool
+) -> None:
+    events: list[str] = []
+    _isolate_cleanup_steps(monkeypatch, events)
+    if delivery_failure:
+
+        def fail_deliveries(_tenant_id: str, _app_id: str) -> None:
+            events.append("_delete_webhook_deliveries")
+            raise RuntimeError("delivery row locked")
+
+        monkeypatch.setattr(remove_app_task_module, "_delete_webhook_deliveries", fail_deliveries)
+        with pytest.raises(RuntimeError, match="delivery row locked"):
+            remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
+        assert "_delete_webhook_receipts" not in events
+    else:
+        remove_app_task_module.remove_app_and_related_data_task.run(tenant_id="tenant-1", app_id="app-1")
+        assert events.index("_delete_webhook_deliveries") < events.index("_delete_webhook_receipts")
+    assert "_delete_workflow_trigger_logs" in events
 
 
 def test_remove_app_task_schedules_enterprise_suspension_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:

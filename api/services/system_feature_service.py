@@ -25,6 +25,11 @@ class SystemFeatureService:
     """Resolve deployment-wide policies without exposing the public response DTO internally."""
 
     @staticmethod
+    def supports_app_runner_trigger_broadcast() -> bool:
+        """Enterprise owns independent deployed trigger targets; CE stays native-only."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
+
+    @staticmethod
     def uses_subscription_task_queues() -> bool:
         """Route work through isolated, subscription-tier queues on Cloud."""
         return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD

@@ -2454,3 +2454,32 @@ forbidden_modules =
     repositories
     werkzeug
 allow_indirect_imports = True
+
+[importlinter:contract:webhook-broadcast-service-boundary]
+name = Webhook broadcast orchestration uses detached records and injected infrastructure
+type = forbidden
+source_modules =
+    services.trigger.webhook_broadcast_service
+forbidden_modules =
+    celery
+    configs
+    controllers
+    extensions
+    flask
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:webhook-broadcast-controller-boundary]
+name = Public webhook handlers reach persistence only through application services
+type = forbidden
+source_modules =
+    controllers.trigger.webhook
+forbidden_modules =
+    core.db
+    models.engine
+    repositories
+    sqlalchemy
+allow_indirect_imports = True

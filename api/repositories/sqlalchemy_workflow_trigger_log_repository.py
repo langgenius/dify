@@ -16,7 +16,7 @@ from graphon.enums import WorkflowExecutionStatus
 from models.account import Account, Tenant, TenantAccountJoin
 from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom, WorkflowTriggerStatus
 from models.model import App, EndUser
-from models.trigger import WorkflowTriggerLog
+from models.trigger import WebhookDelivery, WorkflowTriggerLog
 from models.workflow import (
     Workflow,
     WorkflowAppLog,
@@ -29,6 +29,7 @@ from repositories.workflow.upload_file_references import lock_new_workflow_uploa
 from repositories.workflow_trigger_log_repository import WorkflowTriggerLogRepository
 from services.errors.app import WorkflowNotFoundError
 from services.trigger.execution_store import TriggerExecution, TriggerExecutionRef
+from services.trigger.webhook_broadcast_service import WebhookDeliveryRecord
 from services.workflow.entities import TriggerActor, TriggerData, TriggerWorkflowSnapshot
 
 
@@ -291,6 +292,59 @@ class SQLAlchemyWorkflowTriggerExecutionRepository:
             SQLAlchemyWorkflowTriggerLogRepository(session).create(log)
             log_id = log.id
         return log_id
+
+    def get_webhook_log_queue(self, delivery: WebhookDeliveryRecord) -> str | None:
+        """Return a previously committed Built-in log's queue, scoped to the receipt owner."""
+        with self._session_factory() as session:
+            return session.scalar(
+                select(WorkflowTriggerLog.queue_name).where(
+                    WorkflowTriggerLog.id == delivery.id,
+                    WorkflowTriggerLog.tenant_id == delivery.tenant_id,
+                    WorkflowTriggerLog.app_id == delivery.app_id,
+                )
+            )
+
+    def create_webhook_pending(
+        self, *, delivery: WebhookDeliveryRecord, actor: TriggerActor, trigger_data: TriggerData, queue: str
+    ) -> bool:
+        """Create at most one execution log per Built-in delivery, under its fenced row lock.
+
+        The log primary key is the delivery ID, not a Celery task identity. A lost
+        publication acknowledgement can republish the same log, never allocate
+        another execution. The existing worker's conditional claim and renewable
+        execution lease reject duplicate starts and refuse unknown-result replay.
+        """
+        if trigger_data.workflow_id is None:
+            raise ValueError("A webhook receipt requires an explicit published workflow")
+        with self._session_factory.begin() as session:
+            owned = session.scalar(
+                select(WebhookDelivery)
+                .where(
+                    WebhookDelivery.id == delivery.id,
+                    WebhookDelivery.tenant_id == delivery.tenant_id,
+                    WebhookDelivery.app_id == delivery.app_id,
+                    WebhookDelivery.lease_token == delivery.lease_token,
+                    WebhookDelivery.status == "running",
+                )
+                .with_for_update()
+            )
+            if owned is None:
+                raise RuntimeError(f"Webhook delivery lease lost: {delivery.id}")
+            existing = session.scalar(
+                select(WorkflowTriggerLog.id).where(
+                    WorkflowTriggerLog.id == delivery.id,
+                    WorkflowTriggerLog.tenant_id == delivery.tenant_id,
+                    WorkflowTriggerLog.app_id == delivery.app_id,
+                )
+            )
+            if existing is not None:
+                return False
+            log = self._new_log(
+                actor=actor, trigger_data=trigger_data, workflow_id=trigger_data.workflow_id, queue=queue
+            )
+            log.id = delivery.id
+            session.add(log)
+            return True
 
     def mark_failed(
         self, *, tenant_id: str, app_id: str, log_id: str, status: WorkflowTriggerStatus, error: str

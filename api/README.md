@@ -131,3 +131,57 @@ uv run --project api python api/dev/generate_swagger_markdown_docs.py \
 ```
 
 Update the backend schema owner and regenerate contracts instead of converting types manually or editing generated files.
+
+## Enterprise single-URL webhooks
+
+The existing `/triggers/webhook/<webhook_id>` URL identifies a logical app/node
+binding. In Enterprise, each receipt snapshots Built-in (when admitted) and every
+enabled, ready, non-suspended AppRunner deployment returned by the trusted inner
+targets API. Built-in switches never gate AppRunner. If no target is admitted,
+the endpoint returns 404 without storing an empty receipt. CE/Cloud and the debug
+URL retain native execution semantics; debug never broadcasts.
+
+Publication atomically saves the logical node configuration used for the single
+HTTP response. Draft edits, switches, target order, and subsequent node deletion
+cannot substitute an environment-specific response. Bindings and their last
+published configuration survive graph deletion for older deployed revisions.
+This unreleased schema has no legacy per-environment URL migration/backfill.
+
+The public handler bounds body bytes to the lower of the configured webhook
+limit and 10 MiB, combined header-name/value UTF-8 bytes to 64 KiB, query bytes to
+64 KiB, and method length to 16. It stores raw body bytes as base64, not a Flask
+request or parsed files. Queries must be valid UTF-8 or percent-encoded; UTF-8
+decode/encode preserves their bytes through the JSON inner contract, including
+percent escapes, repeated parameters, and `+`. Host and headers are forwarded as
+received. Caller `Idempotency-Key` headers are ordinary headers, not event IDs.
+
+A successful HTTP response means the receipt and complete target plan committed
+atomically, not that every workflow has already executed. Parsing, validation,
+and file ownership belong to each target; failures are recorded independently.
+AppRunner 4xx rejections other than 429 are terminal; throttling, server errors,
+and transport errors retry only that target with the same UUID event/revision/
+environment admission epoch and trigger admission epoch. Retry never discovers
+newly enabled deployments. Disabling a Built-in webhook atomically cancels its
+pending/running deliveries and clears their leases; re-enabling accepts new
+requests without replaying the old ones. Already-created workflow logs retain
+their existing execution semantics.
+
+Run Celery workers consuming `triggered_workflow_dispatcher` and Celery beat.
+`ENABLE_WEBHOOK_DELIVERY_RECOVERY_TASK` defaults on: every 30 seconds it wakes
+up to 100 due deliveries, recovers abandoned five-minute leases, and removes up
+to 100 complete terminal plans older than `WORKFLOW_LOG_RETENTION_DAYS` (default
+30). Pending/running plans and their successful siblings are never purged.
+Disabling recovery disables both retries after a lost wakeup and payload cleanup.
+The existing app-deletion task separately removes every delivery state and then
+its raw receipts in tenant/app-scoped batches. If delivery deletion fails,
+receipt deletion waits for the cleanup retry rather than orphaning active work.
+
+Built-in stores one SQL workflow-trigger log per delivery, before broker
+publication. Recovery republishes that same log; the existing worker's SQL claim
+and renewable execution lease prevent another internal start. If a worker dies
+after execution may have started, the existing worker reconciles a persisted
+result or refuses automatic replay with an unknown-result failure. This is not
+exactly-once external workflow side effects. File creation before log commit may
+leave an unused upload on a crash; no duplicate workflow start is required to
+recover broker publication. AppRunner owns its event deduplication and admission
+rechecks independently.

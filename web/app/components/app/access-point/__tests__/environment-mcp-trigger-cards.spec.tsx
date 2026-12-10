@@ -149,8 +149,7 @@ describe('EnvironmentMcpCard', () => {
 })
 
 describe('EnvironmentTriggerCard', () => {
-  it('lists triggers like Built-in, shows webhook URLs, and switches each node without a card toggle', async () => {
-    const webhookUrl = 'https://trigger.test/environment/trigger/webhook/1234567890abcdef'
+  it('lists triggers like Built-in and switches each node without URLs or a card toggle', async () => {
     triggers = [
       {
         node_id: 'hook',
@@ -158,7 +157,6 @@ describe('EnvironmentTriggerCard', () => {
         trigger_type: 'trigger-webhook',
         status: 'enabled',
         native_enabled: true,
-        webhook_url: webhookUrl,
       },
       {
         node_id: '1794983262004',
@@ -185,13 +183,13 @@ describe('EnvironmentTriggerCard', () => {
     expect(screen.getByText('github')).toBeInTheDocument()
     expect(screen.queryByText('1794983262004')).not.toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Order webhook' })).toBeChecked()
-    // Webhook URL renders in full (split for middle truncation) with a copy button and no hover title.
-    const urlElement = screen.getByText(
-      (_, element) => element?.tagName === 'SPAN' && element.textContent === webhookUrl,
-    )
-    expect(urlElement).toBeInTheDocument()
-    expect(urlElement).not.toHaveAttribute('title')
-    expect(screen.getAllByRole('button', { name: 'common.operation.copy' })).toHaveLength(1)
+    expect(screen.getAllByRole('switch')).toHaveLength(3)
+    expect(screen.queryByRole('button', { name: 'common.operation.copy' })).not.toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'deployments.studio.accessPoint.triggerEnabledCount:{"enabled":2,"total":3}',
+      ),
+    ).toBeInTheDocument()
 
     await userEvent.click(nightly)
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Nightly' })).toBeChecked())
@@ -206,7 +204,6 @@ describe('EnvironmentTriggerCard', () => {
         title: 'Order webhook',
         trigger_type: 'trigger-webhook',
         status: 'enabled',
-        webhook_url: 'https://trigger.test/environment/trigger/webhook/1234567890abcdef',
       },
     ]
     renderCard(

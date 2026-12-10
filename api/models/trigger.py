@@ -354,6 +354,9 @@ class WorkflowWebhookTrigger(TypeBase):
         onupdate=func.current_timestamp(),
         init=False,
     )
+    # Last published logical configuration survives node removal and Built-in switches.
+    published_node_config: Mapped[str | None] = mapped_column(LongText, nullable=True, default=None)
+    published_workflow_id: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
 
     @cached_property
     def webhook_url(self):
@@ -368,6 +371,45 @@ class WorkflowWebhookTrigger(TypeBase):
         Generated debug webhook url
         """
         return generate_webhook_trigger_endpoint(self.webhook_id, True)
+
+
+class WebhookReceipt(TypeBase):
+    """One bounded raw request and its immutable, atomically stored delivery plan."""
+
+    __tablename__ = "webhook_receipts"
+    __table_args__ = (
+        sa.Index("webhook_receipt_created_idx", "created_at", "id"),
+        sa.Index("webhook_receipt_owner_node_idx", "tenant_id", "app_id", "node_id", "id"),
+    )
+
+    id: Mapped[str] = mapped_column(StringUUID, primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
+    app_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
+    node_id: Mapped[str] = mapped_column(sa.String(255), nullable=False)
+    payload: Mapped[str] = mapped_column(LongText, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.current_timestamp(), init=False)
+
+
+class WebhookDelivery(TypeBase):
+    """A target retries independently; lease tokens fence stale completion writes."""
+
+    __tablename__ = "webhook_deliveries"
+    __table_args__ = (
+        sa.UniqueConstraint("receipt_id", "target_key", name="webhook_delivery_receipt_target_key"),
+        sa.Index("webhook_delivery_recovery_idx", "status", "available_at"),
+    )
+
+    id: Mapped[str] = mapped_column(StringUUID, primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
+    app_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
+    receipt_id: Mapped[str] = mapped_column(StringUUID, nullable=False)
+    target_key: Mapped[str] = mapped_column(sa.String(255), nullable=False)
+    target: Mapped[str] = mapped_column(LongText, nullable=False)
+    status: Mapped[str] = mapped_column(sa.String(16), nullable=False)
+    available_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    attempts: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=0)
+    lease_token: Mapped[str | None] = mapped_column(StringUUID, nullable=True, default=None)
+    error: Mapped[str | None] = mapped_column(LongText, nullable=True, default=None)
 
 
 class WorkflowPluginTrigger(TypeBase):

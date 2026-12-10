@@ -168,7 +168,7 @@ def test_published_webhook_rejects_invalid_workflow_owner_chain(
         repository.get_webhook_context(webhook_id=webhook_seed.webhook_id, debug=False)
 
 
-def test_draft_undo_keeps_url_and_published_delete_joins_caller_transaction(
+def test_draft_undo_and_published_deletion_retain_bindings_for_older_deployments(
     sqlite_session_factory: sessionmaker[Session], webhook_seed: WebhookSeed
 ) -> None:
     repository = SQLAlchemyAppTriggerRepository(session_factory=sqlite_session_factory)
@@ -192,10 +192,9 @@ def test_draft_undo_keeps_url_and_published_delete_joins_caller_transaction(
             app_id=webhook_seed.app_id,
             created_by=webhook_seed.account_id,
             node_ids=[],
-            remove_stale=True,
         )
         session.flush()
-        assert session.scalars(select(WorkflowWebhookTrigger)).all() == []
+        assert len(session.scalars(select(WorkflowWebhookTrigger)).all()) == 2
         session.rollback()
     with sqlite_session_factory.begin() as session:
         assert len(session.scalars(select(WorkflowWebhookTrigger)).all()) == 2
@@ -205,10 +204,9 @@ def test_draft_undo_keeps_url_and_published_delete_joins_caller_transaction(
             app_id=webhook_seed.app_id,
             created_by=webhook_seed.account_id,
             node_ids=["new"],
-            remove_stale=True,
         )
     with sqlite_session_factory() as session:
-        assert [r.node_id for r in session.scalars(select(WorkflowWebhookTrigger))] == ["new"]
+        assert {r.node_id for r in session.scalars(select(WorkflowWebhookTrigger))} == {"hook", "new"}
 
 
 def test_missing_app_creator_is_rejected_only_when_creating_webhooks(

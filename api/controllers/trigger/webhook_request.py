@@ -8,9 +8,9 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NotRequired, TypedDict
 
 import orjson
-from flask import Request
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import RequestEntityTooLarge
+from werkzeug.wrappers import Request
 
 from configs import dify_config
 from core.workflow.nodes.trigger_webhook.entities import (
@@ -199,6 +199,8 @@ class WebhookRequestParser:
             logger.warning("Failed to parse JSON body: %s", exc)
             message = f"{exc.msg}: line {exc.lineno} column {exc.colno} (char {exc.pos})"
             raise WebhookRequestValidationError(f"Invalid JSON body: {message}") from exc
+        if not isinstance(body, dict):
+            raise WebhookRequestValidationError("JSON body must be an object")
         return body, {}
 
     def _extract_form_body(self) -> tuple[dict[str, Any], dict[str, Any]]:

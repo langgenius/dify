@@ -48,7 +48,13 @@ from models.account_webapp import AccountWebApp
 from models.agent import WorkflowAgentNodeBinding
 from models.installed_app_connection import InstalledAppConnectionConfiguration
 from models.tools import WorkflowToolProvider
-from models.trigger import WorkflowPluginTrigger, WorkflowTriggerLog, WorkflowWebhookTrigger
+from models.trigger import (
+    WebhookDelivery,
+    WebhookReceipt,
+    WorkflowPluginTrigger,
+    WorkflowTriggerLog,
+    WorkflowWebhookTrigger,
+)
 from models.web import PinnedConversation, SavedMessage
 from models.workflow import (
     ConversationVariable,
@@ -300,6 +306,12 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str) -> None:
     run.step("app triggers", lambda: _delete_app_triggers(tenant_id, app_id))
     run.step("workflow plugin triggers", lambda: _delete_workflow_plugin_triggers(tenant_id, app_id))
     run.step("workflow webhook triggers", lambda: _delete_workflow_webhook_triggers(tenant_id, app_id))
+    run.step("webhook deliveries", lambda: _delete_webhook_deliveries(tenant_id, app_id))
+    run.step(
+        "webhook receipts",
+        lambda: _delete_webhook_receipts(tenant_id, app_id),
+        requires=("webhook deliveries",),
+    )
     run.step("workflow schedule plans", lambda: _delete_workflow_schedule_plans(tenant_id, app_id))
     run.step("workflow trigger logs", lambda: _delete_workflow_trigger_logs(tenant_id, app_id))
     run.step("app uploads", lambda: cleanup_app_uploads(tenant_id, app_id))
@@ -971,6 +983,50 @@ def _delete_workflow_webhook_triggers(tenant_id: str, app_id: str):
         {"tenant_id": tenant_id, "app_id": app_id},
         del_webhook_trigger,
         "workflow webhook trigger",
+    )
+
+
+def _delete_webhook_deliveries(tenant_id: str, app_id: str) -> None:
+    """Delete all delivery states for this owner in batches; failures remain retryable by cleanup."""
+
+    def delete_delivery(session: Session, delivery_id: str) -> None:
+        session.execute(
+            delete(WebhookDelivery)
+            .where(
+                WebhookDelivery.id == delivery_id,
+                WebhookDelivery.tenant_id == tenant_id,
+                WebhookDelivery.app_id == app_id,
+            )
+            .execution_options(synchronize_session=False)
+        )
+
+    _delete_records(
+        "select id from webhook_deliveries where tenant_id=:tenant_id and app_id=:app_id limit 1000",
+        {"tenant_id": tenant_id, "app_id": app_id},
+        delete_delivery,
+        "webhook delivery",
+    )
+
+
+def _delete_webhook_receipts(tenant_id: str, app_id: str) -> None:
+    """After deliveries are deleted, erase this owner's raw receipts in retryable batches."""
+
+    def delete_receipt(session: Session, receipt_id: str) -> None:
+        session.execute(
+            delete(WebhookReceipt)
+            .where(
+                WebhookReceipt.id == receipt_id,
+                WebhookReceipt.tenant_id == tenant_id,
+                WebhookReceipt.app_id == app_id,
+            )
+            .execution_options(synchronize_session=False)
+        )
+
+    _delete_records(
+        "select id from webhook_receipts where tenant_id=:tenant_id and app_id=:app_id limit 1000",
+        {"tenant_id": tenant_id, "app_id": app_id},
+        delete_receipt,
+        "webhook receipt",
     )
 
 

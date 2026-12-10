@@ -1291,7 +1291,6 @@ export const zWorkflowTriggerResponse = z.object({
   title: z.string(),
   trigger_type: z.string(),
   updated_at: z.iso.datetime().nullish(),
-  webhook_url: z.string().optional(),
 })
 
 /**
