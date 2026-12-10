@@ -12,12 +12,7 @@ import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
-import {
-  createDialogHandle,
-  Dialog,
-  DialogContent,
-  DialogTrigger,
-} from '@langgenius/dify-ui/dialog'
+import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import {
   Select,
@@ -212,21 +207,19 @@ function ExternalRosterSession({ guideDialog }: ExternalRosterProps) {
     >
       {({ payload }) =>
         payload && (
-          <DialogContent className="w-145">
-            <ExternalAgentGuideDialogContent
-              entryPoint={payload}
-              analytics={guideAnalytics}
-              canManage={canManage}
-              canConnect={canConnect}
-              executionDisabled={capabilities.data?.enabled === false}
-              canBrowseTemplates={canBrowseTemplates}
-              onConnect={() => {
-                connectAfterGuideRef.current = true
-                guideDialog.close()
-              }}
-              onClose={() => guideDialog.close()}
-            />
-          </DialogContent>
+          <ExternalAgentGuideDialogContent
+            entryPoint={payload}
+            analytics={guideAnalytics}
+            canManage={canManage}
+            canConnect={canConnect}
+            executionDisabled={capabilities.data?.enabled === false}
+            canBrowseTemplates={canBrowseTemplates}
+            onConnect={() => {
+              connectAfterGuideRef.current = true
+              guideDialog.close()
+            }}
+            onClose={() => guideDialog.close()}
+          />
         )
       }
     </Dialog>

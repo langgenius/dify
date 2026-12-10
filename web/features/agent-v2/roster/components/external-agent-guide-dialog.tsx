@@ -9,6 +9,7 @@ import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   DialogBody,
+  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -17,7 +18,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { TextLink } from '@/app/components/base/text-link'
@@ -54,6 +55,7 @@ export function ExternalAgentGuideDialogContent({
 }: ExternalAgentGuideDialogContentProps) {
   const { t } = useTranslation(['agentRoster', 'common'])
   const [step, setStep] = useState<ExternalAgentGuideStep>(1)
+  const primaryRef = useRef<HTMLButtonElement>(null)
   const trackOpened = useEffectEvent(() => analytics.trackOpened(entryPoint))
   const current = steps[step - 1]!
   const lastStep = step === EXTERNAL_AGENT_GUIDE_LAST_STEP
@@ -83,7 +85,7 @@ export function ExternalAgentGuideDialogContent({
   }
 
   return (
-    <>
+    <DialogContent className="w-145" initialFocus={primaryRef}>
       <DialogHeader>
         <div aria-live="polite" className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
@@ -201,7 +203,7 @@ export function ExternalAgentGuideDialogContent({
             {t(($) => $['external.guide.browseTemplates'])}
           </Link>
         )}
-        <Button variant="primary" onClick={handlePrimary}>
+        <Button ref={primaryRef} variant="primary" onClick={handlePrimary}>
           {!lastStep
             ? t(($) => $['external.guide.next'])
             : canConnect
@@ -209,7 +211,7 @@ export function ExternalAgentGuideDialogContent({
               : t(($) => $['external.guide.gotIt'])}
         </Button>
       </DialogFooter>
-    </>
+    </DialogContent>
   )
 }
 
@@ -288,7 +290,7 @@ function SampleAgentPopover({ analytics }: { analytics: ExternalAgentGuideAnalyt
               <CopyFeedback
                 content={endpoint}
                 copyLabel={t(($) => $['external.guide.sample.copy'])}
-                onCopyClick={analytics.trackSandboxCopied}
+                onClick={analytics.trackSandboxCopied}
               />
             </dd>
           </div>

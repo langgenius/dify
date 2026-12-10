@@ -47,6 +47,7 @@ it('opens from the notification deep link and consumes the guide parameter', asy
     .element(guide().getByRole('heading', { name: 'Connect your external agent' }))
     .toBeVisible()
   await expect.element(guide().getByText('Step 1 of 3')).toBeVisible()
+  await expect.element(next()).toHaveFocus()
   await expect.poll(() => onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.has('guide')).toBe(false)
   expect(guideEvents()).toEqual([
     { action: 'opened', entry_point: 'notification' },

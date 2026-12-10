@@ -50,7 +50,7 @@ export function ExternalAgentEmptyState({
             {t(($) => $['roster.clearFilters'])}
           </Button>
         ) : (
-          actions && (
+          actions !== undefined && (
             <div className="flex flex-wrap items-center justify-center gap-2">{actions}</div>
           )
         )}
