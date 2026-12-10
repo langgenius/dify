@@ -1,16 +1,23 @@
 'use client'
 
 import type { GetExternalAgentsData } from '@dify/contracts/api/console/external-agents/types.gen'
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
 import type {
   ExternalAgentConfirmationRequest,
   ExternalAgentEditRequest,
 } from './components/external-agent-actions'
+import type { ExternalAgentGuideEntryPoint } from '@/features/agent-v2/external-agent/guide-analytics'
 import { Alert, AlertActions, AlertTitle } from '@langgenius/dify-ui/alert'
 import { AlertDialog, createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
-import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
+import {
+  createDialogHandle,
+  Dialog,
+  DialogContent,
+  DialogTrigger,
+} from '@langgenius/dify-ui/dialog'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import {
   Select,
@@ -31,22 +38,29 @@ import {
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import { useQueryStates } from 'nuqs'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
+import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { currentWorkspaceAtom, currentWorkspaceLoadingAtom } from '@/context/workspace-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { useExternalAgentGuideAnalytics } from '@/features/agent-v2/external-agent/guide-analytics'
 import { toExternalAgentListItem } from '@/features/agent-v2/external-agent/model'
 import { TagFilter } from '@/features/tag-management/tag-filter'
 import { TagManagementDialogContent } from '@/features/tag-management/tag-management-dialog'
 import { consoleQuery } from '@/service/console'
 import { getHttpErrorStatus, isTransientHttpError } from '@/service/http-error'
+import { hasPermission } from '@/utils/permission'
 import { AgentRosterSkeleton } from './components/agent-roster-skeleton'
-import { ConnectExternalAgent } from './components/connect-external-agent'
+import {
+  ConnectExternalAgent,
+  ConnectExternalAgentTrigger,
+} from './components/connect-external-agent'
 import {
   ExternalAgentConfirmationContent,
   ExternalAgentEditDialogContent,
 } from './components/external-agent-actions'
+import { ExternalAgentGuideDialogContent } from './components/external-agent-guide-dialog'
 import { ExternalAgentList } from './components/external-agent-list'
 import { externalRosterQueryParsers } from './query-params'
 
@@ -55,12 +69,16 @@ const EMPTY_STATUS_COUNTS = {
   disabled_count: 0,
 } as const
 
-export function ExternalRoster() {
-  const workspace = useAtomValue(currentWorkspaceAtom)
-  return <ExternalRosterSession key={workspace.id} />
+type ExternalRosterProps = {
+  guideDialog: DialogHandle<ExternalAgentGuideEntryPoint>
 }
 
-function ExternalRosterSession() {
+export function ExternalRoster({ guideDialog }: ExternalRosterProps) {
+  const workspace = useAtomValue(currentWorkspaceAtom)
+  return <ExternalRosterSession key={workspace.id} guideDialog={guideDialog} />
+}
+
+function ExternalRosterSession({ guideDialog }: ExternalRosterProps) {
   const { t } = useTranslation(['agentRoster', 'common'])
   const queryClient = useQueryClient()
   const workspace = useAtomValue(currentWorkspaceAtom)
@@ -70,6 +88,14 @@ function ExternalRosterSession() {
   const canReadDetails = !workspaceLoading && (canManage || workspace.role === 'editor')
   const [editDialog] = useState(() => createDialogHandle<ExternalAgentEditRequest>())
   const [confirmation] = useState(() => createAlertDialogHandle<ExternalAgentConfirmationRequest>())
+  const [connectDialog] = useState(() => createDialogHandle())
+  const connectTriggerId = useId()
+  const connectAfterGuideRef = useRef(false)
+  const guideAnalytics = useExternalAgentGuideAnalytics()
+  const canBrowseTemplates = hasPermission(
+    useAtomValue(workspacePermissionKeysAtom),
+    'app.create_and_management',
+  )
   const update = useMutation(
     consoleQuery.externalAgents.byAgentId.info.patch.mutationOptions({
       meta: { errorToast: false },
@@ -96,6 +122,12 @@ function ExternalRosterSession() {
   const [tagManagementDialog] = useState(() => createDialogHandle())
   const sortLabelId = useId()
   const [filters, setFilters] = useQueryStates(externalRosterQueryParsers)
+  const openGuideFromUrl = filters.guide
+  useEffect(() => {
+    if (!openGuideFromUrl || workspaceLoading) return
+    guideDialog.openWithPayload('notification')
+    void setFilters({ guide: null })
+  }, [openGuideFromUrl, workspaceLoading, guideDialog, setFilters])
   const urlTagIds = filters.external_tag_ids
   const tagCatalog = useQuery(
     consoleQuery.tags.get.queryOptions({
@@ -165,13 +197,56 @@ function ExternalRosterSession() {
   const list = useInfiniteQuery({ ...listOptions, placeholderData: keepPreviousData })
   const accessDenied =
     getHttpErrorStatus(capabilities.error) === 403 || getHttpErrorStatus(list.error) === 403
+  const canConnect = canManage && !accessDenied && capabilities.data?.enabled === true
+  const guide = (
+    <Dialog
+      handle={guideDialog}
+      onOpenChange={(open) => {
+        if (!open) guideAnalytics.trackClosed()
+      }}
+      onOpenChangeComplete={(open) => {
+        if (open || !connectAfterGuideRef.current) return
+        connectAfterGuideRef.current = false
+        connectDialog.open(connectTriggerId)
+      }}
+    >
+      {({ payload }) =>
+        payload && (
+          <DialogContent className="w-145">
+            <ExternalAgentGuideDialogContent
+              entryPoint={payload}
+              analytics={guideAnalytics}
+              canManage={canManage}
+              canConnect={canConnect}
+              executionDisabled={capabilities.data?.enabled === false}
+              canBrowseTemplates={canBrowseTemplates}
+              onConnect={() => {
+                connectAfterGuideRef.current = true
+                guideDialog.close()
+              }}
+              onClose={() => guideDialog.close()}
+            />
+          </DialogContent>
+        )
+      }
+    </Dialog>
+  )
+  const overlays = (
+    <Fragment key="overlays">
+      {canManage && !accessDenied && <ConnectExternalAgent handle={connectDialog} />}
+      {guide}
+    </Fragment>
+  )
   if (accessDenied) {
     return (
-      <div className="px-2 py-2 sm:px-8">
-        <Alert type="error">
-          <AlertTitle>{t(($) => $['external.list.noAccess'])}</AlertTitle>
-        </Alert>
-      </div>
+      <>
+        <div className="px-2 py-2 sm:px-8">
+          <Alert type="error">
+            <AlertTitle>{t(($) => $['external.list.noAccess'])}</AlertTitle>
+          </Alert>
+        </div>
+        {overlays}
+      </>
     )
   }
   const requestError = capabilities.isError ? capabilities : list.isError ? list : undefined
@@ -296,7 +371,9 @@ function ExternalRosterSession() {
               ))}
             </SelectContent>
           </Select>
-          {canManage && <ConnectExternalAgent key={workspace.id} />}
+          {canManage && (
+            <ConnectExternalAgentTrigger handle={connectDialog} id={connectTriggerId} />
+          )}
         </div>
       </div>
       {capabilities.data?.enabled === false && (
@@ -344,6 +421,19 @@ function ExternalRosterSession() {
               canReadDetails={canReadDetails}
               viewportRef={viewportRef}
               onOpenTagManagement={() => tagManagementDialog.open(null)}
+              emptyActions={
+                <>
+                  <DialogTrigger
+                    handle={guideDialog}
+                    payload="empty_state"
+                    render={<Button variant="secondary" />}
+                  >
+                    <span aria-hidden className="i-ri-compass-3-line size-4" />
+                    {t(($) => $['external.guide.open'])}
+                  </DialogTrigger>
+                  {canManage && <ConnectExternalAgentTrigger handle={connectDialog} />}
+                </>
+              }
               editDialog={canManage ? editDialog : undefined}
               confirmation={canManage ? confirmation : undefined}
               onClearFilters={() => {
@@ -471,6 +561,7 @@ function ExternalRosterSession() {
       <Dialog handle={tagManagementDialog}>
         <TagManagementDialogContent type="agent" />
       </Dialog>
+      {overlays}
     </>
   )
 }

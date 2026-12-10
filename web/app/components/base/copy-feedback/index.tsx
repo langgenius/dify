@@ -12,6 +12,7 @@ type CopyFeedbackProps = Pick<IconButtonProps, 'ref'> & {
   className?: string
   copiedLabel?: string
   copyLabel?: string
+  onCopyClick?: () => void
   onCopyError?: () => void
 }
 
@@ -21,6 +22,7 @@ export function CopyFeedback({
   className,
   copiedLabel,
   copyLabel,
+  onCopyClick,
   onCopyError,
 }: CopyFeedbackProps) {
   const { t } = useTranslation(['common'])
@@ -37,7 +39,8 @@ export function CopyFeedback({
 
   const handleCopy = useCallback(() => {
     copy(content)
-  }, [copy, content])
+    onCopyClick?.()
+  }, [copy, content, onCopyClick])
 
   return (
     <Tooltip>

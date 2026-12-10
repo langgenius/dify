@@ -18,6 +18,7 @@ export const rosterTagIdsQueryParser = parseAsArrayOf(
 ).withDefault([])
 
 export const externalRosterQueryParsers = {
+  guide: parseAsBoolean.withDefault(false),
   external_keyword: parseAsString.withDefault(''),
   external_tag_ids: rosterTagIdsQueryParser,
   external_status: parseAsStringLiteral(['all', 'enabled', 'disabled']).withDefault('all'),

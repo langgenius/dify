@@ -1,9 +1,11 @@
 'use client'
 
+import type { ExternalAgentGuideEntryPoint } from '@/features/agent-v2/external-agent/guide-analytics'
 import { Badge } from '@langgenius/dify-ui/badge'
+import { createDialogHandle, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { defaultRateLimit, useQueryStates } from 'nuqs'
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDocLink } from '@/context/i18n'
 import useDocumentTitle from '@/hooks/use-document-title'
@@ -18,6 +20,7 @@ export default function RosterPage() {
   const [tabQuery, setTabQuery] = useQueryStates(rosterTabQueryParsers)
   const type = tabQuery.agent_type
   const titleId = useId()
+  const [guideDialog] = useState(() => createDialogHandle<ExternalAgentGuideEntryPoint>())
   const title = t(($) => $['roster.title'])
   useDocumentTitle(title)
 
@@ -26,8 +29,16 @@ export default function RosterPage() {
 
     const clearedFilters =
       type === 'dify'
-        ? { keyword: null, filter: null, tag_ids: null, created_by_me: null, sort_by: null }
+        ? {
+            keyword: null,
+            filter: null,
+            tag_ids: null,
+            created_by_me: null,
+            sort_by: null,
+            guide: null,
+          }
         : {
+            guide: null,
             external_keyword: null,
             external_tag_ids: null,
             external_status: null,
@@ -56,6 +67,16 @@ export default function RosterPage() {
           >
             {title}
           </h1>
+          {type === 'external' && (
+            <DialogTrigger
+              handle={guideDialog}
+              payload="header"
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded-md system-xs-regular text-text-tertiary hover:text-text-secondary sm:size-auto sm:gap-0.5"
+            >
+              <span aria-hidden className="i-ri-compass-3-line size-4 sm:size-3.5" />
+              <span className="sr-only sm:not-sr-only">{t(($) => $['external.guide.open'])}</span>
+            </DialogTrigger>
+          )}
           <a
             href={
               type === 'external'
@@ -96,7 +117,7 @@ export default function RosterPage() {
         {type === 'dify' && <DifyRoster labelledBy={titleId} />}
       </TabsPanel>
       <TabsPanel value="external" className="flex min-h-0 flex-1 flex-col">
-        {type === 'external' && <ExternalRoster />}
+        {type === 'external' && <ExternalRoster guideDialog={guideDialog} />}
       </TabsPanel>
     </Tabs>
   )
