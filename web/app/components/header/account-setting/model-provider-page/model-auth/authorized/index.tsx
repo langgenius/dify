@@ -138,7 +138,7 @@ const Authorized = ({
       if (disableItemClick) return
 
       if (onItemClick) onItemClick(credential, model)
-      else handleActiveCredential(credential, model)
+      else void handleActiveCredential(credential, model)
 
       setMergedIsOpen(false)
     },

@@ -2659,9 +2659,6 @@
   "web/app/components/header/account-setting/members-page/invite-modal/role-selector.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/header/account-setting/members-page/transfer-ownership-content/index.tsx": {
@@ -2681,11 +2678,6 @@
   },
   "web/app/components/header/account-setting/model-provider-page/index.tsx": {
     "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/model-provider-page/model-auth/authorized/index.tsx": {
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },
@@ -2821,11 +2813,6 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/permissions-page/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/header/account-setting/permissions-page/role-list/delete-role-dialog.tsx": {
     "react/refs": {
       "count": 1
@@ -2839,16 +2826,6 @@
   "web/app/components/header/account-setting/resource-access-token-page/resource-selector.tsx": {
     "dify/prefer-react-component": {
       "count": 2
-    }
-  },
-  "web/app/components/header/account-setting/resource-access-token-page/token-dialog.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/settings-modal.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/header/account-setting/update-setting-dialog-form.tsx": {
@@ -2871,11 +2848,6 @@
     "dify/prefer-react-component": {
       "count": 1
     },
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/integrations/hooks/use-tool-provider-category.ts": {
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -2930,11 +2902,6 @@
   "web/app/components/main-nav/route-prefetch.ts": {
     "dify/feature-boundary": {
       "count": 2
-    }
-  },
-  "web/app/components/plugins/base/key-value-item.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/plugins/install-plugin/hooks.ts": {
@@ -2996,11 +2963,6 @@
   },
   "web/app/components/plugins/install-plugin/install-from-local-package/steps/install.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/install-plugin/install-from-local-package/steps/uploading.tsx": {
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },

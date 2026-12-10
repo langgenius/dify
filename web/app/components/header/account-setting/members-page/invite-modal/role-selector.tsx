@@ -93,7 +93,7 @@ export function RoleSelector({ hasServerError = false, disabled = false }: RoleS
             !rolesError &&
             hasMore
           )
-            fetchNextPage()
+            void fetchNextPage()
         },
         {
           root: listRef.current,

@@ -19,7 +19,7 @@ export function useToolProviderCategory(category?: ToolCategory) {
   const handleCategoryChange = (state: string, onCategoryChanged?: () => void) => {
     if (!isToolProviderCategory(state)) return
 
-    setCategoryParam(state)
+    void setCategoryParam(state)
 
     if (state !== activeTab) onCategoryChanged?.()
   }

@@ -92,7 +92,7 @@ const Uploading = ({
   }, [file, handleUploadedResponse, isBundle, onFailed, t])
 
   useEffect(() => {
-    handleUpload()
+    void handleUpload()
   }, [handleUpload])
   return (
     <>

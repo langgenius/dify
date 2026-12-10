@@ -37,7 +37,7 @@ export function SettingsModal() {
     setRetainedIntegrationSection(destination)
 
   const handleClose = () => {
-    setDestination(null, { history: 'replace', shallow: true })
+    void setDestination(null, { history: 'replace', shallow: true })
   }
 
   const handleDestinationChange = (nextDestination: SettingsDestination) => {

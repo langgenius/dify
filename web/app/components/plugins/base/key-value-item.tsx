@@ -25,7 +25,7 @@ function KeyValueItem({
   const [isCopied, setIsCopied] = useState(false)
   const labelId = useId()
   const handleCopy = useCallback(() => {
-    copy(value)
+    void copy(value)
     setIsCopied(true)
   }, [value])
 

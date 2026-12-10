@@ -113,7 +113,7 @@ export default function ResourceAccessTokenDialog({
   const copyCreatedToken = () => {
     if (!createdToken) return
 
-    copy(createdToken)
+    void copy(createdToken)
     toast.success(t(($) => $['resourceAccessToken.copied'], { ns: 'accountSettings' }))
   }
 
