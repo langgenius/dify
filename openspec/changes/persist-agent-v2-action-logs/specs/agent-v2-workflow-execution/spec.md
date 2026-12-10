@@ -26,3 +26,9 @@ An authorized trace viewer SHALL be able to review Agent V2 tool calls in start 
 - **THEN** its final live update and its saved history entry include the seconds elapsed since the call was first observed
 - **AND** updates for calls that have not finished include no duration
 - **AND** each retry attempt measures its own calls independently
+
+#### Scenario: Identify the tool by its provider icon
+
+- **WHEN** a tool call belongs to a prepared tool whose provider icon is known when the run is prepared
+- **THEN** its live updates and its saved history entry include that icon as an image address or an emoji
+- **AND** calls to tools without a known icon include no icon, so the viewer can show a generic one

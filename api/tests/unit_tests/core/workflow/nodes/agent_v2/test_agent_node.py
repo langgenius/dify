@@ -2,6 +2,7 @@ import hashlib
 import itertools
 import json
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import cast, override
@@ -59,6 +60,7 @@ from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
 from core.workflow.nodes.agent_v2.output_adapter import STREAM_EXHAUSTED_ERROR, WorkflowAgentOutputAdapter
 from core.workflow.nodes.agent_v2.runtime_request_builder import (
     WorkflowAgentRuntimeBuildContext,
+    WorkflowAgentRuntimeRequest,
     WorkflowAgentRuntimeRequestBuilder,
 )
 from core.workflow.nodes.agent_v2.session_store import (
@@ -2168,3 +2170,30 @@ def test_cancelled_run_retains_the_terminal_tool_status() -> None:
     (action,) = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
     assert action["status"] == "cancelled"
     assert action["error"] == "user_stop"
+
+
+class IconRuntimeRequestBuilder(WorkflowAgentRuntimeRequestBuilder):
+    @override
+    def build(self, context: WorkflowAgentRuntimeBuildContext) -> WorkflowAgentRuntimeRequest:
+        return replace(super().build(context), tool_icons={"shell_run": {"background": "#FFEAD5", "content": "🐚"}})
+
+
+@pytest.mark.parametrize("structured", [False, True], ids=["streaming", "buffered"])
+def test_agent_node_carries_prepared_tool_icons_into_live_events_and_history(structured: bool) -> None:
+    events = list(
+        _node(
+            declared_outputs=[{"name": "summary", "type": DeclaredOutputType.STRING}] if structured else None,
+            agent_backend_client=ToolActivityBackendClient(
+                output={"text": "hello agent", "summary": "Short summary"} if structured else "hello agent"
+            ),
+            runtime_request_builder=IconRuntimeRequestBuilder(),
+        )._run()
+    )
+
+    icon = {"background": "#FFEAD5", "content": "🐚"}
+    agent_logs = [event for event in events if isinstance(event, AgentLogEvent)]
+    assert [log.metadata["icon"] for log in agent_logs] == ([] if structured else [icon, icon])
+    completed = events[-1]
+    assert isinstance(completed, StreamCompletedEvent)
+    (action,) = completed.node_run_result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
+    assert action["metadata"]["icon"] == icon

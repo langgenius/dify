@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 from clients.agent_backend import AgentBackendStreamInternalEvent, redact_for_agent_backend_log
 from configs import dify_config
 from core.tools.entities.common_entities import I18nObjectDict
+from core.tools.entities.tool_entities import EmojiIconDict
 
 _TOOL_FIELD_LIMIT = 16 * 1024
 
@@ -93,6 +94,8 @@ class WorkflowAgentToolActivityMetadata(BaseModel):
 
     agent_node_version: Literal["2"] = "2"
     kind: Literal["tool"] = "tool"
+    # Provider icon URL or emoji; absent when the prepared run has none for the tool.
+    icon: str | EmojiIconDict | None = Field(default=None, exclude_if=lambda value: value is None)
     # Monotonic seconds from the first event seen for the call to its terminal status.
     elapsed_time: float | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -327,18 +330,23 @@ class WorkflowAgentToolActivityProjector:
         node_execution_id: str,
         node_title: str,
         tool_labels: Mapping[str, I18nObjectDict] | None = None,
+        tool_icons: Mapping[str, str | EmojiIconDict] | None = None,
     ) -> None:
-        """Snapshot this run's prepared display names without changing native identity.
+        """Snapshot this run's prepared display names and icons without changing native identity.
 
         Label mappings come from admitted tool declarations, not stream content.
         The existing flat Workflow label uses the declaration's English fallback;
         technical names and IDs remain available for correlation. Copy values so
-        later declaration edits cannot change already projected records.
+        later declaration edits cannot change already projected records. Icons
+        follow the same name keys; tools without one carry no icon.
         """
         self._node_id = node_id
         self._node_execution_id = node_execution_id
         self._node_title = node_title
         self._tool_display_names = {name: label.get("en_US") or name for name, label in (tool_labels or {}).items()}
+        self._tool_icons = {
+            name: icon if isinstance(icon, str) else icon.copy() for name, icon in (tool_icons or {}).items()
+        }
         self._calls: dict[tuple[str, str], _ToolCallState] = {}
 
     def handle(self, event: AgentBackendStreamInternalEvent) -> list[WorkflowAgentToolActivity]:
@@ -604,5 +612,8 @@ class WorkflowAgentToolActivityProjector:
                 node_title=self._node_title,
                 call_limit=state.call_limit,
             ),
-            metadata=WorkflowAgentToolActivityMetadata(elapsed_time=state.elapsed_time),
+            metadata=WorkflowAgentToolActivityMetadata(
+                icon=self._tool_icons.get(state.tool_name),
+                elapsed_time=state.elapsed_time,
+            ),
         )

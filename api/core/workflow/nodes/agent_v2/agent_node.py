@@ -29,6 +29,7 @@ from clients.agent_backend import (
 from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.tools.entities.common_entities import I18nObjectDict
+from core.tools.entities.tool_entities import EmojiIconDict
 from core.workflow.agent_log_events import (
     AgentLogEvent,
     NodeRunAgentLogEvent,
@@ -464,6 +465,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                 and self.error_strategy != ErrorStrategy.DEFAULT_VALUE,
                 evaluation_trace_collector=evaluation_trace_collector,
                 tool_labels=runtime_request.tool_labels,
+                tool_icons=runtime_request.tool_icons,
             )
             if metadata.get("knowledge_fs_sources"):
                 yield RunRetrieverResourceEvent(retriever_resources=metadata["knowledge_fs_sources"], context="")
@@ -600,6 +602,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         stream_text: bool,
         evaluation_trace_collector: AgentV2TraceCollector | None = None,
         tool_labels: Mapping[str, I18nObjectDict] | None = None,
+        tool_icons: Mapping[str, str | EmojiIconDict] | None = None,
     ) -> Generator[
         StreamChunkEvent | AgentLogEvent,
         None,
@@ -619,8 +622,8 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         after a partial stream.
 
         Every attempt records final tool calls in start order. Only plain
-        streaming runs yield live activity. Prepared labels affect display
-        only. Native identifiers and terminal reservations remain intact.
+        streaming runs yield live activity. Prepared labels and icons affect
+        display only. Native identifiers and terminal reservations remain intact.
 
         Returns a 2-tuple ``(terminal_event, transport_failure)``:
         - ``terminal_event``: the first non-stream/non-started internal event,
@@ -635,6 +638,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             node_execution_id=self.execution_id,
             node_title=self.title,
             tool_labels=tool_labels,
+            tool_icons=tool_icons,
         )
         terminal_event, transport_failure = yield from self._read_event_stream(
             run_id,

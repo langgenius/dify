@@ -25,6 +25,7 @@ from clients.agent_backend import AgentBackendRunEventAdapter, AgentBackendStrea
 from configs import dify_config
 from configs.feature import WorkflowConfig
 from core.tools.entities.common_entities import I18nObject
+from core.tools.entities.tool_entities import EmojiIconDict
 from core.workflow.nodes.agent_v2 import tool_activity
 from core.workflow.nodes.agent_v2.tool_activity import (
     _TOOL_FIELD_LIMIT,
@@ -1115,3 +1116,37 @@ def test_unmatched_result_has_zero_elapsed_time(monkeypatch: pytest.MonkeyPatch)
     _clock(monkeypatch, 7.0, 7.0)
     (terminal,) = _projector().handle(_tool_result("orphan"))
     assert terminal.metadata.elapsed_time == 0.0
+
+
+def test_prepared_icons_appear_on_every_snapshot_and_in_history() -> None:
+    """Icons are frozen at preparation, keyed by tool name, and absent for tools without one."""
+    icons: dict[str, str | EmojiIconDict] = {
+        "search": {"background": "#FFEAD5", "content": "🔍"},
+        "shell_run": "https://console.example.com/icon.svg",
+    }
+    projector = WorkflowAgentToolActivityProjector(
+        node_id="agent-node", node_execution_id="exec-1", node_title="Research agent", tool_icons=icons
+    )
+    icons["search"] = "changed after prepare"
+    (running,) = projector.handle(_tool_call("a", tool_name="search"))
+    (succeeded,) = projector.handle(_tool_result("a", tool_name="search"))
+    (failed,) = projector.handle(_tool_result("b", content="boom", outcome="failure"))
+    (unknown,) = projector.handle(_tool_call("c", tool_name="unknown"))
+    (not_executed,) = projector.handle(_tool_result("d", tool_name="search", metadata=_not_executed_metadata()))
+    assert running.metadata.icon == succeeded.metadata.icon == {"background": "#FFEAD5", "content": "🔍"}
+    assert not_executed.metadata.icon == {"background": "#FFEAD5", "content": "🔍"}
+    assert failed.metadata.icon == "https://console.example.com/icon.svg"
+    assert unknown.metadata.icon is None
+    assert "icon" not in unknown.metadata.model_dump(mode="json")
+    projector.finish("failed")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    assert [log["metadata"].get("icon") for log in logs] == [
+        {"background": "#FFEAD5", "content": "🔍"},
+        "https://console.example.com/icon.svg",
+        None,
+        {"background": "#FFEAD5", "content": "🔍"},
+    ]
+    assert "icon" not in logs[2]["metadata"]
