@@ -1,6 +1,7 @@
 'use client'
 
 import type { CreateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
+import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { ReactNode, Ref } from 'react'
 import type { PromptAppMode } from './prompt-dialog'
 import type { CreateAppTypeMenuProps } from './type-menu'
@@ -9,7 +10,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue, useSetAtom } from 'jotai'
 import dynamic from 'next/dynamic'
-import { useImperativeHandle, useState } from 'react'
+import { useImperativeHandle, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isWorkflowAppMode } from '@/app/components/apps/app-type'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
@@ -68,6 +69,7 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
     consoleQuery.apps.post.mutationOptions({ meta: { errorToast: false } }),
   )
   const [starter, setStarter] = useState<{ mode: PromptAppMode; open: boolean } | null>(null)
+  const starterActionsRef = useRef<DialogActions>(null)
   const [showQuota, setShowQuota] = useState(false)
   const [isRedirecting, setIsRedirecting] = useState(false)
   const isBusy = createMutation.isPending || isRedirecting
@@ -81,7 +83,14 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
   const unavailable = !canCreateApp
   const isStarterOpen = !!(starter?.open && canCreateApp)
 
-  const create = (mode: CreateAppPayload['mode'], prompt?: string, metadata?: BlankAppMetadata) => {
+  const create = (
+    mode: CreateAppPayload['mode'],
+    {
+      prompt,
+      metadata,
+      onCreated,
+    }: { prompt?: string; metadata?: BlankAppMetadata; onCreated?: () => void } = {},
+  ) => {
     if (unavailable || isAppsFull || isMutating()) return
     const goal = prompt?.trim()
     if (prompt !== undefined && !goal) return
@@ -107,7 +116,7 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
             // Analytics must not prevent navigation after creation succeeds.
           }
           if (goal) setPendingCreation({ appId: app.id, prompt: goal })
-          setStarter((current) => current && { ...current, open: false })
+          onCreated?.()
           getRedirection(app, push, {
             currentUserId,
             resourceMaintainer: app.maintainer,
@@ -137,32 +146,29 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
     <>
       {children({
         onSelectType,
-        onCreateBlank: (mode, metadata) => create(mode, undefined, metadata),
+        onCreateBlank: (mode, metadata) => create(mode, { metadata }),
         disabled: unavailable,
         loading: isBusy,
         error: isStarterOpen ? '' : error,
       })}
       {starter && (
         <CreateAppPromptDialog
-          show={isStarterOpen}
-          mode={starter.mode}
-          onClose={() => {
-            if (!isMutating()) {
-              createMutation.reset()
-              setStarter((current) => current && { ...current, open: false })
+          open={isStarterOpen}
+          actionsRef={starterActionsRef}
+          onOpenChange={(open, details) => {
+            if (open) return
+            if (details.reason !== 'imperative-action' && isMutating()) {
+              details.cancel()
+              return
             }
+            createMutation.reset()
+            setStarter((current) => current && { ...current, open: false })
           }}
+          mode={starter.mode}
           onCreate={(prompt) => {
-            create(starter.mode, prompt)
+            create(starter.mode, { prompt, onCreated: () => starterActionsRef.current?.close() })
           }}
-          onCreateTemplate={
-            onCreateTemplate &&
-            (() => {
-              createMutation.reset()
-              setStarter((current) => current && { ...current, open: false })
-              onCreateTemplate()
-            })
-          }
+          onCreateTemplate={onCreateTemplate}
           isCreating={isBusy}
           disabled={unavailable || isAppsFull}
           isAppsFull={isAppsFull}

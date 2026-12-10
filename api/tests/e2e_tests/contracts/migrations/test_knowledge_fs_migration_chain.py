@@ -16,6 +16,7 @@ from tests.helpers.builder_migration import (
     KNOWLEDGE_AGENT_REVISION,
     WORKSPACE_LIMITS_BUILDER_MERGE_REVISION,
     WORKSPACE_LIMITS_FILE_TRANSFER_MERGE_REVISION,
+    resolve_single_head_after_final_merge,
 )
 
 _VERSIONS = Path(__file__).resolve().parents[4] / "migrations/versions"
@@ -47,13 +48,13 @@ def _scripts() -> ScriptDirectory:
 def test_knowledge_fs_chain_ends_in_the_single_head() -> None:
     """Keep both merge paths and the existing KnowledgeFS ancestry in the single Alembic head."""
     scripts = _scripts()
-    assert scripts.get_heads() == [WORKSPACE_LIMITS_BUILDER_MERGE_REVISION]
-    head = scripts.get_revision(WORKSPACE_LIMITS_BUILDER_MERGE_REVISION)
-    assert head is not None
-    assert head.down_revision == (WORKSPACE_LIMITS_FILE_TRANSFER_MERGE_REVISION, FINAL_MERGE_REVISION)
-    builder_file_transfer_merge = scripts.get_revision(FINAL_MERGE_REVISION)
-    assert builder_file_transfer_merge is not None
-    assert builder_file_transfer_merge.down_revision == (END_USER_AUTH_MERGE_REVISION, FILE_TRANSFER_REVISION)
+    resolve_single_head_after_final_merge(scripts)
+    workspace_merge = scripts.get_revision(WORKSPACE_LIMITS_BUILDER_MERGE_REVISION)
+    assert workspace_merge is not None
+    assert workspace_merge.down_revision == (WORKSPACE_LIMITS_FILE_TRANSFER_MERGE_REVISION, FINAL_MERGE_REVISION)
+    final_merge = scripts.get_revision(FINAL_MERGE_REVISION)
+    assert final_merge is not None
+    assert final_merge.down_revision == (END_USER_AUTH_MERGE_REVISION, FILE_TRANSFER_REVISION)
     file_transfer = scripts.get_revision(FILE_TRANSFER_REVISION)
     assert file_transfer is not None
     assert file_transfer.down_revision == EXTERNAL_AGENT_REVISION

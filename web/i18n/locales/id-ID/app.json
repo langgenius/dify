@@ -289,6 +289,8 @@
   "structOutput.structuredTip": "Output Terstruktur adalah fitur yang memastikan model akan selalu menghasilkan respons yang mematuhi Skema JSON yang Anda sediakan",
   "studio.allApps": "Semua Aplikasi",
   "studio.filters.creators": "Pembuat",
+  "studio.filters.publishStatus": "Status publikasi",
+  "studio.filters.publishStatusScope": "Hanya untuk alur kerja dan chatflow",
   "studio.filters.reset": "Setel ulang",
   "studio.filters.searchCreators": "Penelusuran pencipta...",
   "studio.filters.types": "Jenis",
@@ -433,6 +435,6 @@
   "types.all": "Semua",
   "types.chatbot": "Chatbot",
   "types.completion": "Penyelesaian",
-  "types.evaluationWorkflow": "Alur kerja evaluasi",
+  "types.evaluationWorkflow": "Evaluator Kustom",
   "types.workflow": "Alur Kerja"
 }

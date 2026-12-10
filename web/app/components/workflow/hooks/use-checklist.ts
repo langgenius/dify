@@ -43,8 +43,7 @@ import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external
 import { getExternalAgentNodeIssues } from '@/features/agent-v2/external-agent/workflow-preview/validation'
 import { deploymentEditionAtom } from '@/features/system-features/state'
 import { IndexingType as IndexMethodEnum } from '@/models/datasets'
-import { consoleQuery } from '@/service/console'
-import { fetchDatasets } from '@/service/datasets'
+import { consoleClient, consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { CUSTOM_NODE } from '../constants'
@@ -1011,8 +1010,8 @@ export const useChecklistBeforePublish = ({
       const currUpdateTime = updateTimeRef.current
       let datasetsDetail: DatasetDetailWithPartialMembersResponse[] | undefined
       try {
-        ;({ data: datasetsDetail } = await fetchDatasets({
-          params: { page: 1, ids: [...allDatasetIds] },
+        ;({ data: datasetsDetail } = await consoleClient.datasets.get({
+          query: { page: 1, ids: [...allDatasetIds] },
         }))
       } catch (error) {
         // A failed lookup blocks the publish; the callers treat `null` as not publishable.

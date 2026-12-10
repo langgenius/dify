@@ -1,6 +1,5 @@
 import type { InputFieldConfiguration } from './types'
 import { useSelector } from '@tanstack/react-form'
-import * as React from 'react'
 import { withForm } from '../..'
 import { InputFieldType } from './types'
 
@@ -41,7 +40,7 @@ const InputField = withForm({
       })
     })
 
-    if (!isAllConditionsMet) return <></>
+    if (!isAllConditionsMet) return null
 
     if (type === InputFieldType.textInput) {
       return (
@@ -208,7 +207,7 @@ const InputField = withForm({
       )
     }
 
-    return <></>
+    return null
   },
 })
 

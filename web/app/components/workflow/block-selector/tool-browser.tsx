@@ -1,26 +1,23 @@
 import type { ReactNode } from 'react'
-import type { Plugin } from '../../plugins/types'
 import type { BlockEnum, ToolWithProvider } from '../types'
+import type { ListProps, ListRef } from './marketplace-plugin/list'
 import type { ToolDefaultValue, ToolValue } from './types'
-import type {
-  ListProps,
-  ListRef,
-} from '@/app/components/workflow/block-selector/marketplace-plugin/list'
+import type { Plugin } from '@/app/components/plugins/types'
 import type { OnSelectBlock } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
-import PluginList from '@/app/components/workflow/block-selector/marketplace-plugin/list'
+import { PluginCategoryEnum } from '@/app/components/plugins/types'
 import { useGetLanguage } from '@/context/i18n'
 import { useMarketplace } from '@/features/marketplace/client'
 import Link from '@/next/link'
-import { PluginCategoryEnum } from '../../plugins/types'
 import FeaturedTools from './featured-tools'
 import { useToolTabs } from './hooks'
+import PluginList from './marketplace-plugin/list'
 import { RAGToolRecommendations } from './rag-tool-recommendations'
 import Tools from './tools'
 import { ToolType, ViewType } from './types'
@@ -134,7 +131,7 @@ function ToolBrowser({
     () => ({ query: trimmedSearchText, tags }),
     [tags, trimmedSearchText],
   )
-  const debouncedMarketplaceFilters = useDebounce(marketplaceFilters, { wait: 500 })
+  const debouncedMarketplaceFilters = useDebouncedValue(marketplaceFilters, 500)
   const isMarketplaceSearchSettled = debouncedMarketplaceFilters === marketplaceFilters
   const handleLoadMoreRAGTools = () => {
     if (!onTagsChange || tags.includes('rag')) return

@@ -15,7 +15,7 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useMutation } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CreateSnippetDialog } from '@/app/components/snippets/create-snippet-dialog'
 import {
@@ -37,8 +37,8 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
   const { t } = useTranslation(['snippet', 'common'])
   const { replace } = useRouter()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const [isEditDialogOpen, setIsEditDialogOpen] = React.useState(false)
-  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = React.useState(false)
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false)
   const { mutate: updateSnippet, isPending: isUpdatingSnippet } = useMutation(
     consoleQuery.workspaces.current.customizedSnippets.bySnippetId.patch.mutationOptions({
       meta: { errorToast: false },
@@ -58,7 +58,7 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
   const canManageSnippet = canManageSnippets(workspacePermissionKeys)
   const canShowOperations = canCreateAndModifySnippet || canManageSnippet
 
-  const initialValue = React.useMemo(
+  const initialValue = useMemo(
     () => ({
       name: snippet.name,
       description: snippet.description ?? undefined,
@@ -66,11 +66,11 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
     [snippet.description, snippet.name],
   )
 
-  const handleOpenEditDialog = React.useCallback(() => {
+  const handleOpenEditDialog = useCallback(() => {
     setIsEditDialogOpen(true)
   }, [])
 
-  const handleExportSnippet = React.useCallback(async () => {
+  const handleExportSnippet = useCallback(async () => {
     if (!canCreateAndModifySnippet) return
 
     try {
@@ -85,7 +85,7 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
     }
   }, [canCreateAndModifySnippet, exportSnippet, snippet.id, snippet.name, t])
 
-  const handleEditSnippet = React.useCallback(
+  const handleEditSnippet = useCallback(
     async ({ name, description }: { name: string; description: string }) => {
       updateSnippet(
         {
@@ -108,7 +108,7 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
     [snippet.id, t, updateSnippet],
   )
 
-  const handleDeleteSnippet = React.useCallback(() => {
+  const handleDeleteSnippet = useCallback(() => {
     deleteSnippet(
       {
         params: { snippet_id: snippet.id },
@@ -205,4 +205,4 @@ const SnippetInfoMenu = ({ snippet }: SnippetInfoMenuProps) => {
   )
 }
 
-export default React.memo(SnippetInfoMenu)
+export default memo(SnippetInfoMenu)

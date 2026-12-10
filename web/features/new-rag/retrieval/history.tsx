@@ -6,6 +6,7 @@ import type {
 } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type { RetrievalTestRecord } from './model'
 import type { ResearchTaskProgressEvent } from './services/research-task-events'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useEffect, useState } from 'react'
@@ -580,12 +581,9 @@ export function RecordButton({
             </span>
           )}
           {record.kind === 'trace' && record.source !== 'retrieval_test' && (
-            <span
-              className="inline-flex shrink-0 items-center rounded-[5px] border border-divider-deep px-1 system-2xs-medium-uppercase text-text-tertiary"
-              data-testid="retrieval-record-source"
-            >
+            <Badge size="xs" data-testid="retrieval-record-source">
               {t(($) => $[`retrievalTest.source.${record.source}`], { ns: 'knowledgeRetrieval' })}
-            </span>
+            </Badge>
           )}
         </span>
         <span className="mt-1.5 flex items-center gap-1 system-xs-regular text-text-tertiary">

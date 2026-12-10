@@ -2,7 +2,7 @@
 
 import type { DocumentWithSegmentsResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DocumentToRename } from './rename-document-form'
-import type { SortType } from '@/service/datasets'
+import type { SortType } from '@/app/components/datasets/documents/status-filter'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -21,13 +21,13 @@ import {
   PaginationPageSize,
   PaginationPrevious,
 } from '@/app/components/base/pagination'
+import { documentRenameFilter } from '@/app/components/datasets/documents/document-rename-filter'
 import EditMetadataBatchModal from '@/app/components/datasets/metadata/edit-metadata-batch/modal'
 import useBatchEditDocumentMetadata from '@/app/components/datasets/metadata/hooks/use-batch-edit-document-metadata'
 import { useDatasetDetailContextWithSelector as useDatasetDetailContext } from '@/context/dataset-detail'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { ChunkingMode, DocumentActionType } from '@/models/datasets'
-import { documentRenameFilter } from '@/service/datasets'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 import BatchAction from '../detail/completed/common/batch-action'
 import DocumentTableRow from './document-list/components/document-table-row'

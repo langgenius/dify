@@ -1,34 +1,29 @@
 'use client'
 
 import type { AppMode } from '@dify/contracts/api/console/installed-apps/types.gen'
+import type { ReactNode } from 'react'
 import type { AppData } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import dynamic from 'next/dynamic'
-import * as React from 'react'
-import { useEffect } from 'react'
+import { memo, useEffect } from 'react'
+import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import TextGenerationApp from '@/app/components/share/text-generation'
 import { useWebAppStore } from '@/context/web-app-context'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { AccessMode } from '@/models/access-control'
-import { useGetUserCanAccessApp } from '@/service/access-control/use-app-access-control'
 import { consoleQuery } from '@/service/console'
 import { isNotFoundError } from '@/service/http-error'
-import AppUnavailable from '../../base/app-unavailable'
 import { toInstalledAppAccessMode, toInstalledAppMeta, toInstalledAppParameters } from './runtime'
 
 const ChatWithHistory = dynamic(() => import('@/app/components/base/chat/chat-with-history'), {
   ssr: false,
 })
 
-const InstalledAppFrame = ({
-  children,
-  embedded,
-}: {
-  children: React.ReactNode
-  embedded: boolean
-}) => <div className={cn('h-full bg-background-body', !embedded && 'ps-2 pt-2')}>{children}</div>
+const InstalledAppFrame = ({ children, embedded }: { children: ReactNode; embedded: boolean }) => (
+  <div className={cn('h-full bg-background-body', !embedded && 'ps-2 pt-2')}>{children}</div>
+)
 
 const installedAppSurfaceClassName =
   'rounded-tr-none rounded-bl-none border-t-4 border-l-4 border-components-chat-input-border'
@@ -37,7 +32,7 @@ const InstalledTextGenerationSurface = ({
   children,
   embedded,
 }: {
-  children: React.ReactNode
+  children: ReactNode
   embedded: boolean
 }) => (
   <div
@@ -89,7 +84,6 @@ const InstalledApp = ({ id, embedded = false }: { id: string; embedded?: boolean
   const updateWebAppAccessMode = useWebAppStore((s) => s.updateWebAppAccessMode)
   const updateAppParams = useWebAppStore((s) => s.updateAppParams)
   const updateWebAppMeta = useWebAppStore((s) => s.updateWebAppMeta)
-  const updateUserCanAccessApp = useWebAppStore((s) => s.updateUserCanAccessApp)
   const {
     isPending: isPendingWebAppAccessMode,
     data: webAppAccessMode,
@@ -126,12 +120,14 @@ const InstalledApp = ({ id, embedded = false }: { id: string; embedded?: boolean
     : AccessMode.PUBLIC
   const {
     data: userCanAccessApp,
-    error: useCanAccessAppError,
+    error: accessCheckError,
     isPending: isPendingUserCanAccessApp,
-  } = useGetUserCanAccessApp({
-    appId: installedApp?.app.id,
-    isInstalledApp: true,
-  })
+  } = useQuery(
+    consoleQuery.enterprise.webAppAuth.isUserAllowedToAccessWebApp.queryOptions({
+      input:
+        webappAuthEnabled && installedApp ? { query: { appId: installedApp.app.id } } : skipToken,
+    }),
+  )
 
   useEffect(() => {
     if (!installedApp) {
@@ -159,16 +155,13 @@ const InstalledApp = ({ id, embedded = false }: { id: string; embedded?: boolean
     if (appParams) updateAppParams(appParams)
     if (appMeta) updateWebAppMeta(appMeta)
     if (resolvedWebAppAccessMode) updateWebAppAccessMode(resolvedWebAppAccessMode)
-    updateUserCanAccessApp(Boolean(userCanAccessApp?.result))
   }, [
     installedApp,
     appMeta,
     appParams,
     updateAppInfo,
     updateAppParams,
-    updateUserCanAccessApp,
     updateWebAppMeta,
-    userCanAccessApp,
     resolvedWebAppAccessMode,
     updateWebAppAccessMode,
   ])
@@ -191,11 +184,11 @@ const InstalledApp = ({ id, embedded = false }: { id: string; embedded?: boolean
       </InstalledAppFrame>
     )
   }
-  if (useCanAccessAppError) {
+  if (accessCheckError) {
     return (
       <InstalledAppFrame embedded={embedded}>
         <div className="flex h-full items-center justify-center">
-          <AppUnavailable unknownReason={useCanAccessAppError.message} />
+          <AppUnavailable unknownReason={accessCheckError.message} />
         </div>
       </InstalledAppFrame>
     )
@@ -236,8 +229,7 @@ const InstalledApp = ({ id, embedded = false }: { id: string; embedded?: boolean
     isPendingInstalledApp ||
     isPendingAppParams ||
     isPendingAppMeta ||
-    (webappAuthEnabled && isPendingWebAppAccessMode) ||
-    isPendingUserCanAccessApp
+    (webappAuthEnabled && (isPendingWebAppAccessMode || isPendingUserCanAccessApp))
   ) {
     return (
       <InstalledAppFrame embedded={embedded}>
@@ -292,4 +284,4 @@ const InstalledApp = ({ id, embedded = false }: { id: string; embedded?: boolean
     </InstalledAppFrame>
   )
 }
-export default React.memo(InstalledApp)
+export default memo(InstalledApp)

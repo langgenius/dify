@@ -3,7 +3,6 @@ import type { NotionPageRow as NotionPageRowData, NotionPageSelectionMode } from
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Radio } from '@langgenius/dify-ui/radio-group'
-import { RiArrowDownSLine, RiArrowRightSLine } from '@remixicon/react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import NotionIcon from '@/app/components/base/notion-icon'
@@ -77,9 +76,12 @@ const NotionPageRow = ({
           data-testid={`notion-page-toggle-${pageId}`}
         >
           {row.expand ? (
-            <RiArrowDownSLine className="size-4 text-text-tertiary" aria-hidden />
+            <span aria-hidden="true" className="i-ri-arrow-down-s-line size-4 text-text-tertiary" />
           ) : (
-            <RiArrowRightSLine className="size-4 text-text-tertiary" aria-hidden />
+            <span
+              aria-hidden="true"
+              className="i-ri-arrow-right-s-line size-4 text-text-tertiary"
+            />
           )}
         </button>
       )}

@@ -1,6 +1,6 @@
 import { Alert, AlertActions, AlertClose, AlertDescription, AlertTitle } from '..'
+import { describeVisual } from '../../../test-utils/visual-test'
 import { Button } from '../../button'
-import { describeVisual } from '../../internal/visual-test'
 
 const ALERT_CASES = [
   {

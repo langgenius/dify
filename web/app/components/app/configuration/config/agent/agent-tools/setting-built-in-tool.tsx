@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { Collection, Tool } from '@/app/components/tools/types'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
@@ -18,10 +17,8 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
-import { RiArrowLeftLine, RiCloseLine } from '@remixicon/react'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
-import { useState } from 'react'
+import { Fragment, memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -42,7 +39,7 @@ import {
 import { getPluginLanguage } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   showBackButton?: boolean
   collection?: Collection | ToolWithProvider
@@ -55,15 +52,14 @@ type Props = Readonly<{
   onSave?: (value: Record<string, any>) => void
   credentialId?: string
   onAuthorizationItemClick?: (id: string) => void
-}>
+}
 
-type ContentProps = Omit<Props, 'open' | 'collection' | 'toolName'> &
-  Readonly<{
-    collection: Collection | ToolWithProvider
-    toolName: string
-  }>
+type ContentProps = Omit<Props, 'open' | 'collection' | 'toolName'> & {
+  collection: Collection | ToolWithProvider
+  toolName: string
+}
 
-const SettingBuiltInTool: FC<Props> = ({ open = true, collection, toolName, onHide, ...rest }) => {
+const SettingBuiltInTool = ({ open = true, collection, toolName, onHide, ...rest }: Props) => {
   return (
     <Drawer
       open={open}
@@ -251,7 +247,7 @@ function SettingBuiltInToolContent({
         [FormTypeEnum.checkbox],
         (schema, { value, onChange, readonly: fieldReadonly }) => {
           if (schema.show_on.some((condition) => value[condition.variable] !== condition.value))
-            return <React.Fragment key={schema.variable} />
+            return <Fragment key={schema.variable} />
           const label = schema.label[language] || schema.label.en_US
           const tooltip = schema.tooltip?.[language] || schema.tooltip?.en_US
           return (
@@ -295,7 +291,7 @@ function SettingBuiltInToolContent({
                 aria-label={t(($) => $['operation.close'], { ns: 'common' })}
                 onClick={onHide}
               >
-                <RiCloseLine aria-hidden="true" className="size-4" />
+                <span aria-hidden="true" className="i-ri-close-line size-4" />
               </IconButton>
             </div>
             {showBackButton && (
@@ -304,7 +300,7 @@ function SettingBuiltInToolContent({
                 className="mb-2 flex appearance-none items-center gap-1 border-0 bg-transparent p-0 text-start system-xs-semibold-uppercase text-text-accent-secondary"
                 onClick={onHide}
               >
-                <RiArrowLeftLine className="size-4" />
+                <span aria-hidden="true" className="i-ri-arrow-left-line size-4" />
                 {t(($) => $['detailPanel.operation.back'], { ns: 'plugin' })}
               </button>
             )}
@@ -409,4 +405,4 @@ function SettingBuiltInToolContent({
     </>
   )
 }
-export default React.memo(SettingBuiltInTool)
+export default memo(SettingBuiltInTool)

@@ -1,7 +1,10 @@
-"""Tenant-scoped Agent roster queries and detached invite-option records."""
+"""Tenant-scoped roster queries and detached Agent directory and package records."""
+
+from collections.abc import Callable
+from uuid import UUID
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from libs.helper import to_timestamp
@@ -13,7 +16,14 @@ from models.agent import (
     AgentScope,
     WorkflowAgentNodeBinding,
 )
+from models.model import App
 from models.workflow import Workflow
+from repositories.agent.agent_app_queries import find_roster_package_source
+from repositories.agent.agent_package_resources import (
+    read_agent_package_configuration,
+    read_agent_package_source,
+    read_agent_yaml_source,
+)
 from repositories.agent.agent_roster_queries import (
     build_roster_agents_stmt,
     load_published_workflows_by_agent_id,
@@ -26,6 +36,14 @@ from services.agent.invite_options_store import (
     AgentInviteReference,
     AgentInviteSnapshot,
 )
+from services.agent.package_store import (
+    AgentPackageSourceMissingError,
+    RosterAgentPackageSource,
+    RosterAgentYamlSource,
+    package_icon_ids,
+)
+from services.entities.dsl_entities import make_app_dsl
+from services.entities.site_dsl import SiteDsl
 
 
 def _invite_snapshot(version: AgentConfigSnapshot | None) -> AgentInviteSnapshot | None:
@@ -219,9 +237,9 @@ def list_invite_options_in_session(
 
 
 class SQLAlchemyAgentRosterRepository:
-    """Load detached Agent directory records within a bounded read session."""
+    """Load tenant-owned Agent directory and export records within bounded reads."""
 
-    def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
+    def __init__(self, *, session_factory: Callable[[], Session]) -> None:
         self._session_factory = session_factory
 
     def list_invite_options(
@@ -252,3 +270,52 @@ class SQLAlchemyAgentRosterRepository:
                 accessible_agent_ids=accessible_agent_ids,
                 tag_ids=tag_ids,
             )
+
+    def load_package_source(
+        self, *, tenant_id: str, agent_id: str, version_id: UUID | None
+    ) -> RosterAgentPackageSource:
+        """Read an admitted Agent's configuration, App, Site and resource metadata together.
+
+        An explicit version must be visible in roster history. With no version,
+        read the shared draft or fall back to the active snapshot. Missing or
+        differently owned sources and versions fail before any storage access.
+        Return only detached data after closing the read session.
+        """
+        with self._session_factory() as session:
+            agent, app = self._require_package_source(session, tenant_id=tenant_id, agent_id=agent_id)
+            configuration = read_agent_package_configuration(session, agent=agent, version_id=version_id)
+
+            app_data = make_app_dsl(app)
+            site = app.site_with_session(session=session)
+            site_data = SiteDsl.from_site(site) if site is not None else None
+            metadata = [dict(app_data["app"])]
+            if site_data is not None:
+                metadata.append(site_data.model_dump(mode="json"))
+            agent_source = read_agent_package_source(
+                session,
+                agent=agent,
+                soul=configuration.soul,
+                snapshot_id=configuration.snapshot_id,
+                include_draft=configuration.include_draft,
+                additional_icon_ids=package_icon_ids(metadata),
+            )
+            return RosterAgentPackageSource(app_data=app_data, site=site_data, agent=agent_source)
+
+    def load_yaml_source(self, *, tenant_id: str, agent_id: str, version_id: UUID) -> RosterAgentYamlSource:
+        """Read a published roster version for YAML, omitting its file payloads.
+
+        Return detached App, Site, Soul and workspace Skill metadata from one
+        bounded session. Missing sources and invisible versions fail before
+        plugin discovery, and no storage stream needs to be opened.
+        """
+        with self._session_factory() as session:
+            agent, app = self._require_package_source(session, tenant_id=tenant_id, agent_id=agent_id)
+            return read_agent_yaml_source(session, app=app, agent=agent, version_id=version_id)
+
+    @staticmethod
+    def _require_package_source(session: Session, *, tenant_id: str, agent_id: str) -> tuple[Agent, App]:
+        """Resolve an active Roster Agent and App in a caller-owned read, or fail."""
+        source = find_roster_package_source(session, tenant_id=tenant_id, agent_id=agent_id)
+        if source is None:
+            raise AgentPackageSourceMissingError()
+        return source

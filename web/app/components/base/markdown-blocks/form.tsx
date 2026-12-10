@@ -1,3 +1,4 @@
+import type { SubmitEvent } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -13,7 +14,6 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
 import { useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useChatContextSelector } from '@/app/components/base/chat/chat/context'
@@ -33,6 +33,7 @@ import {
   DateTimePickerLabel,
   DateTimePickerTrigger,
 } from '@/app/components/base/date-time-picker/date-time-picker'
+import { parseDateValue } from '@/app/components/base/date-time-picker/date-value'
 import {
   TimePicker,
   TimePickerClear,
@@ -43,7 +44,6 @@ import {
 } from '@/app/components/base/date-time-picker/time-picker'
 import { SecretInput } from '@/app/components/base/secret-input'
 import { MARKDOWN_FORM_FIELD_NAME_EXTRA_CHARS, MARKDOWN_FORM_FIELD_NAME_MAX_LENGTH } from '@/config'
-import { parseDateValue } from '../date-time-picker/date-value'
 import { getMarkdownButtonAppearance } from './button-appearance'
 import { parseFormInstant, parseFormTime } from './date-values'
 
@@ -256,7 +256,7 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
   }, [elementChildren, formValues])
 
   const onSubmit = useCallback(
-    async (e: React.SubmitEvent<HTMLFormElement>) => {
+    async (e: SubmitEvent<HTMLFormElement>) => {
       e.preventDefault()
       e.stopPropagation()
       if (isSubmitting) return

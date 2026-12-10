@@ -14,7 +14,7 @@ See [Agent V2 Composer](../agent-v2-composer/spec.md) for draft editing and bind
 
 ### Requirement: Agent V2 Node Identity and Availability
 
-The Agent V2 node SHALL use the `dify_agent` node-kind discriminator and version `2`. The editor SHALL offer Agent V2 in the Workflow node catalog only when Agent V2 is enabled, and SHALL additionally require the Chatflow-specific flag in Chatflow.
+The Agent V2 node SHALL use the `dify_agent` node-kind discriminator and version `2`. In both Workflow and Chatflow, the editor SHALL offer New Agent when the global New Agent setting is enabled and Classic Agent when it is disabled.
 
 #### Scenario: Validate an Agent V2 payload
 
@@ -23,9 +23,13 @@ The Agent V2 node SHALL use the `dify_agent` node-kind discriminator and version
 
 #### Scenario: Agent V2 is enabled without Chatflow opt-in
 
-- **WHEN** `NEXT_PUBLIC_ENABLE_AGENT_V2` is enabled and `NEXT_PUBLIC_ENABLE_AGENT_V2_IN_CHATFLOW` is disabled
-- **THEN** the Workflow node catalog offers Agent V2
-- **AND** the Chatflow node catalog does not offer Agent V2
+- **WHEN** the global New Agent setting is enabled and the former Chatflow-specific setting is absent or disabled
+- **THEN** users can add a New Agent node from the node selector in both Workflow and Chatflow
+
+#### Scenario: New Agent is disabled
+
+- **WHEN** the global New Agent setting is disabled
+- **THEN** the node selector offers Classic Agent in both Workflow and Chatflow
 
 ### Requirement: Resolve an Owned Configuration Snapshot
 
@@ -242,6 +246,17 @@ Feature: Agent v2 output routes across workflow surfaces
     And I open the Agent v2 workflow node panel
     Then the Agent output routes and both successful connections should be restored
 ```
+
+### Requirement: Preserve Context and Quota During Output Retry
+
+Each output-validation retry within the same node execution SHALL reuse the latest available session state and cumulative per-operation dispatch allowance at its original limit. The node SHALL provide failed field names, expected types and safe reasons without including raw invalid values in the correction feedback. A new independent node execution SHALL receive a fresh allowance.
+
+#### Scenario: Retain reservations across an attempt with no calls
+
+- **GIVEN** an Agent node uses two of three allowed calls and fails output validation
+- **WHEN** a retry makes no calls and fails validation again
+- **THEN** the next retry receives the latest context and failure feedback and may dispatch at most one additional call to that operation
+- **AND** the node reports the cumulative usage against the original limit
 
 ## Verification References
 

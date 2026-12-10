@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { fileUpload } from '@/app/components/base/file-uploader/utils'
 import DatasetDetailContext from '@/context/dataset-detail'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { expectLoadingButton } from '@/test/button'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
@@ -37,7 +38,9 @@ const imageUrl = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAA
 const dataset = createDatasetFixture({ is_multimodal: true })
 function render(ui: ReactElement) {
   const wrap = (view: ReactElement) => (
-    <DatasetDetailContext.Provider value={{ dataset }}>{view}</DatasetDetailContext.Provider>
+    <ContextSelectorProvider context={DatasetDetailContext} value={{ dataset }}>
+      {view}
+    </ContextSelectorProvider>
   )
   const view = renderWithConsoleQuery(wrap(ui))
   return { ...view, rerender: (next: ReactElement) => view.rerender(wrap(next)) }

@@ -9,6 +9,7 @@ from alembic.script import ScriptDirectory
 from alembic.util.exc import CommandError
 
 from tests.helpers.builder_migration import (
+    AGENT_DIFYCTL_PAT_REVISION,
     BUILDER_MAIN_REVISION,
     BUILDER_MERGE_REVISION,
     BUILDER_REVISION,
@@ -19,7 +20,9 @@ from tests.helpers.builder_migration import (
     KNOWLEDGE_AGENT_REVISION,
     MIGRATIONS_DIR,
     WORKSPACE_LIMITS_BUILDER_MERGE_REVISION,
+    WORKSPACE_LIMITS_DIFYCTL_MERGE_REVISION,
     WORKSPACE_LIMITS_FILE_TRANSFER_MERGE_REVISION,
+    resolve_single_head_after_final_merge,
 )
 
 _RETIRED_REVISIONS = (
@@ -89,16 +92,18 @@ def test_each_branch_applies_only_the_missing_parent_and_merge(starting: str, pe
         ),
     ],
 )
-def test_builder_and_file_transfer_checkpoints_upgrade_to_their_merge(starting: str, pending: list[str]) -> None:
-    """Keep the upgrade steps from each historical checkpoint to the Builder and file transfer merge."""
+def test_builder_and_file_transfer_checkpoints_upgrade_to_single_head(starting: str, pending: list[str]) -> None:
+    """Preserve the historical upgrade steps and reach the current head from each checkpoint."""
     scripts = _scripts()
-    steps = _upgrade_steps(scripts, starting, FINAL_MERGE_REVISION)
-    assert [step.revision.revision for step in steps] == pending
+    historical = _upgrade_steps(scripts, starting, FINAL_MERGE_REVISION)
+    assert [step.revision.revision for step in historical] == pending
+
+    head_revision, _ = resolve_single_head_after_final_merge(scripts)
     context = MigrationContext.configure(dialect_name="postgresql", opts={"as_sql": True, "output_buffer": StringIO()})
     maintainer = HeadMaintainer(context, (starting,))
-    for step in steps:
+    for step in _upgrade_steps(scripts, starting, head_revision):
         maintainer.update_to_step(step)
-    assert maintainer.heads == {FINAL_MERGE_REVISION}
+    assert maintainer.heads == {head_revision}
 
 
 @pytest.mark.parametrize(
@@ -109,11 +114,10 @@ def test_builder_and_file_transfer_checkpoints_upgrade_to_their_merge(starting: 
         (FINAL_MERGE_REVISION, WORKSPACE_LIMITS_FILE_TRANSFER_MERGE_REVISION),
     ],
 )
-def test_workspace_limits_and_builder_checkpoints_upgrade_to_single_head(starting: tuple[str, ...]) -> None:
-    """Apply each missing parent before recording the single current head."""
+def test_workspace_limits_and_builder_checkpoints_upgrade_to_their_merge(starting: tuple[str, ...]) -> None:
+    """Apply each missing parent before recording the workspace and Builder merge."""
     scripts = _scripts()
-    assert scripts.get_heads() == [WORKSPACE_LIMITS_BUILDER_MERGE_REVISION]
-    steps = _upgrade_steps(scripts, starting, "head")
+    steps = _upgrade_steps(scripts, starting, WORKSPACE_LIMITS_BUILDER_MERGE_REVISION)
     assert steps[-1].revision.revision == WORKSPACE_LIMITS_BUILDER_MERGE_REVISION
     parents = {FINAL_MERGE_REVISION, WORKSPACE_LIMITS_FILE_TRANSFER_MERGE_REVISION}
     assert {step.revision.revision for step in steps} & parents == parents.difference(starting)
@@ -123,6 +127,31 @@ def test_workspace_limits_and_builder_checkpoints_upgrade_to_single_head(startin
     for step in steps:
         maintainer.update_to_step(step)
     assert maintainer.heads == {WORKSPACE_LIMITS_BUILDER_MERGE_REVISION}
+
+
+@pytest.mark.parametrize(
+    "starting",
+    [
+        (WORKSPACE_LIMITS_BUILDER_MERGE_REVISION,),
+        (AGENT_DIFYCTL_PAT_REVISION,),
+        (WORKSPACE_LIMITS_BUILDER_MERGE_REVISION, AGENT_DIFYCTL_PAT_REVISION),
+    ],
+)
+def test_workspace_limits_and_difyctl_checkpoints_upgrade_to_single_head(starting: tuple[str, ...]) -> None:
+    """Upgrade either parent or both applied parents to the single current head."""
+    scripts = _scripts()
+    head_revision, _ = resolve_single_head_after_final_merge(scripts)
+    steps = _upgrade_steps(scripts, starting, head_revision)
+    applied = {step.revision.revision for step in steps}
+    parents = {WORKSPACE_LIMITS_BUILDER_MERGE_REVISION, AGENT_DIFYCTL_PAT_REVISION}
+    assert WORKSPACE_LIMITS_DIFYCTL_MERGE_REVISION in applied
+    assert applied & parents == parents.difference(starting)
+
+    context = MigrationContext.configure(dialect_name="postgresql", opts={"as_sql": True, "output_buffer": StringIO()})
+    maintainer = HeadMaintainer(context, starting)
+    for step in steps:
+        maintainer.update_to_step(step)
+    assert maintainer.heads == {head_revision}
 
 
 @pytest.mark.parametrize("revision", _RETIRED_REVISIONS)

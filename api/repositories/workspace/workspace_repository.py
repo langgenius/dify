@@ -489,6 +489,21 @@ class WorkspaceRepository(
                 )
             ).scalar_one_or_none()
 
+    def active_member_role(self, workspace_id: str, account_id: str) -> TenantAccountRole | None:
+        """Return the current role only for an active account in an open workspace."""
+        with self._session_factory() as session:
+            return session.scalar(
+                select(TenantAccountJoin.role)
+                .join(Account, Account.id == TenantAccountJoin.account_id)
+                .join(Tenant, Tenant.id == TenantAccountJoin.tenant_id)
+                .where(
+                    TenantAccountJoin.tenant_id == workspace_id,
+                    TenantAccountJoin.account_id == account_id,
+                    Account.status == AccountStatus.ACTIVE,
+                    Tenant.status == TenantStatus.NORMAL,
+                )
+            )
+
     def get_legacy_role(self, *, workspace_id: str, account_id: str) -> str | None:
         """Return one member's role without loading the whole workspace roster."""
         role = self.member_role(workspace_id, account_id)
