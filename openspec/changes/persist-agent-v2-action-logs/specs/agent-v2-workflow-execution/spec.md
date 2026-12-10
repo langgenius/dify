@@ -11,7 +11,7 @@ An authorized trace viewer SHALL be able to review Agent V2 tool calls in start 
 
 #### Scenario: Large tool results compete with error details
 
-- **WHEN** the history exceeds its configurable per-node limits of 100 calls or 262144 UTF-8 JSON bytes by default
+- **WHEN** the history exceeds its configurable per-node limits of 100 calls or 262144 bytes of stored JSON by default
 - **THEN** the viewer sees a partial history indication and retained call identities and statuses take precedence over errors, followed by tool inputs and outputs
 - **AND** the agent can still complete the remaining calls permitted by its execution policy
 

@@ -941,9 +941,9 @@ def test_action_log_limits_from_environment(monkeypatch: pytest.MonkeyPatch) -> 
         WorkflowConfig()
 
 
-def test_action_log_utf8_budget_and_retry_priority(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Chinese text fits in UTF-8, then yields space to a later failure across attempts."""
-    monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_BYTES", 1400)
+def test_action_log_stored_size_budget_and_retry_priority(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Chinese text fits at its stored, escaped size, then yields space to a later failure across attempts."""
+    monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_BYTES", 2400)
     monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_COUNT", 2)
     metadata = {}
     first = _projector()
@@ -960,7 +960,28 @@ def test_action_log_utf8_budget_and_retry_priority(monkeypatch: pytest.MonkeyPat
     assert logs[1]["status"] == "failed"
     assert logs[1]["error"] == "timeout"
     assert metadata["action_logs_truncated"] is True
-    assert len(json.dumps(logs, ensure_ascii=False).encode()) <= 1400
+    assert len(json.dumps(logs)) <= 2400
+
+
+def test_action_log_budget_counts_escaped_non_ascii_as_stored() -> None:
+    """Text that fits in raw UTF-8 but not once escaped for storage is cut."""
+    content = "中文" * 160
+    projector = _projector()
+    projector.handle(_tool_result("a", content=content))
+    probe: dict[str, object] = {}
+    projector.append_action_logs(probe)
+    stored = json.dumps(probe["action_logs"])
+    utf8 = len(json.dumps(probe["action_logs"], ensure_ascii=False).encode())
+    assert utf8 < len(stored)
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_BYTES", utf8)
+        metadata: dict[str, object] = {}
+        projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    assert (action["data"]["tool_output"], action["data"]["tool_output_truncated"]) == ("", True)
+    assert len(json.dumps(logs)) <= utf8
 
 
 def test_action_log_large_error_preserves_other_calls(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -974,7 +995,7 @@ def test_action_log_large_error_preserves_other_calls(monkeypatch: pytest.Monkey
     logs = metadata["action_logs"]
     assert len(logs) == 3
     assert all(row["error"].startswith("错") and row["label"] == "shell_run" for row in logs)
-    assert len(json.dumps(logs, ensure_ascii=False).encode()) <= 1200
+    assert len(json.dumps(logs)) <= 1200
     assert metadata["action_logs_truncated"] is True
 
 
@@ -1223,7 +1244,7 @@ def test_budget_empties_unfit_inputs_and_outputs_and_marks_them(monkeypatch: pyt
     ok, bad, skipped = logs
 
     assert metadata["action_logs_truncated"] is True
-    assert len(json.dumps([ok, bad, skipped], ensure_ascii=False).encode()) <= 2048
+    assert len(json.dumps([ok, bad, skipped])) <= 2048
     assert all("elapsed_time" in log["metadata"] and "icon" in log["metadata"] for log in (ok, bad, skipped))
     assert ok["data"]["tool_input"] == '{"q": "small"}'
     assert "tool_input_truncated" not in ok["data"]
@@ -1262,7 +1283,7 @@ def test_budget_markers_survive_rebalancing_across_attempts(monkeypatch: pytest.
     assert retry["data"]["tool_output"] == "b" * 400
     assert "tool_output_truncated" not in retry["data"]
     assert metadata["action_logs_truncated"] is True
-    assert len(json.dumps([earlier, retry], ensure_ascii=False).encode()) <= 1200
+    assert len(json.dumps([earlier, retry])) <= 1200
 
 
 def test_budget_fits_every_limit_including_markers_icons_and_durations(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1283,7 +1304,7 @@ def test_budget_fits_every_limit_including_markers_icons_and_durations(monkeypat
         projector.append_action_logs(metadata)
         logs = metadata.get("action_logs", [])
         assert isinstance(logs, list)
-        assert len(json.dumps(logs, ensure_ascii=False).encode()) <= limit, limit
+        assert len(json.dumps(logs)) <= limit, limit
         for log, (_, text) in zip(logs, payloads, strict=False):
             assert log["data"]["tool_output"] in ("", text)
             assert log["data"].get("tool_output_truncated", False) is (log["data"]["tool_output"] == "")

@@ -286,8 +286,8 @@ def _history_field(live: _ClippedText, oversized: _ClippedText | None) -> _Clipp
 
 
 def _json_bytes(value: object) -> int:
-    """Measure a JSON value in UTF-8 including escaping, without ASCII-expanding non-English text."""
-    return len(json.dumps(value, ensure_ascii=False).encode("utf-8", errors="replace"))
+    """Measure a JSON value as execution metadata stores it: ASCII-escaped, so each character is one byte."""
+    return len(json.dumps(value))
 
 
 def _fit_text(text: str, budget: int) -> str:

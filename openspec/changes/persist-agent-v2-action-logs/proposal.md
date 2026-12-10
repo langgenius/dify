@@ -14,4 +14,4 @@ Save a bounded history for new runs and show it in the existing trace viewer. Ke
 
 ## Impact
 
-Operators can adjust the count and UTF-8 byte budgets for new logs. Existing deployments inherit defaults without migration.
+Operators can adjust the count and stored-JSON byte budgets for new logs. Existing deployments inherit defaults without migration.

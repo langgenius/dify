@@ -2221,14 +2221,14 @@ def test_buffered_run_history_marks_details_cut_by_the_budget(monkeypatch: pytes
     (full,) = run_buffered().node_run_result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
     assert "tool_input_truncated" not in full["data"]
     assert "tool_output_truncated" not in full["data"]
-    limit = len(json.dumps([full], ensure_ascii=False).encode()) - 1
+    limit = len(json.dumps([full])) - 1
     monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_BYTES", limit)
 
     agent_log = run_buffered().node_run_result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]
     (cut,) = agent_log["action_logs"]
 
     assert agent_log["action_logs_truncated"] is True
-    assert len(json.dumps([cut], ensure_ascii=False).encode()) <= limit
+    assert len(json.dumps([cut])) <= limit
     for key in ("tool_input", "tool_output"):
         assert cut["data"][key] in ("", full["data"][key])
         assert cut["data"].get(f"{key}_truncated", False) is (cut["data"][key] == "")

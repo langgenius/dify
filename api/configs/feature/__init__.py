@@ -1003,7 +1003,7 @@ class WorkflowConfig(BaseSettings):
     """
 
     AGENT_V2_ACTION_LOG_MAX_BYTES: PositiveInt = Field(
-        description="Maximum UTF-8 JSON bytes of tool history per Agent V2 node, including retries",
+        description="Maximum stored, ASCII-escaped JSON bytes of tool history per Agent V2 node, including retries",
         default=256 * 1024,
     )
 
