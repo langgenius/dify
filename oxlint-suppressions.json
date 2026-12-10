@@ -6229,11 +6229,6 @@
       "count": 1
     }
   },
-  "web/features/new-rag/quality/golden-question-import-dialog.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/features/new-rag/retrieval/__tests__/page.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 4
@@ -6241,14 +6236,6 @@
   },
   "web/features/new-rag/retrieval/result-panel.tsx": {
     "react/exhaustive-effect-dependencies": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/new-rag/retrieval/results.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -6378,9 +6365,6 @@
     },
     "react/refs": {
       "count": 4
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/features/skills/detail/files/tree.tsx": {
@@ -6401,9 +6385,6 @@
   },
   "web/features/skills/detail/page.tsx": {
     "react/immutability": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },

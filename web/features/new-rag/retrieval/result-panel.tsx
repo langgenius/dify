@@ -222,7 +222,7 @@ function RetrievalResultSession() {
             onRetry={
               canQuery &&
               (selected?.kind !== 'research' || researchTaskCanRetry(selectedResearchTask))
-                ? retryRetrieval
+                ? () => void retryRetrieval()
                 : undefined
             }
             pending={selected?.kind === 'research' && researchRetryPending}

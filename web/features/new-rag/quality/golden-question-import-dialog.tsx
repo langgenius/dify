@@ -184,7 +184,7 @@ function GoldenQuestionImportSession({ onOpenChange }: { onOpenChange: (open: bo
                 accept=".csv,text/csv"
                 className="sr-only"
                 disabled={mutation.isPending}
-                onChange={readFile}
+                onChange={(event) => void readFile(event)}
               />
               <span>
                 <span

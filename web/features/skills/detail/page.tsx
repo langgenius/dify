@@ -339,16 +339,18 @@ export function SkillDetailPage({ skillId }: { skillId: string }) {
               <AlertDialogConfirmButton
                 loading={saveConflictReloading}
                 tone="default"
-                onClick={async () => {
-                  if (!saveConflictConfirm) return
+                onClick={() => {
+                  void (async () => {
+                    if (!saveConflictConfirm) return
 
-                  setSaveConflictReloading(true)
-                  try {
-                    await saveConflictConfirm()
-                    setSaveConflictConfirm(null)
-                  } finally {
-                    setSaveConflictReloading(false)
-                  }
+                    setSaveConflictReloading(true)
+                    try {
+                      await saveConflictConfirm()
+                      setSaveConflictConfirm(null)
+                    } finally {
+                      setSaveConflictReloading(false)
+                    }
+                  })()
                 }}
               >
                 {t(($) => $['skillManagement.detail.saveConflictReload'])}

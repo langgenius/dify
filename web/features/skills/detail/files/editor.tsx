@@ -573,7 +573,9 @@ function SkillFileEditorContent({
     skillId,
   ])
   useEffect(() => {
-    handleSaveConflictReloadRef.current = handleSaveConflictReload
+    handleSaveConflictReloadRef.current = () => {
+      void handleSaveConflictReload()
+    }
   }, [handleSaveConflictReload])
   const canEditRef = useRef(canEdit)
   const saveDraftContentRef = useRef(saveDraftContent)

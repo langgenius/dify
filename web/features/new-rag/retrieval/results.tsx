@@ -111,7 +111,7 @@ function EvidenceOpenAction({ evidence }: { evidence: RetrievalEvidence }) {
       className={actionClassName}
       disabled={isResolving}
       aria-busy={isResolving}
-      onClick={handleOpen}
+      onClick={() => void handleOpen()}
     >
       {t(($) => $['retrievalTest.open'], { ns: 'knowledgeRetrieval' })}
       <span
