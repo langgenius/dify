@@ -1207,8 +1207,8 @@ def test_field_limit_marks_truncated_fields_live_and_in_history(
 
 
 def test_history_marks_output_that_grows_past_the_field_limit_after_redaction() -> None:
-    """Compact JSON within the live limit can exceed it once sanitized and re-serialized."""
-    content = json.dumps({"items": ["v"] * (_TOOL_FIELD_LIMIT // 5)}, separators=(",", ":"))
+    """Compact JSON within the live limit can exceed it once redacted and re-serialized."""
+    content = json.dumps({"api_key": "k", "items": ["v"] * (_TOOL_FIELD_LIMIT // 5)}, separators=(",", ":"))
     assert len(content) <= _TOOL_FIELD_LIMIT
     projector = _projector()
     (finished,) = projector.handle(_tool_result("a", content=content))
@@ -1421,3 +1421,25 @@ def test_history_marks_fields_cut_by_the_nesting_depth_limit(levels: int, trunca
     for key in ("tool_input", "tool_output"):
         assert ('"[truncated]"' in action["data"][key]) is truncated
         assert action["data"].get(f"{key}_truncated", False) is truncated
+
+
+def test_history_keeps_json_strings_as_strings() -> None:
+    """Embedded JSON text is redacted in place without becoming an object; unchanged text keeps its form."""
+    projector = _projector()
+    projector.handle(
+        _tool_call("a", args={"body": '{"a":1}', "auth": '{"password":"private","user":"u"}', "note": "[1,2]"})
+    )
+    projector.handle(_tool_result("a", content='{"a":1,"b":[1,2]}'))
+    projector.finish("succeeded")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    stored_input = json.loads(action["data"]["tool_input"])
+    assert stored_input["body"] == '{"a":1}'
+    assert stored_input["note"] == "[1,2]"
+    assert isinstance(stored_input["auth"], str)
+    assert json.loads(stored_input["auth"]) == {"password": "[REDACTED]", "user": "u"}
+    assert action["data"]["tool_output"] == '{"a":1,"b":[1,2]}'
+    assert "private" not in json.dumps(metadata)

@@ -239,7 +239,7 @@ class _HistorySanitizer:
         and large JSON prefixes remain readable without leaking secrets. A
         name/value pair such as ``{"name": "X-Api-Key", "value": ...}`` hides the
         value when the name is sensitive. Content nested 16 levels deep is
-        replaced and sets ``depth_truncated``.
+        replaced and sets ``depth_truncated``. Strings holding JSON stay strings.
         """
         if depth >= 16:
             self.depth_truncated = True
@@ -259,9 +259,12 @@ class _HistorySanitizer:
         if isinstance(value, str):
             if value.lstrip().startswith(("{", "[")):
                 try:
-                    return self.value(json.loads(value), depth + 1)
+                    parsed = json.loads(value)
                 except (ValueError, RecursionError):
                     return _redact_text(value)
+                sanitized = self.value(parsed, depth + 1)
+                # Stay a string; keep the original text unless sanitizing changed it.
+                return value if sanitized == parsed else json.dumps(sanitized, ensure_ascii=False)
             return _redact_text(value)
         return value
 
