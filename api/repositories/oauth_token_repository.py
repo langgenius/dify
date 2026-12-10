@@ -1,0 +1,190 @@
+"""Finds the live ``oauth_access_tokens`` row of a bearer hash, with its grant, through the token cache.
+
+The ``auth:token:{hash}`` entry is shared with the enterprise Go server, which reads and writes the
+same key. A positive entry is trusted only when it states that the row has no grant (a required
+``grant_id`` key set to null); any other entry, the Go server's included, is read from the
+database. Only rows with no grant are cached, so the cache never vouches for a grant.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import uuid
+from datetime import datetime
+from typing import NotRequired
+
+from pydantic import TypeAdapter
+from sqlalchemy import select, update
+from sqlalchemy.engine import CursorResult
+from sqlalchemy.orm import Session, sessionmaker
+from typing_extensions import TypedDict
+
+from constants.oauth_bearer import TOKEN_CACHE_KEY_FMT
+from models.oauth import OAuthAccessToken, OAuthGrant
+from services.authorization_server.contracts import (
+    AuthorizationRedis,
+    StoredGrant,
+    StoredToken,
+    TokenLookup,
+    aware,
+    utcnow,
+)
+
+logger = logging.getLogger(__name__)
+
+POSITIVE_TTL_SECONDS = 60
+NEGATIVE_TTL_SECONDS = 10
+AUDIT_OAUTH_EXPIRED = "oauth.token_expired"
+_NEGATIVE_ENTRY = "invalid"
+_NEGATIVE_ENTRIES = (_NEGATIVE_ENTRY, _NEGATIVE_ENTRY.encode())
+
+
+class _CachedRow(TypedDict):
+    subject_email: str | None
+    subject_issuer: str | None
+    account_id: str | None
+    client_id: NotRequired[str | None]
+    token_id: str
+    expires_at: str | None
+    # Required so an entry that does not state its grant binding (the enterprise Go server's, or
+    # one written before grant-bound rows) fails validation and is read as a miss.
+    grant_id: None
+
+
+_CACHED_ROW_ADAPTER = TypeAdapter(_CachedRow)
+
+
+def _to_cache(stored: StoredToken) -> _CachedRow:
+    return {
+        "subject_email": stored.subject_email,
+        "subject_issuer": stored.subject_issuer,
+        "account_id": stored.account_id,
+        "client_id": stored.client_id,
+        "token_id": stored.token_id,
+        "expires_at": stored.expires_at.isoformat() if stored.expires_at else None,
+        "grant_id": None,
+    }
+
+
+def _from_cache(data: _CachedRow) -> StoredToken:
+    return StoredToken(
+        token_id=str(uuid.UUID(data["token_id"])),
+        prefix=None,
+        account_id=str(uuid.UUID(data["account_id"])) if data["account_id"] else None,
+        subject_email=data["subject_email"],
+        subject_issuer=data["subject_issuer"],
+        client_id=data.get("client_id"),
+        expires_at=datetime.fromisoformat(data["expires_at"]) if data["expires_at"] else None,
+        grant=None,
+    )
+
+
+def _stored_grant(grant: OAuthGrant) -> StoredGrant:
+    return StoredGrant(
+        grant_id=grant.id, resource=grant.resource, scopes=frozenset(grant.scope.split()), tenant_id=grant.tenant_id
+    )
+
+
+def _grant_live(grant: OAuthGrant | None, now: datetime) -> bool:
+    if grant is None:
+        return False
+    if grant.revoked_at is not None:
+        return False
+    if grant.expires_at is None:
+        return True
+    return aware(grant.expires_at) > now
+
+
+class SQLAlchemyOAuthTokenLookup(TokenLookup):
+    def __init__(self, *, session_maker: sessionmaker[Session], redis_client: AuthorizationRedis) -> None:
+        self._sessions = session_maker
+        self._redis = redis_client
+
+    def find_live(self, token_hash: str) -> StoredToken | None:
+        raw = self._redis.get(self._cache_key(token_hash))
+        if raw in _NEGATIVE_ENTRIES:
+            return None
+        cached = self._cache_get(raw)
+        if cached is not None:
+            return cached
+        stored = self._load(token_hash)
+        if stored is None:
+            return None
+        if stored.grant is None:
+            self._cache_set_positive(token_hash, stored)
+        return stored
+
+    def _load(self, token_hash: str) -> StoredToken | None:
+        with self._sessions() as session:
+            found = self._load_from_db(session, token_hash)
+            if found is None:
+                self._cache_set_negative(token_hash)
+                return None
+            row, grant = found
+            now = utcnow()
+            expires_at = aware(row.expires_at)
+            if expires_at <= now:
+                self.hard_expire(session, row.id, token_hash)
+                return None
+            if row.grant_id is not None:
+                if not _grant_live(grant, now):
+                    return None
+            return StoredToken(
+                token_id=row.id,
+                prefix=row.prefix,
+                account_id=row.account_id,
+                subject_email=row.subject_email,
+                subject_issuer=row.subject_issuer,
+                client_id=row.client_id,
+                expires_at=expires_at,
+                grant=None if grant is None else _stored_grant(grant),
+            )
+
+    @staticmethod
+    def _load_from_db(session: Session, token_hash: str) -> tuple[OAuthAccessToken, OAuthGrant | None] | None:
+        found = session.execute(
+            select(OAuthAccessToken, OAuthGrant)
+            .outerjoin(OAuthGrant, OAuthGrant.id == OAuthAccessToken.grant_id)
+            .where(OAuthAccessToken.token_hash == token_hash, OAuthAccessToken.revoked_at.is_(None))
+        ).one_or_none()
+        return None if found is None else (found[0], found[1])
+
+    def hard_expire(self, session: Session, row_id: str, token_hash: str) -> None:
+        """Atomic CAS — only the worker that flips revoked_at emits audit;
+        replays are idempotent.
+        """
+        result = session.execute(
+            update(OAuthAccessToken)
+            .where(OAuthAccessToken.id == row_id, OAuthAccessToken.revoked_at.is_(None))
+            .values(revoked_at=utcnow(), token_hash=None)
+        )
+        session.commit()
+        if isinstance(result, CursorResult) and result.rowcount == 1:
+            logger.warning(
+                "audit: %s token_id=%s",
+                AUDIT_OAUTH_EXPIRED,
+                row_id,
+                extra={"audit": True, "token_id": str(row_id)},
+            )
+        self._cache_set_negative(token_hash)
+
+    @staticmethod
+    def _cache_key(token_hash: str) -> str:
+        return TOKEN_CACHE_KEY_FMT.format(hash=token_hash)
+
+    @staticmethod
+    def _cache_get(raw: str | bytes | bytearray | None) -> StoredToken | None:
+        if raw is None:
+            return None
+        try:
+            return _from_cache(_CACHED_ROW_ADAPTER.validate_json(raw, strict=True))
+        except (ValueError, KeyError):
+            logger.warning("auth:token cache entry malformed; treating as miss")
+            return None
+
+    def _cache_set_positive(self, token_hash: str, stored: StoredToken) -> None:
+        self._redis.setex(self._cache_key(token_hash), POSITIVE_TTL_SECONDS, json.dumps(_to_cache(stored)))
+
+    def _cache_set_negative(self, token_hash: str) -> None:
+        self._redis.setex(self._cache_key(token_hash), NEGATIVE_TTL_SECONDS, _NEGATIVE_ENTRY)

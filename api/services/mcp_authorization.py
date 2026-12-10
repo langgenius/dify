@@ -1,6 +1,6 @@
 """The OAuth sign-in of this deployment's MCP servers: one authorization server over every one of them.
 
-``build_authorization_server`` is where an MCP server is registered.
+``build_resource_registry`` is where an MCP server is registered.
 
 Public URLs and the ``Host`` header
 -----------------------------------
@@ -25,11 +25,18 @@ from configs import dify_config
 from core.db.session_factory import session_factory
 from core.helper import ssrf_proxy
 from extensions.ext_redis import redis_client
+from repositories.oauth_token_repository import SQLAlchemyOAuthTokenLookup
 from services.authorization_server.authorization import AuthorizationServer
 from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES, ClientRegistry
-from services.authorization_server.contracts import AuthorizationServerSettings, AuthorizationUrls, utcnow
+from services.authorization_server.contracts import (
+    AuthorizationServerSettings,
+    AuthorizationUrls,
+    BearerVerifier,
+    utcnow,
+)
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
 from services.authorization_server.tokens import GrantStore
+from services.authorization_server.verify import TokenVerifier
 from services.knowledge_agent import knowledge_agent_policy
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
 from services.openapi_resource.profile import OPENAPI_RESOURCE, OpenApiResourcePolicy
@@ -74,9 +81,10 @@ def openapi_mcp_enabled() -> bool:
     return bool(dify_config.OPENAPI_ENABLED and dify_config.ENABLE_OAUTH_BEARER and dify_config.OPENAPI_MCP_ENABLED)
 
 
-def build_authorization_server(session_maker: sessionmaker[Session]) -> AuthorizationServer:
-    """The authorization server with every MCP server that offers OAuth sign-in."""
-    settings = authorization_server_settings()
+def build_resource_registry(
+    session_maker: sessionmaker[Session], *, settings: AuthorizationServerSettings
+) -> ResourceRegistry:
+    """Every MCP server that offers OAuth sign-in; this is where one is registered."""
     knowledge = ProtectedResource(
         spec=KNOWLEDGE_RESOURCE,
         policy=KnowledgeAgentResourcePolicy(policy=knowledge_agent_policy(session_maker), session_maker=session_maker),
@@ -87,9 +95,15 @@ def build_authorization_server(session_maker: sessionmaker[Session]) -> Authoriz
         policy=OpenApiResourcePolicy(enabled=openapi_mcp_enabled),
         tokens=GrantStore(spec=OPENAPI_RESOURCE, settings=settings, redis_client=redis_client, clock=utcnow),
     )
+    return ResourceRegistry([knowledge, openapi], default=knowledge)
+
+
+def build_authorization_server(session_maker: sessionmaker[Session]) -> AuthorizationServer:
+    """The authorization server over every registered MCP server."""
+    settings = authorization_server_settings()
     return AuthorizationServer(
         settings=settings,
-        resources=ResourceRegistry([knowledge, openapi], default=knowledge),
+        resources=build_resource_registry(session_maker, settings=settings),
         session_maker=session_maker,
         redis_client=redis_client,
         clients=ClientRegistry(
@@ -107,6 +121,16 @@ def build_authorization_server(session_maker: sessionmaker[Session]) -> Authoriz
 def mcp_authorization_server() -> AuthorizationServer:
     """The authorization server over this process's database sessions."""
     return build_authorization_server(session_factory.get_session_maker())
+
+
+def bearer_verifier() -> BearerVerifier:
+    """The bearer check of every MCP server and openapi; a token with no grant works only on openapi."""
+    session_maker = session_factory.get_session_maker()
+    return TokenVerifier(
+        lookup=SQLAlchemyOAuthTokenLookup(session_maker=session_maker, redis_client=redis_client),
+        resources=build_resource_registry(session_maker, settings=authorization_server_settings()),
+        ungranted_path=OPENAPI_RESOURCE.path,
+    )
 
 
 def authorization_urls_configured() -> bool:

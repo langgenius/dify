@@ -12,8 +12,16 @@ from models.oauth import OAuthGrant
 from services.authorization_server.contracts import AccessError, ConsentSection
 from services.authorization_server.oauth import OAuthError
 from services.openapi_resource.profile import OPENAPI_RESOURCE
-from tests.helpers.unit.knowledge_agent import MCP_URL, URLS, World, authorize, decide, exchange, register
-from tests.unit_tests.services.authorization_server.conftest import OPENAPI_URL
+from tests.helpers.unit.knowledge_agent import (
+    MCP_URL,
+    OPENAPI_URL,
+    URLS,
+    World,
+    authorize,
+    decide,
+    exchange,
+    register,
+)
 
 
 def test_reach_all_stores_no_workspace_and_sits_beside_a_workspace_connection(world: World) -> None:

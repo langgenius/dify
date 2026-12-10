@@ -17,23 +17,33 @@ from datetime import datetime, timedelta
 from typing import Any, NoReturn, Unpack, override
 from urllib.parse import parse_qs, urlsplit
 
+import sqlalchemy as sa
 from pydantic import JsonValue
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
 from typing_extensions import TypedDict
 
+from constants.oauth_bearer import TokenType
 from enums.account import TenantAccountRole
+from extensions.ext_redis import RedisClientWrapper
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
+from models.oauth import OAuthAccessToken
+from repositories.oauth_device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
+from repositories.oauth_token_repository import SQLAlchemyOAuthTokenLookup
 from services.authorization_server.authorization import AuthorizationServer
 from services.authorization_server.clients import ClientRegistry
 from services.authorization_server.contracts import (
+    ACCOUNT_ISSUER_SENTINEL,
     AuthorizationServerSettings,
     AuthorizationUrls,
+    BearerVerifier,
     ConsentSection,
+    sha256_hex,
     utcnow,
 )
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
 from services.authorization_server.tokens import GrantStore
+from services.authorization_server.verify import TokenVerifier
 from services.knowledge_agent.access_service import KnowledgeAgentAccessService
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
@@ -66,6 +76,8 @@ from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceAp
 from services.knowledge_fs.tidy.application import TidyService
 from services.knowledge_fs.tidy.contracts import TidyFindingFilter, TidyFindingPage, TidySummary
 from services.mcp_authorization import DCR_CLIENT_ID_PREFIX
+from services.oauth_device_contracts import OAuthDeviceTokenWrite
+from services.openapi_resource.profile import OPENAPI_RESOURCE
 from tests.helpers.unit.knowledge_fs_console import RecordingRemote
 from tests.helpers.unit.knowledge_fs_space_access import space_grant
 
@@ -78,6 +90,7 @@ URLS = AuthorizationUrls(
 )
 MCP_URL = URLS.resource_url(KNOWLEDGE_RESOURCE.path)
 LEGACY_MCP_URL = URLS.resource_url("/mcp/knowledge")
+OPENAPI_URL = URLS.resource_url(OPENAPI_RESOURCE.path)
 CALLBACK = "http://127.0.0.1:33418/callback"
 SETTINGS = AuthorizationServerSettings(
     refresh_token_ttl=timedelta(days=14),
@@ -730,3 +743,87 @@ def code_form(flow: dict[str, str]) -> dict[str, str]:
 def exchange(world: World, flow: dict[str, str]) -> dict[str, str]:
     """Redeem an authorization code at the token endpoint."""
     return world.authorization.exchange_token(code_form(flow), URLS)
+
+
+def revoke_form(token: str) -> dict[str, str]:
+    """The RFC 7009 revocation form for ``token``."""
+    return {"token": token}
+
+
+def bearer(token: str) -> dict[str, str]:
+    """The ``Authorization`` header that presents ``token``."""
+    return {"Authorization": f"Bearer {token}"}
+
+
+INITIALIZE: dict[str, JsonValue] = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}},
+}
+
+
+def token_verifier(world: World) -> BearerVerifier:
+    """The bearer check every MCP server uses, over the world's database, Redis and resources."""
+    return TokenVerifier(
+        lookup=SQLAlchemyOAuthTokenLookup(session_maker=world.sessions, redis_client=world.redis),
+        resources=world.registry,
+        ungranted_path=OPENAPI_RESOURCE.path,
+    )
+
+
+def _device_token(world: World, token_type: TokenType, *, account_id: str | None, subject_issuer: str) -> str:
+    """A device-flow bearer: a token row with no grant, written by the device token repository."""
+    token = f"{token_type.prefix}{secrets.token_urlsafe(32)}"
+    redis = RedisClientWrapper()
+    redis.initialize(world.redis)  # type: ignore[arg-type]
+    SQLAlchemyOAuthDeviceTokenRepository(session_factory=world.sessions, redis=redis).rotate_token(
+        OAuthDeviceTokenWrite(
+            subject_email=f"{token_type.value}@example.com",
+            subject_issuer=subject_issuer,
+            account_id=account_id,
+            client_id="difyctl",
+            device_label="laptop",
+            prefix=token_type.prefix,
+            token_hash=sha256_hex(token),
+            expires_at=utcnow() + timedelta(days=1),
+        )
+    )
+    return token
+
+
+def _relabel(world: World, token: str, prefix: str) -> str:
+    """``token`` and its row re-labelled with ``prefix``, as a token issued under that prefix would be."""
+    relabelled = prefix + token.removeprefix(TokenType.OAUTH_ACCOUNT.prefix)
+    with world.sessions.begin() as session:
+        session.execute(
+            sa.update(OAuthAccessToken)
+            .where(OAuthAccessToken.token_hash == sha256_hex(token))
+            .values(prefix=prefix, token_hash=sha256_hex(relabelled))
+        )
+    return relabelled
+
+
+def issue_tokens(world: World) -> dict[str, str]:
+    """One bearer of each kind, by name, issued through the real flows; the world must register the openapi server.
+
+    Sign-in issues the grant-bound ``dfoa_`` rows and the refresh token; ``knowledge_dfok`` is a
+    second knowledge sign-in re-labelled with the legacy prefix. Device rows have no grant.
+    ``personal_dpat`` has no row.
+    """
+    knowledge = exchange(world, authorize(world, client_id=register(world), spaces=["kb-handbook"]))
+    legacy = exchange(world, authorize(world, client_id=register(world, "Codex"), spaces=["kb-handbook"]))
+    openapi = exchange(world, authorize(world, client_id=register(world, "Cursor"), resource=OPENAPI_URL))
+    return {
+        "knowledge_dfoa": knowledge["access_token"],
+        "knowledge_dfok": _relabel(world, legacy["access_token"], "dfok_"),
+        "openapi_dfoa": openapi["access_token"],
+        "refresh_dfor": openapi["refresh_token"],
+        "device_dfoa": _device_token(
+            world, TokenType.OAUTH_ACCOUNT, account_id=world.member, subject_issuer=ACCOUNT_ISSUER_SENTINEL
+        ),
+        "device_dfoe": _device_token(
+            world, TokenType.OAUTH_EXTERNAL_SSO, account_id=None, subject_issuer="https://idp.example.test"
+        ),
+        "personal_dpat": TokenType.PERSONAL_ACCESS.prefix + "a" * 43,
+    }

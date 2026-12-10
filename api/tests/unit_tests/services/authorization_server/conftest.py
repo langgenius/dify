@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from services.authorization_server.contracts import (
+    BearerVerifier,
     ConsentForm,
     ConsentSection,
     Reach,
@@ -25,7 +26,9 @@ from tests.helpers.unit.knowledge_agent import (
     DeploymentSwitch,
     FakeRedis,
     World,
+    issue_tokens,
     knowledge_agent_world,
+    token_verifier,
 )
 
 NOTES = ResourceSpec(
@@ -40,7 +43,6 @@ NOTES = ResourceSpec(
     audit_grant_revoked="notes.revoked",
 )
 NOTES_URL = URLS.resource_url(NOTES.path)
-OPENAPI_URL = URLS.resource_url(OPENAPI_RESOURCE.path)
 
 
 class NotesPolicy(ResourcePolicy):
@@ -98,3 +100,13 @@ def world(
     ]
     with knowledge_agent_world(sqlite_session_factory, redis, other_resources=resources) as built:
         yield built
+
+
+@pytest.fixture
+def tokens(world: World) -> dict[str, str]:
+    return issue_tokens(world)
+
+
+@pytest.fixture
+def verifier(world: World) -> BearerVerifier:
+    return token_verifier(world)

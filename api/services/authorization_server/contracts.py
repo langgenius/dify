@@ -13,6 +13,8 @@ from enum import StrEnum
 from typing import Any, Protocol, overload
 from urllib.parse import urlsplit
 
+from constants.oauth_bearer import TokenType
+
 ClientMetadataFetcher = Callable[[str], tuple[int, bytes]]
 Clock = Callable[[], datetime]
 
@@ -154,6 +156,98 @@ class AuthorizationUrls:
     def resource_metadata_url(self, path: str) -> str:
         """Where the RFC 9728 document of the resource is; a 401 points the client to it."""
         return f"{self.issuer}/.well-known/oauth-protected-resource{path}"
+
+
+class ChallengeError(StrEnum):
+    """The RFC 6750 error a 401 or 403 challenge names."""
+
+    INVALID_TOKEN = "invalid_token"
+    INSUFFICIENT_SCOPE = "insufficient_scope"
+
+
+def challenge(
+    spec: ResourceSpec,
+    urls: AuthorizationUrls,
+    *,
+    served_path: str,
+    error: ChallengeError | None = None,
+    scope: str | None = None,
+) -> str:
+    """The ``WWW-Authenticate`` value of a resource served at ``served_path``; ``scope`` None asks for its default."""
+    value = (
+        f'Bearer resource_metadata="{urls.resource_metadata_url(served_path)}", scope="{scope or spec.default_scope}"'
+    )
+    if error is not None:
+        value += f', error="{error}"'
+    return value
+
+
+class InvalidToken(Exception):  # noqa: N818
+    """The bearer is unknown, not live, or not for the server it was sent to."""
+
+
+@dataclass(frozen=True, slots=True)
+class VerifiedBearer:
+    """What a bearer may do on the server that verified it."""
+
+    token_type: TokenType
+    token_id: str
+    # None for an external SSO subject, which has no account.
+    account_id: str | None
+    # Email, issuer, client and expiry are None only when the token cache entry did not hold them.
+    subject_email: str | None
+    subject_issuer: str | None
+    client_id: str | None
+    # None for a token with no grant: a device token.
+    grant_id: str | None
+    # The grant's scopes; for a token with no grant, its subject's.
+    scopes: frozenset[str]
+    # None means every workspace.
+    tenant_ids: frozenset[str] | None
+    expires_at: datetime | None
+
+
+class BearerVerifier(Protocol):
+    def verify(self, token: str, *, resource: str) -> VerifiedBearer:
+        """The bearer as the server at ``resource`` (a path or alias) sees it, or ``InvalidToken``."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class StoredGrant:
+    grant_id: str
+    resource: str
+    scopes: frozenset[str]
+    # None means every workspace.
+    tenant_id: str | None
+
+    @property
+    def tenant_ids(self) -> frozenset[str] | None:
+        return None if self.tenant_id is None else frozenset({self.tenant_id})
+
+
+@dataclass(frozen=True, slots=True)
+class StoredToken:
+    """A live token row and its live grant."""
+
+    token_id: str
+    # None when read from the token cache, which does not hold it.
+    prefix: str | None
+    # None for an external SSO subject.
+    account_id: str | None
+    # Email, issuer, client and expiry are None only when the token cache entry did not hold them.
+    subject_email: str | None
+    subject_issuer: str | None
+    client_id: str | None
+    expires_at: datetime | None
+    # None for a token with no grant: a device token.
+    grant: StoredGrant | None
+
+
+class TokenLookup(Protocol):
+    def find_live(self, token_hash: str) -> StoredToken | None:
+        """The live row stored under ``token_hash``; None when there is none or its grant has ended."""
+        ...
 
 
 class AuthorizationRedis(Protocol):
