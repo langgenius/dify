@@ -178,7 +178,7 @@ function TryAppContent({
                       className="flex-row-reverse"
                       loading={isRetrying}
                       aria-labelledby={retryLabelId}
-                      onClick={handleRetry}
+                      onClick={() => void handleRetry()}
                     >
                       <span id={retryLabelId}>
                         {isRetrying

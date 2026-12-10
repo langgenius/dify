@@ -107,7 +107,7 @@ export default function RemoveConnectionDialog({
             <AlertDialogCancelButton disabled={pending}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </AlertDialogCancelButton>
-            <AlertDialogConfirmButton loading={pending} onClick={confirm}>
+            <AlertDialogConfirmButton loading={pending} onClick={() => void confirm()}>
               {t(($) => $['endUser.disconnect'], { ns: 'app' })}
             </AlertDialogConfirmButton>
           </AlertDialogFooter>

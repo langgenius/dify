@@ -87,7 +87,7 @@ function MarketplaceSection({
                         !isInstalling &&
                           'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100',
                       )}
-                      onClick={() => onInstallPlugin(key)}
+                      onClick={() => void onInstallPlugin(key)}
                     >
                       <span id={installButtonLabelId}>
                         {isInstalling

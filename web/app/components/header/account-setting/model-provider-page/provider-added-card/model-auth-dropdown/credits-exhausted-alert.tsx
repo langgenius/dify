@@ -59,7 +59,7 @@ export default function CreditsExhaustedAlert({
                   <button
                     type="button"
                     className="border-0 bg-transparent p-0 text-start system-xs-medium text-text-accent"
-                    onClick={() => setPricing('open')}
+                    onClick={() => void setPricing('open')}
                   />
                 ) : (
                   <span />

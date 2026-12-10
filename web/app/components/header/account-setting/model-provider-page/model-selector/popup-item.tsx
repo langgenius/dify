@@ -134,7 +134,10 @@ function PopupItem({
             )}
           />
         </CollapsibleTrigger>
-        <Popover open={dropdownOpen} onOpenChange={handleDropdownOpenChange}>
+        <Popover
+          open={dropdownOpen}
+          onOpenChange={(nextOpen) => void handleDropdownOpenChange(nextOpen)}
+        >
           <PopoverTrigger
             disabled={!canOpenCredentialDropdown}
             render={

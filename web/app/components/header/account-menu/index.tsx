@@ -166,7 +166,7 @@ function MainNavMenuContent({ onLogout }: MainNavMenuContentProps) {
             trailing={<ExternalLinkIndicator />}
           />
         </MenuLinkItem>
-        <MenuItem className="px-3 py-1" onClick={() => setSettingsDestination('preferences')}>
+        <MenuItem className="px-3 py-1" onClick={() => void setSettingsDestination('preferences')}>
           <MenuItemContent
             iconClassName="i-ri-equalizer-2-line"
             label={t(($) => $['settings.preferences'], { ns: 'navigation' })}

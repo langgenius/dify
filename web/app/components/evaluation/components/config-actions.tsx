@@ -73,7 +73,7 @@ const EvaluationConfigActions = ({ resourceType, resourceId }: EvaluationResourc
         variant="primary"
         disabled={!isDirty || !isRunnable}
         loading={evaluationActions.isSaving}
-        onClick={handleSave}
+        onClick={() => void handleSave()}
       >
         {tCommon(($) => $['operation.save'])}
       </Button>

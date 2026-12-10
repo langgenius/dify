@@ -105,7 +105,7 @@ export default function ProviderConnectionsPage({ providerId }: { providerId: st
           />
         )}
         {list.hasNextPage && (
-          <Button loading={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>
+          <Button loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
             {t(($) => $['operation.viewMore'], { ns: 'common' })}
           </Button>
         )}

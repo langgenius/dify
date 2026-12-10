@@ -215,7 +215,7 @@ export const TransferOwnershipContent = () => {
             <Button
               disabled={code.length !== 6}
               variant="primary"
-              onClick={handleVerifyOriginEmail}
+              onClick={() => void handleVerifyOriginEmail()}
             >
               {t(($) => $['members.transferModal.continue'], { ns: 'workspaceMembers' })}
             </Button>

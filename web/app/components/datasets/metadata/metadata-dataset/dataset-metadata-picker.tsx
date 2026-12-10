@@ -150,7 +150,7 @@ export function DatasetMetadataPicker({
           </Combobox>
         ) : (
           <CreateContent
-            onSave={handleCreateMetadata}
+            onSave={(metadata) => void handleCreateMetadata(metadata)}
             hasBack
             onBack={resetPickerState}
             onClose={resetPickerState}

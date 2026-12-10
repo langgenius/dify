@@ -70,7 +70,7 @@ export default function AccountMenu({ showProfileError = true }: { showProfileEr
             <MenuItem
               closeOnClick={false}
               disabled={profile.isFetching}
-              onClick={() => profile.refetch()}
+              onClick={() => void profile.refetch()}
             >
               {t(($) => $['operation.retry'], { ns: 'common' })}
             </MenuItem>
