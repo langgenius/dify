@@ -29,6 +29,34 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _release_scoped_read_transaction() -> None:
+    """End the thread-scoped session's read transaction before the agent streams.
+
+    Resolving the strategy and building parameters and credentials reads tool providers
+    through the thread-scoped ``db.session``. SQLAlchemy keeps the transaction it began
+    for those reads open until commit or rollback, so without this the connection stays
+    ``idle in transaction`` for the whole agent stream, which can last many minutes.
+
+    A session with pending changes is left alone: their fate belongs to whoever made
+    them. ``db.session()`` returns the real session because ``scoped_session`` does not
+    proxy ``in_transaction()``.
+
+    Precondition: called on the thread that built the node's parameters, after the last
+    read the node needs before invoking the strategy.
+    Postcondition: if the scoped session had no pending ``new``/``dirty``/``deleted``
+    objects, it has no open transaction and its connection is back in the pool; objects
+    it loaded are expired and reload on next access. Otherwise nothing changes.
+    Failure: errors from ``rollback()`` propagate unchanged.
+    """
+    from extensions.ext_database import db
+
+    session = db.session()
+    if session.new or session.dirty or session.deleted:
+        return
+    if session.in_transaction():
+        session.rollback()
+
+
 class AgentNode(Node[AgentNodeData]):
     node_type = BuiltinNodeTypes.AGENT
 
@@ -156,6 +184,7 @@ class AgentNode(Node[AgentNodeData]):
                     exc_info=True,
                 )
         credentials = self._runtime_support.build_credentials(parameters=parameters)
+        _release_scoped_read_transaction()
 
         conversation_id = get_system_text(self.runtime_state.variable_pool, SystemVariableKey.CONVERSATION_ID)
 

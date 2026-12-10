@@ -101,6 +101,17 @@ def _is_uuid(value: str) -> bool:
 
 
 def get_user_tenant[**P, R](view_func: Callable[P, R]) -> Callable[P, R]:
+    """Inject the request's tenant and end user into the wrapped plugin view.
+
+    Precondition: the request JSON carries ``tenant_id`` and optionally ``user_id``.
+    Postcondition: the view receives ``tenant_model`` (detached, fully loaded) and
+    ``user_model``. Both lookups use short sessions that are closed before the view
+    runs, so the view starts with no open transaction from this decorator; plugin
+    views may stream for a long time.
+    Failure: raises ``pydantic.ValidationError`` for a malformed payload, and
+    ``ValueError`` when ``tenant_id`` is empty or the tenant does not exist.
+    """
+
     @wraps(view_func)
     def decorated_view(*args: P.args, **kwargs: P.kwargs) -> R:
         payload = TenantUserPayload.model_validate(request.get_json(silent=True) or {})
@@ -114,7 +125,8 @@ def get_user_tenant[**P, R](view_func: Callable[P, R]) -> Callable[P, R]:
         if not user_id:
             user_id = DEFAULT_END_USER_SESSION_ID
 
-        tenant_model = db.session.get(Tenant, tenant_id)
+        with sessionmaker(db.engine, expire_on_commit=False).begin() as session:
+            tenant_model = session.get(Tenant, tenant_id)
 
         if not tenant_model:
             raise ValueError("tenant not found")
