@@ -332,9 +332,19 @@ it('shows pause provenance and allows resuming a failed initial deployment', asy
   )
   const screen = await render(content(row))
   await expect.element(page.getByRole('button', { name: 'Resume', exact: true })).toBeEnabled()
-  await page.getByRole('button', { name: 'Paused', exact: true }).click()
-  await expect.element(page.getByText(/Paused by Minco ·/)).toBeVisible()
-  await page.getByRole('button', { name: 'Paused', exact: true }).click()
+  const paused = page.getByRole('button', { name: 'Paused', exact: true })
+  const provenance = page.getByRole('dialog', { name: 'Paused', exact: true })
+  paused.element().focus()
+  await userEvent.keyboard('{Enter}')
+  await expect.element(provenance).toBeVisible()
+  await expect.element(provenance).toMatchTextContent(/Paused by Minco ·/)
+  await expect.element(provenance).toHaveFocus()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(provenance).not.toBeInTheDocument()
+  await expect.element(paused).toHaveFocus()
+  await paused.click()
+  await expect.element(provenance).toBeVisible()
+  await paused.click()
   await screen.rerender(
     content({
       ...row,
