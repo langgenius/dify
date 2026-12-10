@@ -84,7 +84,11 @@ class JSONSpanExporter(SpanExporter):
     ) -> None:
         self._url = f"{inner_api_url.rstrip('/')}/inner/api/agent/tracing/batches"
         self._headers = {"X-Inner-Api-Key": inner_api_key}
-        self._client = client or httpx.Client(timeout=2.0, trust_env=False)
+        self._client = client or httpx.Client(
+            timeout=2.0,
+            limits=httpx.Limits(max_keepalive_connections=2, keepalive_expiry=5.0),
+            trust_env=False,
+        )
         self._owns_client = client is None
         self._max_attempts = max(1, max_attempts)
         self._retry_delay_seconds = retry_delay_seconds

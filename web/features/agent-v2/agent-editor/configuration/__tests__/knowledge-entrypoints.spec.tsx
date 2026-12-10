@@ -26,6 +26,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'agent.byAgentId.difyctlPat.get': async () => ({ enabled: false }),
       'workspaces.current.tools.api.get': emptyToolList,
       'datasets.get': async () => ({
         data: [createDatasetFixture()],

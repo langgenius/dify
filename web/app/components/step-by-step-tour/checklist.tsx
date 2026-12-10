@@ -15,7 +15,7 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMergedRefs } from '@langgenius/dify-ui/use-merged-refs'
-import { createContext, use, useEffect, useId, useRef } from 'react'
+import { createContext, use, useEffect, useId, useMemo, useRef } from 'react'
 import { waitForAccessibleElement } from './wait-for-accessible-element'
 
 type TourChecklistContextValue = {
@@ -42,6 +42,10 @@ export function TourChecklist({ open, onOpenChange, children }: TourChecklistPro
   const popupRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const titleId = useId()
+  const contextValue = useMemo(
+    () => ({ popupRef, titleId, triggerRef }),
+    [popupRef, titleId, triggerRef],
+  )
 
   return (
     <Dialog
@@ -65,9 +69,7 @@ export function TourChecklist({ open, onOpenChange, children }: TourChecklistPro
         if (reason === 'trigger-press' || escapedFromChecklist || tabbedOut) onOpenChange(false)
       }}
     >
-      <TourChecklistContext value={{ popupRef, titleId, triggerRef }}>
-        {children}
-      </TourChecklistContext>
+      <TourChecklistContext value={contextValue}>{children}</TourChecklistContext>
     </Dialog>
   )
 }

@@ -25,6 +25,7 @@ import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import AppIcon from '@/app/components/base/app-icon'
+import { CardStatus } from '@/app/components/base/card-status'
 import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
 import { toast } from '@/app/notifications'
 import { getAgentACLCapabilities, getAgentDefaultSection } from '@/features/agent-v2/acl'
@@ -262,15 +263,9 @@ function AgentRosterItem({
         </div>
       </div>
       {isDraft && (
-        <div className="pointer-events-none absolute inset-e-0 top-[-0.5px] flex h-5 items-start overflow-hidden">
-          <div className="h-5 w-3 bg-background-section-burn [clip-path:polygon(0_0,100%_0,100%_100%)] rtl:-scale-x-100" />
-          <div
-            id={draftStatusId}
-            className="flex h-5 items-center bg-background-section-burn ps-0.5 pe-2 system-2xs-medium-uppercase text-text-tertiary"
-          >
-            {t(($) => $['roster.usageStatus.draft'], { ns: 'agentRoster' })}
-          </div>
-        </div>
+        <CardStatus id={draftStatusId}>
+          {t(($) => $['roster.usageStatus.draft'], { ns: 'agentRoster' })}
+        </CardStatus>
       )}
     </>
   )
@@ -442,7 +437,7 @@ export function AgentRosterList({
         aria-labelledby={ariaLabelledBy}
         aria-busy={isBusy}
         tabIndex={-1}
-        className="min-w-0 px-2 pt-2 pb-8 outline-hidden sm:px-8"
+        className="min-w-0 grow px-2 pt-2 pb-8 outline-hidden sm:px-8"
       >
         {state.status === 'pending' && <AgentRosterSkeleton showTagPlaceholder />}
         {state.status === 'error' && (

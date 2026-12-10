@@ -3,18 +3,18 @@
 The platform is its own OAuth 2.1 authorization server for MCP clients (PKCE S256, client ID
 metadata documents and dynamic registration, resource-bound tokens) and also mints personal
 tokens. Every bearer is a ``dfok_`` row in ``oauth_access_tokens`` linked to one connection
-(``KnowledgeAgentGrant``): one account, one workspace, the knowledge bases chosen for it. Effective
+(``OAuthGrant``): one account, one workspace, the knowledge bases chosen for it. Effective
 access is re-evaluated on every request: account, membership, the workspace switch, the
 knowledge bases' own switches and the member's current permissions.
 
 ``KnowledgeAgentAccessService`` is the facade the MCP endpoints use; the console reaches the connection
 and consent modules through its own use cases. The work lives in:
 
-- ``clients``: the client registry (dynamic registration, metadata documents);
-- ``authorization``: the authorization server (consent, codes, token endpoint, revocation);
+- ``services.authorization_server``: clients, consent, codes, the token endpoint, grants and tokens;
+- ``profile``: what the authorization server needs to know about the knowledge endpoint;
 - ``authentication``: bearer authentication for the MCP endpoint;
 - ``grants``: connection management for the Console;
-- ``tokens`` and ``policy``: the rows behind a connection and what it may reach right now.
+- ``policy``: what a connection may reach right now.
 """
 
 from __future__ import annotations
@@ -24,29 +24,30 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from services.knowledge_agent import authorization
+from services.authorization_server import authorization
+from services.authorization_server.contracts import (
+    AuthorizationRedis,
+    AuthorizationUrls,
+    ClientMetadataFetcher,
+    Clock,
+    utcnow,
+)
 from services.knowledge_agent.authentication import KnowledgeAgentBearerAuthentication
 from services.knowledge_agent.components import build_knowledge_agent_components
 from services.knowledge_agent.contracts import (
     AUDIT_GRANT_CREATED,
     AUDIT_GRANT_REVOKED,
-    ClientMetadataFetcher,
-    Clock,
-    KnowledgeAgentAccessError,
     KnowledgeAgentAuthFailure,
     KnowledgeAgentPrincipal,
-    KnowledgeAgentRedis,
     KnowledgeAgentSpacePort,
-    utcnow,
 )
 from services.knowledge_agent.grants import TOKEN_HINT_LENGTH
-from services.knowledge_fs.agent_access.contracts import AgentUrls
+from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 
 __all__ = [
     "AUDIT_GRANT_CREATED",
     "AUDIT_GRANT_REVOKED",
     "TOKEN_HINT_LENGTH",
-    "KnowledgeAgentAccessError",
     "KnowledgeAgentAccessService",
     "KnowledgeAgentAuthFailure",
     "KnowledgeAgentPrincipal",
@@ -62,7 +63,7 @@ class KnowledgeAgentAccessService:
         *,
         session_maker: sessionmaker[Session],
         bearer_session: Callable[[], Session],
-        redis_client: KnowledgeAgentRedis,
+        redis_client: AuthorizationRedis,
         spaces: KnowledgeAgentSpacePort,
         fetch_client_metadata: ClientMetadataFetcher | None,
         enabled: Callable[[], bool],
@@ -90,14 +91,14 @@ class KnowledgeAgentAccessService:
     # -- Discovery ----------------------------------------------------------------------------
 
     @staticmethod
-    def protected_resource_metadata(urls: AgentUrls) -> dict[str, Any]:
+    def protected_resource_metadata(urls: AuthorizationUrls) -> dict[str, Any]:
         """RFC 9728 metadata for the knowledge MCP endpoint."""
-        return authorization.protected_resource_metadata(urls)
+        return authorization.protected_resource_metadata(KNOWLEDGE_RESOURCE, urls)
 
     @staticmethod
-    def authorization_server_metadata(urls: AgentUrls) -> dict[str, Any]:
+    def authorization_server_metadata(urls: AuthorizationUrls) -> dict[str, Any]:
         """RFC 8414 metadata: PKCE S256 only, public clients, metadata documents and registration."""
-        return authorization.authorization_server_metadata(urls)
+        return authorization.authorization_server_metadata(KNOWLEDGE_RESOURCE, urls)
 
     def require_enabled(self) -> None:
         """Raise the 404 access error when this deployment does not offer agent connections."""
@@ -109,7 +110,7 @@ class KnowledgeAgentAccessService:
         """Dynamic client registration (RFC 7591), rate limited per caller address and deployment-wide."""
         return self._clients.register(body, ip_address=ip_address)
 
-    def exchange_token(self, form: dict[str, Any], urls: AgentUrls) -> dict[str, Any]:
+    def exchange_token(self, form: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any]:
         """The token endpoint: authorization-code redemption and refresh-token rotation."""
         return self._authorization.exchange_token(form, urls)
 

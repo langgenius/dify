@@ -20,7 +20,7 @@ it('keeps each tool’s request and response paired through keyboard disclosure 
   })
   const screen = await renderChat(
     <>
-      <button>Before tools</button>
+      <button type="button">Before tools</button>
       <Thought thought={thought} isFinished={false} />
     </>,
   )
@@ -47,7 +47,7 @@ it('keeps each tool’s request and response paired through keyboard disclosure 
   await expect.element(screen.getByText('Response', { exact: true }).last()).toBeVisible()
   await screen.rerender(
     <>
-      <button>Before tools</button>
+      <button type="button">Before tools</button>
       <Thought
         thought={{
           ...thought,

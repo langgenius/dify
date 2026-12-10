@@ -4,17 +4,13 @@ import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore
 import type { AppListCreationDialog } from './app-list-creation-modals'
 import type { AppListQuery } from './queries'
 import type { AppListUrlQuery } from './query-params'
-import { cn } from '@langgenius/dify-ui/cn'
-import { FileDrop } from '@langgenius/dify-ui/file-drop'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue } from 'jotai'
 import dynamic from 'next/dynamic'
 import { throttle, useQueryStates } from 'nuqs'
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
-import { pageFileDropClassName } from '@/app/components/base/page-file-drop'
-import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
+import { AppImportFileDrop } from '@/features/app-creation/app-import-file-drop'
 import { useDifyBuilderAvailability } from '@/features/dify-builder/use-enabled'
 import { CheckResultToast } from '@/hooks/use-pay'
 import { hasPermission } from '@/utils/permission'
@@ -78,7 +74,6 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
     ? { type: 'dsl', ...dslImport }
     : creationQuery.create && { type: creationQuery.create }
   const canCreateApp = hasPermission(workspacePermissionKeys, 'app.create_and_management')
-  const { t } = useTranslation(['app', 'datasetCreation'])
   const hasActiveFilters =
     category !== 'all' ||
     tagIDs.length > 0 ||
@@ -172,24 +167,10 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
         setUrlQuery(normalizedQuery, { history: 'replace', limitUrlUpdates: throttle(0) })
       }
     >
-      <FileDrop
-        accept=".yaml,.yml,.ifpkg"
+      <AppImportFileDrop
         disabled={!canCreateApp}
         onFileSelect={(file) => setDSLImport({ droppedFile: file })}
-        onFilesReject={(rejections) => {
-          toast.error(
-            rejections.some(({ reason }) => reason === 'count')
-              ? t(($) => $['stepOne.uploader.validation.count'], { ns: 'datasetCreation' })
-              : t(($) => $['dslUploader.invalidFileType'], {
-                  ns: 'app',
-                  types: '.yaml, .yml, .ifpkg',
-                }),
-          )
-        }}
-        className={cn(
-          pageFileDropClassName,
-          'group/dsl-drop flex h-0 min-h-0 shrink-0 grow flex-col bg-background-body',
-        )}
+        className="flex h-0 min-h-0 shrink-0 grow flex-col bg-background-body"
       >
         <div
           ref={scrollViewportRef}
@@ -242,13 +223,15 @@ export function List({ onCreateLearnDify, onTryLearnDify }: Props) {
           show={showTagManagementDialog}
           onClose={() => setShowTagManagementDialog(false)}
         />
-      </FileDrop>
+      </AppImportFileDrop>
 
       <AppListCreationModals
         canCreateApp={canCreateApp}
         defaultMode={creationQuery.mode ?? (category === 'all' ? 'advanced-chat' : category)}
         dialog={creationDialog}
-        onClose={closeCreationDialog}
+        onOpenChange={(open) => {
+          if (!open) closeCreationDialog()
+        }}
         onOpenBlank={openCreateBlankModal}
         onOpenTemplate={openCreateTemplateDialog}
       />

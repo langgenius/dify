@@ -1,7 +1,7 @@
 import { getCloudAnalyticsScope } from '../request-boundary'
 
 const baseRequest = {
-  cookieYesSiteKey: 'site-key',
+  cookieYesSiteKey: 'console-site-key',
   deploymentEdition: 'CLOUD',
   isProd: true,
   requestHost: 'cloud.dify.ai',
@@ -10,16 +10,16 @@ const baseRequest = {
 } as const
 
 describe('cloud analytics request boundary', () => {
-  it('enables first-party Cloud requests', () => {
+  it('identifies the configured Console host', () => {
     expect(getCloudAnalyticsScope(baseRequest)).toBe('console')
   })
 
-  it('enables the custom-event runtime on the configured Cloud Web App host', () => {
+  it('identifies the configured Web App host', () => {
     expect(getCloudAnalyticsScope({ ...baseRequest, requestHost: 'udify.app' })).toBe('webapp')
   })
 
   it.each([
-    { cookieYesSiteKey: '', reason: 'missing CookieYes configuration' },
+    { cookieYesSiteKey: '', reason: 'missing CookieYes site key' },
     { deploymentEdition: 'COMMUNITY' as const, reason: 'non-Cloud edition' },
     { isProd: false, reason: 'non-production environment' },
     { requestHost: 'another-app.example.com', reason: 'unconfigured published app host' },
@@ -27,6 +27,12 @@ describe('cloud analytics request boundary', () => {
     { webPrefix: undefined, reason: 'missing console origin' },
   ])('disables analytics for $reason', ({ reason: _reason, ...override }) => {
     expect(getCloudAnalyticsScope({ ...baseRequest, ...override })).toBeUndefined()
+  })
+
+  it('uses Console scope when both origins share a host', () => {
+    expect(
+      getCloudAnalyticsScope({ ...baseRequest, appWebUrl: 'https://cloud.dify.ai/apps' }),
+    ).toBe('console')
   })
 
   it('uses the first forwarded host and compares hosts case-insensitively', () => {

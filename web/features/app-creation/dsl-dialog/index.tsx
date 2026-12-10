@@ -1,6 +1,6 @@
 'use client'
 
-import type { AppMode } from '@dify/contracts/api/console/apps/types.gen'
+import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { RefObject } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
@@ -21,8 +21,9 @@ import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { matchesKeyboardEvent, useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { useQuery } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { Suspense, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { Uploader } from '@/features/dsl-import/uploader'
@@ -32,9 +33,7 @@ import DSLConfirmModal from '../dsl-version-confirm-dialog'
 import { useAppImport } from '../use-app-import'
 import { CreateFromDSLModalTab } from './types'
 
-type CreateFromDSLDialogProps = {
-  open: boolean
-  onClose: () => void
+type CreateFromDSLDialogProps = Pick<DialogProps, 'open' | 'onOpenChange'> & {
   /** Preselects a file dropped outside the dialog; read when the dialog content mounts. */
   droppedFile?: File
 }
@@ -45,36 +44,29 @@ type ImportFormValues = {
 
 const CREATE_FROM_DSL_HOTKEY = 'Mod+Enter' satisfies HotkeyChord
 
-function getImportedAppMode(mode?: string | null): AppMode | undefined {
-  switch (mode) {
-    case 'completion':
-    case 'workflow':
-    case 'chat':
-    case 'advanced-chat':
-    case 'agent-chat':
-    case 'agent':
-      return mode
-    default:
-      return undefined
-  }
-}
-
 export default function CreateFromDSLDialog({
   open,
-  onClose,
+  onOpenChange,
   droppedFile,
 }: CreateFromDSLDialogProps) {
   const appImport = useAppImport()
+  const actionsRef = useRef<DialogActions>(null)
   const browseButtonRef = useRef<HTMLButtonElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
 
   return (
     <Dialog
       open={open}
+      actionsRef={actionsRef}
       onOpenChange={(nextOpen, details) => {
-        if (nextOpen) return
-        if (appImport.isImporting) details.cancel()
-        else onClose()
+        if (!nextOpen && details.reason !== 'imperative-action' && appImport.isImporting) {
+          details.cancel()
+          return
+        }
+        onOpenChange?.(nextOpen, details)
+      }}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) appImport.discardPendingImport()
       }}
     >
       <DialogContent
@@ -94,13 +86,15 @@ export default function CreateFromDSLDialog({
           if (!event.repeat) formRef.current?.requestSubmit()
         }}
       >
-        <ImportSession
-          appImport={appImport}
-          browseButtonRef={browseButtonRef}
-          formRef={formRef}
-          droppedFile={droppedFile}
-          onClose={onClose}
-        />
+        <Suspense fallback={<LoadingPlaceholder className="py-10" />}>
+          <ImportSession
+            appImport={appImport}
+            browseButtonRef={browseButtonRef}
+            formRef={formRef}
+            droppedFile={droppedFile}
+            onCompleted={() => actionsRef.current?.close()}
+          />
+        </Suspense>
       </DialogContent>
     </Dialog>
   )
@@ -111,13 +105,13 @@ function ImportSession({
   browseButtonRef,
   formRef,
   droppedFile,
-  onClose,
+  onCompleted,
 }: {
   appImport: ReturnType<typeof useAppImport>
   browseButtonRef: RefObject<HTMLButtonElement | null>
   formRef: RefObject<HTMLFormElement | null>
   droppedFile?: File
-  onClose: () => void
+  onCompleted: () => void
 }) {
   const { t } = useTranslation(['app', 'common'])
   const formatForDisplay = useFormatForDisplay()
@@ -154,9 +148,9 @@ function ImportSession({
 
     await appImport.startImport(source, {
       onCompleted: (response) => {
-        const appMode = getImportedAppMode(response.app_mode)
-        if (appMode) trackCreateApp({ source: 'studio_upload', appMode })
-        onClose()
+        if (response.app_mode)
+          trackCreateApp({ source: 'studio_upload', appMode: response.app_mode })
+        onCompleted()
       },
     })
   }

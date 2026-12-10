@@ -1,5 +1,6 @@
 'use client'
 
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { AppType } from './app-type'
 import dynamic from 'next/dynamic'
 import { useDifyBuilderAvailability } from '@/features/dify-builder/use-enabled'
@@ -27,14 +28,14 @@ export function AppListCreationModals({
   canCreateApp,
   defaultMode,
   dialog,
-  onClose,
+  onOpenChange,
   onOpenBlank,
   onOpenTemplate,
 }: {
   canCreateApp: boolean
   defaultMode: AppType
   dialog: AppListCreationDialog
-  onClose: () => void
+  onOpenChange: DialogProps['onOpenChange']
   onOpenBlank: () => void
   onOpenTemplate: () => void
 }) {
@@ -48,7 +49,7 @@ export function AppListCreationModals({
         <BlankAppDialog
           open={dialog?.type === 'blank'}
           defaultMode={defaultMode}
-          onClose={onClose}
+          onOpenChange={onOpenChange}
           onCreateTemplate={onOpenTemplate}
         />
       ) : (
@@ -56,19 +57,19 @@ export function AppListCreationModals({
           <CreateAppModal
             open={dialog?.type === 'blank'}
             defaultAppMode={defaultMode}
-            onClose={onClose}
+            onOpenChange={onOpenChange}
             onCreateFromTemplate={onOpenTemplate}
           />
         )
       )}
       <CreateFromDSLDialog
         open={dialog?.type === 'dsl'}
-        onClose={onClose}
+        onOpenChange={onOpenChange}
         droppedFile={dialog?.type === 'dsl' ? dialog.droppedFile : undefined}
       />
       <CreateAppTemplateDialog
         open={dialog?.type === 'template'}
-        onClose={onClose}
+        onOpenChange={onOpenChange}
         onCreateFromBlank={isBuilderEnabled ? undefined : onOpenBlank}
       />
     </>
