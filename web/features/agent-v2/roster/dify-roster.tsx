@@ -4,11 +4,18 @@ import type { AgentPublicationCountsResponse } from '@dify/contracts/api/console
 import type { AgentRosterListState } from './components/agent-roster-list'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDebounce } from 'ahooks'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useQueryState, useQueryStates } from 'nuqs'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import {
+  AppImportFileDrop,
+  AppImportFileDropHint,
+} from '@/features/app-creation/app-import-file-drop'
+import CreateFromDSLDialog from '@/features/app-creation/dsl-dialog'
 import { TagManagementDialogContent } from '@/features/tag-management/tag-management-dialog'
 import { consoleQuery } from '@/service/console'
+import { useCanImportAgents } from '../permissions'
 import { AgentRosterList } from './components/agent-roster-list'
 import { RosterToolbar } from './components/roster-toolbar'
 import { buildDifyRosterQueryInput, difyRosterInfiniteOptions } from './queries'
@@ -33,7 +40,11 @@ const EMPTY_PUBLICATION_COUNTS: AgentPublicationCountsResponse = {
 }
 
 export function DifyRoster({ labelledBy }: { labelledBy: string }) {
+  const { t } = useTranslation(['agentRoster'])
   const queryClient = useQueryClient()
+  const canImport = useCanImportAgents()
+  // DSL import has no URL; it holds the file dropped on the roster, if any.
+  const [dslImport, setDSLImport] = useState<{ droppedFile?: File } | null>(null)
   const [filters, setFilters] = useQueryStates(rosterFilters)
   const { keyword, filter: rosterFilter, created_by_me: createdByMe, tag_ids: urlTagIds } = filters
   const allStatusRef = useRef<HTMLButtonElement>(null)
@@ -57,7 +68,7 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
   const [tagManagementDialog] = useState(() => createDialogHandle())
   const [sortBy] = useQueryState(rosterQueryParamNames.sortBy, rosterSortByQueryParser)
   const trimmedKeyword = keyword.trim()
-  const delayedKeyword = useDebounce(trimmedKeyword, { wait: 300 })
+  const delayedKeyword = useDebouncedValue(trimmedKeyword, 300)
   const debouncedKeyword = trimmedKeyword ? delayedKeyword : ''
   const resetRosterPagination = (input: ReturnType<typeof buildDifyRosterQueryInput>) => {
     queryClient.removeQueries({
@@ -133,39 +144,62 @@ export function DifyRoster({ labelledBy }: { labelledBy: string }) {
   const openTagManagement = () => tagManagementDialog.open(null)
 
   return (
-    <div
-      ref={scrollViewportRef}
-      className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
-    >
-      <div className="sticky top-0 z-10 shrink-0 bg-background-body px-2 pt-3.5 pb-2 sm:px-8">
-        <RosterToolbar
-          allStatusRef={allStatusRef}
-          publicationCounts={publicationCounts}
-          tagIds={tagIds}
-          onTagIdsChange={(nextIds) => {
-            resetRosterPagination(
-              buildDifyRosterQueryInput(1, {
-                keyword: debouncedKeyword,
-                tagIds: nextIds,
-                createdByMe,
-                filter: rosterFilter,
-                sortBy,
-              }),
-            )
-            void setFilters({ tag_ids: nextIds })
-          }}
-          onOpenTagManagement={openTagManagement}
-        />
-      </div>
+    <>
+      <AppImportFileDrop
+        disabled={!canImport}
+        onFileSelect={(file) => setDSLImport({ droppedFile: file })}
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        <div
+          ref={scrollViewportRef}
+          className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain"
+        >
+          <div className="sticky top-0 z-10 shrink-0 bg-background-body px-2 pt-3.5 pb-2 sm:px-8">
+            <RosterToolbar
+              allStatusRef={allStatusRef}
+              publicationCounts={publicationCounts}
+              tagIds={tagIds}
+              onTagIdsChange={(nextIds) => {
+                resetRosterPagination(
+                  buildDifyRosterQueryInput(1, {
+                    keyword: debouncedKeyword,
+                    tagIds: nextIds,
+                    createdByMe,
+                    filter: rosterFilter,
+                    sortBy,
+                  }),
+                )
+                void setFilters({ tag_ids: nextIds })
+              }}
+              onOpenTagManagement={openTagManagement}
+              onImportDSL={canImport ? () => setDSLImport({}) : undefined}
+            />
+          </div>
 
-      <AgentRosterList
-        aria-labelledby={labelledBy}
-        state={listState}
-        onOpenTagManagement={openTagManagement}
-      />
-      <Dialog handle={tagManagementDialog}>
-        <TagManagementDialogContent type="agent" />
-      </Dialog>
-    </div>
+          <AgentRosterList
+            aria-labelledby={labelledBy}
+            state={listState}
+            onOpenTagManagement={openTagManagement}
+          />
+          {canImport && rosterItems.length > 0 && (
+            <AppImportFileDropHint>
+              {t(($) => $['roster.dropDSLToCreateAgent'])}
+            </AppImportFileDropHint>
+          )}
+        </div>
+        <Dialog handle={tagManagementDialog}>
+          <TagManagementDialogContent type="agent" />
+        </Dialog>
+      </AppImportFileDrop>
+      {canImport && (
+        <CreateFromDSLDialog
+          open={dslImport !== null}
+          droppedFile={dslImport?.droppedFile}
+          onOpenChange={(open) => {
+            if (!open) setDSLImport(null)
+          }}
+        />
+      )}
+    </>
   )
 }

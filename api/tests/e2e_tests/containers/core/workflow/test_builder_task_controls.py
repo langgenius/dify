@@ -54,6 +54,7 @@ from services.dify_builder.repository import SqlDifyBuilderRepository
 from services.dify_builder.service import DifyBuilderService
 from services.dify_builder.task_controls import ExecutionFence, execution_scope
 from services.workflow_service import WorkflowService
+from tests.helpers.db_containers import DEFAULT_PGDATA_PATH, get_test_postgres_image
 from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
 
 
@@ -77,8 +78,10 @@ type Enqueued = tuple[str, Action, Actor, str]
 @pytest.fixture(scope="module")
 def task_postgres_engine() -> Iterator[Engine]:
     """A disposable PostgreSQL database; never read local application DB config."""
-    container = PostgresContainer("postgres:14-alpine").with_tmpfs_mount(
-        "/var/lib/postgresql/data", size="rw,size=256m"
+    container = (
+        PostgresContainer(get_test_postgres_image())
+        .with_env("PGDATA", DEFAULT_PGDATA_PATH)
+        .with_tmpfs_mount("/var/lib/postgresql/data", size="rw,size=256m")
     )
     # Match the migration witnesses: Docker Desktop's empty HostPort mapping
     # can accept and reset TCP connections. Bind an OS-selected host port.

@@ -1,5 +1,6 @@
 'use client'
 
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { RefObject } from 'react'
 import type { AppType } from '@/app/components/apps/app-type'
 import { Button } from '@langgenius/dify-ui/button'
@@ -34,9 +35,9 @@ type BlankAppFormProps = {
 
 export default function BlankAppDialog({
   open,
-  onClose,
+  onOpenChange,
   ...formProps
-}: BlankAppFormProps & { open: boolean; onClose: () => void }) {
+}: BlankAppFormProps & Pick<DialogProps, 'open' | 'onOpenChange'>) {
   const nameInputRef = useRef<HTMLInputElement>(null)
   const loadingRef = useRef(false)
 
@@ -44,9 +45,11 @@ export default function BlankAppDialog({
     <Dialog
       open={open}
       onOpenChange={(nextOpen, details) => {
-        if (nextOpen) return
-        if (loadingRef.current) details.cancel()
-        else onClose()
+        if (!nextOpen && details.reason !== 'imperative-action' && loadingRef.current) {
+          details.cancel()
+          return
+        }
+        onOpenChange?.(nextOpen, details)
       }}
     >
       <DialogContent initialFocus={nameInputRef}>

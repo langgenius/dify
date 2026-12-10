@@ -289,6 +289,8 @@
   "structOutput.structuredTip": "Strukturlaşdırılmış çıxışlar modelin həmişə təqdim etdiyiniz JSON sxeminə uyğun cavablar yaratmasını təmin edən funksiyadır",
   "studio.allApps": "Bütün tətbiqlər",
   "studio.filters.creators": "Yaradanlar",
+  "studio.filters.publishStatus": "Dərc statusu",
+  "studio.filters.publishStatusScope": "Yalnızca iş axınları və chatflow üçün",
   "studio.filters.reset": "Sıfırla",
   "studio.filters.searchCreators": "Yaradanı axtarın...",
   "studio.filters.types": "Növlər",
@@ -433,6 +435,6 @@
   "types.all": "Hamısı",
   "types.chatbot": "Çatbot",
   "types.completion": "Tamamlama",
-  "types.evaluationWorkflow": "Qiymətləndirmə iş axını",
+  "types.evaluationWorkflow": "Fərdi qiymətləndirici",
   "types.workflow": "İş axını"
 }

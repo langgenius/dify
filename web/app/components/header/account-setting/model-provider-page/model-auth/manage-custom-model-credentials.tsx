@@ -1,4 +1,4 @@
-import type { ComponentPropsWithRef } from 'react'
+import type { ComponentProps } from 'react'
 import type {
   CustomConfigurationModelFixedFields,
   ModelProvider,
@@ -31,7 +31,7 @@ const ManageCustomModelCredentials = ({
   const noModels = !customModels.length
 
   const renderTrigger = useCallback(
-    (open: boolean, triggerProps: ComponentPropsWithRef<'button'>) => {
+    (open: boolean, triggerProps: ComponentProps<'button'>) => {
       const Item = (
         <Button
           {...triggerProps}

@@ -290,6 +290,8 @@
   "structOutput.structuredTip": "Saídas Estruturadas é um recurso que garante que o modelo sempre gerará respostas que seguem o seu Esquema JSON fornecido.",
   "studio.allApps": "Todos os apps",
   "studio.filters.creators": "Criadores",
+  "studio.filters.publishStatus": "Status de publicação",
+  "studio.filters.publishStatusScope": "Apenas para fluxos de trabalho e chatflows",
   "studio.filters.reset": "Redefinir",
   "studio.filters.searchCreators": "Pesquisar criador...",
   "studio.filters.types": "Tipos",
@@ -434,6 +436,6 @@
   "types.all": "Todos",
   "types.chatbot": "Chatbot",
   "types.completion": "Conclusão",
-  "types.evaluationWorkflow": "Fluxo de avaliação",
+  "types.evaluationWorkflow": "Avaliador personalizado",
   "types.workflow": "Fluxo de trabalho"
 }

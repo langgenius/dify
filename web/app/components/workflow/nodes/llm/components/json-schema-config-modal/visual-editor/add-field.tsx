@@ -1,7 +1,5 @@
 import { Button } from '@langgenius/dify-ui/button'
-import { RiAddCircleFill } from '@remixicon/react'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMittContext } from './mitt-context'
 import { useVisualEditorStore } from './store'
@@ -27,11 +25,11 @@ const AddField = () => {
         className="flex items-center"
         onClick={handleAddField}
       >
-        <RiAddCircleFill className="size-3.5" />
+        <span aria-hidden="true" className="i-ri-add-circle-fill size-3.5" />
         <span>{t(($) => $['nodes.llm.jsonSchema.addField'], { ns: 'workflowModels' })}</span>
       </Button>
     </div>
   )
 }
 
-export default React.memo(AddField)
+export default memo(AddField)

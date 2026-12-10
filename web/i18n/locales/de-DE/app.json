@@ -289,6 +289,8 @@
   "structOutput.structuredTip": "Strukturierte Ausgaben ist eine Funktion, die sicherstellt, dass das Modell immer Antworten generiert, die Ihrem bereitgestellten JSON-Schema entsprechen.",
   "studio.allApps": "Alle Apps",
   "studio.filters.creators": "Ersteller",
+  "studio.filters.publishStatus": "Veröffentlichungsstatus",
+  "studio.filters.publishStatusScope": "Nur für Workflows und Chatflows",
   "studio.filters.reset": "Zurücksetzen",
   "studio.filters.searchCreators": "Suchersteller...",
   "studio.filters.types": "Typen",
@@ -433,6 +435,6 @@
   "types.all": "Alle",
   "types.chatbot": "Chatbot",
   "types.completion": "Vervollständigung",
-  "types.evaluationWorkflow": "Evaluierungs-Workflow",
+  "types.evaluationWorkflow": "Benutzerdefinierter Evaluator",
   "types.workflow": "Arbeitsablauf"
 }

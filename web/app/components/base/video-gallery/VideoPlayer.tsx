@@ -1,4 +1,5 @@
-import * as React from 'react'
+import type { KeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import styles from './VideoPlayer.module.css'
@@ -82,7 +83,7 @@ const FullscreenIcon = () => (
   </svg>
 )
 
-const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
+const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
   const { t } = useTranslation(['common'])
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
@@ -96,7 +97,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
   const progressRef = useRef<HTMLDivElement>(null)
   const volumeRef = useRef<HTMLDivElement>(null)
   const volumeDragCleanupRef = useRef<(() => void) | null>(null)
-  const controlsTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  const controlsTimeout = useTimeout()
   const [isSmallSize, setIsSmallSize] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const playPauseLabel = t(($) => $[isPlaying ? 'operation.pause' : 'operation.play'], {
@@ -136,17 +137,14 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
 
   useEffect(() => {
     return () => {
-      if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current)
       volumeDragCleanupRef.current?.()
     }
   }, [])
 
   const showControls = useCallback(() => {
     setIsControlsVisible(true)
-    if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current)
-
-    controlsTimeoutRef.current = setTimeout(() => setIsControlsVisible(false), 3000)
-  }, [])
+    controlsTimeout.start(3000, () => setIsControlsVisible(false))
+  }, [controlsTimeout])
 
   const togglePlayPause = useCallback(() => {
     const video = videoRef.current
@@ -208,7 +206,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
   )
 
   const handleMouseMove = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
+    (e: ReactMouseEvent<HTMLDivElement>) => {
       updateVideoProgress(e.clientX)
     },
     [updateVideoProgress],
@@ -219,7 +217,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
   }, [isDragging])
 
   const handleProgressClick = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
+    (e: ReactMouseEvent<HTMLDivElement>) => {
       e.preventDefault()
       updateVideoProgress(e.clientX, true)
     },
@@ -227,7 +225,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
   )
 
   const handleMouseDown = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
+    (e: ReactMouseEvent<HTMLDivElement>) => {
       e.preventDefault()
       setIsDragging(true)
       updateVideoProgress(e.clientX, true)
@@ -268,7 +266,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
     return () => window.removeEventListener('resize', checkSize)
   }, [checkSize])
 
-  const handleVolumeChange = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+  const handleVolumeChange = useCallback((e: ReactMouseEvent<HTMLDivElement>) => {
     const volumeBar = volumeRef.current
     const video = videoRef.current
     /* v8 ignore next -- defensive check for ref availability during drag/click lifecycle transitions. @preserve */
@@ -293,7 +291,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
   }, [])
 
   const handleProgressKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLDivElement>) => {
+    (e: KeyboardEvent<HTMLDivElement>) => {
       const video = videoRef.current
       const maxDuration = video && Number.isFinite(video.duration) ? video.duration : duration
       switch (e.key) {
@@ -335,7 +333,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
   )
 
   const handleVolumeKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLDivElement>) => {
+    (e: KeyboardEvent<HTMLDivElement>) => {
       const video = videoRef.current
       let nextVolume: number | null = null
       switch (e.key) {
@@ -462,7 +460,7 @@ const VideoPlayer: React.FC<VideoPlayerProps> = ({ src, srcs }) => {
                       volumeDragCleanupRef.current?.()
                       handleVolumeChange(e)
                       const handleMouseMove = (e: MouseEvent) =>
-                        handleVolumeChange(e as unknown as React.MouseEvent<HTMLDivElement>)
+                        handleVolumeChange(e as unknown as ReactMouseEvent<HTMLDivElement>)
                       const handleMouseUp = () => {
                         document.removeEventListener('mousemove', handleMouseMove)
                         document.removeEventListener('mouseup', handleMouseUp)

@@ -1,6 +1,6 @@
 'use client'
 
-import type { ComponentPropsWithRef } from 'react'
+import type { ComponentProps } from 'react'
 import type { ToolSettingTarget } from '../types'
 import type {
   AgentProviderTool,
@@ -109,7 +109,7 @@ function UnauthorizedCredentialStatus({
     [credentials, onCredentialChange, tool.credentialType],
   )
   const renderTrigger = useCallback(
-    (open: boolean, triggerProps: ComponentPropsWithRef<'button'>) => (
+    (open: boolean, triggerProps: ComponentProps<'button'>) => (
       <Button
         {...triggerProps}
         variant="secondary"

@@ -12,19 +12,16 @@ import AddCustomModel from '../add-custom-model'
 const requests = vi.hoisted(() => ({ activate: vi.fn() }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.modelProviders.byProvider.models.credentials.switch.post':
+        requests.activate,
       'workspaces.current.modelProviders.byProvider.models.credentials.get': () => ({
         credentials: {},
         available_credentials: [credential],
       }),
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.modelProviders.byProvider.models.credentials.switch.post':
-        requests.activate,
     }),
   }
 })

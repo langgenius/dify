@@ -289,6 +289,8 @@
   "structOutput.structuredTip": "結構化輸出是一項功能，確保模型始終生成符合您提供的 JSON 架構的響應。",
   "studio.allApps": "所有應用",
   "studio.filters.creators": "建立者",
+  "studio.filters.publishStatus": "發佈狀態",
+  "studio.filters.publishStatusScope": "僅適用於工作流與 Chatflow 應用",
   "studio.filters.reset": "重設",
   "studio.filters.searchCreators": "搜尋創作者...",
   "studio.filters.types": "類型",
@@ -433,6 +435,6 @@
   "types.all": "全部",
   "types.chatbot": "聊天助手",
   "types.completion": "文字生成",
-  "types.evaluationWorkflow": "評測工作流",
+  "types.evaluationWorkflow": "自訂評測器",
   "types.workflow": "工作流"
 }

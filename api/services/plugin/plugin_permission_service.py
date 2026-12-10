@@ -4,6 +4,13 @@ from sqlalchemy.orm import Session
 from models.account import TenantPluginDebugPermission, TenantPluginInstallPermission, TenantPluginPermission
 
 
+def may_install_plugins(permission: TenantPluginInstallPermission, *, is_admin_or_owner: bool) -> bool:
+    """Return whether the workspace installation policy permits this admitted member."""
+    return permission == TenantPluginInstallPermission.EVERYONE or (
+        permission == TenantPluginInstallPermission.ADMINS and is_admin_or_owner
+    )
+
+
 class PluginPermissionService:
     @staticmethod
     def get_permission(tenant_id: str, *, session: Session) -> TenantPluginPermission | None:

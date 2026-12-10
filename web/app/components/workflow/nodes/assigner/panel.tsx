@@ -1,9 +1,7 @@
-import type { FC } from 'react'
 import type { AssignerNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiAddLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import VarList from './components/var-list'
 import { useHandleAddOperationItem } from './hooks'
@@ -11,7 +9,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.assigner'
 
-const Panel: FC<NodePanelProps<AssignerNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<AssignerNodeType>) => {
   const { t } = useTranslation(['common', 'workflowLogic'])
   const handleAddOperationItem = useHandleAddOperationItem()
   const {
@@ -44,7 +42,7 @@ const Panel: FC<NodePanelProps<AssignerNodeType>> = ({ id, data }) => {
             disabled={readOnly}
             onClick={handleAddOperation}
           >
-            <RiAddLine aria-hidden="true" className="size-4 shrink-0 text-text-tertiary" />
+            <span aria-hidden="true" className="i-ri-add-line size-4 shrink-0 text-text-tertiary" />
           </IconButton>
         </div>
         <VarList
@@ -67,4 +65,4 @@ const Panel: FC<NodePanelProps<AssignerNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

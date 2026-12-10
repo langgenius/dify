@@ -634,6 +634,14 @@ const zNodeOutputNotDeclaredError = /* @__PURE__ */ (() =>
     }),
   ))()
 
+const zConflictError = /* @__PURE__ */ (() =>
+  zErrorResponse.and(
+    z.object({
+      code: z.literal('conflict'),
+      status: z.literal(409),
+    }),
+  ))()
+
 const zSecretVariableResetUnsupportedError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -1494,7 +1502,10 @@ export const delete12Errors = { app_not_found: { status: 404, data: zAppNotFound
 
 export const get90Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 
-export const patch2Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
+export const patch2Errors = {
+  app_not_found: { status: 404, data: zAppNotFoundError },
+  conflict: { status: 409, data: zConflictError },
+}
 
 export const delete13Errors = { app_not_found: { status: 404, data: zAppNotFoundError } }
 

@@ -67,7 +67,7 @@ function AgentPromptPlaceholder({ insertLabel, text }: { insertLabel: string; te
   return (
     <span className="flex items-center gap-0.5 system-sm-regular whitespace-nowrap text-components-input-text-placeholder">
       <span>{text}</span>
-      <Kbd className="text-text-placeholder">/</Kbd>
+      <Kbd>/</Kbd>
       <span className="underline decoration-dotted underline-offset-2">{insertLabel}</span>
     </span>
   )

@@ -2,10 +2,10 @@
 
 import type { AutocompleteChangeEventDetails } from '@langgenius/dify-ui/autocomplete'
 import type { KeyboardEvent, ReactNode, RefObject } from 'react'
-import type { Plugin } from '../plugins/types'
 import type { ActionItem, SearchResult } from './actions/types'
 import type { GotoAnythingOption, ScopeSelection, SearchScope } from './command-options'
 import type { EmptyStateProps } from './components/empty-state'
+import type { Plugin } from '@/app/components/plugins/types'
 import {
   Autocomplete,
   AutocompleteClear,

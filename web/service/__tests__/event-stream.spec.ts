@@ -1,14 +1,14 @@
-import type { StreamCallbacks, StreamRequest, StreamRequestOptions } from '../event-stream'
+import type { StreamCallbacks, StreamRequest, StreamRequestOptions } from '@/service/event-stream'
 import { ORPCError } from '@orpc/client'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from '@/app/notifications'
-import { consoleClient } from '../console'
-import { agentChatMessagesSender } from '../console-chat-messages'
-import { sendCompletionMessage } from '../debug'
-import { streamEvents, streamGeneratorEvents } from '../event-stream'
-import { webAppClient } from '../webapp'
-import { setWebAppAccessToken, setWebAppPassport } from '../webapp-auth'
-import { generateWorkflowStream } from '../workflow-generator'
+import { consoleClient } from '@/service/console'
+import { agentChatMessagesSender } from '@/service/console-chat-messages'
+import { sendCompletionMessage } from '@/service/debug'
+import { streamEvents, streamGeneratorEvents } from '@/service/event-stream'
+import { webAppClient } from '@/service/webapp'
+import { setWebAppAccessToken, setWebAppPassport } from '@/service/webapp-auth'
+import { generateWorkflowStream } from '@/service/workflow-generator'
 
 const refreshAccessTokenOrReLoginMock = vi.hoisted(() => vi.fn())
 

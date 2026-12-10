@@ -289,6 +289,8 @@
   "structOutput.structuredTip": "構造化出力は、モデルが常に指定された JSON スキーマに準拠した応答を生成することを保証する機能です。",
   "studio.allApps": "すべてのアプリ",
   "studio.filters.creators": "作成者",
+  "studio.filters.publishStatus": "公開ステータス",
+  "studio.filters.publishStatusScope": "ワークフローとチャットフローのみ",
   "studio.filters.reset": "リセット",
   "studio.filters.searchCreators": "クリエイターを検索...",
   "studio.filters.types": "種類",
@@ -433,6 +435,6 @@
   "types.all": "全て",
   "types.chatbot": "チャットボット",
   "types.completion": "テキスト生成",
-  "types.evaluationWorkflow": "評価ワークフロー",
+  "types.evaluationWorkflow": "カスタム評価器",
   "types.workflow": "ワークフロー"
 }
