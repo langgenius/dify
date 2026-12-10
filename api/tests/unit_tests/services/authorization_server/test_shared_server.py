@@ -109,9 +109,9 @@ def test_the_server_document_covers_the_resources_that_are_on(
         "notes:read",
         "notes:write",
     ]
-    assert server["token_endpoint"] == "https://dify.test/mcp/knowledge/oauth/token"
-    assert server["registration_endpoint"] == "https://dify.test/mcp/knowledge/oauth/register"
-    assert server["revocation_endpoint"] == "https://dify.test/mcp/knowledge/oauth/revoke"
+    assert server["token_endpoint"] == "https://dify.test/openapi/v1/oauth/token"
+    assert server["registration_endpoint"] == "https://dify.test/openapi/v1/oauth/register"
+    assert server["revocation_endpoint"] == "https://dify.test/openapi/v1/oauth/revoke"
 
     client_id = register(world)
     code = _notes_code(world, client_id)

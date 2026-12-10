@@ -15,9 +15,12 @@ from services.knowledge_agent.contracts import AUDIT_GRANT_CREATED, AUDIT_GRANT_
 from services.knowledge_agent.oauth import TOKEN_ROW_CLIENT_ID
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 
+# Where the knowledge server was first served. Saved clients still use it, and the root discovery document names it.
+KNOWLEDGE_ORIGINAL_PATH = "/mcp/knowledge"
+
 KNOWLEDGE_RESOURCE = ResourceSpec(
     path="/openapi/v1/mcp/knowledge",
-    aliases=("/mcp/knowledge",),
+    aliases=(KNOWLEDGE_ORIGINAL_PATH,),
     name="Dify Knowledge",
     scopes=(Scope.KNOWLEDGE_READ.value,),
     default_scope=Scope.KNOWLEDGE_READ.value,

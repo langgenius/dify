@@ -1,6 +1,7 @@
 """OAuth endpoints every MCP server of this deployment shares: register, token and revoke.
 
-They keep the knowledge server's original paths (`/mcp/knowledge/oauth/...`), which registered clients have saved.
+Each is served at `/openapi/v1/oauth/...` and at the knowledge server's original path
+(`/mcp/knowledge/oauth/...`), which registered clients have saved.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from urllib.parse import parse_qsl
 from flask import Response, request
 from flask_restx import Resource
 
-from controllers.mcp import mcp_ns
+from controllers.mcp import api, mcp_ns, shared_bp
 from controllers.mcp._http import BodyTooLargeError, json_response, read_body, too_large
 from libs.helper import extract_remote_ip
 from services.authorization_server.contracts import AccessError
@@ -68,6 +69,9 @@ class McpOAuthRegisterApi(Resource):
             )
 
 
+shared_bp.add_url_rule("/oauth/register", view_func=McpOAuthRegisterApi.as_view("oauth_register", api))
+
+
 @mcp_ns.route("/knowledge/oauth/token")
 class McpOAuthTokenApi(Resource):
     @mcp_ns.doc("mcp_oauth_token")
@@ -80,6 +84,9 @@ class McpOAuthTokenApi(Resource):
         return json_response(tokens, 200, {"Pragma": "no-cache"})
 
 
+shared_bp.add_url_rule("/oauth/token", view_func=McpOAuthTokenApi.as_view("oauth_token", api))
+
+
 @mcp_ns.route("/knowledge/oauth/revoke")
 class McpOAuthRevokeApi(Resource):
     @mcp_ns.doc("mcp_oauth_revoke")
@@ -90,3 +97,6 @@ class McpOAuthRevokeApi(Resource):
         except OAuthError as exc:
             return _oauth_error(exc)
         return Response("", status=200)
+
+
+shared_bp.add_url_rule("/oauth/revoke", view_func=McpOAuthRevokeApi.as_view("oauth_revoke", api))

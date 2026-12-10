@@ -8,21 +8,18 @@ from typing import TYPE_CHECKING
 
 import pytest
 from flask import Flask, Response
-from flask.testing import FlaskClient
 from sqlalchemy import event
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.middleware.proxy_fix import ProxyFix
-from werkzeug.test import EnvironBuilder, TestResponse
+from werkzeug.test import EnvironBuilder
 
 import controllers.mcp.knowledge_agent as module
-from controllers import well_known
 from controllers.mcp import oauth
 from controllers.mcp._http import MAX_BODY
 from services.authorization_server.clients import DCR_RATE_WINDOW_SECONDS
 from services.authorization_server.contracts import AccessError, AuthorizationUrls
 from services.authorization_server.oauth import OAuthError
 from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
-from services.mcp_authorization import build_authorization_server
 from tests.helpers.unit.knowledge_agent import (
     SETTINGS,
     FakeKnowledgeFacade,
@@ -179,38 +176,7 @@ def test_token_errors_use_the_oauth_error_shape(app: Flask, service: StubService
     }
     form, urls = service.exchanges[0]
     assert form == {"grant_type": "authorization_code", "code": "x", "client_id": "y"}
-    assert urls.token == "https://dify.test/mcp/knowledge/oauth/token"
-
-
-@pytest.fixture
-def discovery(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> FlaskClient:
-    """The discovery routes over the authorization server as the deployment registers it."""
-    monkeypatch.setattr(
-        well_known, "mcp_authorization_server", lambda: build_authorization_server(sqlite_session_factory)
-    )
-    monkeypatch.setattr(module.dify_config, "KNOWLEDGE_AGENT_ACCESS_ENABLED", True)
-    root = Flask(__name__)
-    root.register_blueprint(well_known.bp)
-    return root.test_client()
-
-
-def test_discovery_documents(discovery: FlaskClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(module.dify_config, "SERVICE_API_URL", "https://dify.test")
-    monkeypatch.setattr(module.dify_config, "CONSOLE_WEB_URL", "https://cloud.dify.test")
-    resource = json.loads(discovery.get("/.well-known/oauth-protected-resource/mcp/knowledge").get_data())
-    server = json.loads(discovery.get("/.well-known/oauth-authorization-server").get_data())
-    assert resource["resource"] == "https://dify.test/openapi/v1/mcp/knowledge"
-    assert server["authorization_endpoint"] == "https://cloud.dify.test/account/knowledge-agent/authorize"
-    assert server["token_endpoint"] == "https://dify.test/mcp/knowledge/oauth/token"
-    assert json.loads(discovery.get("/.well-known/oauth-protected-resource").get_data()) == resource
-    assert discovery.get("/.well-known/oauth-protected-resource/mcp/other").status_code == 404
-    monkeypatch.setattr(module.dify_config, "KNOWLEDGE_AGENT_ACCESS_ENABLED", False)
-    for path in ("oauth-protected-resource", "oauth-protected-resource/mcp/knowledge"):
-        assert discovery.get(f"/.well-known/{path}").status_code == 404
-    # The openapi server still signs in through the same authorization server.
-    assert discovery.get("/.well-known/oauth-authorization-server").status_code == 200
-    monkeypatch.setattr(module.dify_config, "OPENAPI_MCP_ENABLED", False)
-    assert discovery.get("/.well-known/oauth-authorization-server").status_code == 404
+    assert urls.token == "https://dify.test/openapi/v1/oauth/token"
 
 
 def test_revocation_always_answers_200(app: Flask, service: StubService) -> None:
@@ -481,37 +447,6 @@ def test_the_request_host_never_enters_the_origin_allow_list(app: Flask, monkeyp
     for local in ("http://localhost:3000", "http://127.0.0.1:6274", "http://[::1]:3000"):
         assert _post_from(app, host="http://localhost:5001", origin=local).status_code == 200
     assert _post_from(app, host="http://192.168.1.20:5001", origin=None).status_code == 200
-
-
-def test_discovery_built_from_the_host_header_is_not_cacheable(
-    discovery: FlaskClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Regression: a Host-derived document was served `Cache-Control: public` for an hour."""
-
-    def discover() -> tuple[TestResponse, TestResponse]:
-        base_url = "http://localhost:5001"
-        return (
-            discovery.get("/.well-known/oauth-protected-resource/mcp/knowledge", base_url=base_url),
-            discovery.get("/.well-known/oauth-authorization-server", base_url=base_url),
-        )
-
-    for api_url, web_url, cacheable in (
-        ("", "", False),
-        ("https://dify.test", "", False),
-        ("", "https://cloud.dify.test", False),
-        ("https://dify.test", "https://cloud.dify.test", True),
-    ):
-        monkeypatch.setattr(module.dify_config, "SERVICE_API_URL", api_url)
-        monkeypatch.setattr(module.dify_config, "CONSOLE_WEB_URL", web_url)
-        for response in discover():
-            assert response.status_code == 200
-            assert response.headers["Cache-Control"] == ("public, max-age=3600" if cacheable else "no-store")
-    # Unconfigured deployments still answer for the host that asked.
-    monkeypatch.setattr(module.dify_config, "SERVICE_API_URL", "")
-    monkeypatch.setattr(module.dify_config, "CONSOLE_WEB_URL", "")
-    resource, server = discover()
-    assert json.loads(resource.get_data())["resource"] == "http://localhost:5001/openapi/v1/mcp/knowledge"
-    assert json.loads(server.get_data())["issuer"] == "http://localhost:5001"
 
 
 # -- Request body cap --------------------------------------------------------------------------------

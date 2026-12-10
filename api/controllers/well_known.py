@@ -14,7 +14,7 @@ from typing import Any
 
 from flask import Blueprint, Response, request
 
-from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
+from services.knowledge_agent.profile import KNOWLEDGE_ORIGINAL_PATH
 from services.mcp_authorization import authorization_urls, authorization_urls_configured, mcp_authorization_server
 
 bp = Blueprint("well_known", __name__)
@@ -39,8 +39,11 @@ def oauth_protected_resource(resource_path: str) -> Response:
 
 @bp.get("/.well-known/oauth-protected-resource")
 def oauth_protected_resource_root() -> Response:
-    """The knowledge server's RFC 9728 document, which clients have saved at the root; 404 while it is off."""
-    return oauth_protected_resource(KNOWLEDGE_RESOURCE.path.removeprefix("/"))
+    """The knowledge server's RFC 9728 document at its original path, which clients have saved at the root.
+
+    404 while the knowledge server is off.
+    """
+    return oauth_protected_resource(KNOWLEDGE_ORIGINAL_PATH.removeprefix("/"))
 
 
 @bp.get("/.well-known/oauth-authorization-server")

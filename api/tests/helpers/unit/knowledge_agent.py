@@ -49,7 +49,7 @@ from services.authorization_server.verify import TokenVerifier
 from services.knowledge_agent.access_service import KnowledgeAgentAccessService
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
-from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
+from services.knowledge_agent.profile import KNOWLEDGE_ORIGINAL_PATH, KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.document_detail.adapters import RemoteDocumentDetailGateway
@@ -86,12 +86,12 @@ from tests.helpers.unit.knowledge_fs_space_access import space_grant
 URLS = AuthorizationUrls(
     issuer="https://dify.test",
     authorize="https://cloud.dify.test/account/knowledge-agent/authorize",
-    token="https://dify.test/mcp/knowledge/oauth/token",
-    register="https://dify.test/mcp/knowledge/oauth/register",
-    revocation="https://dify.test/mcp/knowledge/oauth/revoke",
+    token="https://dify.test/openapi/v1/oauth/token",
+    register="https://dify.test/openapi/v1/oauth/register",
+    revocation="https://dify.test/openapi/v1/oauth/revoke",
 )
 MCP_URL = URLS.resource_url(KNOWLEDGE_RESOURCE.path)
-LEGACY_MCP_URL = URLS.resource_url("/mcp/knowledge")
+LEGACY_MCP_URL = URLS.resource_url(KNOWLEDGE_ORIGINAL_PATH)
 OPENAPI_URL = URLS.resource_url(OPENAPI_RESOURCE.path)
 CALLBACK = "http://127.0.0.1:33418/callback"
 SETTINGS = AuthorizationServerSettings(

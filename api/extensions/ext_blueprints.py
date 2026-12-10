@@ -67,6 +67,7 @@ def init_app(app: DifyApp):
     from controllers.files import bp as files_bp
     from controllers.inner_api import bp as inner_api_bp
     from controllers.mcp import bp as mcp_bp
+    from controllers.mcp import shared_bp as mcp_shared_bp
     from controllers.openapi import bp as openapi_bp
     from controllers.service_api import bp as service_api_bp
     from controllers.trigger import bp as trigger_bp
@@ -146,6 +147,8 @@ def init_app(app: DifyApp):
 
     app.register_blueprint(inner_api_bp)
     app.register_blueprint(mcp_bp)
+    # MCP sign-in stays reachable at its canonical `/openapi/v1/...` URLs while openapi is off.
+    app.register_blueprint(mcp_shared_bp)
     # OAuth discovery for the MCP servers lives at the API root (`/.well-known/...`).
     app.register_blueprint(well_known_bp)
 

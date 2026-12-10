@@ -1,4 +1,4 @@
-"""Knowledge MCP for personal agents: `/mcp/knowledge`.
+"""Knowledge MCP for personal agents: `/openapi/v1/mcp/knowledge`, also served at its original `/mcp/knowledge`.
 
 Stateless Streamable HTTP (POST only, JSON responses). Bearers are `dfoa_` tokens bound to a
 knowledge connection (grant); the general openapi authenticator never resolves them, and this
@@ -13,15 +13,16 @@ from flask import Response, request
 from flask_restx import Resource
 
 from configs import dify_config
-from controllers.mcp import mcp_ns
+from controllers.mcp import api, mcp_ns, shared_bp
 from controllers.mcp._http import BodyTooLargeError, json_response, read_body, too_large
 from core.db.session_factory import session_factory
 from core.mcp import types as mcp_types
 from core.mcp.types import negotiate_protocol_version
 from extensions.ext_application_services import application_services
-from services.authorization_server.contracts import CONNECTIONS_UNAVAILABLE
+from services.authorization_server.contracts import CONNECTIONS_UNAVAILABLE, ChallengeError, challenge
 from services.knowledge_agent import KnowledgeAgentAuthFailure, knowledge_agent_origin_allowed
 from services.knowledge_agent.mcp_server import KnowledgeAgentMcpServer
+from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from services.mcp_authorization import authorization_urls, knowledge_agent_access_service
@@ -39,23 +40,24 @@ class KnowledgeAgentMcpApi(Resource):
         urls = authorization_urls(request.host_url)
         if not dify_config.KNOWLEDGE_AGENT_ACCESS_ENABLED:
             return json_response({"error": "not_found", "error_description": CONNECTIONS_UNAVAILABLE}, 404)
-        challenge = {
-            "WWW-Authenticate": (
-                f'Bearer resource_metadata="{urls.resource_metadata_url(request.path)}", scope="knowledge:read"'
-            )
-        }
         header = request.headers.get("Authorization", "")
         scheme, _, token = header.partition(" ")
         if scheme.lower() != "bearer" or not token.strip():
             return json_response(
-                {"error": "unauthorized", "error_description": "Sign in to use the knowledge base"}, 401, challenge
+                {"error": "unauthorized", "error_description": "Sign in to use the knowledge base"},
+                401,
+                {"WWW-Authenticate": challenge(KNOWLEDGE_RESOURCE, urls, served_path=request.path)},
             )
         auth = service.authenticate(token.strip())
         if isinstance(auth, KnowledgeAgentAuthFailure):
             if auth.status == 401:
-                challenge["WWW-Authenticate"] += ', error="invalid_token"'
+                refusal = challenge(
+                    KNOWLEDGE_RESOURCE, urls, served_path=request.path, error=ChallengeError.INVALID_TOKEN
+                )
                 return json_response(
-                    {"error": auth.error, "error_description": "The access token is invalid or expired"}, 401, challenge
+                    {"error": auth.error, "error_description": "The access token is invalid or expired"},
+                    401,
+                    {"WWW-Authenticate": refusal},
                 )
             return json_response(
                 {"error": auth.error, "error_description": "Agent access is turned off for this workspace"}, auth.status
@@ -118,3 +120,6 @@ class KnowledgeAgentMcpApi(Resource):
     def delete(self):
         # response-contract:ignore stateless MCP: no sessions to end
         return json_response({"error": "method_not_allowed", "error_description": "Use POST"}, 405, {"Allow": "POST"})
+
+
+shared_bp.add_url_rule("/mcp/knowledge", view_func=KnowledgeAgentMcpApi.as_view("knowledge_mcp", api))

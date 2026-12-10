@@ -720,8 +720,8 @@ class HttpConfig(BaseSettings):
     KNOWLEDGE_AGENT_ACCESS_ENABLED: bool = Field(
         description=(
             "Let members connect personal agents (Claude Code, Codex, any MCP client) to Agent Knowledge "
-            "Bases over MCP at /mcp/knowledge, with OAuth sign-in or personal tokens. Independent of "
-            "OPENAPI_ENABLED; workspace admins can still turn it off per workspace."
+            "Bases over MCP at /openapi/v1/mcp/knowledge (also /mcp/knowledge), with OAuth sign-in or personal "
+            "tokens. Independent of OPENAPI_ENABLED; workspace admins can still turn it off per workspace."
         ),
         validation_alias=AliasChoices("KNOWLEDGE_AGENT_ACCESS_ENABLED"),
         default=True,

@@ -190,10 +190,11 @@ def authorization_urls(request_root: str) -> AuthorizationUrls:
     """
     api_base = (dify_config.SERVICE_API_URL or request_root).rstrip("/")
     web_base = (dify_config.CONSOLE_WEB_URL or request_root).rstrip("/")
+    oauth_base = f"{api_base}/openapi/v1/oauth"
     return AuthorizationUrls(
         issuer=api_base,
         authorize=f"{web_base}/account/knowledge-agent/authorize",
-        token=f"{api_base}/mcp/knowledge/oauth/token",
-        register=f"{api_base}/mcp/knowledge/oauth/register",
-        revocation=f"{api_base}/mcp/knowledge/oauth/revoke",
+        token=f"{oauth_base}/token",
+        register=f"{oauth_base}/register",
+        revocation=f"{oauth_base}/revoke",
     )

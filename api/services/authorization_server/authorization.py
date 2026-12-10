@@ -54,10 +54,10 @@ _CODE_USED_KEY = "authorization_server:code_used:{ref}"
 _CODE_REPLAYED_KEY = "authorization_server:code_replayed:{ref}"
 
 
-def protected_resource_metadata(spec: ResourceSpec, urls: AuthorizationUrls) -> dict[str, Any]:
-    """RFC 9728 metadata for the resource."""
+def protected_resource_metadata(spec: ResourceSpec, urls: AuthorizationUrls, *, served_path: str) -> dict[str, Any]:
+    """RFC 9728 metadata for the resource as served at ``served_path``, its path or an alias."""
     return {
-        "resource": urls.resource_url(spec.path),
+        "resource": urls.resource_url(served_path),
         "authorization_servers": [urls.issuer],
         "bearer_methods_supported": ["header"],
         "resource_name": spec.name,
@@ -109,11 +109,14 @@ class AuthorizationServer:
     # -- Discovery and registration ---------------------------------------------------------------
 
     def resource_metadata(self, path: str, urls: AuthorizationUrls) -> dict[str, Any] | None:
-        """The RFC 9728 document of the resource at ``path``, if this deployment offers one there."""
+        """The RFC 9728 document of the resource at ``path``, if this deployment offers one there.
+
+        ``path`` is the resource's path or an alias; the document's ``resource`` is the URL of ``path``.
+        """
         entry = self._resources.by_path(path)
         if entry is None or not entry.policy.enabled():
             return None
-        return protected_resource_metadata(entry.spec, urls)
+        return protected_resource_metadata(entry.spec, urls, served_path=path)
 
     def server_metadata(self, urls: AuthorizationUrls) -> dict[str, Any] | None:
         """The RFC 8414 document, unless this deployment offers no resource at all."""

@@ -6,6 +6,9 @@ from flask_restx import Namespace
 from libs.external_api import ExternalApi
 
 bp = Blueprint("mcp", __name__, url_prefix="/mcp")
+# Canonical URLs of MCP sign-in and the knowledge server; `bp` keeps their original URLs as aliases.
+# Registered whether or not the openapi surface is on.
+shared_bp = Blueprint("mcp_shared", __name__, url_prefix="/openapi/v1")
 
 api = ExternalApi(
     bp,
@@ -36,4 +39,5 @@ __all__ = [
     "mcp",
     "mcp_ns",
     "oauth",
+    "shared_bp",
 ]
