@@ -82,10 +82,12 @@ function PreviewRosterCallActivity({
   agentId,
   target,
   calls,
+  responding,
 }: {
   agentId: string
   target: CallTargetIdentity
   calls: ConsoleCallLogDetail[]
+  responding?: boolean
 }) {
   const { data: name } = useQuery(
     consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryOptions({
@@ -98,7 +100,9 @@ function PreviewRosterCallActivity({
   )
   const { icon } = useCallAgentPresentation(target, name)
 
-  return <AgentCallActivity calls={calls} name={name ?? undefined} icon={icon} />
+  return (
+    <AgentCallActivity calls={calls} name={name ?? undefined} icon={icon} responding={responding} />
+  )
 }
 
 export function AgentPreviewChatConversation({
@@ -334,12 +338,17 @@ export function AgentPreviewChatConversation({
     (props: ComponentProps<typeof AgentRosterResponseContent>) => (
       <AgentRosterResponseContent
         {...props}
-        renderAgentCall={(calls) => {
+        renderAgentCall={(calls, responding) => {
           const { target_id: id, target_kind: kind } = calls[0]
           return kind === 'temporary' ? (
-            <AgentCallActivity calls={calls} />
+            <AgentCallActivity calls={calls} responding={responding} />
           ) : (
-            <PreviewRosterCallActivity agentId={agentId} target={{ id, kind }} calls={calls} />
+            <PreviewRosterCallActivity
+              agentId={agentId}
+              target={{ id, kind }}
+              calls={calls}
+              responding={responding}
+            />
           )
         }}
       />

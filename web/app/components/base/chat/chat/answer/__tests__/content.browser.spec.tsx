@@ -142,15 +142,15 @@ it('exposes response metadata on real pointer hover', async () => {
   await expect.element(page.getByText('Token spent 1,200')).toBeVisible()
 })
 
-it('expands a live delegated Agent call and updates the same disclosure as replies arrive', async () => {
+it('updates an expanded delegated Agent call while the turn runs and hides its status afterward', async () => {
   const call: ConsoleCallLogDetail = {
     call_id: 'call-1',
     target_id: 'inventory-agent',
     target_kind: 'external',
     created_at: '2026-12-10T06:00:00Z',
     reply_state: 'pending',
-    status: 'running',
-    status_details: { lifecycle_status: 'running' },
+    status: 'queued',
+    status_details: { lifecycle_status: 'queued' },
     input: 'Verify the six-week delivery commitment.',
   }
   const item = chatItem({
@@ -161,7 +161,9 @@ it('expands a live delegated Agent call and updates the same disclosure as repli
   const renderer = (props: Parameters<typeof AgentRosterResponseContent>[0]) => (
     <AgentRosterResponseContent
       {...props}
-      renderAgentCall={(calls) => <AgentCallActivity calls={calls} name="Delivery analyst" />}
+      renderAgentCall={(calls, responding) => (
+        <AgentCallActivity calls={calls} name="Delivery analyst" responding={responding} />
+      )}
     />
   )
   const renderAnswer = (nextItem: typeof item, responding = true) => (
@@ -176,9 +178,20 @@ it('expands a live delegated Agent call and updates the same disclosure as repli
   const screen = await renderChatOwner(renderAnswer(item))
   const trigger = page.getByRole('button', { name: /Delivery analyst/ })
   await expect.element(trigger).toHaveAttribute('aria-expanded', 'false')
+  await expect.element(trigger.getByText('Running', { exact: true })).toBeVisible()
   await expect.element(page.getByText('External', { exact: true })).toBeVisible()
   await trigger.click()
   await expect.element(page.getByText('Verify the six-week delivery commitment.')).toBeVisible()
+
+  for (const status of ['dispatching', 'running'] as const) {
+    await screen.rerender(
+      renderAnswer({
+        ...item,
+        agent_calls: [{ ...call, status, status_details: { lifecycle_status: status } }],
+      }),
+    )
+    await expect.element(trigger.getByText('Running', { exact: true })).toBeVisible()
+  }
 
   const completedCall: ConsoleCallLogDetail = {
     ...call,
@@ -207,7 +220,8 @@ it('expands a live delegated Agent call and updates the same disclosure as repli
   }
   await screen.rerender(renderAnswer({ ...item, agent_calls: [completedCall] }))
   await expect.element(trigger).toHaveAttribute('aria-expanded', 'true')
-  await expect.element(page.getByText('Stop unconfirmed', { exact: true })).toBeVisible()
+  await expect.element(trigger.getByText('Stop unconfirmed', { exact: true })).toBeVisible()
+  await expect.element(trigger.getByText('Running', { exact: true })).not.toBeInTheDocument()
   await expect.element(page.getByText('Follow-up', { exact: true })).toBeVisible()
   await expect.element(page.getByText('Also check air freight.')).toBeVisible()
   await expect.element(page.getByText('The remaining units arrive in week 8.')).toBeVisible()
@@ -228,6 +242,54 @@ it('expands a live delegated Agent call and updates the same disclosure as repli
   )
   await expect.element(page.getByText('The revised order is ready.')).toBeVisible()
   await page.getByRole('button', { name: 'Thinking' }).click()
+  await expect.element(trigger).toBeVisible()
+  await expect
+    .element(trigger.getByText('Stop unconfirmed', { exact: true }))
+    .not.toBeInTheDocument()
   await trigger.click()
   await expect.element(page.getByText('The remaining units arrive in week 8.')).toBeVisible()
+})
+
+it('shows failed native calls during the turn and leaves successful calls unlabeled', async () => {
+  const failedCall: ConsoleCallLogDetail = {
+    call_id: 'call-1',
+    target_id: 'inventory-agent',
+    target_kind: 'dify',
+    created_at: '2026-12-10T06:00:00Z',
+    reply_state: 'no_reply',
+    status: 'failed',
+    status_details: { lifecycle_status: 'failed' },
+    input: 'Check inventory levels.',
+  }
+  const succeededCall: ConsoleCallLogDetail = {
+    ...failedCall,
+    call_id: 'call-2',
+    target_id: 'ordering-agent',
+    reply_state: 'received',
+    status: 'succeeded',
+    status_details: { lifecycle_status: 'succeeded' },
+    input: 'Check open orders.',
+    output: 'There are two open orders.',
+  }
+  const item = chatItem({
+    content: '',
+    agent_calls: [failedCall, succeededCall],
+    agent_response_parts: [failedCall, succeededCall].map(({ call_id }) => ({
+      type: 'agent_call',
+      callId: call_id,
+    })),
+  })
+
+  await renderChatOwner(
+    <Answer
+      item={item}
+      question="Question"
+      index={0}
+      renderAgentContent={AgentRosterResponseContent}
+      responding
+    />,
+  )
+
+  await expect.element(page.getByRole('button', { name: /inventory-agent Failed/ })).toBeVisible()
+  await expect.element(page.getByRole('button', { name: /ordering-agent$/ })).toBeVisible()
 })

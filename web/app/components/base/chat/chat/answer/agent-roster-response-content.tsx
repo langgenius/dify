@@ -22,7 +22,7 @@ type AgentRosterResponseContentProps = {
   responding?: boolean
   content?: string
   showThoughts?: boolean
-  renderAgentCall?: (calls: AgentCallGroup) => ReactNode
+  renderAgentCall?: (calls: AgentCallGroup, responding?: boolean) => ReactNode
 }
 
 type AgentActivityEntry =
@@ -342,9 +342,9 @@ function AgentActivityDisclosure({
               return (
                 <Fragment key={entry.key}>
                   {renderAgentCall ? (
-                    renderAgentCall(entry.calls)
+                    renderAgentCall(entry.calls, responding)
                   ) : (
-                    <AgentCallActivity calls={entry.calls} />
+                    <AgentCallActivity calls={entry.calls} responding={responding} />
                   )}
                 </Fragment>
               )

@@ -15,6 +15,7 @@ type AgentCallActivityProps = {
   calls: ConsoleCallLogDetail[]
   name?: string
   icon?: AppIconProps['icon']
+  responding?: boolean
 }
 
 function exchangeText(value: unknown) {
@@ -102,14 +103,27 @@ function AgentCallFiles({ files }: { files: ConsoleCallLogFile[] }) {
   )
 }
 
-function ExchangeText({ text, label }: { text: string | undefined; label?: string }) {
+function ExchangeText({
+  text,
+  label,
+  className,
+}: {
+  text: string | undefined
+  label?: string
+  className?: string
+}) {
   if (!text?.trim() && !label) return null
 
   return (
-    <p className="system-xs-regular wrap-break-word whitespace-pre-wrap text-text-secondary">
+    <p
+      className={cn(
+        'system-xs-regular wrap-break-word whitespace-pre-wrap text-text-secondary',
+        className,
+      )}
+    >
       {!!label && (
         <>
-          <span className="me-0.5 system-xs-medium text-text-tertiary">{label}</span>
+          <span className="system-xs-medium text-text-tertiary">{label}</span>
           {'  '}
         </>
       )}
@@ -160,6 +174,7 @@ function AgentCallExchange({
     <div className="flex flex-col gap-1">
       {!!input?.trim() && (
         <ExchangeText
+          className={isFollowUp ? undefined : 'text-text-tertiary'}
           label={
             isFollowUp
               ? t(($) => $['agentDetail.configure.answer.call.followUp'])
@@ -182,7 +197,7 @@ function AgentCallExchange({
   )
 }
 
-export function AgentCallActivity({ calls, name, icon }: AgentCallActivityProps) {
+export function AgentCallActivity({ calls, name, icon, responding }: AgentCallActivityProps) {
   const { t } = useTranslation(['agentV2', 'agentRoster', 'workflow', 'difyBuilder'])
   const firstCall = calls[0]
   const latestCall = calls.at(-1)
@@ -195,6 +210,8 @@ export function AgentCallActivity({ calls, name, icon }: AgentCallActivityProps)
     ? t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
     : name || t(($) => $['agentDetail.configure.callAgents.unknownAgent'])
   const status = latestCall.status
+  const isRunning = status === 'queued' || status === 'dispatching' || status === 'running'
+  const runningLabel = () => t(($) => $['common.running'], { ns: 'workflow' })
   const statusLabels = {
     authorization_required: () =>
       t(($) => $['nodes.tool.authorizationRequired'], { ns: 'workflow' }),
@@ -204,12 +221,12 @@ export function AgentCallActivity({ calls, name, icon }: AgentCallActivityProps)
     outcome_unknown: () => t(($) => $['testResult.executionUnknown'], { ns: 'difyBuilder' }),
     stop_unconfirmed: () => t(($) => $['agentDetail.configure.answer.call.stopUnconfirmed']),
     stopped: () => t(($) => $['tracing.status.stopped'], { ns: 'workflow' }),
-    dispatching: undefined,
-    queued: undefined,
-    running: undefined,
+    dispatching: runningLabel,
+    queued: runningLabel,
+    running: runningLabel,
     succeeded: undefined,
   } satisfies Record<ConsoleCallLogDetail['status'], (() => string) | undefined>
-  const statusLabel = statusLabels[status]?.()
+  const statusLabel = responding ? statusLabels[status]?.() : undefined
 
   return (
     <Collapsible className="w-full items-start gap-1">
@@ -241,7 +258,22 @@ export function AgentCallActivity({ calls, name, icon }: AgentCallActivityProps)
               </Badge>
             )}
           </span>
-          {!!statusLabel && <span className="shrink-0 system-xs-regular">{statusLabel}</span>}
+          {statusLabel && (
+            <span
+              className={cn(
+                'flex shrink-0 items-center gap-0.75 system-xs-regular',
+                status === 'failed' ? 'text-text-destructive' : 'text-text-tertiary',
+              )}
+            >
+              {isRunning && (
+                <span
+                  aria-hidden
+                  className="i-ri-loader-2-line size-3 shrink-0 animate-spin motion-reduce:animate-none"
+                />
+              )}
+              {statusLabel}
+            </span>
+          )}
         </span>
         <span
           aria-hidden
