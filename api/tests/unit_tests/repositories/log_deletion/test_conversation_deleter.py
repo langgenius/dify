@@ -55,6 +55,7 @@ from models.enums import (
     InvokeFrom,
     MessageChainType,
     MessageFileBelongsTo,
+    MessageStatus,
     WorkflowRunTriggeredFrom,
 )
 from models.evaluation import EvaluationRunItem, EvaluationRunItemStatus
@@ -1608,3 +1609,148 @@ def test_conversation_preview_timeout_unknown_app_and_mysql_same_second_cutoff(
     with sqlite_session_factory() as session:
         assert session.get(Conversation, before_id) is None
         assert session.get(Conversation, same_sec_id) is not None
+
+
+def test_conversation_deletion_skips_conversations_with_post_cutoff_or_paused_messages(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    t0 = datetime(2026, 6, 2, 10, 0, 0)
+    submitted_at = t0 + timedelta(minutes=10)
+
+    with sqlite_session_factory.begin() as session:
+        _seed_app(session, app_id=_APP_ID, tenant_id=_TENANT_ID, mode=AppMode.CHAT)
+
+        # 1. Clean historical conversation -> eligible.
+        conv_ok = _seed_conversation(
+            session,
+            created_at=t0,
+            mode=AppMode.CHAT,
+            from_source=ConversationFromSource.CONSOLE,
+            from_account_id=_ACCOUNT_ID,
+        )
+        _seed_message(
+            session,
+            conversation_id=conv_ok.id,
+            created_at=t0 + timedelta(seconds=5),
+            from_source=ConversationFromSource.CONSOLE,
+            from_account_id=_ACCOUNT_ID,
+        )
+
+        # 2. Old conversation that already has a message past filters.end -> excluded in preview AND skipped on execute.
+        conv_after_end = _seed_conversation(
+            session,
+            created_at=t0,
+            mode=AppMode.CHAT,
+            from_source=ConversationFromSource.CONSOLE,
+            from_account_id=_ACCOUNT_ID,
+        )
+        _seed_message(
+            session,
+            conversation_id=conv_after_end.id,
+            created_at=submitted_at + timedelta(seconds=5),
+            from_source=ConversationFromSource.CONSOLE,
+            from_account_id=_ACCOUNT_ID,
+        )
+
+        # 3. Old conversation that will receive a new message AFTER task submission -> skipped on execute.
+        conv_continued_after_submit = _seed_conversation(
+            session,
+            created_at=t0,
+            mode=AppMode.CHAT,
+            from_source=ConversationFromSource.CONSOLE,
+            from_account_id=_ACCOUNT_ID,
+        )
+        _seed_message(
+            session,
+            conversation_id=conv_continued_after_submit.id,
+            created_at=t0 + timedelta(seconds=10),
+            from_source=ConversationFromSource.CONSOLE,
+            from_account_id=_ACCOUNT_ID,
+        )
+
+        # 4. Old conversation with a PAUSED message status (even without workflow_run_id) -> excluded & skipped.
+        conv_paused_msg = _seed_conversation(
+            session,
+            created_at=t0,
+            mode=AppMode.CHAT,
+            from_source=ConversationFromSource.CONSOLE,
+            from_account_id=_ACCOUNT_ID,
+        )
+        paused_msg = _seed_message(
+            session,
+            conversation_id=conv_paused_msg.id,
+            created_at=t0 + timedelta(seconds=15),
+            from_source=ConversationFromSource.CONSOLE,
+            from_account_id=_ACCOUNT_ID,
+        )
+        paused_msg.status = MessageStatus.PAUSED
+        session.flush()
+
+        ok_id = conv_ok.id
+        after_end_id = conv_after_end.id
+        continued_id = conv_continued_after_submit.id
+        paused_id = conv_paused_msg.id
+
+    clock = _SteppingClock(submitted_at)
+    deleter = SQLAlchemyConversationLogDeleter(
+        session_factory=sqlite_session_factory,
+        delete_blob=lambda _key: None,
+    )
+    store = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
+    service = LogDeletionTaskService(
+        store=store,
+        queue=_InMemoryWorkspaceQueue(),
+        dispatcher=_RecordingDispatcher(),
+        deleters={LogDeletionKind.CONVERSATION: deleter},
+        previewers={LogDeletionKind.CONVERSATION: deleter},
+        clock=clock,
+    )
+    filters = ConversationLogDeletionFilters(
+        start=t0 - timedelta(minutes=5),
+        end=submitted_at + timedelta(hours=1),
+        annotation_status=ConversationAnnotationFilter.ALL,
+    )
+
+    # Preview at submitted_at excludes conv_after_end and conv_paused_msg -> sees conv_ok + conv_continued (2, 2).
+    preview = service.preview_logs(
+        tenant_id=_TENANT_ID,
+        app_id=_APP_ID,
+        app_mode="chat",
+        log_kind=LogDeletionKind.CONVERSATION,
+        filters=filters,
+    )
+    assert (preview.log_count, preview.row_count) == (2, 2)
+
+    # Create task at submitted_at (cutoff_at = submitted_at).
+    task = service.create_task(
+        CreateLogDeletionTaskCommand(
+            tenant_id=_TENANT_ID,
+            app_id=_APP_ID,
+            app_mode="chat",
+            log_kind=LogDeletionKind.CONVERSATION,
+            actor_type=LogDeletionActorType.SERVICE_API_TOKEN,
+            requested_by=_ACCOUNT_ID,
+            filters=filters,
+        )
+    )
+
+    # Before worker executes, end user sends a new message in conv_continued_after_submit at submitted_at + 1s.
+    with sqlite_session_factory.begin() as session:
+        _seed_message(
+            session,
+            conversation_id=continued_id,
+            created_at=submitted_at + timedelta(seconds=1),
+            from_source=ConversationFromSource.CONSOLE,
+            from_account_id=_ACCOUNT_ID,
+        )
+
+    completed = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task.task_id)
+    assert completed is not None
+    assert completed.status is LogDeletionStatus.COMPLETED
+    assert (completed.deleted_log_count, completed.deleted_row_count, completed.skipped_count) == (1, 1, 3)
+
+    with sqlite_session_factory() as session:
+        assert session.get(Conversation, ok_id) is None
+        assert session.get(Conversation, after_end_id) is not None
+        assert session.get(Conversation, continued_id) is not None
+        assert session.get(Conversation, paused_id) is not None

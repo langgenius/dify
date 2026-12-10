@@ -24,7 +24,7 @@ from domain.log_deletion import (
     ensure_naive_utc_datetime,
 )
 from models.agent import AgentDebugConversation
-from models.enums import ConversationFromSource
+from models.enums import ConversationFromSource, MessageStatus
 from models.execution_extra_content import ExecutionExtraContent
 from models.external_agent import (
     ExternalAgentCommand,
@@ -143,9 +143,21 @@ def build_conversation_identity_predicate(
 def build_active_conversation_exclusion_predicates(
     *,
     tenant_id: str,
+    upper_bound: datetime,
 ) -> list[ColumnElement[bool]]:
-    """Return ``~exists(...)`` predicates excluding conversations with any active execution."""
+    """Return ``~exists(...)`` predicates excluding active or post-cutoff-message conversations."""
     return [
+        ~exists(
+            select(1)
+            .select_from(Message)
+            .where(
+                Message.conversation_id == Conversation.id,
+                or_(
+                    Message.created_at > upper_bound,
+                    Message.status == MessageStatus.PAUSED,
+                ),
+            )
+        ),
         ~exists(
             select(1)
             .select_from(Message)
@@ -303,6 +315,7 @@ def delete_conversations_batch_in_session(
     tenant_id: str,
     app_id: str,
     conversation_ids: Sequence[str],
+    upper_bound: datetime,
 ) -> ConversationBatchCleanupResult:
     """Hard-delete one bounded batch of conversations, skipping active executions and preserving shared assets.
 
@@ -344,17 +357,24 @@ def delete_conversations_batch_in_session(
             retired_workspace_ids=(),
         )
 
-    # 2. Load messages and lock linked workflow runs before evaluating active state so no run flips mid-batch.
+    # 2. Load messages and lock linked workflow runs before evaluating active/post-cutoff state.
     msg_rows = session.execute(
-        select(Message.id, Message.conversation_id, Message.workflow_run_id).where(
-            Message.conversation_id.in_(existing_conversation_ids)
-        )
+        select(
+            Message.id,
+            Message.conversation_id,
+            Message.workflow_run_id,
+            Message.created_at,
+            Message.status,
+        ).where(Message.conversation_id.in_(existing_conversation_ids))
     ).all()
     message_ids_by_conv: dict[str, list[str]] = {cid: [] for cid in existing_conversation_ids}
     run_ids_by_conv: dict[str, set[str]] = {cid: set() for cid in existing_conversation_ids}
+    skipped_by_message_guard: set[str] = set()
     all_linked_run_ids_set: set[str] = set()
-    for msg_id, conv_id, run_id in msg_rows:
+    for msg_id, conv_id, run_id, msg_created_at, msg_status in msg_rows:
         message_ids_by_conv[conv_id].append(msg_id)
+        if ensure_naive_utc_datetime(msg_created_at) > upper_bound or msg_status == MessageStatus.PAUSED:
+            skipped_by_message_guard.add(conv_id)
         if run_id is not None:
             run_ids_by_conv[conv_id].add(run_id)
             all_linked_run_ids_set.add(run_id)
@@ -375,11 +395,12 @@ def delete_conversations_batch_in_session(
             )
         )
 
-    # 3. Skip any conversation with an active linked workflow run, open pause, or WAITING HITL form.
+    # 3. Skip any conversation with post-cutoff/paused messages, an active workflow run, open pause, or WAITING HITL.
     active_run_ids = find_active_workflow_run_ids(session, tenant_id=tenant_id, run_ids=sorted(all_linked_run_ids_set))
-    active_conversation_ids: set[str] = {
+    active_conversation_ids: set[str] = set(skipped_by_message_guard)
+    active_conversation_ids.update(
         conv_id for conv_id, rids in run_ids_by_conv.items() if rids.intersection(active_run_ids)
-    }
+    )
     active_conversation_ids.update(
         conv_id
         for conv_id in session.scalars(
@@ -804,7 +825,9 @@ class SQLAlchemyConversationLogDeleter(LogDeletionBatchDeleter, LogDeletionPrevi
                 filters=filters,
                 upper_bound=upper_bound,
             )
-            predicates.extend(build_active_conversation_exclusion_predicates(tenant_id=tenant_id))
+            predicates.extend(
+                build_active_conversation_exclusion_predicates(tenant_id=tenant_id, upper_bound=upper_bound)
+            )
 
             conversations = select(Conversation.id).where(*predicates).subquery()
             messages_per_conversation = (
@@ -839,6 +862,7 @@ class SQLAlchemyConversationLogDeleter(LogDeletionBatchDeleter, LogDeletionPrevi
             raise LogDeletionInvalidFilterAppError("Conversation log deletion requires ConversationLogDeletionFilters.")
 
         # 1. Read the next bounded keyset page outside write locks (zero external storage I/O before commit).
+        upper_bound = ensure_naive_utc_datetime(min(filters.end, cutoff_at))
         with self._session_factory() as session:
             app_mode = session.scalar(select(App.mode).where(App.id == app_id, App.tenant_id == tenant_id).limit(1))
             if app_mode is None:
@@ -907,6 +931,7 @@ class SQLAlchemyConversationLogDeleter(LogDeletionBatchDeleter, LogDeletionPrevi
                     tenant_id=tenant_id,
                     app_id=app_id,
                     conversation_ids=page_conversation_ids,
+                    upper_bound=upper_bound,
                 )
 
             updated_task = record_log_deletion_batch_progress_in_session(
