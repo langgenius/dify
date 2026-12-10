@@ -55,7 +55,6 @@ from core.base.tts import AppGeneratorTTSPublisher
 from core.db.session_factory import session_factory
 from core.model_manager import ModelInstance
 from core.prompt.utils.prompt_message_util import PromptMessageUtil
-from core.prompt.utils.prompt_template_parser import PromptTemplateParser
 from events.message_event import message_was_created
 from graphon.file import FileTransferMethod
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMUsage
@@ -518,11 +517,11 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
             message.message_tokens = usage.prompt_tokens
             message.message_unit_price = usage.prompt_unit_price
             message.message_price_unit = usage.prompt_price_unit
-        answer = (
-            PromptTemplateParser.remove_template_variables(llm_result.message.get_text_content().strip())
-            if llm_result.message.content
-            else ""
-        )
+        # Preserve literal template braces while retaining existing whitespace trimming: collapsing
+        # `{{...}}` tokens here rewrites literal template text the user saw. Prompt interpolation
+        # of stored answers stays safe because the CoT completion runner substitutes placeholders
+        # in a single, non-rescanning pass.
+        answer = llm_result.message.get_text_content().strip() if llm_result.message.content else ""
         introduced_file_ids = trusted_upload_file_ids(answer) - trusted_upload_file_ids(message.answer)
         lock_and_validate_owned_upload_files_in_session(
             session,

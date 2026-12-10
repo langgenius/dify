@@ -122,6 +122,17 @@ class TestOrganizeInstructionPrompt:
         with pytest.raises(ValueError, match="prompt entity is not set"):
             runner._organize_instruction_prompt()
 
+    def test_placeholders_in_instruction_value_are_not_rescanned(self, runner: CotCompletionAgentRunner) -> None:
+        """Literal {{tools}}/{{tool_names}} tokens inside the instruction value survive interpolation."""
+        runner.app_config = _app_config(agent=_agent("PRE {{instruction}} MID {{tools}} END {{tool_names}}"))
+        runner._instruction = "Use {{tools}} and {{tool_names}} verbatim"
+
+        result = runner._organize_instruction_prompt()
+
+        assert result.startswith("PRE Use {{tools}} and {{tool_names}} verbatim MID ")
+        assert json.loads(result.split(" MID ", 1)[1].split(" END ")[0]) == [{"name": "toolA"}, {"name": "toolB"}]
+        assert result.endswith("toolA, toolB")
+
 
 # ======================================================
 # _organize_historic_prompt Tests
@@ -275,3 +286,38 @@ class TestOrganizePromptMessages:
             assert "Action:" in content
         if observation:
             assert "Observation:" in content
+
+    def test_placeholders_in_history_and_scratchpad_values_are_not_rescanned(
+        self,
+        runner: CotCompletionAgentRunner,
+        mocker: MockerFixture,
+    ) -> None:
+        """Literal {{...}} tokens inside stored answers and observations stay verbatim while real placeholders fill."""
+        template = "SYS {{historic_messages}} {{agent_scratchpad}} {{query}}"
+        runner.app_config = _app_config(agent=_agent(template))
+
+        stored_answer = "Call me at {{baseUrl}}/api, then run {{query}} and {{agent_scratchpad}} again"
+        mocker.patch.object(
+            runner,
+            "_organize_historic_prompt_messages",
+            return_value=[
+                UserPromptMessage(content="What is the endpoint?"),
+                AssistantPromptMessage(content=stored_answer),
+            ],
+        )
+        runner._agent_scratchpad = [
+            _working_unit(thought="Thinking", action_str="search", observation='tool said {"q": "{{query}}"}'),
+        ]
+
+        result = runner._organize_prompt_messages()
+        content = result[0].content
+        assert isinstance(content, str)
+
+        # Actual template placeholders are each replaced exactly once.
+        assert content.startswith("SYS Question: What is the endpoint?")
+        assert content.count("Question: What is Python?") == 1
+        assert "Thought: Thinking" in content
+        assert "Action: search" in content
+        # Literal tokens inside the inserted history and scratchpad survive verbatim.
+        assert stored_answer in content
+        assert 'Observation: tool said {"q": "{{query}}"}' in content
