@@ -412,17 +412,11 @@
     }
   },
   "web/app/components/app/app-publisher/built-in-publisher/summary-section.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 2
     }
   },
   "web/app/components/app/app-publisher/publisher-content/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 3
     }
@@ -480,9 +474,6 @@
     "dify/prefer-react-component": {
       "count": 1
     },
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 4
     }
@@ -493,9 +484,6 @@
     }
   },
   "web/app/components/app/configuration/config/automatic/instruction-editor.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 1
     }
@@ -645,11 +633,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/configuration/tools/external-data-tool-modal.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/app/create-app-modal/__tests__/index.browser.spec.tsx": {
     "react/button-has-type": {
       "count": 1
@@ -657,11 +640,6 @@
   },
   "web/app/components/app/create-app-modal/index.tsx": {
     "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
-  "web/app/components/app/deploy/shared/deployment-configuration/credential-field.tsx": {
-    "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },
@@ -1216,11 +1194,6 @@
       "count": 2
     }
   },
-  "web/app/components/base/checkbox-list/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/base/copy-feedback/index.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -1415,11 +1388,6 @@
   },
   "web/app/components/base/form/components/form/actions.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/form/form-scenarios/auth/index.tsx": {
-    "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },
