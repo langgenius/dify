@@ -1,5 +1,7 @@
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { expectA11yThemes } from '../../../test-utils/a11y-test'
 import { IconButton } from '../index'
 
 describe('IconButton', () => {
@@ -69,5 +71,40 @@ describe('IconButton', () => {
       throw new TypeError('Expected IconButton to render a button element')
     element.click()
     expect(onClick).not.toHaveBeenCalled()
+  })
+
+  describe('accessibility', () => {
+    it('has no axe violations across variants, sizes, destructive tone, and disabled state in light and dark themes', async () => {
+      await expectA11yThemes(() => (
+        <div className="flex flex-wrap items-center gap-3">
+          {(
+            [
+              'default',
+              'primary',
+              'secondary',
+              'secondary-accent',
+              'tertiary',
+              'ghost',
+              'ghost-accent',
+            ] as const
+          ).map((variant) => (
+            <IconButton key={variant} aria-label={`${variant} icon button`} variant={variant}>
+              <span aria-hidden="true" className="i-ri-information-2-line size-4" />
+            </IconButton>
+          ))}
+          {(['xs', 'sm', 'md', 'lg', 'xl'] as const).map((size) => (
+            <IconButton key={size} aria-label={`${size} icon button`} size={size}>
+              <span aria-hidden="true" className="i-ri-information-2-line size-4" />
+            </IconButton>
+          ))}
+          <IconButton aria-label="Delete" tone="destructive">
+            <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
+          </IconButton>
+          <IconButton aria-label="Disabled action" disabled>
+            <span aria-hidden="true" className="i-ri-close-line size-4" />
+          </IconButton>
+        </div>
+      ))
+    })
   })
 })

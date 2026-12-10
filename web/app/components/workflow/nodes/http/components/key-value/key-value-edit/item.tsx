@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { KeyValue } from '../../../types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -16,8 +15,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { produce } from 'immer'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '@/app/components/workflow/types'
 import VarReferencePicker from '../../../../_base/components/variable/var-reference-picker'
@@ -25,7 +23,7 @@ import InputItem from './input-item'
 
 const i18nPrefix = 'nodes.http'
 
-type Props = Readonly<{
+type Props = {
   instanceId: string
   className?: string
   nodeId: string
@@ -39,9 +37,9 @@ type Props = Readonly<{
   isSupportFile?: boolean
   keyNotSupportVar?: boolean
   insertVarTipToLeft?: boolean
-}>
+}
 
-const KeyValueItem: FC<Props> = ({
+const KeyValueItem = ({
   instanceId,
   className,
   nodeId,
@@ -55,7 +53,7 @@ const KeyValueItem: FC<Props> = ({
   isSupportFile,
   keyNotSupportVar,
   insertVarTipToLeft,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['workflowIntegrations'])
   const hasValuePayload = payload.type === 'file' ? !!payload.file?.length : !!payload.value
 
@@ -110,7 +108,7 @@ const KeyValueItem: FC<Props> = ({
           />
         ) : (
           <input
-            className="appearance-none rounded-none border-none bg-transparent system-sm-regular text-text-primary outline-hidden placeholder:text-components-input-text-placeholder hover:bg-components-input-bg-hover focus:bg-components-input-bg-active! focus:ring-0"
+            className="appearance-none rounded-none border-none bg-transparent system-sm-regular text-text-primary outline-hidden placeholder:text-components-input-text-placeholder hover:bg-components-input-bg-hover focus:bg-components-input-bg-active!"
             value={payload.key}
             onChange={(e) => handleChange('key')(e.target.value)}
           />
@@ -177,4 +175,4 @@ const KeyValueItem: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(KeyValueItem)
+export default memo(KeyValueItem)

@@ -1,5 +1,5 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Input } from '@langgenius/dify-ui/input'
@@ -14,8 +14,7 @@ import {
   SelectPositioner,
   SelectTrigger,
 } from '@langgenius/dify-ui/select'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo } from 'react'
 import { replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
 
 // Tiny utility to judge whether a cell value is effectively present
@@ -126,8 +125,8 @@ const renderInputCell = (
       disabled={readonly}
       className={cn(
         'h-6 min-w-0 rounded-none border-0 bg-transparent p-0 shadow-none',
-        // oxlint-disable-next-line shadcn/no-restyle -- The table cell paints an inset focus ring around its full editable area.
-        'hover:border-transparent hover:bg-transparent focus:border-transparent focus:bg-transparent focus:ring-0',
+        // oxlint-disable-next-line shadcn/no-restyle -- The table cell paints an inset focus outline around its full editable area.
+        'hover:border-transparent hover:bg-transparent focus:border-transparent focus:bg-transparent focus:outline-none',
         'system-sm-regular text-text-secondary placeholder:text-text-quaternary',
       )}
     />
@@ -205,7 +204,7 @@ const renderCustomCell = (
   return column.render ? column.render(value, row, dataIndex ?? -1, handleChange) : null
 }
 
-const GenericTable: FC<GenericTableProps> = ({
+const GenericTable = ({
   title,
   columns,
   data,
@@ -215,7 +214,7 @@ const GenericTable: FC<GenericTableProps> = ({
   emptyRowData,
   className,
   showHeader = false,
-}) => {
+}: GenericTableProps) => {
   const displayRows = useMemo<DisplayRow[]>(() => {
     return getDisplayRows(data, emptyRowData, readonly)
   }, [data, emptyRowData, readonly])
@@ -317,7 +316,7 @@ const GenericTable: FC<GenericTableProps> = ({
                   <div
                     key={column.key}
                     className={cn(
-                      'shrink-0 ps-3 has-[input:focus]:ring-2 has-[input:focus]:ring-state-accent-solid has-[input:focus]:ring-inset',
+                      'shrink-0 ps-3 has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-2 has-[input:focus]:outline-state-accent-solid has-[input:focus]:outline-solid',
                       column.width,
                       // Add right border except for last column
                       columnIndex < columns.length - 1 && 'border-e border-divider-regular',
@@ -331,7 +330,7 @@ const GenericTable: FC<GenericTableProps> = ({
                     <button
                       type="button"
                       onClick={() => removeRow(dataIndex)}
-                      className="rounded-sm p-1 focus-visible:ring-2 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                      className="rounded-sm p-1 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                       aria-label="Delete row"
                     >
                       <span
@@ -369,4 +368,4 @@ const GenericTable: FC<GenericTableProps> = ({
   )
 }
 
-export default React.memo(GenericTable)
+export default memo(GenericTable)

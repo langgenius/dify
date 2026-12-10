@@ -21,6 +21,10 @@ export const PUBLIC_API_PREFIX = getStringConfig(
 )
 export const AMPLITUDE_API_KEY = getStringConfig(env.NEXT_PUBLIC_AMPLITUDE_API_KEY, '')
 export const COOKIEYES_SITE_KEY = getStringConfig(env.NEXT_PUBLIC_COOKIEYES_SITE_KEY, '')
+export const WEBAPP_COOKIEYES_SITE_KEY = getStringConfig(
+  env.NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY,
+  '',
+)
 export const TURNSTILE_SITE_KEY = getStringConfig(env.NEXT_PUBLIC_TURNSTILE_SITE_KEY, '')
 export const WEB_PREFIX = env.NEXT_PUBLIC_WEB_PREFIX
 

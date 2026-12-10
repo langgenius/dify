@@ -1,4 +1,4 @@
-import type { CSSProperties, FC, KeyboardEvent, ReactNode } from 'react'
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import type { SimpleSubscription } from '@/app/components/plugins/plugin-detail-panel/subscription-list/types'
 import type { TracingPanelProps } from '@/app/components/workflow/run/tracing-panel'
 import type { Node } from '@/app/components/workflow/types'
@@ -6,12 +6,10 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiCloseLine } from '@remixicon/react'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { debounce } from 'es-toolkit/compat'
 import { useAtomValue } from 'jotai'
 import { useQueryState } from 'nuqs'
-import * as React from 'react'
 import { cloneElement, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ResizeHandle from '@/app/components/base/resize-handle'
@@ -54,6 +52,7 @@ import {
   hasErrorHandleNode,
   isSupportCustomRunForm,
 } from '@/app/components/workflow/utils/workflow'
+import { useDocLink } from '@/context/i18n'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { useExternalAgentSingleRunCompletion } from '@/features/agent-v2/external-agent/workflow-preview/use-single-run-completion'
@@ -105,7 +104,7 @@ type BasePanelProps = {
   data: Node['data']
 }
 
-const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
+const BasePanel = ({ id, data, children }: BasePanelProps) => {
   const { t } = useTranslation(['common', 'workflow', 'workflowDebug', 'agentRoster'])
   const panelId = useId()
   const language = useLanguage()
@@ -355,6 +354,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
     isPaused,
   })
   const externalRun = isExternalAgentWorkflowPreviewData(data) ? data : undefined
+  const externalDocLink = useDocLink({ product: 'self-host' })
   const externalBindingEpoch = externalRun
     ? (externalRun.agent_binding?.binding_epoch ?? null)
     : undefined
@@ -530,7 +530,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
           aria-label={`${data.title} ${t(($) => $['panel.nodePanel'], { ns: 'workflow' })}`}
           tabIndex={-1}
           className={cn(
-            'flex h-full flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset',
+            'flex h-full flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             isSingleRunPanelVisible ? 'overflow-hidden' : 'overflow-y-auto',
           )}
           style={{
@@ -588,7 +588,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
           aria-label={`${data.title} ${t(($) => $['panel.nodePanel'], { ns: 'workflow' })}`}
           tabIndex={-1}
           className={cn(
-            'flex h-full flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset',
+            'flex h-full flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             isSingleRunPanelVisible ? 'overflow-hidden' : 'overflow-y-auto',
           )}
           style={{
@@ -664,7 +664,7 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
         tabIndex={-1}
         value={tabType}
         onValueChange={(selectedValue) => setTabType(selectedValue)}
-        className="relative flex h-full flex-col overflow-hidden rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg transition-[width] ease-linear focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset"
+        className="relative flex h-full flex-col overflow-hidden rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-lg transition-[width] ease-linear focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         style={
           {
             width: `${nodePanelWidth}px`,
@@ -736,14 +736,19 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
                     }}
                   />
                 ))}
-              <HelpLink nodeType={nodeMetaType} />
+              <HelpLink
+                nodeType={nodeMetaType}
+                href={
+                  externalRun ? externalDocLink('/use-dify/nodes/agent#external-agents') : undefined
+                }
+              />
               <NodeActionsMenu id={id} data={data} showHelpLink={false} />
               <div className="mx-3 h-3.5 w-px bg-divider-regular" />
               <IconButton
                 aria-label={t(($) => $['operation.close'], { ns: 'common' })}
                 onClick={() => handleNodeSelect(id, true)}
               >
-                <RiCloseLine aria-hidden className="size-4" />
+                <span aria-hidden="true" className="i-ri-close-line size-4" />
               </IconButton>
             </div>
           </div>
@@ -795,7 +800,11 @@ const BasePanel: FC<BasePanelProps> = ({ id, data, children }) => {
         )}
 
         {!isStartPlaceholderPanel && (
-          <TabsPanel value={TabType.settings} className="flex flex-1 flex-col overflow-y-auto">
+          <TabsPanel
+            value={TabType.settings}
+            data-workflow-node-editor-area
+            className="flex flex-1 flex-col overflow-y-auto"
+          >
             {needsToolAuth && (
               <ToolAuthorization
                 nodeId={id}

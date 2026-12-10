@@ -45,9 +45,9 @@ class OutputTypeCheckResult:
     """Outcome of type-checking one declared output.
 
     ``value`` carries the raw payload value as it appeared in the backend
-    response. For ``TYPE_CHECK_FAILED`` results the value is preserved so the
-    Failure Orchestrator can decide whether to surface it (e.g. for debug
-    metadata) — it is **not** safe to feed into downstream nodes.
+    response; failed values are not safe for downstream nodes or diagnostics.
+    ``reason`` describes the mismatch without including untrusted raw values,
+    so it can be used in node metadata and model correction feedback.
     """
 
     name: str
@@ -240,7 +240,7 @@ class PerOutputTypeChecker:
         try:
             transfer_method = FileTransferMethod.value_of(transfer_method_raw)
         except ValueError:
-            return f"unsupported file transfer_method {transfer_method_raw!r}"
+            return "unsupported file transfer_method"
 
         expected_keys = (
             {"transfer_method", "url"}
@@ -258,7 +258,7 @@ class PerOutputTypeChecker:
             if missing_keys:
                 details.append(f"missing {', '.join(missing_keys)}")
             if unexpected_keys:
-                details.append(f"unexpected {', '.join(unexpected_keys)}")
+                details.append("unexpected fields")
             return (
                 f"{transfer_method.value} file mapping must contain exactly "
                 f"{sorted(expected_keys)} ({'; '.join(details)})"
@@ -285,5 +285,5 @@ class PerOutputTypeChecker:
             tenant_id=tenant_id,
             transfer_method=transfer_method,
         ):
-            return f"file reference {reference!r} is not accessible to tenant {tenant_id!r}"
+            return "file reference is not accessible to the current tenant"
         return None

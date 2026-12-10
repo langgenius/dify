@@ -177,8 +177,6 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
               href: `/app/${resolvedAppId}/evaluation`,
               icon: 'i-ri-flask-line',
               selectedIcon: 'i-ri-flask-fill',
-              disabled: !appDetail.workflow,
-              disabledReason: t(($) => $.unavailableUntilPublished, { ns: 'evaluation' }),
             },
           ]
         : []),
@@ -274,7 +272,6 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
       case 'evaluation': {
         if (
           appDetail.mode !== 'workflow' ||
-          !appDetail.workflow ||
           !appACLCapabilities.canViewLayout ||
           !workspaceFeatures?.evaluationEnabled
         )
@@ -290,11 +287,13 @@ function AppDetailContent({ appId, expand }: { appId: string; expand: boolean })
           }),
         )
         if (isWorkflowApp) {
-          prefetch(
-            consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryOptions({
-              input: { params: { app_id: resolvedAppId } },
-            }),
-          )
+          if (systemFeatures.deployment_edition === 'ENTERPRISE') {
+            prefetch(
+              consoleQuery.enterprise.appDeploy.deploymentService.listAppEnvironments.queryOptions({
+                input: { params: { app_id: resolvedAppId } },
+              }),
+            )
+          }
           const workspaceSummary = queryClient.getQueryData(
             consoleQuery.workspaces.current.summary.get.queryKey(),
           )

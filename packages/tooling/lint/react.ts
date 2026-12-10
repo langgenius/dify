@@ -1,24 +1,9 @@
 import type { OxlintConfig } from 'vite-plus/lint'
-import path from 'node:path'
 import tanstackQuery from '@tanstack/eslint-plugin-query'
-import storybook from 'eslint-plugin-storybook'
-import { repositoryRoot } from '../paths.ts'
-import { promotePresetWarnings } from './base.ts'
-import { storyStylingContractRules, stylingContractRules } from './styling-contracts.ts'
+import { stylingContractRules } from './styling-contracts.ts'
 
 type OxlintRules = NonNullable<OxlintConfig['rules']>
 type OxlintOverride = NonNullable<OxlintConfig['overrides']>[number]
-
-const difyUiPackageJson = path.resolve(repositoryRoot, 'packages/dify-ui/package.json')
-
-const storybookStoryRules = promotePresetWarnings(
-  Object.fromEntries(
-    storybook.configs['flat/recommended']
-      .filter((config) => config.name !== 'storybook:recommended:main-rules')
-      .flatMap((config) => Object.entries(config.rules ?? {}))
-      .filter(([name]) => name.startsWith('storybook/')),
-  ),
-) satisfies OxlintRules
 
 const tanstackQueryRules = {
   ...tanstackQuery.configs['flat/recommended'][0]!.rules,
@@ -26,48 +11,76 @@ const tanstackQueryRules = {
   '@tanstack/query/prefer-query-options': 'error',
 } satisfies OxlintRules
 
-/** React Compiler rules not adopted yet; remaining compiler correctness rules run natively. */
-export const disabledReactCompilerRules = {
-  // React Compiler rules are not adopted yet.
-  'react/globals': 'off',
-  'react/immutability': 'off',
-  'react/incompatible-library': 'off',
-  'react/preserve-manual-memoization': 'off',
-  'react/refs': 'off',
-  'react/void-use-memo': 'off',
+/**
+ * React Compiler rules enabled across the workspace.
+ * Remaining compiler correctness rules (`error-boundaries`, `exhaustive-deps`, `purity`,
+ * `set-state-in-effect`, `set-state-in-render`, `static-components`, `use-memo`) are active via
+ * top-level `categories.correctness`. `react/todo` (compiler bailout diagnostics for valid JS such
+ * as `try/finally`) and `react/rule-suppression` stay off intentionally.
+ */
+export const reactCompilerRules = {
+  'react/capitalized-calls': 'error',
+  'react/exhaustive-effect-dependencies': 'error',
+  'react/globals': 'error',
+  'react/hooks': 'error',
+  'react/immutability': 'error',
+  'react/incompatible-library': 'error',
+  'react/invariant': 'error',
+  'react/memo-dependencies': 'error',
+  'react/no-deriving-state-in-effects': 'error',
+  'react/preserve-manual-memoization': 'error',
+  'react/refs': 'error',
+  'react/rule-suppression': 'off',
+  'react/syntax': 'error',
+  'react/todo': 'off',
+  'react/void-use-memo': 'error',
 } satisfies OxlintRules
 
-/** React, TanStack Query, styling-contract, and UI-governance overrides for `web/` and shared `packages/dify-ui/`. */
+/** React, TanStack Query, styling-contract, and UI-governance overrides for `web/` and Dify UI with its documentation site. */
 export const webReactOverrides = [
   {
     files: [
       'web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
       'packages/dify-ui/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+      'packages/dify-ui-docs/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     ],
     rules: {
+      'react/button-has-type': 'error',
+      'react/checked-requires-onchange-or-readonly': 'error',
       'react/iframe-missing-sandbox': 'error',
       'react/jsx-no-comment-textnodes': 'error',
+      'react/jsx-no-constructed-context-values': 'error',
       'react/jsx-no-script-url': 'error',
-      'react/no-array-index-key': 'warn',
-      'react/no-children-prop': 'warn',
-      'react/no-clone-element': 'warn',
-      'react/no-danger': 'warn',
+      'react/jsx-no-target-blank': 'error',
+      'react/jsx-no-useless-fragment': ['error', { allowExpressions: true }],
+      'react/no-array-index-key': 'error',
+      'react/no-children-prop': 'error',
+      'react/no-clone-element': 'error',
+      'react/no-danger': 'error',
       'react/no-namespace': 'error',
+      'react/no-object-type-as-default-prop': 'error',
       'react/no-react-children': 'error',
+      'react/no-redundant-should-component-update': 'error',
+      'react/no-unknown-property': 'error',
       'react/no-unstable-nested-components': ['error', { allowAsProps: true }],
+      'react/require-render-return': 'error',
       'react/rules-of-hooks': 'error',
+      'react/style-prop-object': 'error',
       'react/unsupported-syntax': 'error',
+      'eslint-react/no-class-component': 'error',
       'eslint-react/no-component-will-mount': 'error',
       'eslint-react/no-component-will-receive-props': 'error',
       'eslint-react/no-component-will-update': 'error',
-      'eslint-react/no-context-provider': 'warn',
+      'eslint-react/no-context-provider': 'error',
       'eslint-react/no-create-ref': 'error',
+      'eslint-react/no-duplicate-key': 'error',
       'eslint-react/no-forward-ref': 'error',
       'eslint-react/no-nested-lazy-component-declarations': 'error',
       'eslint-react/no-unnecessary-use-prefix': 'error',
       'eslint-react/no-unused-class-component-members': 'error',
-      'eslint-react/no-use-context': 'warn',
-      'eslint-react/use-state': 'warn',
+      'eslint-react/no-unused-state': 'error',
+      'eslint-react/no-use-context': 'error',
+      'eslint-react/use-state': 'error',
       'eslint-react/jsx-no-children-prop-with-children': 'error',
       'eslint-react/jsx-no-key-after-spread': 'error',
       'eslint-react/jsx-no-leaked-dollar': 'error',
@@ -104,6 +117,18 @@ export const webReactOverrides = [
       'no-barrel-files/no-barrel-files': 'error',
       ...tanstackQueryRules,
       'dify/no-query-data-type-parameters': 'error',
+      'unicorn/import-style': [
+        'error',
+        {
+          extendDefaultStyles: false,
+          styles: {
+            react: { named: true },
+            'react-dom': { named: true },
+            'react-dom/client': { named: true },
+            'react-dom/server': { named: true },
+          },
+        },
+      ],
       'react/only-export-components': [
         'error',
         {
@@ -114,14 +139,14 @@ export const webReactOverrides = [
     },
   },
   {
-    files: ['web/**/*.{jsx,tsx}'],
+    files: ['web/**/*.{jsx,tsx}', 'packages/dify-ui-docs/**/*.{jsx,tsx}'],
     rules: stylingContractRules,
   },
   {
-    files: ['web/**/*.tsx'],
+    files: ['web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
     rules: {
       'dify/prefer-tailwind-icons': [
-        'warn',
+        'error',
         {
           prefix: 'i-',
           propMappings: {
@@ -134,21 +159,25 @@ export const webReactOverrides = [
               source: '^@remixicon/react$',
               name: '^(?<set>Ri)(?<name>.+)$',
             },
-            {
-              source: '^@(?<set>heroicons)/react/24/outline$',
-              name: '^(?<name>.*)Icon$',
-            },
-            {
-              source: '^@(?<set>heroicons)/react/24/(?<variant>solid)$',
-              name: '^(?<name>.*)Icon$',
-            },
-            {
-              source: '^@(?<set>heroicons)/react/(?<variant>\\d+/(?:solid|outline))$',
-              name: '^(?<name>.*)Icon$',
-            },
           ],
         },
       ],
+    },
+  },
+  {
+    files: [
+      'web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+      'packages/dify-ui/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+      'packages/dify-ui-docs/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    ],
+    excludeFiles: [
+      '**/__tests__/**',
+      '**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+      '**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    ],
+    rules: {
+      'dify/no-focus-ring': 'error',
+      'dify/prefer-react-component': 'error',
     },
   },
   {
@@ -174,9 +203,12 @@ export const webReactOverrides = [
   },
 ] satisfies OxlintOverride[]
 
-/** Component and hook style rules specific to `packages/dify-ui`. */
+/** Component and hook style rules for Dify UI and its documentation site. */
 export const difyUiComponentReactOverride = {
-  files: ['packages/dify-ui/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}'],
+  files: [
+    'packages/dify-ui/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    'packages/dify-ui-docs/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+  ],
   rules: {
     'func-names': ['error', 'as-needed'],
     'id-denylist': ['error', 'e'],
@@ -207,29 +239,5 @@ export const difyUiComponentReactOverride = {
         additionalHooks: 'useIsoLayoutEffect',
       },
     ],
-    'eslint-react/no-context-provider': 'off',
-    'eslint-react/no-use-context': 'off',
   },
 } satisfies OxlintOverride
-
-/** Storybook lint overrides for `packages/dify-ui` stories and Storybook config files. */
-export const difyUiStorybookOverrides = [
-  {
-    files: ['packages/dify-ui/**/*.stories.{jsx,tsx}'],
-    rules: storyStylingContractRules,
-  },
-  {
-    files: ['packages/dify-ui/**/*.{stories,story}.{js,cjs,mjs,jsx,ts,tsx}'],
-    rules: {
-      ...storybookStoryRules,
-      'import/no-anonymous-default-export': 'off',
-      'react/rules-of-hooks': 'off',
-    },
-  },
-  {
-    files: ['packages/dify-ui/**/.storybook/main.{js,cjs,mjs,ts}'],
-    rules: {
-      'storybook/no-uninstalled-addons': ['error', { packageJsonLocation: difyUiPackageJson }],
-    },
-  },
-] satisfies OxlintOverride[]

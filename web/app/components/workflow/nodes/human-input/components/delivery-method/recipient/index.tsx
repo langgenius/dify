@@ -1,7 +1,6 @@
 import type { RecipientData, Recipient as RecipientItem } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { RiGroupLine } from '@remixicon/react'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
@@ -15,14 +14,15 @@ import MemberSelector from './member-selector'
 
 const i18nPrefix = 'nodes.humanInput'
 
-type Props = Readonly<{
+type Props = {
   data: RecipientData
   onChange: (data: RecipientData) => void
-}>
+}
 
 const Recipient = ({ data, onChange }: Props) => {
   const { t } = useTranslation(['workflowHumanInput'])
   const wholeWorkspaceId = useId()
+  const titleId = useId()
   const { data: userProfileEmail } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile.email,
@@ -55,13 +55,17 @@ const Recipient = ({ data, onChange }: Props) => {
     )
   }
 
-  const handleDelete = (recipient: RecipientItem) => {
+  const handleDelete = (recipients: RecipientItem[]) => {
     onChange(
       produce(data, (draft) => {
-        if (recipient.type === 'member')
-          draft.items = draft.items.filter((item) => item.user_id !== recipient.user_id)
-        else if (recipient.type === 'external')
-          draft.items = draft.items.filter((item) => item.email !== recipient.email)
+        draft.items = draft.items.filter(
+          (item) =>
+            !recipients.some((recipient) =>
+              recipient.type === 'member'
+                ? item.user_id === recipient.user_id
+                : item.email === recipient.email,
+            ),
+        )
       }),
     )
   }
@@ -71,8 +75,8 @@ const Recipient = ({ data, onChange }: Props) => {
       <div className="rounded-[10px] border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg shadow-xs">
         <div className="flex h-10 items-center justify-between ps-3 pe-1">
           <div className="flex grow items-center gap-2">
-            <RiGroupLine className="size-4 text-text-secondary" />
-            <div className="system-sm-medium text-text-secondary">
+            <span aria-hidden="true" className="i-ri-group-line size-4 text-text-secondary" />
+            <div id={titleId} className="system-sm-medium text-text-secondary">
               {t(($) => $[`${i18nPrefix}.deliveryMethod.emailConfigure.memberSelector.title`], {
                 ns: 'workflowHumanInput',
               })}
@@ -91,6 +95,7 @@ const Recipient = ({ data, onChange }: Props) => {
           email={userProfileEmail}
           value={data.items}
           list={accounts}
+          labelId={titleId}
           onDelete={handleDelete}
           onSelect={handleMemberSelect}
           onAdd={handleEmailAdd}

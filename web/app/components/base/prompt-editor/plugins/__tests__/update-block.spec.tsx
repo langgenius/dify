@@ -1,5 +1,4 @@
-import type { EventEmitter } from 'ahooks/lib/useEventEmitter'
-import type { EventEmitterValue } from '@/context/event-emitter'
+import type { EventEmitter, EventEmitterValue } from '@/context/event-emitter'
 import { act, waitFor } from '@testing-library/react'
 import { $getRoot } from 'lexical'
 import { useEffect } from 'react'

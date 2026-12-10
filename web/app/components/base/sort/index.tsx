@@ -20,11 +20,11 @@ export type SortValue<Field extends string | number> = {
   order: 'asc' | 'desc'
 }
 
-type SortProps<Field extends string | number> = Readonly<{
+type SortProps<Field extends string | number> = {
   value: SortValue<NoInfer<Field>>
   items: readonly SortItem<Field>[]
   onValueChange: (value: SortValue<NoInfer<Field>>) => void
-}>
+}
 
 export function Sort<const Field extends string | number>({
   value,

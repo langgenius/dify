@@ -21,7 +21,6 @@ import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { getBillingErrorMessage } from '@/app/components/billing/billing-error'
-import { useEducationDiscount } from '@/app/components/billing/hooks/use-education-discount'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
 import { currentWorkspaceAtom, isCurrentWorkspaceManagerAtom } from '@/context/workspace-state'
@@ -93,7 +92,13 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
   const currentWorkspace = useAtomValue(currentWorkspaceAtom)
   const isCurrentWorkspaceManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const docLink = useDocLink()
-  const { handleEducationDiscount } = useEducationDiscount()
+  const educationCheckout = useMutation(
+    consoleQuery.billing.subscription.get.mutationOptions({
+      onSuccess: ({ url }) => {
+        window.location.href = url
+      },
+    }),
+  )
   const openAsyncWindow = useAsyncWindowOpen()
   const switchWorkspaceMutation = useMutation(
     consoleQuery.workspaces.switch.post.mutationOptions({
@@ -172,7 +177,13 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
   const renderAppliedEducationAction = () => {
     if (appliedEducationCase === AppliedEducationCase.eligible) {
       return (
-        <Button variant="primary" onClick={handleEducationDiscount}>
+        <Button
+          variant="primary"
+          loading={educationCheckout.isPending || educationCheckout.isSuccess}
+          onClick={() =>
+            educationCheckout.mutate({ query: { plan: 'professional', interval: 'year' } })
+          }
+        >
           {t(($) => $.useEducationDiscount, { ns: 'education' })}
         </Button>
       )
@@ -190,7 +201,7 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
                   stripeLink: (
                     <button
                       type="button"
-                      className="rounded-sm text-text-accent outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid disabled:cursor-not-allowed disabled:text-text-disabled"
+                      className="rounded-sm text-text-accent outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:text-text-disabled"
                       onClick={handleOpenBillingPortal}
                       disabled={isOpeningBillingPortal}
                     />
@@ -257,7 +268,7 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
                   href="https://dify.ai/terms"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-text-secondary hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                  className="text-text-secondary hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 >
                   {t(($) => $['form.terms.desc.termsOfService'], { ns: 'education' })}
                 </a>
@@ -268,7 +279,7 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
                   href="https://dify.ai/privacy"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-text-secondary hover:underline focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+                  className="text-text-secondary hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
                 >
                   {t(($) => $['form.terms.desc.privacyPolicy'], { ns: 'education' })}
                 </a>

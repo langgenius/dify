@@ -1,12 +1,11 @@
 'use client'
-import type { FC } from 'react'
 import type { CredentialFormSchema } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Event } from '@/app/components/tools/types'
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
 import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/types'
 import { TriggerFormItem } from './item'
 
-type Props = Readonly<{
+type Props = {
   readOnly: boolean
   nodeId: string
   schema: CredentialFormSchema[]
@@ -17,9 +16,9 @@ type Props = Readonly<{
   currentProvider?: TriggerWithProvider
   extraParams?: Record<string, any>
   disableVariableInsertion?: boolean
-}>
+}
 
-const TriggerForm: FC<Props> = ({
+const TriggerForm = ({
   readOnly,
   nodeId,
   schema,
@@ -29,7 +28,7 @@ const TriggerForm: FC<Props> = ({
   currentProvider,
   extraParams,
   disableVariableInsertion = false,
-}) => {
+}: Props) => {
   return (
     <div className="space-y-1">
       {schema.map((schema, index) => (

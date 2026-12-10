@@ -1,4 +1,5 @@
 import threading
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, TypedDict
@@ -11,7 +12,7 @@ from core.workflow.node_execution_process_data import (
     WORKFLOW_TOOL_ROOT_APP_ID_KEY,
 )
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
-from graphon.enums import WorkflowExecutionStatus
+from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from libs.infinite_scroll_pagination import InfiniteScrollPagination
 from machinery.context import RequestContext
 from models import (
@@ -217,7 +218,32 @@ class WorkflowRunService:
             workflow_run_id=run_id,
         )
         with self._session_factory() as session:
-            return assemble_workflow_node_execution_traces(node_executions, self._node_executions, session=session)
+            traces = assemble_workflow_node_execution_traces(node_executions, self._node_executions, session=session)
+        if workflow_run.status == WorkflowExecutionStatus.STOPPED:
+            # Remote cancellation is asynchronous. Project current evidence into
+            # execution_metadata.agent_log on reads instead of rewriting finalized
+            # node executions or exposing internal flags in user-facing process_data.
+            sent = self._workflow_runs.get_sent_external_cancellations(
+                tenant_id=context.active_workspace_id, app_id=app_id, run_id=run_id
+            )
+            for trace in traces:
+                if trace.retry_index is None and (cancellation := sent.get(trace.id)) is not None:
+                    if trace.status == WorkflowNodeExecutionStatus.PAUSED:
+                        trace.status = WorkflowNodeExecutionStatus.FAILED
+                        trace.error = trace.error or workflow_run.error or "User requested stop"
+                    metadata = dict(trace.execution_metadata or {})
+                    agent_log = dict(metadata["agent_log"]) if isinstance(metadata.get("agent_log"), Mapping) else {}
+                    agent_log.update(
+                        {
+                            "invocation_id": cancellation.invocation_id,
+                            "external_task_id": cancellation.external_task_id,
+                            "cancellation_state": cancellation.cancellation_state,
+                            "cancel_request_sent": True,
+                        }
+                    )
+                    metadata["agent_log"] = agent_log
+                    trace.execution_metadata = metadata
+        return traces
 
     def get_workflow_tool_node_executions(
         self,

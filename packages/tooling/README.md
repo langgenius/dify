@@ -74,14 +74,14 @@ Run only the Web JSX accessibility rules for selected files or directories with
 `lint:a11y`. Quote paths that contain shell metacharacters such as parentheses:
 
 ```sh
-vp run dify-web#lint:a11y 'app/(commonLayout)/app/(appDetailLayout)/layout.tsx'
+vp run dify-web#lint:a11y 'app/(console)/app/[appId]/layout.tsx'
 ```
 
 Use dependency mode to resolve an entry file's transitive local imports, including path aliases,
 re-exports, and dynamic imports, and then lint the resulting JSX and TSX files:
 
 ```sh
-vp run dify-web#lint:a11y --deps 'app/(commonLayout)/app/(appDetailLayout)/layout.tsx'
+vp run dify-web#lint:a11y --deps 'app/(console)/app/[appId]/layout.tsx'
 ```
 
 This is a local page-scoped diagnostic. The repository-wide accessibility rule baseline remains owned by `packages/tooling/lint/a11y.ts` (re-exported via `packages/tooling/lint.config.ts`) and enforced by `vp check`.
@@ -95,7 +95,7 @@ vp run -w lint:eslint:fix package.json pnpm-workspace.yaml web/docs
 
 Oxlint's scope uses `codeLintIgnores` from `packages/tooling/ignores.ts`, and ESLint's scope uses global ignores in `packages/tooling/eslint.ts`. Each package's `tsconfig.json` defines its type-check scope.
 
-The primary rule baseline is assembled in `packages/tooling/lint.config.ts` from modular domains under `packages/tooling/lint/` and wired into root `vite.config.ts`. Top-level `categories.correctness` enables Oxlint's native correctness rules (including native `node/no-top-level-await` and native `react/*` React/Compiler rules), while `jsPlugins` (`@shadcn/lint`, `@tanstack/eslint-plugin-query`, `eslint-plugin-better-tailwindcss`, `dify`, `eslint-react` for rules without native equivalents, `eslint-plugin-no-barrel-files`, `node-js`, `eslint-plugin-perfectionist`, `eslint-plugin-regexp`, and `eslint-plugin-storybook`) cover remaining rules. Enable new rules intentionally after reviewing existing violations rather than importing upstream presets wholesale.
+The primary rule baseline is assembled in `packages/tooling/lint.config.ts` from modular domains under `packages/tooling/lint/` and wired into root `vite.config.ts`. Top-level `categories.correctness` enables Oxlint's native correctness rules (including native `node/no-top-level-await` and native `react/*` React/Compiler rules), while `jsPlugins` (`@shadcn/lint`, `@tanstack/eslint-plugin-query`, `eslint-plugin-better-tailwindcss`, `dify`, `eslint-react` for rules without native equivalents, `eslint-plugin-no-barrel-files`, `node-js`, `eslint-plugin-perfectionist`, and `eslint-plugin-regexp`) cover remaining rules. Enable new rules intentionally after reviewing existing violations rather than importing upstream presets wholesale.
 
 The Tailwind plugin always loads. `better-tailwindcss/enforce-logical-properties` enforces
 logical inline-direction classes in Web and Dify UI; block-axis, sizing, explicit direction,
@@ -193,6 +193,34 @@ Additional suppression guardrails enforced in `packages/tooling/lint/governance.
 - **Production `@ts-expect-error` ban (`typescript/ban-ts-comment`)**: `@ts-expect-error`, `@ts-ignore`, and `@ts-nocheck` are forbidden in production code. `@ts-expect-error` is permitted only with a description of at least 10 characters in test and type-contract files (`**/*.{spec,test,test-d}.*`, `**/__tests__/**`, `web/test/**`, `packages/**/test/**`, `cli/test/**`, and `sdks/nodejs-client/tests/**`).
 - **PR-diff inline suppression audit**: `packages/tooling/scripts/audit-inline-suppressions.ts` runs in the `TS Common` workflow job on pull requests to surface any newly added `oxlint-disable*`, `eslint-disable*`, `@ts-expect-error`, `@ts-ignore`, or `@ts-nocheck` directives as GitHub Actions notices and a step summary table.
 
+### Web Module Boundaries
+
+Four `dify/*` rules keep Web modules vertical and barrel-free:
+
+- `dify/no-cross-domain-parent-imports` (all Web TypeScript files) rewrites `../` imports
+  that leave the current feature, service, or component domain to the `@/` alias.
+- `dify/prefer-relative-child-imports` (all Web TypeScript files) rewrites `@/` imports of
+  the current directory or its children to `./` paths.
+- `dify/no-test-imports-in-prod` (Web production files) rejects imports of test utilities,
+  mocks, and specs from production code.
+- `dify/feature-boundary` (Web production files) checks static imports, re-exports, and
+  literal `import()` calls:
+  - Only root-level files of another feature are public: `@/features/<name>/<file>`, where
+    `<file>` is a module or a folder with an `index` entrypoint. Deeper paths such as
+    `@/features/agent-v2/roster/components/agent-form` are internal. Files inside the same
+    feature and App Router files under `web/app/` outside `web/app/components/` are exempt;
+    `features/logs/filters/` is an explicitly shared subpath.
+  - Shared platform features (`system-features`, `account-profile`, `theme`,
+    `app-access-error`, `knowledge-fs-availability`, `marketplace`, `dsl-import`,
+    `file-scan`, `logs`, `log-export`, `tag-management`) must not import product features.
+    Every other `web/features/*` folder is a product feature.
+  - `web/app/components/base/**` may import shared platform features and other base
+    components, but not product features or other `web/app/components/*` domains.
+
+Existing `dify/feature-boundary` violations are baselined in `oxlint-suppressions.json`.
+The rule cannot be disabled inline; update the platform feature list in
+`packages/tooling/plugins/eslint/rules/feature-boundary.ts` when a feature changes tier.
+
 ### Handwritten HTTP Calls
 
 Web uses native Oxlint rules to discourage deprecated APIs and new handwritten requests:
@@ -206,6 +234,9 @@ Web uses native Oxlint rules to discourage deprecated APIs and new handwritten r
 - `no-restricted-imports` rejects new value imports from common HTTP packages
   (including Ky, Axios, Undici and Node http/https). Type-only imports remain allowed.
   Existing legacy-service and localStorage import/access restrictions remain active.
+  Retired wrapper modules (`@/service/datasets`, `@/service/tools`, `@/service/plugins`)
+  are also restricted so they are not reintroduced; use `consoleQuery`, `consoleClient`,
+  or `marketplaceQuery`.
 - `no-restricted-properties` also rejects any `randomUUID` property access, such as
   `crypto.randomUUID()` or `globalThis.crypto?.randomUUID?.()`. Browsers expose it only
   in secure contexts, so it is undefined on self-hosted consoles opened over plain HTTP.
@@ -250,11 +281,32 @@ the translation calls.
   inferred from `DataTag` or `queryFn` / `mutationFn`. Batch prefix operations such as
   `setQueriesData` and `getQueriesData` are excluded because partial prefix keys do not
   carry a single `DataTag`.
-- `dify/no-mutation-policy-bypass` forbids spreading `*.mutationOptions()` into
-  `useMutation` and overwriting `onMutate`, `onSuccess`, `onError`, or `onSettled`, as
-  well as calling a policy callback manually. Pass caller callbacks directly to
-  `mutationOptions({ onSuccess })` so `createPolicyQueryUtils` runs both the shared cache
-  policy and caller side effects.
+- `dify/no-mutation-policy-bypass` forbids spreading `*.mutationOptions()` (or a
+  `*MutationOptions()` helper that wraps it) into an object literal and overwriting
+  `onMutate`, `onSuccess`, `onError`, or `onSettled`, as well as calling a policy callback
+  manually. Pass caller callbacks directly to `mutationOptions({ onSuccess })` so
+  `createPolicyQueryUtils` runs both the shared cache policy and caller side effects. It
+  also reports a `mutationFn` that calls a `consoleClient` write (`.post`, `.put`,
+  `.patch`, `.delete`) directly: such a mutation has no oRPC `mutationKey`, skips
+  `web/service/console/policies/`, and is invisible to
+  `web/service/console/mutation-invalidation.ts`. Use `consoleQuery.*.mutationOptions()`.
+  A custom `mutationFn` is allowed where the generated key and policy still surround it:
+  inside `consoleQuery.<path>.mutationOptions({ mutationFn })`, or beside a spread such as
+  `{ ...consoleQuery.<path>.mutationOptions(), mutationFn }` that no later property or
+  spread strips of its `mutationKey` or callbacks. Every write in that `mutationFn` must be
+  the same procedure, `consoleClient.<path>`; a write to another procedure is reported.
+  A mutation that genuinely orchestrates several writes may opt out with a documented
+  inline disable directive; existing occurrences are baselined in `oxlint-suppressions.json`.
+- `dify/no-manual-query-key-concat` forbids `queryKey` arrays that spread a generated
+  `consoleQuery`, `webAppQuery`, or `marketplaceQuery` key (`.key()`, `.queryKey()`,
+  `.infiniteKey()`) and append segments by hand. Pass `input` (and `context` for WebApp
+  scopes) to `queryOptions()` / `infiniteOptions()` so the generated key, its `DataTag`,
+  and prefix invalidation stay intact. It cannot be disabled inline.
+- `dify/prefer-keep-previous-data-for-key` forbids bare `placeholderData: keepPreviousData`
+  when the same options (or a spread `queryOptions()` / `infiniteOptions()` call) pass
+  `input.params` with an entity ID (`id` or `*_id`). Use `keepPreviousDataForKey` from
+  `@/service/query-placeholder` so rows from the previous entity are not shown after a
+  switch. Workspace-wide lists without an entity path param are unaffected.
 - `dify/prefer-invalidate-query-keys` applies across `web/` (excluding tests, mocks,
   `web/service/query-invalidation.ts`, and
   `web/service/console/mutation-invalidation.ts`). It forbids direct

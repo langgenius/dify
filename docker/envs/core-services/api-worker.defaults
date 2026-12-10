@@ -88,6 +88,9 @@ CELERY_WORKER_AMOUNT=${CELERY_WORKER_AMOUNT-4}
 # process sharing this Redis broker. It must exceed the KnowledgeFS hard task limit (7230s by
 # default). Keep unset to preserve Celery's existing default when this rollout is disabled.
 # CELERY_BROKER_VISIBILITY_TIMEOUT=10800
+# Optional Redis/Sentinel broker socket timeout in seconds. Unset waits forever, so publishing a
+# task on a connection the broker dropped without closing can block for minutes.
+# CELERY_BROKER_SOCKET_TIMEOUT=5
 # CELERY_TASK_ANNOTATIONS=null
 # CELERY_SENTINEL_PASSWORD=
 # CELERY_BACKEND=redis
@@ -349,6 +352,18 @@ AGENT_BACKEND_BASE_URL=${AGENT_BACKEND_BASE_URL-http://agent_backend:5050}
 # HTTP_REQUEST_MAX_WRITE_TIMEOUT=600
 # DSL_EXPORT_ENCRYPT_DATASET_ID=true
 # DATASET_MAX_SEGMENTS_PER_REQUEST=0
+
+# ------------------------------
+# Dify Builder (API, workers and Beat)
+# ------------------------------
+# Set DIFY_BUILDER_ENABLED=true to expose the Dify Builder feature (off by default).
+# DIFY_BUILDER_ENABLED=false
+# DIFY_BUILDER_MAX_ADVANCE_SECONDS=600
+# Notify editors of interrupted Builder sessions.
+# Requires Beat and a worker consuming the dify_builder queue.
+ENABLE_DIFY_BUILDER_RECONCILER=${ENABLE_DIFY_BUILDER_RECONCILER-false}
+# Notification sweep interval in minutes.
+# DIFY_BUILDER_RECONCILE_INTERVAL=5
 
 # ------------------------------
 # Workflow storage and retention

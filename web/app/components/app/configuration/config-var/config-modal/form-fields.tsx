@@ -1,6 +1,6 @@
 'use client'
 import type { TFunction } from 'i18next'
-import type { ChangeEvent, FC } from 'react'
+import type { ChangeEvent } from 'react'
 import type { Item as SelectOptionItem } from './type-select'
 import type { ConfigModalValidationError } from './utils'
 import type { FileEntity } from '@/app/components/base/file-uploader/types'
@@ -25,7 +25,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import { TextLink } from '@/app/components/base/text-link'
@@ -65,7 +65,7 @@ type ConfigModalFormFieldsProps = {
   t: TFunction<['appDebug']>
 }
 
-const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
+const ConfigModalFormFields = ({
   checkboxDefaultSelectValue,
   isStringInput,
   jsonSchemaStr,
@@ -83,8 +83,8 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
   tempPayload,
   validationError,
   t,
-}) => {
-  const hiddenLabelId = React.useId()
+}: ConfigModalFormFieldsProps) => {
+  const hiddenLabelId = useId()
 
   const fileInputTypes: readonly InputVarType[] = [InputVarType.singleFile, InputVarType.multiFiles]
 
@@ -100,7 +100,7 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
   )
   const { t: tCommon } = useTranslation(['common'])
   const docLink = useDocLink()
-  const fieldId = React.useId()
+  const fieldId = useId()
   const errorId = `${fieldId}-error`
   const getError = (field: ConfigModalValidationError['field']) =>
     validationError?.field === field ? validationError.message : undefined
@@ -385,7 +385,7 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
             tabIndex={-1}
             aria-labelledby={`${fieldId}-json-schema`}
             {...getErrorProps('json_schema')}
-            className="rounded-[10px] focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+            className="rounded-[10px] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             <CodeEditor
               language={CodeLanguage.json}
@@ -449,4 +449,4 @@ const ConfigModalFormFields: FC<ConfigModalFormFieldsProps> = ({
   )
 }
 
-export default React.memo(ConfigModalFormFields)
+export default memo(ConfigModalFormFields)

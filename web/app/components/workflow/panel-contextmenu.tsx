@@ -8,10 +8,7 @@ import {
 import { useAtomValue } from 'jotai'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  editorResourceKindAtom,
-  isChatflowAtom,
-} from '@/app/components/workflow/editor-resource/state'
+import { editorResourceKindAtom, isChatflowAtom } from './editor-resource/state'
 import { useHooksStore } from './hooks-store/store'
 import { useDSL } from './hooks/use-DSL'
 import { useNodesInteractions } from './hooks/use-nodes-interactions'
@@ -95,8 +92,8 @@ export function PanelContextmenu({ onClose }: { onClose: () => void }) {
         {canEditWorkflow && (
           <AddBlock
             renderTrigger={addBlockTrigger}
-            // The menu row owns the focus treatment, so the trigger adds no ring.
-            triggerClassName="focus-visible:ring-0"
+            // oxlint-disable-next-line shadcn/no-restyle -- The menu row owns the focus treatment, so the trigger adds no outline.
+            triggerClassName="focus-visible:outline-none"
             onClose={(details) => {
               if (details?.reason !== 'outside-press') onClose()
             }}

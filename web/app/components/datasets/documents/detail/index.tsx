@@ -1,7 +1,6 @@
 'use client'
 
 import type { DocumentDetailResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import type { FileItem } from '@/models/datasets'
 import type { SegmentImportStatus } from '@/types/dataset'
 import {
@@ -28,11 +27,11 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import FloatRightContainer from '@/app/components/base/float-right-container'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
+import { documentRenameFilter } from '@/app/components/datasets/documents/document-rename-filter'
 import Metadata from '@/app/components/datasets/metadata/metadata-document'
 import { toast } from '@/app/notifications'
 import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
@@ -43,7 +42,6 @@ import useDocumentTitle from '@/hooks/use-document-title'
 import { ChunkingMode, DisplayStatusList, isDocumentDisplayStatus } from '@/models/datasets'
 import { useRouter, useSearchParams } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
-import { documentRenameFilter } from '@/service/datasets'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { isSegmentImportStatus, segmentImportStatus } from '@/types/dataset'
@@ -67,7 +65,7 @@ const NON_TERMINAL_DISPLAY_STATUSES = new Set<(typeof DisplayStatusList)[number]
   DisplayStatusList.filter((s) => s === 'queuing' || s === 'indexing' || s === 'paused'),
 )
 
-const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
+const DocumentDetail = ({ datasetId, documentId }: DocumentDetailProps) => {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const deletion = useMutation(
     consoleQuery.datasets.byDatasetId.documents.delete.mutationOptions({
@@ -339,7 +337,7 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
             aria-label={backButtonLabel}
             title={backButtonLabel}
             onClick={backToPrev}
-            className="flex size-8 shrink-0 items-center justify-center rounded-full border-none bg-transparent p-0 hover:bg-components-button-tertiary-bg focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full border-none bg-transparent p-0 hover:bg-components-button-tertiary-bg focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
           >
             <span
               aria-hidden="true"
@@ -474,7 +472,7 @@ const DocumentDetail: FC<DocumentDetailProps> = ({ datasetId, documentId }) => {
               (isBelowSm ? (
                 metadataPanel
               ) : (
-                <ScrollArea className="relative mt-3 min-h-0 shrink-0 overflow-hidden">
+                <ScrollArea className="mt-3 min-h-0 shrink-0 overflow-hidden">
                   <ScrollAreaViewport className="overscroll-contain">
                     {/* Reserve space at inline-end for the 12px overlay scrollbar. */}
                     <ScrollAreaContent className="pe-3 pb-3">{metadataPanel}</ScrollAreaContent>

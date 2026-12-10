@@ -266,18 +266,56 @@ function useGliding(
 }
 
 type CoachmarkBaseProps = {
+  /**
+   * Whether the coachmark is currently open.
+   */
   open: boolean
+  /**
+   * Event handler called when the user requests to close the coachmark with a close button or the
+   * Escape key. Outside presses never close it.
+   */
   onOpenChange?: (open: boolean, eventDetails: CoachmarkChangeEventDetails) => void
+  /**
+   * The element to spotlight, or a CSS selector that resolves to it.
+   * The step waits until the target is visible in the viewport and every `highlightSelectors`
+   * entry matches a visible element; pass `null` while the target is not available.
+   */
   target: CoachmarkTarget
+  /**
+   * CSS selectors for related elements that the spotlight covers together with `target`.
+   * Matched elements outside `target` stay inert while the step is shown.
+   */
   highlightSelectors?: string[]
+  /**
+   * Determines how the coachmark isolates the rest of the page while open.
+   * - `true`: focus is trapped in the popup and the rest of the page is inert. Render a
+   *   `CoachmarkClose` inside the popup for focus trapping to take effect.
+   * - `'allow-target'`: the user can interact with `target` directly while the rest of the page
+   *   stays blocked.
+   *
+   * Page scroll is never locked, so targets inside scroll containers can be followed.
+   * @default true
+   */
   modal?: CoachmarkModal
 }
 
 type CoachmarkProps<Payload = undefined> = CoachmarkBaseProps &
   (
     | {
+        /**
+         * Data for the current step, available to a function child.
+         * The previous payload stays rendered while the next step is pending or the popup is
+         * closing. Pass `undefined` while the next step's data is not ready.
+         */
         payload: Payload | undefined
+        /**
+         * Callback fired each time a step becomes visible, including when it reappears after
+         * stepping aside for another modal.
+         */
         onStepShown?: (payload: Payload) => void
+        /**
+         * The coachmark parts, or a function that renders them from the shown step's payload.
+         */
         children?: React.ReactNode | ((state: { payload: Payload }) => React.ReactNode)
       }
     | {
@@ -287,6 +325,13 @@ type CoachmarkProps<Payload = undefined> = CoachmarkBaseProps &
       }
   )
 
+/**
+ * Groups all parts of a guided-tour overlay that spotlights page elements and tracks step
+ * payloads across transitions.
+ * Doesn't render its own HTML element.
+ *
+ * Upstream: [Base UI Popover](https://base-ui.com/react/components/popover)
+ */
 function Coachmark<Payload = undefined>(props: CoachmarkProps<Payload>) {
   const {
     open,
@@ -483,8 +528,47 @@ function CoachmarkSpotlight({ className, ref, style, ...props }: CoachmarkSpotli
 
 type CoachmarkPositionerProps = Omit<
   BasePopover.Positioner.Props,
-  'align' | 'alignOffset' | 'anchor' | 'positionMethod' | 'side'
+  | 'align'
+  | 'alignOffset'
+  | 'anchor'
+  | 'arrowPadding'
+  | 'collisionAvoidance'
+  | 'collisionPadding'
+  | 'positionMethod'
+  | 'side'
+  | 'sideOffset'
+  | 'sticky'
 > & {
+  /**
+   * Distance between the target and the popup in pixels, measured outside the spotlight.
+   * @default 25
+   */
+  sideOffset?: BasePopover.Positioner.Props['sideOffset']
+  /**
+   * Minimum distance to keep between the arrow and the edges of the popup, in pixels.
+   * @default 16
+   */
+  arrowPadding?: BasePopover.Positioner.Props['arrowPadding']
+  /**
+   * Additional space to maintain from the edge of the collision boundary, in pixels.
+   * @default 8
+   */
+  collisionPadding?: BasePopover.Positioner.Props['collisionPadding']
+  /**
+   * How to avoid collisions with the edges of the viewport.
+   * @default { side: 'flip', align: 'shift', fallbackAxisSide: 'none' }
+   */
+  collisionAvoidance?: BasePopover.Positioner.Props['collisionAvoidance']
+  /**
+   * Whether to keep the popup in the viewport after the target scrolls out of view.
+   * @default true
+   */
+  sticky?: BasePopover.Positioner.Props['sticky']
+  /**
+   * Which side of the target to place the popup against.
+   * Only logical sides are supported, so the popup follows the writing direction.
+   * @default 'bottom'
+   */
   side?: CoachmarkSide
 }
 
@@ -502,10 +586,11 @@ function CoachmarkPositioner({
   const inline = side === 'inline-end' || side === 'inline-start'
   const arrowInset = Math.min(ARROW_INSET, layout.width / 2)
 
-  const anchor = React.useMemo(() => {
-    void layout
-    return {
+  // Base UI repositions when the anchor identity changes with the layout.
+  const anchor = React.useMemo(
+    () => ({
       contextElement: target,
+      layout,
       getBoundingClientRect() {
         const measured = target.isConnected ? measure(target, parts) : undefined
         const geometry =
@@ -520,8 +605,10 @@ function CoachmarkPositioner({
             : targetRect.left + arrowInset
         return new DOMRect(arrowX, highlight.top, 2, highlight.height)
       },
-    }
-  }, [arrowInset, direction, inline, layout, parts, store, target])
+    }),
+    [arrowInset, direction, inline, layout, parts, store, target],
+  )
+  const { left, right } = anchor.layout
 
   return (
     <React.Fragment>
@@ -538,9 +625,7 @@ function CoachmarkPositioner({
         anchor={anchor}
         side={side}
         align={inline ? 'center' : 'start'}
-        alignOffset={
-          inline ? 0 : -(arrowInset + (direction === 'rtl' ? layout.right : layout.left))
-        }
+        alignOffset={inline ? 0 : -(arrowInset + (direction === 'rtl' ? right : left))}
         sideOffset={HIGHLIGHT_PADDING + 21}
         arrowPadding={16}
         collisionPadding={8}
@@ -730,7 +815,7 @@ function CoachmarkPopup({
         className={(state) =>
           cn(
             floatingPopupAnimationClassName,
-            'relative flex max-h-(--available-height) w-88 max-w-[min(var(--available-width,100dvw),calc(100dvw-16px))] flex-col rounded-2xl border-[0.5px] border-state-base-hover-alt bg-components-panel-bg-blur-burn bg-linear-to-r from-components-icon-bg-blue-soft to-components-icon-bg-blue-soft p-4 shadow-xl outline-hidden backdrop-blur-[5px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+            'relative flex max-h-(--available-height) w-88 max-w-[min(var(--available-width,100dvw),calc(100dvw-16px))] flex-col rounded-2xl border-[0.5px] border-state-base-hover-alt bg-components-panel-bg-blur-burn bg-linear-to-r from-components-icon-bg-blue-soft to-components-icon-bg-blue-soft p-4 shadow-xl outline-hidden outline-offset-2 outline-state-accent-solid backdrop-blur-[5px] focus-visible:outline-2 focus-visible:outline-solid',
             resolveClassName(className, state),
           )
         }
@@ -798,6 +883,10 @@ function CoachmarkTitle({ children, className, ...props }: CoachmarkTitleProps) 
 
 type CoachmarkStepLabelProps = React.ComponentProps<'span'>
 
+/**
+ * A small uppercase progress label, such as "Step 1 of 3", placed inside `CoachmarkTitle`.
+ * Renders a `<span>` element.
+ */
 function CoachmarkStepLabel({ className, ...props }: CoachmarkStepLabelProps) {
   return (
     <span
@@ -840,6 +929,10 @@ function CoachmarkDescription({ children, className, ref, ...props }: CoachmarkD
 
 type CoachmarkActionsProps = React.ComponentProps<'div'>
 
+/**
+ * A wrapping row of step actions at the bottom of the popup.
+ * Renders a `<div>` element.
+ */
 function CoachmarkActions({ className, ...props }: CoachmarkActionsProps) {
   return (
     <div

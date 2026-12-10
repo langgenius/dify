@@ -4,9 +4,9 @@ import { useClipboard } from 'foxact/use-clipboard'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
-type Props = Readonly<{
+type Props = {
   content: string
-}>
+}
 
 const CopyIcon = ({ content }: Props) => {
   const { t } = useTranslation(['common'])

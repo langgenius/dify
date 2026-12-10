@@ -171,11 +171,9 @@ function ExternalContactForm({
             aria-hidden
             className="pointer-events-none absolute inset-x-6 top-1 h-25 overflow-hidden rounded-lg"
           >
-            <ContactAvatar
-              avatar={avatarUrl}
-              name={name.trim()}
-              className="absolute inset-s-0 -top-33 size-108 bg-components-avatar-default-avatar-bg opacity-20 blur-[80px]"
-            />
+            <div className="absolute inset-s-0 -top-33 size-108 rounded-full bg-components-avatar-default-avatar-bg opacity-20 blur-[80px]">
+              <ContactAvatar avatar={avatarUrl} name={name.trim()} className="size-full" />
+            </div>
             <img
               alt=""
               src={AvatarInnerRing.src}
@@ -191,14 +189,14 @@ function ExternalContactForm({
             type="button"
             aria-label={t(($) => $['avatar.editAction'], { ns: 'common' })}
             aria-describedby={avatarError ? avatarErrorId : undefined}
-            className="relative size-24 rounded-full outline-hidden focus-visible:ring-2 focus-visible:ring-components-input-border-hover disabled:cursor-wait"
+            className="relative size-24 rounded-full outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-hover focus-visible:outline-solid disabled:cursor-wait"
             disabled={busy}
             onClick={() => avatarInputRef.current?.click()}
           >
             <ContactAvatar
               avatar={avatarUrl}
               name={name.trim()}
-              className="size-24 border-2 border-components-panel-bg bg-text-accent text-5xl font-semibold"
+              className="size-24 border-2 border-components-panel-bg text-5xl font-semibold"
             />
             <span className="absolute inset-e-0 bottom-0 flex size-8 items-center justify-center rounded-full border border-components-button-secondary-border bg-components-button-secondary-bg text-components-button-secondary-text shadow-xs backdrop-blur-[5px]">
               <span
@@ -258,7 +256,7 @@ function ExternalContactForm({
           >
             <FieldLabel>{t(($) => $['external.name'])}</FieldLabel>
             <Input
-              autoComplete="name"
+              autoComplete="off"
               placeholder={t(($) => $['external.namePlaceholder'])}
               disabled={busy}
               value={name}
@@ -278,7 +276,7 @@ function ExternalContactForm({
           >
             <FieldLabel>{t(($) => $['external.email'])}</FieldLabel>
             <Input
-              autoComplete="email"
+              autoComplete="off"
               inputMode="email"
               placeholder={t(($) => $['external.email'])}
               disabled={busy}

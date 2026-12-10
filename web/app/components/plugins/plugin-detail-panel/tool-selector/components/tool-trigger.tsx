@@ -3,22 +3,19 @@ import type { ButtonProps } from '@langgenius/dify-ui/button'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
 
-type Props = Readonly<
-  {
-    open: boolean
-    provider?: ToolWithProvider
-    value?: {
-      provider_name: string
-      tool_name: string
-    }
-    isConfigure?: boolean
-  } & Omit<ButtonProps, 'children' | 'size' | 'value' | 'variant'>
->
+type Props = {
+  open: boolean
+  provider?: ToolWithProvider
+  value?: {
+    provider_name: string
+    tool_name: string
+  }
+  isConfigure?: boolean
+} & Omit<ButtonProps, 'children' | 'size' | 'value' | 'variant'>
 
 export function ToolTrigger({
   open,
@@ -35,7 +32,7 @@ export function ToolTrigger({
       variant="ghost"
       size="medium"
       className={cn(
-        'group w-full justify-start bg-components-input-bg-normal px-3 hover:bg-state-base-hover-alt focus-visible:ring-inset',
+        'group w-full justify-start bg-components-input-bg-normal px-3 hover:bg-state-base-hover-alt focus-visible:-outline-offset-2',
         open && 'bg-state-base-hover-alt',
         value?.provider_name && 'py-1.5 ps-1.5',
         className,

@@ -1,6 +1,7 @@
 'use client'
 
-import type { CursorAnchor, PlaybackFrame } from '../playback-script'
+import type { DemoUserId } from '../demo-users'
+import type { CursorAnchor } from '../playback-script'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import {
   createPopoverHandle,
@@ -35,26 +36,44 @@ import {
 } from '@/app/components/workflow/comment/thread-view'
 import { demoNodePositions } from '../demo-graph'
 import { demoUsers } from '../demo-users'
-import { demoCommentPosition, demoMessages } from '../playback-script'
+import {
+  cursorAt,
+  demoCommentPosition,
+  demoMessages,
+  markerAt,
+  replyAuthorAt,
+  samViewingAt,
+  typedLengthAt,
+  typingMessageAt,
+  visibleMessagesAt,
+} from '../playback-script'
+import { isFinished, isPlaying } from '../timeline'
 import { useMessageContent } from '../use-message-content'
+import { useTimeline, useTimelineWrite } from '../use-timeline'
 
 type Point = { x: number; y: number }
 type Box = { left: number; top: number; height: number }
 
 const mentionNames = Object.values(demoUsers).map(({ name }) => name)
 
+/** The composer's text as it is typed: renders once per keystroke, not per frame. */
 function DraftInput({
-  draft,
+  messages,
   placeholder,
 }: {
-  draft: PlaybackFrame['draft']
+  /** The messages typed in this composer. */
+  messages: typeof demoMessages
   placeholder: string
 }) {
   const messageContent = useMessageContent()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const message = draft && demoMessages.find(({ id }) => id === draft.message)
+  const typingId = useTimeline(({ seconds }) => typingMessageAt(seconds))
+  const message = messages.find(({ id }) => id === typingId)
   const text = message ? messageContent(message) : ''
-  const typed = draft ? text.slice(0, Math.round(text.length * draft.progress)) : ''
+  const typedLength = useTimeline(({ seconds }) =>
+    message ? typedLengthAt(seconds, message.id, text.length) : 0,
+  )
+  const typed = text.slice(0, typedLength)
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current
@@ -75,10 +94,37 @@ function DraftInput({
   )
 }
 
+/** A collaborator's cursor, moved by writing `translate` each frame instead of rendering. */
+function DemoCursor({
+  user,
+  reducedMotion,
+  raised,
+  toScreen,
+}: {
+  user: DemoUserId
+  reducedMotion: boolean
+  raised: boolean
+  toScreen: (anchor: CursorAnchor) => Point
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+
+  useTimelineWrite(({ seconds }) => {
+    const element = ref.current
+    if (!element) return
+    const { from, to, progress } = cursorAt(user, seconds, reducedMotion)
+    const start = toScreen(from)
+    const end = toScreen(to)
+    element.style.translate = `${start.x + (end.x - start.x) * progress}px ${start.y + (end.y - start.y) * progress}px`
+  })
+
+  return (
+    <div ref={ref} className={raised ? 'absolute z-40' : 'absolute'} style={{ left: 0, top: 0 }}>
+      <CollaboratorCursor name={demoUsers[user].name} color={demoUsers[user].color} />
+    </div>
+  )
+}
+
 type DemoCanvasLayerProps = {
-  frame: PlaybackFrame
-  markerInteractive: boolean
-  finished: boolean
   reducedMotion: boolean
   threadOpen: boolean
   /** `fromMarker`: opened by pressing the marker, so the thread takes focus. */
@@ -87,9 +133,6 @@ type DemoCanvasLayerProps = {
 }
 
 export function DemoCanvasLayer({
-  frame,
-  markerInteractive,
-  finished,
   reducedMotion,
   threadOpen,
   onThreadOpenChange,
@@ -97,6 +140,12 @@ export function DemoCanvasLayer({
 }: DemoCanvasLayerProps) {
   const { t } = useTranslation(['collaborationDemo', 'workflowComments'])
   const messageContent = useMessageContent()
+  const markerInteractive = !useTimeline(isPlaying)
+  const finished = useTimeline(isFinished)
+  const marker = useTimeline(({ seconds }) => markerAt(seconds))
+  const visibleMessages = useTimeline(({ seconds }) => visibleMessagesAt(seconds))
+  const samViewing = useTimeline(({ seconds }) => samViewingAt(seconds))
+  const replyAuthor = useTimeline(({ seconds }) => replyAuthorAt(seconds))
   const { x: vx, y: vy, zoom } = useViewport()
   const canvas = useStore((state) => state.domNode)
   const direction = useDirection()
@@ -107,7 +156,7 @@ export function DemoCanvasLayer({
     collisionPadding: { ...canvasBounds.collisionPadding, bottom: 136 },
   }
   const [layer, setLayer] = useState<HTMLDivElement | null>(null)
-  const [marker, setMarker] = useState<HTMLDivElement | null>(null)
+  const [markerElement, setMarkerElement] = useState<HTMLDivElement | null>(null)
   const [popup, setPopup] = useState<HTMLDivElement | null>(null)
   const [threadBox, setThreadBox] = useState<{
     box: Box
@@ -122,8 +171,7 @@ export function DemoCanvasLayer({
   const markerTriggerRef = useRef<HTMLButtonElement>(null)
   const returnFocusRef = useRef(false)
   const [threadHandle] = useState(createPopoverHandle)
-  const visibleMessages = frame.visibleMessages
-  const threadShown = frame.marker === 'thread' && threadOpen
+  const threadShown = marker === 'thread' && threadOpen
 
   useEffect(() => {
     const list = listRef.current
@@ -176,17 +224,8 @@ export function DemoCanvasLayer({
           }
         : pin
       : toScreen(anchor)
-  const cursorPosition = ({ from, to, progress }: PlaybackFrame['alex']) => {
-    const start = anchorToScreen(from)
-    const end = anchorToScreen(to)
-    return {
-      left: start.x + (end.x - start.x) * progress,
-      top: start.y + (end.y - start.y) * progress,
-    }
-  }
-  const viewing = frame.samViewing && toScreen(demoNodePositions[frame.samViewing])
+  const viewing = samViewing && toScreen(demoNodePositions[samViewing])
   const participants = visibleMessages > 1 ? [demoUsers.alex, demoUsers.sam] : [demoUsers.alex]
-  const replyDraft = frame.draft?.message === demoMessages[0]!.id ? undefined : frame.draft
 
   return (
     <div ref={setLayer} className="pointer-events-none absolute inset-0 z-5 overflow-clip">
@@ -201,13 +240,13 @@ export function DemoCanvasLayer({
         </div>
       )}
 
-      {frame.marker && (
+      {marker && (
         <div
-          ref={setMarker}
+          ref={setMarkerElement}
           className="absolute -translate-y-full"
           style={{ left: pin.x, top: pin.y }}
         >
-          {frame.marker === 'composing' ? (
+          {marker === 'composing' ? (
             <CommentMarker aria-hidden selected participants={participants} />
           ) : (
             <PopoverTrigger
@@ -218,7 +257,7 @@ export function DemoCanvasLayer({
                 name: demoUsers.alex.name,
                 count: visibleMessages - 1,
               })}
-              className="pointer-events-auto flex rounded-[13.5px] rounded-es-[3px] focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden disabled:cursor-default"
+              className="pointer-events-auto flex rounded-[13.5px] rounded-es-[3px] disabled:cursor-default"
             >
               <CommentMarker participants={participants} selected={threadShown} />
             </PopoverTrigger>
@@ -228,20 +267,20 @@ export function DemoCanvasLayer({
 
       <div aria-hidden>
         {(['alex', 'sam'] as const).map((user) => (
-          <CollaboratorCursor
+          <DemoCursor
             key={user}
-            name={demoUsers[user].name}
-            color={demoUsers[user].color}
-            className={markerInteractive ? 'absolute' : 'absolute z-40'}
-            style={cursorPosition(frame[user])}
+            user={user}
+            reducedMotion={reducedMotion}
+            raised={!markerInteractive}
+            toScreen={anchorToScreen}
           />
         ))}
       </div>
 
-      <Popover open={frame.marker === 'composing' && Boolean(marker)}>
+      <Popover open={marker === 'composing' && Boolean(markerElement)}>
         <PopoverPortal container={layer}>
           <PopoverPositioner
-            anchor={marker}
+            anchor={markerElement}
             {...commentDraftPlacement}
             {...popupBounds}
             dir={direction}
@@ -255,7 +294,7 @@ export function DemoCanvasLayer({
             >
               <CommentComposerFrame className="shadow-lg">
                 <DraftInput
-                  draft={frame.draft}
+                  messages={demoMessages.slice(0, 1)}
                   placeholder={t(($) => $['comments.placeholder.add'], { ns: 'workflowComments' })}
                 />
               </CommentComposerFrame>
@@ -266,7 +305,7 @@ export function DemoCanvasLayer({
 
       <Popover
         handle={threadHandle}
-        open={threadShown && Boolean(marker)}
+        open={threadShown && Boolean(markerElement)}
         onOpenChange={(open, details) => {
           const fromMarker = details.reason === 'trigger-press'
           const target = details.event.target
@@ -294,7 +333,7 @@ export function DemoCanvasLayer({
       >
         <PopoverPortal container={layer}>
           <PopoverPositioner
-            anchor={marker}
+            anchor={markerElement}
             {...commentThreadPlacement}
             {...popupBounds}
             dir={direction}
@@ -323,9 +362,9 @@ export function DemoCanvasLayer({
                 ))}
               </CommentThreadList>
               <div aria-hidden>
-                <CommentReplyBar author={demoUsers[frame.replyAuthor]}>
+                <CommentReplyBar author={demoUsers[replyAuthor]}>
                   <DraftInput
-                    draft={replyDraft}
+                    messages={demoMessages.slice(1)}
                     placeholder={t(($) => $['comments.placeholder.reply'], {
                       ns: 'workflowComments',
                     })}

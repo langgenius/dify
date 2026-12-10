@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { ConfigurationAppMode } from '@/app/components/app/configuration/hooks/configuration-lifecycle/types'
 import type { Inputs } from '@/models/debug'
 import type { VisionFile, VisionSettings } from '@/types/app'
@@ -18,15 +17,12 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { RiArrowDownSLine, RiArrowRightSLine, RiPlayLargeFill } from '@remixicon/react'
-import * as React from 'react'
-import { useEffect, useId, useMemo, useState } from 'react'
+import { memo, useEffect, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useContext } from 'use-context-selector'
 import FeatureBar from '@/app/components/base/features/new-feature-panel/feature-bar'
 import TextGenerationImageUploader from '@/app/components/base/image-uploader/text-generation-image-uploader'
 import BoolInput from '@/app/components/workflow/nodes/_base/components/before-run-form/bool-input'
-import ConfigContext from '@/context/debug-configuration'
+import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { ModelModeType } from '@/types/app'
 
 export type IPromptValuePanelProps = {
@@ -43,13 +39,13 @@ function formatPromptInputValue(value: unknown): string {
   return ''
 }
 
-const PromptValuePanel: FC<IPromptValuePanelProps> = ({
+const PromptValuePanel = ({
   appType,
   onSend,
   inputs,
   visionConfig,
   onVisionFilesChange,
-}) => {
+}: IPromptValuePanelProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'workflow'])
   const baseId = useId()
   const {
@@ -63,7 +59,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
     isAdvancedMode,
     completionPromptConfig,
     chatPromptConfig,
-  } = useContext(ConfigContext)
+  } = useDebugConfigurationContext()
   const debugInputReadonly = !canTestAndRun
   const [userInputFieldCollapse, setUserInputFieldCollapse] = useState(false)
   const promptVariables = modelConfig.configs.prompt_variables.filter(({ key, name }) => {
@@ -145,17 +141,23 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
         <div className={cn('px-4 pt-3', userInputFieldCollapse ? 'pb-3' : 'pb-1')}>
           <button
             type="button"
-            className="flex items-center gap-0.5 border-none bg-transparent px-0 py-0.5 text-start focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+            className="flex items-center gap-0.5 border-none bg-transparent px-0 py-0.5 text-start focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
             onClick={() => setUserInputFieldCollapse(!userInputFieldCollapse)}
           >
             <div className="system-md-semibold-uppercase text-text-secondary">
               {t(($) => $['inputs.userInputField'], { ns: 'appDebug' })}
             </div>
             {userInputFieldCollapse && (
-              <RiArrowRightSLine className="size-4 text-text-secondary" aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className="i-ri-arrow-right-s-line size-4 text-text-secondary"
+              />
             )}
             {!userInputFieldCollapse && (
-              <RiArrowDownSLine className="size-4 text-text-secondary" aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className="i-ri-arrow-down-s-line size-4 text-text-secondary"
+              />
             )}
           </button>
           {!userInputFieldCollapse && (
@@ -305,7 +307,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                       onClick={() => onSend?.()}
                       className="w-24"
                     >
-                      <RiPlayLargeFill className="size-4 shrink-0" aria-hidden="true" />
+                      <span aria-hidden="true" className="i-ri-play-large-fill size-4 shrink-0" />
                       {t(($) => $['inputs.run'], { ns: 'appDebug' })}
                     </Button>
                   }
@@ -322,7 +324,7 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
                 onClick={() => onSend?.()}
                 className="w-24"
               >
-                <RiPlayLargeFill className="size-4 shrink-0" aria-hidden="true" />
+                <span aria-hidden="true" className="i-ri-play-large-fill size-4 shrink-0" />
                 {t(($) => $['inputs.run'], { ns: 'appDebug' })}
               </Button>
             )}
@@ -342,4 +344,4 @@ const PromptValuePanel: FC<IPromptValuePanelProps> = ({
   )
 }
 
-export default React.memo(PromptValuePanel)
+export default memo(PromptValuePanel)

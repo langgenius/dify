@@ -1,5 +1,4 @@
 'use client'
-import type { FC } from 'react'
 import type { ChunkingMode, FileItem } from '@/models/datasets'
 import { Button } from '@langgenius/dify-ui/button'
 import {
@@ -11,8 +10,7 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CSVDownloader from './csv-downloader'
 import CSVUploader from './csv-uploader'
@@ -26,7 +24,7 @@ type IBatchModalProps = {
 
 type BatchModalContentProps = Omit<IBatchModalProps, 'isShow'>
 
-const BatchModalContent: FC<BatchModalContentProps> = ({ docForm, onCancel, onConfirm }) => {
+const BatchModalContent = ({ docForm, onCancel, onConfirm }: BatchModalContentProps) => {
   const { t } = useTranslation(['datasetDocuments'])
   const [currentCSV, setCurrentCSV] = useState<FileItem>()
   const handleFile = (file?: FileItem) => setCurrentCSV(file)
@@ -67,7 +65,7 @@ const BatchModalContent: FC<BatchModalContentProps> = ({ docForm, onCancel, onCo
   )
 }
 
-const BatchModal: FC<IBatchModalProps> = ({ isShow, docForm, onCancel, onConfirm }) => {
+const BatchModal = ({ isShow, docForm, onCancel, onConfirm }: IBatchModalProps) => {
   return (
     <Dialog open={isShow} onOpenChange={(open) => !open && onCancel()} disablePointerDismissal>
       {isShow ? (
@@ -77,4 +75,4 @@ const BatchModal: FC<IBatchModalProps> = ({ isShow, docForm, onCancel, onConfirm
   )
 }
 
-export default React.memo(BatchModal)
+export default memo(BatchModal)

@@ -1,25 +1,23 @@
 'use client'
-import type { FC, ReactNode } from 'react'
+import type { JSX, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { RiArrowDownSLine } from '@remixicon/react'
-import * as React from 'react'
-import { useState } from 'react'
+import { memo, useId, useState } from 'react'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   title: ReactNode
   tooltip?: ReactNode
   isSubTitle?: boolean
   supportFold?: boolean
-  children?: React.JSX.Element | string | null
-  operations?: React.JSX.Element
+  children?: JSX.Element | string | null
+  operations?: JSX.Element
   inline?: boolean
   required?: boolean
   warningDot?: boolean
-}>
+}
 
-const Field: FC<Props> = ({
+const Field = ({
   className,
   title,
   isSubTitle,
@@ -30,8 +28,8 @@ const Field: FC<Props> = ({
   supportFold,
   required,
   warningDot,
-}) => {
-  const titleId = React.useId()
+}: Props) => {
+  const titleId = useId()
 
   const [fold, setFold] = useState(true)
 
@@ -69,7 +67,7 @@ const Field: FC<Props> = ({
               type="button"
               aria-expanded={!fold}
               onClick={() => setFold((isFolded) => !isFolded)}
-              className="flex h-6 items-center rounded-sm border-0 bg-transparent p-0 text-start after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+              className="flex h-6 items-center rounded-sm border-0 bg-transparent p-0 text-start after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
             >
               {titleContent}
             </button>
@@ -86,10 +84,12 @@ const Field: FC<Props> = ({
         <div className="flex">
           {!!operations && <div className="relative z-1">{operations}</div>}
           {supportFold && (
-            <RiArrowDownSLine
-              aria-hidden
-              className="size-4 text-text-tertiary transition-transform"
-              style={{ transform: fold ? 'rotate(-90deg)' : 'rotate(0deg)' }}
+            <span
+              aria-hidden="true"
+              className={cn(
+                'i-ri-arrow-down-s-line size-4 text-text-tertiary transition-transform motion-reduce:transition-none',
+                fold && '-rotate-90',
+              )}
             />
           )}
         </div>
@@ -100,4 +100,4 @@ const Field: FC<Props> = ({
     </div>
   )
 }
-export default React.memo(Field)
+export default memo(Field)

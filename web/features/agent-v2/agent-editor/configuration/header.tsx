@@ -1,6 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { useTranslation } from 'react-i18next'
 import { CommunityEditionTip } from '../community-edition-tip'
 
@@ -29,9 +30,7 @@ export function AgentOrchestrateHeader({
           </h2>
           <CommunityEditionTip tip={communityEditionIsolationTip} className="max-w-[320px]" />
           {isBuildDraftActive && (
-            <span className="flex min-w-4.5 shrink-0 items-center justify-center rounded-[5px] border border-text-accent-secondary bg-components-badge-bg-dimm px-1.25 py-0.75 system-2xs-medium-uppercase text-text-accent-secondary">
-              {t(($) => $['agentDetail.configure.buildDraft.modeBadge'])}
-            </span>
+            <Badge tone="accent">{t(($) => $['agentDetail.configure.buildDraft.modeBadge'])}</Badge>
           )}
         </div>
         {trailingAction != null && <div className="shrink-0">{trailingAction}</div>}

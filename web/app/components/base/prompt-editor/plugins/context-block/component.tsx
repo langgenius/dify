@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { Dataset } from '../../types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
@@ -16,12 +15,12 @@ type ContextBlockComponentProps = {
   canNotAddContext?: boolean
 }
 
-const ContextBlockComponent: FC<ContextBlockComponentProps> = ({
+const ContextBlockComponent = ({
   nodeKey,
   datasets = [],
   onAddContext,
   canNotAddContext,
-}) => {
+}: ContextBlockComponentProps) => {
   const { t } = useTranslation(['common'])
   const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_CONTEXT_BLOCK_COMMAND, {
     notifyOnRangeDelete: true,
@@ -95,7 +94,7 @@ const ContextBlockComponent: FC<ContextBlockComponentProps> = ({
                 </div>
                 <button
                   type="button"
-                  className="flex h-8 items-center border-none bg-transparent p-0 text-start text-text-accent focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="flex h-8 items-center border-none bg-transparent p-0 text-start text-text-accent focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                   onClick={onAddContext}
                 >
                   <div className="me-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-[0.5px] border-divider-regular">

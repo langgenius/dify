@@ -47,8 +47,7 @@ vi.mock('@/service/marketplace-templates', async (importOriginal) => ({
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses, withConsoleClientResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
@@ -61,12 +60,10 @@ vi.mock('@/service/console', async (importOriginal) => {
       'tags.get': async () => [],
       'workspaces.current.members.get': async () => ({ accounts: [] }),
       'workspaces.current.toolProviders.get': async () => [],
+      'explore.apps.byAppId.get': api.detail,
       'apps.imports.post': api.import,
       'apps.imports.byImportId.confirm.post': api.confirm,
       'apps.imports.byAppId.checkDependencies.get': api.dependencies,
-    }),
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'explore.apps.byAppId.get': api.detail,
     }),
   }
 })
@@ -116,7 +113,7 @@ const marketplaceTemplate = {
 beforeAll(async () => {
   // Preload lazy dynamic chunks before timed tests so cold module transforms run during suite setup.
   await Promise.all([
-    import('@/app/components/app/create-from-dsl-modal/dsl-confirm-modal'),
+    import('@/features/app-creation/dsl-version-confirm-dialog'),
     import('@/app/components/explore/try-app'),
     import('../import-from-marketplace-template-modal'),
   ])

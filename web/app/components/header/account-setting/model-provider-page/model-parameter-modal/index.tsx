@@ -1,5 +1,5 @@
 import type { PopoverContentProps } from '@langgenius/dify-ui/popover'
-import type { ComponentPropsWithRef, FC, ReactElement } from 'react'
+import type { ComponentProps, ReactElement } from 'react'
 import type { FormValue, ModelParameterRule } from '../declarations'
 import type {
   ModelSelectorModelPredicate,
@@ -32,7 +32,8 @@ import PresetsParameter from './presets-parameter'
 import { getSupportedPresetConfig } from './presets-parameter-utils'
 
 export type ModelParameterModalProps = Pick<PopoverContentProps, 'side' | 'align'> & {
-  trigger?: ReactElement<ComponentPropsWithRef<'button'>>
+  trigger?: ReactElement<ComponentProps<'button'>>
+  onClose?: () => void
   triggerContainerClassName?: string
   popupClassName?: string
   modelSelectorPopupClassName?: string
@@ -64,8 +65,9 @@ export type ModelParameterModalProps = Pick<PopoverContentProps, 'side' | 'align
   modelSuggestionPredicate?: ModelSelectorModelPredicate
 }
 
-const ModelParameterModal: FC<ModelParameterModalProps> = ({
+const ModelParameterModal = ({
   trigger,
+  onClose,
   triggerContainerClassName,
   popupClassName,
   modelSelectorPopupClassName,
@@ -90,7 +92,7 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
   showModelMeta,
   modelPredicate,
   modelSuggestionPredicate,
-}) => {
+}: ModelParameterModalProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'modelProvider'])
   const [open, setOpen] = useState(false)
   const { currentProvider, currentModel, activeTextGenerationModelList } =
@@ -160,12 +162,21 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
     currentModel.status === ModelStatusEnum.active &&
     (modelPredicate?.(currentProvider, currentModel) ?? true)
 
+  const changeOpen = (nextOpen: boolean) => {
+    if (nextOpen === open) return
+    setOpen(nextOpen)
+    if (!nextOpen) onClose?.()
+  }
+
   return (
     <Popover
       open={open}
-      onOpenChange={(newOpen) => {
-        if (readonly && newOpen) return
-        setOpen(newOpen)
+      onOpenChange={(nextOpen, details) => {
+        if (readonly && nextOpen) {
+          details.cancel()
+          return
+        }
+        changeOpen(nextOpen)
       }}
     >
       {trigger ? (
@@ -227,7 +238,7 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
                 loading={modelListLoading}
                 disabled={modelSelectorReadonly}
                 onValueChange={handleChangeModel}
-                onHide={() => setOpen(false)}
+                onHide={() => changeOpen(false)}
               />
             </div>
           )}
@@ -257,7 +268,7 @@ const ModelParameterModal: FC<ModelParameterModalProps> = ({
                 [...parameterRules, ...(isAdvancedMode ? [STOP_PARAMETER_RULE] : [])].map(
                   (parameter) => (
                     <ParameterItem
-                      key={`${modelId}-${parameter.name}`}
+                      key={`${provider}-${modelId}-${parameter.name}`}
                       parameterRule={parameter}
                       value={completionParams?.[parameter.name]}
                       onChange={(v) => handleParamChange(parameter.name, v)}

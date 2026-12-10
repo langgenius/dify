@@ -1,6 +1,7 @@
 import type { PopoverActions } from '@langgenius/dify-ui/popover'
 import type { RefObject } from 'react'
 import type { NodeDefault } from '../types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   Popover,
@@ -12,7 +13,6 @@ import {
 } from '@langgenius/dify-ui/popover'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import BlockIcon from '../block-icon'
 
 type HumanInputMigrationItemProps = {
@@ -44,19 +44,13 @@ export function HumanInputMigrationItem({
         delay={150}
         closeDelay={150}
         aria-describedby={reasonId}
-        className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-3 text-start focus-visible:ring-0 focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+        className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-3 text-start focus-visible:-outline-offset-2"
       >
         <BlockIcon type={type} size="md" className="shrink-0 opacity-30" />
         <span className="min-w-0 grow system-sm-medium text-text-secondary opacity-30">
           {title}
         </span>
-        <Badge
-          as="span"
-          size="xs"
-          variant="dimm"
-          className="shrink-0 px-1.25 py-0.75"
-          text={t(($) => $['nodes.humanInputMigration.disabledBadge'])}
-        />
+        <Badge>{t(($) => $['nodes.humanInputMigration.disabledBadge'])}</Badge>
       </PopoverTrigger>
       <span id={reasonId} className="sr-only">
         {t(($) => $['nodes.humanInputMigration.disabledReason'])}

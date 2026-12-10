@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -44,7 +43,7 @@ const POLLING_INTERVAL = 2500
 const TERMINAL_INDEXING_STATUSES = new Set(['completed', 'paused', 'error'])
 const FORCED_POLLING_STATUSES = new Set(['queuing', 'indexing', 'paused'])
 
-const Documents: FC<IDocumentsProps> = ({ datasetId }) => {
+const Documents = ({ datasetId }: IDocumentsProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const describeRequestError = useRequestErrorDescriber()
   const listRef = useRef<HTMLDivElement>(null)

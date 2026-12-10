@@ -20,11 +20,11 @@ from models.knowledge_fs import (
     KnowledgeFSLifecycleOutbox,
 )
 from services.knowledge_fs.control_plane_service import KnowledgeFSControlPlaneService
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_dto import (
     KnowledgeFSExternalAccessPayload,
     KnowledgeFSMemberBindingPayload,
 )
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_service import AuthorizedKnowledgeFSControlSpace
 from services.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandError
 from tests.helpers.unit.services.knowledge_fs_fakes import claims_summary, revoke_payload

@@ -15,11 +15,6 @@ import { useTranslation } from 'react-i18next'
 import { v4 as uuidV4 } from 'uuid'
 import { AudioPlayerManager } from '@/app/components/base/audio-btn/audio.player.manager'
 import {
-  updateFilledHumanInputForm,
-  updateHumanInputFormTimeout,
-  updatePendingHumanInputForm,
-} from '@/app/components/base/chat/chat/answer/human-input-content/form-state'
-import {
   getProcessedFiles,
   getProcessedFilesFromResponse,
 } from '@/app/components/base/file-uploader/utils'
@@ -42,6 +37,11 @@ import { workflowRunEventsRequest } from '@/service/workflow-events'
 import { TransferMethod } from '@/types/app'
 import { getThreadMessages } from '../utils'
 import { upsertWorkflowToolActivity } from '../workflow-agent-tool-activity'
+import {
+  updateFilledHumanInputForm,
+  updateHumanInputFormTimeout,
+  updatePendingHumanInputForm,
+} from './answer/human-input-content/form-state'
 import { getProcessedInputs, processOpeningStatement } from './utils'
 
 type GetAbortController = (abortController: AbortController) => void
@@ -955,6 +955,8 @@ export const useChat = (
           })
         },
         onNodeStarted: ({ data: nodeStartedData }) => {
+          if (nodeStartedData.iteration_id || nodeStartedData.loop_id) return
+
           updateChatTreeNode(messageId, (responseItem) => {
             if (!responseItem.workflowProcess) return
             if (!responseItem.workflowProcess.tracing) responseItem.workflowProcess.tracing = []
@@ -969,8 +971,6 @@ export const useChat = (
                 status: NodeRunningStatus.Running,
               }
             } else {
-              if (nodeStartedData.iteration_id) return
-
               responseItem.workflowProcess.tracing.push({
                 ...nodeStartedData,
                 status: WorkflowRunningStatus.Running,
@@ -979,10 +979,10 @@ export const useChat = (
           })
         },
         onNodeFinished: ({ data: nodeFinishedData }) => {
+          if (nodeFinishedData.iteration_id || nodeFinishedData.loop_id) return
+
           updateChatTreeNode(messageId, (responseItem) => {
             if (!responseItem.workflowProcess?.tracing) return
-
-            if (nodeFinishedData.iteration_id) return
 
             const currentIndex = responseItem.workflowProcess.tracing.findIndex((item) => {
               if (!item.execution_metadata?.parallel_id) return item.id === nodeFinishedData.id
@@ -1716,6 +1716,7 @@ export const useChat = (
           })
         },
         onNodeStarted: ({ data: nodeStartedData }) => {
+          if (nodeStartedData.iteration_id || nodeStartedData.loop_id) return
           if (!responseItem.workflowProcess) return
           if (!responseItem.workflowProcess.tracing) responseItem.workflowProcess.tracing = []
 
@@ -1728,10 +1729,6 @@ export const useChat = (
               status: NodeRunningStatus.Running,
             }
           } else {
-            if (nodeStartedData.iteration_id) return
-
-            if (data.loop_id) return
-
             responseItem.workflowProcess.tracing.push({
               ...nodeStartedData,
               status: WorkflowRunningStatus.Running,
@@ -1745,11 +1742,11 @@ export const useChat = (
           })
         },
         onNodeFinished: ({ data: nodeFinishedData }) => {
-          if (nodeFinishedData.iteration_id) return
+          if (nodeFinishedData.iteration_id || nodeFinishedData.loop_id) return
+          const tracing = responseItem.workflowProcess?.tracing
+          if (!tracing) return
 
-          if (data.loop_id) return
-
-          const currentIndex = responseItem.workflowProcess!.tracing.findIndex((item) => {
+          const currentIndex = tracing.findIndex((item) => {
             if (!item.execution_metadata?.parallel_id) return item.id === nodeFinishedData.id
 
             return (
@@ -1758,7 +1755,8 @@ export const useChat = (
                 nodeFinishedData.execution_metadata?.parallel_id
             )
           })
-          responseItem.workflowProcess!.tracing[currentIndex] = nodeFinishedData
+          if (currentIndex < 0) return
+          tracing[currentIndex] = nodeFinishedData
 
           updateCurrentQAOnTree({
             placeholderQuestionId,

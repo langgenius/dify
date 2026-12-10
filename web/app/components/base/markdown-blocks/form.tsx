@@ -1,3 +1,4 @@
+import type { SubmitEvent } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -13,7 +14,6 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
 import { useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useChatContextSelector } from '@/app/components/base/chat/chat/context'
@@ -21,6 +21,7 @@ import {
   DatePicker,
   DatePickerClear,
   DatePickerContent,
+  DatePickerGroup,
   DatePickerLabel,
   DatePickerTrigger,
 } from '@/app/components/base/date-time-picker/date-picker'
@@ -28,18 +29,21 @@ import {
   DateTimePicker,
   DateTimePickerClear,
   DateTimePickerContent,
+  DateTimePickerGroup,
   DateTimePickerLabel,
   DateTimePickerTrigger,
 } from '@/app/components/base/date-time-picker/date-time-picker'
+import { parseDateValue } from '@/app/components/base/date-time-picker/date-value'
 import {
   TimePicker,
   TimePickerClear,
   TimePickerContent,
+  TimePickerGroup,
   TimePickerLabel,
   TimePickerTrigger,
 } from '@/app/components/base/date-time-picker/time-picker'
+import { SecretInput } from '@/app/components/base/secret-input'
 import { MARKDOWN_FORM_FIELD_NAME_EXTRA_CHARS, MARKDOWN_FORM_FIELD_NAME_MAX_LENGTH } from '@/config'
-import { parseDateValue } from '../date-time-picker/date-value'
 import { getMarkdownButtonAppearance } from './button-appearance'
 import { parseFormInstant, parseFormTime } from './date-values'
 
@@ -252,7 +256,7 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
   }, [elementChildren, formValues])
 
   const onSubmit = useCallback(
-    async (e: React.SubmitEvent<HTMLFormElement>) => {
+    async (e: SubmitEvent<HTMLFormElement>) => {
       e.preventDefault()
       e.stopPropagation()
       if (isSubmitting) return
@@ -340,10 +344,10 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
                 >
                   {pickerLabel}
                 </DatePickerLabel>
-                <div className="flex">
+                <DatePickerGroup>
                   <DatePickerTrigger id={controlId} />
                   <DatePickerClear aria-label={clearLabel} />
-                </div>
+                </DatePickerGroup>
                 <DatePickerContent />
               </DatePicker>
             )
@@ -362,10 +366,10 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
                 >
                   {pickerLabel}
                 </DateTimePickerLabel>
-                <div className="flex">
+                <DateTimePickerGroup>
                   <DateTimePickerTrigger id={controlId} />
                   <DateTimePickerClear aria-label={clearLabel} />
-                </div>
+                </DateTimePickerGroup>
                 <DateTimePickerContent />
               </DateTimePicker>
             )
@@ -383,10 +387,10 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
                 >
                   {pickerLabel}
                 </TimePickerLabel>
-                <div className="flex">
+                <TimePickerGroup>
                   <TimePickerTrigger id={controlId} />
                   <TimePickerClear aria-label={clearLabel} />
-                </div>
+                </TimePickerGroup>
                 <TimePickerContent />
               </TimePicker>
             )
@@ -481,19 +485,18 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
             )
           }
 
-          return (
-            <Input
-              key={key}
-              disabled={Boolean(child.properties.disabled)}
-              id={controlId}
-              aria-label={hasExternalLabel ? undefined : name}
-              type={type}
-              name={name}
-              placeholder={str(child.properties.placeholder)}
-              value={str(formValues[name])}
-              onValueChange={(value) => updateValue(name, value)}
-            />
-          )
+          const inputProps = {
+            disabled: Boolean(child.properties.disabled),
+            id: controlId,
+            'aria-label': hasExternalLabel ? undefined : name,
+            name,
+            placeholder: str(child.properties.placeholder),
+            value: str(formValues[name]),
+            onValueChange: (value: string) => updateValue(name, value),
+          }
+          if (type === SUPPORTED_TYPES.PASSWORD) return <SecretInput key={key} {...inputProps} />
+
+          return <Input key={key} {...inputProps} type={type} />
         }
 
         if (child.tagName === SUPPORTED_TAGS.TEXTAREA) {

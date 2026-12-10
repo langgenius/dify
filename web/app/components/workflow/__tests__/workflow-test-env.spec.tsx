@@ -4,7 +4,7 @@
 import type { Shape } from '../store/workflow'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
+import { createElement, Fragment } from 'react'
 import { useNodes } from 'reactflow'
 import { useHooksStore } from '../hooks-store/store'
 import { useStore, useWorkflowStore } from '../store/workflow'
@@ -22,7 +22,7 @@ import {
 
 function StoreReader() {
   const showConfirm = useStore((s) => s.showConfirm)
-  return React.createElement(
+  return createElement(
     'div',
     { 'data-testid': 'store-reader' },
     showConfirm ? 'has-confirm' : 'no-confirm',
@@ -31,7 +31,7 @@ function StoreReader() {
 
 function StoreWriter() {
   const store = useWorkflowStore()
-  return React.createElement(
+  return createElement(
     'button',
     {
       'data-testid': 'store-writer',
@@ -44,7 +44,7 @@ function StoreWriter() {
 
 function HooksStoreReader() {
   const fileSettings = useHooksStore((s) => s.fileSettings)
-  return React.createElement(
+  return createElement(
     'div',
     { 'data-testid': 'hooks-reader' },
     fileSettings ? 'configured' : 'none',
@@ -52,7 +52,7 @@ function HooksStoreReader() {
 }
 
 function NodeRenderer(props: { id: string; data: { title: string }; selected?: boolean }) {
-  return React.createElement(
+  return createElement(
     'div',
     { 'data-testid': 'node-render' },
     `${props.id}:${props.data.title}:${props.selected ? 'sel' : 'nosel'}`,
@@ -62,7 +62,7 @@ function NodeRenderer(props: { id: string; data: { title: string }; selected?: b
 function FlowReader() {
   const nodes = useNodes()
   const showConfirm = useStore((s) => s.showConfirm)
-  return React.createElement(
+  return createElement(
     'div',
     { 'data-testid': 'flow-reader' },
     `${nodes.length}:${showConfirm ? 'confirm' : 'clear'}`,
@@ -77,12 +77,7 @@ describe('renderWorkflowComponent', () => {
   it('should return a live store that components can mutate', async () => {
     const user = userEvent.setup()
     const { store } = renderWorkflowComponent(
-      React.createElement(
-        React.Fragment,
-        null,
-        React.createElement(StoreReader),
-        React.createElement(StoreWriter),
-      ),
+      createElement(Fragment, null, createElement(StoreReader), createElement(StoreWriter)),
     )
 
     expect(store.getState().showConfirm).toBeUndefined()
@@ -94,7 +89,7 @@ describe('renderWorkflowComponent', () => {
   })
 
   it('should provide HooksStoreContext when hooksStoreProps given', () => {
-    renderWorkflowComponent(React.createElement(HooksStoreReader), {
+    renderWorkflowComponent(createElement(HooksStoreReader), {
       resource: { kind: 'app' as const, appId: 'test-123', mode: 'workflow' as const },
       hooksStoreProps: {
         fileSettings: {},
@@ -120,11 +115,7 @@ describe('renderNodeComponent', () => {
   it('should provide WorkflowContext to node components', () => {
     function NodeWithStore(props: { id: string; data: Record<string, unknown> }) {
       const controlMode = useStore((s) => s.controlMode)
-      return React.createElement(
-        'div',
-        { 'data-testid': 'node-store' },
-        `${props.id}:${controlMode}`,
-      )
+      return createElement('div', { 'data-testid': 'node-store' }, `${props.id}:${controlMode}`)
     }
 
     renderNodeComponent(
@@ -140,7 +131,7 @@ describe('renderNodeComponent', () => {
 
 describe('renderWorkflowFlowComponent', () => {
   it('should provide both ReactFlow and Workflow contexts', () => {
-    renderWorkflowFlowComponent(React.createElement(FlowReader), {
+    renderWorkflowFlowComponent(createElement(FlowReader), {
       nodes: [createNode({ id: 'n-1' }), createNode({ id: 'n-2' })],
       initialStoreState: { showConfirm: { title: 'Hey', onConfirm: () => {} } },
     })

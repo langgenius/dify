@@ -2,10 +2,10 @@
 
 import type { AutocompleteChangeEventDetails } from '@langgenius/dify-ui/autocomplete'
 import type { KeyboardEvent, ReactNode, RefObject } from 'react'
-import type { Plugin } from '../plugins/types'
 import type { ActionItem, SearchResult } from './actions/types'
 import type { GotoAnythingOption, ScopeSelection, SearchScope } from './command-options'
 import type { EmptyStateProps } from './components/empty-state'
+import type { Plugin } from '@/app/components/plugins/types'
 import {
   Autocomplete,
   AutocompleteClear,
@@ -573,7 +573,7 @@ export function SearchSession({ surface, inputRef, onClose, onInstallPlugin }: S
               size="medium"
               className={cn(
                 // oxlint-disable-next-line shadcn/no-restyle -- The palette's search field is its header and keeps the ring off while the active descendant shows navigation.
-                'has-[input:focus]:ring-0',
+                'has-[input:focus]:outline-none',
                 surface === 'dialog'
                   ? 'h-auto gap-3 rounded-none border-0 bg-transparent px-4 py-3 hover:bg-transparent has-[input:focus]:bg-transparent'
                   : 'h-10 gap-2 rounded-[10px] px-3',

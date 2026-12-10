@@ -1,16 +1,14 @@
-import type { FileEntity } from '../../file-uploader/types'
-import type { SpeechToTextTarget } from '../../voice-input/types'
 import type { ChatConfig, ChatItem, ChatItemInTree, OnSend } from '../types'
+import type { FileEntity } from '@/app/components/base/file-uploader/types'
+import type { SpeechToTextTarget } from '@/app/components/base/voice-input/types'
 import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { RiArrowDownSLine, RiArrowUpSLine } from '@remixicon/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { trackWebAppEvent } from '@/app/components/base/amplitude/web-app-event'
 import AnswerIcon from '@/app/components/base/answer-icon'
 import AppIcon from '@/app/components/base/app-icon'
-import InputsForm from '@/app/components/base/chat/chat-with-history/inputs-form'
 import SuggestedQuestions from '@/app/components/base/chat/chat/answer/suggested-questions'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { Markdown } from '@/app/components/base/markdown'
@@ -39,6 +37,7 @@ import { useChat } from '../chat/hooks'
 import { getChatRunConnectionFields, useChatHumanInputSubmission } from '../submission'
 import { getLastAnswer, isValidGeneratedAnswer } from '../utils'
 import { useChatWithHistoryContext } from './context'
+import InputsForm from './inputs-form'
 
 const ChatWrapper = () => {
   const { t } = useTranslation(['share'])
@@ -406,12 +405,12 @@ const ChatWrapper = () => {
           >
             {descExpanded ? (
               <>
-                <RiArrowUpSLine className="size-3" />
+                <span aria-hidden="true" className="i-ri-arrow-up-s-line size-3" />
                 {t(($) => $['chat.collapse'], { ns: 'share' })}
               </>
             ) : (
               <>
-                <RiArrowDownSLine className="size-3" />
+                <span aria-hidden="true" className="i-ri-arrow-down-s-line size-3" />
                 {t(($) => $['chat.expand'], { ns: 'share' })}
               </>
             )}
@@ -599,7 +598,7 @@ const ChatWrapper = () => {
           showConnectionRepair ? (
             <DialogTrigger
               handle={connectionDialogHandle}
-              className="size-full rounded-xl focus-visible:ring-0 focus-visible:inset-ring-2 focus-visible:inset-ring-state-accent-solid"
+              className="size-full rounded-xl focus-visible:-outline-offset-2"
             >
               <span className="sr-only">
                 {t(($) => $['connections.configure.title'], { ns: 'share' })}

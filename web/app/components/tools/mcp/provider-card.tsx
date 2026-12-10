@@ -1,5 +1,5 @@
 'use client'
-import type { ToolWithProvider } from '../../workflow/types'
+import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useCallback, useState } from 'react'
@@ -9,13 +9,13 @@ import { useCanManageMCP } from '@/app/components/tools/hooks/use-tool-permissio
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import OperationMenu from './detail/operation-menu'
 
-type Props = Readonly<{
+type Props = {
   currentProvider?: ToolWithProvider
   data: ToolWithProvider
   handleSelect: (providerID: string) => void
   onEdit: (providerID: string) => void
   onDelete: (providerID: string) => void
-}>
+}
 
 const MCPCard = ({ currentProvider, data, onEdit, onDelete, handleSelect }: Props) => {
   const { t } = useTranslation(['tools'])
@@ -45,7 +45,7 @@ const MCPCard = ({ currentProvider, data, onEdit, onDelete, handleSelect }: Prop
         aria-haspopup="dialog"
         aria-expanded={currentProvider?.id === data.id}
         onClick={handleSelectProvider}
-        className="flex w-full flex-col rounded-xl text-start focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden focus-visible:ring-inset"
+        className="flex w-full flex-col rounded-xl text-start focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       >
         <div className="flex shrink-0 items-center gap-3 rounded-t-xl p-4">
           <Icon src={data.icon} darkSrc={data.icon_dark} category="mcp" />

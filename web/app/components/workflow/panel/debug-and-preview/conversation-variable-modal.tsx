@@ -4,13 +4,11 @@ import type { ConversationVariable } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { RiCloseLine } from '@remixicon/react'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
 import { capitalize } from 'es-toolkit/string'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
@@ -20,11 +18,11 @@ import { useStore } from '@/app/components/workflow/store/workflow'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   conversationID: string
   onHide: () => void
-}>
+}
 
 const ConversationVariableModal = ({ open = true, conversationID, onHide }: Props) => {
   return (
@@ -46,9 +44,7 @@ function ConversationVariableModalContent({ conversationID, onHide }: Omit<Props
   const { formatTime } = useTimestamp()
   const varList = useStore((s) => s.conversationVariables)
   const appID = useAtomValue(editorAppIdAtom)
-  const [currentVar, setCurrentVar] = React.useState<ConversationVariable | undefined>(
-    () => varList[0],
-  )
+  const [currentVar, setCurrentVar] = useState<ConversationVariable | undefined>(() => varList[0])
   const { data: latestValues } = useQuery(
     consoleQuery.apps.byAppId.conversationVariables.get.queryOptions({
       input:
@@ -64,7 +60,7 @@ function ConversationVariableModalContent({ conversationID, onHide }: Omit<Props
   const updatedAt = latestVariable?.updated_at
   const copyResetTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(copyResetTimer.current), [])
-  const [isCopied, setIsCopied] = React.useState(false)
+  const [isCopied, setIsCopied] = useState(false)
   const handleCopy = useCallback(() => {
     copy(currentValue)
     setIsCopied(true)
@@ -81,10 +77,10 @@ function ConversationVariableModalContent({ conversationID, onHide }: Omit<Props
       <button
         type="button"
         aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-        className="absolute inset-e-4 top-4 border-none bg-transparent p-2 focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+        className="absolute inset-e-4 top-4 border-none bg-transparent p-2 focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
         onClick={onHide}
       >
-        <RiCloseLine className="size-4 text-text-tertiary" aria-hidden="true" />
+        <span aria-hidden="true" className="i-ri-close-line size-4 text-text-tertiary" />
       </button>
       <div className="flex size-full">
         {/* LEFT */}
@@ -98,7 +94,7 @@ function ConversationVariableModalContent({ conversationID, onHide }: Omit<Props
                 key={chatVar.id}
                 type="button"
                 className={cn(
-                  'group mb-0.5 flex w-full items-center rounded-lg border-none bg-transparent p-2 text-start hover:bg-state-base-hover focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden',
+                  'group mb-0.5 flex w-full items-center rounded-lg border-none bg-transparent p-2 text-start hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid',
                   currentVar.id === chatVar.id && 'bg-state-base-hover',
                 )}
                 onClick={() => {
