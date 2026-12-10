@@ -181,11 +181,22 @@ def vector_factory_module() -> Iterator[types.ModuleType]:
 
 
 @pytest.fixture
-def local_storage(vector_factory_module: types.ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Storage:
-    """Back the shared storage with a real OpenDAL filesystem under ``tmp_path`` for one test."""
+def local_storage(vector_factory_module: types.ModuleType, tmp_path: Path) -> Iterator[Storage]:
+    """Give the shared storage a real OpenDAL filesystem under ``tmp_path`` for one test.
+
+    Unit tests do not initialise the app's storage, so the runner is installed here and the
+    previous state is restored afterwards.
+    """
     storage: Storage = vector_factory_module.storage
-    monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)
-    return storage
+    previous_runner = storage.storage_runner if "storage_runner" in vars(storage) else None
+    storage.storage_runner = OpenDALStorage(scheme="fs", root=str(tmp_path))
+    try:
+        yield storage
+    finally:
+        if previous_runner is None:
+            del storage.storage_runner
+        else:
+            storage.storage_runner = previous_runner
 
 
 def test_gen_index_struct_dict(vector_factory_module: types.ModuleType) -> None:
