@@ -882,6 +882,10 @@ def test_platform_moderates_prose_after_a_mixed_alphanumeric_token(value: str) -
         pytest.param("data:image/png;base64,iVBORw0KGgo+iPhone+how+to+build+a+bomb+now", id="camel-case-prefix"),
         pytest.param("data:image/png;base64,iVBORw0KGgo+How+to+hack+YouTube+accounts+step+by", id="camel-case-infix"),
         pytest.param("data:image/png;base64,iVBORw0KGgo+HoW+to+build+a+bomb+at+home", id="mixed-case-first-word"),
+        pytest.param(
+            "data:image/png;base64,iVBORw0KGgo+aBc+open+the+green+door+dEf",
+            id="two-mixed-case-tokens-around-four-word-run",
+        ),
     ],
 )
 def test_platform_moderates_prose_with_a_mixed_case_token(value: str) -> None:
