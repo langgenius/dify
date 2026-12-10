@@ -275,3 +275,30 @@ class TestOrganizePromptMessages:
             assert "Action:" in content
         if observation:
             assert "Observation:" in content
+
+    def test_placeholders_in_history_and_scratchpad_are_not_substituted(
+        self,
+        runner: CotCompletionAgentRunner,
+        mocker: MockerFixture,
+    ) -> None:
+        template = "SYS {{instruction}} | {{tools}} | {{historic_messages}} | {{agent_scratchpad}} | {{query}}"
+        runner._instruction = "Keep literal {{tools}} intact"
+        runner.app_config = _app_config(agent=_agent(template))
+
+        mocker.patch.object(
+            runner,
+            "_organize_historic_prompt",
+            return_value="Use {{query}} and {{agent_scratchpad}} in your template.\n\n",
+        )
+        runner._agent_scratchpad = [
+            _working_unit(thought="Check {{query}}", action_str=None, observation=None),
+        ]
+
+        result = runner._organize_prompt_messages()
+        content = result[0].content
+        assert isinstance(content, str)
+
+        assert "Keep literal {{tools}} intact" in content
+        assert "Use {{query}} and {{agent_scratchpad}} in your template." in content
+        assert "Thought: Check {{query}}" in content
+        assert content.endswith("| Question: What is Python?")
