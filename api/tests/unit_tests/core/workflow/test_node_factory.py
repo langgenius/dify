@@ -1,6 +1,7 @@
 import types
 from collections.abc import Callable, Mapping
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import MagicMock, create_autospec, patch, sentinel
 
 import pytest
@@ -84,6 +85,34 @@ class DummyDocumentExtractorNode(DummyNode):
 
 def _knowledge_index_files() -> UploadFileCreator:
     return create_autospec(UploadFileCreator, instance=True)
+
+
+def _build_node_factory(
+    *,
+    tenant_id: str = "tenant-id",
+    app_id: str = "app-id",
+    user_id: str = "user-id",
+    user_from: UserFrom = UserFrom.ACCOUNT,
+    invoke_from: InvokeFrom = InvokeFrom.DEBUGGER,
+    runtime_state: RuntimeState | None = None,
+    use_workflow_tool_containers: bool = True,
+) -> DifyNodeFactory:
+    resolved_runtime_state = (
+        cast(RuntimeState, SimpleNamespace(variable_pool=MagicMock())) if runtime_state is None else runtime_state
+    )
+    return DifyNodeFactory(
+        init_params=build_test_graph_init_params(
+            tenant_id=tenant_id,
+            app_id=app_id,
+            user_id=user_id,
+            user_from=user_from,
+            invoke_from=invoke_from,
+        ),
+        runtime_state=resolved_runtime_state,
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=_knowledge_index_files(),
+        use_workflow_tool_containers=use_workflow_tool_containers,
+    )
 
 
 class TestNodeFactoryCases:
@@ -668,35 +697,39 @@ class TestNodeFactoryCasesWorkflow:
 
     class TestDifyNodeFactoryCreateNode:
         @pytest.fixture
-        def factory(self):
-            factory = object.__new__(node_factory.DifyNodeFactory)
-            factory.init_params = build_test_graph_init_params(
-                tenant_id="tenant-id", app_id="app-id", user_id="user-id"
+        def factory(
+            self,
+            monkeypatch: pytest.MonkeyPatch,
+            config_overrides: Callable[..., None],
+        ) -> DifyNodeFactory:
+            config_overrides(TEMPLATE_TRANSFORM_MAX_LENGTH=2048)
+            factory = _build_node_factory()
+            monkeypatch.setattr(factory, "_code_executor", sentinel.code_executor)
+            monkeypatch.setattr(factory, "_code_limits", sentinel.code_limits)
+            monkeypatch.setattr(factory, "_jinja2_template_renderer", sentinel.jinja2_template_renderer)
+            monkeypatch.setattr(factory, "_http_request_http_client", sentinel.http_client)
+            monkeypatch.setattr(factory, "_remote_file_http_client", sentinel.remote_file_http_client)
+            monkeypatch.setattr(
+                factory, "_bound_tool_file_manager_factory", MagicMock(return_value=sentinel.tool_file_manager)
             )
-            factory.runtime_state = SimpleNamespace(variable_pool=MagicMock())
-            factory._dify_context = factory._resolve_dify_context(factory.init_params.run_context)
-            factory._use_workflow_tool_containers = True
-            factory._knowledge_retrieval = make_knowledge_retriever()
-            factory._knowledge_index_files = _knowledge_index_files()
-            factory._code_executor = sentinel.code_executor
-            factory._code_limits = sentinel.code_limits
-            factory._jinja2_template_renderer = sentinel.jinja2_template_renderer
-            factory._template_transform_max_output_length = 2048
-            factory._http_request_http_client = sentinel.http_client
-            factory._remote_file_http_client = sentinel.remote_file_http_client
-            factory._bound_tool_file_manager_factory = MagicMock(return_value=sentinel.tool_file_manager)
-            factory._file_reference_factory = sentinel.file_reference_factory
-            factory._prompt_message_serializer = sentinel.prompt_message_serializer
-            factory._retriever_attachment_loader = sentinel.retriever_attachment_loader
-            factory._llm_file_saver = sentinel.llm_file_saver
-            factory._human_input_runtime = sentinel.human_input_runtime
-            factory._tool_runtime = sentinel.tool_runtime
-            factory._http_request_file_manager = sentinel.file_manager
-            factory._document_extractor_unstructured_api_config = sentinel.unstructured_api_config
-            factory._http_request_config = sentinel.http_request_config
-            factory._llm_credentials_provider = sentinel.credentials_provider
-            factory._llm_model_factory = sentinel.model_factory
-            factory._build_retriever_attachment_loader = MagicMock(return_value=sentinel.retriever_attachment_loader)
+            monkeypatch.setattr(factory, "_file_reference_factory", sentinel.file_reference_factory)
+            monkeypatch.setattr(factory, "_prompt_message_serializer", sentinel.prompt_message_serializer)
+            monkeypatch.setattr(factory, "_retriever_attachment_loader", sentinel.retriever_attachment_loader)
+            monkeypatch.setattr(factory, "_llm_file_saver", sentinel.llm_file_saver)
+            monkeypatch.setattr(factory, "_human_input_runtime", sentinel.human_input_runtime)
+            monkeypatch.setattr(factory, "_tool_runtime", sentinel.tool_runtime)
+            monkeypatch.setattr(factory, "_http_request_file_manager", sentinel.file_manager)
+            monkeypatch.setattr(
+                factory, "_document_extractor_unstructured_api_config", sentinel.unstructured_api_config
+            )
+            monkeypatch.setattr(factory, "_http_request_config", sentinel.http_request_config)
+            monkeypatch.setattr(factory, "_llm_credentials_provider", sentinel.credentials_provider)
+            monkeypatch.setattr(factory, "_llm_model_factory", sentinel.model_factory)
+            monkeypatch.setattr(
+                factory,
+                "_build_retriever_attachment_loader",
+                MagicMock(return_value=sentinel.retriever_attachment_loader),
+            )
             return factory
 
         def test_rejects_unknown_node_type(self, factory):
@@ -1389,10 +1422,8 @@ class TestNodeFactoryCasesWorkflow:
 
     class TestDifyNodeFactoryRetrieverAttachmentAccess:
         @pytest.fixture
-        def factory(self):
-            factory = object.__new__(node_factory.DifyNodeFactory)
-            factory.runtime_state = SimpleNamespace(variable_pool=MagicMock())
-            return factory
+        def factory(self) -> DifyNodeFactory:
+            return _build_node_factory()
 
         def test_retriever_attachment_loader_is_typed_for_llm_node_data_only(self):
             annotations = node_factory.DifyNodeFactory._build_retriever_attachment_loader.__annotations__
@@ -1473,13 +1504,12 @@ class TestNodeFactoryCasesWorkflow:
 
     class TestDifyNodeFactoryModelInstance:
         @pytest.fixture
-        def factory(self):
-            factory = object.__new__(node_factory.DifyNodeFactory)
-            factory._llm_credentials_provider = sentinel.credentials_provider
-            factory._llm_model_factory = sentinel.model_factory
-            return factory
+        def factory(self) -> DifyNodeFactory:
+            return _build_node_factory()
 
-        def test_delegates_to_fetch_model_config(self, monkeypatch: pytest.MonkeyPatch, factory):
+        def test_delegates_to_fetch_model_config(
+            self, monkeypatch: pytest.MonkeyPatch, factory: DifyNodeFactory
+        ) -> None:
             node_data_model = SimpleNamespace(
                 provider="provider",
                 name="model",
@@ -1504,8 +1534,8 @@ class TestNodeFactoryCasesWorkflow:
             assert result.model_type_instance is model_type_instance
             fetch_model_config.assert_called_once_with(
                 node_data_model=node_data_model,
-                credentials_provider=sentinel.credentials_provider,
-                model_factory=sentinel.model_factory,
+                credentials_provider=factory._llm_credentials_provider,
+                model_factory=factory._llm_model_factory,
             )
 
         def test_propagates_fetch_model_config_errors(self, monkeypatch: pytest.MonkeyPatch, factory):
@@ -1517,11 +1547,8 @@ class TestNodeFactoryCasesWorkflow:
 
     class TestDifyNodeFactoryMemory:
         @pytest.fixture
-        def factory(self):
-            factory = object.__new__(node_factory.DifyNodeFactory)
-            factory._dify_context = SimpleNamespace(app_id="app-id")
-            factory.runtime_state = SimpleNamespace(variable_pool=MagicMock())
-            return factory
+        def factory(self) -> DifyNodeFactory:
+            return _build_node_factory()
 
         def test_returns_none_when_memory_is_not_configured(self, factory):
             result = factory._build_memory_for_llm_node(
