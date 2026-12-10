@@ -120,6 +120,32 @@ class ResourcePolicy(Protocol):
         ...
 
 
+class RevocationReason(StrEnum):
+    """Why a connection was ended, as its audit record states."""
+
+    DISCONNECTED = "disconnected"
+    REPLACED = "replaced"
+    GRANT_LIMITS_NOT_STORED = "grant_limits_not_stored"
+    AUTHORIZATION_CODE_REPLAYED = "authorization_code_replayed"
+    REFRESH_TOKEN_REUSED = "refresh_token_reused"
+    CLIENT_REVOCATION = "client_revocation"
+
+
+class OAuthError(Exception):
+    """An RFC 6749 error response (`{error, error_description}`).
+
+    ``retry_after`` is the number of seconds a rate-limited caller should wait; the HTTP layer
+    sends it as the ``Retry-After`` header.
+    """
+
+    def __init__(self, error: str, description: str, status: int = 400, *, retry_after: int | None = None) -> None:
+        super().__init__(description)
+        self.error = error
+        self.description = description
+        self.status = status
+        self.retry_after = retry_after
+
+
 class AccessError(Exception):
     """A client-visible failure of a Console call (consent page, connection management)."""
 
@@ -207,7 +233,8 @@ class VerifiedBearer:
     token_id: str
     # None for an external SSO subject, which has no account.
     account_id: str | None
-    # Email, issuer, client and expiry are None only when the token cache entry did not hold them.
+    # Email, client and expiry are None only when the token cache entry did not hold them; the
+    # issuer may also be None in the row itself.
     subject_email: str | None
     subject_issuer: str | None
     client_id: str | None
@@ -248,7 +275,8 @@ class StoredToken:
     prefix: str | None
     # None for an external SSO subject.
     account_id: str | None
-    # Email, issuer, client and expiry are None only when the token cache entry did not hold them.
+    # Email, client and expiry are None only when the token cache entry did not hold them; the
+    # issuer may also be None in the row itself.
     subject_email: str | None
     subject_issuer: str | None
     client_id: str | None
@@ -322,7 +350,10 @@ class ConnectionDirectory(Protocol):
         ...
 
     def list_workspace_connections(self, *, tenant_id: str, resource_path: str) -> tuple[Connection, ...]:
-        """Every member's live connections to one server in one workspace, newest first."""
+        """Every member's live connections to one server in one workspace, newest first.
+
+        A connection that reaches every workspace is not listed.
+        """
         ...
 
     def revoke_connection(self, *, account_id: str, grant_id: str) -> None:

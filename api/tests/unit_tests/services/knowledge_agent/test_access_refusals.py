@@ -14,9 +14,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from models.account import TenantAccountJoin
 from models.oauth import OAuthAccessToken, OAuthGrant
 from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES, ClientRegistry
-from services.authorization_server.contracts import AccessError, ClientMetadataFetcher, ConsentSection, is_loopback_url
-from services.authorization_server.oauth import (
+from services.authorization_server.contracts import (
+    AccessError,
+    ClientMetadataFetcher,
+    ConsentSection,
     OAuthError,
+    is_loopback_url,
+)
+from services.authorization_server.oauth import (
     is_client_metadata_url,
     redirect_uri_matches,
     validate_redirect_uri,
@@ -572,7 +577,7 @@ def test_a_choice_names_the_bases_that_are_unavailable_and_repeats_are_chosen_on
     assert sorted(created["grant"]["knowledge_base_ids"]) == ["kb-finance", "kb-handbook"]
 
 
-def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_get_a_404(
+def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_are_refused(
     world: World, openapi: DeploymentSwitch
 ) -> None:
     client_id = register(world)
@@ -594,7 +599,7 @@ def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_get_a
             urls=URLS,
         )
     assert decided.value.code == "agent_access_unavailable"
-    assert world.service.authenticate(token) == KnowledgeAgentAuthFailure(404, "agent_access_unavailable")
+    assert world.service.authenticate(token) == KnowledgeAgentAuthFailure(401, "invalid_token")
     # The member still sees their connection, and that the feature is off.
     mine = world.grants.list_mine(account_id=world.member, tenant_id=world.tenant, urls=URLS)
     assert mine["available"] is False

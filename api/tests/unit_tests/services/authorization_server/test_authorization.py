@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import json
-
 import pytest
 from sqlalchemy import select
 
 from models.account import Account, AccountStatus
-from models.oauth import OAuthGrant
-from services.authorization_server.contracts import AccessError, ConsentSection
-from services.authorization_server.oauth import OAuthError
+from models.oauth import OAuthAccessToken, OAuthGrant
+from services.authorization_server.contracts import AccessError, ConsentSection, OAuthError
 from services.openapi_resource.profile import OPENAPI_RESOURCE
 from tests.helpers.unit.knowledge_agent import (
     MCP_URL,
@@ -22,6 +19,7 @@ from tests.helpers.unit.knowledge_agent import (
     exchange,
     register,
 )
+from tests.unit_tests.services.authorization_server.conftest import NOTES_URL, NotesPolicy
 
 
 def test_reach_all_stores_no_workspace_and_sits_beside_a_workspace_connection(world: World) -> None:
@@ -88,8 +86,35 @@ def test_openapi_scopes_alone_pick_the_openapi_server(world: World) -> None:
         assert session.scalars(select(OAuthGrant.resource)).one() == OPENAPI_RESOURCE.path
 
 
-def test_a_code_still_names_its_resource_url_for_pods_of_the_previous_release(world: World) -> None:
-    authorize(world, client_id=register(world), resource=OPENAPI_URL)
-    codes = [value for key, value in world.redis.values.items() if key.startswith("authorization_server:code:")]
-    (payload,) = [json.loads(str(value)) for value in codes]
-    assert payload["resource"] == OPENAPI_URL
+def test_connecting_the_same_client_again_at_once_replaces_the_connection(world: World) -> None:
+    client_id = register(world)
+    first = exchange(world, authorize(world, client_id=client_id, resource=OPENAPI_URL))
+    second = exchange(world, authorize(world, client_id=client_id, resource=OPENAPI_URL))
+    assert first["access_token"] != second["access_token"]
+    with world.sessions() as session:
+        rows = session.execute(
+            select(OAuthAccessToken.device_label, OAuthGrant.revoked_at).join(
+                OAuthGrant, OAuthGrant.id == OAuthAccessToken.grant_id
+            )
+        ).all()
+    # MySQL's uniqueness index also holds revoked rows, so the two labels must differ.
+    assert len({label for label, _ in rows}) == 2
+    assert sorted(revoked_at is None for _, revoked_at in rows) == [False, True]
+
+
+def test_a_connection_whose_limits_cannot_be_stored_ends_and_the_earlier_one_stays(
+    world: World, notes: NotesPolicy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client_id = register(world)
+    exchange(world, authorize(world, client_id=client_id, resource=NOTES_URL))
+    (earlier,) = world.connections.list_connections(account_id=world.member)
+
+    def refuse(**_: object) -> None:
+        raise RuntimeError("the limits store is down")
+
+    monkeypatch.setattr(notes, "on_grant_created", refuse)
+    with pytest.raises(RuntimeError):
+        exchange(world, authorize(world, client_id=client_id, resource=NOTES_URL))
+    assert [live.grant_id for live in world.connections.list_connections(account_id=world.member)] == [earlier.grant_id]
+    with world.sessions() as session:
+        assert len(session.scalars(select(OAuthGrant.id)).all()) == 2

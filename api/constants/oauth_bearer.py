@@ -17,9 +17,11 @@ class GrantScope(StrEnum):
 class Scope(StrEnum):
     """Catalog of bearer scopes recognised by the openapi surface.
 
-    `FULL` is the catch-all carried by `dfoa_` account tokens — it satisfies
-    any per-route scope requirement. `dfoe_` tokens carry the per-feature
-    scopes (`APPS_RUN`, `APPS_READ_PERMITTED_EXTERNAL`).
+    `FULL` is the catch-all carried by `dfoa_` account tokens with no grant — it
+    satisfies any per-route scope requirement. `dfoe_` tokens carry the
+    per-feature scopes (`APPS_RUN`, `APPS_READ_PERMITTED_EXTERNAL`). A
+    grant-bound token carries `GRANT_BOUND_SCOPES`; its grant scopes are read
+    off the grant.
     """
 
     FULL = "full"

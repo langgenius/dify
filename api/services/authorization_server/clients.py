@@ -30,11 +30,11 @@ from services.authorization_server.contracts import (
     ClientKind,
     ClientMetadataFetcher,
     Clock,
+    OAuthError,
     aware,
     sha256_hex,
 )
 from services.authorization_server.oauth import (
-    OAuthError,
     client_display_name,
     is_client_metadata_url,
     validate_redirect_uri,

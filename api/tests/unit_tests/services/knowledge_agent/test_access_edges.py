@@ -26,8 +26,7 @@ from services.authorization_server.clients import (
     DCR_RATE_WINDOW_SECONDS,
     ClientRegistry,
 )
-from services.authorization_server.contracts import AccessError, ConsentSection, sha256_hex
-from services.authorization_server.oauth import OAuthError
+from services.authorization_server.contracts import AccessError, ConsentSection, OAuthError, sha256_hex
 from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
 from services.mcp_authorization import DCR_CLIENT_ID_PREFIX
 from tests.helpers.unit.knowledge_agent import (

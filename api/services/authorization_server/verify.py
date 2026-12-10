@@ -9,7 +9,6 @@ from constants.oauth_bearer import TokenType
 from services.authorization_server.contracts import (
     BearerVerifier,
     InvalidToken,
-    StoredGrant,
     StoredToken,
     TokenLookup,
     VerifiedBearer,
@@ -23,8 +22,8 @@ logger = logging.getLogger(__name__)
 class TokenVerifier(BearerVerifier):
     """Checks a bearer against its stored row and the server it was sent to.
 
-    Which server a row works on comes from its grant, never from its prefix. A row with no grant
-    (a device token) works only on ``ungranted_path``.
+    Which server a row works on comes from its grant, never from its prefix, and only while that
+    server is enabled. A row with no grant (a device token) works only on ``ungranted_path``.
     """
 
     def __init__(self, *, lookup: TokenLookup, resources: ResourceRegistry, ungranted_path: str) -> None:
@@ -33,22 +32,26 @@ class TokenVerifier(BearerVerifier):
         self._ungranted_path = ungranted_path
 
     def verify(self, token: str, *, resource: str) -> VerifiedBearer:
-        served = self._resources.by_path(resource)
-        if served is None:
-            raise ValueError(f"{resource} is not the path of a registered resource")
+        served = self._resources.served(resource)
         token_type = _stored_token_type(token)
         stored = self._lookup.find_live(sha256_hex(token))
         if stored is None:
             raise InvalidToken
         if not _issued_as(stored, token_type):
             raise InvalidToken
-        if not self._admits(stored.grant, served):
+        if not self._admits(stored, served):
             raise InvalidToken
         return _verified(stored, token_type)
 
-    def _admits(self, grant: StoredGrant | None, served: ProtectedResource) -> bool:
+    def _admits(self, stored: StoredToken, served: ProtectedResource) -> bool:
+        grant = stored.grant
         if grant is None:
             return served.spec.path == self._ungranted_path
+        # Only an account can consent to a grant; a grant on any other row is not one this server made.
+        if stored.account_id is None:
+            return False
+        if not served.policy.enabled():
+            return False
         return self._resources.by_path(grant.resource) is served
 
 

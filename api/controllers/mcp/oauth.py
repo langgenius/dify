@@ -16,8 +16,7 @@ from flask_restx import Resource
 from controllers.mcp import api, mcp_ns, shared_bp
 from controllers.mcp._http import BodyTooLargeError, json_response, read_body, too_large
 from libs.helper import extract_remote_ip
-from services.authorization_server.contracts import AccessError
-from services.authorization_server.oauth import OAuthError
+from services.authorization_server.contracts import AccessError, OAuthError
 from services.mcp_authorization import authorization_urls, mcp_authorization_server
 
 

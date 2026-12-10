@@ -18,21 +18,6 @@ _PKCE_CHALLENGE = re.compile(r"^[A-Za-z0-9\-_]{43,128}$")
 _CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
 
 
-class OAuthError(Exception):
-    """An RFC 6749 error response (`{error, error_description}`).
-
-    ``retry_after`` is the number of seconds a rate-limited caller should wait; the HTTP layer
-    sends it as the ``Retry-After`` header.
-    """
-
-    def __init__(self, error: str, description: str, status: int = 400, *, retry_after: int | None = None) -> None:
-        super().__init__(description)
-        self.error = error
-        self.description = description
-        self.status = status
-        self.retry_after = retry_after
-
-
 def parse_requested_scopes(raw: str | None, scopes: Iterable[str], default: str) -> list[str]:
     """Those of the resource's ``scopes`` that were requested, in its order; none of them means ``default``."""
     requested = set((raw or "").split())

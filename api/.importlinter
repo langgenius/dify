@@ -2774,6 +2774,7 @@ source_modules =
     controllers.openapi.auth
     controllers.mcp.knowledge_agent
     controllers.mcp.oauth
+    controllers.well_known
 forbidden_modules =
     repositories
 allow_indirect_imports = True
@@ -2908,7 +2909,11 @@ forbidden_modules =
     repositories
     services.authorization_server.authorization
     services.authorization_server.clients
+    services.authorization_server.connections
+    services.authorization_server.oauth
+    services.authorization_server.registry
     services.authorization_server.tokens
+    services.authorization_server.verify
     services.file_scan
     services.knowledge_agent.access_service
     services.knowledge_agent.grants

@@ -18,6 +18,7 @@ from services.authorization_server.contracts import (
     GrantIssuer,
     GrantKind,
     IssuedToken,
+    RevocationReason,
     aware,
     utcnow,
 )
@@ -27,7 +28,6 @@ TOKEN_HINT_LENGTH = 4
 # The shared bearer table requires an expiry; a personal token that never expires gets this one.
 _NEVER_EXPIRES = datetime(2999, 12, 31, tzinfo=UTC)
 _LISTED_AT_MOST = 500
-_REVOKED_BY_OWNER = "disconnected"
 
 
 class Connections(ConnectionDirectory):
@@ -44,7 +44,7 @@ class Connections(ConnectionDirectory):
         return self._listed(OAuthGrant.account_id == account_id, OAuthGrant.resource.in_(self._resources.paths()))
 
     def list_workspace_connections(self, *, tenant_id: str, resource_path: str) -> tuple[Connection, ...]:
-        served = self._served(resource_path)
+        served = self._resources.served(resource_path)
         return self._listed(OAuthGrant.tenant_id == tenant_id, OAuthGrant.resource.in_(served.spec.paths))
 
     def revoke_connection(self, *, account_id: str, grant_id: str) -> None:
@@ -62,7 +62,9 @@ class Connections(ConnectionDirectory):
             )
             if grant is None:
                 raise AccessError(404, "connection_not_found", "Connection not found")
-            self._served(grant.resource).tokens.revoke_grant(session, grant.id, reason=_REVOKED_BY_OWNER)
+            self._resources.served(grant.resource).tokens.revoke_grant(
+                session, grant.id, reason=RevocationReason.DISCONNECTED
+            )
 
     def _listed(self, *where: sa.ColumnElement[bool]) -> tuple[Connection, ...]:
         with self._sessions() as session:
@@ -80,7 +82,7 @@ class Connections(ConnectionDirectory):
             return tuple(starmap(self._connection, rows))
 
     def _connection(self, grant: OAuthGrant, client_name: str | None) -> Connection:
-        served = self._served(grant.resource)
+        served = self._resources.served(grant.resource)
         return Connection(
             grant_id=grant.id,
             resource_path=served.spec.path,
@@ -96,12 +98,6 @@ class Connections(ConnectionDirectory):
             last_used_at=aware(grant.last_used_at),
             token_hint=grant.token_hint,
         )
-
-    def _served(self, path: str) -> ProtectedResource:
-        served = self._resources.by_path(path)
-        if served is None:
-            raise ValueError(f"{path} is not the path of a registered resource")
-        return served
 
 
 class PersonalTokenIssuer(GrantIssuer):

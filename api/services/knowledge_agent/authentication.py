@@ -1,8 +1,8 @@
 """Bearer authentication for the knowledge MCP endpoint.
 
-The shared verifier admits only a bearer whose grant is for this server. That is not enough: the
-connection, the member, the deployment switch and the workspace switch are all re-checked on every
-request, and so is the bearer itself.
+The shared verifier admits only a bearer whose grant is for this server, while the server is
+enabled. That is not enough: the connection, the member and the workspace switch are all
+re-checked on every request, and so is the bearer itself.
 
 The re-check costs two statements per request (one join, then the connection's knowledge bases)
 on top of the verifier's own lookup. None of it is cached: revocation, membership and switch
@@ -23,7 +23,6 @@ from models.knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorks
 from models.oauth import OAuthAccessToken, OAuthClient, OAuthGrant
 from services.authorization_server.contracts import BearerVerifier, Clock, InvalidToken, aware, sha256_hex
 from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
-from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 
 _TOUCH_INTERVAL = timedelta(minutes=5)
@@ -37,12 +36,10 @@ class KnowledgeAgentBearerAuthentication:
         *,
         session_maker: sessionmaker[Session],
         verifier: BearerVerifier,
-        policy: KnowledgeAgentAccessPolicy,
         clock: Clock,
     ) -> None:
         self._sessions = session_maker
         self._verifier = verifier
-        self._policy = policy
         self._now = clock
 
     def authenticate(self, token: str) -> KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure:
@@ -98,8 +95,6 @@ class KnowledgeAgentBearerAuthentication:
                 or membership_id is None
             ):
                 return invalid
-            if not self._policy.deployment_enabled():
-                return KnowledgeAgentAuthFailure(404, "agent_access_unavailable")
             # A workspace without a settings row allows agents.
             if workspace_enabled is not None and not workspace_enabled:
                 return KnowledgeAgentAuthFailure(403, "agent_access_disabled")

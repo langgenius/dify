@@ -6,8 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from models.oauth import OAuthGrant
-from services.authorization_server.contracts import AccessError
-from services.authorization_server.oauth import OAuthError
+from services.authorization_server.contracts import AccessError, OAuthError
 from services.authorization_server.registry import ResourceRegistry
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
 from tests.helpers.unit.knowledge_agent import (

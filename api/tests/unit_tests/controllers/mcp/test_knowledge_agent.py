@@ -17,8 +17,7 @@ import controllers.mcp.knowledge_agent as module
 from controllers.mcp import oauth
 from controllers.mcp._http import MAX_BODY
 from services.authorization_server.clients import DCR_RATE_WINDOW_SECONDS
-from services.authorization_server.contracts import AccessError, AuthorizationUrls
-from services.authorization_server.oauth import OAuthError
+from services.authorization_server.contracts import AccessError, AuthorizationUrls, OAuthError
 from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
 from tests.helpers.unit.knowledge_agent import (
     SETTINGS,

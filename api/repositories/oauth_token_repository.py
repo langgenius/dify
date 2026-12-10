@@ -189,7 +189,7 @@ class SQLAlchemyOAuthTokenLookup(TokenLookup):
         try:
             return _from_cache(_CACHED_ROW_ADAPTER.validate_json(raw, strict=True))
         except (ValueError, KeyError):
-            logger.warning("auth:token cache entry malformed; treating as miss")
+            logger.debug("auth:token cache entry does not state its grant or is malformed; reading the row")
             return None
 
     def _cache_set_positive(self, token_hash: str, stored: StoredToken) -> None:

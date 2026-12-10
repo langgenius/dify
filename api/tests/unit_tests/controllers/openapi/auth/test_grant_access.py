@@ -63,15 +63,19 @@ from tests.helpers.unit.knowledge_agent import (
     knowledge_agent_world,
     openapi_server,
     register,
-    token_verifier,
 )
 
 
 @pytest.fixture
-def world(sqlite_session_factory: sessionmaker[Session]) -> Iterator[World]:
+def openapi() -> DeploymentSwitch:
+    return DeploymentSwitch()
+
+
+@pytest.fixture
+def world(sqlite_session_factory: sessionmaker[Session], openapi: DeploymentSwitch) -> Iterator[World]:
     redis = FakeRedis()
-    openapi = openapi_server(redis, switch=DeploymentSwitch())
-    with knowledge_agent_world(sqlite_session_factory, redis, other_resources=[openapi]) as built:
+    server = openapi_server(redis, switch=openapi)
+    with knowledge_agent_world(sqlite_session_factory, redis, other_resources=[server]) as built:
         yield built
 
 
@@ -92,7 +96,7 @@ def app(
     config_overrides(SERVICE_API_URL=URLS.issuer, RBAC_ENABLED=False)
     persist(sqlite_session, make_account(), make_tenant(), make_tenant(tenant_id=OTHER_TENANT_ID))
     unlimited_bearers(monkeypatch)
-    monkeypatch.setattr(BEARER_VERIFIER, lambda: token_verifier(world))
+    monkeypatch.setattr(BEARER_VERIFIER, lambda: world.verifier)
     monkeypatch.setattr(MOUNT, lambda _user: None)
     monkeypatch.setattr("controllers.openapi.account.application_services", lambda: account_application_services)
     built = create_flask_app_with_configs()
@@ -366,6 +370,15 @@ def test_a_signed_in_token_reaches_only_the_workspace_it_was_granted(app: Flask,
     token = exchange(world, authorize(world, client_id=register(world, "Cursor"), resource=OPENAPI_URL))["access_token"]
     assert app.test_client().get(f"{PROBE}/{world.tenant}", headers=bearer(token)).status_code == 200
     assert app.test_client().get(f"{PROBE}/{TENANT_ID}", headers=bearer(token)).status_code == 403
+
+
+def test_a_signed_in_token_stops_on_every_route_while_its_server_is_off_and_a_device_token_does_not(
+    app: Flask, tokens: dict[str, str], openapi: DeploymentSwitch
+) -> None:
+    headers = {CATALOG_HEADER: catalog_for(app)[1]}
+    openapi.on = False
+    assert app.test_client().get(PROBE, headers={**headers, **bearer(tokens["openapi_dfoa"])}).status_code == 401
+    assert app.test_client().get(PROBE, headers={**headers, **bearer(tokens["device_dfoa"])}).status_code == 200
 
 
 @pytest.mark.parametrize("token_of", ["knowledge_dfoa", "knowledge_dfok", "refresh_dfor"])

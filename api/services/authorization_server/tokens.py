@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 import secrets
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Final
 
 import sqlalchemy as sa
 from redis.exceptions import RedisError
@@ -34,6 +34,7 @@ from services.authorization_server.contracts import (
     Clock,
     GrantKind,
     ResourceSpec,
+    RevocationReason,
     sha256_hex,
 )
 from services.authorization_server.oauth import ACCESS_TOKEN_TTL_SECONDS
@@ -42,6 +43,8 @@ logger = logging.getLogger(__name__)
 
 
 ALL_WORKSPACES_LABEL = "All workspaces"
+# The length of ``device_label`` that MySQL's uniqueness index reads.
+TOKEN_ROW_LABEL_INDEXED: Final = 191
 
 
 def member_active(session: Session, grant: OAuthGrant) -> bool:
@@ -118,7 +121,7 @@ class GrantStore:
         )
         return grant
 
-    def revoke_grant(self, session: Session, grant_id: str, *, reason: str) -> None:
+    def revoke_grant(self, session: Session, grant_id: str, *, reason: RevocationReason) -> None:
         """End a connection: revoke its rows, drop its bearer from the cache, audit the first revocation."""
         revocation = revoke_oauth_grant(session, grant_id, revoked_at=self._now())
         for token_hash in revocation.token_hashes:
@@ -210,5 +213,6 @@ class GrantStore:
         workspace = ALL_WORKSPACES_LABEL
         if grant.tenant_id is not None:
             workspace = session.scalar(sa.select(Tenant.name).where(Tenant.id == grant.tenant_id)) or ""
-        # The id suffix keeps the (email, issuer, client, label) uniqueness of the token table.
-        return f"{grant.name} · {workspace} · {grant.id[:8]}"[:255]
+        # The whole grant id keeps the (email, issuer, client, label) uniqueness of the token table.
+        suffix = f" · {grant.id}"
+        return f"{grant.name} · {workspace}"[: TOKEN_ROW_LABEL_INDEXED - len(suffix)] + suffix

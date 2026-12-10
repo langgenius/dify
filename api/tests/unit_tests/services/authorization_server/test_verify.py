@@ -8,11 +8,12 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import update
 
 from constants.oauth_bearer import TOKEN_CACHE_KEY_FMT, SubjectType, TokenType
 from models.oauth import OAuthAccessToken
 from services.authorization_server.contracts import BearerVerifier, InvalidToken, sha256_hex, utcnow
-from tests.helpers.unit.knowledge_agent import World, revoke_form
+from tests.helpers.unit.knowledge_agent import DeploymentSwitch, World, revoke_form
 
 
 @pytest.mark.parametrize("token_of", ["knowledge_dfoa", "knowledge_dfok"])
@@ -63,6 +64,7 @@ def test_a_token_works_on_the_server_it_was_issued_for(
         ("knowledge_dfoa", "/openapi/v1/mcp"),
         ("openapi_dfoa", "/openapi/v1/mcp/knowledge"),
         ("device_dfoa", "/mcp/knowledge"),
+        ("device_dfoe", "/openapi/v1/mcp/knowledge"),
         ("personal_dpat", "/mcp/knowledge"),
         ("refresh_dfor", "/openapi/v1/mcp/knowledge"),
     ],
@@ -121,3 +123,32 @@ def test_a_row_whose_account_binding_disagrees_with_its_type_is_refused(
         )
     with pytest.raises(InvalidToken):
         verifier.verify(token, resource="/openapi/v1/mcp")
+
+
+def test_a_grant_token_stops_while_its_server_is_off_and_a_device_token_does_not(
+    tokens: dict[str, str], verifier: BearerVerifier, openapi: DeploymentSwitch
+) -> None:
+    openapi.on = False
+    with pytest.raises(InvalidToken):
+        verifier.verify(tokens["openapi_dfoa"], resource="/openapi/v1/mcp")
+    assert verifier.verify(tokens["device_dfoa"], resource="/openapi/v1/mcp").token_id
+    assert verifier.verify(tokens["knowledge_dfoa"], resource="/openapi/v1/mcp/knowledge").grant_id
+
+
+def test_a_grant_on_a_row_with_no_account_is_refused(
+    tokens: dict[str, str], verifier: BearerVerifier, world: World
+) -> None:
+    sso = TokenType.OAUTH_EXTERNAL_SSO.prefix + tokens["openapi_dfoa"].removeprefix(TokenType.OAUTH_ACCOUNT.prefix)
+    with world.sessions.begin() as session:
+        session.execute(
+            update(OAuthAccessToken)
+            .where(OAuthAccessToken.token_hash == sha256_hex(tokens["openapi_dfoa"]))
+            .values(
+                prefix=TokenType.OAUTH_EXTERNAL_SSO.prefix,
+                token_hash=sha256_hex(sso),
+                account_id=None,
+                subject_issuer="https://idp.example.test",
+            )
+        )
+    with pytest.raises(InvalidToken):
+        verifier.verify(sso, resource="/openapi/v1/mcp")

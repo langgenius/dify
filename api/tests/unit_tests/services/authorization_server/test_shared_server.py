@@ -9,8 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from models.oauth import OAuthGrant
-from services.authorization_server.contracts import AccessError
-from services.authorization_server.oauth import OAuthError
+from services.authorization_server.contracts import AccessError, OAuthError
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
     MCP_URL,

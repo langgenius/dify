@@ -16,8 +16,7 @@ from models.account import TenantAccountJoin
 from models.knowledge_agent import KnowledgeAgentWorkspaceSetting
 from models.oauth import OAuthAccessToken, OAuthGrant
 from repositories.oauth_access_token_repository import SQLAlchemyOAuthAccessTokenRepository
-from services.authorization_server.contracts import AccessError, ConsentSection, sha256_hex
-from services.authorization_server.oauth import OAuthError
+from services.authorization_server.contracts import AccessError, ConsentSection, OAuthError, sha256_hex
 from services.knowledge_agent.access_service import (
     KnowledgeAgentAuthFailure,
     KnowledgeAgentPrincipal,

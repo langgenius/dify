@@ -56,7 +56,7 @@ class KnowledgeAgentAccessService:
     ) -> None:
         self._policy = policy
         self._authentication = KnowledgeAgentBearerAuthentication(
-            session_maker=session_maker, verifier=verifier, policy=policy, clock=clock
+            session_maker=session_maker, verifier=verifier, clock=clock
         )
 
     def authenticate(self, token: str) -> KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure:

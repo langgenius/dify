@@ -7,7 +7,13 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from services.authorization_server.contracts import AccessError, AuthorizationUrls, ResourcePolicy, ResourceSpec
+from services.authorization_server.contracts import (
+    AccessError,
+    AuthorizationUrls,
+    ResourcePolicy,
+    ResourceSpec,
+    RevocationReason,
+)
 from services.authorization_server.oauth import same_resource
 from services.authorization_server.tokens import GrantStore
 
@@ -32,7 +38,7 @@ class ProtectedResource:
             self.policy.on_grant_created(grant_id=grant_id, tenant_id=tenant_id, limits=limits)
         except Exception:
             with sessions.begin() as session:
-                self.tokens.revoke_grant(session, grant_id, reason="grant_limits_not_stored")
+                self.tokens.revoke_grant(session, grant_id, reason=RevocationReason.GRANT_LIMITS_NOT_STORED)
             raise
 
 
@@ -56,14 +62,21 @@ class ResourceRegistry:
         """
         if resource not in (None, ""):
             return self._named(resource, urls)
-        requested = set(scope.split()) if isinstance(scope, str) else set()
-        owners = [entry for entry in self._resources if requested.intersection(entry.spec.scopes)]
+        asked = set(scope.split()) if isinstance(scope, str) else set()
+        owners = [entry for entry in self._resources if asked.intersection(entry.spec.scopes)]
         if len(owners) > 1:
             raise AccessError(422, "invalid_scope", "scope must belong to one MCP server; name it with resource")
         return owners[0] if owners else self._default
 
     def by_path(self, path: str) -> ProtectedResource | None:
         return self._by_path.get(path)
+
+    def served(self, path: str) -> ProtectedResource:
+        """The resource at ``path``, which the caller knows is registered."""
+        served = self._by_path.get(path)
+        if served is None:
+            raise ValueError(f"{path} is not the path of a registered resource")
+        return served
 
     def paths(self) -> tuple[str, ...]:
         """Every path and alias a stored grant of a registered resource may carry."""

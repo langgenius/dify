@@ -31,15 +31,16 @@ from services.authorization_server.contracts import (
     Clock,
     ConsentSection,
     GrantKind,
+    OAuthError,
     Reach,
     ResourceSpec,
+    RevocationReason,
     access_unavailable,
     aware,
     sha256_hex,
 )
 from services.authorization_server.oauth import (
     AUTHORIZATION_CODE_TTL_SECONDS,
-    OAuthError,
     is_pkce_challenge,
     parse_requested_scopes,
     redirect_uri_matches,
@@ -188,8 +189,6 @@ class AuthorizationServer:
             "limits": limits,
             "redirect_uri": request["redirect_uri"],
             "code_challenge": request["code_challenge"],
-            # Read by pods of the previous release that redeem a code issued here.
-            "resource": urls.resource_url(entry.spec.path),
             "resource_path": entry.spec.path,
         }
         self._redis.setex(_CODE_KEY.format(ref=sha256_hex(code)), AUTHORIZATION_CODE_TTL_SECONDS, json.dumps(payload))
@@ -295,7 +294,7 @@ class AuthorizationServer:
         entry.store_limits(self._sessions, grant_id=grant_id, tenant_id=payload["tenant_id"], limits=payload["limits"])
         with self._sessions.begin() as session:
             for previous_id in previous:
-                entry.tokens.revoke_grant(session, previous_id, reason="replaced")
+                entry.tokens.revoke_grant(session, previous_id, reason=RevocationReason.REPLACED)
         if self._redis.get(_CODE_REPLAYED_KEY.format(ref=code_ref)) is not None:
             # The code was presented again while this redemption was in flight, before there was a
             # committed connection for that caller to revoke. End it here instead.
@@ -318,7 +317,7 @@ class AuthorizationServer:
             path = session.scalar(sa.select(OAuthGrant.resource).where(OAuthGrant.id == grant_id))
             entry = self._resources.by_path(path) if path else None
             if entry is not None:
-                entry.tokens.revoke_grant(session, grant_id, reason="authorization_code_replayed")
+                entry.tokens.revoke_grant(session, grant_id, reason=RevocationReason.AUTHORIZATION_CODE_REPLAYED)
         return OAuthError("invalid_grant", "The authorization code was already used")
 
     def _refresh(self, form: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any] | OAuthError:
@@ -347,7 +346,7 @@ class AuthorizationServer:
                 return OAuthError("invalid_grant", "The refresh token belongs to another client")
             if row.rotated_at is not None:
                 # Refresh tokens rotate: a second use means a copy leaked. End the whole connection.
-                entry.tokens.revoke_grant(session, grant.id, reason="refresh_token_reused")
+                entry.tokens.revoke_grant(session, grant.id, reason=RevocationReason.REFRESH_TOKEN_REUSED)
                 return OAuthError("invalid_grant", "The refresh token was already used")
             if aware(row.expires_at) <= self._now() or not member_active(session, grant):
                 return OAuthError("invalid_grant", "The refresh token is no longer valid")
@@ -375,7 +374,7 @@ class AuthorizationServer:
             )
             entry = self._resources.by_path(grant.resource) if grant else None
             if grant is not None and entry is not None:
-                entry.tokens.revoke_grant(session, grant.id, reason="client_revocation")
+                entry.tokens.revoke_grant(session, grant.id, reason=RevocationReason.CLIENT_REVOCATION)
 
 
 def _unavailable() -> OAuthError:
