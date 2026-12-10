@@ -15,14 +15,19 @@ import json
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
+import tasks.clean_dataset_task as task_module
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
+from core.workflow.file_reference import build_file_reference
+from extensions.storage.opendal_storage import OpenDALStorage
 from extensions.storage.storage_type import StorageType
+from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from models.base import TypeBase
 from models.dataset import (
     AppDatasetJoin,
@@ -31,13 +36,32 @@ from models.dataset import (
     DatasetProcessRule,
     DatasetQuery,
     Document,
+    DocumentPipelineExecutionLog,
     DocumentSegment,
+    DocumentSegmentSummary,
     Pipeline,
     SegmentAttachmentBinding,
 )
-from models.enums import CreatorUserRole, DataSourceType, DocumentCreatedFrom, IndexingStatus
-from models.model import UploadFile
-from models.workflow import Workflow, WorkflowType
+from models.enums import (
+    CreatorUserRole,
+    DataSourceType,
+    DocumentCreatedFrom,
+    ExecutionOffLoadType,
+    IndexingStatus,
+    WorkflowRunTriggeredFrom,
+)
+from models.model import MessageFile, UploadFile
+from models.workflow import (
+    Workflow,
+    WorkflowDraftVariableFile,
+    WorkflowNodeExecutionModel,
+    WorkflowNodeExecutionOffload,
+    WorkflowNodeExecutionTriggeredFrom,
+    WorkflowPause,
+    WorkflowPauseReason,
+    WorkflowRun,
+    WorkflowType,
+)
 from tasks.clean_dataset_task import clean_dataset_task
 
 # ============================================================================
@@ -87,6 +111,15 @@ def orm_session_maker(
         DatasetMetadataBinding,
         Pipeline,
         Workflow,
+        DocumentPipelineExecutionLog,
+        DocumentSegmentSummary,
+        MessageFile,
+        WorkflowDraftVariableFile,
+        WorkflowNodeExecutionModel,
+        WorkflowNodeExecutionOffload,
+        WorkflowPause,
+        WorkflowPauseReason,
+        WorkflowRun,
     )
     TypeBase.metadata.create_all(sqlite_engine, tables=[model.__table__ for model in models])
     return sqlite_session_factory
@@ -635,3 +668,205 @@ def test_crawl_cache_ignores_invalid_or_other_provider_info(info):
     from services.dataset_storage_cleanup_service import _crawl_cache_key
 
     assert _crawl_cache_key(info) is None
+
+
+@pytest.mark.parametrize(
+    ("field", "shared"),
+    [("real_file_id", False), ("related_id", False), ("reference", False), ("reference", True)],
+)
+@pytest.mark.usefixtures("mock_index_processor_factory")
+def test_pipeline_cleanup_removes_private_data_and_preserves_shared_uploads(
+    orm_session_maker: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    tenant_id: str,
+    dataset_id: str,
+    pipeline_id: str,
+    collection_binding_id: str,
+    field: str,
+    shared: bool,
+) -> None:
+    blobs = OpenDALStorage(scheme="fs", root=str(tmp_path))
+    monkeypatch.setattr(task_module.storage, "storage_runner", blobs, raising=False)
+    actor_id = str(uuid.uuid4())
+
+    def upload(key: str) -> UploadFile:
+        return UploadFile(
+            tenant_id=tenant_id,
+            storage_type=StorageType.LOCAL,
+            key=key,
+            name=key,
+            size=10,
+            extension="txt",
+            mime_type="text/plain",
+            created_by=actor_id,
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_at=datetime.now(UTC),
+            used=True,
+        )
+
+    original = upload("uploads/source.txt")
+    offloaded_output = upload("uploads/output.json")
+    blobs.save(original.key, b"private source")
+    blobs.save(offloaded_output.key, b'{"text": "extracted source"}')
+    reference = build_file_reference(record_id=original.id) if field == "reference" else original.id
+    source_info = json.dumps({field: reference, "transfer_method": "local_file"})
+
+    def document(owner_id: str, info: str) -> Document:
+        return Document(
+            id=str(uuid.uuid4()),
+            tenant_id=tenant_id,
+            dataset_id=owner_id,
+            data_source_type=DataSourceType.LOCAL_FILE,
+            data_source_info=info,
+            position=1,
+            batch="upload",
+            name="Pipeline source",
+            created_from=DocumentCreatedFrom.API,
+            created_by=actor_id,
+            indexing_status=IndexingStatus.COMPLETED,
+            doc_form=IndexStructureType.PARAGRAPH_INDEX,
+        )
+
+    source_document = document(dataset_id, source_info)
+    pipeline = Pipeline(tenant_id=tenant_id, name="Pipeline")
+    pipeline.id = pipeline_id
+    workflow = Workflow.new(
+        tenant_id=tenant_id,
+        app_id=pipeline_id,
+        type=WorkflowType.RAG_PIPELINE.value,
+        version="v1",
+        graph=json.dumps({"nodes": [], "edges": [], "source": json.loads(source_info)}),
+        features="{}",
+        created_by=actor_id,
+        environment_variables=[],
+        conversation_variables=[],
+        rag_pipeline_variables=[],
+    )
+    pipeline.workflow_id = workflow.id
+
+    def workflow_run(workspace_id: str, origin: WorkflowRunTriggeredFrom, inputs: str | None = None) -> WorkflowRun:
+        return WorkflowRun(
+            id=str(uuid.uuid4()),
+            tenant_id=workspace_id,
+            app_id=pipeline_id,
+            workflow_id=workflow.id,
+            type=WorkflowType.RAG_PIPELINE,
+            version=workflow.version,
+            status=WorkflowExecutionStatus.SUCCEEDED,
+            created_by=actor_id,
+            created_by_role=CreatorUserRole.ACCOUNT,
+            triggered_from=origin,
+            inputs=inputs,
+        )
+
+    run = workflow_run(tenant_id, WorkflowRunTriggeredFrom.RAG_PIPELINE_RUN, source_info)
+    debug_run = workflow_run(tenant_id, WorkflowRunTriggeredFrom.RAG_PIPELINE_DEBUGGING)
+    foreign_run = workflow_run(str(uuid.uuid4()), WorkflowRunTriggeredFrom.RAG_PIPELINE_RUN)
+    pause = WorkflowPause(
+        workflow_id=workflow.id,
+        workflow_run_id=debug_run.id,
+        state_object_key="workflow-pauses/pipeline.json",
+        resumed_at=datetime.now(UTC),
+    )
+    blobs.save(pause.state_object_key, b"stored workflow state")
+    node = WorkflowNodeExecutionModel(
+        id=str(uuid.uuid4()),
+        tenant_id=tenant_id,
+        app_id=pipeline_id,
+        workflow_id=workflow.id,
+        workflow_run_id=run.id,
+        triggered_from=WorkflowNodeExecutionTriggeredFrom.RAG_PIPELINE_RUN,
+        index=1,
+        node_id="extract",
+        node_type="document-extractor",
+        title="Extract",
+        status=WorkflowNodeExecutionStatus.SUCCEEDED,
+        created_by=actor_id,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        outputs=source_info,
+    )
+    offload = WorkflowNodeExecutionOffload(
+        id=str(uuid.uuid4()),
+        tenant_id=tenant_id,
+        app_id=pipeline_id,
+        node_execution_id=node.id,
+        type_=ExecutionOffLoadType.OUTPUTS,
+        file_id=offloaded_output.id,
+    )
+    summary = DocumentSegmentSummary(
+        dataset_id=dataset_id,
+        document_id=source_document.id,
+        chunk_id=str(uuid.uuid4()),
+        summary_content="Private summary",
+    )
+    document_log = DocumentPipelineExecutionLog(
+        pipeline_id=pipeline_id,
+        document_id=source_document.id,
+        datasource_type=DataSourceType.LOCAL_FILE,
+        datasource_info=source_info,
+        datasource_node_id="extract",
+        input_data={},
+        created_by=actor_id,
+    )
+    with orm_session_maker.begin() as session:
+        session.add_all(
+            [
+                original,
+                offloaded_output,
+                source_document,
+                pipeline,
+                workflow,
+                run,
+                debug_run,
+                foreign_run,
+                pause,
+                node,
+                offload,
+                summary,
+                document_log,
+            ]
+        )
+        if shared:
+            shared_info = json.dumps(
+                {"reference": build_file_reference(record_id=original.id, storage_key=original.key)}
+            )
+            session.add(document(str(uuid.uuid4()), shared_info))
+            session.add(
+                WorkflowNodeExecutionOffload(
+                    tenant_id=tenant_id,
+                    app_id=str(uuid.uuid4()),
+                    node_execution_id=None,
+                    type_=ExecutionOffLoadType.OUTPUTS,
+                    file_id=offloaded_output.id,
+                )
+            )
+
+    for _ in range(2):
+        clean_dataset_task(
+            dataset_id=dataset_id,
+            tenant_id=tenant_id,
+            indexing_technique=IndexTechniqueType.HIGH_QUALITY,
+            index_struct='{"type": "paragraph"}',
+            collection_binding_id=collection_binding_id,
+            doc_form=IndexStructureType.PARAGRAPH_INDEX,
+            pipeline_id=pipeline_id,
+        )
+
+    with orm_session_maker() as session:
+        assert session.get(Pipeline, pipeline_id) is None
+        assert session.get(Workflow, workflow.id) is None
+        assert session.get(Document, source_document.id) is None
+        assert session.get(DocumentSegmentSummary, summary.id) is None
+        assert session.get(DocumentPipelineExecutionLog, document_log.id) is None
+        assert session.get(WorkflowRun, run.id) is None
+        assert session.get(WorkflowRun, debug_run.id) is None
+        assert session.get(WorkflowRun, foreign_run.id) is not None
+        assert session.get(WorkflowPause, pause.id) is None
+        assert session.get(WorkflowNodeExecutionModel, node.id) is None
+        assert session.get(WorkflowNodeExecutionOffload, offload.id) is None
+        assert (session.get(UploadFile, offloaded_output.id) is not None) is shared
+        assert (session.get(UploadFile, original.id) is not None) is shared
+    assert not blobs.exists(pause.state_object_key)
+    assert blobs.exists(offloaded_output.key) is shared
+    assert blobs.exists(original.key) is shared
