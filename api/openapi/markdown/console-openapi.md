@@ -1303,6 +1303,61 @@ Stop a running Agent App chat message generation
 | 404 | Not Found | **application/json**: [AgentBuildSandboxNotFoundError](#agentbuildsandboxnotfounderror)<br>[AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [DELETE] /agent/{agent_id}/difyctl-pat
+**Unbind and revoke the Agent's managed ``difyctl`` PAT**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Agent difyctl PAT disabled and revoked | **application/json**: [AgentDifyctlPatResponse](#agentdifyctlpatresponse)<br> |
+| 403 | Insufficient permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [AgentArchivedError](#agentarchivederror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/difyctl-pat
+**Return masked ``difyctl`` PAT status for an Agent**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Agent difyctl PAT status | **application/json**: [AgentDifyctlPatResponse](#agentdifyctlpatresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /agent/{agent_id}/difyctl-pat
+**Issue or rotate the Agent's managed ``difyctl`` PAT**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Agent difyctl PAT enabled or rotated | **application/json**: [AgentDifyctlPatResponse](#agentdifyctlpatresponse)<br> |
+| 403 | Insufficient permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [AgentArchivedError](#agentarchivederror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /agent/{agent_id}/features
 Update an Agent App's presentation features (opener, follow-up, citations, ...)
 
@@ -22585,6 +22640,14 @@ default (the config form sends the full desired feature state on save).
 | role | string | Agent role | No |
 | use_icon_as_answer_icon | boolean | Use icon as answer icon | No |
 
+#### AgentArchivedError
+
+Archived agent cannot be modified.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AgentArchivedError |  | Archived agent cannot be modified. |  |
+
 #### AgentAudioTranscriptFormPayload
 
 | Name | Type | Description | Required |
@@ -23143,6 +23206,23 @@ Stable Agent Soul reference to one normalized skill archive.
 | debug_conversation_has_messages | boolean |  | No |
 | debug_conversation_id | string |  | Yes |
 | debug_conversation_message_count | integer |  | No |
+
+#### AgentDifyctlPatHealth
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AgentDifyctlPatHealth | string |  |  |
+
+#### AgentDifyctlPatResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| enabled | boolean |  | Yes |
+| is_owner | boolean |  | No |
+| issuer_name | string |  | No |
+| last_used_at | string |  | No |
+| secret_last_four | string |  | No |
+| status | [AgentDifyctlPatHealth](#agentdifyctlpathealth) |  | No |
 
 #### AgentEnvVariableConfig
 

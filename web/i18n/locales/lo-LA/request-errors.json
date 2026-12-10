@@ -6,6 +6,7 @@
   "code.account_not_found": "ບໍ່ພົບບັນຊີ.",
   "code.account_not_initialized": "ບັນຊີຍັງບໍ່ໄດ້ຖືກຕັ້ງຄ່າ. ກະລຸນາຕັ້ງຄ່າໃຫ້ສຳເລັດກ່ອນ.",
   "code.account_not_link_tenant": "ບັນຊີນີ້ບໍ່ໄດ້ຢູ່ໃນພື້ນທີ່ເຮັດວຽກໃດເລີຍ.",
+  "code.agent_archived_error": "The archived Agent cannot be modified.",
   "code.agent_build_sandbox_not_found": "sandbox ສຳລັບການສ້າງບໍ່ພ້ອມໃຊ້ງານອີກຕໍ່ໄປ.",
   "code.agent_model_not_configured": "ກະລຸນາຕັ້ງຄ່າໂມເດວສຳລັບ Soul ຂອງເອເຈນກ່ອນ.",
   "code.agent_name_conflict_error": "ມີເອເຈນທີ່ໃຊ້ຊື່ນີ້ຢູ່ແລ້ວ.",

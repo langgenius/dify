@@ -163,6 +163,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     from . import knowledge_fs as knowledge_fs_controllers
     from .agent import api_access as agent_api_access
     from .agent import composer as agent_composer
+    from .agent import difyctl_pat as agent_difyctl_pat
     from .agent import external as external_agents
     from .agent import external_observability, external_tests, external_workflow_bindings
     from .agent import log_export as agent_log_export
@@ -301,6 +302,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         workflow_run_archive,
         agent_api_access,
         agent_composer,
+        agent_difyctl_pat,
         external_agents,
         external_observability,
         external_tests,
@@ -418,6 +420,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     workflow_run_archive,
     agent_api_access,
     agent_composer,
+    agent_difyctl_pat,
     external_agents,
     external_observability,
     external_tests,
@@ -525,6 +528,7 @@ __all__ = [
     "agent_app_sandbox",
     "agent_composer",
     "agent_config_inspector",
+    "agent_difyctl_pat",
     "agent_log_export",
     "agent_providers",
     "agent_roster",
