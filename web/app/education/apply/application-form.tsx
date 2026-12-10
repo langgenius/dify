@@ -62,6 +62,82 @@ function educationApplyErrorMessage(
   }
 }
 
+type AppliedEducationCaseValue = (typeof AppliedEducationCase)[keyof typeof AppliedEducationCase]
+
+function BackToDifyLink() {
+  const { t } = useTranslation(['education'])
+
+  return (
+    <Link className={buttonVariants({ variant: 'ghost-accent' })} href="/">
+      <span className="i-ri-arrow-left-line size-4" aria-hidden="true" />
+      {t(($) => $['applied.noPaymentPermission.returnHome'], { ns: 'education' })}
+    </Link>
+  )
+}
+
+type AppliedEducationActionProps = {
+  appliedEducationCase: AppliedEducationCaseValue
+  isCheckoutPending: boolean
+  onUseDiscount: () => void
+  isOpeningBillingPortal: boolean
+  onOpenBillingPortal: () => void
+}
+
+function AppliedEducationAction({
+  appliedEducationCase,
+  isCheckoutPending,
+  onUseDiscount,
+  isOpeningBillingPortal,
+  onOpenBillingPortal,
+}: AppliedEducationActionProps) {
+  const { t } = useTranslation(['education'])
+
+  if (appliedEducationCase === AppliedEducationCase.eligible) {
+    return (
+      <Button variant="primary" loading={isCheckoutPending} onClick={onUseDiscount}>
+        {t(($) => $.useEducationDiscount, { ns: 'education' })}
+      </Button>
+    )
+  }
+
+  if (appliedEducationCase === AppliedEducationCase.activeSubscription) {
+    return (
+      <div className="flex w-full flex-col items-start gap-3">
+        <Alert type="warning" className="w-full">
+          <AlertTitle>
+            <Trans
+              i18nKey={($) => $['applied.activeSubscription.description']}
+              ns="education"
+              components={{
+                stripeLink: (
+                  <button
+                    type="button"
+                    className="rounded-sm text-text-accent outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:text-text-disabled"
+                    onClick={onOpenBillingPortal}
+                    disabled={isOpeningBillingPortal}
+                  />
+                ),
+              }}
+            />
+          </AlertTitle>
+        </Alert>
+        <BackToDifyLink />
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex w-full flex-col items-start gap-3">
+      <Alert type="warning" className="w-full">
+        <AlertTitle>
+          {t(($) => $['applied.noPaymentPermission.description'], { ns: 'education' })}
+        </AlertTitle>
+      </Alert>
+      <BackToDifyLink />
+    </div>
+  )
+}
+
 type EducationApplyPageProps = {
   plan: SubscriptionModel['plan']
   token: string
@@ -155,12 +231,6 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
       setIsOpeningBillingPortal(false)
     }
   }
-  const renderBackToDifyButton = () => (
-    <Link className={buttonVariants({ variant: 'ghost-accent' })} href="/">
-      <span className="i-ri-arrow-left-line size-4" aria-hidden="true" />
-      {t(($) => $['applied.noPaymentPermission.returnHome'], { ns: 'education' })}
-    </Link>
-  )
   const handleSwitchWorkspace = async (tenantId: string) => {
     if (tenantId === currentWorkspace?.id) return
 
@@ -174,59 +244,6 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
     }
   }
 
-  const renderAppliedEducationAction = () => {
-    if (appliedEducationCase === AppliedEducationCase.eligible) {
-      return (
-        <Button
-          variant="primary"
-          loading={educationCheckout.isPending || educationCheckout.isSuccess}
-          onClick={() =>
-            educationCheckout.mutate({ query: { plan: 'professional', interval: 'year' } })
-          }
-        >
-          {t(($) => $.useEducationDiscount, { ns: 'education' })}
-        </Button>
-      )
-    }
-
-    if (appliedEducationCase === AppliedEducationCase.activeSubscription) {
-      return (
-        <div className="flex w-full flex-col items-start gap-3">
-          <Alert type="warning" className="w-full">
-            <AlertTitle>
-              <Trans
-                i18nKey={($) => $['applied.activeSubscription.description']}
-                ns="education"
-                components={{
-                  stripeLink: (
-                    <button
-                      type="button"
-                      className="rounded-sm text-text-accent outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid disabled:cursor-not-allowed disabled:text-text-disabled"
-                      onClick={handleOpenBillingPortal}
-                      disabled={isOpeningBillingPortal}
-                    />
-                  ),
-                }}
-              />
-            </AlertTitle>
-          </Alert>
-          {renderBackToDifyButton()}
-        </div>
-      )
-    }
-
-    return (
-      <div className="flex w-full flex-col items-start gap-3">
-        <Alert type="warning" className="w-full">
-          <AlertTitle>
-            {t(($) => $['applied.noPaymentPermission.description'], { ns: 'education' })}
-          </AlertTitle>
-        </Alert>
-        {renderBackToDifyButton()}
-      </div>
-    )
-  }
-
   return (
     <>
       <div className="mb-7">
@@ -237,7 +254,19 @@ const EducationApplyPage = ({ plan, token }: EducationApplyPageProps) => {
           <AppliedEducationWorkspaceContent
             currentWorkspace={currentWorkspace}
             plan={plan}
-            action={renderAppliedEducationAction()}
+            action={
+              <AppliedEducationAction
+                appliedEducationCase={appliedEducationCase}
+                isCheckoutPending={educationCheckout.isPending || educationCheckout.isSuccess}
+                onUseDiscount={() =>
+                  educationCheckout.mutate({
+                    query: { plan: 'professional', interval: 'year' },
+                  })
+                }
+                isOpeningBillingPortal={isOpeningBillingPortal}
+                onOpenBillingPortal={handleOpenBillingPortal}
+              />
+            }
             isSwitchingWorkspace={switchWorkspaceMutation.isPending}
             onSwitchWorkspace={(value) => {
               void handleSwitchWorkspace(value)

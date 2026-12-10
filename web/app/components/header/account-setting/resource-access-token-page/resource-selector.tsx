@@ -13,6 +13,104 @@ import { SkeletonRectangle } from '@/app/components/base/skeleton'
 import { consoleQuery } from '@/service/console'
 import { candidateKey } from './resource-key'
 
+type CandidateRowProps = {
+  candidate: ResourceCandidate
+  index: number
+  candidates: ResourceCandidate[]
+  checked: boolean
+  onToggle: (candidate: ResourceCandidate) => void
+}
+
+function CandidateRow({ candidate, index, candidates, checked, onToggle }: CandidateRowProps) {
+  return (
+    <div
+      className={`relative mx-2 my-0.5 flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 text-start hover:bg-state-base-hover ${index < candidates.length - 1 ? 'after:pointer-events-none after:absolute after:inset-x-2 after:-bottom-px after:border-b after:border-divider-subtle' : ''}`}
+    >
+      <span
+        aria-hidden
+        className={
+          candidate.type === 'app'
+            ? 'i-ri-apps-2-line size-6 shrink-0 text-text-tertiary'
+            : 'i-ri-book-2-line size-6 shrink-0 text-text-tertiary'
+        }
+      />
+      <span className="min-w-0 flex-1 truncate system-sm-medium text-text-primary">
+        {candidate.name}
+      </span>
+      <Checkbox
+        checked={checked}
+        aria-label={candidate.name}
+        onCheckedChange={() => onToggle(candidate)}
+      />
+    </div>
+  )
+}
+
+type LoadMoreButtonProps = {
+  hasNextPage: boolean
+  isFetchingNextPage: boolean
+  fetchNextPage: () => void
+}
+
+function LoadMoreButton({ hasNextPage, isFetchingNextPage, fetchNextPage }: LoadMoreButtonProps) {
+  const { t } = useTranslation(['accountSettings'])
+
+  if (!hasNextPage) return null
+
+  return (
+    <div className="flex justify-center border-b border-divider-subtle p-2">
+      <Button size="small" variant="tertiary" disabled={isFetchingNextPage} onClick={fetchNextPage}>
+        {t(($) => $['resourceAccessToken.loadMore'], { ns: 'accountSettings' })}
+      </Button>
+    </div>
+  )
+}
+
+type CandidateSectionProps = {
+  title: string
+  candidates: ResourceCandidate[]
+  hasNextPage: boolean
+  isFetchingNextPage: boolean
+  fetchNextPage: () => void
+  selectedResources: ReadonlyMap<string, ResourceCandidate>
+  onToggle: (candidate: ResourceCandidate) => void
+}
+
+function CandidateSection({
+  title,
+  candidates,
+  hasNextPage,
+  isFetchingNextPage,
+  fetchNextPage,
+  selectedResources,
+  onToggle,
+}: CandidateSectionProps) {
+  if (!candidates.length && !hasNextPage) return null
+
+  return (
+    <div className="mt-2 border-t border-divider-regular pt-2 first:mt-0 first:border-t-0 first:pt-0">
+      <div className="flex h-8 items-center px-4 system-xs-medium-uppercase text-text-tertiary">
+        {title}
+      </div>
+      {candidates.map((candidate, index) => (
+        <CandidateRow
+          key={candidateKey(candidate)}
+          candidate={candidate}
+          index={index}
+          candidates={candidates}
+          checked={selectedResources.has(candidateKey(candidate))}
+          onToggle={onToggle}
+        />
+      ))}
+      <LoadMoreButton
+        hasNextPage={hasNextPage}
+        isFetchingNextPage={isFetchingNextPage}
+        fetchNextPage={fetchNextPage}
+      />
+    </div>
+  )
+}
+
 type ResourceTab = 'all' | 'app' | 'knowledge'
 
 export default function ResourceSelector({
@@ -109,79 +207,6 @@ export default function ResourceSelector({
 
     return knowledgeCandidates.filter((candidate) => candidate.name.toLowerCase().includes(keyword))
   }, [knowledgeCandidates, resourceSearchText])
-  const renderCandidate = (
-    candidate: ResourceCandidate,
-    index: number,
-    candidates: ResourceCandidate[],
-  ) => {
-    const key = candidateKey(candidate)
-
-    return (
-      <div
-        key={key}
-        className={`relative mx-2 my-0.5 flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 text-start hover:bg-state-base-hover ${index < candidates.length - 1 ? 'after:pointer-events-none after:absolute after:inset-x-2 after:-bottom-px after:border-b after:border-divider-subtle' : ''}`}
-      >
-        <span
-          aria-hidden
-          className={
-            candidate.type === 'app'
-              ? 'i-ri-apps-2-line size-6 shrink-0 text-text-tertiary'
-              : 'i-ri-book-2-line size-6 shrink-0 text-text-tertiary'
-          }
-        />
-        <span className="min-w-0 flex-1 truncate system-sm-medium text-text-primary">
-          {candidate.name}
-        </span>
-        <Checkbox
-          checked={selectedResources.has(key)}
-          aria-label={candidate.name}
-          onCheckedChange={() => onToggle(candidate)}
-        />
-      </div>
-    )
-  }
-
-  const renderLoadMoreButton = (
-    hasNextPage: boolean,
-    isFetchingNextPage: boolean,
-    fetchNextPage: () => void,
-  ) => {
-    if (!hasNextPage) return null
-
-    return (
-      <div className="flex justify-center border-b border-divider-subtle p-2">
-        <Button
-          size="small"
-          variant="tertiary"
-          disabled={isFetchingNextPage}
-          onClick={fetchNextPage}
-        >
-          {t(($) => $['resourceAccessToken.loadMore'], { ns: 'accountSettings' })}
-        </Button>
-      </div>
-    )
-  }
-
-  const renderCandidateSection = (
-    title: string,
-    candidates: ResourceCandidate[],
-    hasNextPage: boolean,
-    isFetchingNextPage: boolean,
-    fetchNextPage: () => void,
-  ) => {
-    if (!candidates.length && !hasNextPage) return null
-
-    return (
-      <div className="mt-2 border-t border-divider-regular pt-2 first:mt-0 first:border-t-0 first:pt-0">
-        <div className="flex h-8 items-center px-4 system-xs-medium-uppercase text-text-tertiary">
-          {title}
-        </div>
-        {candidates.map(renderCandidate)}
-        {renderLoadMoreButton(hasNextPage, isFetchingNextPage, fetchNextPage)}
-      </div>
-    )
-  }
-
   return (
     <div className="grid gap-3">
       <div className="system-sm-medium text-text-secondary">
@@ -241,40 +266,62 @@ export default function ResourceSelector({
             {!appsQuery.isPending && !datasetsQuery.isPending && (
               <>
                 <TabsPanel value="all">
-                  {renderCandidateSection(
-                    t(($) => $['resourceAccessToken.appsSection'], {
+                  <CandidateSection
+                    title={t(($) => $['resourceAccessToken.appsSection'], {
                       ns: 'accountSettings',
-                    }),
-                    filteredAppCandidates,
-                    appsQuery.hasNextPage,
-                    appsQuery.isFetchingNextPage,
-                    () => void appsQuery.fetchNextPage(),
-                  )}
-                  {renderCandidateSection(
-                    t(($) => $['resourceAccessToken.knowledgeBasesSection'], {
+                    })}
+                    candidates={filteredAppCandidates}
+                    hasNextPage={appsQuery.hasNextPage}
+                    isFetchingNextPage={appsQuery.isFetchingNextPage}
+                    fetchNextPage={() => void appsQuery.fetchNextPage()}
+                    selectedResources={selectedResources}
+                    onToggle={onToggle}
+                  />
+                  <CandidateSection
+                    title={t(($) => $['resourceAccessToken.knowledgeBasesSection'], {
                       ns: 'accountSettings',
-                    }),
-                    filteredKnowledgeCandidates,
-                    datasetsQuery.hasNextPage,
-                    datasetsQuery.isFetchingNextPage,
-                    () => void datasetsQuery.fetchNextPage(),
-                  )}
+                    })}
+                    candidates={filteredKnowledgeCandidates}
+                    hasNextPage={datasetsQuery.hasNextPage}
+                    isFetchingNextPage={datasetsQuery.isFetchingNextPage}
+                    fetchNextPage={() => void datasetsQuery.fetchNextPage()}
+                    selectedResources={selectedResources}
+                    onToggle={onToggle}
+                  />
                 </TabsPanel>
                 <TabsPanel value="app">
-                  {filteredAppCandidates.map(renderCandidate)}
-                  {renderLoadMoreButton(
-                    appsQuery.hasNextPage,
-                    appsQuery.isFetchingNextPage,
-                    () => void appsQuery.fetchNextPage(),
-                  )}
+                  {filteredAppCandidates.map((candidate, index) => (
+                    <CandidateRow
+                      key={candidateKey(candidate)}
+                      candidate={candidate}
+                      index={index}
+                      candidates={filteredAppCandidates}
+                      checked={selectedResources.has(candidateKey(candidate))}
+                      onToggle={onToggle}
+                    />
+                  ))}
+                  <LoadMoreButton
+                    hasNextPage={appsQuery.hasNextPage}
+                    isFetchingNextPage={appsQuery.isFetchingNextPage}
+                    fetchNextPage={() => void appsQuery.fetchNextPage()}
+                  />
                 </TabsPanel>
                 <TabsPanel value="knowledge">
-                  {filteredKnowledgeCandidates.map(renderCandidate)}
-                  {renderLoadMoreButton(
-                    datasetsQuery.hasNextPage,
-                    datasetsQuery.isFetchingNextPage,
-                    () => void datasetsQuery.fetchNextPage(),
-                  )}
+                  {filteredKnowledgeCandidates.map((candidate, index) => (
+                    <CandidateRow
+                      key={candidateKey(candidate)}
+                      candidate={candidate}
+                      index={index}
+                      candidates={filteredKnowledgeCandidates}
+                      checked={selectedResources.has(candidateKey(candidate))}
+                      onToggle={onToggle}
+                    />
+                  ))}
+                  <LoadMoreButton
+                    hasNextPage={datasetsQuery.hasNextPage}
+                    isFetchingNextPage={datasetsQuery.isFetchingNextPage}
+                    fetchNextPage={() => void datasetsQuery.fetchNextPage()}
+                  />
                 </TabsPanel>
               </>
             )}

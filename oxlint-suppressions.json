@@ -2941,11 +2941,6 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/resource-access-token-page/resource-selector.tsx": {
-    "dify/prefer-react-component": {
-      "count": 2
-    }
-  },
   "web/app/components/header/account-setting/resource-access-token-page/token-dialog.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -5869,9 +5864,6 @@
     }
   },
   "web/app/education/apply/application-form.tsx": {
-    "dify/prefer-react-component": {
-      "count": 2
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
