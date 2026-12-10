@@ -9,14 +9,17 @@ from sqlalchemy.orm import Session, sessionmaker
 from clients.agent_backend.factory import create_home_snapshot_client, create_workspace_client
 from clients.agent_backend.resource_cleanup import AgentResourceCleanupGateway
 from configs import dify_config
+from core.helper.encrypter import encrypt_token
 from core.tools.signature import get_signed_file_uri_for_plugin
 from core.tools.tool_engine import ToolEngine
 from enums import CloudPlan, DeploymentEdition
 from graphon.model_runtime.entities.model_entities import ModelType
+from libs.datetime_utils import naive_utc_now
 from machinery.context import RequestContext
 from models.model import AppMode
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_config_repository import AgentConfigRepository
+from repositories.agent.agent_difyctl_pat_repository import AgentDifyctlPatRepository
 from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
 from repositories.agent.agent_observability_repository import SQLAlchemyAgentObservabilityRepository
 from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
@@ -45,6 +48,7 @@ from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.config_assets_store import AgentConfigFileReader
 from services.agent.config_service import AgentConfigService
 from services.agent.console_runtime import AgentConsoleRuntime
+from services.agent.difyctl_pat_service import AgentDifyctlPatService, PersonalAccessTokenIssuer
 from services.agent.file_request_service import AgentFileRequestService
 from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.invite_options_store import AgentInviteOptionsStore
@@ -347,3 +351,16 @@ def build_agent_invite_options_service(
 def build_agent_observability(*, database_client: sessionmaker[Session]) -> AgentObservability:
     """Wire Agent runtime observability for both roster and workflow-only Agents."""
     return SQLAlchemyAgentObservabilityRepository(session_factory=database_client)
+
+
+def build_agent_difyctl_pat_service(
+    *,
+    database_client: sessionmaker[Session],
+    personal_access_tokens: PersonalAccessTokenIssuer,
+) -> AgentDifyctlPatService:
+    """Wire managed ``difyctl`` PAT lifecycle to tenant-scoped storage, PAT issuance, and token encryption."""
+    return AgentDifyctlPatService(
+        store=AgentDifyctlPatRepository(session_factory=database_client, now=naive_utc_now),
+        personal_access_tokens=personal_access_tokens,
+        encrypt_token=encrypt_token,
+    )

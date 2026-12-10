@@ -41,9 +41,10 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.personal_access_token import PersonalAccessToken
+from repositories.agent.agent_difyctl_pat_repository import AgentDifyctlPatRepository
 from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
 from services.agent.difyctl_pat_service import AgentDifyctlPatService
-from services.agent.errors import AgentArchivedError, AgentNotFoundError
+from services.agent.difyctl_pat_store import DifyctlPatAgentArchivedError, DifyctlPatAgentNotFoundError
 from services.personal_access_token_service import (
     PersonalAccessTokenCreateResult,
     PersonalAccessTokenScopes,
@@ -188,18 +189,15 @@ def _ctx(tenant_id: str, account_id: str) -> RequestContext:
     )
 
 
-def test_difyctl_pat_lifecycle_status_rotation_and_delete(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_difyctl_pat_lifecycle_status_rotation_and_delete() -> None:
     session_maker = _create_sqlite_session_maker()
     fake_pat = _FakePatService(session_maker)
-    monkeypatch.setattr(
-        "services.agent.difyctl_pat_service.encrypt_token",
-        lambda tenant_id, token: f"enc:{tenant_id}:{token}",
-    )
 
     tenant_id, owner_id, colleague_id, agent_id = _seed_workspace_and_agent(session_maker)
     service = AgentDifyctlPatService(
-        session_maker=lambda: session_maker,
-        personal_access_tokens=lambda: fake_pat,  # type: ignore[arg-type]
+        store=AgentDifyctlPatRepository(session_factory=session_maker),
+        personal_access_tokens=fake_pat,
+        encrypt_token=lambda tid, token: f"enc:{tid}:{token}",
     )
 
     # 1. Initially disabled
@@ -280,14 +278,14 @@ def test_difyctl_pat_lifecycle_status_rotation_and_delete(monkeypatch: pytest.Mo
     assert service.disable_and_revoke(_ctx(tenant_id, owner_id), agent_id).enabled is False
 
 
-def test_difyctl_pat_status_derives_access_issue_and_revoked(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_difyctl_pat_status_derives_access_issue_and_revoked() -> None:
     session_maker = _create_sqlite_session_maker()
     fake_pat = _FakePatService(session_maker)
-    monkeypatch.setattr("services.agent.difyctl_pat_service.encrypt_token", lambda _tid, tok: f"enc:{tok}")
     tenant_id, owner_id, colleague_id, agent_id = _seed_workspace_and_agent(session_maker)
     service = AgentDifyctlPatService(
-        session_maker=lambda: session_maker,
-        personal_access_tokens=lambda: fake_pat,  # type: ignore[arg-type]
+        store=AgentDifyctlPatRepository(session_factory=session_maker),
+        personal_access_tokens=fake_pat,
+        encrypt_token=lambda _tid, tok: f"enc:{tok}",
     )
 
     service.issue_or_rotate(_ctx(tenant_id, owner_id), agent_id)
@@ -326,7 +324,7 @@ def test_difyctl_pat_status_derives_access_issue_and_revoked(monkeypatch: pytest
     assert _serialize_status(status)["last_used_at"] == "2026-12-08T10:00:00Z"
 
 
-def test_difyctl_pat_issue_compensates_by_revoking_new_pat_on_bind_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_difyctl_pat_issue_compensates_by_revoking_new_pat_on_bind_failure() -> None:
     session_maker = _create_sqlite_session_maker()
     fake_pat = _FakePatService(session_maker)
     tenant_id, owner_id, _colleague_id, agent_id = _seed_workspace_and_agent(session_maker)
@@ -337,13 +335,13 @@ def test_difyctl_pat_issue_compensates_by_revoking_new_pat_on_bind_failure(monke
             session.execute(sa.update(Agent).where(Agent.id == agent_id).values(status=AgentStatus.ARCHIVED))
         return f"enc:{token}"
 
-    monkeypatch.setattr("services.agent.difyctl_pat_service.encrypt_token", _archive_during_encrypt)
     service = AgentDifyctlPatService(
-        session_maker=lambda: session_maker,
-        personal_access_tokens=lambda: fake_pat,  # type: ignore[arg-type]
+        store=AgentDifyctlPatRepository(session_factory=session_maker),
+        personal_access_tokens=fake_pat,
+        encrypt_token=_archive_during_encrypt,
     )
 
-    with pytest.raises(AgentArchivedError):
+    with pytest.raises(DifyctlPatAgentArchivedError):
         service.issue_or_rotate(_ctx(tenant_id, owner_id), agent_id)
 
     assert len(fake_pat.created_calls) == 1
@@ -365,17 +363,18 @@ def test_difyctl_pat_rejects_missing_and_archived_agents() -> None:
         session_maker, agent_status=AgentStatus.ARCHIVED
     )
     service = AgentDifyctlPatService(
-        session_maker=lambda: session_maker,
-        personal_access_tokens=lambda: fake_pat,  # type: ignore[arg-type]
+        store=AgentDifyctlPatRepository(session_factory=session_maker),
+        personal_access_tokens=fake_pat,
+        encrypt_token=lambda _tid, tok: f"enc:{tok}",
     )
 
-    with pytest.raises(AgentNotFoundError):
+    with pytest.raises(DifyctlPatAgentNotFoundError):
         service.get_status(_ctx(tenant_id, owner_id), str(uuid4()))
-    with pytest.raises(AgentNotFoundError):
+    with pytest.raises(DifyctlPatAgentNotFoundError):
         service.get_status(_ctx(tenant_id, owner_id), archived_agent_id)
-    with pytest.raises(AgentArchivedError):
+    with pytest.raises(DifyctlPatAgentArchivedError):
         service.issue_or_rotate(_ctx(tenant_id, owner_id), archived_agent_id)
-    with pytest.raises(AgentArchivedError):
+    with pytest.raises(DifyctlPatAgentArchivedError):
         service.disable_and_revoke(_ctx(tenant_id, owner_id), archived_agent_id)
     assert fake_pat.created_calls == []
 
@@ -529,16 +528,17 @@ def test_cross_tenant_agent_raises_not_found_on_all_operations() -> None:
 
     pat_service = _FakePatService(session_maker)
     service = AgentDifyctlPatService(
-        session_maker=lambda: session_maker,
-        personal_access_tokens=lambda: pat_service,  # type: ignore[arg-type,return-value]
+        store=AgentDifyctlPatRepository(session_factory=session_maker),
+        personal_access_tokens=pat_service,
+        encrypt_token=lambda _tid, tok: f"enc:{tok}",
     )
     foreign_ctx = _ctx(foreign_tenant_id, account_id)
 
-    with pytest.raises(AgentNotFoundError):
+    with pytest.raises(DifyctlPatAgentNotFoundError):
         service.get_status(foreign_ctx, agent_id)
-    with pytest.raises(AgentNotFoundError):
+    with pytest.raises(DifyctlPatAgentNotFoundError):
         service.issue_or_rotate(foreign_ctx, agent_id)
-    with pytest.raises(AgentNotFoundError):
+    with pytest.raises(DifyctlPatAgentNotFoundError):
         service.disable_and_revoke(foreign_ctx, agent_id)
     assert pat_service.created_calls == []
 
@@ -555,8 +555,9 @@ def test_get_status_degrades_gracefully_when_bound_pat_row_is_missing() -> None:
 
     pat_service = _FakePatService(session_maker)
     service = AgentDifyctlPatService(
-        session_maker=lambda: session_maker,
-        personal_access_tokens=lambda: pat_service,  # type: ignore[arg-type,return-value]
+        store=AgentDifyctlPatRepository(session_factory=session_maker),
+        personal_access_tokens=pat_service,
+        encrypt_token=lambda _tid, tok: f"enc:{tok}",
     )
     status = service.get_status(_ctx(tenant_id, account_id), agent_id)
 
@@ -566,3 +567,76 @@ def test_get_status_degrades_gracefully_when_bound_pat_row_is_missing() -> None:
     assert status.last_used_at is None
     assert status.is_owner is False
     assert status.issuer_name is None
+
+
+def test_difyctl_pat_issue_compensates_on_encrypt_failure_and_propagates_when_revoke_fails(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    session_maker = _create_sqlite_session_maker()
+    tenant_id, owner_id, _colleague_id, agent_id = _seed_workspace_and_agent(session_maker)
+
+    class _FailingRevokePatService(_FakePatService):
+        def revoke(self, context: AccountRequestContext, *, token_id: str) -> None:
+            self.revoked_calls.append((context.account_id, token_id))
+            raise RuntimeError("revoke store unavailable")
+
+    pat_service = _FailingRevokePatService(session_maker)
+
+    def _fail_encrypt(_tenant_id: str, _secret: str) -> str:
+        raise ValueError("tenant key missing")
+
+    service = AgentDifyctlPatService(
+        store=AgentDifyctlPatRepository(session_factory=session_maker),
+        personal_access_tokens=pat_service,
+        encrypt_token=_fail_encrypt,
+    )
+
+    with caplog.at_level("WARNING"), pytest.raises(ValueError, match="tenant key missing"):
+        service.issue_or_rotate(_ctx(tenant_id, owner_id), agent_id)
+
+    assert len(pat_service.created_calls) == 1
+    assert pat_service.revoked_calls == [(owner_id, pat_service.created_calls[0]["token_id"])]
+    assert "Failed to compensate newly issued difyctl PAT" in caplog.text
+    with session_maker() as session:
+        agent = session.get(Agent, agent_id)
+        assert agent is not None
+        assert agent.difyctl_pat_id is None
+
+
+def test_difyctl_pat_issue_rejects_empty_secret_without_binding() -> None:
+    session_maker = _create_sqlite_session_maker()
+    tenant_id, owner_id, _colleague_id, agent_id = _seed_workspace_and_agent(session_maker)
+
+    class _EmptySecretPatService(_FakePatService):
+        def create(
+            self,
+            context: AccountRequestContext,
+            *,
+            name: str,
+            expiration_days: int | None,
+            creation_key: str | None = None,
+            scopes: PersonalAccessTokenScopes,
+        ) -> PersonalAccessTokenCreateResult:
+            created = super().create(
+                context,
+                name=name,
+                expiration_days=expiration_days,
+                creation_key=creation_key,
+                scopes=scopes,
+            )
+            return PersonalAccessTokenCreateResult(token=created.token, secret="")
+
+    pat_service = _EmptySecretPatService(session_maker)
+    service = AgentDifyctlPatService(
+        store=AgentDifyctlPatRepository(session_factory=session_maker),
+        personal_access_tokens=pat_service,
+        encrypt_token=lambda _tid, tok: f"enc:{tok}",
+    )
+
+    with pytest.raises(RuntimeError, match="did not return a secret"):
+        service.issue_or_rotate(_ctx(tenant_id, owner_id), agent_id)
+    assert pat_service.revoked_calls == []
+    with session_maker() as session:
+        agent = session.get(Agent, agent_id)
+        assert agent is not None
+        assert agent.difyctl_pat_id is None
