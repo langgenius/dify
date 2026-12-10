@@ -26,7 +26,6 @@ project-excludes = [
   "repositories/test_sqlalchemy_workflow_node_execution_repository.py",
   "services/auth/test_auth_integration.py",
   "services/dataset_collection_binding.py",
-  "services/test_advanced_prompt_template_service.py",
   "services/test_agent_service.py",
   "services/test_app_dsl_service.py",
   "services/test_app_generate_service.py",

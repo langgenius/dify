@@ -64,6 +64,13 @@ class AppDefinitionSummary(NamedTuple):
     author_name: str | None
 
 
+class AppRuntimeIdentity(NamedTuple):
+    """Detached App ownership and mode for trusted runtime callers."""
+
+    tenant_id: str
+    mode: str
+
+
 class ServiceApiAppRecord(NamedTuple):
     """App admission state; a null tenant status means the workspace is missing."""
 

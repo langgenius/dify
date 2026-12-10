@@ -4,7 +4,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { useQueryErrorResetBoundary } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { isUnauthorizedError } from '@/service/http-error'
-import { FullScreenLoading } from './components/full-screen-loading'
+import { LoadingPlaceholder } from './components/base/loading-placeholder'
 
 type Props = {
   error: Error & { digest?: string }
@@ -17,7 +17,8 @@ export default function AppError({ error, retry }: Props) {
 
   console.error(error)
 
-  if (isUnauthorizedError(error)) return <FullScreenLoading />
+  if (isUnauthorizedError(error))
+    return <LoadingPlaceholder className="min-h-dvh flex-1 bg-background-body" />
 
   return (
     <div className="flex h-screen w-screen flex-col items-center justify-center gap-4 bg-background-body">

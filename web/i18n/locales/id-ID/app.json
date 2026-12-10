@@ -236,6 +236,8 @@
   "newApp.foundResult": "Hasil {{count}}",
   "newApp.foundResults": "Hasil {{count}}",
   "newApp.import": "Mengimpor",
+  "newApp.importBelongsInAgents": "File ini adalah agen. Impor dari Agen.",
+  "newApp.importBelongsInStudio": "Aplikasi ini termasuk di Aplikasi. Impor dari Aplikasi.",
   "newApp.menu.agentDescription": "Chat dengan model yang menentukan alat yang digunakan, untuk riset, pencarian data, atau tugas beberapa langkah.",
   "newApp.menu.chatbotDescription": "Aplikasi chat yang dibuat dengan prompt tanpa kanvas, untuk dukungan pelanggan, bantuan menulis, atau bermain peran.",
   "newApp.menu.chatflowDescription": "Menjaga percakapan, untuk bot dukungan, tanya jawab dokumen, atau asisten orientasi.",

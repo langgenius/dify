@@ -15,10 +15,9 @@ function WithIconCardListAdapter(props: Record<string, unknown>) {
   // Extract expected props, fallback to undefined if not present
   const { children, className } = props
   return (
-    <WithIconCardList
-      children={children as ReactNode}
-      className={typeof className === 'string' ? className : undefined}
-    />
+    <WithIconCardList className={typeof className === 'string' ? className : undefined}>
+      {children as ReactNode}
+    </WithIconCardList>
   )
 }
 

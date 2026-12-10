@@ -1,5 +1,5 @@
 import type { DeploymentEdition } from '@dify/contracts/api/console/system-features/types.gen'
-import type { EChartsOption } from 'echarts'
+import type { EChartsOption, LineSeriesOption } from 'echarts'
 import dayjs from 'dayjs'
 import Decimal from 'decimal.js'
 import { get } from 'es-toolkit/compat'
@@ -288,7 +288,7 @@ export const buildChartOptions = ({
             return getTooltipContent(chartType, yField, params as unknown as TooltipParams)
           },
         },
-      },
+      } satisfies LineSeriesOption,
     ],
   }
 }

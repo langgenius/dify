@@ -1,6 +1,6 @@
 import { TooltipProvider } from '@langgenius/dify-ui/tooltip'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { userEvent } from 'vitest/browser'
+import { userEvent } from 'vite-plus/test/browser'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { Pricing } from '@/app/components/billing/pricing'
 import { createConsoleQueryWrapper, seedFeatures } from '@/test/console/query-data'

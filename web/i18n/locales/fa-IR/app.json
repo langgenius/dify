@@ -236,6 +236,8 @@
   "newApp.foundResult": "{{count}} نتیجه",
   "newApp.foundResults": "{{count}} نتیجه",
   "newApp.import": "واردات",
+  "newApp.importBelongsInAgents": "این فایل یک عامل است. آن را از عامل‌ها وارد کنید.",
+  "newApp.importBelongsInStudio": "این برنامه متعلق به استودیو است. آن را از استودیو وارد کنید.",
   "newApp.menu.agentDescription": "گفت‌وگویی که مدل ابزارها را انتخاب می‌کند؛ برای پژوهش، جست‌وجوی داده یا کارهای چندمرحله‌ای.",
   "newApp.menu.chatbotDescription": "برنامه گفت‌وگو که با پرامپت و بدون بوم ساخته می‌شود؛ برای پشتیبانی مشتری، کمک به نوشتن یا ایفای نقش.",
   "newApp.menu.chatflowDescription": "گفت‌وگو را ادامه می‌دهد؛ برای ربات پشتیبانی، پرسش‌وپاسخ اسناد یا دستیار آشنایی اولیه.",

@@ -1303,6 +1303,61 @@ Stop a running Agent App chat message generation
 | 404 | Not Found | **application/json**: [AgentBuildSandboxNotFoundError](#agentbuildsandboxnotfounderror)<br>[AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
+### [DELETE] /agent/{agent_id}/difyctl-pat
+**Unbind and revoke the Agent's managed ``difyctl`` PAT**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Agent difyctl PAT disabled and revoked | **application/json**: [AgentDifyctlPatResponse](#agentdifyctlpatresponse)<br> |
+| 403 | Insufficient permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [AgentArchivedError](#agentarchivederror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [GET] /agent/{agent_id}/difyctl-pat
+**Return masked ``difyctl`` PAT status for an Agent**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Agent difyctl PAT status | **application/json**: [AgentDifyctlPatResponse](#agentdifyctlpatresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
+### [POST] /agent/{agent_id}/difyctl-pat
+**Issue or rotate the Agent's managed ``difyctl`` PAT**
+
+#### Parameters
+
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| agent_id | path |  | Yes | string (uuid) |
+
+#### Responses
+
+| Code | Description | Schema |
+| ---- | ----------- | ------ |
+| 200 | Agent difyctl PAT enabled or rotated | **application/json**: [AgentDifyctlPatResponse](#agentdifyctlpatresponse)<br> |
+| 403 | Insufficient permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
+| 404 | Not Found | **application/json**: [AgentNotFoundError](#agentnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 409 | Conflict | **application/json**: [AgentArchivedError](#agentarchivederror)<br>[ErrorResponse](#errorresponse)<br> |
+| default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
+
 ### [POST] /agent/{agent_id}/features
 Update an Agent App's presentation features (opener, follow-up, citations, ...)
 
@@ -2269,7 +2324,7 @@ Create a new application
 
 | Required | Schema |
 | -------- | ------ |
-| Yes | **application/json**: [AppImportPayload](#appimportpayload)<br>**multipart/form-data**: { **"app_id"**: string, **"description"**: string, **"file"**: binary, **"icon"**: string, **"icon_background"**: string, **"icon_type"**: string, **"name"**: string }<br> |
+| Yes | **application/json**: [AppImportPayload](#appimportpayload)<br>**multipart/form-data**: { **"app_id"**: string, **"description"**: string, **"file"**: binary, **"icon"**: string, **"icon_background"**: string, **"icon_type"**: string, **"list_mode"**: string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "all", "channel", "chat", "completion", "workflow", **"name"**: string }<br> |
 
 #### Responses
 
@@ -2277,7 +2332,7 @@ Create a new application
 | ---- | ----------- | ------ |
 | 200 | Import completed | **application/json**: [Import](#import)<br> |
 | 202 | Import pending confirmation | **application/json**: [Import](#import)<br> |
-| 400 | Import failed | **application/json**: [Import](#import)<br>[InvalidRosterAgentPackageError](#invalidrosteragentpackageerror)<br>[ErrorResponse](#errorresponse)<br> |
+| 400 | Import failed | **application/json**: [Import](#import)<br>[AppImportListModeMismatchError](#appimportlistmodemismatcherror)<br>[InvalidRosterAgentPackageError](#invalidrosteragentpackageerror)<br>[ErrorResponse](#errorresponse)<br> |
 | 403 | Insufficient import permissions | **application/json**: [ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [RecommendedAppNotFoundError](#recommendedappnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 409 | Agent name conflict | **application/json**: [AgentNameConflictError](#agentnameconflicterror)<br>[ErrorResponse](#errorresponse)<br> |
@@ -22585,6 +22640,14 @@ default (the config form sends the full desired feature state on save).
 | role | string | Agent role | No |
 | use_icon_as_answer_icon | boolean | Use icon as answer icon | No |
 
+#### AgentArchivedError
+
+Archived agent cannot be modified.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AgentArchivedError |  | Archived agent cannot be modified. |  |
+
 #### AgentAudioTranscriptFormPayload
 
 | Name | Type | Description | Required |
@@ -23143,6 +23206,23 @@ Stable Agent Soul reference to one normalized skill archive.
 | debug_conversation_has_messages | boolean |  | No |
 | debug_conversation_id | string |  | Yes |
 | debug_conversation_message_count | integer |  | No |
+
+#### AgentDifyctlPatHealth
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AgentDifyctlPatHealth | string |  |  |
+
+#### AgentDifyctlPatResponse
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| enabled | boolean |  | Yes |
+| is_owner | boolean |  | No |
+| issuer_name | string |  | No |
+| last_used_at | string |  | No |
+| secret_last_four | string |  | No |
+| status | [AgentDifyctlPatHealth](#agentdifyctlpathealth) |  | No |
 
 #### AgentEnvVariableConfig
 
@@ -25346,6 +25426,21 @@ This class is used to store the schema information of an api based tool.
 | number_limits | integer |  | No |
 | transfer_methods | [ [FileTransferMethod](#filetransfermethod) ] |  | No |
 
+#### AppImportListModeMismatchDetails
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| app_mode | [AppMode](#appmode) |  | Yes |
+| list_mode | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "all", "channel", "chat", "completion", "workflow" | *Enum:* `"advanced-chat"`, `"agent"`, `"agent-chat"`, `"all"`, `"channel"`, `"chat"`, `"completion"`, `"workflow"` | Yes |
+
+#### AppImportListModeMismatchError
+
+The imported app is not one the app list filtered by list_mode shows.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| AppImportListModeMismatchError |  | The imported app is not one the app list filtered by list_mode shows. |  |
+
 #### AppImportPayload
 
 | Name | Type | Description | Required |
@@ -25355,6 +25450,7 @@ This class is used to store the schema information of an api based tool.
 | icon | string |  | No |
 | icon_background | string |  | No |
 | icon_type | string |  | No |
+| list_mode | string, <br>**Available values:** "advanced-chat", "agent", "agent-chat", "all", "channel", "chat", "completion", "workflow" | Import only an app that the app list filtered by this mode shows: 'all' rejects Agents, 'agent' accepts only Agents. Omitted, any app type is imported. | No |
 | mode | string | Import mode | Yes |
 | name | string |  | No |
 | package_url | string |  | No |
@@ -41626,6 +41722,7 @@ This Secret variable cannot be restored to its last run value. Rerun the node th
 | ---- | ---- | ----------- | -------- |
 | job_id | string |  | Yes |
 | job_status | string |  | Yes |
+| result | [SegmentImportResult](#segmentimportresult) |  | No |
 
 #### SegmentCreatePayload
 
@@ -41648,6 +41745,25 @@ This Secret variable cannot be restored to its last run value. Rerun the node th
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | segment_id | [ string ] | Segment IDs | No |
+
+#### SegmentImportIssue
+
+The first physical CSV line of an affected record, or None for a job-wide issue.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| message | string |  | Yes |
+| row | integer |  | No |
+
+#### SegmentImportResult
+
+Counts refer to data records. Headers and file-level diagnostics are not records.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| errors | [ [SegmentImportIssue](#segmentimportissue) ] |  | Yes |
+| failed_count | integer |  | Yes |
+| success_count | integer |  | Yes |
 
 #### SegmentListQuery
 
