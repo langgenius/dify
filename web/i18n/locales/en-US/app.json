@@ -435,6 +435,6 @@
   "types.all": "All",
   "types.chatbot": "Chatbot",
   "types.completion": "Completion",
-  "types.evaluationWorkflow": "Evaluation Workflow",
+  "types.evaluationWorkflow": "Custom Evaluator",
   "types.workflow": "Workflow"
 }

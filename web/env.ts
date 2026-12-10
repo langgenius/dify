@@ -13,6 +13,10 @@ const coercedBoolean = z
   .refine((s) => s === 'true' || s === 'false' || s === '0' || s === '1')
   .transform((s) => s === 'true' || s === '1')
 const coercedNumber = z.coerce.number().int().positive()
+const cookieYesSiteKeySchema = z
+  .string()
+  .regex(/^[\w-]+$/)
+  .optional()
 
 /// Keep keys sorted except grouped feature-specific blocks.
 const clientSchema = {
@@ -60,12 +64,10 @@ const clientSchema = {
    */
   NEXT_PUBLIC_COOKIE_DOMAIN: z.string().optional(),
   /**
-   * CookieYes site key for the Dify Cloud consent banner.
+   * CookieYes site keys for the Dify Cloud Console and Web App domains.
    */
-  NEXT_PUBLIC_COOKIEYES_SITE_KEY: z
-    .string()
-    .regex(/^[\w-]+$/)
-    .optional(),
+  NEXT_PUBLIC_COOKIEYES_SITE_KEY: cookieYesSiteKeySchema,
+  NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY: cookieYesSiteKeySchema,
   /**
    * CSP https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP
    */
@@ -236,6 +238,9 @@ export const env = createEnv({
     NEXT_PUBLIC_COOKIEYES_SITE_KEY: isServer
       ? process.env.NEXT_PUBLIC_COOKIEYES_SITE_KEY
       : getRuntimeEnv('cookieyesSiteKey'),
+    NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY: isServer
+      ? process.env.NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY
+      : getRuntimeEnv('webappCookieyesSiteKey'),
     NEXT_PUBLIC_CSP_WHITELIST: isServer
       ? process.env.NEXT_PUBLIC_CSP_WHITELIST
       : getRuntimeEnv('cspWhitelist'),
