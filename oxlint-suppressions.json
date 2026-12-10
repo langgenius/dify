@@ -5392,11 +5392,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/trigger-webhook/components/generic-table.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/trigger-webhook/components/header-table.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1

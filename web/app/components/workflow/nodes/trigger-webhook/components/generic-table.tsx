@@ -204,6 +204,134 @@ const renderCustomCell = (
   return column.render ? column.render(value, row, dataIndex ?? -1, handleChange) : null
 }
 
+type TableCellProps = {
+  column: ColumnConfig
+  row: GenericTableRow
+  dataIndex: number | null
+  readonly: boolean
+  onUpdateRow: (dataIndex: number | null, key: string, value: unknown) => void
+}
+
+const TableCell = ({ column, row, dataIndex, readonly, onUpdateRow }: TableCellProps) => {
+  const value = row[column.key]
+  const handleChange = (newValue: unknown) => onUpdateRow(dataIndex, column.key, newValue)
+
+  switch (column.type) {
+    case 'input':
+      return renderInputCell(column, value, readonly, handleChange)
+
+    case 'select':
+      return renderSelectCell(column, value, readonly, handleChange)
+
+    case 'switch':
+      return renderSwitchCell(column, value, dataIndex, readonly, handleChange)
+
+    case 'custom':
+      return renderCustomCell(column, value, row, dataIndex, handleChange)
+
+    default:
+      return null
+  }
+}
+
+type TableContentProps = {
+  columns: ColumnConfig[]
+  displayRows: DisplayRow[]
+  primaryKey: string
+  readonly: boolean
+  showHeader: boolean
+  onRemoveRow: (dataIndex: number) => void
+  onUpdateRow: (dataIndex: number | null, key: string, value: unknown) => void
+}
+
+const TableContent = ({
+  columns,
+  displayRows,
+  primaryKey,
+  readonly,
+  showHeader,
+  onRemoveRow,
+  onUpdateRow,
+}: TableContentProps) => {
+  return (
+    <div className="rounded-lg border border-divider-regular">
+      {showHeader && (
+        <div className="flex h-7 items-center system-xs-medium-uppercase leading-7 text-text-tertiary">
+          {columns.map((column, index) => (
+            <div
+              key={column.key}
+              className={cn(
+                'flex h-full items-center ps-3',
+                column.width && column.width.startsWith('w-') ? 'shrink-0' : 'flex-1',
+                column.width,
+                // Add right border except for last column
+                index < columns.length - 1 && 'border-e border-divider-regular',
+              )}
+            >
+              {column.title}
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="divide-y divide-divider-subtle">
+        {displayRows.map(({ row, dataIndex, isVirtual: _isVirtual }, renderIndex) => {
+          const rowKey = `row-${renderIndex}`
+
+          // Check if primary identifier column has content
+          const primaryValue = row[primaryKey]
+          const hasContent = isPresent(primaryValue)
+
+          return (
+            <div
+              key={rowKey}
+              className={cn(
+                'group relative flex border-t border-divider-regular',
+                hasContent ? 'hover:bg-state-destructive-hover' : 'hover:bg-state-base-hover',
+              )}
+              style={{ minHeight: '28px' }}
+            >
+              {columns.map((column, columnIndex) => (
+                <div
+                  key={column.key}
+                  className={cn(
+                    'shrink-0 ps-3 has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-2 has-[input:focus]:outline-state-accent-solid has-[input:focus]:outline-solid',
+                    column.width,
+                    // Add right border except for last column
+                    columnIndex < columns.length - 1 && 'border-e border-divider-regular',
+                  )}
+                >
+                  <TableCell
+                    column={column}
+                    row={row}
+                    dataIndex={dataIndex}
+                    readonly={readonly}
+                    onUpdateRow={onUpdateRow}
+                  />
+                </div>
+              ))}
+              {!readonly && dataIndex !== null && hasContent && (
+                <div className="absolute inset-e-2 top-1/2 -translate-y-1/2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+                  <button
+                    type="button"
+                    onClick={() => onRemoveRow(dataIndex)}
+                    className="rounded-sm p-1 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
+                    aria-label="Delete row"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="i-ri-delete-bin-line size-3.5 text-text-destructive"
+                    />
+                  </button>
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 const GenericTable = ({
   title,
   columns,
@@ -252,102 +380,6 @@ const GenericTable = ({
   // Determine the primary identifier column just once
   const primaryKey = useMemo(() => getPrimaryKey(columns), [columns])
 
-  const renderCell = (column: ColumnConfig, row: GenericTableRow, dataIndex: number | null) => {
-    const value = row[column.key]
-    const handleChange = (newValue: unknown) => updateRow(dataIndex, column.key, newValue)
-
-    switch (column.type) {
-      case 'input':
-        return renderInputCell(column, value, readonly, handleChange)
-
-      case 'select':
-        return renderSelectCell(column, value, readonly, handleChange)
-
-      case 'switch':
-        return renderSwitchCell(column, value, dataIndex, readonly, handleChange)
-
-      case 'custom':
-        return renderCustomCell(column, value, row, dataIndex, handleChange)
-
-      default:
-        return null
-    }
-  }
-
-  const renderTable = () => {
-    return (
-      <div className="rounded-lg border border-divider-regular">
-        {showHeader && (
-          <div className="flex h-7 items-center system-xs-medium-uppercase leading-7 text-text-tertiary">
-            {columns.map((column, index) => (
-              <div
-                key={column.key}
-                className={cn(
-                  'flex h-full items-center ps-3',
-                  column.width && column.width.startsWith('w-') ? 'shrink-0' : 'flex-1',
-                  column.width,
-                  // Add right border except for last column
-                  index < columns.length - 1 && 'border-e border-divider-regular',
-                )}
-              >
-                {column.title}
-              </div>
-            ))}
-          </div>
-        )}
-        <div className="divide-y divide-divider-subtle">
-          {displayRows.map(({ row, dataIndex, isVirtual: _isVirtual }, renderIndex) => {
-            const rowKey = `row-${renderIndex}`
-
-            // Check if primary identifier column has content
-            const primaryValue = row[primaryKey]
-            const hasContent = isPresent(primaryValue)
-
-            return (
-              <div
-                key={rowKey}
-                className={cn(
-                  'group relative flex border-t border-divider-regular',
-                  hasContent ? 'hover:bg-state-destructive-hover' : 'hover:bg-state-base-hover',
-                )}
-                style={{ minHeight: '28px' }}
-              >
-                {columns.map((column, columnIndex) => (
-                  <div
-                    key={column.key}
-                    className={cn(
-                      'shrink-0 ps-3 has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-2 has-[input:focus]:outline-state-accent-solid has-[input:focus]:outline-solid',
-                      column.width,
-                      // Add right border except for last column
-                      columnIndex < columns.length - 1 && 'border-e border-divider-regular',
-                    )}
-                  >
-                    {renderCell(column, row, dataIndex)}
-                  </div>
-                ))}
-                {!readonly && dataIndex !== null && hasContent && (
-                  <div className="absolute inset-e-2 top-1/2 -translate-y-1/2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
-                    <button
-                      type="button"
-                      onClick={() => removeRow(dataIndex)}
-                      className="rounded-sm p-1 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
-                      aria-label="Delete row"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="i-ri-delete-bin-line size-3.5 text-text-destructive"
-                      />
-                    </button>
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      </div>
-    )
-  }
-
   // Show placeholder only when readonly and there is no data configured
   const showPlaceholder = readonly && data.length === 0
 
@@ -362,7 +394,15 @@ const GenericTable = ({
           {placeholder}
         </div>
       ) : (
-        renderTable()
+        <TableContent
+          columns={columns}
+          displayRows={displayRows}
+          primaryKey={primaryKey}
+          readonly={readonly}
+          showHeader={showHeader}
+          onRemoveRow={removeRow}
+          onUpdateRow={updateRow}
+        />
       )}
     </div>
   )
