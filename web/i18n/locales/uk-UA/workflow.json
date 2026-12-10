@@ -545,6 +545,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "Модель переналаштування недійсна",
   "nodes.knowledgeBase.rerankingModelIsRequired": "Потрібна модель повторного ранжування",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "Потрібне налаштування для отримання",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "Видалена база знань",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "Цей вузол використовує видалену базу знань. Приберіть її, щоб продовжити.",
   "nodes.knowledgeRetrieval.knowledge": "База знань",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "Цю базу знань Agent не прив’язано до робочого процесу. Повторно опублікуйте робочий процес або попросіть власника робочого простору відновити прив’язку.",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "Дозволи для цієї бази знань Agent ще не готові. Попросіть власника робочого простору завершити налаштування дозволів.",

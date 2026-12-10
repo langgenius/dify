@@ -545,6 +545,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "Yenidən sıralama modeli etibarsızdır",
   "nodes.knowledgeBase.rerankingModelIsRequired": "Yenidən sıralama modeli tələb olunur",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "Məlumat axtarışı parametri tələb olunur",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "Silinmiş bilik bazası",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "Bu node silinmiş bilik bazasından istifadə edir. Davam etmək üçün onu çıxarın.",
   "nodes.knowledgeRetrieval.knowledge": "Bilik bazası",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "Bu Agent bilik bazası iş axınına bağlanmayıb. İş axınını yenidən dərc edin və ya iş sahəsinin sahibindən bağlantını bərpa etməsini xahiş edin.",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "Bu Agent bilik bazası üçün icazələr hazır deyil. İş sahəsinin sahibindən icazə quraşdırmasını tamamlamasını xahiş edin.",

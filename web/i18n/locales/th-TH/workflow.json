@@ -545,6 +545,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "โมเดลการจัดอันดับใหม่ไม่ถูกต้อง",
   "nodes.knowledgeBase.rerankingModelIsRequired": "จำเป็นต้องมีโมเดลการจัดอันดับใหม่",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "จําเป็นต้องมีการตั้งค่าการดึงข้อมูล",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "ฐานความรู้ที่ถูกลบแล้ว",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "โหนดนี้ใช้ฐานความรู้ที่ถูกลบแล้ว โปรดนำออกเพื่อดำเนินการต่อ",
   "nodes.knowledgeRetrieval.knowledge": "ฐานความรู้",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "ฐานความรู้ Agent นี้ไม่ได้เชื่อมโยงกับเวิร์กโฟลว์ โปรดเผยแพร่เวิร์กโฟลว์อีกครั้งหรือขอให้เจ้าของพื้นที่ทำงานกู้คืนการเชื่อมโยง",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "สิทธิ์สำหรับฐานความรู้ Agent นี้ยังไม่พร้อม โปรดขอให้เจ้าของพื้นที่ทำงานตั้งค่าสิทธิ์ให้เสร็จสมบูรณ์",

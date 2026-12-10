@@ -545,6 +545,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "Mô hình xếp hạng lại không hợp lệ",
   "nodes.knowledgeBase.rerankingModelIsRequired": "Cần có mô hình sắp xếp lại",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "Cài đặt truy xuất là bắt buộc",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "Cơ sở tri thức đã bị xóa",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "Nút này dùng một cơ sở tri thức đã bị xóa. Hãy gỡ nó ra để tiếp tục.",
   "nodes.knowledgeRetrieval.knowledge": "Cơ sở tri thức",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "Cơ sở tri thức Agent này chưa được liên kết với quy trình làm việc. Hãy xuất bản lại quy trình làm việc hoặc yêu cầu chủ sở hữu không gian làm việc khôi phục liên kết.",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "Quyền của cơ sở tri thức Agent này chưa sẵn sàng. Hãy yêu cầu chủ sở hữu không gian làm việc hoàn tất thiết lập quyền.",

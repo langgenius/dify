@@ -545,6 +545,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "نموذج إعادة الترتيب غير صالح",
   "nodes.knowledgeBase.rerankingModelIsRequired": "نموذج إعادة الترتيب مطلوب",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "إعداد الاسترجاع مطلوب",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "قاعدة معرفة محذوفة",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "تستخدم هذه العقدة قاعدة معرفة محذوفة. أزلها للمتابعة.",
   "nodes.knowledgeRetrieval.knowledge": "قاعدة المعرفة",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "قاعدة معرفة Agent هذه غير مرتبطة بمسار العمل. أعد نشر مسار العمل أو اطلب من مالك مساحة العمل استعادة الارتباط.",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "أذونات قاعدة معرفة Agent هذه غير جاهزة. اطلب من مالك مساحة العمل إكمال إعداد الأذونات.",

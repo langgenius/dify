@@ -25,7 +25,11 @@ from graphon.variables import (
 )
 from graphon.variables.segments import ArrayObjectSegment
 from graphon.variables.template_resolution import convert_template
-from services.errors.knowledge_retrieval import KnowledgeRetrievalError, RateLimitExceededError
+from services.errors.knowledge_retrieval import (
+    KnowledgeDatasetsNotFoundError,
+    KnowledgeRetrievalError,
+    RateLimitExceededError,
+)
 from services.knowledge.entities.metadata import Condition, MetadataFilteringCondition
 from services.knowledge.entities.retrieval import KnowledgeRetrievalRequest, KnowledgeRetrievalResult, RetrievalMode
 from services.knowledge.entities.retrieval_settings import RerankingModelDict, WeightsDict
@@ -37,6 +41,8 @@ if TYPE_CHECKING:
     from graphon.runtime import RuntimeState
 
 logger = logging.getLogger(__name__)
+
+MISSING_DATASET_IDS_PROCESS_DATA_KEY = "missing_dataset_ids"
 
 
 def _normalize_metadata_filter_scalar(value: object) -> str | int | float | None:
@@ -122,11 +128,21 @@ class KnowledgeRetrievalNode(Node[KnowledgeRetrievalNodeData]):
         try:
             result = self._retrieve(node_data=self._node_data, variables=variables)
             usage = result.usage
+            process_data: dict[str, Any] = {"usage": jsonable_encoder(usage)}
+            if result.missing_dataset_ids:
+                if set(result.missing_dataset_ids) >= set(self._node_data.dataset_ids):
+                    raise KnowledgeDatasetsNotFoundError(result.missing_dataset_ids)
+                logger.warning(
+                    "Knowledge Retrieval node %s skipped deleted knowledge bases: %s",
+                    self.id,
+                    ", ".join(result.missing_dataset_ids),
+                )
+                process_data[MISSING_DATASET_IDS_PROCESS_DATA_KEY] = list(result.missing_dataset_ids)
             outputs = {"result": ArrayObjectSegment(value=[item.model_dump(by_alias=True) for item in result.sources])}
             return NodeRunResult(
                 status=WorkflowNodeExecutionStatus.SUCCEEDED,
                 inputs=variables,
-                process_data={"usage": jsonable_encoder(usage)},
+                process_data=process_data,
                 outputs=outputs,
                 metadata={
                     WorkflowNodeExecutionMetadataKey.TOTAL_TOKENS: usage.total_tokens,

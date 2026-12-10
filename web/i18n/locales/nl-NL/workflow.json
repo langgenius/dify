@@ -545,6 +545,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "Reranking model is invalid",
   "nodes.knowledgeBase.rerankingModelIsRequired": "Reranking model is required",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "Retrieval setting is required",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "Verwijderde kennisbank",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "Dit knooppunt gebruikt een verwijderde kennisbank. Verwijder deze om door te gaan.",
   "nodes.knowledgeRetrieval.knowledge": "Kennisbank",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "Deze Agent-kennisbank is niet gekoppeld aan de workflow. Publiceer de workflow opnieuw of vraag een eigenaar van de werkruimte om de koppeling te herstellen.",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "De machtigingen voor deze Agent-kennisbank zijn nog niet ingesteld. Vraag een eigenaar van de werkruimte om de machtigingen te configureren.",

@@ -545,6 +545,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "مدل بازرتبه‌بندی نامعتبر است",
   "nodes.knowledgeBase.rerankingModelIsRequired": "مدل بازرتبه‌بندی الزامی است",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "تنظیمات بازیابی الزامی است",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "پایگاه دانش حذف‌شده",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "این گره از یک پایگاه دانش حذف‌شده استفاده می‌کند. برای ادامه آن را بردارید.",
   "nodes.knowledgeRetrieval.knowledge": "پایگاه دانش",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "این پایگاه دانش Agent به گردش کار متصل نیست. گردش کار را دوباره منتشر کنید یا از مالک فضای کاری بخواهید اتصال را بازیابی کند.",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "مجوزهای این پایگاه دانش Agent آماده نیستند. از مالک فضای کاری بخواهید راه‌اندازی مجوزها را تکمیل کند.",

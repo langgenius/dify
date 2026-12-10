@@ -507,6 +507,47 @@ class TestGetAvailableDatasetsIntegration:
         assert returned_ids == {datasets[0].id, datasets[2].id}
 
 
+class TestListExistingDatasetIdsIntegration:
+    def test_keeps_tenant_datasets_and_drops_deleted_foreign_and_malformed_ids(
+        self, db_session_with_containers: Session, mock_external_service_dependencies
+    ):
+        fake = Faker()
+        tenants = []
+        for _ in range(2):
+            account = account_fixtures.create_account(
+                email=fake.email(),
+                name=fake.name(),
+                interface_language="en-US",
+                password=generate_valid_password(fake),
+                session=db_session_with_containers,
+            )
+            account_fixtures.create_owner_workspace(account, name=fake.company(), session=db_session_with_containers)
+            tenants.append((account, account.current_tenant))
+        datasets = [
+            Dataset(
+                id=str(uuid.uuid4()),
+                tenant_id=tenant.id,
+                name=fake.company(),
+                provider="dify",
+                data_source_type=DataSourceType.UPLOAD_FILE,
+                created_by=account.id,
+            )
+            for account, tenant in tenants
+        ]
+        db_session_with_containers.add_all(datasets)
+        db_session_with_containers.commit()
+        own_dataset, foreign_dataset = datasets
+        deleted_dataset_id = str(uuid.uuid4())
+
+        repository = _retrieval_repository(db_session_with_containers)
+        result = repository.list_existing_dataset_ids(
+            tenant_id=own_dataset.tenant_id,
+            dataset_ids=[own_dataset.id, foreign_dataset.id, deleted_dataset_id, "not-a-uuid"],
+        )
+
+        assert result == {own_dataset.id}
+
+
 class TestKnowledgeRetrievalIntegration:
     def test_knowledge_retrieval_with_available_datasets(
         self, db_session_with_containers: Session, mock_external_service_dependencies

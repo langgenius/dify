@@ -56,6 +56,7 @@ import { createHooksStore, HooksStoreContext } from '../../hooks-store/store'
 import { useWorkflowNodeCatalog } from '../../node-catalog'
 import { CodeLanguage } from '../../nodes/code/types'
 import { ComparisonOperator, LogicalOperator } from '../../nodes/if-else/types'
+import knowledgeRetrievalDefault from '../../nodes/knowledge-retrieval/default'
 import llmDefault from '../../nodes/llm/default'
 import { CUSTOM_NOTE_NODE } from '../../note-node/constants'
 import { useStore, WorkflowContext } from '../../store/workflow'
@@ -74,12 +75,19 @@ const mockHitlIm = vi.hoisted(() => ({ enabled: true }))
 const resolveContacts = vi.hoisted(() => vi.fn<() => Promise<BatchGetContactOptionsResponse>>())
 const resolveFeatures = vi.hoisted(() => vi.fn<() => Promise<GetFeaturesResponse>>())
 const getExternalAgentDetail = vi.hoisted(() => vi.fn<() => never>())
+const listDatasets = vi.hoisted(() => vi.fn<() => Promise<{ data: unknown[] }>>())
+const getDataset = vi.hoisted(() => vi.fn<() => Promise<unknown>>())
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  const { withConsoleClientResponses, withConsoleResponses } =
+    await import('@/test/console/service-responses')
   return {
     ...actual,
+    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+      'datasets.get': listDatasets,
+      'datasets.byDatasetId.get': getDataset,
+    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'features.get': resolveFeatures,
       'externalAgents.byAgentId.get': getExternalAgentDetail,
@@ -222,6 +230,8 @@ beforeEach(() => {
   getExternalAgentDetail.mockReset()
   resolveContacts.mockReset().mockResolvedValue({ data: [] })
   resolveFeatures.mockReset().mockRejectedValue(new Error('Unexpected features request'))
+  listDatasets.mockReset().mockResolvedValue({ data: [] })
+  getDataset.mockReset().mockRejectedValue(new Error('Unexpected dataset detail request'))
   resetFixtureCounters()
   marketplace.mockReset().mockImplementation((input) => {
     throw new Error(`Unexpected marketplace request: ${JSON.stringify(input)}`)
@@ -1624,6 +1634,60 @@ describe('HITL release gate in workflow validation', () => {
       })
     },
   )
+})
+
+describe('Knowledge Retrieval with a deleted knowledge base', () => {
+  const deletedKnowledgeError = 'workflow.nodes.knowledgeRetrieval.deletedKnowledgeError'
+
+  function renderKnowledgeRetrievalValidation(datasetId: string) {
+    const graph = {
+      nodes: [
+        createInputNode(),
+        createNode({
+          id: 'retrieval',
+          data: {
+            ...knowledgeRetrievalDefault.defaultValue,
+            type: BlockEnum.KnowledgeRetrieval,
+            title: 'Knowledge Retrieval',
+            dataset_ids: [datasetId],
+          },
+        }),
+      ],
+      edges: [createEdge({ source: 'start', target: 'retrieval' })],
+    }
+    const { wrapper } = createChecklistWrapper(graph)
+    return renderHook(
+      () => ({ run: useWorkflowRunValidation(), publish: useChecklistBeforePublish() }),
+      { wrapper },
+    )
+  }
+
+  it('shows a checklist error and blocks publication when the knowledge base was deleted', async () => {
+    getDataset.mockRejectedValue(new ORPCError('NOT_FOUND', { status: 404 }))
+    const { result } = renderKnowledgeRetrievalValidation('deleted-dataset')
+
+    await waitFor(() =>
+      expect(result.current.run.warningNodes).toContainEqual(
+        expect.objectContaining({
+          id: 'retrieval',
+          errorMessages: expect.arrayContaining([deletedKnowledgeError]),
+        }),
+      ),
+    )
+    await act(async () => {
+      expect(await result.current.publish.handleCheckBeforePublish()).toBe(false)
+    })
+  })
+
+  it('does not report a knowledge base the viewer cannot see as deleted', async () => {
+    getDataset.mockRejectedValue(new ORPCError('FORBIDDEN', { status: 403 }))
+    const { result } = renderKnowledgeRetrievalValidation('private-dataset')
+
+    await waitFor(() => expect(getDataset).toHaveBeenCalled())
+    expect(result.current.run.warningNodes).not.toContainEqual(
+      expect.objectContaining({ errorMessages: expect.arrayContaining([deletedKnowledgeError]) }),
+    )
+  })
 })
 
 describe('HITL contact recipient availability', () => {

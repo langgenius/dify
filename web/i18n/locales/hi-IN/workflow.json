@@ -545,6 +545,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "पुनः क्रमांकन मॉडल अमान्य है",
   "nodes.knowledgeBase.rerankingModelIsRequired": "पुनः क्रमांकन मॉडल की आवश्यकता है",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "पुनप्राप्ति सेटिंग आवश्यक है",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "हटाया गया ज्ञान आधार",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "यह नोड एक हटाए गए ज्ञान आधार का उपयोग करता है। जारी रखने के लिए इसे हटाएँ।",
   "nodes.knowledgeRetrieval.knowledge": "ज्ञान आधार",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "यह Agent ज्ञान आधार वर्कफ़्लो से जुड़ा नहीं है। वर्कफ़्लो को फिर से प्रकाशित करें या वर्कAgent ज्ञान आधार के मालिक से बाइंडिंग पुनर्स्थापित करने के लिए कहें।",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "इस Agent ज्ञान आधार की अनुमतियाँ तैयार नहीं हैं। वर्कAgent ज्ञान आधार के मालिक से अनुमति सेटअप पूरा करने के लिए कहें।",

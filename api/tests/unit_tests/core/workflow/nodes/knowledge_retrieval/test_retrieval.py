@@ -67,10 +67,17 @@ def _candidate_search() -> CandidateSearch:
 class EmptyRetrievalRepository:
     def __init__(self) -> None:
         self.available_datasets: list[RetrievalDatasetSnapshot] = []
+        self.existing_dataset_ids: set[str] = set()
+        self.existence_lookups: list[list[str]] = []
 
     def list_available_datasets(self, *, tenant_id: str, dataset_ids: Sequence[str]) -> list[RetrievalDatasetSnapshot]:
         del tenant_id, dataset_ids
         return self.available_datasets
+
+    def list_existing_dataset_ids(self, *, tenant_id: str, dataset_ids: Sequence[str]) -> set[str]:
+        del tenant_id
+        self.existence_lookups.append(list(dataset_ids))
+        return self.existing_dataset_ids & set(dataset_ids)
 
     def get_available_dataset(self, *, tenant_id: str, dataset_id: str) -> RetrievalDatasetSnapshot | None:
         del tenant_id, dataset_id
@@ -157,6 +164,57 @@ def _request(dataset: RetrievalDatasetSnapshot) -> KnowledgeRetrievalRequest:
         query="test query",
         reranking_enable=False,
     )
+
+
+def test_retrieve_reports_configured_dataset_that_was_deleted(retrieval_dataset: RetrievalDatasetSnapshot) -> None:
+    retrieval, _repository = _retrieval_application()
+
+    result = retrieval.retrieve(_request(retrieval_dataset), request_metadata=None)
+
+    assert result.sources == []
+    assert result.missing_dataset_ids == (retrieval_dataset.id,)
+
+
+def test_retrieve_reports_only_the_deleted_dataset_when_another_is_live(
+    retrieval_dataset: RetrievalDatasetSnapshot,
+) -> None:
+    deleted_dataset_id = str(uuid4())
+    retrieval, repository = _retrieval_application()
+    repository.available_datasets = [retrieval_dataset]
+    repository.existing_dataset_ids = {retrieval_dataset.id}
+    # No query, so retrieval stops after resolving datasets and never reaches the search.
+    request = _request(retrieval_dataset).model_copy(
+        update={"dataset_ids": [retrieval_dataset.id, deleted_dataset_id], "query": None}
+    )
+
+    result = retrieval.retrieve(request, request_metadata=None)
+
+    assert result.missing_dataset_ids == (deleted_dataset_id,)
+    assert repository.existence_lookups == [[deleted_dataset_id]]
+
+
+def test_retrieve_does_not_report_existing_dataset_without_indexed_documents(
+    retrieval_dataset: RetrievalDatasetSnapshot,
+) -> None:
+    retrieval, repository = _retrieval_application()
+    repository.existing_dataset_ids = {retrieval_dataset.id}
+
+    result = retrieval.retrieve(_request(retrieval_dataset), request_metadata=None)
+
+    assert result.missing_dataset_ids == ()
+
+
+def test_retrieve_skips_existence_lookup_when_every_dataset_is_available(
+    retrieval_dataset: RetrievalDatasetSnapshot,
+) -> None:
+    retrieval, repository = _retrieval_application()
+    repository.available_datasets = [retrieval_dataset]
+    request = _request(retrieval_dataset).model_copy(update={"query": None})
+
+    result = retrieval.retrieve(request, request_metadata=None)
+
+    assert result.missing_dataset_ids == ()
+    assert repository.existence_lookups == []
 
 
 def test_knowledge_retrieval_creates_a_child_otel_span(

@@ -545,6 +545,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "Model prerazvrščanja ni veljaven",
   "nodes.knowledgeBase.rerankingModelIsRequired": "Potreben je model za ponovno razvrščanje",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "Zahtevana je nastavitev pridobivanja",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "Izbrisana zbirka znanja",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "To vozlišče uporablja izbrisano zbirko znanja. Odstranite jo, da nadaljujete.",
   "nodes.knowledgeRetrieval.knowledge": "Zbirka znanja",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "Ta zbirka znanja Agent ni povezana z delovnim tokom. Znova objavite delovni tok ali prosite lastnika delovnega prostora, da obnovi povezavo.",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "Dovoljenja za to zbirko znanja Agent niso pripravljena. Prosite lastnika delovnega prostora, da dokonča nastavitev dovoljenj.",

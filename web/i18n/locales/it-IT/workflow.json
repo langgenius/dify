@@ -545,6 +545,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "Il modello di riorganizzazione è non valido",
   "nodes.knowledgeBase.rerankingModelIsRequired": "È richiesto un modello di riordinamento",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "È richiesta l'impostazione di recupero",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "Base di conoscenza eliminata",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "Questo nodo usa una base di conoscenza eliminata. Rimuovila per continuare.",
   "nodes.knowledgeRetrieval.knowledge": "Base di conoscenza",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "Questa base di conoscenza Agent non è collegata al flusso di lavoro. Pubblica di nuovo il flusso o chiedi al proprietario dello spazio di lavoro di ripristinare il collegamento.",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "Le autorizzazioni di questa base di conoscenza Agent non sono pronte. Chiedi al proprietario dello spazio di lavoro di completarne la configurazione.",

@@ -545,6 +545,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "재정렬 모델이 유효하지 않습니다",
   "nodes.knowledgeBase.rerankingModelIsRequired": "재순위 모델이 필요합니다",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "검색 설정이 필요합니다.",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "삭제된 지식 베이스",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "이 노드는 삭제된 지식 베이스를 사용하고 있습니다. 제거한 후 계속하세요.",
   "nodes.knowledgeRetrieval.knowledge": "지식 베이스",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "이 Agent 지식 베이스는 워크플로에 바인딩되어 있지 않습니다. 워크플로를 다시 게시하거나 워크스페이스 소유자에게 바인딩 복원을 요청하세요.",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "이 Agent 지식 베이스의 권한이 준비되지 않았습니다. 워크스페이스 소유자에게 권한 설정 완료를 요청하세요.",

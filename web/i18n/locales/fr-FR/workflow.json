@@ -545,6 +545,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "Le modèle de rerank est invalide",
   "nodes.knowledgeBase.rerankingModelIsRequired": "Un modèle de rerankage est requis",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "Le paramètre de récupération est requis",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "Base de connaissances supprimée",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "Ce nœud utilise une base de connaissances supprimée. Retirez-la pour continuer.",
   "nodes.knowledgeRetrieval.knowledge": "Base de connaissances",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "Cette base de connaissances Agent n’est pas liée au workflow. Republiez le workflow ou demandez à un propriétaire de l’espace de travail de rétablir la liaison.",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "Les autorisations de cette base de connaissances Agent ne sont pas prêtes. Demandez à un propriétaire de l’espace de travail de terminer leur configuration.",

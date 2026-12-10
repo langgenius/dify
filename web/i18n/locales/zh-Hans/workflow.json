@@ -545,6 +545,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "无效的 Reranking 模型",
   "nodes.knowledgeBase.rerankingModelIsRequired": "Reranking 模型是必需的",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "检索设置是必需的",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "已删除的知识库",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "此节点使用了已删除的知识库，请移除后继续。",
   "nodes.knowledgeRetrieval.knowledge": "知识库",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "此 Agent 知识库未绑定到该工作流。请重新发布工作流，或联系工作区所有者恢复绑定。",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "此 Agent 知识库的权限尚未就绪。请联系工作区所有者完成权限设置。",

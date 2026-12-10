@@ -545,6 +545,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "Das Reranking-Modell ist ungültig",
   "nodes.knowledgeBase.rerankingModelIsRequired": "Ein Reranking-Modell ist erforderlich",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "Abrufeinstellung ist erforderlich",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "Gelöschte Wissensdatenbank",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "Dieser Knoten verwendet eine gelöschte Wissensdatenbank. Entfernen Sie sie, um fortzufahren.",
   "nodes.knowledgeRetrieval.knowledge": "Wissensdatenbank",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "Diese Agent-Wissensdatenbank ist nicht mit dem Workflow verknüpft. Veröffentlichen Sie den Workflow erneut oder bitten Sie einen Workspace-Eigentümer, die Verknüpfung wiederherzustellen.",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "Die Berechtigungen für diese Agent-Wissensdatenbank sind noch nicht bereit. Bitten Sie einen Workspace-Eigentümer, die Berechtigungseinrichtung abzuschließen.",

@@ -545,6 +545,8 @@
   "nodes.knowledgeBase.rerankingModelIsInvalid": "Model reranking tidak valid",
   "nodes.knowledgeBase.rerankingModelIsRequired": "Model reranking diperlukan",
   "nodes.knowledgeBase.retrievalSettingIsRequired": "Pengaturan pengambilan diperlukan",
+  "nodes.knowledgeRetrieval.deletedKnowledge": "Basis pengetahuan yang dihapus",
+  "nodes.knowledgeRetrieval.deletedKnowledgeError": "Node ini menggunakan basis pengetahuan yang sudah dihapus. Hapus dari node untuk melanjutkan.",
   "nodes.knowledgeRetrieval.knowledge": "Basis pengetahuan",
   "nodes.knowledgeRetrievalV2.errors.bindingNotEnabled": "Basis pengetahuan Agent ini tidak terikat ke alur kerja. Publikasikan ulang alur kerja atau minta pemilik ruang kerja memulihkan ikatannya.",
   "nodes.knowledgeRetrievalV2.errors.permissionsNotReady": "Izin untuk basis pengetahuan Agent ini belum siap. Minta pemilik ruang kerja menyelesaikan penyiapan izin.",
