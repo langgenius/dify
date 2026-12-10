@@ -10,8 +10,8 @@ import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Final
+from datetime import datetime, timedelta
+from typing import Final, Protocol
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.engine import CursorResult
@@ -63,7 +63,6 @@ from models.workflow import (
 )
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from services.file_reference_parser import trusted_upload_file_ids
-from services.log_deletion.errors import LogDeletionRetryableError
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +96,49 @@ class WorkflowRunCascadeResult:
 
     deleted_runs: int
     retired_workspace_ids: tuple[str, ...]
+
+
+class UploadFileReclaimerPort(Protocol):
+    def delete_unreferenced_files(
+        self,
+        *,
+        tenant_id: str,
+        file_ids: Sequence[str],
+        delete_blob: Callable[[str], None],
+        retry_on_contention: bool = True,
+    ) -> tuple[str, ...]: ...
+
+
+class AgentResourceCollectorPort(Protocol):
+    def __call__(self, *, tenant_id: str, workspace_ids: Sequence[str]) -> object: ...
+
+
+def effective_log_deletion_upper_bound(
+    *,
+    dialect_name: str,
+    filter_before: datetime,
+    cutoff_at: datetime,
+    submitted_at: datetime,
+) -> datetime:
+    """Compute the dialect-safe inclusive upper timestamp bound for source log ``created_at`` columns.
+
+    PostgreSQL and SQLite store microsecond timestamps on source log rows so
+    ``min(filter_before, cutoff_at)`` is exact. On MySQL, source log ``created_at``
+    columns use second-precision ``DATETIME(0)``: any log created after task
+    submission inside the same wall-clock second can share that truncated second,
+    so MySQL conservatively caps the bound at ``floor_second(submitted_at) - 1s``
+    (and floors any fractional ``filter_before``), preserving historical ranges
+    while guaranteeing post-submission logs are never matched.
+    """
+    normalized_before = ensure_naive_utc_datetime(filter_before)
+    normalized_cutoff = ensure_naive_utc_datetime(cutoff_at)
+    normalized_submitted = ensure_naive_utc_datetime(submitted_at)
+    effective = min(normalized_before, normalized_cutoff)
+    if dialect_name == "mysql":
+        safe_before = effective.replace(microsecond=0)
+        safe_submission_ceiling = normalized_submitted.replace(microsecond=0) - timedelta(seconds=1)
+        return min(safe_before, safe_submission_ceiling)
+    return effective
 
 
 def encode_keyset_cursor(created_at: datetime, record_id: str) -> str:
@@ -377,7 +419,7 @@ def delete_storage_blobs(
     *,
     delete_blob: Callable[[str], None],
 ) -> None:
-    """Delete exclusive storage objects outside DB transactions; raise retryable error on failure."""
+    """Delete exclusive storage objects post-commit; ignore missing keys and log unexpected errors."""
     for key in keys:
         if not key:
             continue
@@ -387,10 +429,55 @@ def delete_storage_blobs(
             continue
         except Exception as exc:
             logger.warning("Failed to delete log-deletion storage object key=%s: %s", key, exc)
-            raise LogDeletionRetryableError(
-                "Failed to delete log storage object; task will retry.",
-                error_code="storage_delete_failed",
-            ) from exc
+
+
+def run_post_commit_log_deletion_cleanup(
+    *,
+    tenant_id: str,
+    task_id: str,
+    blob_keys: Sequence[str],
+    upload_file_ids: Sequence[str],
+    workspace_ids: Sequence[str],
+    delete_blob: Callable[[str], None],
+    upload_file_reclaimer: UploadFileReclaimerPort | None,
+    enqueue_agent_resource_collection: AgentResourceCollectorPort | None,
+) -> None:
+    """Run best-effort external storage, workspace, and UploadFile reclamation after DB commit.
+
+    Running strictly after commit guarantees rolled-back, canceled, or lost-lease
+    batches never delete external objects. Individual post-commit failures are
+    logged rather than aborting subsequent batches, matching Dify's
+    ``UploadFileReclaimer`` and app-deletion reclamation semantics.
+    """
+    if blob_keys:
+        delete_storage_blobs(blob_keys, delete_blob=delete_blob)
+
+    if workspace_ids and enqueue_agent_resource_collection is not None:
+        try:
+            enqueue_agent_resource_collection(tenant_id=tenant_id, workspace_ids=workspace_ids)
+        except Exception:
+            logger.warning(
+                "Failed to enqueue Agent Workspace collection after log deletion: tenant=%s task=%s",
+                tenant_id,
+                task_id,
+                exc_info=True,
+            )
+
+    if upload_file_ids and upload_file_reclaimer is not None:
+        try:
+            upload_file_reclaimer.delete_unreferenced_files(
+                tenant_id=tenant_id,
+                file_ids=upload_file_ids,
+                delete_blob=delete_blob,
+                retry_on_contention=True,
+            )
+        except Exception:
+            logger.warning(
+                "UploadFile reclamation failed after log deletion: tenant=%s task=%s",
+                tenant_id,
+                task_id,
+                exc_info=True,
+            )
 
 
 def delete_workflow_runs_in_session(

@@ -45,6 +45,9 @@ def upgrade():
     table_already_existed = inspector is not None and "app_log_deletion_tasks" in existing_tables
     if not table_already_existed:
         timestamp_default = sa.text("CURRENT_TIMESTAMP(0)") if is_pg else sa.func.current_timestamp()
+        precise_timestamp_default = (
+            sa.text("CURRENT_TIMESTAMP(6)") if conn.dialect.name == "mysql" else timestamp_default
+        )
         status_default = sa.text("'pending'::character varying") if is_pg else sa.text("'pending'")
 
         op.create_table(
@@ -69,7 +72,7 @@ def upgrade():
             sa.Column("lease_expires_at", _PRECISE_DATETIME, nullable=True),
             sa.Column("error_code", sa.String(length=64), nullable=True),
             sa.Column("error_message", models.types.LongText(), nullable=True),
-            sa.Column("created_at", sa.DateTime(), nullable=False, server_default=timestamp_default),
+            sa.Column("created_at", _PRECISE_DATETIME, nullable=False, server_default=precise_timestamp_default),
             sa.Column("started_at", sa.DateTime(), nullable=True),
             sa.Column("completed_at", sa.DateTime(), nullable=True),
             sa.Column("updated_at", sa.DateTime(), nullable=False, server_default=timestamp_default),

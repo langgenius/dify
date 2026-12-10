@@ -5,7 +5,11 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Protocol
 
-from domain.log_deletion import LogDeletionFilters, LogDeletionKind, LogDeletionTaskAgg
+from domain.log_deletion import (
+    LogDeletionFilters,
+    LogDeletionKind,
+    LogDeletionTaskAgg,
+)
 
 from .contracts import LogDeletionBatchResult, LogDeletionPreviewResult
 
@@ -21,12 +25,11 @@ class LogDeletionTaskStore(Protocol):
       ``(tenant_id, app_id)`` via PostgreSQL/SQLite partial unique index and row locking
       on ``apps`` for MySQL, raising ``LogDeletionTaskInProgressError`` on conflict.
     - ``request_cancel``, ``claim_next_for_task``, ``prepare_next_batch``,
-      ``record_batch_progress``, ``complete``, ``finalize_after_batches``,
-      ``finish_canceled``, ``release_for_retry``, ``fail``,
-      ``finalize_after_failure``, and ``fail_if_expired_and_exhausted`` lock
-      the target task row with ``populate_existing=True`` inside their
-      transaction and evaluate ``LogDeletionTaskAgg`` state transitions
-      atomically so concurrent workers or cancelers cannot corrupt state.
+      ``complete``, ``finish_canceled``, ``release_for_retry``, ``fail``, and
+      ``fail_if_expired_and_exhausted`` lock the target task row with
+      ``populate_existing=True`` inside their transaction and evaluate
+      ``LogDeletionTaskAgg`` state transitions atomically so concurrent workers
+      or cancelers cannot corrupt state.
     """
 
     def create(self, task: LogDeletionTaskAgg) -> LogDeletionTaskAgg: ...
@@ -78,27 +81,7 @@ class LogDeletionTaskStore(Protocol):
         """
         ...
 
-    def record_batch_progress(
-        self,
-        *,
-        task_id: str,
-        claim_token: str,
-        deleted_logs: int,
-        deleted_rows: int,
-        skipped: int,
-        now: datetime,
-        lease_duration: timedelta,
-        next_cursor: str | None = None,
-    ) -> LogDeletionTaskAgg | None:
-        """Persist batch progress, advance the checkpoint cursor, renew the lease, and return the refreshed aggregate.
-
-        Return ``None`` when the caller no longer owns the active claim lease.
-        """
-        ...
-
-    def complete(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None: ...
-
-    def finalize_after_batches(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None:
+    def complete(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None:
         """Atomically transition a finished task to ``canceled`` if cancel was requested, else ``completed``."""
         ...
 
@@ -107,16 +90,6 @@ class LogDeletionTaskStore(Protocol):
     def release_for_retry(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None: ...
 
     def fail(
-        self,
-        *,
-        task_id: str,
-        claim_token: str | None,
-        error_code: str,
-        error_message: str,
-        now: datetime,
-    ) -> LogDeletionTaskAgg | None: ...
-
-    def finalize_after_failure(
         self,
         *,
         task_id: str,
@@ -152,7 +125,7 @@ class LogDeletionTaskStore(Protocol):
 
 
 class LogDeletionPreviewer(Protocol):
-    """Kind-specific bounded preview count query sharing exact deletion filter semantics."""
+    """Kind-specific bounded preview count query sharing exact deletion filter and cutoff semantics."""
 
     def preview(
         self,
@@ -160,6 +133,7 @@ class LogDeletionPreviewer(Protocol):
         tenant_id: str,
         app_id: str,
         filters: LogDeletionFilters,
+        now: datetime,
     ) -> LogDeletionPreviewResult: ...
 
 
@@ -168,8 +142,9 @@ class LogDeletionBatchDeleter(Protocol):
 
     Implementations execute one bounded deletion chunk and atomically persist the
     matching ``app_log_deletion_tasks`` counter increments, ``last_cursor``
-    checkpoint, and lease renewal in the same database transaction while verifying
-    active ``claim_token`` ownership.
+    checkpoint, and lease renewal in the same database transaction while
+    verifying active ``claim_token`` ownership. External storage and upload
+    reclamation run strictly after the batch transaction commits.
     """
 
     def delete_next_batch(
@@ -181,6 +156,7 @@ class LogDeletionBatchDeleter(Protocol):
         app_id: str,
         filters: LogDeletionFilters,
         cutoff_at: datetime,
+        submitted_at: datetime,
         after_cursor: str | None,
         now: datetime,
         lease_duration: timedelta,

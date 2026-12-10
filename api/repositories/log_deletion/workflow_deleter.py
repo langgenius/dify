@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
-import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from datetime import datetime, timedelta
-from typing import Final, Protocol, override
+from typing import Final, override
 
 from sqlalchemy import Select, and_, exists, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
-from domain.log_deletion import LogDeletionFilters, WorkflowLogDeletionFilters, ensure_naive_utc_datetime
+from domain.log_deletion import (
+    LogDeletionFilters,
+    WorkflowLogDeletionFilters,
+    ensure_naive_utc_datetime,
+)
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from models.enums import WorkflowRunTriggeredFrom
@@ -22,26 +25,27 @@ from models.human_input_v2 import HumanInputForm as HitlV2Form
 from models.model import EndUser, Message
 from models.workflow import WorkflowAppLog, WorkflowPause, WorkflowRun
 from repositories.log_deletion.task_repository import (
-    is_active_log_deletion_task_owner,
     lock_active_log_deletion_task_in_session,
     record_log_deletion_batch_progress_in_session,
+    row_to_log_deletion_task_agg,
 )
 from repositories.log_deletion.workflow_run_cleanup import (
     TERMINAL_WORKFLOW_RUN_STATUSES,
+    AgentResourceCollectorPort,
+    UploadFileReclaimerPort,
     collect_workflow_run_cleanup_artifacts,
     decode_keyset_cursor,
-    delete_storage_blobs,
     delete_workflow_runs_in_session,
+    effective_log_deletion_upper_bound,
     encode_keyset_cursor,
     find_active_workflow_run_ids,
     find_shared_workflow_run_ids,
+    run_post_commit_log_deletion_cleanup,
 )
 from repositories.log_export_queries import execute_log_export_count
 from services.log_deletion.contracts import LogDeletionBatchResult, LogDeletionPreviewResult
 from services.log_deletion.errors import LogDeletionInvalidFilterAppError
 from services.log_deletion.ports import LogDeletionBatchDeleter, LogDeletionPreviewer
-
-logger = logging.getLogger(__name__)
 
 DEFAULT_WORKFLOW_LOG_DELETION_BATCH_SIZE: Final[int] = 100
 
@@ -50,21 +54,6 @@ _NON_LIVE_WORKFLOW_TRIGGER_SOURCES: Final[tuple[WorkflowRunTriggeredFrom, ...]] 
     WorkflowRunTriggeredFrom.RAG_PIPELINE_RUN,
     WorkflowRunTriggeredFrom.RAG_PIPELINE_DEBUGGING,
 )
-
-
-class _UploadFileReclaimer(Protocol):
-    def delete_unreferenced_files(
-        self,
-        *,
-        tenant_id: str,
-        file_ids: Sequence[str],
-        delete_blob: Callable[[str], None],
-        retry_on_contention: bool = True,
-    ) -> tuple[str, ...]: ...
-
-
-class _AgentResourceCollector(Protocol):
-    def __call__(self, *, tenant_id: str, workspace_ids: Sequence[str]) -> object: ...
 
 
 def _matching_workflow_app_logs_subquery(
@@ -130,26 +119,20 @@ def _build_workflow_run_predicates(
     tenant_id: str,
     app_id: str,
     filters: WorkflowLogDeletionFilters,
-    cutoff_at: datetime | None,
+    upper_bound: datetime,
 ) -> list[ColumnElement[bool]]:
-    effective_before = (
-        min(filters.created_at_before, ensure_naive_utc_datetime(cutoff_at))
-        if cutoff_at is not None
-        else filters.created_at_before
-    )
     predicates: list[ColumnElement[bool]] = [
         WorkflowRun.tenant_id == tenant_id,
         WorkflowRun.app_id == app_id,
         WorkflowRun.triggered_from.notin_(_NON_LIVE_WORKFLOW_TRIGGER_SOURCES),
+        WorkflowRun.created_at <= upper_bound,
         _matching_workflow_app_logs_subquery(
             tenant_id=tenant_id,
             app_id=app_id,
             filters=filters,
-            upper_bound=effective_before,
+            upper_bound=upper_bound,
         ).exists(),
     ]
-    if cutoff_at is not None:
-        predicates.append(WorkflowRun.created_at <= ensure_naive_utc_datetime(cutoff_at))
     if filters.status is not None:
         predicates.append(WorkflowRun.status == WorkflowExecutionStatus(filters.status.value))
     return predicates
@@ -163,8 +146,8 @@ class SQLAlchemyWorkflowLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer
         *,
         session_factory: sessionmaker[Session],
         delete_blob: Callable[[str], None],
-        upload_file_reclaimer: _UploadFileReclaimer | None = None,
-        enqueue_agent_resource_collection: _AgentResourceCollector | None = None,
+        upload_file_reclaimer: UploadFileReclaimerPort | None = None,
+        enqueue_agent_resource_collection: AgentResourceCollectorPort | None = None,
         batch_size: int = DEFAULT_WORKFLOW_LOG_DELETION_BATCH_SIZE,
     ) -> None:
         if batch_size <= 0:
@@ -182,55 +165,67 @@ class SQLAlchemyWorkflowLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer
         tenant_id: str,
         app_id: str,
         filters: LogDeletionFilters,
+        now: datetime,
     ) -> LogDeletionPreviewResult:
         if not isinstance(filters, WorkflowLogDeletionFilters):
             raise LogDeletionInvalidFilterAppError("Workflow log deletion preview requires WorkflowLogDeletionFilters.")
 
-        predicates = _build_workflow_run_predicates(
-            tenant_id=tenant_id,
-            app_id=app_id,
-            filters=filters,
-            cutoff_at=None,
-        )
-        # Exclude currently active runs (status, open pause, or waiting HITL form) and externally referenced runs.
-        predicates.append(WorkflowRun.status.in_(TERMINAL_WORKFLOW_RUN_STATUSES))
-        predicates.append(
-            ~exists(
-                select(1)
-                .select_from(WorkflowPause)
-                .where(WorkflowPause.workflow_run_id == WorkflowRun.id, WorkflowPause.resumed_at.is_(None))
-            )
-        )
-        predicates.append(
-            ~exists(
-                select(1)
-                .select_from(HumanInputForm)
-                .where(
-                    HumanInputForm.tenant_id == tenant_id,
-                    HumanInputForm.workflow_run_id == WorkflowRun.id,
-                    HumanInputForm.status == HumanInputFormStatus.WAITING,
-                )
-            )
-        )
-        predicates.append(
-            ~exists(
-                select(1)
-                .select_from(HitlV2Form)
-                .where(
-                    HitlV2Form.tenant_id == tenant_id,
-                    HitlV2Form.workflow_run_id == WorkflowRun.id,
-                    HitlV2Form.status == HumanInputFormStatus.WAITING,
-                )
-            )
-        )
-        predicates.append(
-            ~exists(select(1).select_from(EvaluationRunItem).where(EvaluationRunItem.workflow_run_id == WorkflowRun.id))
-        )
-        predicates.append(~exists(select(1).select_from(Message).where(Message.workflow_run_id == WorkflowRun.id)))
-
-        stmt = select(func.count(WorkflowRun.id)).select_from(WorkflowRun).where(*predicates)
+        normalized_now = ensure_naive_utc_datetime(now)
         with self._session_factory() as session:
+            dialect_name = session.get_bind().dialect.name
+            upper_bound = effective_log_deletion_upper_bound(
+                dialect_name=dialect_name,
+                filter_before=filters.created_at_before,
+                cutoff_at=min(filters.created_at_before, normalized_now),
+                submitted_at=normalized_now,
+            )
+            predicates = _build_workflow_run_predicates(
+                tenant_id=tenant_id,
+                app_id=app_id,
+                filters=filters,
+                upper_bound=upper_bound,
+            )
+            # Exclude currently active runs (status, open pause, or waiting HITL form) and externally referenced runs.
+            predicates.append(WorkflowRun.status.in_(TERMINAL_WORKFLOW_RUN_STATUSES))
+            predicates.append(
+                ~exists(
+                    select(1)
+                    .select_from(WorkflowPause)
+                    .where(WorkflowPause.workflow_run_id == WorkflowRun.id, WorkflowPause.resumed_at.is_(None))
+                )
+            )
+            predicates.append(
+                ~exists(
+                    select(1)
+                    .select_from(HumanInputForm)
+                    .where(
+                        HumanInputForm.tenant_id == tenant_id,
+                        HumanInputForm.workflow_run_id == WorkflowRun.id,
+                        HumanInputForm.status == HumanInputFormStatus.WAITING,
+                    )
+                )
+            )
+            predicates.append(
+                ~exists(
+                    select(1)
+                    .select_from(HitlV2Form)
+                    .where(
+                        HitlV2Form.tenant_id == tenant_id,
+                        HitlV2Form.workflow_run_id == WorkflowRun.id,
+                        HitlV2Form.status == HumanInputFormStatus.WAITING,
+                    )
+                )
+            )
+            predicates.append(
+                ~exists(
+                    select(1).select_from(EvaluationRunItem).where(EvaluationRunItem.workflow_run_id == WorkflowRun.id)
+                )
+            )
+            predicates.append(~exists(select(1).select_from(Message).where(Message.workflow_run_id == WorkflowRun.id)))
+
+            stmt = select(func.count(WorkflowRun.id)).select_from(WorkflowRun).where(*predicates)
             result = execute_log_export_count(session, stmt)
+
         if result is None:
             return LogDeletionPreviewResult(log_count=None, row_count=None)
         count = int(result[0] or 0)
@@ -246,6 +241,7 @@ class SQLAlchemyWorkflowLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer
         app_id: str,
         filters: LogDeletionFilters,
         cutoff_at: datetime,
+        submitted_at: datetime,
         after_cursor: str | None,
         now: datetime,
         lease_duration: timedelta,
@@ -253,18 +249,19 @@ class SQLAlchemyWorkflowLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer
         if not isinstance(filters, WorkflowLogDeletionFilters):
             raise LogDeletionInvalidFilterAppError("Workflow log deletion requires WorkflowLogDeletionFilters.")
 
-        normalized_cutoff = ensure_naive_utc_datetime(cutoff_at)
-
-        # 1. Read next bounded page of matching workflow runs and collect storage/file artifacts outside DB write locks.
+        # 1. Read the next bounded keyset page outside write locks (zero external storage I/O before commit).
         with self._session_factory() as session:
-            if not is_active_log_deletion_task_owner(session, task_id=task_id, claim_token=claim_token):
-                return LogDeletionBatchResult(task=None, has_more=False)
-
+            upper_bound = effective_log_deletion_upper_bound(
+                dialect_name=session.get_bind().dialect.name,
+                filter_before=filters.created_at_before,
+                cutoff_at=cutoff_at,
+                submitted_at=submitted_at,
+            )
             predicates = _build_workflow_run_predicates(
                 tenant_id=tenant_id,
                 app_id=app_id,
                 filters=filters,
-                cutoff_at=normalized_cutoff,
+                upper_bound=upper_bound,
             )
             if after_cursor is not None:
                 cursor_at, cursor_id = decode_keyset_cursor(after_cursor)
@@ -283,33 +280,24 @@ class SQLAlchemyWorkflowLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer
                 .limit(self._batch_size + 1)
             ).all()
 
-            has_more = len(rows) > self._batch_size
-            page_rows = rows[: self._batch_size]
-            page_run_ids = [row[0] for row in page_rows]
-            next_cursor = encode_keyset_cursor(page_rows[-1][1], page_rows[-1][0]) if page_rows else None
+        has_more = len(rows) > self._batch_size
+        page_rows = rows[: self._batch_size]
+        page_run_ids = [row[0] for row in page_rows]
+        next_cursor = encode_keyset_cursor(page_rows[-1][1], page_rows[-1][0]) if page_rows else None
 
-            if page_run_ids:
-                active_ids = find_active_workflow_run_ids(session, tenant_id=tenant_id, run_ids=page_run_ids)
-                shared_ids = find_shared_workflow_run_ids(session, tenant_id=tenant_id, run_ids=page_run_ids)
-                candidate_delete_ids = [
-                    run_id for run_id in page_run_ids if run_id not in active_ids and run_id not in shared_ids
-                ]
-                artifacts = collect_workflow_run_cleanup_artifacts(
-                    session, tenant_id=tenant_id, run_ids=candidate_delete_ids
-                )
-            else:
-                artifacts = collect_workflow_run_cleanup_artifacts(session, tenant_id=tenant_id, run_ids=())
-
-        # 2. Delete exclusively owned storage blobs outside DB transactions before removing DB rows.
-        if artifacts.exclusive_blob_keys:
-            delete_storage_blobs(artifacts.exclusive_blob_keys, delete_blob=self._delete_blob)
-
-        # 3. Execute cascade DB deletions + task audit counts + cursor checkpoint atomically in ONE DB transaction.
+        blob_keys_to_delete: tuple[str, ...] = ()
+        upload_ids_to_reclaim: tuple[str, ...] = ()
         retired_workspace_ids: tuple[str, ...] = ()
+
+        # 2. Single atomic DB transaction: lock the task row once (FOR UPDATE + populate_existing),
+        #    verify lease & cancel state, lock target runs, collect cleanup candidates only for
+        #    deletable runs, cascade-delete rows, and persist audit counters + cursor together.
         with self._session_factory.begin() as session:
             locked_task = lock_active_log_deletion_task_in_session(session, task_id=task_id, claim_token=claim_token)
             if locked_task is None:
                 return LogDeletionBatchResult(task=None, has_more=False)
+            if locked_task.cancel_requested:
+                return LogDeletionBatchResult(task=row_to_log_deletion_task_agg(locked_task), has_more=True)
 
             if page_run_ids:
                 existing_run_ids = list(
@@ -330,6 +318,10 @@ class SQLAlchemyWorkflowLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer
                 protected_ids = active_ids_in_tx | shared_ids_in_tx
                 deletable_run_ids = [run_id for run_id in existing_run_ids if run_id not in protected_ids]
                 skipped_count = len(protected_ids)
+
+                artifacts = collect_workflow_run_cleanup_artifacts(
+                    session, tenant_id=tenant_id, run_ids=deletable_run_ids
+                )
                 cascade = delete_workflow_runs_in_session(
                     session,
                     tenant_id=tenant_id,
@@ -337,7 +329,10 @@ class SQLAlchemyWorkflowLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer
                     run_ids=deletable_run_ids,
                 )
                 deleted_runs = cascade.deleted_runs
-                retired_workspace_ids = cascade.retired_workspace_ids
+                if deleted_runs > 0:
+                    blob_keys_to_delete = artifacts.exclusive_blob_keys
+                    upload_ids_to_reclaim = artifacts.candidate_upload_file_ids
+                    retired_workspace_ids = cascade.retired_workspace_ids
             else:
                 deleted_runs = 0
                 skipped_count = 0
@@ -352,37 +347,23 @@ class SQLAlchemyWorkflowLogDeleter(LogDeletionBatchDeleter, LogDeletionPreviewer
                 next_cursor=next_cursor,
                 now=now,
                 lease_duration=lease_duration,
+                locked_row=locked_task,
             )
             if updated_task is None:
                 session.rollback()
                 return LogDeletionBatchResult(task=None, has_more=False)
 
-        # 4. Post-commit best-effort cleanup outside DB transactions.
-        if retired_workspace_ids and self._enqueue_agent_resource_collection is not None:
-            try:
-                self._enqueue_agent_resource_collection(tenant_id=tenant_id, workspace_ids=retired_workspace_ids)
-            except Exception:
-                logger.warning(
-                    "Failed to enqueue Agent Workspace collection after workflow log deletion: tenant=%s app=%s",
-                    tenant_id,
-                    app_id,
-                    exc_info=True,
-                )
-
-        if deleted_runs > 0 and artifacts.candidate_upload_file_ids and self._upload_file_reclaimer is not None:
-            try:
-                self._upload_file_reclaimer.delete_unreferenced_files(
-                    tenant_id=tenant_id,
-                    file_ids=artifacts.candidate_upload_file_ids,
-                    delete_blob=self._delete_blob,
-                    retry_on_contention=False,
-                )
-            except Exception:
-                logger.warning(
-                    "Post-commit UploadFile reclamation deferred after workflow log deletion: tenant=%s app=%s",
-                    tenant_id,
-                    app_id,
-                    exc_info=True,
-                )
+        # 3. Post-commit external storage, workspace, and UploadFile reclamation outside DB locks.
+        if blob_keys_to_delete or upload_ids_to_reclaim or retired_workspace_ids:
+            run_post_commit_log_deletion_cleanup(
+                tenant_id=tenant_id,
+                task_id=task_id,
+                blob_keys=blob_keys_to_delete,
+                upload_file_ids=upload_ids_to_reclaim,
+                workspace_ids=retired_workspace_ids,
+                delete_blob=self._delete_blob,
+                upload_file_reclaimer=self._upload_file_reclaimer,
+                enqueue_agent_resource_collection=self._enqueue_agent_resource_collection,
+            )
 
         return LogDeletionBatchResult(task=updated_task, has_more=has_more)

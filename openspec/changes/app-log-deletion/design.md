@@ -105,7 +105,7 @@ Console exposes a dedicated toggle endpoint (mirroring `POST /console/api/apps/<
 | `lease_expires_at` | `DateTime` (`DATETIME(6)` on MySQL), nullable | DB-persisted lease deadline for stale-worker recovery |
 | `error_code` | `String(64)`, nullable | Safe machine-readable terminal error code |
 | `error_message` | `LongText`, nullable | Safe user-facing summary (no stack traces or PII) |
-| `created_at` | `DateTime`, NOT NULL | Submission timestamp (naive UTC) |
+| `created_at` | `DateTime` (`DATETIME(6)` on MySQL), NOT NULL | Submission timestamp (naive UTC with microsecond precision) |
 | `started_at` | `DateTime`, nullable | First execution claim timestamp |
 | `completed_at` | `DateTime`, nullable | Terminal timestamp |
 | `updated_at` | `DateTime`, NOT NULL | Last progress heartbeat |
@@ -132,25 +132,18 @@ Console exposes a dedicated toggle endpoint (mirroring `POST /console/api/apps/<
 
 ### 4. Hard-Deletion Scope, FK Ordering & Shared-Resource Preservation
 
-Every deleter operates in bounded chunks (e.g., 100–200 root IDs per transaction) with brief pacing between chunks to avoid long locks and replication lag. All storage deletions run **outside** open DB transactions and **before** deleting the DB metadata rows that hold the storage keys (matching `api/services/app_storage_cleanup_service.py`).
+Every deleter operates in bounded chunks (e.g., 100–200 root IDs per transaction) with brief pacing between chunks to avoid long locks and replication lag. Each batch transaction locks the task row (`FOR UPDATE` + `populate_existing=True`), verifies active `claim_token` ownership and `not cancel_requested`, deletes eligible DB rows, and persists audit counts + `last_cursor` atomically. All external storage and file reclamation I/O runs strictly **after** the DB batch commits (best-effort with warning logs, matching Dify's `UploadFileReclaimer` and app-deletion storage cleanup semantics) so rolled-back, canceled, or lost-lease batches never touch external objects. On MySQL, where source log `created_at` columns store whole-second precision (`DATETIME(0)`), both preview and execution conservatively cap live upper bounds at `floor_second(submitted_at) - 1s` so post-submission logs falling inside the submission second are never matched.
 
 #### A. Workflow App (`WorkflowLogDeleter`)
-1. Query matching `WorkflowRun.id` via the declared workflow log deletion filter criteria, constrained by `tenant_id`, `app_id`, matching live `WorkflowAppLog` entries (`created_at <= cutoff_at`), `WorkflowRun.created_at <= cutoff_at`, and excluding non-live `DEBUGGING`/`RAG_PIPELINE_*` trigger sources (so `APP_RUN`, `WEBHOOK`, `SCHEDULE`, and `PLUGIN` published runs are all covered).
-2. Partition each batch into active (`status in {SCHEDULED, RUNNING, PAUSED}`, unresumed `WorkflowPause`, or `WAITING` HITL forms) vs terminal runs:
-   - Increment `skipped_count` for active runs (never delete them).
-   - Check shared references on candidate terminal `run_ids`: exclude any `run_id` still referenced by `evaluation_run_items.workflow_run_id` or `messages.workflow_run_id` (outside the current deletion batch).
-3. **Pre-DB storage cleanup (outside DB tx)**:
-   - Delete `WorkflowPause.state_object_key` blobs for the batch's `workflow_pauses`.
-   - Collect candidate `UploadFile` IDs from `workflow_node_execution_offload.file_id` and `human_input_form_upload_files.upload_file_id` (plus any file references in node executions if tracked).
-4. **Atomic DB batch transaction**:
-   - Delete `workflow_pause_reasons`, `workflow_pauses`.
-   - Delete `human_input_form_upload_files`, `human_input_form_upload_tokens`, `human_input_form_recipients`, `human_input_form_deliveries`, `human_input_forms` (by `workflow_run_id`).
-   - Delete `hitlv2_audit_events`, `hitlv2_delivery_attempts`, `hitlv2_deliveries`, `hitlv2_recipients`, `hitlv2_forms` (by `workflow_run_id`).
-   - Delete `execution_extra_contents` (by `workflow_run_id`).
-   - Delete `external_agent_invocations`, `external_workflow_budgets`, `external_agent_file_leases` (by `workflow_run_id`).
-   - Delete `workflow_node_execution_offload`, `workflow_node_executions`, `workflow_trigger_logs`, `workflow_app_logs`, `workflow_runs`.
-5. **Post-DB shared `UploadFile` reclamation**:
-   - Pass collected candidate `UploadFile` IDs to `build_upload_file_reclaimer(session_factory=..., files=..., scan_full_chat_history=True).delete_unreferenced_files(...)`, which checks all 8 Dify domain reference queries (`knowledge`, `workflow`, `human_input`, `conversation`, `app`, `agent`, `workspace`, `external_agents`) and deletes external storage objects + `upload_files` rows **only** when zero references remain.
+1. Query matching `WorkflowRun.id` via the declared workflow log deletion filter criteria, constrained by `tenant_id`, `app_id`, matching live `WorkflowAppLog` entries (`created_at <= upper_bound`), `WorkflowRun.created_at <= upper_bound`, and excluding non-live `DEBUGGING`/`RAG_PIPELINE_*` trigger sources (so `APP_RUN`, `WEBHOOK`, `SCHEDULE`, and `PLUGIN` published runs are all covered).
+2. Inside the single atomic DB batch transaction:
+   - Lock the task row once (`FOR UPDATE` + `populate_existing=True`) and verify `claim_token` and `not cancel_requested`.
+   - Lock candidate `WorkflowRun` rows (`FOR UPDATE` + `populate_existing=True`), exclude active (`status in {SCHEDULED, RUNNING, PAUSED}`, unresumed `WorkflowPause`, or `WAITING` HITL forms) and shared (`evaluation_run_items.workflow_run_id` or `messages.workflow_run_id`) runs, incrementing `skipped_count` for protected runs.
+   - Collect exclusive storage keys (`WorkflowPause.state_object_key`, unshared temporary `ExternalAgentFileLease.storage_key`) and candidate `UploadFile` IDs for `deletable_run_ids` only.
+   - Retire `WORKFLOW_RUN`-owned `AgentWorkspace` rows and hard-delete dependent rows (`workflow_pause_reasons`, `workflow_pauses`, legacy HITL tables, HITL v2 tables, `execution_extra_contents`, `external_agent_*`, `workflow_node_execution_offload`, `workflow_node_executions`, `workflow_trigger_logs`, `workflow_app_logs`, `workflow_runs`).
+   - Atomically update task audit counters, `last_cursor`, and lease deadline on the already-locked task row.
+3. **Post-commit external storage & shared `UploadFile` reclamation (outside DB tx)**:
+   - Delete exclusive storage blobs, enqueue retired `AgentWorkspace` collection, and pass candidate `UploadFile` IDs to `build_upload_file_reclaimer(session_factory=..., files=..., scan_full_chat_history=True).delete_unreferenced_files(..., retry_on_contention=True)`, which checks all 8 Dify domain reference queries and deletes storage objects + `upload_files` rows **only** when zero references remain.
 
 #### B. Conversation / Chatflow / Completion (`ConversationLogDeleter`)
 1. Query matching `Conversation.id` via the declared conversation log deletion filter criteria, constrained by `app_id`, `Conversation.created_at <= cutoff_at`.

@@ -583,7 +583,7 @@ class LogDeletionTaskAgg:
         lease_duration: timedelta,
         next_cursor: str | None = None,
     ) -> None:
-        """Accumulate counts from one committed deletion chunk, advance the checkpoint, and renew the lease."""
+        """Accumulate counts from a committed batch, advance cursor, and renew lease."""
         current = ensure_naive_utc_datetime(now)
         self._require_active_owner(claim_token)
         if deleted_logs < 0 or deleted_rows < 0 or skipped < 0:
@@ -633,28 +633,20 @@ class LogDeletionTaskAgg:
         self.lease_expires_at = None
 
     def complete(self, *, claim_token: str, now: datetime) -> None:
-        """Mark a processing task as completed after all eligible batches finish."""
+        """Finalize a processing task after its last batch, honoring any accepted cancel request first."""
         current = ensure_naive_utc_datetime(now)
         self._require_active_owner(claim_token)
         if self.cancel_requested:
-            raise InvalidLogDeletionStateTransitionError(
-                "Cannot mark a task completed after cancellation has been requested."
-            )
+            self.finish_canceled(claim_token=claim_token, now=current)
+            return
         self.status = LogDeletionStatus.COMPLETED
         self.completed_at = current
         self.updated_at = current
         self.claim_token = None
         self.lease_expires_at = None
 
-    def finalize_after_batches(self, *, claim_token: str, now: datetime) -> None:
-        """Finalize a processing task after its last batch, honoring any late cancellation request."""
-        if self.cancel_requested:
-            self.finish_canceled(claim_token=claim_token, now=now)
-            return
-        self.complete(claim_token=claim_token, now=now)
-
     def release_for_retry(self, *, claim_token: str, now: datetime) -> None:
-        """Release the current worker lease for retry, or finalize cancellation if cancel was requested."""
+        """Release the current worker lease for retry, or finalize cancellation if requested."""
         current = ensure_naive_utc_datetime(now)
         self._require_active_owner(claim_token)
         if self.cancel_requested:
@@ -672,16 +664,15 @@ class LogDeletionTaskAgg:
         error_message: str,
         now: datetime,
     ) -> None:
-        """Transition an active task to failed with a safe diagnostic code and summary."""
+        """Terminate an active task on error or retry exhaustion, honoring any accepted cancel request first."""
         current = ensure_naive_utc_datetime(now)
         if self.status.is_terminal:
             raise InvalidLogDeletionStateTransitionError(f"Cannot fail task in terminal status '{self.status.value}'.")
         if self.status is LogDeletionStatus.PROCESSING and claim_token is not None and self.claim_token != claim_token:
             raise InvalidLogDeletionStateTransitionError("Worker does not own the active claim lease.")
         if self.cancel_requested:
-            raise InvalidLogDeletionStateTransitionError(
-                "Cannot mark a task failed after cancellation has been requested."
-            )
+            self.finish_canceled(claim_token=claim_token, now=current)
+            return
         self.status = LogDeletionStatus.FAILED
         self.error_code = error_code[:64]
         self.error_message = error_message[:MAX_LOG_DELETION_ERROR_MESSAGE_LENGTH]
@@ -689,25 +680,6 @@ class LogDeletionTaskAgg:
         self.updated_at = current
         self.claim_token = None
         self.lease_expires_at = None
-
-    def finalize_after_failure(
-        self,
-        *,
-        claim_token: str | None,
-        error_code: str,
-        error_message: str,
-        now: datetime,
-    ) -> None:
-        """Terminate an active task on error or retry exhaustion, honoring any accepted cancel request first."""
-        if self.cancel_requested:
-            self.finish_canceled(claim_token=claim_token, now=now)
-            return
-        self.fail(
-            claim_token=claim_token,
-            error_code=error_code,
-            error_message=error_message,
-            now=now,
-        )
 
     def _require_active_owner(self, claim_token: str) -> None:
         if self.status is not LogDeletionStatus.PROCESSING:

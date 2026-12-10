@@ -163,36 +163,38 @@ def test_claim_progress_cancel_and_max_attempts_exhaustion(
     assert canceling.cancel_requested is True
 
     # Progress update sees cancel_requested=True and rejects wrong lease.
-    assert (
-        repo.record_batch_progress(
+    with sqlite_session_factory.begin() as session:
+        assert (
+            record_log_deletion_batch_progress_in_session(
+                session,
+                task_id=conv_task.id,
+                claim_token="wrong-lease",
+                deleted_logs=2,
+                deleted_rows=6,
+                skipped=0,
+                now=t0 + timedelta(seconds=12),
+                lease_duration=timedelta(seconds=30),
+            )
+            is None
+        )
+        refreshed = record_log_deletion_batch_progress_in_session(
+            session,
             task_id=conv_task.id,
-            claim_token="wrong-lease",
+            claim_token="lease-a",
             deleted_logs=2,
             deleted_rows=6,
-            skipped=0,
+            skipped=1,
+            next_cursor="2026-05-01T00:00:00|conv-2",
             now=t0 + timedelta(seconds=12),
             lease_duration=timedelta(seconds=30),
         )
-        is None
-    )
-    refreshed = repo.record_batch_progress(
-        task_id=conv_task.id,
-        claim_token="lease-a",
-        deleted_logs=2,
-        deleted_rows=6,
-        skipped=1,
-        next_cursor="2026-05-01T00:00:00|conv-2",
-        now=t0 + timedelta(seconds=12),
-        lease_duration=timedelta(seconds=30),
-    )
     assert refreshed is not None
     assert refreshed.cancel_requested is True
     assert refreshed.last_cursor == "2026-05-01T00:00:00|conv-2"
     assert (refreshed.deleted_log_count, refreshed.deleted_row_count, refreshed.skipped_count) == (2, 6, 1)
 
-    # Calling complete() while cancel_requested=True is rejected; finalize_after_batches transitions to CANCELED.
-    assert repo.complete(task_id=conv_task.id, claim_token="lease-a", now=t0 + timedelta(seconds=13)) is None
-    finished = repo.finalize_after_batches(task_id=conv_task.id, claim_token="lease-a", now=t0 + timedelta(seconds=13))
+    # Calling complete() while cancel_requested=True atomically transitions to CANCELED.
+    finished = repo.complete(task_id=conv_task.id, claim_token="lease-a", now=t0 + timedelta(seconds=13))
     assert finished is not None
     assert finished.status is LogDeletionStatus.CANCELED
 
@@ -413,19 +415,21 @@ def test_in_session_progress_refreshes_stale_identity_map_after_lease_takeover(
             max_attempts=3,
         )
         assert reclaimed is not None
-        assert (
-            repo.record_batch_progress(
-                task_id=task.id,
-                claim_token="new-worker",
-                deleted_logs=5,
-                deleted_rows=10,
-                skipped=1,
-                next_cursor="c-new",
-                now=t0 + timedelta(seconds=50),
-                lease_duration=timedelta(seconds=60),
+        with sqlite_session_factory.begin() as worker_session:
+            assert (
+                record_log_deletion_batch_progress_in_session(
+                    worker_session,
+                    task_id=task.id,
+                    claim_token="new-worker",
+                    deleted_logs=5,
+                    deleted_rows=10,
+                    skipped=1,
+                    next_cursor="c-new",
+                    now=t0 + timedelta(seconds=50),
+                    lease_duration=timedelta(seconds=60),
+                )
+                is not None
             )
-            is not None
-        )
 
         # Even in the session with the stale cached ORM row, populate_existing=True reloads
         # the new claim token and rejects the stale worker so its batch rolls back cleanly.
@@ -456,7 +460,7 @@ def test_failure_and_exhaustion_paths_prioritize_persisted_cancel_request(
     repo = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
     t0 = datetime(2026, 6, 1, 10, 0, 0)
 
-    # 1. Explicit fail() is refused while cancel_requested=True; finalize_after_failure marks CANCELED.
+    # 1. fail() while cancel_requested=True atomically marks CANCELED and preserves counts.
     task1 = repo.create(_make_workflow_task(app_id=_APP_ID, now=t0))
     assert (
         repo.claim_next_for_task(
@@ -470,28 +474,20 @@ def test_failure_and_exhaustion_paths_prioritize_persisted_cancel_request(
         )
         is not None
     )
-    repo.record_batch_progress(
-        task_id=task1.id,
-        claim_token="l1",
-        deleted_logs=4,
-        deleted_rows=4,
-        skipped=0,
-        next_cursor="c-1",
-        now=t0 + timedelta(seconds=2),
-        lease_duration=timedelta(seconds=30),
-    )
-    repo.request_cancel(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task1.id, now=t0 + timedelta(seconds=3))
-    assert (
-        repo.fail(
+    with sqlite_session_factory.begin() as session:
+        record_log_deletion_batch_progress_in_session(
+            session,
             task_id=task1.id,
             claim_token="l1",
-            error_code="boom",
-            error_message="boom",
-            now=t0 + timedelta(seconds=4),
+            deleted_logs=4,
+            deleted_rows=4,
+            skipped=0,
+            next_cursor="c-1",
+            now=t0 + timedelta(seconds=2),
+            lease_duration=timedelta(seconds=30),
         )
-        is None
-    )
-    canceled1 = repo.finalize_after_failure(
+    repo.request_cancel(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task1.id, now=t0 + timedelta(seconds=3))
+    canceled1 = repo.fail(
         task_id=task1.id,
         claim_token="l1",
         error_code="boom",

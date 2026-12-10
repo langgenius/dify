@@ -104,7 +104,7 @@ class LogDeletionTaskService:
             raise LogDeletionExecutorNotConfiguredError(
                 f"No log deletion previewer is configured for '{log_kind.value}'."
             )
-        return previewer.preview(tenant_id=tenant_id, app_id=app_id, filters=filters)
+        return previewer.preview(tenant_id=tenant_id, app_id=app_id, filters=filters, now=self._clock())
 
     def create_task(self, command: CreateLogDeletionTaskCommand) -> LogDeletionTaskRecord:
         """Persist a pending deletion task, enqueue it in the workspace FIFO, and wake the head."""
@@ -216,7 +216,7 @@ class LogDeletionTaskService:
 
         deleter = self._deleters.get(claimed.log_kind)
         if deleter is None:
-            terminal = self._store.finalize_after_failure(
+            terminal = self._store.fail(
                 task_id=claimed.id,
                 claim_token=claim_token,
                 error_code="executor_not_configured",
@@ -256,6 +256,7 @@ class LogDeletionTaskService:
                     app_id=current.app_id,
                     filters=current.filters,
                     cutoff_at=current.cutoff_at,
+                    submitted_at=current.created_at,
                     after_cursor=current.last_cursor,
                     now=self._clock(),
                     lease_duration=self._lease_duration,
@@ -285,7 +286,7 @@ class LogDeletionTaskService:
                 if self._pace_between_batches is not None:
                     self._pace_between_batches()
 
-            terminal = self._store.finalize_after_batches(
+            terminal = self._store.complete(
                 task_id=current.id,
                 claim_token=claim_token,
                 now=self._clock(),
@@ -316,7 +317,7 @@ class LogDeletionTaskService:
                         return task_record_from_agg(released)
                     self._release_dispatch_lease_and_redrive(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
                 return None
-            terminal = self._store.finalize_after_failure(
+            terminal = self._store.fail(
                 task_id=current.id,
                 claim_token=claim_token,
                 error_code=exc.error_code,
@@ -334,7 +335,7 @@ class LogDeletionTaskService:
                 app_id,
                 task_id,
             )
-            terminal = self._store.finalize_after_failure(
+            terminal = self._store.fail(
                 task_id=current.id,
                 claim_token=claim_token,
                 error_code="log_deletion_execution_failed",

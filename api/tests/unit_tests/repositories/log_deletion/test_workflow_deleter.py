@@ -104,6 +104,7 @@ from repositories.human_input_v2.delivery_repository import (
 from repositories.log_deletion import (
     SQLAlchemyLogDeletionTaskRepository,
     SQLAlchemyWorkflowLogDeleter,
+    effective_log_deletion_upper_bound,
 )
 from services.file_adapters import build_upload_file_reclaimer
 from services.log_deletion import (
@@ -961,19 +962,26 @@ def test_workflow_filters_cutoff_active_skipping_shared_runs_and_exact_session_i
     assert paused_key in blob_store.blobs
 
 
-def test_workflow_deletion_retries_storage_failure_idempotently_and_rolls_back_on_lease_loss(
+def test_workflow_deletion_handles_post_commit_cleanup_errors_and_protects_blobs_on_lease_loss_or_cancel(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     t0 = datetime(2026, 5, 10, 12, 0, 0)
     blob_store = _InMemoryBlobStore()
+    collector = _RecordingWorkspaceCollector()
 
     with sqlite_session_factory.begin() as session:
-        run_1 = _seed_workflow_run(session, created_at=t0)
+        upload = _seed_upload_file(session, blob_store, key="upload_files/post-commit-reclaim.txt")
+        run_1 = _seed_workflow_run(
+            session,
+            created_at=t0,
+            inputs=json.dumps({"doc": {"transfer_method": "local_file", "upload_file_id": upload.id}}),
+        )
         run_2 = _seed_workflow_run(session, created_at=t0 + timedelta(seconds=1))
         pause_key_1 = "workflow_pauses/run-1.bin"
         pause_key_2 = "workflow_pauses/run-2.bin"
         blob_store.blobs.update({pause_key_1, pause_key_2})
-        blob_store.fail_once_keys.add(pause_key_2)
+        # Failing blob delete on batch 1 must not abort batch 1's upload reclamation or batch 2.
+        blob_store.fail_once_keys.add(pause_key_1)
         session.add_all(
             [
                 WorkflowPause(
@@ -990,12 +998,29 @@ def test_workflow_deletion_retries_storage_failure_idempotently_and_rolls_back_o
                 ),
             ]
         )
-        run_1_id, run_2_id = run_1.id, run_2.id
+        ws = AgentWorkspace(
+            tenant_id=_TENANT_ID,
+            app_id=_APP_ID,
+            owner_type=AgentWorkspaceOwnerType.WORKFLOW_RUN,
+            owner_id=run_1.id,
+            owner_scope_key="root",
+            backend_workspace_ref="sandbox-post-commit-ws",
+        )
+        session.add(ws)
+        session.flush()
+        upload_id, run_1_id, run_2_id, ws_id = upload.id, run_1.id, run_2.id, ws.id
 
     clock = _SteppingClock(t0 + timedelta(minutes=5))
+    reclaimer = build_upload_file_reclaimer(
+        session_factory=sqlite_session_factory,
+        files=UploadFileRepository(session_factory=sqlite_session_factory),
+        scan_full_chat_history=True,
+    )
     deleter = SQLAlchemyWorkflowLogDeleter(
         session_factory=sqlite_session_factory,
         delete_blob=blob_store.delete,
+        upload_file_reclaimer=reclaimer,
+        enqueue_agent_resource_collection=collector,
         batch_size=1,
     )
     store = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
@@ -1024,25 +1049,35 @@ def test_workflow_deletion_retries_storage_failure_idempotently_and_rolls_back_o
         )
     )
 
-    # Attempt 1 deletes batch 1 (run_1), then hits transient storage error on batch 2 (run_2) before DB tx.
-    assert service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task.task_id) is None
-    with sqlite_session_factory() as session:
-        assert session.get(WorkflowRun, run_1_id) is None
-        assert session.get(WorkflowRun, run_2_id) is not None
-
-    # Attempt 2 resumes from persisted cursor and deletes batch 2 cleanly with exact total counts.
+    # Best-effort post-commit blob failure on batch 1 logs warning, still reclaims upload + workspace,
+    # and lets batch 2 proceed cleanly to COMPLETED with exact counts.
     completed = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task.task_id)
     assert completed is not None
     assert completed.status is LogDeletionStatus.COMPLETED
-    assert completed.attempt == 2
+    assert completed.attempt == 1
     assert (completed.deleted_log_count, completed.deleted_row_count, completed.skipped_count) == (2, 2, 0)
+    assert pause_key_2 in blob_store.deleted
+    assert "upload_files/post-commit-reclaim.txt" in blob_store.deleted
+    assert collector.collected == [(_TENANT_ID, (ws_id,))]
     with sqlite_session_factory() as session:
+        assert session.get(WorkflowRun, run_1_id) is None
         assert session.get(WorkflowRun, run_2_id) is None
+        assert session.get(UploadFile, upload_id) is None
 
-    # Stale worker invoking delete_next_batch directly with a wrong claim token deletes zero rows.
+    # Stale worker invoking delete_next_batch with wrong claim token deletes ZERO rows AND ZERO blobs.
     with sqlite_session_factory.begin() as session:
         run_3 = _seed_workflow_run(session, created_at=t0 + timedelta(seconds=2))
         run_3_id = run_3.id
+        pause_key_3 = "workflow_pauses/run-3-must-survive.bin"
+        blob_store.blobs.add(pause_key_3)
+        session.add(
+            WorkflowPause(
+                workflow_id=_WORKFLOW_ID,
+                workflow_run_id=run_3.id,
+                state_object_key=pause_key_3,
+                resumed_at=t0 + timedelta(seconds=5),
+            )
+        )
     task2 = service.create_task(
         CreateLogDeletionTaskCommand(
             tenant_id=_TENANT_ID,
@@ -1071,11 +1106,33 @@ def test_workflow_deletion_retries_storage_failure_idempotently_and_rolls_back_o
         app_id=_APP_ID,
         filters=filters,
         cutoff_at=claimed.cutoff_at,
+        submitted_at=claimed.created_at,
         after_cursor=None,
         now=clock(),
         lease_duration=timedelta(seconds=60),
     )
     assert stale_result.task is None
+    assert pause_key_3 in blob_store.blobs
+    with sqlite_session_factory() as session:
+        assert session.get(WorkflowRun, run_3_id) is not None
+
+    # If cancel_requested is set before delete_next_batch locks the row, ZERO rows AND ZERO blobs are deleted.
+    store.request_cancel(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task2.task_id, now=clock())
+    canceled_batch = deleter.delete_next_batch(
+        task_id=task2.task_id,
+        claim_token="real-worker",
+        tenant_id=_TENANT_ID,
+        app_id=_APP_ID,
+        filters=filters,
+        cutoff_at=claimed.cutoff_at,
+        submitted_at=claimed.created_at,
+        after_cursor=None,
+        now=clock(),
+        lease_duration=timedelta(seconds=60),
+    )
+    assert canceled_batch.task is not None
+    assert canceled_batch.task.cancel_requested is True
+    assert pause_key_3 in blob_store.blobs
     with sqlite_session_factory() as session:
         assert session.get(WorkflowRun, run_3_id) is not None
 
@@ -1100,9 +1157,111 @@ def test_workflow_preview_returns_null_counts_when_query_budget_times_out(
             created_at_before=datetime(2026, 6, 1, 0, 0, 0),
             status=None,
         ),
+        now=datetime(2026, 6, 1, 12, 0, 0),
     )
     assert result.log_count is None
     assert result.row_count is None
+
+
+def test_mysql_upper_bound_conservatively_excludes_submission_second_in_preview_and_execution(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Direct rule checks across PostgreSQL, SQLite, and MySQL.
+    submitted = datetime(2026, 6, 1, 10, 0, 5, 300000)
+    live_end = datetime(2026, 6, 1, 12, 0, 0)
+    historical_end = datetime(2026, 5, 31, 23, 59, 59)
+
+    assert (
+        effective_log_deletion_upper_bound(
+            dialect_name="postgresql", filter_before=live_end, cutoff_at=submitted, submitted_at=submitted
+        )
+        == submitted
+    )
+    assert effective_log_deletion_upper_bound(
+        dialect_name="mysql", filter_before=live_end, cutoff_at=submitted, submitted_at=submitted
+    ) == datetime(2026, 6, 1, 10, 0, 4)
+    assert (
+        effective_log_deletion_upper_bound(
+            dialect_name="mysql", filter_before=historical_end, cutoff_at=historical_end, submitted_at=submitted
+        )
+        == historical_end
+    )
+
+    # End-to-end check: simulate MySQL dialect in WorkflowLogDeleter so both preview and deletion
+    # exclude a log whose whole-second created_at lands in the submission second (10:00:05).
+    from repositories.log_deletion import workflow_deleter as workflow_deleter_module
+
+    def _mysql_upper_bound(
+        *,
+        dialect_name: str,
+        filter_before: datetime,
+        cutoff_at: datetime,
+        submitted_at: datetime,
+    ) -> datetime:
+        del dialect_name
+        return effective_log_deletion_upper_bound(
+            dialect_name="mysql",
+            filter_before=filter_before,
+            cutoff_at=cutoff_at,
+            submitted_at=submitted_at,
+        )
+
+    monkeypatch.setattr(workflow_deleter_module, "effective_log_deletion_upper_bound", _mysql_upper_bound)
+
+    with sqlite_session_factory.begin() as session:
+        run_before = _seed_workflow_run(session, created_at=datetime(2026, 6, 1, 10, 0, 4))
+        run_same_second = _seed_workflow_run(session, created_at=datetime(2026, 6, 1, 10, 0, 5))
+        before_id, same_second_id = run_before.id, run_same_second.id
+
+    clock = _SteppingClock(submitted)
+    deleter = SQLAlchemyWorkflowLogDeleter(
+        session_factory=sqlite_session_factory,
+        delete_blob=lambda _key: None,
+    )
+    store = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
+    service = LogDeletionTaskService(
+        store=store,
+        queue=_InMemoryWorkspaceQueue(),
+        dispatcher=_RecordingDispatcher(),
+        deleters={LogDeletionKind.WORKFLOW: deleter},
+        previewers={LogDeletionKind.WORKFLOW: deleter},
+        clock=clock,
+    )
+    filters = WorkflowLogDeletionFilters(
+        created_at_after=datetime(2026, 6, 1, 10, 0, 0),
+        created_at_before=live_end,
+        status=WorkflowTerminalStatus.SUCCEEDED,
+    )
+
+    preview = service.preview_logs(
+        tenant_id=_TENANT_ID,
+        app_id=_APP_ID,
+        app_mode="workflow",
+        log_kind=LogDeletionKind.WORKFLOW,
+        filters=filters,
+    )
+    assert preview.log_count == 1
+
+    task = service.create_task(
+        CreateLogDeletionTaskCommand(
+            tenant_id=_TENANT_ID,
+            app_id=_APP_ID,
+            app_mode="workflow",
+            log_kind=LogDeletionKind.WORKFLOW,
+            actor_type=LogDeletionActorType.SERVICE_API_TOKEN,
+            requested_by=_ACCOUNT_ID,
+            filters=filters,
+        )
+    )
+    completed = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task.task_id)
+    assert completed is not None
+    assert completed.status is LogDeletionStatus.COMPLETED
+    assert completed.deleted_log_count == 1
+
+    with sqlite_session_factory() as session:
+        assert session.get(WorkflowRun, before_id) is None
+        assert session.get(WorkflowRun, same_second_id) is not None
 
 
 def test_workflow_deletion_handles_tied_timestamps_and_halts_on_mid_run_cancel(

@@ -23,7 +23,10 @@ from domain.log_deletion import (
     WorkflowTerminalStatus,
 )
 from extensions.ext_redis import RedisClientWrapper
-from repositories.log_deletion import SQLAlchemyLogDeletionTaskRepository
+from repositories.log_deletion import (
+    SQLAlchemyLogDeletionTaskRepository,
+    record_log_deletion_batch_progress_in_session,
+)
 from services.log_deletion import (
     CreateLogDeletionTaskCommand,
     LogDeletionBatchResult,
@@ -120,7 +123,7 @@ class _RecordingDispatcher:
 
 @dataclass
 class _ScriptedDeleter:
-    store: SQLAlchemyLogDeletionTaskRepository
+    session_factory: sessionmaker[Session]
     steps: list[_BatchSpec | Exception | Callable[[str, str, str | None], _BatchSpec]]
     cursors_seen: list[str | None] = field(default_factory=list)
     cutoffs_seen: list[datetime] = field(default_factory=list)
@@ -134,11 +137,12 @@ class _ScriptedDeleter:
         app_id: str,
         filters: LogDeletionFilters,
         cutoff_at: datetime,
+        submitted_at: datetime,
         after_cursor: str | None,
         now: datetime,
         lease_duration: timedelta,
     ) -> LogDeletionBatchResult:
-        del tenant_id, app_id, filters
+        del tenant_id, app_id, filters, submitted_at
         self.cursors_seen.append(after_cursor)
         self.cutoffs_seen.append(cutoff_at)
         assert self.steps, "Scripted deleter received more batch calls than expected"
@@ -148,16 +152,18 @@ class _ScriptedDeleter:
         spec = step(task_id, claim_token, after_cursor) if callable(step) else step
         if spec.on_before_commit is not None:
             spec.on_before_commit(after_cursor)
-        updated = self.store.record_batch_progress(
-            task_id=task_id,
-            claim_token=claim_token,
-            deleted_logs=spec.deleted_logs,
-            deleted_rows=spec.deleted_rows,
-            skipped=spec.skipped,
-            next_cursor=spec.next_cursor,
-            now=now,
-            lease_duration=lease_duration,
-        )
+        with self.session_factory.begin() as session:
+            updated = record_log_deletion_batch_progress_in_session(
+                session,
+                task_id=task_id,
+                claim_token=claim_token,
+                deleted_logs=spec.deleted_logs,
+                deleted_rows=spec.deleted_rows,
+                skipped=spec.skipped,
+                next_cursor=spec.next_cursor,
+                now=now,
+                lease_duration=lease_duration,
+            )
         if updated is not None and spec.on_after_commit is not None:
             spec.on_after_commit(after_cursor)
         return LogDeletionBatchResult(task=updated, has_more=spec.has_more)
@@ -188,7 +194,7 @@ def test_workspace_fifo_serialization_chunk_cursor_and_pacing(
     dispatcher = _RecordingDispatcher()
     pacing_calls: list[int] = []
     deleter = _ScriptedDeleter(
-        store=store,
+        session_factory=sqlite_session_factory,
         steps=[
             _BatchSpec(deleted_logs=10, deleted_rows=10, skipped=1, has_more=True, next_cursor="c-1"),
             _BatchSpec(deleted_logs=5, deleted_rows=5, skipped=2, has_more=False, next_cursor="c-2"),
@@ -250,7 +256,7 @@ def test_cancel_pending_wakes_next_and_cancel_processing_stops_between_batches(
         return _BatchSpec(deleted_logs=7, deleted_rows=7, skipped=0, has_more=True, next_cursor="c-next")
 
     deleter = _ScriptedDeleter(
-        store=store,
+        session_factory=sqlite_session_factory,
         steps=[
             _batch_one_then_cancel,
             # Batch 2 should never be called once cancellation is observed after batch 1.
@@ -298,7 +304,7 @@ def test_retryable_errors_retry_up_to_max_attempts_and_fatal_errors_fail_safely(
     queue = _InMemoryWorkspaceQueue()
     dispatcher = _RecordingDispatcher()
     deleter = _ScriptedDeleter(
-        store=store,
+        session_factory=sqlite_session_factory,
         steps=[
             LogDeletionRetryableError("temporary storage timeout", error_code="storage_timeout"),
             _BatchSpec(deleted_logs=3, deleted_rows=3, skipped=0, has_more=False, next_cursor="c-done"),
@@ -424,7 +430,7 @@ def test_cancel_during_pacing_stops_before_next_batch_and_late_cancel_never_mark
         service.cancel_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=active_task_id[0])
 
     deleter = _ScriptedDeleter(
-        store=store,
+        session_factory=sqlite_session_factory,
         steps=[
             _BatchSpec(deleted_logs=5, deleted_rows=5, skipped=1, has_more=True, next_cursor="c-1"),
             # Must NOT execute once cancellation arrives during pacing before batch 2.
@@ -455,7 +461,7 @@ def test_cancel_during_pacing_stops_before_next_batch_and_late_cancel_never_mark
         service_late.cancel_task(tenant_id=_TENANT_ID, app_id=_APP_2, task_id=task_late.task_id)
 
     late_deleter = _ScriptedDeleter(
-        store=store,
+        session_factory=sqlite_session_factory,
         steps=[
             _BatchSpec(
                 deleted_logs=3,
@@ -488,7 +494,7 @@ def test_retry_resumes_from_persisted_cursor_without_recounting_skipped_rows(
     queue = _InMemoryWorkspaceQueue()
     dispatcher = _RecordingDispatcher()
     deleter = _ScriptedDeleter(
-        store=store,
+        session_factory=sqlite_session_factory,
         steps=[
             _BatchSpec(deleted_logs=10, deleted_rows=10, skipped=2, has_more=True, next_cursor="2026-05-01|id-10"),
             LogDeletionRetryableError("transient db blip", error_code="db_retry"),
@@ -539,7 +545,7 @@ def test_stale_worker_losing_lease_does_not_release_reclaimed_queue_or_wake_next
         assert reclaimed is not None
         raise RuntimeError("stale worker boom")
 
-    deleter = _ScriptedDeleter(store=store, steps=[_takeover_then_raise])
+    deleter = _ScriptedDeleter(session_factory=sqlite_session_factory, steps=[_takeover_then_raise])
     service = LogDeletionTaskService(
         store=store,
         queue=queue,
@@ -583,16 +589,18 @@ def test_recovery_sweep_does_not_fail_task_renewed_after_initial_scan(
             for row in rows:
                 if row.claim_token is not None:
                     # Live worker renews its lease right after the recovery scan finishes.
-                    super().record_batch_progress(
-                        task_id=row.id,
-                        claim_token=row.claim_token,
-                        deleted_logs=1,
-                        deleted_rows=1,
-                        skipped=0,
-                        next_cursor="c-renewed",
-                        now=now,
-                        lease_duration=timedelta(seconds=120),
-                    )
+                    with sqlite_session_factory.begin() as session:
+                        record_log_deletion_batch_progress_in_session(
+                            session,
+                            task_id=row.id,
+                            claim_token=row.claim_token,
+                            deleted_logs=1,
+                            deleted_rows=1,
+                            skipped=0,
+                            next_cursor="c-renewed",
+                            now=now,
+                            lease_duration=timedelta(seconds=120),
+                        )
             return rows
 
     store = _RenewingScanStore(session_factory=sqlite_session_factory)
@@ -643,7 +651,7 @@ def test_exception_retry_and_recovery_exhaustion_honor_accepted_cancel_request(
         raise LogDeletionRetryableError("transient timeout", error_code="storage_timeout")
 
     deleter = _ScriptedDeleter(
-        store=store,
+        session_factory=sqlite_session_factory,
         steps=[
             _BatchSpec(deleted_logs=4, deleted_rows=4, skipped=0, has_more=True, next_cursor="c-1"),
             _cancel_then_retryable,
@@ -673,7 +681,7 @@ def test_exception_retry_and_recovery_exhaustion_honor_accepted_cancel_request(
         raise RuntimeError("unexpected storage crash")
 
     fatal_deleter = _ScriptedDeleter(
-        store=store,
+        session_factory=sqlite_session_factory,
         steps=[
             _BatchSpec(deleted_logs=6, deleted_rows=6, skipped=1, has_more=True, next_cursor="c-2"),
             _cancel_then_fatal,
@@ -707,16 +715,18 @@ def test_exception_retry_and_recovery_exhaustion_honor_accepted_cancel_request(
         )
         is not None
     )
-    store.record_batch_progress(
-        task_id=task_expired.task_id,
-        claim_token="crashed-worker",
-        deleted_logs=3,
-        deleted_rows=3,
-        skipped=0,
-        next_cursor="c-3",
-        now=clock(),
-        lease_duration=timedelta(seconds=30),
-    )
+    with sqlite_session_factory.begin() as session:
+        record_log_deletion_batch_progress_in_session(
+            session,
+            task_id=task_expired.task_id,
+            claim_token="crashed-worker",
+            deleted_logs=3,
+            deleted_rows=3,
+            skipped=0,
+            next_cursor="c-3",
+            now=clock(),
+            lease_duration=timedelta(seconds=30),
+        )
     service_fatal.cancel_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task_expired.task_id)
     clock.advance(45)
     assert service_fatal.recover_stalled_tasks(limit=10) == 1

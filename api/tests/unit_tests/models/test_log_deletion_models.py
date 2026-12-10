@@ -115,6 +115,9 @@ def test_dialect_ddl_emits_partial_unique_index_only_on_postgresql_and_sqlite() 
     mysql_table_ddl = next(stmt for stmt in mysql_ddl if "CREATE TABLE" in stmt.upper())
     assert "cutoff_at DATETIME(6) NOT NULL" in mysql_table_ddl
     assert "lease_expires_at DATETIME(6)" in mysql_table_ddl
+    assert "created_at DATETIME(6) NOT NULL" in mysql_table_ddl
+    # MySQL rejects DATETIME(6) paired with fsp=0 CURRENT_TIMESTAMP defaults.
+    assert "created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP," not in mysql_table_ddl
     assert "last_cursor VARCHAR(255)" in mysql_table_ddl
 
 

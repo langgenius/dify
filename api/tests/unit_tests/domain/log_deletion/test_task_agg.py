@@ -289,23 +289,13 @@ def test_task_cancel_pending_processing_and_terminal() -> None:
     assert processing.status == LogDeletionStatus.PROCESSING
     assert processing.cancel_requested is True
 
-    # A cancel-requested task must not be marked completed or failed; finalize helpers honor cancellation.
-    with pytest.raises(InvalidLogDeletionStateTransitionError):
-        processing.complete(claim_token="lease-1", now=t0 + timedelta(seconds=4))
-    with pytest.raises(InvalidLogDeletionStateTransitionError):
-        processing.fail(
-            claim_token="lease-1",
-            error_code="boom",
-            error_message="boom",
-            now=t0 + timedelta(seconds=4),
-        )
-
-    processing.finalize_after_batches(claim_token="lease-1", now=t0 + timedelta(seconds=4))
+    # Completing a cancel-requested task transitions atomically to CANCELED rather than COMPLETED.
+    processing.complete(claim_token="lease-1", now=t0 + timedelta(seconds=4))
     assert processing.status == LogDeletionStatus.CANCELED
     assert processing.deleted_log_count == 3
     assert processing.completed_at == t0 + timedelta(seconds=4)
 
-    # Error / exhaustion finalization and release_for_retry also honor an accepted cancel request.
+    # Failing / exhaustion finalization and release_for_retry also honor an accepted cancel request.
     failing_after_cancel = _make_pending_task(now=t0)
     failing_after_cancel.claim(
         claim_token="lease-1", now=t0 + timedelta(seconds=1), lease_duration=timedelta(seconds=60), max_attempts=3
@@ -319,7 +309,7 @@ def test_task_cancel_pending_processing_and_terminal() -> None:
         lease_duration=timedelta(seconds=60),
     )
     failing_after_cancel.request_cancel(now=t0 + timedelta(seconds=3))
-    failing_after_cancel.finalize_after_failure(
+    failing_after_cancel.fail(
         claim_token=None,
         error_code="max_attempts_exceeded",
         error_message="exhausted",

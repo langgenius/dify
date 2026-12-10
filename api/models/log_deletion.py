@@ -11,6 +11,8 @@ from sqlalchemy import event, func
 from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, mapped_column
 
+from libs.datetime_utils import naive_utc_now
+
 from .base import TypeBase
 from .types import AdjustedJSON, LongText, StringUUID
 
@@ -70,7 +72,7 @@ class AppLogDeletionTask(TypeBase):
     error_code: Mapped[str | None] = mapped_column(sa.String(64), nullable=True, default=None)
     error_message: Mapped[str | None] = mapped_column(LongText, nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(
-        sa.DateTime, nullable=False, server_default=func.current_timestamp(), init=False
+        _PRECISE_DATETIME, nullable=False, default_factory=naive_utc_now, init=False
     )
     started_at: Mapped[datetime | None] = mapped_column(sa.DateTime, nullable=True, default=None)
     completed_at: Mapped[datetime | None] = mapped_column(sa.DateTime, nullable=True, default=None)
