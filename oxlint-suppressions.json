@@ -2554,9 +2554,6 @@
   "web/app/components/header/account-menu/compliance.tsx": {
     "eslint-react/use-state": {
       "count": 2
-    },
-    "typescript/no-floating-promises": {
-      "count": 2
     }
   },
   "web/app/components/header/account-menu/index.tsx": {
@@ -2851,11 +2848,6 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/update-setting-dialog-form.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 2
-    }
-  },
   "web/app/components/header/account-setting/workflow-log-archives-page/index.tsx": {
     "eslint-react/use-state": {
       "count": 1
@@ -2901,11 +2893,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/main-nav/components/help-menu.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 2
     }
   },
   "web/app/components/main-nav/components/workspace-card.tsx": {
@@ -3460,9 +3447,6 @@
     "eslint-react/use-state": {
       "count": 1
     },
-    "typescript/no-floating-promises": {
-      "count": 2
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -3771,9 +3755,6 @@
     "typescript/no-explicit-any": {
       "count": 2
     },
-    "typescript/no-floating-promises": {
-      "count": 2
-    },
     "typescript/no-misused-promises": {
       "count": 2
     }
@@ -4005,11 +3986,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/collaboration/hooks/use-collaboration.ts": {
-    "typescript/no-floating-promises": {
-      "count": 2
-    }
-  },
   "web/app/components/workflow/comment/__tests__/workflow-comment-layer-replies.browser.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
@@ -4026,9 +4002,6 @@
   "web/app/components/workflow/comment/mention-input.tsx": {
     "react/refs": {
       "count": 3
-    },
-    "typescript/no-floating-promises": {
-      "count": 2
     },
     "typescript/no-misused-promises": {
       "count": 2
@@ -4083,9 +4056,6 @@
     }
   },
   "web/app/components/workflow/header/header-in-restoring.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 2
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }

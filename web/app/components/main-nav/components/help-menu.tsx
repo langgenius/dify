@@ -136,11 +136,11 @@ const HelpMenu = ({ triggerIcon, triggerClassName, triggerRef, triggerSize }: He
 
     if (checked) {
       setStepByStepTourChecklistMinimized(false)
-      enableStepByStepTour({
+      void enableStepByStepTour({
         onSuccess: trackVisibilityToggled,
       })
     } else {
-      disableStepByStepTour({
+      void disableStepByStepTour({
         onSuccess: trackVisibilityToggled,
       })
     }

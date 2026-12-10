@@ -135,7 +135,7 @@ const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
       handleRefreshWorkflowDraft()
       toast.success(t(($) => $['versionHistory.action.restoreSuccess'], { ns: 'workflowHistory' }))
       deleteAllInspectVars()
-      invalidAllLastRun()
+      void invalidAllLastRun()
       await emitRestoreComplete(true)
       await emitWorkflowUpdate()
     } catch (error) {
@@ -147,7 +147,7 @@ const HeaderInRestoring = ({ onRestoreSettled }: HeaderInRestoringProps) => {
       )
       await emitRestoreComplete(false, 'restore failed')
     } finally {
-      resetWorkflowVersionHistory()
+      void resetWorkflowVersionHistory()
       onRestoreSettled?.()
     }
   }, [

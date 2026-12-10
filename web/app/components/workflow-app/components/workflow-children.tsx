@@ -151,9 +151,9 @@ const WorkflowChildren = () => {
       setHasSelectedStartNode?.(true)
       setShouldAutoOpenStartNodeSelector?.(true)
 
-      handleSyncWorkflowDraft(true, false, {
+      void handleSyncWorkflowDraft(true, false, {
         onSuccess: () => {
-          autoGenerateWebhookUrl(newNode.id)
+          void autoGenerateWebhookUrl(newNode.id)
         },
         onError: () => {
           console.error('Failed to save node to draft')

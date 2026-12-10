@@ -153,8 +153,8 @@ function ComplianceDocRowItem({ icon, label, docName }: ComplianceDocRowItemProp
       return
     }
 
-    if (isFreePlan) setPricing('open')
-    else setSettingsDestination('billing')
+    if (isFreePlan) void setPricing('open')
+    else void setSettingsDestination('billing')
   }, [
     docName,
     downloadCompliance,

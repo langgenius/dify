@@ -161,7 +161,7 @@ export function Popup({
               },
             )
             workflowStore.getState().setPublishedAt(res.created_at)
-            mutateDatasetRes?.()
+            void mutateDatasetRes?.()
           }
         }
       } catch (error) {
@@ -200,7 +200,7 @@ export function Popup({
 
     onRequestClose?.()
     if (!isAllowPublishAsCustomKnowledgePipelineTemplate) {
-      if (deploymentEdition === 'CLOUD') setPricing('open')
+      if (deploymentEdition === 'CLOUD') void setPricing('open')
     } else {
       onShowPublishAsKnowledgePipelineModal?.()
     }

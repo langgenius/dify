@@ -260,7 +260,7 @@ function MentionInputInner({
 
       if (e.key === 'Enter' && !e.shiftKey && !isMentionMenuOpen) {
         e.preventDefault()
-        handleSubmit()
+        void handleSubmit()
       }
     },
     [
@@ -285,7 +285,7 @@ function MentionInputInner({
 
   useEffect(() => {
     if (!value) {
-      Promise.resolve().then(() => {
+      void Promise.resolve().then(() => {
         resetMentionState()
       })
     }

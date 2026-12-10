@@ -42,7 +42,7 @@ export function useCollaboration(
 
   useEffect(() => {
     if (!appId || !isCollaborationEnabled || !canEdit) {
-      Promise.resolve().then(() => {
+      void Promise.resolve().then(() => {
         setState(initialState)
       })
       return
@@ -67,7 +67,7 @@ export function useCollaboration(
       }
     }
 
-    initCollaboration()
+    void initCollaboration()
 
     const unsubscribeStateChange = collaborationManager.onStateChange(
       (newState: Partial<CollaborationState>) => {
