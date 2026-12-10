@@ -27,6 +27,7 @@ from controllers.console.error import (
 from controllers.console.wraps import (
     decrypt_code_field,
     decrypt_password_field,
+    email_code_login_enabled,
     email_password_login_enabled,
     setup_required,
 )
@@ -200,6 +201,7 @@ class ResetPasswordSendEmailApi(Resource):
 @console_ns.route("/email-code-login")
 class EmailCodeLoginSendEmailApi(Resource):
     @setup_required
+    @email_code_login_enabled
     @console_ns.expect(console_ns.models[EmailPayload.__name__])
     def post(self):
         args = EmailPayload.model_validate(console_ns.payload)
@@ -232,6 +234,7 @@ class EmailCodeLoginSendEmailApi(Resource):
 @console_ns.route("/email-code-login/validity")
 class EmailCodeLoginApi(Resource):
     @setup_required
+    @email_code_login_enabled
     @console_ns.expect(console_ns.models[EmailCodeLoginPayload.__name__])
     @decrypt_code_field
     def post(self):

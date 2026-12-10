@@ -13,7 +13,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Flask
+from werkzeug.exceptions import Forbidden
 
+from configs import dify_config
 from controllers.console.auth.error import EmailCodeError, InvalidEmailError, InvalidTokenError
 from controllers.console.auth.login import EmailCodeLoginApi, EmailCodeLoginSendEmailApi
 from controllers.console.error import (
@@ -24,6 +26,11 @@ from controllers.console.error import (
     WorkspacesLimitExceeded,
 )
 from services.errors.account import AccountRegisterError
+
+
+@pytest.fixture(autouse=True)
+def _enable_email_code_login(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(dify_config, "ENABLE_EMAIL_CODE_LOGIN", True)
 
 
 def encode_code(code: str) -> str:
@@ -555,3 +562,30 @@ class TestEmailCodeLoginApi:
             api = EmailCodeLoginApi()
             with pytest.raises(NotAllowedCreateWorkspace):
                 api.post()
+
+
+@pytest.mark.parametrize(
+    ("view_class", "path", "payload"),
+    [
+        pytest.param(EmailCodeLoginSendEmailApi, "/email-code-login", {"email": "owner@example.com"}, id="send"),
+        pytest.param(
+            EmailCodeLoginApi,
+            "/email-code-login/validity",
+            {"email": "owner@example.com", "code": encode_code("123456"), "token": "token-123"},
+            id="verify",
+        ),
+    ],
+)
+@patch("controllers.console.wraps.db")
+@patch("controllers.console.auth.login.AccountService")
+def test_email_code_endpoints_reject_when_email_code_login_disabled(
+    mock_account_service, mock_db, monkeypatch, view_class, path, payload
+):
+    monkeypatch.setattr(dify_config, "ENABLE_EMAIL_CODE_LOGIN", False)
+    mock_db.session.query.return_value.first.return_value = MagicMock()
+    app = Flask(__name__)
+
+    with app.test_request_context(path, method="POST", json=payload), pytest.raises(Forbidden):
+        view_class().post()
+
+    assert mock_account_service.mock_calls == []

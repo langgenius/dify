@@ -241,17 +241,22 @@ def enterprise_license_required(view: Callable[P, R]):
     return decorated
 
 
-def email_password_login_enabled(view: Callable[P, R]):
+def _login_method_required(view: Callable[P, R], is_enabled: Callable[[], bool]) -> Callable[P, R]:
     @wraps(view)
-    def decorated(*args: P.args, **kwargs: P.kwargs):
-        features = FeatureService.get_system_features()
-        if features.enable_email_password_login:
-            return view(*args, **kwargs)
-
-        # otherwise, return 403
-        abort(403)
+    def decorated(*args: P.args, **kwargs: P.kwargs) -> R:
+        if not is_enabled():
+            abort(403)
+        return view(*args, **kwargs)
 
     return decorated
+
+
+def email_password_login_enabled(view: Callable[P, R]) -> Callable[P, R]:
+    return _login_method_required(view, lambda: FeatureService.get_system_features().enable_email_password_login)
+
+
+def email_code_login_enabled(view: Callable[P, R]) -> Callable[P, R]:
+    return _login_method_required(view, lambda: FeatureService.get_system_features().enable_email_code_login)
 
 
 def email_register_enabled(view: Callable[P, R]):
