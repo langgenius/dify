@@ -57,7 +57,7 @@ export const useWorkflowOrganize = () => {
     reactflow.setViewport({ x: 0, y: 0, zoom: 0.7 })
     saveStateToHistory(WorkflowHistoryEvent.LayoutOrganize)
     setTimeout(() => {
-      handleSyncWorkflowDraft()
+      void handleSyncWorkflowDraft()
     })
   }, [
     getNodesReadOnly,

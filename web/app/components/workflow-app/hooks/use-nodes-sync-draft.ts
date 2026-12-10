@@ -301,7 +301,7 @@ const useNodesSyncDraftBase = (getNodesReadOnly: () => boolean) => {
           if (shouldSkipDraftSync(appId, isWorkflowDataLoaded)) return null
 
           const isDraftNotSync = isDefined && error.code === 'draft_workflow_not_sync'
-          if (isDraftNotSync && !notRefreshWhenSyncError) handleRefreshWorkflowDraft(true)
+          if (isDraftNotSync && !notRefreshWhenSyncError) void handleRefreshWorkflowDraft(true)
           // A conflict reloads the draft; a caller that passes `onError` presents other failures.
           if (!isDraftNotSync && !callback?.onError) reportRequestError(error)
           callback?.onError?.(error)

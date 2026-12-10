@@ -246,7 +246,7 @@ export function CommentThread({
             <AlertDialogConfirmButton
               loading={deletePending}
               onClick={() => {
-                if (deletingCommentId) onDelete?.(deletingCommentId)
+                if (deletingCommentId) void onDelete?.(deletingCommentId)
               }}
             >
               {t(($) => $['operation.delete'], { ns: 'common' })}

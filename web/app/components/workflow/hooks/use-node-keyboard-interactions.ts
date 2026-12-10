@@ -102,7 +102,7 @@ export function useNodeKeyboardInteractions(onSelect: (id: string, cancel?: bool
     if (!moved) return
     workflowStore.setState({ nodeAnimation: false })
     setNodes(nextNodes, true, 'keyboard-node-movement')
-    handleSyncWorkflowDraft()
+    void handleSyncWorkflowDraft()
     saveStateToHistory(
       WorkflowHistoryEvent.NodeDragStop,
       focusedNode ? { nodeId: focusedNode.id } : undefined,

@@ -577,7 +577,7 @@ export const useInsertSnippet = () => {
         saveStateToHistory(WorkflowHistoryEvent.NodePaste, {
           nodeId: remappedGraph.nodes[0]?.id,
         })
-        handleSyncWorkflowDraft()
+        void handleSyncWorkflowDraft()
         incrementSnippetUseCount({
           params: { snippet_id: snippetId },
         })

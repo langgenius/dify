@@ -3801,9 +3801,6 @@
   "web/app/components/workflow-app/hooks/use-nodes-sync-draft.ts": {
     "dify/feature-boundary": {
       "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow-app/hooks/use-workflow-init.ts": {
@@ -3814,9 +3811,6 @@
       "count": 1
     },
     "react/memo-dependencies": {
-      "count": 1
-    },
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },
@@ -3934,11 +3928,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/block-selector/snippets/use-insert-snippet.ts": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/block-selector/start-blocks.tsx": {
     "dify/prefer-react-component": {
       "count": 1
@@ -4000,9 +3989,6 @@
   "web/app/components/workflow/collaboration/core/collaboration-manager.ts": {
     "dify/feature-boundary": {
       "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow/collaboration/hooks/use-collaboration.ts": {
@@ -4040,9 +4026,6 @@
     }
   },
   "web/app/components/workflow/comment/thread.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -4181,11 +4164,6 @@
       "count": 6
     }
   },
-  "web/app/components/workflow/hooks/use-node-keyboard-interactions.ts": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/hooks/use-nodes-interactions.ts": {
     "dify/feature-boundary": {
       "count": 1
@@ -4205,11 +4183,6 @@
   },
   "web/app/components/workflow/hooks/use-nodes-sync-draft.ts": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/hooks/use-workflow-organize.ts": {
-    "typescript/no-floating-promises": {
       "count": 1
     }
   },
@@ -4469,9 +4442,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 3
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     },
     "typescript/no-misused-promises": {
       "count": 2

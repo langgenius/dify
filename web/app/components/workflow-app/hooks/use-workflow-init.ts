@@ -249,7 +249,7 @@ export const useWorkflowInit = () => {
   }, [workflowStore, appDetail, queryClient])
 
   useEffect(() => {
-    handleFetchPreloadData()
+    void handleFetchPreloadData()
   }, [handleFetchPreloadData])
 
   useEffect(() => {

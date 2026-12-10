@@ -589,7 +589,7 @@ export class CollaborationManager {
       )
       return
     }
-    this.connect(appId, reactFlowStore)
+    void this.connect(appId, reactFlowStore)
   }
 
   setNodes = (

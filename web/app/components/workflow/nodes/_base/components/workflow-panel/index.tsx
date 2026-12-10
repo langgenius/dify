@@ -465,7 +465,7 @@ const BasePanel = ({ id, data, children }: BasePanelProps) => {
   const [, setSettingsDestination] = useQueryState(settingsQueryParamName, settingsQueryParser)
 
   const handleJumpToDataSourcePage = useCallback(() => {
-    setSettingsDestination('data-source')
+    void setSettingsDestination('data-source')
   }, [setSettingsDestination])
 
   const { appendNodeInspectVars } = useInspectVarsCrud()
