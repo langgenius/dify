@@ -129,7 +129,10 @@ function DropdownContent({
             <AlertDialogCancelButton disabled={doingAction}>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </AlertDialogCancelButton>
-            <AlertDialogConfirmButton disabled={doingAction} onClick={handleConfirmDelete}>
+            <AlertDialogConfirmButton
+              disabled={doingAction}
+              onClick={() => void handleConfirmDelete()}
+            >
               {t(($) => $['operation.delete'], { ns: 'common' })}
             </AlertDialogConfirmButton>
           </AlertDialogFooter>

@@ -28,7 +28,7 @@ const Result = () => {
             }
             outputs={workflowRunningData?.result?.outputs}
             error={workflowRunningData?.result?.error}
-            onSwitchToDetail={() => switchTab('DETAIL')}
+            onSwitchToDetail={() => void switchTab('DETAIL')}
           />
         </TabsPanel>
         <TabsPanel value="DETAIL" className="flex grow flex-col">

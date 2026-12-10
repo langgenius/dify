@@ -236,7 +236,7 @@ const MCPList = ({
         <MCPDetailPanel
           detail={detailProvider as ToolWithProvider}
           onHide={() => setCurrentProviderID(undefined)}
-          onUpdate={refreshProviders}
+          onUpdate={() => void refreshProviders()}
           onEdit={handleEdit}
           onDelete={handleDelete}
           isTriggerAuthorize={isTriggerAuthorize}

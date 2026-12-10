@@ -57,7 +57,7 @@ export const PluginPageContextProvider = ({
         filters,
         setFilters,
         activeTab,
-        setActiveTab,
+        setActiveTab: (value) => void setActiveTab(value),
         options,
       }}
     >

@@ -160,13 +160,15 @@ function ServiceItem({
                     disabled={disabled}
                     variant="secondary-accent"
                     aria-describedby={`${labelledBy} ${describedBy}`}
-                    onClick={async () => {
-                      onConnectClick?.()
-                      try {
-                        await onConnect(service.id, 'oauth')
-                      } catch (error) {
-                        reportClientError(error)
-                      }
+                    onClick={() => {
+                      void (async () => {
+                        onConnectClick?.()
+                        try {
+                          await onConnect(service.id, 'oauth')
+                        } catch (error) {
+                          reportClientError(error)
+                        }
+                      })()
                     }}
                   >
                     {t(($) => $['connections.setup.connect'], { ns: 'share' })}

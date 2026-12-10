@@ -35,7 +35,7 @@ const RagPipelineChildren = () => {
       {canImportExportDSL && showImportDSLModal && (
         <UpdateDSLModal
           onCancel={() => setShowImportDSLModal(false)}
-          onBackup={exportCheck!}
+          onBackup={() => void exportCheck!()}
           onImport={handlePaneContextmenuCancel}
         />
       )}

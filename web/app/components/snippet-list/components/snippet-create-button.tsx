@@ -67,9 +67,11 @@ const SnippetCreateButton = () => {
           isOpen={isCreateDialogOpen}
           isSubmitting={isSubmitting}
           onClose={() => setIsCreateDialogOpen(false)}
-          onConfirm={async (payload) => {
-            await handleCreateSnippet(payload)
-            setIsCreateDialogOpen(false)
+          onConfirm={(payload) => {
+            void (async () => {
+              await handleCreateSnippet(payload)
+              setIsCreateDialogOpen(false)
+            })()
           }}
         />
       )}

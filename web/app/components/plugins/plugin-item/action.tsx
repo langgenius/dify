@@ -74,7 +74,7 @@ const Action = ({
             render={
               <IconButton
                 aria-label={t(($) => $[`${i18nPrefix}.checkForUpdates`], { ns: 'plugin' })}
-                onClick={handleFetchNewVersion}
+                onClick={() => void handleFetchNewVersion()}
               >
                 <span aria-hidden className="i-ri-loop-left-line size-4 text-text-tertiary" />
               </IconButton>

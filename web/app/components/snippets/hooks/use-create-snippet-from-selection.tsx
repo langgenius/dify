@@ -330,7 +330,7 @@ export const useCreateSnippetFromSelection = ({
       inputFields={selectedSnippetInputFields}
       isSubmitting={isCreatingSnippet || createSnippetMutation.isPending}
       onClose={handleCloseCreateSnippet}
-      onConfirm={handleCreateSnippet}
+      onConfirm={(payload) => void handleCreateSnippet(payload)}
     />
   )
 

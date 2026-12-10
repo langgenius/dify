@@ -90,7 +90,7 @@ const ErrorPluginItem = ({ plugin, getIconUrl, language, onClear }: ErrorPluginI
             variant="secondary"
             size="small"
             loading={isFetching}
-            onClick={handleInstallFromMarketplace}
+            onClick={() => void handleInstallFromMarketplace()}
           >
             {t(($) => $['task.installFromMarketplace'], { ns: 'plugin' })}
           </Button>

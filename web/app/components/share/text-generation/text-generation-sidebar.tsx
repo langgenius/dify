@@ -290,7 +290,7 @@ const TextGenerationSidebar = ({
                   className={cn(!isBelowMd ? 'mt-6' : 'mt-4')}
                   isShowTextToSpeech={textToSpeechConfig?.enabled}
                   list={savedMessages}
-                  onRemove={onRemoveSavedMessage}
+                  onRemove={(messageId) => void onRemoveSavedMessage(messageId)}
                   onStartCreateContent={() => onTabChange('create')}
                 />
               </TabsPanel>

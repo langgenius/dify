@@ -35,7 +35,7 @@ export const SubscriptionList = withErrorBoundary(
         <SubscriptionSelectorView
           selectedId={selectedId}
           onSelect={(v) => {
-            onSelect?.(v, refetch)
+            onSelect?.(v, () => void refetch())
           }}
         />
       )

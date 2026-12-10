@@ -125,7 +125,7 @@ const PipelineExportConfirmContent = ({
           tone="default"
           loading={isExporting}
           aria-labelledby={exportButtonLabelId}
-          onClick={submit}
+          onClick={() => void submit()}
         >
           <span id={exportButtonLabelId}>
             {isExporting

@@ -223,7 +223,7 @@ const ModelParameterModal = ({
             disabled={readonly}
             scopeFeatures={scopeFeatures}
             surface={isInWorkflow ? 'workflow' : 'default'}
-            onValueChange={handleChangeModel}
+            onValueChange={(value) => void handleChangeModel(value)}
           />
           <ModelSettingsTrigger
             disabled={readonly || !hasSelectedModel || modelSettingsDisabled}

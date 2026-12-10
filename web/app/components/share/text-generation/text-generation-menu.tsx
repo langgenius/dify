@@ -175,7 +175,7 @@ function TextGenerationMenu({ data, side, align, hideLogout }: Props) {
             (accountAuthenticated ||
               (webAppAccessMode !== AccessMode.EXTERNAL_MEMBERS &&
                 webAppAccessMode !== AccessMode.PUBLIC)) && (
-              <MenuItem className="system-md-regular" onClick={handleLogout}>
+              <MenuItem className="system-md-regular" onClick={() => void handleLogout()}>
                 {t(($) => $['userProfile.logout'], { ns: 'common' })}
               </MenuItem>
             )}

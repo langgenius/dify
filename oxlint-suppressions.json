@@ -2771,11 +2771,6 @@
       "count": 1
     }
   },
-  "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-auth-dropdown/dropdown-content.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/header/account-setting/model-provider-page/provider-added-card/model-list.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -3190,11 +3185,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/plugin-detail-panel/model-selector/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/plugin-detail-panel/model-selector/tts-params-panel.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
@@ -3261,11 +3251,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/plugin-detail-panel/subscription-list/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/plugin-detail-panel/subscription-list/log-viewer.tsx": {
     "dify/prefer-react-component": {
       "count": 1
@@ -3306,22 +3291,12 @@
       "count": 5
     }
   },
-  "web/app/components/plugins/plugin-item/action.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/plugins/plugin-page/category-marketplace-panel.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
     },
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/app/components/plugins/plugin-page/context-provider.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/plugins/plugin-page/filter-management/__tests__/category-filter.browser.spec.tsx": {
@@ -3331,11 +3306,6 @@
   },
   "web/app/components/plugins/plugin-page/filter-management/__tests__/tag-filter.browser.spec.tsx": {
     "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-page/plugin-tasks/components/error-plugin-item.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -3356,11 +3326,6 @@
   },
   "web/app/components/rag-pipeline/components/chunk-card-list/index.tsx": {
     "react/no-array-index-key": {
-      "count": 1
-    }
-  },
-  "web/app/components/rag-pipeline/components/export-confirm-modal.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -3418,9 +3383,6 @@
   "web/app/components/rag-pipeline/components/panel/test-run/result/index.tsx": {
     "typescript/no-explicit-any": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/rag-pipeline/components/panel/test-run/result/result-preview/index.tsx": {
@@ -3440,9 +3402,6 @@
   },
   "web/app/components/rag-pipeline/components/rag-pipeline-children.tsx": {
     "react/hooks": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -3525,11 +3484,6 @@
       "count": 1
     }
   },
-  "web/app/components/share/connections/required-services.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/share/connections/service-connection-selector.tsx": {
     "typescript/no-misused-promises": {
       "count": 3
@@ -3582,20 +3536,10 @@
       "count": 1
     }
   },
-  "web/app/components/share/text-generation/text-generation-menu.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/share/text-generation/text-generation-result-panel.tsx": {
     "dify/prefer-react-component": {
       "count": 1
     },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/share/text-generation/text-generation-sidebar.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -3609,11 +3553,6 @@
     "react/no-object-type-as-default-prop": {
       "count": 1
     },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/snippet-list/components/snippet-create-button.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -3651,11 +3590,6 @@
   },
   "web/app/components/snippets/create-snippet-dialog.tsx": {
     "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
-  "web/app/components/snippets/hooks/use-create-snippet-from-selection.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -3718,11 +3652,6 @@
   },
   "web/app/components/tools/mcp/hooks/use-mcp-modal-form.ts": {
     "eslint-react/use-state": {
-      "count": 1
-    }
-  },
-  "web/app/components/tools/mcp/index.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
