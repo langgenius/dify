@@ -14,9 +14,11 @@ type HistoryBlockComponentProps = {
   onEditRole: () => void
 }
 
+const EMPTY_ROLE_NAME: RoleName = { user: '', assistant: '' }
+
 const HistoryBlockComponent = ({
   nodeKey,
-  roleName = { user: '', assistant: '' },
+  roleName = EMPTY_ROLE_NAME,
   onEditRole,
 }: HistoryBlockComponentProps) => {
   const { t } = useTranslation(['common'])

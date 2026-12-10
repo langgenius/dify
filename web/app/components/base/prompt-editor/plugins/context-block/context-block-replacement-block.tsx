@@ -10,9 +10,10 @@ import { $createContextBlockNode, ContextBlockNode } from '../context-block/node
 import { CustomTextNode } from '../custom-text/node'
 
 const REGEX = new RegExp(CONTEXT_PLACEHOLDER_TEXT)
+const EMPTY_DATASETS: NonNullable<ContextBlockType['datasets']> = []
 
 const ContextBlockReplacementBlock = ({
-  datasets = [],
+  datasets = EMPTY_DATASETS,
   onAddContext = noop,
   onInsert,
   canNotAddContext,

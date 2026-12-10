@@ -46,11 +46,13 @@ type InputFieldProps = {
   onChange: (newPayload: FormInputItem) => void
   onCancel: () => void
 }
+const EMPTY_VARIABLE_NAMES: string[] = []
+
 const InputField = ({
   nodeId,
   isEdit,
   payload,
-  unavailableVariableNames = [],
+  unavailableVariableNames = EMPTY_VARIABLE_NAMES,
   onChange,
   onCancel,
 }: InputFieldProps) => {

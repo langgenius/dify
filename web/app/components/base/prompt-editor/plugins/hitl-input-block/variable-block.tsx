@@ -37,9 +37,11 @@ type HITLInputVariableBlockComponentProps = {
   getVarType?: (payload: { nodeId: string; valueSelector: ValueSelector }) => Type
 }
 
+const EMPTY_WORKFLOW_NODES_MAP: WorkflowNodesMap = {}
+
 const HITLInputVariableBlockComponent = ({
   variables,
-  workflowNodesMap = {},
+  workflowNodesMap = EMPTY_WORKFLOW_NODES_MAP,
   getVarType,
   environmentVariables,
   conversationVariables,

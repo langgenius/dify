@@ -11,6 +11,7 @@ import { CustomTextNode } from '../custom-text/node'
 import { $createHITLInputNode, HITLInputNode } from './node'
 
 const REGEX = new RegExp(HITL_INPUT_REG)
+const EMPTY_WORKFLOW_NODES_MAP: NonNullable<HITLInputBlockType['workflowNodesMap']> = {}
 
 const HITLInputReplacementBlock = ({
   nodeId,
@@ -18,7 +19,7 @@ const HITLInputReplacementBlock = ({
   onFormInputsChange,
   onFormInputItemRename,
   onFormInputItemRemove,
-  workflowNodesMap = {},
+  workflowNodesMap = EMPTY_WORKFLOW_NODES_MAP,
   getVarType,
   variables,
   readonly,

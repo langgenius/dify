@@ -13,11 +13,13 @@ import { UPDATE_WORKFLOW_NODES_MAP } from '../workflow-variable-block/commands'
 import { DELETE_HITL_INPUT_BLOCK_COMMAND, INSERT_HITL_INPUT_BLOCK_COMMAND } from './commands'
 import { $createHITLInputNode, HITLInputNode } from './node'
 
+const EMPTY_WORKFLOW_NODES_MAP: NonNullable<HITLInputBlockType['workflowNodesMap']> = {}
+
 const HITLInputBlock = memo(
   ({
     onInsert,
     onDelete,
-    workflowNodesMap = {},
+    workflowNodesMap = EMPTY_WORKFLOW_NODES_MAP,
     variables: workflowAvailableVariables,
     getVarType,
     readonly,

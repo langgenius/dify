@@ -1642,16 +1642,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/prompt-editor/plugins/context-block/context-block-replacement-block.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/context-block/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/base/prompt-editor/plugins/current-block/component.tsx": {
     "dify/feature-boundary": {
       "count": 1
@@ -1669,14 +1659,6 @@
   },
   "web/app/components/base/prompt-editor/plugins/history-block/component.tsx": {
     "react/hooks": {
-      "count": 1
-    },
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/history-block/index.tsx": {
-    "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },
@@ -1702,22 +1684,11 @@
   "web/app/components/base/prompt-editor/plugins/hitl-input-block/hitl-input-block-replacement-block.tsx": {
     "dify/feature-boundary": {
       "count": 1
-    },
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/hitl-input-block/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/plugins/hitl-input-block/input-field.tsx": {
     "dify/feature-boundary": {
       "count": 9
-    },
-    "react/no-object-type-as-default-prop": {
-      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/plugins/hitl-input-block/node.tsx": {
@@ -1733,9 +1704,6 @@
   "web/app/components/base/prompt-editor/plugins/hitl-input-block/variable-block.tsx": {
     "dify/feature-boundary": {
       "count": 6
-    },
-    "react/no-object-type-as-default-prop": {
-      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/plugins/update-block.tsx": {

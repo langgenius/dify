@@ -1,4 +1,4 @@
-import type { HistoryBlockType } from '../../types'
+import type { HistoryBlockType, RoleName } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
 import { noop } from 'es-toolkit/function'
@@ -7,13 +7,10 @@ import { memo, useEffect } from 'react'
 import { DELETE_HISTORY_BLOCK_COMMAND, INSERT_HISTORY_BLOCK_COMMAND } from './commands'
 import { $createHistoryBlockNode, HistoryBlockNode } from './node'
 
+const EMPTY_HISTORY: RoleName = { user: '', assistant: '' }
+
 const HistoryBlock = memo(
-  ({
-    history = { user: '', assistant: '' },
-    onEditRole = noop,
-    onInsert,
-    onDelete,
-  }: HistoryBlockType) => {
+  ({ history = EMPTY_HISTORY, onEditRole = noop, onInsert, onDelete }: HistoryBlockType) => {
     const [editor] = useLexicalComposerContext()
 
     useEffect(() => {
