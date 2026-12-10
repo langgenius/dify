@@ -78,6 +78,22 @@ def _apply_agg_to_row(row: AppLogDeletionTask, agg: LogDeletionTaskAgg) -> None:
     row.updated_at = agg.updated_at
 
 
+def _lock_task_row(
+    session: Session,
+    *,
+    task_id: str,
+    tenant_id: str | None = None,
+    app_id: str | None = None,
+) -> AppLogDeletionTask | None:
+    """Lock the target task row and force-refresh the session identity map from the DB."""
+    stmt = select(AppLogDeletionTask).where(AppLogDeletionTask.id == task_id)
+    if tenant_id is not None:
+        stmt = stmt.where(AppLogDeletionTask.tenant_id == tenant_id)
+    if app_id is not None:
+        stmt = stmt.where(AppLogDeletionTask.app_id == app_id)
+    return session.scalar(stmt.with_for_update().execution_options(populate_existing=True))
+
+
 def record_log_deletion_batch_progress_in_session(
     session: Session,
     *,
@@ -97,7 +113,7 @@ def record_log_deletion_batch_progress_in_session(
     checkpoints commit or roll back atomically. Returning ``None`` indicates the
     caller lost its active lease and must roll back the transaction.
     """
-    row = session.scalar(select(AppLogDeletionTask).where(AppLogDeletionTask.id == task_id).with_for_update())
+    row = _lock_task_row(session, task_id=task_id)
     if row is None:
         return None
     agg = _row_to_agg(row)
@@ -236,15 +252,7 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
     @override
     def request_cancel(self, *, tenant_id: str, app_id: str, task_id: str, now: datetime) -> LogDeletionTaskAgg:
         with self._session_factory.begin() as session:
-            row = session.scalar(
-                select(AppLogDeletionTask)
-                .where(
-                    AppLogDeletionTask.id == task_id,
-                    AppLogDeletionTask.tenant_id == tenant_id,
-                    AppLogDeletionTask.app_id == app_id,
-                )
-                .with_for_update()
-            )
+            row = _lock_task_row(session, task_id=task_id, tenant_id=tenant_id, app_id=app_id)
             if row is None:
                 raise LogDeletionTaskNotFoundError("Log deletion task not found.")
             agg = _row_to_agg(row)
@@ -268,22 +276,14 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
         max_attempts: int,
     ) -> LogDeletionTaskAgg | None:
         with self._session_factory.begin() as session:
-            row = session.scalar(
-                select(AppLogDeletionTask)
-                .where(
-                    AppLogDeletionTask.id == task_id,
-                    AppLogDeletionTask.tenant_id == tenant_id,
-                    AppLogDeletionTask.app_id == app_id,
-                )
-                .with_for_update()
-            )
+            row = _lock_task_row(session, task_id=task_id, tenant_id=tenant_id, app_id=app_id)
             if row is None:
                 return None
             agg = _row_to_agg(row)
             if agg.status.is_terminal or not agg.can_claim(now=now):
                 return None
             if agg.attempt >= max_attempts:
-                agg.fail(
+                agg.finalize_after_failure(
                     claim_token=None,
                     error_code="max_attempts_exceeded",
                     error_message="Log deletion exceeded the maximum number of retry attempts.",
@@ -303,7 +303,7 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
     @override
     def prepare_next_batch(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None:
         with self._session_factory.begin() as session:
-            row = session.scalar(select(AppLogDeletionTask).where(AppLogDeletionTask.id == task_id).with_for_update())
+            row = _lock_task_row(session, task_id=task_id)
             if row is None:
                 return None
             agg = _row_to_agg(row)
@@ -343,7 +343,7 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
     @override
     def complete(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None:
         with self._session_factory.begin() as session:
-            row = session.scalar(select(AppLogDeletionTask).where(AppLogDeletionTask.id == task_id).with_for_update())
+            row = _lock_task_row(session, task_id=task_id)
             if row is None:
                 return None
             agg = _row_to_agg(row)
@@ -357,7 +357,7 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
     @override
     def finalize_after_batches(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None:
         with self._session_factory.begin() as session:
-            row = session.scalar(select(AppLogDeletionTask).where(AppLogDeletionTask.id == task_id).with_for_update())
+            row = _lock_task_row(session, task_id=task_id)
             if row is None:
                 return None
             agg = _row_to_agg(row)
@@ -371,7 +371,7 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
     @override
     def finish_canceled(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None:
         with self._session_factory.begin() as session:
-            row = session.scalar(select(AppLogDeletionTask).where(AppLogDeletionTask.id == task_id).with_for_update())
+            row = _lock_task_row(session, task_id=task_id)
             if row is None:
                 return None
             agg = _row_to_agg(row)
@@ -385,7 +385,7 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
     @override
     def release_for_retry(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None:
         with self._session_factory.begin() as session:
-            row = session.scalar(select(AppLogDeletionTask).where(AppLogDeletionTask.id == task_id).with_for_update())
+            row = _lock_task_row(session, task_id=task_id)
             if row is None:
                 return None
             agg = _row_to_agg(row)
@@ -407,12 +407,39 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
         now: datetime,
     ) -> LogDeletionTaskAgg | None:
         with self._session_factory.begin() as session:
-            row = session.scalar(select(AppLogDeletionTask).where(AppLogDeletionTask.id == task_id).with_for_update())
+            row = _lock_task_row(session, task_id=task_id)
             if row is None:
                 return None
             agg = _row_to_agg(row)
             try:
                 agg.fail(
+                    claim_token=claim_token,
+                    error_code=error_code,
+                    error_message=error_message,
+                    now=now,
+                )
+            except InvalidLogDeletionStateTransitionError:
+                return None
+            _apply_agg_to_row(row, agg)
+            return agg
+
+    @override
+    def finalize_after_failure(
+        self,
+        *,
+        task_id: str,
+        claim_token: str | None,
+        error_code: str,
+        error_message: str,
+        now: datetime,
+    ) -> LogDeletionTaskAgg | None:
+        with self._session_factory.begin() as session:
+            row = _lock_task_row(session, task_id=task_id)
+            if row is None:
+                return None
+            agg = _row_to_agg(row)
+            try:
+                agg.finalize_after_failure(
                     claim_token=claim_token,
                     error_code=error_code,
                     error_message=error_message,
@@ -434,7 +461,7 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
         error_message: str,
     ) -> LogDeletionTaskAgg | None:
         with self._session_factory.begin() as session:
-            row = session.scalar(select(AppLogDeletionTask).where(AppLogDeletionTask.id == task_id).with_for_update())
+            row = _lock_task_row(session, task_id=task_id)
             if row is None:
                 return None
             agg = _row_to_agg(row)
@@ -444,7 +471,7 @@ class SQLAlchemyLogDeletionTaskRepository(LogDeletionTaskStore):
                 or agg.attempt < max_attempts
             ):
                 return None
-            agg.fail(
+            agg.finalize_after_failure(
                 claim_token=None,
                 error_code=error_code,
                 error_message=error_message,

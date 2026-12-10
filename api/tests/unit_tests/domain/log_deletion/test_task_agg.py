@@ -289,11 +289,50 @@ def test_task_cancel_pending_processing_and_terminal() -> None:
     assert processing.status == LogDeletionStatus.PROCESSING
     assert processing.cancel_requested is True
 
-    # A cancel-requested task must not be marked completed; finalize_after_batches honors cancellation.
+    # A cancel-requested task must not be marked completed or failed; finalize helpers honor cancellation.
     with pytest.raises(InvalidLogDeletionStateTransitionError):
         processing.complete(claim_token="lease-1", now=t0 + timedelta(seconds=4))
+    with pytest.raises(InvalidLogDeletionStateTransitionError):
+        processing.fail(
+            claim_token="lease-1",
+            error_code="boom",
+            error_message="boom",
+            now=t0 + timedelta(seconds=4),
+        )
 
     processing.finalize_after_batches(claim_token="lease-1", now=t0 + timedelta(seconds=4))
     assert processing.status == LogDeletionStatus.CANCELED
     assert processing.deleted_log_count == 3
     assert processing.completed_at == t0 + timedelta(seconds=4)
+
+    # Error / exhaustion finalization and release_for_retry also honor an accepted cancel request.
+    failing_after_cancel = _make_pending_task(now=t0)
+    failing_after_cancel.claim(
+        claim_token="lease-1", now=t0 + timedelta(seconds=1), lease_duration=timedelta(seconds=60), max_attempts=3
+    )
+    failing_after_cancel.record_batch(
+        claim_token="lease-1",
+        deleted_logs=2,
+        deleted_rows=4,
+        skipped=0,
+        now=t0 + timedelta(seconds=2),
+        lease_duration=timedelta(seconds=60),
+    )
+    failing_after_cancel.request_cancel(now=t0 + timedelta(seconds=3))
+    failing_after_cancel.finalize_after_failure(
+        claim_token=None,
+        error_code="max_attempts_exceeded",
+        error_message="exhausted",
+        now=t0 + timedelta(seconds=4),
+    )
+    assert failing_after_cancel.status is LogDeletionStatus.CANCELED
+    assert failing_after_cancel.deleted_log_count == 2
+    assert failing_after_cancel.error_code is None
+
+    retrying_after_cancel = _make_pending_task(now=t0)
+    retrying_after_cancel.claim(
+        claim_token="lease-1", now=t0 + timedelta(seconds=1), lease_duration=timedelta(seconds=60), max_attempts=3
+    )
+    retrying_after_cancel.request_cancel(now=t0 + timedelta(seconds=2))
+    retrying_after_cancel.release_for_retry(claim_token="lease-1", now=t0 + timedelta(seconds=3))
+    assert retrying_after_cancel.status is LogDeletionStatus.CANCELED

@@ -22,10 +22,11 @@ class LogDeletionTaskStore(Protocol):
       on ``apps`` for MySQL, raising ``LogDeletionTaskInProgressError`` on conflict.
     - ``request_cancel``, ``claim_next_for_task``, ``prepare_next_batch``,
       ``record_batch_progress``, ``complete``, ``finalize_after_batches``,
-      ``finish_canceled``, ``release_for_retry``, ``fail``, and
-      ``fail_if_expired_and_exhausted`` lock the target task row inside their
-      transaction and evaluate ``LogDeletionTaskAgg`` state transitions atomically
-      so concurrent workers or cancelers cannot corrupt state.
+      ``finish_canceled``, ``release_for_retry``, ``fail``,
+      ``finalize_after_failure``, and ``fail_if_expired_and_exhausted`` lock
+      the target task row with ``populate_existing=True`` inside their
+      transaction and evaluate ``LogDeletionTaskAgg`` state transitions
+      atomically so concurrent workers or cancelers cannot corrupt state.
     """
 
     def create(self, task: LogDeletionTaskAgg) -> LogDeletionTaskAgg: ...
@@ -115,6 +116,18 @@ class LogDeletionTaskStore(Protocol):
         now: datetime,
     ) -> LogDeletionTaskAgg | None: ...
 
+    def finalize_after_failure(
+        self,
+        *,
+        task_id: str,
+        claim_token: str | None,
+        error_code: str,
+        error_message: str,
+        now: datetime,
+    ) -> LogDeletionTaskAgg | None:
+        """Atomically terminate a task on error as ``canceled`` if cancel was requested, else ``failed``."""
+        ...
+
     def fail_if_expired_and_exhausted(
         self,
         *,
@@ -124,7 +137,7 @@ class LogDeletionTaskStore(Protocol):
         error_code: str,
         error_message: str,
     ) -> LogDeletionTaskAgg | None:
-        """Atomically fail a task only if it is still ``processing``, expired, and at or past ``max_attempts``."""
+        """Atomically terminate an expired exhausted task as ``canceled`` (if requested) or ``failed``."""
         ...
 
     def list_recoverable_tasks(

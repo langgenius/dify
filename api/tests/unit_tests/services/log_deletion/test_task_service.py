@@ -629,6 +629,105 @@ def test_recovery_sweep_does_not_fail_task_renewed_after_initial_scan(
     assert queue.queues[_TENANT_ID] == [(_APP_1, task.task_id)]
 
 
+def test_exception_retry_and_recovery_exhaustion_honor_accepted_cancel_request(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    clock = _SteppingClock(datetime(2026, 6, 1, 12, 0, 0))
+    store = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
+    queue = _InMemoryWorkspaceQueue()
+    dispatcher = _RecordingDispatcher()
+
+    # 1. Retryable error while cancel_requested=True cancels immediately instead of retrying or failing.
+    def _cancel_then_retryable(task_id: str, _claim_token: str, _cursor: str | None) -> _BatchSpec:
+        service.cancel_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task_id)
+        raise LogDeletionRetryableError("transient timeout", error_code="storage_timeout")
+
+    deleter = _ScriptedDeleter(
+        store=store,
+        steps=[
+            _BatchSpec(deleted_logs=4, deleted_rows=4, skipped=0, has_more=True, next_cursor="c-1"),
+            _cancel_then_retryable,
+        ],
+    )
+    service = LogDeletionTaskService(
+        store=store,
+        queue=queue,
+        dispatcher=dispatcher,
+        deleters={LogDeletionKind.WORKFLOW: deleter},
+        clock=clock,
+        max_attempts=3,
+    )
+
+    task_retry_cancel = service.create_task(_workflow_command(app_id=_APP_1))
+    task_waiting = service.create_task(_workflow_command(app_id=_APP_2))
+    res_retry = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task_retry_cancel.task_id)
+    assert res_retry is not None
+    assert res_retry.status is LogDeletionStatus.CANCELED
+    assert res_retry.deleted_log_count == 4
+    assert res_retry.error_code is None
+    assert dispatcher.dispatched[-1] == (_TENANT_ID, _APP_2, task_waiting.task_id)
+
+    # 2. Unexpected fatal error after cancel_requested=True finishes as CANCELED (never FAILED).
+    def _cancel_then_fatal(task_id: str, _claim_token: str, _cursor: str | None) -> _BatchSpec:
+        service_fatal.cancel_task(tenant_id=_TENANT_ID, app_id=_APP_2, task_id=task_id)
+        raise RuntimeError("unexpected storage crash")
+
+    fatal_deleter = _ScriptedDeleter(
+        store=store,
+        steps=[
+            _BatchSpec(deleted_logs=6, deleted_rows=6, skipped=1, has_more=True, next_cursor="c-2"),
+            _cancel_then_fatal,
+        ],
+    )
+    service_fatal = LogDeletionTaskService(
+        store=store,
+        queue=queue,
+        dispatcher=dispatcher,
+        deleters={LogDeletionKind.WORKFLOW: fatal_deleter},
+        clock=clock,
+        max_attempts=1,
+    )
+    res_fatal = service_fatal.execute_task(tenant_id=_TENANT_ID, app_id=_APP_2, task_id=task_waiting.task_id)
+    assert res_fatal is not None
+    assert res_fatal.status is LogDeletionStatus.CANCELED
+    assert (res_fatal.deleted_log_count, res_fatal.skipped_count) == (6, 1)
+    assert res_fatal.error_code is None
+
+    # 3. Recovery exhaustion on an expired lease with cancel_requested=True finalizes as CANCELED.
+    task_expired = service_fatal.create_task(_workflow_command(app_id=_APP_1))
+    assert (
+        store.claim_next_for_task(
+            tenant_id=_TENANT_ID,
+            app_id=_APP_1,
+            task_id=task_expired.task_id,
+            claim_token="crashed-worker",
+            now=clock(),
+            lease_duration=timedelta(seconds=30),
+            max_attempts=1,
+        )
+        is not None
+    )
+    store.record_batch_progress(
+        task_id=task_expired.task_id,
+        claim_token="crashed-worker",
+        deleted_logs=3,
+        deleted_rows=3,
+        skipped=0,
+        next_cursor="c-3",
+        now=clock(),
+        lease_duration=timedelta(seconds=30),
+    )
+    service_fatal.cancel_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task_expired.task_id)
+    clock.advance(45)
+    assert service_fatal.recover_stalled_tasks(limit=10) == 1
+
+    recovered = service_fatal.get_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task_expired.task_id)
+    assert recovered.status is LogDeletionStatus.CANCELED
+    assert recovered.deleted_log_count == 3
+    assert recovered.error_code is None
+    assert _TENANT_ID not in queue.queues
+
+
 def test_redis_workspace_queue_uses_cluster_hash_tags_and_prefixed_register_script(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

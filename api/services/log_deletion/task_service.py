@@ -182,16 +182,16 @@ class LogDeletionTaskService:
 
         deleter = self._deleters.get(claimed.log_kind)
         if deleter is None:
-            failed = self._store.fail(
+            terminal = self._store.finalize_after_failure(
                 task_id=claimed.id,
                 claim_token=claim_token,
                 error_code="executor_not_configured",
                 error_message=f"No log deletion executor is configured for '{claimed.log_kind.value}'.",
                 now=self._clock(),
             )
-            if failed is not None:
+            if terminal is not None:
                 self._release_and_wake_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
-                return task_record_from_agg(failed)
+                return task_record_from_agg(terminal)
             return None
 
         current = claimed
@@ -277,18 +277,21 @@ class LogDeletionTaskService:
                     now=self._clock(),
                 )
                 if released is not None:
+                    if released.status is LogDeletionStatus.CANCELED:
+                        self._release_and_wake_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
+                        return task_record_from_agg(released)
                     self._release_dispatch_lease_and_redrive(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
                 return None
-            failed = self._store.fail(
+            terminal = self._store.finalize_after_failure(
                 task_id=current.id,
                 claim_token=claim_token,
                 error_code=exc.error_code,
                 error_message=str(exc) or "Log deletion failed after maximum retry attempts.",
                 now=self._clock(),
             )
-            if failed is not None:
+            if terminal is not None:
                 self._release_and_wake_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
-                return task_record_from_agg(failed)
+                return task_record_from_agg(terminal)
             return None
         except Exception:
             logger.exception(
@@ -297,16 +300,16 @@ class LogDeletionTaskService:
                 app_id,
                 task_id,
             )
-            failed = self._store.fail(
+            terminal = self._store.finalize_after_failure(
                 task_id=current.id,
                 claim_token=claim_token,
                 error_code="log_deletion_execution_failed",
                 error_message="Log deletion failed due to an internal error.",
                 now=self._clock(),
             )
-            if failed is not None:
+            if terminal is not None:
                 self._release_and_wake_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
-                return task_record_from_agg(failed)
+                return task_record_from_agg(terminal)
             return None
 
     def recover_stalled_tasks(self, *, limit: int = 100) -> int:
