@@ -300,11 +300,6 @@
       "count": 1
     }
   },
-  "web/app/account/layout.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
   "web/app/components/access-rules-editor/batch-action.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -1107,11 +1102,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/chat/chat/citation/__tests__/popup.spec.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
   "web/app/components/base/chat/chat/citation/popup.tsx": {
     "dify/feature-boundary": {
       "count": 1
@@ -1501,9 +1491,6 @@
     }
   },
   "web/app/components/base/form/form-scenarios/base/field.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 2
-    },
     "react/no-children-prop": {
       "count": 7
     }
@@ -1514,9 +1501,6 @@
     }
   },
   "web/app/components/base/form/form-scenarios/input-field/field.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 2
-    },
     "react/no-children-prop": {
       "count": 9
     }
@@ -2160,11 +2144,6 @@
   },
   "web/app/components/datasets/create/website/jina-reader/options.tsx": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/create/website/no-data.tsx": {
-    "react/jsx-no-useless-fragment": {
       "count": 1
     }
   },
@@ -3177,11 +3156,6 @@
   },
   "web/app/components/plugins/card/base/__tests__/card-icon.spec.tsx": {
     "react/button-has-type": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/card/card-more-info.tsx": {
-    "react/jsx-no-useless-fragment": {
       "count": 1
     }
   },
