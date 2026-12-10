@@ -2113,6 +2113,7 @@ def test_stream_responses_mask_sensitive_segments() -> None:
     assert loop_done.data.outputs == {"result": secret_seg.log}
     assert raw_secret not in loop_done.model_dump_json()
 
+
 @pytest.mark.parametrize(
     "invoke_from", [InvokeFrom.SERVICE_API, InvokeFrom.OPENAPI, InvokeFrom.WEB_APP, InvokeFrom.DEBUGGER]
 )
