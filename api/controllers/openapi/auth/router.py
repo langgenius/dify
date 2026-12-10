@@ -95,7 +95,7 @@ class AuthRouter:
                 dict(request.view_args or {}),
                 trace_id=get_trace_id() or request.headers.get("X-Trace-Id"),
                 pat_policy=spec.pat_policy,
-                grant_scope=spec.grant_scope_for(request.method),
+                grant_scopes=spec.grant_scopes_for(request.method),
             )
             status = 500
             try:

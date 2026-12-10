@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from http import HTTPStatus
 from typing import Final, override
 from unittest.mock import patch
 
@@ -14,13 +16,15 @@ from app_factory import create_flask_app_with_configs
 from constants.oauth_bearer import GRANT_BOUND_SCOPES, Scope, TokenType
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for, iter_handlers
-from controllers.openapi.auth.spec import Effect, spec_of
+from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.router import subject_router
+from controllers.openapi.auth.spec import CatalogMeta, Effect, EndpointSpec, Kind, spec_of
 from extensions.ext_application_services import ApplicationServices
 from libs.oauth_bearer import AuthContext
 from machinery.context import AccountRequestContext
 from machinery.scope import UNRESTRICTED
 from models.account import TenantAccountJoin, TenantAccountRole
-from models.model import App, AppModelConfig
+from models.model import App, AppMode, AppModelConfig
 from services.authorization_server.contracts import BearerVerifier, InvalidToken, VerifiedBearer
 from services.personal_access_token_service import PersonalAccessTokenScopes
 from tests.helpers.unit.controllers.openapi.auth._world import (
@@ -197,13 +201,46 @@ def test_the_workspace_less_app_list_walks_only_the_workspaces_a_grant_reaches(
     assert body["total"] == len(listed)
 
 
-# Read ops that can return a secret in usable form, so a grant needs write access to run them.
-# A DSL export needs it whether or not it asks for secrets: one permission per op.
-SECRET_REVEALING_OPS: Final = frozenset({"get.app_api_key", "export.console_app.dsl"})
-SECRET_PATHS: Final = {
-    "api_keys": f"/openapi/v1/apps/{APP_IN_FIRST}/api-keys",
-    "dsl": f"/openapi/v1/apps/{APP_IN_FIRST}/dsl",
-    "dsl_with_secrets": f"/openapi/v1/apps/{APP_IN_FIRST}/dsl?include_secret=true",
+# Read ops that can return a secret in usable form, so a grant needs write access to run them. Run details
+# carry node inputs, process data and outputs, which can hold secret values; an MCP provider's masked URL
+# keeps its credentials. A DSL export needs write access whether or not it asks for secrets: one permission per op.
+SECRET_REVEALING_OPS: Final = frozenset(
+    {
+        "get.app_api_key",
+        "export.console_app.dsl",
+        "describe.run",
+        "get.run.node",
+        "get.run.event",
+        "describe.run.form",
+        "wait.job",
+        "describe.mcp_provider",
+    }
+)
+WORKFLOW_APP: Final = "00000000-0000-0000-0000-0000000000a2"
+_RUN: Final = f"/openapi/v1/apps/{WORKFLOW_APP}/runs/00000000-0000-0000-0000-0000000000c1"
+
+
+@dataclass(frozen=True)
+class SecretRoute:
+    path: str
+    # What an admitted caller gets here: the handler's own answer, the same for every token kind.
+    answered: HTTPStatus
+
+
+SECRET_ROUTES: Final = {
+    "api_keys": SecretRoute(f"/openapi/v1/apps/{APP_IN_FIRST}/api-keys", HTTPStatus.OK),
+    "dsl": SecretRoute(f"/openapi/v1/apps/{APP_IN_FIRST}/dsl", HTTPStatus.OK),
+    "dsl_with_secrets": SecretRoute(f"/openapi/v1/apps/{APP_IN_FIRST}/dsl?include_secret=true", HTTPStatus.OK),
+    "run": SecretRoute(_RUN, HTTPStatus.NOT_FOUND),
+    "run_nodes": SecretRoute(f"{_RUN}/nodes", HTTPStatus.NOT_FOUND),
+    "run_events": SecretRoute(f"{_RUN}/events", HTTPStatus.NOT_FOUND),
+    "run_form": SecretRoute(f"/openapi/v1/apps/{WORKFLOW_APP}/human-input-forms/form-token", HTTPStatus.NOT_FOUND),
+    "job_wait": SecretRoute(
+        f"/openapi/v1/apps/{WORKFLOW_APP}/jobs/00000000-0000-0000-0000-0000000000c2:wait", HTTPStatus.NOT_FOUND
+    ),
+    "mcp_provider": SecretRoute(
+        f"/openapi/v1/workspaces/{TENANT_ID}/mcp-providers/00000000-0000-0000-0000-0000000000c3", HTTPStatus.NOT_FOUND
+    ),
 }
 
 
@@ -214,7 +251,38 @@ def test_only_the_secret_revealing_read_ops_ask_a_grant_for_write_access() -> No
     raised = {op for op, spec in specs.items() if spec.grant_scope is not None}
     assert raised == SECRET_REVEALING_OPS
     assert {specs[op].catalog.effect_for("GET") for op in raised} == {Effect.READ}
-    assert {specs[op].grant_scope_for("GET") for op in raised} == {Scope.OPENAPI_WRITE}
+    assert {specs[op].grant_scopes_for("GET") for op in raised} == {
+        frozenset({Scope.OPENAPI_READ, Scope.OPENAPI_WRITE})
+    }
+
+
+LOWERED: Final = "/lowered"
+
+
+def _lowered(*, ctx: Context) -> dict[str, bool]:
+    return {"reached": ctx.grant_scopes is not None}
+
+
+@pytest.mark.parametrize("method", ["POST", "DELETE"])
+def test_a_declared_grant_scope_never_lowers_what_the_effect_needs(method: str) -> None:
+    spec = EndpointSpec(
+        requirements=(),
+        catalog=CatalogMeta(op="test.lowered", kind=Kind.OBJECT, summary="lowered"),
+        grant_scope=Scope.OPENAPI_READ,
+    )
+    assert Scope.OPENAPI_WRITE in spec.grant_scopes_for(method)
+
+
+def test_a_read_only_grant_is_refused_a_write_op_that_declares_read(app: Flask) -> None:
+    spec = EndpointSpec(
+        requirements=(),
+        catalog=CatalogMeta(op="test.lowered", kind=Kind.OBJECT, summary="lowered"),
+        grant_scope=Scope.OPENAPI_READ,
+    )
+    app.add_url_rule(LOWERED, "lowered", subject_router.guard(spec)(_lowered), methods=["DELETE"])
+    response = call_route(app, auth=grant_auth(scopes={"openapi:read"}, tenant_ids=None), method="DELETE", path=LOWERED)
+    assert response.status_code == 403
+    assert 'error="insufficient_scope"' in response.headers["WWW-Authenticate"]
 
 
 @pytest.fixture
@@ -225,51 +293,55 @@ def secret_ops(
     config_overrides: Callable[..., None],
     account_application_services: ApplicationServices,
 ) -> Flask:
-    """API keys and DSL exports answer from the real services, and a personal access token can be signed."""
+    """A chat app and a workflow app in the first workspace; the ops answer from the real services, and a personal
+    access token can be signed."""
     config_overrides(SECRET_KEY=PAT_SIGNING_KEY)
     config = AppModelConfig(app_id=APP_IN_FIRST, model="{}")
-    persist(sqlite_session, config)
+    persist(sqlite_session, config, make_app(app_id=WORKFLOW_APP, tenant_id=TENANT_ID, mode=AppMode.WORKFLOW))
     exported = sqlite_session.get(App, APP_IN_FIRST)
     assert exported is not None
     exported.app_model_config_id = config.id
     sqlite_session.commit()
-    for module in ("app_api_keys", "app_dsl", "auth.personal_access"):
+    for module in ("app_api_keys", "app_dsl", "app_workflow", "jobs", "auth.personal_access"):
         monkeypatch.setattr(f"controllers.openapi.{module}.application_services", lambda: account_application_services)
     return member_of_two
 
 
-@pytest.mark.parametrize("path", sorted(SECRET_PATHS))
-@pytest.mark.parametrize(
-    ("scopes", "status"), [({"openapi:read"}, 403), ({"openapi:read", "openapi:write"}, 200)], ids=["read", "write"]
-)
-def test_a_grant_needs_write_access_to_reveal_a_secret(
-    secret_ops: Flask, path: str, scopes: set[str], status: int
-) -> None:
-    auth = grant_auth(scopes=scopes, tenant_ids=None)
-    response = call_route(secret_ops, auth=auth, method="GET", path=SECRET_PATHS[path])
-    assert response.status_code == status
-    if status == 403:
-        assert 'error="insufficient_scope"' in response.headers["WWW-Authenticate"]
-        assert 'scope="openapi:write"' in response.headers["WWW-Authenticate"]
+@pytest.mark.parametrize("route", sorted(SECRET_ROUTES))
+def test_a_read_only_grant_is_asked_to_step_up_before_a_secret_is_revealed(secret_ops: Flask, route: str) -> None:
+    auth = grant_auth(scopes={"openapi:read"}, tenant_ids=None)
+    response = call_route(secret_ops, auth=auth, method="GET", path=SECRET_ROUTES[route].path)
+    assert response.status_code == 403
+    assert 'error="insufficient_scope"' in response.headers["WWW-Authenticate"]
+    assert 'scope="openapi:write"' in response.headers["WWW-Authenticate"]
 
 
-@pytest.mark.parametrize("path", sorted(SECRET_PATHS))
-def test_a_device_token_reveals_secrets_as_before(secret_ops: Flask, path: str) -> None:
-    response = call_route(secret_ops, auth=make_auth(TokenType.OAUTH_ACCOUNT), method="GET", path=SECRET_PATHS[path])
-    assert response.status_code == 200
+@pytest.mark.parametrize("route", sorted(SECRET_ROUTES))
+def test_a_read_write_grant_is_admitted(secret_ops: Flask, route: str) -> None:
+    auth = grant_auth(scopes={"openapi:read", "openapi:write"}, tenant_ids=None)
+    response = call_route(secret_ops, auth=auth, method="GET", path=SECRET_ROUTES[route].path)
+    assert response.status_code == SECRET_ROUTES[route].answered
+    assert "WWW-Authenticate" not in response.headers
 
 
-@pytest.mark.parametrize("path", sorted(SECRET_PATHS))
-def test_a_personal_access_token_reveals_secrets_as_before(
-    secret_ops: Flask, account_application_services: ApplicationServices, path: str
+@pytest.mark.parametrize("route", sorted(SECRET_ROUTES))
+def test_a_device_token_reaches_secret_ops_as_before(secret_ops: Flask, route: str) -> None:
+    auth = make_auth(TokenType.OAUTH_ACCOUNT)
+    response = call_route(secret_ops, auth=auth, method="GET", path=SECRET_ROUTES[route].path)
+    assert response.status_code == SECRET_ROUTES[route].answered
+
+
+@pytest.mark.parametrize("route", sorted(SECRET_ROUTES))
+def test_a_personal_access_token_reaches_secret_ops_as_before(
+    secret_ops: Flask, account_application_services: ApplicationServices, route: str
 ) -> None:
     context = AccountRequestContext(request_id="req", trace_id=None, account_id=ACCOUNT_ID)
     created = account_application_services.personal_access_tokens.create(
         context, name="test", expiration_days=None, scopes=PersonalAccessTokenScopes()
     )
     assert created.secret is not None
-    response = secret_ops.test_client().get(SECRET_PATHS[path], headers=bearer(created.secret))
-    assert response.status_code == 200
+    response = secret_ops.test_client().get(SECRET_ROUTES[route].path, headers=bearer(created.secret))
+    assert response.status_code == SECRET_ROUTES[route].answered
 
 
 def test_a_signed_in_token_is_admitted_only_through_its_grant(app: Flask, tokens: dict[str, str]) -> None:

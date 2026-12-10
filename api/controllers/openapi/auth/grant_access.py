@@ -90,9 +90,9 @@ class CheckGrant(Requirement):
         grant = subject.auth.grant
         if grant is None:
             return
-        if ctx.grant_scope is None:
+        if ctx.grant_scopes is None:
             raise Forbidden(_SCOPE_UNDECLARED)
-        if not _allows(grant, ctx.grant_scope):
+        if not all(_allows(grant, scope) for scope in ctx.grant_scopes):
             raise InsufficientGrantScope()
         if grant.tenant_ids is None:
             return

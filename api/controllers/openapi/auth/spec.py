@@ -107,8 +107,9 @@ class EndpointSpec:
     `mcp` is false for an operation the MCP tools must not offer: no token kind sees it there, while the
     catalog and difyctl still list it.
 
-    `grant_scope` is the grant scope the op needs when its effect understates it: an op that returns a
-    secret in usable form needs `openapi:write`, though its published effect stays read.
+    `grant_scope` is a grant scope the op needs on top of its effect's: an op that returns a secret in
+    usable form needs `openapi:write`, though its published effect stays read. It adds a requirement and
+    never replaces one, so it can only raise what the op needs.
 
     `context` selects the handler's `ctx` argument and admission Session lifetime.
     `"orm"` keeps the Session open for the handler; all other values commit and
@@ -124,9 +125,10 @@ class EndpointSpec:
     mcp: bool = True
     grant_scope: Scope | None = None
 
-    def grant_scope_for(self, method: str) -> Scope:
-        """The grant scope running the op with ``method`` needs: the declared one, else its effect's."""
-        return self.grant_scope or self.catalog.effect_for(method).scope
+    def grant_scopes_for(self, method: str) -> frozenset[Scope]:
+        """Every grant scope running the op with ``method`` needs: its effect's, plus the declared one."""
+        needed = (self.catalog.effect_for(method).scope, self.grant_scope)
+        return frozenset(scope for scope in needed if scope is not None)
 
     def allows(self, edition: DeploymentEdition) -> bool:
         """Whether this deployment exposes the route at all. `edition is None`

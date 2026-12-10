@@ -257,7 +257,7 @@ def endpoint(
     for compatibility only; ``effect`` overrides the effect the HTTP method implies;
     ``examples`` are complete inputs the catalog shows
     next to the schema. ``mcp=False`` keeps the op out of the MCP tools; the catalog still lists it.
-    ``grant_scope`` raises the grant scope an MCP sign-in needs above what ``effect`` implies.
+    ``grant_scope`` adds a grant scope an MCP sign-in needs on top of what ``effect`` implies.
     """
     requirements = tuple(requirements)
     for requirement in requirements:
