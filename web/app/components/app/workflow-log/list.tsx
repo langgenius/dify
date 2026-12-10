@@ -31,6 +31,83 @@ type ILogs = {
   onRefresh: () => void
 }
 
+function WorkflowStatus({ status }: { status?: string | null }) {
+  const { t } = useTranslation(['appLog'])
+
+  if (status === 'succeeded') {
+    return (
+      <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
+        <StatusDot status="success" />
+        <span className="text-util-colors-green-green-600">
+          {t(($) => $['status.succeeded'], { ns: 'appLog' })}
+        </span>
+      </div>
+    )
+  }
+  if (status === 'failed') {
+    return (
+      <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
+        <StatusDot status="error" />
+        <span className="text-util-colors-red-red-600">
+          {t(($) => $['status.failed'], { ns: 'appLog' })}
+        </span>
+      </div>
+    )
+  }
+  if (status === 'stopped') {
+    return (
+      <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
+        <StatusDot status="warning" />
+        <span className="text-util-colors-warning-warning-600">
+          {t(($) => $['status.stopped'], { ns: 'appLog' })}
+        </span>
+      </div>
+    )
+  }
+  if (status === 'paused') {
+    return (
+      <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
+        <StatusDot status="warning" />
+        <span className="text-util-colors-warning-warning-600">
+          {t(($) => $['status.paused'], { ns: 'appLog' })}
+        </span>
+      </div>
+    )
+  }
+  if (status === 'scheduled') {
+    return (
+      <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
+        <StatusDot status="disabled" />
+        <span className="text-text-secondary">
+          {t(($) => $['status.scheduled'], { ns: 'appLog' })}
+        </span>
+      </div>
+    )
+  }
+  if (status === 'running') {
+    return (
+      <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
+        <StatusDot status="normal" />
+        <span className="text-util-colors-blue-light-blue-light-600">
+          {t(($) => $['status.running'], { ns: 'appLog' })}
+        </span>
+      </div>
+    )
+  }
+  if (status === 'partial-succeeded') {
+    return (
+      <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
+        <StatusDot status="success" />
+        <span className="text-util-colors-green-green-600">
+          {t(($) => $['status.partial-succeeded'], { ns: 'appLog' })}
+        </span>
+      </div>
+    )
+  }
+
+  return null
+}
+
 const defaultValue = 'N/A'
 
 const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ILogs) => {
@@ -54,79 +131,6 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
   }
 
   const isWorkflow = appDetail?.mode === 'workflow'
-
-  const statusTdRender = (status?: string | null) => {
-    if (status === 'succeeded') {
-      return (
-        <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
-          <StatusDot status="success" />
-          <span className="text-util-colors-green-green-600">
-            {t(($) => $['status.succeeded'], { ns: 'appLog' })}
-          </span>
-        </div>
-      )
-    }
-    if (status === 'failed') {
-      return (
-        <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
-          <StatusDot status="error" />
-          <span className="text-util-colors-red-red-600">
-            {t(($) => $['status.failed'], { ns: 'appLog' })}
-          </span>
-        </div>
-      )
-    }
-    if (status === 'stopped') {
-      return (
-        <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
-          <StatusDot status="warning" />
-          <span className="text-util-colors-warning-warning-600">
-            {t(($) => $['status.stopped'], { ns: 'appLog' })}
-          </span>
-        </div>
-      )
-    }
-    if (status === 'paused') {
-      return (
-        <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
-          <StatusDot status="warning" />
-          <span className="text-util-colors-warning-warning-600">
-            {t(($) => $['status.paused'], { ns: 'appLog' })}
-          </span>
-        </div>
-      )
-    }
-    if (status === 'scheduled') {
-      return (
-        <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
-          <StatusDot status="disabled" />
-          <span className="text-text-secondary">
-            {t(($) => $['status.scheduled'], { ns: 'appLog' })}
-          </span>
-        </div>
-      )
-    }
-    if (status === 'running') {
-      return (
-        <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
-          <StatusDot status="normal" />
-          <span className="text-util-colors-blue-light-blue-light-600">
-            {t(($) => $['status.running'], { ns: 'appLog' })}
-          </span>
-        </div>
-      )
-    }
-    if (status === 'partial-succeeded') {
-      return (
-        <div className="inline-flex items-center gap-1 system-xs-semibold-uppercase">
-          <StatusDot status="success" />
-          <span className="text-util-colors-green-green-600">
-            {t(($) => $['status.partial-succeeded'], { ns: 'appLog' })}
-          </span>
-        </div>
-      )
-    }
-  }
 
   const onCloseDrawer = () => {
     onRefresh()
@@ -247,7 +251,9 @@ const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: I
                         : defaultValue}
                     </DrawerTrigger>
                   </td>
-                  <td className="p-3 pe-2">{statusTdRender(log.workflow_run?.status)}</td>
+                  <td className="p-3 pe-2">
+                    <WorkflowStatus status={log.workflow_run?.status} />
+                  </td>
                   <td className="p-3 pe-2">
                     <div className={cn(!log.workflow_run?.elapsed_time && 'text-text-quaternary')}>
                       {`${(log.workflow_run?.elapsed_time ?? 0).toFixed(3)}s`}

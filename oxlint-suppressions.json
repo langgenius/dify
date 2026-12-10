@@ -755,11 +755,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/workflow-log/list.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
   "web/app/components/apps/__tests__/app-card.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -3715,14 +3710,11 @@
     }
   },
   "web/app/components/share/text-generation/result/index.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 1
     },
     "typescript/no-misused-promises": {
-      "count": 3
+      "count": 2
     }
   },
   "web/app/components/share/text-generation/run-batch/csv-download/index.tsx": {

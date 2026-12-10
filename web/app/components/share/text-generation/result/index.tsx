@@ -1,6 +1,8 @@
 'use client'
 import type { ToastType } from '@langgenius/dify-ui/toast'
+import type { TextGenerationTranslate } from '../types'
 import type { WorkflowRunSnapshot } from '../workflow-run-configuration'
+import type { ResultRunStateController } from './hooks/use-result-run-state'
 import type { PromptConfig } from '@/models/debug'
 import type { SiteInfo } from '@/models/share'
 import type { AppSourceType } from '@/service/share'
@@ -14,6 +16,86 @@ import NoData from '@/app/components/share/text-generation/no-data'
 import { toast } from '@/app/notifications'
 import { useResultRun } from './hooks/use-result-run-state'
 import { useResultSender } from './hooks/use-result-sender'
+
+type TextGenerationResultViewProps = {
+  hideInlineStopButton: boolean
+  runState: ResultRunStateController
+  isBelowMd: boolean
+  t: TextGenerationTranslate
+  isWorkflow: boolean
+  isError: boolean
+  onRetry: () => void
+  prepareHumanInputSubmission: () => Promise<boolean>
+  moreLikeThisEnabled: boolean
+  onSave: (messageId: string) => void
+  appSourceType: AppSourceType
+  appId?: string
+  isCallBatchAPI: boolean
+  taskId?: number
+  isShowTextToSpeech: boolean
+  siteInfo: SiteInfo | null
+}
+
+function TextGenerationResultView({
+  hideInlineStopButton,
+  runState,
+  isBelowMd,
+  t,
+  isWorkflow,
+  isError,
+  onRetry,
+  prepareHumanInputSubmission,
+  moreLikeThisEnabled,
+  onSave,
+  appSourceType,
+  appId,
+  isCallBatchAPI,
+  taskId,
+  isShowTextToSpeech,
+  siteInfo,
+}: TextGenerationResultViewProps) {
+  return (
+    <>
+      {!hideInlineStopButton && runState.isResponding && runState.currentTaskId && (
+        <div className={`mb-3 flex ${isBelowMd ? 'justify-center' : 'justify-end'}`}>
+          <Button variant="secondary" disabled={runState.isStopping} onClick={runState.handleStop}>
+            {runState.isStopping ? (
+              <span aria-hidden className="i-ri-loader-2-line h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <span aria-hidden className="i-ri-stop-circle-fill h-3.5 w-3.5" />
+            )}
+            <span className="text-xs font-normal">
+              {t(($) => $['operation.stopResponding'], { ns: 'appDebug' })}
+            </span>
+          </Button>
+        </div>
+      )}
+      <TextGenerationRes
+        isWorkflow={isWorkflow}
+        workflowProcessData={runState.workflowProcessData}
+        isError={isError}
+        onRetry={onRetry}
+        prepareHumanInputSubmission={prepareHumanInputSubmission}
+        content={runState.completionRes}
+        messageId={runState.messageId}
+        isInWebApp
+        moreLikeThis={moreLikeThisEnabled}
+        onFeedback={runState.handleFeedback}
+        feedback={runState.feedback}
+        onSave={onSave}
+        isBelowMd={isBelowMd}
+        appSourceType={appSourceType}
+        installedAppId={appId}
+        isLoading={false}
+        taskId={isCallBatchAPI ? ((taskId as number) < 10 ? `0${taskId}` : `${taskId}`) : undefined}
+        controlClearMoreLikeThis={runState.controlClearMoreLikeThis}
+        isShowTextToSpeech={isShowTextToSpeech}
+        hideProcessDetail
+        siteInfo={siteInfo}
+      />
+    </>
+  )
+}
 
 type IResultProps = {
   runSnapshot?: WorkflowRunSnapshot
@@ -109,47 +191,27 @@ const Result = ({
     visionConfig,
   })
   const isNoData = !runState.completionRes
-  const renderTextGenerationRes = () => (
-    <>
-      {!hideInlineStopButton && runState.isResponding && runState.currentTaskId && (
-        <div className={`mb-3 flex ${isBelowMd ? 'justify-center' : 'justify-end'}`}>
-          <Button variant="secondary" disabled={runState.isStopping} onClick={runState.handleStop}>
-            {runState.isStopping ? (
-              <span aria-hidden className="i-ri-loader-2-line h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <span aria-hidden className="i-ri-stop-circle-fill h-3.5 w-3.5" />
-            )}
-            <span className="text-xs font-normal">
-              {t(($) => $['operation.stopResponding'], { ns: 'appDebug' })}
-            </span>
-          </Button>
-        </div>
-      )}
-      <TextGenerationRes
-        isWorkflow={isWorkflow}
-        workflowProcessData={runState.workflowProcessData}
-        isError={isError}
-        onRetry={() => handleSend()}
-        prepareHumanInputSubmission={prepareHumanInputSubmission}
-        content={runState.completionRes}
-        messageId={runState.messageId}
-        isInWebApp
-        moreLikeThis={moreLikeThisEnabled}
-        onFeedback={runState.handleFeedback}
-        feedback={runState.feedback}
-        onSave={handleSaveMessage}
-        isBelowMd={isBelowMd}
-        appSourceType={appSourceType}
-        installedAppId={appId}
-        // isLoading={isCallBatchAPI ? (!completionRes && isResponding) : false}
-        isLoading={false}
-        taskId={isCallBatchAPI ? ((taskId as number) < 10 ? `0${taskId}` : `${taskId}`) : undefined}
-        controlClearMoreLikeThis={runState.controlClearMoreLikeThis}
-        isShowTextToSpeech={isShowTextToSpeech}
-        hideProcessDetail
-        siteInfo={siteInfo}
-      />
-    </>
+  const textGenerationResult = (
+    <TextGenerationResultView
+      hideInlineStopButton={hideInlineStopButton}
+      runState={runState}
+      isBelowMd={isBelowMd}
+      t={t}
+      isWorkflow={isWorkflow}
+      isError={isError}
+      onRetry={() => {
+        void handleSend()
+      }}
+      prepareHumanInputSubmission={prepareHumanInputSubmission}
+      moreLikeThisEnabled={moreLikeThisEnabled}
+      onSave={handleSaveMessage}
+      appSourceType={appSourceType}
+      appId={appId}
+      isCallBatchAPI={isCallBatchAPI}
+      taskId={taskId}
+      isShowTextToSpeech={isShowTextToSpeech}
+      siteInfo={siteInfo}
+    />
   )
   return (
     <>
@@ -160,7 +222,7 @@ const Result = ({
             <LoadingPlaceholder />
           </div>
         ) : (
-          <>{isNoData ? <NoData /> : renderTextGenerationRes()}</>
+          <>{isNoData ? <NoData /> : textGenerationResult}</>
         ))}
       {!isCallBatchAPI &&
         isWorkflow &&
@@ -171,9 +233,9 @@ const Result = ({
         ) : !runState.workflowProcessData ? (
           <NoData />
         ) : (
-          renderTextGenerationRes()
+          textGenerationResult
         ))}
-      {isCallBatchAPI && renderTextGenerationRes()}
+      {isCallBatchAPI && textGenerationResult}
     </>
   )
 }
