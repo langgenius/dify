@@ -236,6 +236,8 @@
   "newApp.foundResult": "{{count}} परिणाम",
   "newApp.foundResults": "{{count}} परिणाम",
   "newApp.import": "आयात",
+  "newApp.importBelongsInAgents": "यह फ़ाइल एक एजेंट है। इसे एजेंट से आयात करें।",
+  "newApp.importBelongsInStudio": "यह ऐप स्टूडियो का है। इसे स्टूडियो से आयात करें।",
   "newApp.menu.agentDescription": "ऐसा चैट जिसमें मॉडल उपकरण चुनता है; शोध, डेटा खोज या कई चरणों वाले कार्यों के लिए उपयुक्त है।",
   "newApp.menu.chatbotDescription": "बिना कैनवास के प्रॉम्प्ट से बनाया गया चैट ऐप; ग्राहक सहायता, लेखन सहायता या भूमिका निभाने के लिए।",
   "newApp.menu.chatflowDescription": "बातचीत जारी रखता है; सहायता बॉट, दस्तावेज़ों पर सवाल-जवाब या शुरुआती मार्गदर्शन के लिए उपयुक्त है।",

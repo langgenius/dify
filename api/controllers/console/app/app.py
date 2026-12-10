@@ -88,6 +88,7 @@ from services.entities.app_entities import (
     StarredAppListParams,
     UpdateAppParams,
 )
+from services.entities.app_list_entities import AppListMode
 from services.entities.dsl_entities import ImportStatus
 from services.errors.base import NoPermissionError
 from services.knowledge.entities.knowledge_entities import (
@@ -105,7 +106,6 @@ from services.knowledge.entities.knowledge_entities import (
 
 register_enum_models(console_ns, IconType)
 
-AppListMode = Literal["completion", "chat", "advanced-chat", "workflow", "agent-chat", "agent", "channel", "all"]
 DEFAULT_APP_LIST_MODE: AppListMode = "all"
 APP_LIST_QUERY_ARRAY_FIELDS = ("tag_ids", "creator_ids")
 
