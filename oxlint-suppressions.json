@@ -3587,11 +3587,6 @@
       "count": 1
     }
   },
-  "web/app/components/rag-pipeline/hooks/__tests__/use-pipeline-config.spec.ts": {
-    "react/no-children-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/rag-pipeline/hooks/use-pipeline-init.ts": {
     "react/exhaustive-effect-dependencies": {
       "count": 2
@@ -4122,11 +4117,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/collaboration/hooks/__tests__/use-collaboration.spec.ts": {
-    "react/no-children-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/collaboration/hooks/use-collaboration.ts": {
     "typescript/no-floating-promises": {
       "count": 2
@@ -4177,11 +4167,6 @@
   "web/app/components/workflow/datasets-detail-store/provider.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/editor-resource/__tests__/render.ts": {
-    "react/no-children-prop": {
-      "count": 2
     }
   },
   "web/app/components/workflow/features.tsx": {
@@ -4248,11 +4233,6 @@
   "web/app/components/workflow/hooks-store/store.ts": {
     "typescript/no-explicit-any": {
       "count": 6
-    }
-  },
-  "web/app/components/workflow/hooks/__tests__/use-auto-generate-webhook-url.spec.ts": {
-    "react/no-children-prop": {
-      "count": 1
     }
   },
   "web/app/components/workflow/hooks/__tests__/use-locate-node.spec.tsx": {
