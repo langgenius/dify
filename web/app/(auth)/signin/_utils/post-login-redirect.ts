@@ -100,6 +100,8 @@ export function resolvePostLoginRedirect(searchParams?: ReadonlyURLSearchParams)
     }
 
   if (searchParams?.has(REDIRECT_URL_KEY)) {
+    // The sign-in link also saved its target; once used here it must not outlive this sign-in.
+    setPostLoginRedirect(null)
     return (
       resolveLoginRedirectTarget(searchParams.get(REDIRECT_URL_KEY), {
         allowSameOriginAbsolute: true,

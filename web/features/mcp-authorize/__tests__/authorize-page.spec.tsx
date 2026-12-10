@@ -20,7 +20,9 @@ const api = vi.hoisted(() => ({
   decide: vi.fn<typeof consoleClient.mcp.authorize.post>(),
   spaces: vi.fn<typeof consoleClient.knowledgeFs.spaces.get>(),
   workspaces: vi.fn<typeof consoleClient.workspaces.get>(),
+  switchWorkspace: vi.fn<typeof consoleClient.workspaces.switch.post>(),
   assign: vi.fn(),
+  reload: vi.fn(),
   searchParams: new URLSearchParams(),
 }))
 
@@ -57,6 +59,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'mcp.authorize.post': api.decide,
       'knowledgeFs.spaces.get': api.spaces,
       'workspaces.get': api.workspaces,
+      'workspaces.switch.post': api.switchWorkspace,
     }),
   }
 })
@@ -172,6 +175,7 @@ beforeEach(() => {
     search: window.location.search,
     hash: window.location.hash,
     assign: api.assign,
+    reload: api.reload,
   })
 })
 
@@ -260,10 +264,7 @@ describe('McpAuthorizePage', () => {
         describedWith({ path: '/openapi/v1/mcp/any-new-server', reaches, scopes, sections }),
       )
       renderWithConsoleQuery(<McpAuthorizePage />)
-      await screen.findByRole('button', { name: /allow/i })
-      await waitFor(() =>
-        expect(screen.queryByRole('combobox', { name: /workspace/i }) !== null).toBe(!reachChoice),
-      )
+      expect(await screen.findByRole('combobox', { name: /workspace/i })).toBeInTheDocument()
       expect(screen.queryByRole('radiogroup', { name: /reach/i }) !== null).toBe(reachChoice)
       expect(screen.queryByRole('radiogroup', { name: /access/i }) !== null).toBe(accessChoice)
       expect(screen.queryByText(/choose the knowledge bases/i) !== null).toBe(picker)
@@ -339,10 +340,24 @@ describe('McpAuthorizePage', () => {
   })
 
   it('switches the workspace from the select and reloads', async () => {
+    api.switchWorkspace.mockResolvedValue({ result: 'success', new_tenant: { id: 'tenant-2' } })
     const user = userEvent.setup()
     renderWithConsoleQuery(<McpAuthorizePage />)
     await user.click(await screen.findByRole('combobox', { name: /workspace/i }))
-    expect(await screen.findByRole('option', { name: 'Globex' })).toBeInTheDocument()
+    await user.click(await screen.findByRole('option', { name: 'Globex' }))
+    await waitFor(() =>
+      expect(api.switchWorkspace).toHaveBeenCalledWith({ body: { tenant_id: 'tenant-2' } }),
+    )
+    await waitFor(() => expect(api.reload).toHaveBeenCalledTimes(1))
+  })
+
+  it('offers the workspace select under the current-workspace reach and hides it for all', async () => {
+    api.describe.mockResolvedValue(describedOpenapi)
+    const user = userEvent.setup()
+    renderWithConsoleQuery(<McpAuthorizePage />)
+    expect(await screen.findByRole('combobox', { name: /workspace/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: /all your workspaces/i }))
+    expect(screen.queryByRole('combobox', { name: /workspace/i })).not.toBeInTheDocument()
   })
 
   it('denies without granting anything', async () => {

@@ -199,7 +199,7 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
         <SignedInAccount name={account.name} email={account.email} avatarUrl={account.avatar_url} />
       )}
 
-      {form.reaches.length > 1 ? (
+      {form.reaches.length > 1 && (
         <Field name="reach">
           <Fieldset
             render={
@@ -222,7 +222,9 @@ function ConsentForm({ described, params, account }: ConsentFormProps) {
             ))}
           </Fieldset>
         </Field>
-      ) : (
+      )}
+
+      {reach === zReach.enum.workspace && (
         <div className="flex flex-col gap-1">
           <span className="system-sm-medium text-text-secondary">
             {t(($) => $['agents.workspace'])}

@@ -82,32 +82,27 @@ describe('post-login redirect utilities', () => {
     })
   })
 
-  it('should use the default target instead of a stored device target when the query target is invalid', () => {
-    setPostLoginRedirect('/device?user_code=ABCD')
-    const searchParams = new URLSearchParams({ redirect_url: 'https://google.com' })
+  it.each(['redirect_url=https%3A%2F%2Fgoogle.com', 'redirect_url='])(
+    'uses the default target, not a stored device target, when the query target is invalid: %s',
+    (query) => {
+      setPostLoginRedirect('/device?user_code=ABCD')
 
-    expect(resolvePostLoginRedirect(new ReadonlyURLSearchParams(searchParams))).toEqual({
-      kind: 'internal',
-      href: '/',
-    })
-    expect(resolvePostLoginRedirect()).toEqual({
-      kind: 'internal',
-      href: '/device?user_code=ABCD',
-    })
-  })
+      expect(
+        resolvePostLoginRedirect(new ReadonlyURLSearchParams(new URLSearchParams(query))),
+      ).toEqual({ kind: 'internal', href: '/' })
+    },
+  )
 
-  it('should treat an empty redirect_url query param as invalid instead of using device storage', () => {
-    setPostLoginRedirect('/device?user_code=ABCD')
-    const searchParams = new URLSearchParams('redirect_url=')
+  it('drops the stored target once a sign-in returns through redirect_url', () => {
+    const target = '/account/mcp/authorize?response_type=code&client_id=dfokc_1'
+    setPostLoginRedirect(target)
 
-    expect(resolvePostLoginRedirect(new ReadonlyURLSearchParams(searchParams))).toEqual({
-      kind: 'internal',
-      href: '/',
-    })
-    expect(resolvePostLoginRedirect()).toEqual({
-      kind: 'internal',
-      href: '/device?user_code=ABCD',
-    })
+    expect(
+      resolvePostLoginRedirect(
+        new ReadonlyURLSearchParams(new URLSearchParams({ redirect_url: target })),
+      ),
+    ).toEqual({ kind: 'internal', href: target })
+    expect(resolvePostLoginRedirect()).toEqual({ kind: 'internal', href: '/' })
   })
 
   it('should recover a valid device redirect from sessionStorage once', () => {

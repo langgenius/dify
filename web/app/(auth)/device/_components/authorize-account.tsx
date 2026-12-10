@@ -71,8 +71,8 @@ const AuthorizeAccount = ({
         </p>
       </div>
       <SignedInAccount
-        name={accountName ?? ''}
-        email={accountEmail ?? ''}
+        name={accountName}
+        email={accountEmail}
         avatarUrl={accountAvatarUrl}
         workspace={defaultWorkspace}
       />

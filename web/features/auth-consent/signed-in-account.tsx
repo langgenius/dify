@@ -6,8 +6,8 @@ import { useTranslation } from 'react-i18next'
 import { getAvatarInitial } from '@/utils/avatar'
 
 type Props = {
-  name: string
-  email: string
+  name?: string | null
+  email?: string | null
   avatarUrl?: string | null
   workspace?: string
   onSwitch?: () => void
