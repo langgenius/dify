@@ -276,7 +276,7 @@ const SnippetRunPanel = ({ fields }: SnippetRunPanelProps) => {
                   <Button
                     className="ms-4 mb-4"
                     onClick={() => {
-                      copy(workflowRunningData?.resultText || '')
+                      void copy(workflowRunningData?.resultText || '')
                       toast.success(t(($) => $['actionMsg.copySuccessfully'], { ns: 'common' }))
                     }}
                   >

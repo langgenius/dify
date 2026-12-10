@@ -54,7 +54,7 @@ const usePipelineStartRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
   ])
 
   const handleStartWorkflowRun = useCallback(() => {
-    handleWorkflowStartRunInWorkflow()
+    void handleWorkflowStartRunInWorkflow()
   }, [handleWorkflowStartRunInWorkflow])
 
   return {

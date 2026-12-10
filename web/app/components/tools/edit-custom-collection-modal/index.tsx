@@ -163,7 +163,7 @@ function EditCustomCollectionModalContent({
     if (!debouncedSchema) return
     if (lastParsedSchemaRef.current === debouncedSchema) return
     lastParsedSchemaRef.current = debouncedSchema
-    ;(async () => {
+    void (async () => {
       try {
         const { parameters_schema, schema_type } = selectApiSchemaParameters(
           await consoleClient.workspaces.current.toolProvider.api.schema.post({

@@ -39,7 +39,7 @@ const Publisher = () => {
   const handleOpenChange = useCallback(
     (newOpen: boolean) => {
       if (!newOpen && confirmVisible) return
-      if (newOpen && canPipelineRelease) handleSyncWorkflowDraft(true)
+      if (newOpen && canPipelineRelease) void handleSyncWorkflowDraft(true)
       setOpen(canPipelineRelease && newOpen)
     },
     [confirmVisible, handleSyncWorkflowDraft, canPipelineRelease],

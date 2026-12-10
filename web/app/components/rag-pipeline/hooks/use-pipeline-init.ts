@@ -91,7 +91,7 @@ export const usePipelineInit = () => {
           .then((res) => {
             const { setDraftUpdatedAt } = workflowStore.getState()
             setDraftUpdatedAt(res.updated_at)
-            handleGetInitialWorkflowData()
+            void handleGetInitialWorkflowData()
           })
           .catch(reportRequestError)
       }

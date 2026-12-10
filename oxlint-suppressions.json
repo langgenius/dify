@@ -3451,11 +3451,6 @@
       "count": 1
     }
   },
-  "web/app/components/rag-pipeline/components/rag-pipeline-header/publisher/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/rag-pipeline/components/rag-pipeline-header/publisher/popup.tsx": {
     "eslint-react/use-state": {
       "count": 1
@@ -3484,9 +3479,6 @@
     },
     "react/memo-dependencies": {
       "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/rag-pipeline/hooks/use-pipeline-run.ts": {
@@ -3495,11 +3487,6 @@
     },
     "typescript/no-floating-promises": {
       "count": 6
-    }
-  },
-  "web/app/components/rag-pipeline/hooks/use-pipeline-start-run.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/rag-pipeline/hooks/use-update-dsl-modal.ts": {
@@ -3577,9 +3564,6 @@
   "web/app/components/share/text-generation/run-once/index.tsx": {
     "typescript/no-explicit-any": {
       "count": 2
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/share/text-generation/text-generation-menu.tsx": {
@@ -3619,9 +3603,6 @@
     }
   },
   "web/app/components/snippet-list/index.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 4
     }
@@ -3642,11 +3623,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/app/components/snippets/components/snippet-run-panel.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/snippets/create-snippet-dialog.tsx": {
@@ -3688,9 +3664,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 2
-    },
-    "typescript/no-floating-promises": {
-      "count": 1
     }
   },
   "web/app/components/tools/edit-custom-collection-modal/test-api.tsx": {
@@ -3704,9 +3677,6 @@
     }
   },
   "web/app/components/tools/mcp/detail/content.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 3
     }

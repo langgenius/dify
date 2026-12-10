@@ -113,7 +113,7 @@ const MCPDetailContent = ({
     if (!isTriggerAuthorize || hasTriggeredAuthorizeRef.current) return
 
     hasTriggeredAuthorizeRef.current = true
-    handleAuthorize()
+    void handleAuthorize()
   }, [handleAuthorize, isTriggerAuthorize])
 
   if (!detail) return null

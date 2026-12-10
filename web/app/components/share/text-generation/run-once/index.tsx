@@ -89,7 +89,7 @@ const RunOnce = ({
     (e: MouseEvent<HTMLButtonElement>) => {
       if (!isRunning) return
       e.preventDefault()
-      runControl?.onStop?.()
+      void runControl?.onStop?.()
     },
     [isRunning, runControl],
   )

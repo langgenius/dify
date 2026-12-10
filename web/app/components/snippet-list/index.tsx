@@ -133,7 +133,7 @@ const SnippetList = () => {
       observer = new IntersectionObserver(
         (entries) => {
           if (entries[0]!.isIntersecting && !isLoading && !isFetchingNextPage && !error && hasMore)
-            fetchNextPage()
+            void fetchNextPage()
         },
         {
           root: containerRef.current,
