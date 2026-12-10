@@ -23,6 +23,75 @@ type ExternalAPIFormProps = {
   errors?: Partial<Record<'api_key' | 'endpoint' | 'name', string>>
 }
 
+type ExternalAPIFieldProps = {
+  formSchema: FormSchema
+  value: CreateExternalAPIReq
+  onValueChange: (variable: string, value: string) => void
+  itemClassName?: string
+  fieldLabelClassName?: string
+  inputClassName?: string
+}
+
+const ExternalAPIField = ({
+  formSchema,
+  value,
+  onValueChange,
+  itemClassName,
+  fieldLabelClassName,
+  inputClassName,
+}: ExternalAPIFieldProps) => {
+  const { t, i18n } = useTranslation(['common', 'dataset'])
+  const docLink = useDocLink()
+  const { variable, type, label, required } = formSchema
+  const fieldValue =
+    variable === 'name'
+      ? value[variable]
+      : value.settings[variable as keyof typeof value.settings] || ''
+
+  const inputProps = {
+    id: variable,
+    placeholder: t(($) => $['placeholder.input'], { ns: 'common' }),
+    value: fieldValue,
+    onValueChange: (value: string) => onValueChange(variable, value),
+    required,
+    className: cn(inputClassName),
+  }
+
+  return (
+    <Field name={variable} className={cn(itemClassName, 'self-stretch')}>
+      <div className="flex w-full items-center justify-between">
+        <label
+          className={cn(fieldLabelClassName, 'system-sm-semibold text-text-secondary')}
+          htmlFor={variable}
+        >
+          {label[i18n.language] || label.en_US}
+          {required && <span className="ms-1 text-red-500">*</span>}
+        </label>
+        {variable === 'endpoint' && (
+          <TextLink
+            href={docLink('/use-dify/knowledge/external-knowledge-api') || '/'}
+            target="_blank"
+            className="body-xs-regular"
+          >
+            {t(($) => $.externalAPIPanelDocumentation, { ns: 'dataset' })}
+          </TextLink>
+        )}
+      </div>
+      {type === 'secret' ? (
+        <SecretInput {...inputProps} />
+      ) : (
+        <Input
+          {...inputProps}
+          autoComplete="off"
+          inputMode={variable === 'endpoint' ? 'url' : undefined}
+          spellCheck={variable === 'endpoint' ? false : undefined}
+        />
+      )}
+      <FieldError />
+    </Field>
+  )
+}
+
 const ExternalAPIForm = memo(
   ({
     id,
@@ -36,72 +105,18 @@ const ExternalAPIForm = memo(
     inputClassName,
     errors,
   }: ExternalAPIFormProps) => {
-    const { t, i18n } = useTranslation(['common', 'dataset'])
-    const docLink = useDocLink()
-
-    const handleFormChange = (key: string, val: string) => {
-      if (key === 'name') {
-        onChange({ ...value, [key]: val })
+    const handler = (variable: string, nextValue: string) => {
+      if (variable === 'name') {
+        onChange({ ...value, [variable]: nextValue })
       } else {
         onChange({
           ...value,
           settings: {
             ...value.settings,
-            [key]: val,
+            [variable]: nextValue,
           },
         })
       }
-    }
-
-    const renderField = (formSchema: FormSchema) => {
-      const { variable, type, label, required } = formSchema
-      const fieldValue =
-        variable === 'name'
-          ? value[variable]
-          : value.settings[variable as keyof typeof value.settings] || ''
-
-      const inputProps = {
-        id: variable,
-        placeholder: t(($) => $['placeholder.input'], { ns: 'common' }),
-        value: fieldValue,
-        onValueChange: (value: string) => handleFormChange(variable, value),
-        required,
-        className: cn(inputClassName),
-      }
-
-      return (
-        <Field key={variable} name={variable} className={cn(itemClassName, 'self-stretch')}>
-          <div className="flex w-full items-center justify-between">
-            <label
-              className={cn(fieldLabelClassName, 'system-sm-semibold text-text-secondary')}
-              htmlFor={variable}
-            >
-              {label[i18n.language] || label.en_US}
-              {required && <span className="ms-1 text-red-500">*</span>}
-            </label>
-            {variable === 'endpoint' && (
-              <TextLink
-                href={docLink('/use-dify/knowledge/external-knowledge-api') || '/'}
-                target="_blank"
-                className="body-xs-regular"
-              >
-                {t(($) => $.externalAPIPanelDocumentation, { ns: 'dataset' })}
-              </TextLink>
-            )}
-          </div>
-          {type === 'secret' ? (
-            <SecretInput {...inputProps} />
-          ) : (
-            <Input
-              {...inputProps}
-              autoComplete="off"
-              inputMode={variable === 'endpoint' ? 'url' : undefined}
-              spellCheck={variable === 'endpoint' ? false : undefined}
-            />
-          )}
-          <FieldError />
-        </Field>
-      )
     }
 
     return (
@@ -111,7 +126,17 @@ const ExternalAPIForm = memo(
         onSubmit={onSubmit}
         className={cn('flex flex-col items-start justify-center gap-4 self-stretch', className)}
       >
-        {formSchemas.map((formSchema) => renderField(formSchema))}
+        {formSchemas.map((formSchema) => (
+          <ExternalAPIField
+            key={formSchema.variable}
+            formSchema={formSchema}
+            value={value}
+            onValueChange={handler}
+            itemClassName={itemClassName}
+            fieldLabelClassName={fieldLabelClassName}
+            inputClassName={inputClassName}
+          />
+        ))}
       </Form>
     )
   },

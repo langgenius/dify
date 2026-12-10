@@ -2385,11 +2385,6 @@
       "count": 2
     }
   },
-  "web/app/components/datasets/external-api/external-api-modal/Form.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/external-api/external-api-modal/use-save-external-api.ts": {
     "dify/no-mutation-policy-bypass": {
       "count": 1
@@ -4314,11 +4309,6 @@
   },
   "web/app/components/workflow/header/run-mode.tsx": {
     "react/hooks": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/header/test-run-menu.tsx": {
-    "dify/prefer-react-component": {
       "count": 1
     }
   },
@@ -6268,11 +6258,6 @@
   },
   "web/features/dify-builder/interactions/resource/index.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/model/selector.tsx": {
-    "dify/prefer-react-component": {
       "count": 1
     }
   },

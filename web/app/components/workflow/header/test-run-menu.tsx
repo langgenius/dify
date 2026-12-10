@@ -127,17 +127,6 @@ const TestRunMenu = ({ options, onSelect, children, ref }: TestRunMenuProps) => 
     [hasSingleEnabledOption, runSoleOption],
   )
 
-  const renderOption = (option: TriggerOption) => {
-    return (
-      <OptionRow
-        key={option.id}
-        option={option}
-        shortcutKey={shortcutKeyById.get(option.id)}
-        onSelect={handleSelect}
-      />
-    )
-  }
-
   const { hasUserInput, hasTriggers, hasRunAll } = useMemo(
     () => getMenuVisibility(options),
     [options],
@@ -166,16 +155,35 @@ const TestRunMenu = ({ options, onSelect, children, ref }: TestRunMenuProps) => 
             {t(($) => $['common.chooseStartNodeToRun'], { ns: 'workflow' })}
           </MenuGroupLabel>
           <div>
-            {hasUserInput && renderOption(options.userInput!)}
+            {hasUserInput && (
+              <OptionRow
+                option={options.userInput!}
+                shortcutKey={shortcutKeyById.get(options.userInput!.id)}
+                onSelect={handleSelect}
+              />
+            )}
 
             {(hasTriggers || hasRunAll) && hasUserInput && <MenuSeparator className="mx-3" />}
 
-            {hasRunAll && renderOption(options.runAll!)}
+            {hasRunAll && (
+              <OptionRow
+                option={options.runAll!}
+                shortcutKey={shortcutKeyById.get(options.runAll!.id)}
+                onSelect={handleSelect}
+              />
+            )}
 
             {hasTriggers &&
               options.triggers
                 .filter((trigger) => trigger.enabled !== false)
-                .map((trigger) => renderOption(trigger))}
+                .map((trigger) => (
+                  <OptionRow
+                    key={trigger.id}
+                    option={trigger}
+                    shortcutKey={shortcutKeyById.get(trigger.id)}
+                    onSelect={handleSelect}
+                  />
+                ))}
           </div>
         </MenuGroup>
       </MenuContent>

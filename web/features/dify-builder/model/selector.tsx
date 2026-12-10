@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react'
 import type { SessionModel } from '../types'
 import type { useDifyBuilderModel } from './use-model'
 import { Button } from '@langgenius/dify-ui/button'
@@ -14,7 +15,18 @@ type DifyBuilderModelSelectorProps = Pick<
   'modelList' | 'selection'
 >
 
-const DifyBuilderModelSelector = ({ selection, modelList }: DifyBuilderModelSelectorProps) => {
+type ModelSelectorTriggerProps = ComponentProps<'button'> & {
+  selection: DifyBuilderModelSelectorProps['selection']
+  suspended?: boolean
+  readonly: boolean
+}
+
+const ModelSelectorTrigger = ({
+  selection,
+  suspended = false,
+  readonly,
+  ...props
+}: ModelSelectorTriggerProps) => {
   const locale = useDifyBuilderLocale()
   const { t: accountT } = useTranslation(['modelProvider'], { useSuspense: false })
   const { t: localeT, ready } = useTranslation(['modelProvider'], {
@@ -22,6 +34,26 @@ const DifyBuilderModelSelector = ({ selection, modelList }: DifyBuilderModelSele
     useSuspense: false,
   })
   const t = ready ? localeT : accountT
+
+  return (
+    <Button
+      {...props}
+      type="button"
+      variant="ghost"
+      size="small"
+      disabled={suspended || readonly}
+      focusableWhenDisabled={!suspended}
+      className="h-auto min-w-0 gap-0.5 p-1 system-xs-regular text-text-tertiary hover:bg-state-base-hover"
+    >
+      <span className="max-w-36 truncate">
+        {selection?.name || t(($) => $['modelProvider.model'], { ns: 'modelProvider' })}
+      </span>
+      <span aria-hidden className="i-ri-arrow-down-s-line size-3.5 shrink-0 text-text-tertiary" />
+    </Button>
+  )
+}
+
+const DifyBuilderModelSelector = ({ selection, modelList }: DifyBuilderModelSelectorProps) => {
   const readonly = useAtomValue(difyBuilderModelReadonlyAtom)
   const selectModel = useSetAtom(difyBuilderSelectModelAtom)
   const [draft, setDraft] = useState<SessionModel | null>(null)
@@ -42,24 +74,10 @@ const DifyBuilderModelSelector = ({ selection, modelList }: DifyBuilderModelSele
     }
   }
 
-  const renderTrigger = (suspended = false) => (
-    <Button
-      type="button"
-      variant="ghost"
-      size="small"
-      disabled={suspended || readonly}
-      focusableWhenDisabled={!suspended}
-      className="h-auto min-w-0 gap-0.5 p-1 system-xs-regular text-text-tertiary hover:bg-state-base-hover"
-    >
-      <span className="max-w-36 truncate">
-        {selection?.name || t(($) => $['modelProvider.model'], { ns: 'modelProvider' })}
-      </span>
-      <span aria-hidden className="i-ri-arrow-down-s-line size-3.5 shrink-0 text-text-tertiary" />
-    </Button>
-  )
-
   return (
-    <Suspense fallback={renderTrigger(true)}>
+    <Suspense
+      fallback={<ModelSelectorTrigger selection={selection} suspended readonly={readonly} />}
+    >
       <ModelParameterModal
         onClose={() => void applyDraft()}
         provider={model?.provider ?? ''}
@@ -91,7 +109,7 @@ const DifyBuilderModelSelector = ({ selection, modelList }: DifyBuilderModelSele
         }}
         hideDebugWithMultipleModel
         debugWithMultipleModel={false}
-        trigger={renderTrigger()}
+        trigger={<ModelSelectorTrigger selection={selection} readonly={readonly} />}
       />
     </Suspense>
   )
