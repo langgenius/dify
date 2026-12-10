@@ -12,11 +12,35 @@ from core.tools.entities.tool_entities import EmojiIconDict, WorkflowToolParamet
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from libs.helper import alphanumeric, uuid_value
 from models.model import App, AppMode, IconType
+from services.entities.app_list_entities import AppListMode, app_list_mode_includes
 from services.entities.dsl_import_status import ImportStatus
+from services.errors.app import AppImportListModeMismatchError
+
+
+def dsl_app_mode(data: object) -> AppMode | None:
+    """The ``app.mode`` a parsed DSL declares; None when it declares none. An unknown mode raises ValueError."""
+    app_data = data.get("app") if isinstance(data, Mapping) else None
+    mode = app_data.get("mode") if isinstance(app_data, Mapping) else None
+    return AppMode(mode) if isinstance(mode, str) else None
+
+
+def ensure_import_listed(list_mode: AppListMode | None, app_mode: AppMode | None) -> None:
+    """Reject an app the list filtered by ``list_mode`` does not show.
+
+    Without a list mode or an app mode nothing is checked: the import's own validation reports a DSL without
+    a mode.
+    """
+    if list_mode is not None and app_mode is not None and not app_list_mode_includes(list_mode, app_mode):
+        raise AppImportListModeMismatchError(list_mode=list_mode, app_mode=app_mode)
 
 
 class AppImportParams(BaseModel):
     mode: str = Field(..., description="Import mode")
+    list_mode: AppListMode | None = Field(
+        default=None,
+        description="Import only an app that the app list filtered by this mode shows: 'all' rejects Agents, "
+        "'agent' accepts only Agents. Omitted, any app type is imported.",
+    )
     template_id: UUID | None = None
     version_id: UUID | None = None
     package_url: str | None = None

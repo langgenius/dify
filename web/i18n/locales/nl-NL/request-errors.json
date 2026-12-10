@@ -6,7 +6,7 @@
   "code.account_not_found": "Het account is niet gevonden.",
   "code.account_not_initialized": "Het account is nog niet ingesteld. Voltooi eerst de installatie.",
   "code.account_not_link_tenant": "Het account hoort bij geen enkele werkruimte.",
-  "code.agent_archived_error": "The archived Agent cannot be modified.",
+  "code.agent_archived_error": "Een gearchiveerde Agent kan niet worden gewijzigd.",
   "code.agent_build_sandbox_not_found": "De build-sandbox is niet meer beschikbaar.",
   "code.agent_model_not_configured": "Configureer eerst het model voor de Soul van de Agent.",
   "code.agent_name_conflict_error": "Er bestaat al een Agent met deze naam.",

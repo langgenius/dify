@@ -10,48 +10,43 @@ type Props = {
   tool: Tool
 }
 
-type ToolParametersProps = {
-  readonly tool: Tool
-  readonly language: ReturnType<typeof getPluginLanguage>
-}
-
-const ToolParameters = ({ tool, language }: ToolParametersProps) => {
-  const { t } = useTranslation(['tools'])
-  const parameters = tool.parameters
-
-  if (parameters.length === 0) return null
-
-  return (
-    <div className="mt-2">
-      <div className="mb-1 title-xs-semi-bold text-text-primary">
-        {t(($) => $['mcp.toolItem.parameters'], { ns: 'tools' })}:
-      </div>
-      <ul className="space-y-1">
-        {parameters.map((parameter) => {
-          const descriptionContent =
-            parameter.human_description[language] ||
-            t(($) => $['mcp.toolItem.noDescription'], { ns: 'tools' })
-          return (
-            <li key={parameter.name} className="ps-2">
-              <span className="system-xs-regular font-bold text-text-secondary">
-                {parameter.name}
-              </span>
-              <span className="me-1 system-xs-regular text-text-tertiary">
-                ({parameter.type}
-                ):
-              </span>
-              <span className="system-xs-regular text-text-tertiary">{descriptionContent}</span>
-            </li>
-          )
-        })}
-      </ul>
-    </div>
-  )
-}
-
 const MCPToolItem = ({ tool }: Props) => {
   const locale = useLocale()
   const language = getPluginLanguage(locale)
+  const { t } = useTranslation(['tools'])
+
+  const renderParameters = () => {
+    const parameters = tool.parameters
+
+    if (parameters.length === 0) return null
+
+    return (
+      <div className="mt-2">
+        <div className="mb-1 title-xs-semi-bold text-text-primary">
+          {t(($) => $['mcp.toolItem.parameters'], { ns: 'tools' })}:
+        </div>
+        <ul className="space-y-1">
+          {parameters.map((parameter) => {
+            const descriptionContent =
+              parameter.human_description[language] ||
+              t(($) => $['mcp.toolItem.noDescription'], { ns: 'tools' })
+            return (
+              <li key={parameter.name} className="ps-2">
+                <span className="system-xs-regular font-bold text-text-secondary">
+                  {parameter.name}
+                </span>
+                <span className="me-1 system-xs-regular text-text-tertiary">
+                  ({parameter.type}
+                  ):
+                </span>
+                <span className="system-xs-regular text-text-tertiary">{descriptionContent}</span>
+              </li>
+            )
+          })}
+        </ul>
+      </div>
+    )
+  }
 
   return (
     <Popover key={tool.name}>
@@ -81,7 +76,7 @@ const MCPToolItem = ({ tool }: Props) => {
         <div>
           <div className="mb-1 title-xs-semi-bold text-text-primary">{tool.label[language]}</div>
           <div className="body-xs-regular text-text-secondary">{tool.description[language]}</div>
-          <ToolParameters tool={tool} language={language} />
+          {renderParameters()}
         </div>
       </PopoverContent>
     </Popover>

@@ -11,24 +11,23 @@ from pydantic import ValidationError
 
 from controllers.common.schema import register_schema_models
 from controllers.inner_api import inner_api_ns
+from controllers.inner_api.agent.errors import (
+    AgentInnerAppNotFoundHttpError,
+    AgentInnerAppTenantMismatchHttpError,
+    AgentLLMInvalidModelRequestHttpError,
+    AgentLLMModelNotFoundHttpError,
+    AgentLLMQuotaExceededHttpError,
+    InvalidAgentRequestError,
+)
 from controllers.inner_api.wraps import agent_inner_api_only
 from core.errors.error import QuotaExceededError
-from libs.exception import BaseHTTPException
-from services.agent_llm_inner_service import AgentLLMInnerService, AgentLLMInnerServiceError
+from extensions.ext_application_services import application_services
 from services.entities.agent_llm_inner import AgentLLMInvokeRequest
-
-
-class AgentLLMInvokeHttpError(BaseHTTPException):
-    error_code = "agent_llm_invoke_failed"
-    description = "Agent LLM invocation failed."
-    code = 500
-
-    def __init__(self, *, error_code: str, description: str, status_code: int) -> None:
-        self.error_code = error_code
-        self.description = description
-        self.code = status_code
-        super().__init__(description)
-
+from services.errors.agent_inner import (
+    AgentInnerAppNotFoundError,
+    AgentInnerAppTenantMismatchError,
+    AgentLLMModelNotFoundError,
+)
 
 register_schema_models(inner_api_ns, AgentLLMInvokeRequest)
 
@@ -45,33 +44,21 @@ class AgentLLMInvokeApi(Resource):
         try:
             payload = AgentLLMInvokeRequest.model_validate(inner_api_ns.payload or {})
         except ValidationError as exc:
-            raise AgentLLMInvokeHttpError(
-                error_code="invalid_request",
-                description=str(exc),
-                status_code=400,
-            ) from exc
+            raise InvalidAgentRequestError(description=str(exc)) from exc
 
-        service = AgentLLMInnerService()
+        service = application_services().agent_llm
         try:
             prepared = service.prepare(payload)
-        except AgentLLMInnerServiceError as exc:
-            raise AgentLLMInvokeHttpError(
-                error_code=exc.error_code,
-                description=exc.description,
-                status_code=exc.status_code,
-            ) from exc
+        except AgentInnerAppNotFoundError as exc:
+            raise AgentInnerAppNotFoundHttpError(description=str(exc)) from exc
+        except AgentInnerAppTenantMismatchError as exc:
+            raise AgentInnerAppTenantMismatchHttpError(description=str(exc)) from exc
+        except AgentLLMModelNotFoundError as exc:
+            raise AgentLLMModelNotFoundHttpError(description=str(exc)) from exc
         except QuotaExceededError as exc:
-            raise AgentLLMInvokeHttpError(
-                error_code="agent_llm_quota_exceeded",
-                description=str(exc) or "Insufficient AI Credits.",
-                status_code=429,
-            ) from exc
+            raise AgentLLMQuotaExceededHttpError(description=str(exc) or "Insufficient AI Credits.") from exc
         except ValueError as exc:
-            raise AgentLLMInvokeHttpError(
-                error_code="invalid_model_request",
-                description=str(exc),
-                status_code=400,
-            ) from exc
+            raise AgentLLMInvalidModelRequestHttpError(description=str(exc)) from exc
 
         def generate() -> Generator[str]:
             try:
@@ -114,6 +101,3 @@ class AgentLLMInvokeApi(Resource):
             content_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
-
-
-__all__ = ["AgentLLMInvokeApi", "AgentLLMInvokeHttpError"]

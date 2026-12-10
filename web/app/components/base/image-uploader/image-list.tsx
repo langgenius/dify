@@ -15,38 +15,6 @@ type ImageListProps = {
   onImageLinkLoadError?: (imageFileId: string) => void
 }
 
-type ImageThumbnailProps = {
-  readonly item: ImageFile
-  readonly onImageLinkLoadSuccess?: (imageFileId: string) => void
-  readonly onImageLinkLoadError?: (imageFileId: string) => void
-}
-
-const ImageThumbnail = ({
-  item,
-  onImageLinkLoadSuccess,
-  onImageLinkLoadError,
-}: ImageThumbnailProps) => {
-  const handleImageLinkLoadSuccess = () => {
-    if (item.type === TransferMethod.remote_url && onImageLinkLoadSuccess && item.progress !== -1) {
-      onImageLinkLoadSuccess(item._id)
-    }
-  }
-  const handleImageLinkLoadError = () => {
-    if (item.type === TransferMethod.remote_url && onImageLinkLoadError)
-      onImageLinkLoadError(item._id)
-  }
-
-  return (
-    <img
-      className="block h-16 w-16 rounded-lg border-[0.5px] border-black/5 object-cover"
-      alt={item.progress === 100 ? '' : (item.file?.name ?? '')}
-      onLoad={handleImageLinkLoadSuccess}
-      onError={handleImageLinkLoadError}
-      src={item.type === TransferMethod.remote_url ? item.url : item.base64Url}
-    />
-  )
-}
-
 const ImageList = ({
   list,
   readonly,
@@ -57,6 +25,25 @@ const ImageList = ({
 }: ImageListProps) => {
   const { t } = useTranslation(['common'])
   const [imagePreviewUrl, setImagePreviewUrl] = useState('')
+
+  const handleImageLinkLoadSuccess = (item: ImageFile) => {
+    if (item.type === TransferMethod.remote_url && onImageLinkLoadSuccess && item.progress !== -1) {
+      onImageLinkLoadSuccess(item._id)
+    }
+  }
+  const handleImageLinkLoadError = (item: ImageFile) => {
+    if (item.type === TransferMethod.remote_url && onImageLinkLoadError)
+      onImageLinkLoadError(item._id)
+  }
+  const renderImage = (item: ImageFile) => (
+    <img
+      className="block h-16 w-16 rounded-lg border-[0.5px] border-black/5 object-cover"
+      alt={item.progress === 100 ? '' : (item.file?.name ?? '')}
+      onLoad={() => handleImageLinkLoadSuccess(item)}
+      onError={() => handleImageLinkLoadError(item)}
+      src={item.type === TransferMethod.remote_url ? item.url : item.base64Url}
+    />
+  )
 
   return (
     <>
@@ -145,18 +132,10 @@ const ImageList = ({
                   )
                 }
               >
-                <ImageThumbnail
-                  item={item}
-                  onImageLinkLoadSuccess={onImageLinkLoadSuccess}
-                  onImageLinkLoadError={onImageLinkLoadError}
-                />
+                {renderImage(item)}
               </button>
             ) : (
-              <ImageThumbnail
-                item={item}
-                onImageLinkLoadSuccess={onImageLinkLoadSuccess}
-                onImageLinkLoadError={onImageLinkLoadError}
-              />
+              renderImage(item)
             )}
             {!readonly && (
               <button

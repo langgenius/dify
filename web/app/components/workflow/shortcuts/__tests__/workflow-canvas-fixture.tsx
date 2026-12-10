@@ -108,7 +108,7 @@ export function WorkflowCanvasFixture({
                 <NoteEditor containerElement={null} />
               </NoteEditorContextProvider>
             </div>
-            {createPortal(<button>Popup action</button>, document.body)}
+            {createPortal(<button type="button">Popup action</button>, document.body)}
           </WorkflowCanvas>
         </ContextMenuTrigger>
         {contextMenuType === 'node' ? (
