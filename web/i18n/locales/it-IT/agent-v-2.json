@@ -198,6 +198,7 @@
   "agentDetail.configure.preview.sandboxNotice": "L'agent viene eseguito in una sandbox Linux.",
   "agentDetail.configure.preview.sandboxNoticeTooltip": "In Dify Community Edition, ciascuno dei tuoi agent viene eseguito in un ambiente sandbox Linux 7.0.0-10060-aws all’interno del tuo Docker. Le modifiche all’ambiente tramite Build Chats sono persistenti.",
   "agentDetail.configure.preview.unconfiguredNotice": "Questo agente non è ancora configurato, quindi le risposte provengono direttamente dal modello.",
+  "agentDetail.configure.prompt.agentNotInCallAgents": "{{name}} non è presente in «Chiama agenti».",
   "agentDetail.configure.prompt.copied": "Prompt copiato",
   "agentDetail.configure.prompt.copy": "Copia prompt",
   "agentDetail.configure.prompt.copyFailed": "Impossibile copiare il prompt.",

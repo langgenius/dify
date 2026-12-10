@@ -120,6 +120,9 @@ async function setup({
   savedCandidates = existing.map(({ target }) => toCandidate(target))
   canConnectExternal = canConnect
   const onAdd = vi.fn<(target: CallTargetIdentity) => Promise<boolean>>().mockResolvedValue(true)
+  const onRemove = vi
+    .fn<(candidate: AgentCallCandidateRef) => Promise<boolean>>()
+    .mockResolvedValue(true)
   const { wrap, store, queryClient } = createAgentPromptEnvironment({ draft: { prompt } })
   onTestFinished(() => queryClient.clear())
   const i18n = createInstance()
@@ -133,17 +136,28 @@ async function setup({
   function ConfigurePanel() {
     const [candidates, setCandidates] = useState(savedCandidates)
 
+    async function updateCandidates(next: AgentCallCandidateRef[]) {
+      savedCandidates = next
+      setCandidates(next)
+      await queryClient.invalidateQueries({
+        queryKey: consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryKey({
+          input: { params: { agent_id: TEST_AGENT_ID } },
+        }),
+      })
+    }
+
     async function addCandidate(target: CallTargetIdentity) {
       const saved = await onAdd(target)
-      if (saved) {
-        savedCandidates = [...savedCandidates, toCandidate(target)]
-        setCandidates(savedCandidates)
-        await queryClient.invalidateQueries({
-          queryKey: consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryKey({
-            input: { params: { agent_id: TEST_AGENT_ID } },
-          }),
-        })
-      }
+      if (saved) await updateCandidates([...savedCandidates, toCandidate(target)])
+      return saved
+    }
+
+    async function removeCandidate(candidate: AgentCallCandidateRef) {
+      const saved = await onRemove(candidate)
+      if (saved)
+        await updateCandidates(
+          savedCandidates.filter(({ agent_id }) => agent_id !== candidate.agent_id),
+        )
       return saved
     }
 
@@ -152,7 +166,13 @@ async function setup({
         <AgentPromptEditor
           callAgents={{ agentId: TEST_AGENT_ID, candidates, onAdd: addCandidate }}
         />
-        <AgentCallAgents agentId={TEST_AGENT_ID} canReadReferences candidates={candidates} />
+        <AgentCallAgents
+          agentId={TEST_AGENT_ID}
+          canReadReferences
+          candidates={candidates}
+          onAdd={addCandidate}
+          onRemove={removeCandidate}
+        />
       </div>
     )
   }
@@ -170,6 +190,7 @@ async function setup({
     roster: page.getByRole('region', { name: 'Call agents', exact: true }),
     readPrompt: () => store.get(agentComposerPromptAtom),
     onAdd,
+    onRemove,
   }
 }
 
@@ -226,6 +247,35 @@ it('keeps typed email addresses as text without opening the Agent picker', async
   await expect.element(picker).not.toBeInTheDocument()
   expect(fake.console.agent.byAgentId.composer.callAgents.get).not.toHaveBeenCalled()
   expect(onAdd).not.toHaveBeenCalled()
+})
+
+it('warns about a removed Call agent and clears the warning when it is added back', async () => {
+  const prompt = `Review ${promptReference(nativeAgent)} now`
+  const { editor, picker, roster, readPrompt, onAdd, onRemove } = await setup({
+    prompt,
+    existing: [nativeAgent],
+  })
+  const chip = editor.getByText(nativeAgent.name, { exact: true })
+  const row = roster.getByRole('listitem').filter({ hasText: nativeAgent.name })
+  const warning = page.getByText('Planning assistant is not in Call agents.', { exact: true })
+  await expect.element(chip).toBeVisible()
+
+  await row.hover()
+  await row.getByRole('button', { name: 'Remove Planning assistant', exact: true }).click()
+  await expect.element(row).not.toBeInTheDocument()
+  await chip.hover()
+  await expect.element(warning).toBeVisible()
+  expect(readPrompt()).toBe(prompt)
+  expect(onRemove).toHaveBeenCalledExactlyOnceWith(toCandidate(nativeAgent.target))
+
+  await roster.getByRole('button', { name: 'Add agent', exact: true }).click()
+  await picker.getByRole('button', { name: new RegExp(nativeAgent.name) }).click()
+  await expect.element(picker).not.toBeInTheDocument()
+  await expect.element(row).toBeVisible()
+  await chip.hover()
+  await expect.element(warning).not.toBeInTheDocument()
+  expect(readPrompt()).toBe(prompt)
+  expect(onAdd).toHaveBeenCalledExactlyOnceWith(nativeAgent.target)
 })
 
 it('keeps the caret text available to retry when adding an Agent fails', async () => {

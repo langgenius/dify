@@ -198,6 +198,7 @@
   "agentDetail.configure.preview.sandboxNotice": "ຕົວແທນເຮັດວຽກຢູ່ໃນ Linux sandbox.",
   "agentDetail.configure.preview.sandboxNoticeTooltip": "ສຳລັບ Dify Community Edition, ຕົວແທນຂອງທ່ານຈະເຮັດວຽກໃນ Linux 7.0.0-10060-aws sandbox ພາຍໃນ docker ຂອງທ່ານ. ການແກ້ໄຂສະພາບແວດລ້ອມຜ່ານ Build Chats ຈະຖືກບັນທຶກໄວ້ຖາວອນ.",
   "agentDetail.configure.preview.unconfiguredNotice": "ຕົວແທນນີ້ບໍ່ໄດ້ຖືກຕັ້ງຄ່າເທື່ອ, ສະນັ້ນການຕອບກັບມາຈາກຕົວແບບໂດຍກົງ.",
+  "agentDetail.configure.prompt.agentNotInCallAgents": "{{name}} ບໍ່ຢູ່ໃນສ່ວນ «ເອີ້ນໃຊ້ຕົວແທນ».",
   "agentDetail.configure.prompt.copied": "ຄັດລອກ Prompt ແລ້ວ",
   "agentDetail.configure.prompt.copy": "ຄັດລອກ Prompt",
   "agentDetail.configure.prompt.copyFailed": "ຄັດລອກ Prompt ບໍ່ສຳເລັດ.",

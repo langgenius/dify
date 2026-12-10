@@ -198,6 +198,7 @@
   "agentDetail.configure.preview.sandboxNotice": "Agent działa w piaskownicy Linux.",
   "agentDetail.configure.preview.sandboxNoticeTooltip": "W Dify Community Edition każdy z Twoich agentów działa w środowisku piaskownicy Linux 7.0.0-10060-aws w Twoim Dockerze. Zmiany środowiska wprowadzone przez Build Chats są trwałe.",
   "agentDetail.configure.preview.unconfiguredNotice": "Ten agent nie jest jeszcze skonfigurowany, więc odpowiedzi pochodzą bezpośrednio z modelu.",
+  "agentDetail.configure.prompt.agentNotInCallAgents": "{{name}} nie znajduje się w sekcji „Wywołuj agentów”.",
   "agentDetail.configure.prompt.copied": "Prompt skopiowany",
   "agentDetail.configure.prompt.copy": "Kopiuj prompt",
   "agentDetail.configure.prompt.copyFailed": "Nie udało się skopiować promptu.",

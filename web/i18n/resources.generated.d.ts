@@ -722,6 +722,7 @@ export default interface Resources {
     'agentDetail.configure.preview.sandboxNotice': 'Agent runs in a Linux sandbox.'
     'agentDetail.configure.preview.sandboxNoticeTooltip': 'For Dify Community Edition, each of your agents runs in a Linux 7.0.0-10060-aws sandbox environment within your docker. Your edits to the environment via Build Chats are persistent.'
     'agentDetail.configure.preview.unconfiguredNotice': "This agent isn't set up yet, so replies come straight from the model."
+    'agentDetail.configure.prompt.agentNotInCallAgents': '{{name}} is not in Call agents.'
     'agentDetail.configure.prompt.copied': 'Prompt copied'
     'agentDetail.configure.prompt.copy': 'Copy prompt'
     'agentDetail.configure.prompt.copyFailed': 'Failed to copy prompt.'

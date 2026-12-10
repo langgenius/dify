@@ -899,6 +899,18 @@ export function AgentPromptEditor({ callAgents }: { callAgents?: AgentPromptCall
 
   const getRosterReferenceWarning = useCallback(
     (token: RosterReferenceToken) => {
+      if (token.kind === 'agent') {
+        if (
+          !callAgentCandidates ||
+          callAgentCandidates.some(({ agent_id }) => agent_id.toLowerCase() === token.id)
+        )
+          return undefined
+
+        return t(($) => $['agentDetail.configure.prompt.agentNotInCallAgents'], {
+          name: token.label,
+        })
+      }
+
       const warning = t(($) => $['agentDetail.configure.prompt.referenceMissing'], {
         name: token.label,
       })
@@ -920,7 +932,7 @@ export function AgentPromptEditor({ callAgents }: { callAgents?: AgentPromptCall
       if (token.kind === 'tool' || token.kind === 'tool-all')
         return getProviderToolFromToken(token, tools) ? undefined : warning
     },
-    [configuredReferenceIds, t, tools],
+    [callAgentCandidates, configuredReferenceIds, t, tools],
   )
 
   useLayoutEffect(() => {

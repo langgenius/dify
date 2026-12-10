@@ -198,6 +198,7 @@
   "agentDetail.configure.preview.sandboxNotice": "L’agent s’exécute dans un bac à sable Linux.",
   "agentDetail.configure.preview.sandboxNoticeTooltip": "Dans Dify Community Edition, chacun de vos agents s’exécute dans un environnement bac à sable Linux 7.0.0-10060-aws au sein de votre Docker. Les modifications apportées à l’environnement via Build Chats sont persistantes.",
   "agentDetail.configure.preview.unconfiguredNotice": "Cet agent n’est pas encore configuré, les réponses proviennent donc directement du modèle.",
+  "agentDetail.configure.prompt.agentNotInCallAgents": "{{name}} ne figure pas dans « Appeler des agents ».",
   "agentDetail.configure.prompt.copied": "Prompt copié",
   "agentDetail.configure.prompt.copy": "Copier le prompt",
   "agentDetail.configure.prompt.copyFailed": "Échec de la copie du prompt.",

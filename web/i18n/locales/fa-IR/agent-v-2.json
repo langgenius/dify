@@ -198,6 +198,7 @@
   "agentDetail.configure.preview.sandboxNotice": "Agent در یک سندباکس لینوکس اجرا می‌شود.",
   "agentDetail.configure.preview.sandboxNoticeTooltip": "در Dify Community Edition، هر یک از Agentهای شما در یک محیط سندباکس Linux 7.0.0-10060-aws داخل Docker شما اجرا می‌شود. ویرایش‌های شما روی محیط از طریق Build Chats پایدار می‌ماند.",
   "agentDetail.configure.preview.unconfiguredNotice": "این عامل هنوز راه‌اندازی نشده است، بنابراین پاسخ‌ها مستقیماً از مدل می‌آیند.",
+  "agentDetail.configure.prompt.agentNotInCallAgents": "{{name}} در بخش «فراخوانی عامل‌ها» نیست.",
   "agentDetail.configure.prompt.copied": "پرامپت کپی شد",
   "agentDetail.configure.prompt.copy": "کپی پرامپت",
   "agentDetail.configure.prompt.copyFailed": "کپی پرامپت ناموفق بود.",

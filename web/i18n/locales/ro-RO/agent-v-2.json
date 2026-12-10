@@ -198,6 +198,7 @@
   "agentDetail.configure.preview.sandboxNotice": "Agentul rulează într-un sandbox Linux.",
   "agentDetail.configure.preview.sandboxNoticeTooltip": "În Dify Community Edition, fiecare dintre agenții tăi rulează într-un mediu sandbox Linux 7.0.0-10060-aws în Dockerul tău. Modificările aduse mediului prin Build Chats sunt persistente.",
   "agentDetail.configure.preview.unconfiguredNotice": "Acest agent nu este încă configurat, așa că răspunsurile vin direct de la model.",
+  "agentDetail.configure.prompt.agentNotInCallAgents": "{{name}} nu se află în secțiunea „Apelează agenți”.",
   "agentDetail.configure.prompt.copied": "Prompt copiat",
   "agentDetail.configure.prompt.copy": "Copiază prompt-ul",
   "agentDetail.configure.prompt.copyFailed": "Copierea prompt-ului a eșuat.",

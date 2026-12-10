@@ -198,6 +198,7 @@
   "agentDetail.configure.preview.sandboxNotice": "Agent təcrid olunmuş Linux mühitində işləyir.",
   "agentDetail.configure.preview.sandboxNoticeTooltip": "Dify Community Edition buraxılışında hər agentiniz Docker daxilində təcrid olunmuş Linux 7.0.0-10060-aws mühitində işləyir. Qurma söhbətləri vasitəsilə mühitdə etdiyiniz dəyişikliklər saxlanılır.",
   "agentDetail.configure.preview.unconfiguredNotice": "Bu agent hələ konfiqurasiya edilməyib, buna görə cavablar birbaşa modeldən gəlir.",
+  "agentDetail.configure.prompt.agentNotInCallAgents": "{{name}} «Agentləri çağır» bölməsində yoxdur.",
   "agentDetail.configure.prompt.copied": "Təlimat kopyalandı",
   "agentDetail.configure.prompt.copy": "Təlimatı kopyala",
   "agentDetail.configure.prompt.copyFailed": "Təlimatı kopyalamaq mümkün olmadı.",
