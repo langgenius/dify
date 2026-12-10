@@ -869,9 +869,6 @@
     }
   },
   "web/app/components/base/chat/__tests__/file-input-defaults.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
-    },
     "react/no-object-type-as-default-prop": {
       "count": 1
     }
@@ -964,11 +961,6 @@
   "web/app/components/base/chat/chat/__tests__/use-chat-layout.spec.tsx": {
     "react/refs": {
       "count": 3
-    }
-  },
-  "web/app/components/base/chat/chat/answer/__tests__/agent-content.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
     }
   },
   "web/app/components/base/chat/chat/answer/agent-content.tsx": {
@@ -1087,11 +1079,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/chat/chat/citation/__tests__/index.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/app/components/base/chat/chat/citation/popup.tsx": {
     "dify/feature-boundary": {
       "count": 1
@@ -1122,11 +1109,6 @@
   "web/app/components/base/chat/chat/question.tsx": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    }
-  },
-  "web/app/components/base/chat/chat/thought/__tests__/index.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
     }
   },
   "web/app/components/base/chat/chat/thought/index.tsx": {
@@ -1350,16 +1332,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/file-uploader/__tests__/store.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
-  "web/app/components/base/file-uploader/file-from-link-or-local/__tests__/index.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/app/components/base/file-uploader/file-input.tsx": {
     "dify/feature-boundary": {
       "count": 1
@@ -1370,11 +1342,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/file-uploader/file-uploader-in-attachment/__tests__/file-item.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
-    }
-  },
   "web/app/components/base/file-uploader/file-uploader-in-attachment/file-item.tsx": {
     "dify/feature-boundary": {
       "count": 1
@@ -1383,11 +1350,6 @@
   "web/app/components/base/file-uploader/file-uploader-in-attachment/index.tsx": {
     "dify/prefer-react-component": {
       "count": 1
-    }
-  },
-  "web/app/components/base/file-uploader/file-uploader-in-chat-input/__tests__/file-item.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
     }
   },
   "web/app/components/base/file-uploader/file-uploader-in-chat-input/file-list.tsx": {
