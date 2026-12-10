@@ -77,6 +77,32 @@ it('shows the actual running status before the single run completes', () => {
   expect(lastRun).not.toHaveBeenCalled()
 })
 
+it('keeps the accepted single-run result when Last Run returns a different agent', async () => {
+  const staleExecution = {
+    ...result,
+    id: 'previous-agent-execution',
+    created_at: 3,
+    execution_metadata: { agent_log: { agent_id: 'previous-agent' } },
+  }
+  const pending = createDeferred<typeof staleExecution>()
+  lastRun.mockReturnValue(pending.promise)
+  setup({
+    externalAgentId: 'current-agent',
+    externalBindingEpoch: '00000000-07d1-7000-8000-000000000000',
+    runningStatus: NodeRunningStatus.Succeeded,
+    singleRunResult: createNodeTracing({
+      id: 'accepted-current-execution',
+      status: NodeRunningStatus.Succeeded,
+      created_at: 2,
+      outputs: { answer: 'Current answer' },
+    }),
+  })
+
+  await act(async () => pending.resolve(staleExecution))
+  expect(await screen.findByDisplayValue(/Current answer/)).toBeInTheDocument()
+  expect(screen.queryByDisplayValue(/Saved answer/)).not.toBeInTheDocument()
+})
+
 const setupWithErrorToasts = () => {
   const errorToast = vi.spyOn(toast, 'error')
   const queryClient = createTestQueryClient(undefined, { caches: createErrorToastCaches() })

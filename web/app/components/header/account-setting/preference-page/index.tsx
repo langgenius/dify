@@ -1,6 +1,6 @@
 'use client'
 import type { ThemePreference } from '@/features/theme/theme'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 import {
   Select,
   SelectContent,

@@ -11,6 +11,7 @@ import {
   getStepByStepTourTargetSelector,
   STEP_BY_STEP_TOUR_TARGETS,
 } from '@/app/components/step-by-step-tour/target-registry'
+import { ContextSelectorProvider } from '@/context/selector-provider'
 import { renderWithConsoleQuery } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { createPluginEntity } from '@/test/fixtures/plugin'
@@ -44,7 +45,9 @@ vi.mock('@/app/components/tools/provider/detail', () => ({
   default: ({ collection, onHide }: { collection: Collection; onHide: () => void }) => (
     <section aria-label="Builtin tool details">
       <span>{collection.id}</span>
-      <button onClick={onHide}>Close builtin details</button>
+      <button type="button" onClick={onHide}>
+        Close builtin details
+      </button>
     </section>
   ),
 }))
@@ -61,8 +64,12 @@ vi.mock('@/app/components/plugins/plugin-detail-panel', () => ({
     detail ? (
       <section aria-label="Plugin details">
         <span>{detail.plugin_id}</span>
-        <button onClick={onHide}>Close plugin details</button>
-        <button onClick={onUpdate}>Refresh plugin details</button>
+        <button type="button" onClick={onHide}>
+          Close plugin details
+        </button>
+        <button type="button" onClick={onUpdate}>
+          Refresh plugin details
+        </button>
       </section>
     ) : null,
 }))
@@ -148,7 +155,8 @@ function Harness({
   const [filters, setFilters] = useState(initial)
   const [selectedItem, setSelectedItem] = useState(selection)
   return (
-    <PluginPageContext.Provider
+    <ContextSelectorProvider
+      context={PluginPageContext}
       value={{
         filters,
         setFilters,
@@ -160,7 +168,7 @@ function Harness({
       }}
     >
       {children}
-    </PluginPageContext.Provider>
+    </ContextSelectorProvider>
   )
 }
 const renderPanel = async (
@@ -228,7 +236,7 @@ describe('Plugin list panel', () => {
     ]
     await renderPanel({
       fixedCategory: PluginCategoryEnum.trigger,
-      toolbarAction: <button>Update settings</button>,
+      toolbarAction: <button type="button">Update settings</button>,
     })
     expect(pluginButton('Trigger Plugin')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Tool Plugin' })).not.toBeInTheDocument()
@@ -334,7 +342,7 @@ describe('Plugin list panel', () => {
         screen.queryByRole('region', { name: `${category} marketplace` }),
       ).not.toBeInTheDocument()
       expect(
-        screen.queryByRole('link', { name: 'plugin.marketplace.difyMarketplace' }),
+        screen.queryByRole('link', { name: /plugin\.marketplace\.difyMarketplace/ }),
       ).not.toBeInTheDocument()
     },
   )

@@ -14,22 +14,56 @@ from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, NoReturn, override
+from typing import Any, NoReturn, Unpack, override
 from urllib.parse import parse_qs, urlsplit
 
+from pydantic import JsonValue
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
+from typing_extensions import TypedDict
 
 from enums.account import TenantAccountRole
+from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin
+from services.authorization_server.authorization import AuthorizationServer
+from services.authorization_server.clients import ClientRegistry
+from services.authorization_server.contracts import AuthorizationUrls, utcnow
+from services.authorization_server.tokens import GrantStore
 from services.knowledge_agent.access_service import KnowledgeAgentAccessService
-from services.knowledge_agent.contracts import KnowledgeAgentUrls, utcnow
+from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
+from services.knowledge_agent.oauth import DCR_CLIENT_ID_PREFIX
+from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
+from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
+from services.knowledge_fs.document_detail.adapters import RemoteDocumentDetailGateway
+from services.knowledge_fs.document_detail.application import DocumentDetailService
+from services.knowledge_fs.document_detail.contracts import DocumentChunkPage, DocumentOutline
+from services.knowledge_fs.documents.application import DocumentsService
+from services.knowledge_fs.documents.contracts import (
+    KnowledgeFSDocumentDisplayStatus,
+    LogicalDocument,
+    LogicalDocumentPage,
+)
 from services.knowledge_fs.feature_service import KnowledgeFSFeatures
+from services.knowledge_fs.operations import KnowledgeFSOperation
+from services.knowledge_fs.product_dto import (
+    KnowledgeFSCatQuery,
+    KnowledgeFSCatResponse,
+    KnowledgeFSGrepQuery,
+    KnowledgeFSGrepResponse,
+    KnowledgeFSListQuery,
+    KnowledgeFSListResponse,
+)
 from services.knowledge_fs.product_remote import UnavailableKnowledgeFSProductRemote
+from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
+from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload, KnowledgeFSRetrievalTestResponse
 from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
+from services.knowledge_fs.tidy.application import TidyService
+from services.knowledge_fs.tidy.contracts import TidyFindingFilter, TidyFindingPage, TidySummary
+from tests.helpers.unit.knowledge_fs_console import RecordingRemote
+from tests.helpers.unit.knowledge_fs_space_access import space_grant
 
-URLS = KnowledgeAgentUrls(
+URLS = AuthorizationUrls(
     issuer="https://dify.test",
     resource="https://dify.test/mcp/knowledge",
     authorize="https://cloud.dify.test/account/knowledge-agent/authorize",
@@ -105,8 +139,8 @@ class FakeSpaces:
     """
 
     def __init__(self, readable: Iterable[str], blocked: Iterable[str] = ()) -> None:
-        self.readable_ids = set(readable)
-        self.blocked_ids = set(blocked)
+        self.readable_ids: set[str] = set(readable)
+        self.blocked_ids: set[str] = set(blocked)
         self.checks: set[tuple[str, str | None]] = set()
         self.calls: list[tuple[str, tuple[str, ...] | None]] = []
 
@@ -130,7 +164,7 @@ class DeploymentSwitch:
     """The deployment's agent-connections setting; a test turns it off by clearing ``on``."""
 
     def __init__(self) -> None:
-        self.on = True
+        self.on: bool = True
 
 
 class RefusingCapabilityIssuer:
@@ -168,8 +202,47 @@ class RefusingCapabilityIssuer:
         raise AssertionError(f"a capability for {operation_id} was not expected")
 
 
+class _ActorFields(TypedDict):
+    tenant_id: str
+    account_id: str
+    control_space_id: str
+
+
+class _ActorArgs(_ActorFields, closed=True):
+    """The actor keywords accepted alongside an operation's explicit parameters."""
+
+
+class _RecordedArgs(_ActorFields, total=False, closed=True):
+    """The call log retains exactly the keywords supplied to each facade operation."""
+
+    cursor: str | None
+    limit: int
+    query: str | KnowledgeFSListQuery | KnowledgeFSCatQuery | None
+    status: KnowledgeFSDocumentDisplayStatus | None
+    document_id: str
+    revision: int
+    query_text: str | None
+    node_id: str
+    filters: TidyFindingFilter
+    payload: KnowledgeFSRetrievalTestPayload
+
+
+class _FacadeAnswers(TypedDict, total=False):
+    retrieve_evidence: KnowledgeFSRetrievalTestResponse
+    grep_knowledge_fs: KnowledgeFSGrepResponse
+    list_knowledge_fs: KnowledgeFSListResponse
+    cat_knowledge_fs: KnowledgeFSCatResponse
+    list_logical_documents: LogicalDocumentPage
+    get_logical_document: LogicalDocument
+    get_document_outline: DocumentOutline
+    list_document_chunks: DocumentChunkPage
+    open_knowledge_fs_node: JsonValue
+    get_tidy_summary: TidySummary
+    list_tidy_findings: TidyFindingPage
+
+
 class FakeKnowledgeFacade(KnowledgeFSDataFacade):
-    """The KnowledgeFS data facade as the MCP tools and the Console Tidy routes call it.
+    """The KnowledgeFS data facade as the MCP tools call it.
 
     Each of those operations is recorded with its keyword arguments, then raises the failure
     prepared for it in ``failures`` or returns the answer prepared in ``answers``. An operation
@@ -179,85 +252,183 @@ class FakeKnowledgeFacade(KnowledgeFSDataFacade):
 
     def __init__(self) -> None:
         super().__init__(broker=RefusingCapabilityIssuer(), remote=UnavailableKnowledgeFSProductRemote())
-        self.calls: list[tuple[str, dict[str, Any]]] = []
-        self.answers: dict[str, object] = {}
+        self.calls: list[tuple[str, _RecordedArgs]] = []
+        self.answers: _FacadeAnswers = {}
         self.failures: dict[str, Exception] = {}
 
-    def _prepared(self, name: str, kwargs: dict[str, Any]) -> Any:
+    def _record(self, name: str, **kwargs: Unpack[_RecordedArgs]) -> None:
+        """Record supplied arguments, raising the prepared failure or refusing an unprepared operation."""
         self.calls.append((name, kwargs))
         if name in self.failures:
             raise self.failures[name]
         if name not in self.answers:
             raise AssertionError(f"facade.{name} was not expected")
-        return self.answers[name]
 
     def called(self) -> list[str]:
         """The operations reached so far, in order."""
         return [name for name, _ in self.calls]
 
     @override
-    def retrieve_evidence(self, **kwargs: Any) -> Any:
-        return self._prepared("retrieve_evidence", kwargs)
+    def retrieve_evidence(
+        self, *, payload: KnowledgeFSRetrievalTestPayload, **actor: Unpack[_ActorArgs]
+    ) -> KnowledgeFSRetrievalTestResponse:
+        self._record("retrieve_evidence", **actor, payload=payload)
+        return self.answers["retrieve_evidence"]
 
     @override
-    def grep_knowledge_fs(self, **kwargs: Any) -> Any:
-        return self._prepared("grep_knowledge_fs", kwargs)
+    def grep_knowledge_fs(self, *, query: KnowledgeFSGrepQuery, **actor: Unpack[_ActorArgs]) -> KnowledgeFSGrepResponse:
+        self._record("grep_knowledge_fs", **actor, query=query)
+        return self.answers["grep_knowledge_fs"]
 
     @override
-    def list_knowledge_fs(self, **kwargs: Any) -> Any:
-        return self._prepared("list_knowledge_fs", kwargs)
+    def list_knowledge_fs(self, *, query: KnowledgeFSListQuery, **actor: Unpack[_ActorArgs]) -> KnowledgeFSListResponse:
+        self._record("list_knowledge_fs", **actor, query=query)
+        return self.answers["list_knowledge_fs"]
 
     @override
-    def cat_knowledge_fs(self, **kwargs: Any) -> Any:
-        return self._prepared("cat_knowledge_fs", kwargs)
+    def cat_knowledge_fs(self, *, query: KnowledgeFSCatQuery, **actor: Unpack[_ActorArgs]) -> KnowledgeFSCatResponse:
+        self._record("cat_knowledge_fs", **actor, query=query)
+        return self.answers["cat_knowledge_fs"]
 
     @override
-    def list_logical_documents(self, **kwargs: Any) -> Any:
-        return self._prepared("list_logical_documents", kwargs)
+    def open_knowledge_fs_node(self, *, node_id: str, **actor: Unpack[_ActorArgs]) -> JsonValue:
+        self._record("open_knowledge_fs_node", **actor, node_id=node_id)
+        return self.answers["open_knowledge_fs_node"]
+
+
+def _document_detail_gateway(reply: JsonValue) -> RemoteDocumentDetailGateway:
+    return RemoteDocumentDetailGateway(remote=KnowledgeFSRemoteCalls(load_remote=lambda: RecordingRemote(reply=reply)))
+
+
+def document_outline(reply: JsonValue) -> DocumentOutline:
+    """The outline record the Document detail gateway reads from a KnowledgeFS reply."""
+    grant = space_grant(KnowledgeFSOperation.GET_DOCUMENT_OUTLINE)
+    return _document_detail_gateway(reply).get_outline(grant=grant, document_id="document")
+
+
+def document_chunk_page(reply: JsonValue) -> DocumentChunkPage:
+    """The chunk page record the Document detail gateway reads from a KnowledgeFS reply."""
+    grant = space_grant(KnowledgeFSOperation.LIST_DOCUMENT_CHUNKS)
+    return _document_detail_gateway(reply).list_chunks(
+        grant=grant, document_id="document", revision=1, cursor=None, query_text=None
+    )
+
+
+class FakeKnowledgeDocumentDetail(DocumentDetailService):
+    """Document detail as the MCP tools call it, recorded and answered through the fake facade's call log."""
+
+    def __init__(self, facade: FakeKnowledgeFacade) -> None:
+        self._facade = facade
 
     @override
-    def get_logical_document(self, **kwargs: Any) -> Any:
-        return self._prepared("get_logical_document", kwargs)
+    def get_outline(self, *, context: RequestContext, control_space_id: str, document_id: str) -> DocumentOutline:
+        self._facade._record(
+            "get_document_outline",
+            tenant_id=context.active_workspace_id,
+            account_id=context.account_id,
+            control_space_id=control_space_id,
+            document_id=document_id,
+        )
+        return self._facade.answers["get_document_outline"]
 
     @override
-    def get_document_outline(self, **kwargs: Any) -> Any:
-        return self._prepared("get_document_outline", kwargs)
+    def list_chunks(
+        self,
+        *,
+        context: RequestContext,
+        control_space_id: str,
+        document_id: str,
+        revision: int,
+        cursor: str | None,
+        query_text: str | None,
+    ) -> DocumentChunkPage:
+        # The MCP tools never search inside a document, so the call log keeps only what they vary.
+        if query_text is not None:
+            raise AssertionError("MCP tools do not search the chunks of a document")
+        self._facade._record(
+            "list_document_chunks",
+            tenant_id=context.active_workspace_id,
+            account_id=context.account_id,
+            control_space_id=control_space_id,
+            document_id=document_id,
+            revision=revision,
+            cursor=cursor,
+        )
+        return self._facade.answers["list_document_chunks"]
+
+
+class FakeKnowledgeDocuments(DocumentsService):
+    """Documents as the MCP tools call it, recorded and answered through the fake facade's call log."""
+
+    def __init__(self, facade: FakeKnowledgeFacade) -> None:
+        self._facade = facade
 
     @override
-    def list_document_chunks(self, **kwargs: Any) -> Any:
-        return self._prepared("list_document_chunks", kwargs)
+    def list_logical_documents(
+        self,
+        *,
+        context: RequestContext,
+        control_space_id: str,
+        cursor: str | None,
+        limit: int,
+        query: str | None,
+        status: KnowledgeFSDocumentDisplayStatus | None,
+    ) -> LogicalDocumentPage:
+        # The MCP tools never filter the document list, so the call log keeps only what they vary.
+        if query is not None or status is not None:
+            raise AssertionError("MCP tools do not filter the document list")
+        self._facade._record(
+            "list_logical_documents",
+            tenant_id=context.active_workspace_id,
+            account_id=context.account_id,
+            control_space_id=control_space_id,
+            cursor=cursor,
+            limit=limit,
+        )
+        return self._facade.answers["list_logical_documents"]
 
     @override
-    def open_knowledge_fs_node(self, **kwargs: Any) -> Any:
-        return self._prepared("open_knowledge_fs_node", kwargs)
+    def get_logical_document(
+        self, *, context: RequestContext, control_space_id: str, document_id: str
+    ) -> LogicalDocument:
+        self._facade._record(
+            "get_logical_document",
+            tenant_id=context.active_workspace_id,
+            account_id=context.account_id,
+            control_space_id=control_space_id,
+            document_id=document_id,
+        )
+        return self._facade.answers["get_logical_document"]
+
+
+class FakeKnowledgeTidy(TidyService):
+    """Tidy as the MCP tools call it, recorded and answered through the fake facade's call log."""
+
+    def __init__(self, facade: FakeKnowledgeFacade) -> None:
+        self._facade = facade
 
     @override
-    def get_tidy_settings(self, **kwargs: Any) -> Any:
-        return self._prepared("get_tidy_settings", kwargs)
+    def get_summary(self, *, context: RequestContext, control_space_id: str) -> TidySummary:
+        self._facade._record(
+            "get_tidy_summary",
+            tenant_id=context.active_workspace_id,
+            account_id=context.account_id,
+            control_space_id=control_space_id,
+        )
+        return self._facade.answers["get_tidy_summary"]
 
     @override
-    def update_tidy_settings(self, **kwargs: Any) -> Any:
-        return self._prepared("update_tidy_settings", kwargs)
-
-    @override
-    def get_tidy_summary(self, **kwargs: Any) -> Any:
-        return self._prepared("get_tidy_summary", kwargs)
-
-    @override
-    def list_tidy_findings(self, **kwargs: Any) -> Any:
-        return self._prepared("list_tidy_findings", kwargs)
-
-    @override
-    def list_tidy_scans(self, **kwargs: Any) -> Any:
-        return self._prepared("list_tidy_scans", kwargs)
-
-    @override
-    def act_on_tidy_finding(self, **kwargs: Any) -> Any:
-        return self._prepared("act_on_tidy_finding", kwargs)
-
-    @override
-    def retry_tidy_scans(self, **kwargs: Any) -> Any:
-        return self._prepared("retry_tidy_scans", kwargs)
+    def list_findings(
+        self, *, context: RequestContext, control_space_id: str, filters: TidyFindingFilter
+    ) -> TidyFindingPage:
+        self._facade._record(
+            "list_tidy_findings",
+            tenant_id=context.active_workspace_id,
+            account_id=context.account_id,
+            control_space_id=control_space_id,
+            filters=filters,
+        )
+        return self._facade.answers["list_tidy_findings"]
 
 
 @dataclass(frozen=True)
@@ -265,7 +436,34 @@ class FakeKnowledgeRuntime:
     """The two parts of the KnowledgeFS runtime the agent and Tidy routes read."""
 
     facade: object
-    application: object = None
+    product: object = None
+
+
+@dataclass(frozen=True)
+class FakeKnowledgeFSServices:
+    """The KnowledgeFS use-case groups the Agent Knowledge Base transports reach."""
+
+    document_detail: FakeKnowledgeDocumentDetail
+    documents: FakeKnowledgeDocuments
+    tidy: FakeKnowledgeTidy
+
+
+@dataclass(frozen=True)
+class FakeKnowledgeApplicationServices:
+    """The part of the application services the Agent Knowledge Base transports read."""
+
+    knowledge_fs: FakeKnowledgeFSServices
+
+
+def knowledge_application_services(facade: FakeKnowledgeFacade) -> FakeKnowledgeApplicationServices:
+    """Application services whose Document detail, Documents and Tidy use cases answer from the fake facade."""
+    return FakeKnowledgeApplicationServices(
+        knowledge_fs=FakeKnowledgeFSServices(
+            document_detail=FakeKnowledgeDocumentDetail(facade),
+            documents=FakeKnowledgeDocuments(facade),
+            tidy=FakeKnowledgeTidy(facade),
+        )
+    )
 
 
 def knowledge_fs_features(*, enabled: bool) -> KnowledgeFSFeatures:
@@ -317,6 +515,8 @@ class World:
     member_account: Account
     admin_account: Account
     service: KnowledgeAgentAccessService
+    grants: KnowledgeAgentGrantConsole
+    authorization: AuthorizationServer
     sessions: sessionmaker[Session]
     redis: FakeRedis
     spaces: FakeSpaces
@@ -355,15 +555,37 @@ def knowledge_agent_world(
     deployment = DeploymentSwitch()
     # Stands in for Flask-SQLAlchemy's request-scoped session, which request teardown closes.
     bearer_session = scoped_session(session_factory)
+
+    def fetch_client_metadata(url: str) -> tuple[int, bytes]:
+        return (200, json.dumps(documents[url]).encode()) if url in documents else (404, b"")
+
     service = KnowledgeAgentAccessService(
         session_maker=session_factory,
         bearer_session=bearer_session,
         redis_client=redis,
         spaces=spaces,
-        fetch_client_metadata=lambda url: (
-            (200, json.dumps(documents[url]).encode()) if url in documents else (404, b"")
-        ),
+        fetch_client_metadata=fetch_client_metadata,
         enabled=lambda: deployment.on,
+        clock=clock,
+    )
+    # The Console half, wired as the composition root does, over the same records, Redis and clock.
+    policy = KnowledgeAgentAccessPolicy(session_maker=session_factory, spaces=spaces, enabled=lambda: deployment.on)
+    tokens = GrantStore(spec=KNOWLEDGE_RESOURCE, redis_client=redis, clock=clock)
+    clients = ClientRegistry(
+        session_maker=session_factory,
+        redis_client=redis,
+        fetch_client_metadata=fetch_client_metadata,
+        client_id_prefix=DCR_CLIENT_ID_PREFIX,
+        clock=clock,
+    )
+    grants = KnowledgeAgentGrantConsole(session_maker=session_factory, tokens=tokens, policy=policy, clock=clock)
+    authorization = AuthorizationServer(
+        spec=KNOWLEDGE_RESOURCE,
+        policy=KnowledgeAgentResourcePolicy(policy),
+        session_maker=session_factory,
+        redis_client=redis,
+        clients=clients,
+        tokens=tokens,
         clock=clock,
     )
     try:
@@ -374,6 +596,8 @@ def knowledge_agent_world(
             member_account=member,
             admin_account=admin,
             service=service,
+            grants=grants,
+            authorization=authorization,
             sessions=session_factory,
             redis=redis,
             spaces=spaces,
@@ -403,8 +627,8 @@ def authorize(world: World, *, client_id: str, spaces: list[str], redirect_uri: 
         "state": "s-1",
         "resource": URLS.resource,
     }
-    decided = world.service.decide_authorization(
-        account=world.member_account,
+    decided = world.authorization.decide(
+        account_id=world.member,
         tenant_id=world.tenant,
         body={**params, "approve": True, "knowledge_base_ids": spaces},
         urls=URLS,

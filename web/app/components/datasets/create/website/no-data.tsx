@@ -1,7 +1,7 @@
 'use client'
-import type { FC } from 'react'
+import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ENABLE_WEBSITE_FIRECRAWL,
@@ -13,18 +13,18 @@ import s from './index.module.css'
 
 const I18N_PREFIX = 'stepOne.website'
 
-type Props = Readonly<{
+type Props = {
   onConfig: () => void
   provider: DataSourceProvider
-}>
+}
 
-const NoData: FC<Props> = ({ onConfig, provider }) => {
+const NoData = ({ onConfig, provider }: Props) => {
   const { t } = useTranslation(['datasetCreation'])
 
   const providerConfig: Record<
     DataSourceProvider,
     {
-      emoji: React.ReactNode
+      emoji: ReactNode
       title: string
       description: string
     } | null
@@ -63,26 +63,24 @@ const NoData: FC<Props> = ({ onConfig, provider }) => {
   if (!currentProvider) return null
 
   return (
-    <>
-      <div className="mt-4 max-w-160 rounded-2xl bg-workflow-process-bg p-6">
-        <div className="flex h-12 w-12 items-center justify-center rounded-[10px] border-[0.5px] border-components-card-border bg-components-card-bg shadow-lg shadow-shadow-shadow-5 backdrop-blur-[5px]">
-          {currentProvider.emoji}
-        </div>
-        <div className="mt-2 mb-1 flex flex-col gap-y-1 pt-1 pb-3">
-          <span className="system-md-semibold text-text-secondary">
-            {currentProvider.title}
-            <span
-              aria-hidden
-              className="relative -inset-s-1.5 -top-2.5 i-custom-vender-line-others-icon-3-dots inline-block h-4 w-4 align-middle"
-            />
-          </span>
-          <div className="system-sm-regular text-text-tertiary">{currentProvider.description}</div>
-        </div>
-        <Button variant="primary" onClick={onConfig}>
-          {t(($) => $[`${I18N_PREFIX}.configure`], { ns: 'datasetCreation' })}
-        </Button>
+    <div className="mt-4 max-w-160 rounded-2xl bg-workflow-process-bg p-6">
+      <div className="flex h-12 w-12 items-center justify-center rounded-[10px] border-[0.5px] border-components-card-border bg-components-card-bg shadow-lg shadow-shadow-shadow-5 backdrop-blur-[5px]">
+        {currentProvider.emoji}
       </div>
-    </>
+      <div className="mt-2 mb-1 flex flex-col gap-y-1 pt-1 pb-3">
+        <span className="system-md-semibold text-text-secondary">
+          {currentProvider.title}
+          <span
+            aria-hidden
+            className="relative -inset-s-1.5 -top-2.5 i-custom-vender-line-others-icon-3-dots inline-block h-4 w-4 align-middle"
+          />
+        </span>
+        <div className="system-sm-regular text-text-tertiary">{currentProvider.description}</div>
+      </div>
+      <Button variant="primary" onClick={onConfig}>
+        {t(($) => $[`${I18N_PREFIX}.configure`], { ns: 'datasetCreation' })}
+      </Button>
+    </div>
   )
 }
-export default React.memo(NoData)
+export default memo(NoData)

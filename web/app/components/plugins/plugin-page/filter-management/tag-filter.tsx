@@ -44,7 +44,7 @@ const TagsFilter = ({ value, onChange }: TagsFilterProps) => {
               variant="ghost"
               size="medium"
               className={cn(
-                'h-8 rounded-lg bg-components-input-bg-normal px-2 py-1 text-text-tertiary select-none hover:bg-state-base-hover-alt focus-visible:ring-inset',
+                'h-8 rounded-lg bg-components-input-bg-normal px-2 py-1 text-text-tertiary select-none hover:bg-state-base-hover-alt focus-visible:-outline-offset-2',
                 selectedTagsLength && 'pe-8 text-text-secondary',
                 'data-popup-open:bg-state-base-hover',
               )}
@@ -72,7 +72,7 @@ const TagsFilter = ({ value, onChange }: TagsFilterProps) => {
               ns: 'pluginTags',
               tags: selectedTagLabels.join(', '),
             })}
-            className="absolute inset-e-1 focus-visible:ring-inset"
+            className="absolute inset-e-1 focus-visible:-outline-offset-2"
             onClick={() => {
               shouldRestoreFocusRef.current = true
               onChange([])

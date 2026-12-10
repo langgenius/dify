@@ -1,35 +1,49 @@
+import type { WorkflowChecklistProps } from './checklist'
 import type { ViewHistoryProps } from './view-history'
-import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
+import { Button } from '@langgenius/dify-ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
+import { memo, useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useHooksStore } from '../hooks-store'
+import { useHooksStore } from '../hooks-store/store'
 import { useNodesReadOnly } from '../hooks/use-workflow'
 import { useWorkflowStartRun } from '../hooks/use-workflow-start-run'
+import { useStore } from '../store/workflow'
 import Checklist from './checklist'
 import RunMode from './run-mode'
 import ViewHistory from './view-history'
 
-const PreviewMode = memo(({ disabled = false }: { disabled?: boolean }) => {
+const PreviewMode = memo(({ disabled }: { disabled: boolean }) => {
   const { t } = useTranslation(['workflow'])
   const { handleWorkflowStartRunInChatflow } = useWorkflowStartRun()
-  const canRun = useHooksStore((s) => s.accessControl.canRun)
-  const isDisabled = disabled || !canRun
+  const warning = useStore((s) => (s.showDebugAndPreviewPanel ? undefined : s.checklistItems[0]))
+  const validationHintId = useId()
+  const showValidationHint = !disabled && !!warning
+
+  const previewButton = (
+    <Button
+      size="small"
+      variant="ghost-accent"
+      className="h-7 px-2.5 system-sm-medium select-none"
+      disabled={disabled || showValidationHint}
+      focusableWhenDisabled={showValidationHint}
+      aria-describedby={showValidationHint ? validationHintId : undefined}
+      onClick={handleWorkflowStartRunInChatflow}
+    >
+      <span aria-hidden className="i-ri-play-large-line size-4" />
+      {t(($) => $['common.debugAndPreview'], { ns: 'workflow' })}
+    </Button>
+  )
+
+  if (!showValidationHint) return previewButton
 
   return (
-    <button
-      type="button"
-      disabled={isDisabled}
-      className={cn(
-        'flex h-7 items-center rounded-md px-2.5 text-[13px] font-medium text-components-button-secondary-accent-text',
-        isDisabled ? 'cursor-not-allowed opacity-50' : 'hover:bg-state-accent-hover',
-      )}
-      onClick={() => {
-        if (!isDisabled) handleWorkflowStartRunInChatflow()
-      }}
-    >
-      <span aria-hidden className="me-1 i-ri-play-large-line size-4" />
-      {t(($) => $['common.debugAndPreview'], { ns: 'workflow' })}
-    </button>
+    <Tooltip>
+      <TooltipTrigger render={previewButton} />
+      <TooltipContent id={validationHintId} role="tooltip">
+        {warning.title && <div className="system-xs-semibold">{warning.title}</div>}
+        {warning.errorMessages[0] ?? t(($) => $['common.needConnectTip'], { ns: 'workflow' })}
+      </TooltipContent>
+    </Tooltip>
   )
 })
 
@@ -40,6 +54,7 @@ export type RunAndHistoryProps = {
   showPreviewButton?: boolean
   viewHistoryProps?: ViewHistoryProps
   components?: {
+    Checklist?: React.ComponentType<WorkflowChecklistProps>
     RunMode?: React.ComponentType<{
       text?: string
       disabled?: boolean
@@ -56,6 +71,7 @@ const RunAndHistory = ({
   const { nodesReadOnly } = useNodesReadOnly()
   const canRun = useHooksStore((s) => s.accessControl.canRun)
   const { RunMode: CustomRunMode } = components || {}
+  const ChecklistComponent = components?.Checklist ?? Checklist
 
   return (
     <div className="flex h-8 items-center rounded-lg border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-0.5 shadow-xs">
@@ -68,7 +84,7 @@ const RunAndHistory = ({
       {showPreviewButton && <PreviewMode disabled={!canRun} />}
       <div className="mx-0.5 h-3.5 w-px bg-divider-regular"></div>
       <ViewHistory {...viewHistoryProps} />
-      <Checklist disabled={nodesReadOnly} />
+      <ChecklistComponent disabled={nodesReadOnly} />
     </div>
   )
 }

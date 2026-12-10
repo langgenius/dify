@@ -5,9 +5,7 @@ import type {
   WorkflowAppLogPaginationResponse,
   WorkflowAppLogPartialResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
 import type { WorkflowLogDetails, WorkflowRunTriggeredFrom } from '@/models/log'
-import { ArrowDownIcon } from '@heroicons/react/24/outline'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Drawer,
@@ -19,7 +17,6 @@ import {
   DrawerViewport,
 } from '@langgenius/dify-ui/drawer'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import * as React from 'react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -30,12 +27,13 @@ import TriggerByDisplay from './trigger-by-display'
 type ILogs = {
   logs?: WorkflowAppLogPaginationResponse
   appDetail?: AppDetailWithSite
+  isPlaceholderData?: boolean
   onRefresh: () => void
 }
 
 const defaultValue = 'N/A'
 
-const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, onRefresh }) => {
+const WorkflowAppLogList = ({ logs, appDetail, isPlaceholderData, onRefresh }: ILogs) => {
   const { t } = useTranslation(['appLog'])
   const { formatTime } = useTimestamp()
 
@@ -158,13 +156,13 @@ const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, onRefresh }) => {
               >
                 <button
                   type="button"
-                  className="flex items-center border-none bg-transparent p-0 text-start hover:text-text-secondary focus-visible:ring-1 focus-visible:ring-components-input-border-active focus-visible:outline-hidden"
+                  className="flex items-center border-none bg-transparent p-0 text-start hover:text-text-secondary focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-components-input-border-active focus-visible:outline-solid"
                   onClick={handleSort}
                 >
                   {t(($) => $['table.header.startTime'], { ns: 'appLog' })}
-                  <ArrowDownIcon
+                  <span
                     className={cn(
-                      'ms-0.5 size-3 stroke-current stroke-2 transition-all',
+                      'ms-0.5 i-ri-arrow-down-line size-3 transition-all',
                       'text-text-tertiary',
                       sortOrder === 'asc' ? 'rotate-180' : '',
                     )}
@@ -196,7 +194,13 @@ const WorkflowAppLogList: FC<ILogs> = ({ logs, appDetail, onRefresh }) => {
               )}
             </tr>
           </thead>
-          <tbody className="system-sm-regular text-text-secondary">
+          <tbody
+            aria-busy={isPlaceholderData || undefined}
+            className={cn(
+              'system-sm-regular text-text-secondary',
+              isPlaceholderData && 'opacity-60 transition-opacity',
+            )}
+          >
             {sortedLogs.map((log: WorkflowAppLogPartialResponse) => {
               const endUser = log.created_by_end_user
                 ? log.created_by_end_user.session_id

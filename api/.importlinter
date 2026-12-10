@@ -16,6 +16,7 @@ root_packages =
     repositories
     tasks
     services
+    runtime_contracts
 include_external_packages = True
 
 [importlinter:contract:external-agents-application]
@@ -99,6 +100,7 @@ type = layers
 layers =
     controllers
     services
+    runtime_contracts
     libs
 # Migration baseline: keep every exception exact. The default unmatched-import
 # error makes this list shrink whenever a legacy dependency is removed.
@@ -123,7 +125,6 @@ ignore_imports =
     core.app.apps.advanced_chat.app_generator -> services.errors.conversation
     core.app.apps.advanced_chat.app_generator -> services.workflow_draft_variable_service
     core.app.apps.agent_app.app_generator -> services.agent.composer_service
-    core.app.apps.agent_app.app_generator -> services.agent.workspace_service
     core.app.apps.agent_app.app_generator -> services.conversation_service
     # KnowledgeFS agent glue lives in services; agent runners only project its config and citations.
     core.app.apps.agent_app.app_runner -> services.agent.knowledge_citations
@@ -137,8 +138,6 @@ ignore_imports =
     core.app.apps.message_based_app_generator -> services.errors.app_model_config
     core.app.apps.message_based_app_generator -> services.errors.conversation
     core.app.apps.message_based_app_generator -> services.errors.message
-    core.app.apps.pipeline.pipeline_generator -> services
-    core.app.apps.pipeline.pipeline_generator -> services.data_source.provider_service
     core.app.apps.pipeline.pipeline_generator -> services.workflow_draft_variable_service
     core.app.apps.workflow.app_generator -> controllers.console.app.workflow
     core.app.apps.workflow.app_generator -> services.snippet_generate_service
@@ -178,7 +177,6 @@ ignore_imports =
     core.workflow.nodes.agent.message_transformer -> services
     core.workflow.nodes.agent_v2.agent_node -> services.agent.knowledge_citations
     core.workflow.nodes.agent_v2.agent_node -> services.agent.prompt_mentions
-    core.workflow.nodes.agent_v2.agent_node -> services.agent.workspace_service
     core.workflow.nodes.agent_v2.dify_tools_builder -> services
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.agent.prompt_mentions
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.agent.knowledge_runtime_config
@@ -710,7 +708,6 @@ type = forbidden
 source_modules =
     repositories.conversation_repository
     repositories.conversation.lifecycle
-    repositories.agent.agent_workspace_repository
 forbidden_modules =
     services.conversation_service
     services.agent.workspace_service
@@ -1107,6 +1104,34 @@ forbidden_modules =
     sqlalchemy
     werkzeug
 
+[importlinter:contract:file-transfer-module-boundary]
+name = File transfer module imports only the standard library, libs and its own files
+type = forbidden
+source_modules =
+    services.file_transfer
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+
+[importlinter:contract:file-transfer-transport-boundary]
+name = File transfer transport reaches persistence only through the composition root
+type = forbidden
+source_modules =
+    controllers.openapi._transfer
+    controllers.openapi.transfers
+forbidden_modules =
+    models
+    repositories
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:account-activation-service-boundary]
 name = Account activation application service is framework and persistence neutral
 type = forbidden
@@ -1326,7 +1351,6 @@ forbidden_modules =
     services.conversation_service
     services.workflow_service
     services.agent.runtime_config_service
-    services.agent.roster_service
 allow_indirect_imports = True
 
 [importlinter:contract:message-more-like-this-boundary]
@@ -1351,6 +1375,7 @@ source_modules =
     services.conversation_command_service
     services.conversation_query_service
     services.conversation_variable_command_service
+    services.retention.conversation.log_export_csv
 forbidden_modules =
     controllers
     extensions
@@ -1366,11 +1391,41 @@ name = Console conversation controllers reach persistence through the compositio
 type = forbidden
 source_modules =
     controllers.console.app.conversation
+    controllers.console.app.conversation_log_export
 forbidden_modules =
     extensions.ext_database
     models
     repositories
     services.conversation_service
+    sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:log-export-application-boundary]
+name = Log export services are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.retention.log_export_command
+    services.retention.log_export_task
+forbidden_modules =
+    celery
+    configs
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+
+[importlinter:contract:workflow-app-log-controller-boundary]
+name = Workflow log controllers reach persistence through the composition root
+type = forbidden
+source_modules =
+    controllers.console.app.workflow_app_log
+    controllers.console.app.workflow_log_export
+forbidden_modules =
+    extensions.ext_database
+    extensions.ext_redis
+    repositories
     sqlalchemy
 allow_indirect_imports = True
 
@@ -1600,6 +1655,111 @@ forbidden_modules =
     sqlalchemy
 allow_indirect_imports = True
 
+[importlinter:contract:agent-file-request-service-boundary]
+name = Agent file request application service depends on injected identities and file capabilities
+type = forbidden
+source_modules =
+    services.agent.file_request_service
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:inner-agent-file-request-controllers]
+name = Agent file request handlers reach persistence through the composition root
+type = forbidden
+source_modules =
+    controllers.inner_api.agent.files
+forbidden_modules =
+    controllers.common.session
+    controllers.inner_api.plugin.wraps
+    extensions.ext_database
+    models
+    repositories
+    services.agent.file_request_service
+    services.file_request_service
+    sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:agent-llm-inner-service-boundary]
+name = Agent LLM inner service uses injected app and model runtime capabilities
+type = forbidden
+source_modules =
+    services.agent.llm_inner_service
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+    core.db
+    core.plugin
+    factories
+    services.agent.llm_runtime_gateway
+allow_indirect_imports = True
+
+[importlinter:contract:inner-agent-llm-controller]
+name = Agent LLM controller reaches persistence and model resolution through the composition root
+type = forbidden
+source_modules =
+    controllers.inner_api.agent.llm
+forbidden_modules =
+    controllers.common.session
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+    services.agent.llm_inner_service
+    services.agent.llm_runtime_gateway
+allow_indirect_imports = True
+
+[importlinter:contract:agent-tool-inner-service-boundary]
+name = Agent tool inner service uses injected app, execution and metadata capabilities
+type = forbidden
+source_modules =
+    services.agent.tool_inner_service
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+    core.db
+    core.tools.tool_engine
+    core.tools.tool_manager
+    core.tools.utils.message_transformer
+    services.agent.tool_runtime_gateway
+allow_indirect_imports = True
+
+[importlinter:contract:inner-agent-tool-controller]
+name = Agent tool controller reaches persistence and tool execution through the composition root
+type = forbidden
+source_modules =
+    controllers.inner_api.agent.tools
+forbidden_modules =
+    controllers.common.session
+    controllers.console.app.wraps
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+    services.agent.tool_inner_service
+    services.agent.tool_runtime_gateway
+allow_indirect_imports = True
+
 [importlinter:contract:inner-agent-config-controllers]
 name = Agent config and Knowledge handlers reach persistence through the composition root
 type = forbidden
@@ -1746,6 +1906,62 @@ forbidden_modules =
     sqlalchemy
     tasks
     werkzeug
+
+[importlinter:contract:builder-cognition-policy-application-boundary]
+name = Builder cognition policy contracts and service are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.dify_builder.application.cognition_policy
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:builder-cognition-policy-controller-boundary]
+name = Builder cognition policy transport reaches persistence through its composition root
+type = forbidden
+source_modules =
+    controllers.console.dify_builder_policy
+forbidden_modules =
+    models
+    repositories
+    sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:builder-material-application-boundary]
+name = Builder material intake and prompt records use no direct framework or persistence dependency
+type = forbidden
+source_modules =
+    services.dify_builder.attachment_intake
+    services.dify_builder.attachment_context
+    services.dify_builder.attachment_extraction
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:builder-material-controller-boundary]
+name = Builder material transport reaches persistence through its composition root
+type = forbidden
+source_modules =
+    controllers.console.dify_builder
+forbidden_modules =
+    models
+    repositories
+allow_indirect_imports = True
 
 [importlinter:contract:file-reference-parser-boundary]
 name = File reference parsing is persistence and transport neutral
@@ -2030,9 +2246,54 @@ name = Agent roster persistence depends on contracts rather than application ser
 type = forbidden
 source_modules =
     repositories.agent.agent_roster_repository
+    repositories.agent.agent_roster_queries
+    repositories.agent.agent_package_resources
+    repositories.agent.agent_skill_bindings
 forbidden_modules =
-    services.agent.roster_service
     services.agent.invite_options
+    services.agent.dsl_service
+    services.agent.roster_package
+    services.agent.package_resource
+    services.agent.package_soul
+allow_indirect_imports = True
+
+[importlinter:contract:agent-package-service-boundary]
+name = Agent package import and export use detached records and injected persistence
+type = forbidden
+source_modules =
+    services.agent.package_store
+    services.agent.package_soul
+    services.agent.package_resource
+    services.agent.roster_package
+forbidden_modules =
+    controllers
+    core.db.session_factory
+    extensions.ext_storage
+    flask
+    models.account
+    models.agent
+    models.dataset
+    models.model
+    models.skill
+    models.tools
+    repositories
+    sqlalchemy
+    services.agent.dsl_service
+    services.app_service
+    services.app_dsl_service
+allow_indirect_imports = True
+
+[importlinter:contract:agent-package-no-model-reexports]
+name = Agent package services cannot bypass persistence restrictions via model re-exports
+type = forbidden
+source_modules =
+    services.agent.package_store
+    services.agent.package_soul
+    services.agent.package_resource
+    services.agent.roster_package
+forbidden_modules =
+    models
+as_packages = False
 allow_indirect_imports = True
 
 [importlinter:contract:agent-invite-options-service-boundary]
@@ -2052,15 +2313,6 @@ forbidden_modules =
     werkzeug
 allow_indirect_imports = True
 
-[importlinter:contract:agent-legacy-roster-service-boundary]
-name = Legacy Agent roster service does not depend on the new roster repository
-type = forbidden
-source_modules =
-    services.agent.roster_service
-forbidden_modules =
-    repositories.agent.agent_roster_repository
-allow_indirect_imports = True
-
 [importlinter:contract:agent-app-repository-boundary]
 name = Agent App persistence depends on Agent contracts rather than service implementations
 type = forbidden
@@ -2077,6 +2329,8 @@ ignore_imports =
     repositories.agent.agent_app_repository -> services.agent.build_session_store
     repositories.agent.agent_app_repository -> services.agent.app_composer_store
     repositories.agent.agent_app_repository -> services.agent.errors
+    repositories.agent.agent_app_repository -> services.agent.dsl_entities
+    repositories.agent.agent_app_repository -> services.agent.package_store
 
 [importlinter:contract:agent-config-repository-boundary]
 name = Agent config persistence depends on Agent contracts rather than service implementations
@@ -2090,13 +2344,53 @@ ignore_imports =
     repositories.agent.agent_config_repository -> services.agent.agent_config_contracts
     repositories.agent.agent_config_repository -> services.agent.config_assets_store
 
+[importlinter:contract:agent-knowledge-service-boundary]
+name = Agent Knowledge authorization and execution use injected persistence
+type = forbidden
+source_modules =
+    services.agent.knowledge_spaces
+    services.agent.knowledge_store
+    services.agent.knowledge_gateway
+    services.agent.build_config_gateway
+forbidden_modules =
+    controllers
+    core.db.session_factory
+    extensions
+    flask
+    models.agent
+    models.account
+    models.model
+    repositories
+    sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:agent-knowledge-repository-boundary]
+name = Agent Knowledge persistence depends on its query contracts rather than service implementations
+type = forbidden
+source_modules =
+    repositories.agent.agent_knowledge_repository
+forbidden_modules =
+    services.agent
+allow_indirect_imports = True
+ignore_imports =
+    repositories.agent.agent_knowledge_repository -> services.agent.knowledge_store
+
+[importlinter:contract:agent-knowledge-controller-boundary]
+name = Agent Knowledge transport delegates to application services
+type = forbidden
+source_modules =
+    controllers.inner_api.agent.knowledge
+forbidden_modules =
+    repositories
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:agent-sandbox-repository-boundary]
-name = Agent Sandbox persistence does not call legacy roster or workspace services
+name = Agent Sandbox persistence does not call the legacy workspace service
 type = forbidden
 source_modules =
     repositories.agent.agent_sandbox_repository
 forbidden_modules =
-    services.agent.roster_service
     services.agent.workspace_service
 allow_indirect_imports = True
 
@@ -2132,7 +2426,6 @@ forbidden_modules =
     models.model
     repositories
     services.agent.composer_service
-    services.agent.roster_service
     sqlalchemy
     tasks
 allow_indirect_imports = True
@@ -2154,13 +2447,92 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:agent-observability-repository-boundary]
-name = Agent observability queries do not depend on legacy Agent service implementations
+name = Agent observability persistence depends on Agent contracts rather than service implementations
 type = forbidden
 source_modules =
     repositories.agent.agent_observability_repository
-    repositories.agent.agent_runtime_app
 forbidden_modules =
-    services.agent.roster_service
+    services.agent
+allow_indirect_imports = True
+ignore_imports =
+    repositories.agent.agent_observability_repository -> services.agent.observability_contracts
+
+[importlinter:contract:agent-workspace-allocation-service-boundary]
+name = Agent Workspace allocation uses its store and allocator contracts
+type = forbidden
+source_modules =
+    services.agent.workspace_service
+    services.agent.workspace_binding_store
+forbidden_modules =
+    celery
+    clients
+    configs
+    controllers
+    extensions
+    flask
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:agent-resource-collection-service-boundary]
+name = Agent resource collection uses detached contracts and injected infrastructure
+type = forbidden
+source_modules =
+    services.agent.resource_collection_service
+    services.agent.resource_collection_store
+    services.agent.retirement_service
+forbidden_modules =
+    celery
+    clients
+    configs
+    controllers
+    core
+    dify_agent
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:agent-workspace-repository-boundary]
+name = Agent Workspace persistence does not depend on service implementations
+type = forbidden
+source_modules =
+    repositories.agent.agent_workspace_repository
+forbidden_modules =
+    services.agent.resource_collection_service
+    services.agent.retirement_service
+    services.agent.workspace_service
+    services.conversation_service
+allow_indirect_imports = True
+
+[importlinter:contract:workflow-agent-retirement-transport-boundary]
+name = Workflow retirement handlers use the assembled retirement service
+type = forbidden
+source_modules =
+    controllers.console.app.workflow
+    controllers.console.datasets.rag_pipeline.rag_pipeline_workflow
+forbidden_modules =
+    repositories.agent.agent_workspace_repository
+    services.agent.retirement_service
+    extensions.application_services.agent_retirement
+allow_indirect_imports = True
+
+[importlinter:contract:agent-resource-collection-task-boundary]
+name = Agent resource collection task delegates persistence to its services
+type = forbidden
+source_modules =
+    tasks.collect_agent_resources_task
+forbidden_modules =
+    models
+    repositories
+    services.agent.workspace_service
+    sqlalchemy
 allow_indirect_imports = True
 
 [importlinter:contract:agent-app-composer-service-boundary]
@@ -2185,8 +2557,43 @@ forbidden_modules =
     werkzeug
 allow_indirect_imports = True
 
+[importlinter:contract:datasource-auth-application-boundary]
+name = Datasource authorization use cases and records are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.data_source.auth.provider_service
+    services.data_source.entities.provider_auth
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:console-dataset-auth-metadata-boundary]
+name = Console metadata and datasource auth controllers reach persistence through composition
+type = forbidden
+source_modules =
+    controllers.console.datasets.metadata
+    controllers.console.datasets.rag_pipeline.datasource_auth
+forbidden_modules =
+    repositories
+    extensions.ext_database
+    sqlalchemy
+    models
+    services.data_source.auth.provider_gateway
+    services.data_source.provider_service
+    services.plugin.oauth_service
+    core.plugin.impl
+allow_indirect_imports = True
+
 [importlinter:contract:workflow-composer-store-boundary]
-name = Workflow Composer query contracts use detached, framework-neutral values
+name = Workflow Composer store contracts use detached, framework-neutral values
 type = forbidden
 source_modules =
     services.agent.workflow_composer_store
@@ -2201,14 +2608,470 @@ forbidden_modules =
     werkzeug
 allow_indirect_imports = True
 
+[importlinter:contract:workflow-composer-service-boundary]
+name = Workflow Composer reads and saves use injected capabilities
+type = forbidden
+source_modules =
+    services.agent.workflow_composer
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    models.agent
+    models.workflow
+    repositories
+    services.agent.composer_service
+    services.agent.composer_tools
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:workflow-composer-controller-boundary]
+name = Workflow Composer routes use application services for persistence
+type = forbidden
+source_modules =
+    controllers.console.agent.composer
+forbidden_modules =
+    models.agent
+    repositories
+    services.agent.composer_service
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:workflow-composer-repository-boundary]
 name = Workflow Composer persistence does not depend on Composer service implementations
 type = forbidden
 source_modules =
     repositories.workflow_agent_composer_queries
+    repositories.agent.workflow_composer_roster
 forbidden_modules =
     controllers
     services.agent.composer_service
-    services.agent.roster_service
-    services.agent.workflow_composer_gateway
+    services.agent.knowledge_spaces
+    services.agent.workflow_composer
+    services.app_service
+    services.skill_management_service
+allow_indirect_imports = True
+
+[importlinter:contract:run-job-boundary]
+name = Run jobs do not import controllers, repositories, extensions, configs, Flask or Werkzeug
+type = forbidden
+source_modules =
+    services.run_job
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    repositories
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:authorization-server-boundary]
+name = The OAuth authorization server depends on no protected resource and no transport
+type = forbidden
+source_modules =
+    services.authorization_server
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    services.knowledge_agent
+    services.knowledge_fs
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:knowledge-fs-application-boundary]
+name = KnowledgeFS use cases, rules and contracts are framework, persistence and wire-format neutral
+type = forbidden
+source_modules =
+    services.knowledge_fs.agent_access.contracts
+    services.knowledge_fs.app_bindings.contracts
+    services.knowledge_fs.app_bindings.errors
+    services.knowledge_fs.capability_keys.contracts
+    services.knowledge_fs.capability_keys.errors
+    services.knowledge_fs.document_detail.application
+    services.knowledge_fs.document_detail.contracts
+    services.knowledge_fs.document_detail.errors
+    services.knowledge_fs.documents.application
+    services.knowledge_fs.documents.contracts
+    services.knowledge_fs.documents.errors
+    services.knowledge_fs.operations
+    services.knowledge_fs.quality.application
+    services.knowledge_fs.quality.contracts
+    services.knowledge_fs.query_image_previews.contracts
+    services.knowledge_fs.retrieval.application
+    services.knowledge_fs.retrieval.contracts
+    services.knowledge_fs.retrieval.errors
+    services.knowledge_fs.source_imports.application
+    services.knowledge_fs.source_imports.contracts
+    services.knowledge_fs.source_imports.errors
+    services.knowledge_fs.source_previews.application
+    services.knowledge_fs.source_previews.contracts
+    services.knowledge_fs.source_previews.errors
+    services.knowledge_fs.sources.application
+    services.knowledge_fs.sources.contracts
+    services.knowledge_fs.sources.errors
+    services.knowledge_fs.space_access.contracts
+    services.knowledge_fs.space_members.contracts
+    services.knowledge_fs.space_members.errors
+    services.knowledge_fs.space_overview.application
+    services.knowledge_fs.space_overview.contracts
+    services.knowledge_fs.space_settings.application
+    services.knowledge_fs.space_settings.change_rule
+    services.knowledge_fs.space_settings.contracts
+    services.knowledge_fs.space_settings.errors
+    services.knowledge_fs.spaces.application
+    services.knowledge_fs.spaces.contracts
+    services.knowledge_fs.spaces.errors
+    services.knowledge_fs.tidy.application
+    services.knowledge_fs.tidy.contracts
+    services.knowledge_fs.uploads.application
+    services.knowledge_fs.uploads.contracts
+    services.knowledge_fs.uploads.errors
+forbidden_modules =
+    celery
+    configs
+    controllers
+    extensions
+    flask
+    models
+    pydantic
+    redis
+    repositories
+    services.file_scan
+    services.file_service
+    services.knowledge_agent
+    services.knowledge_fs.agent_access.adapters
+    services.knowledge_fs.app_binding_management
+    services.knowledge_fs.app_bindings.adapters
+    services.knowledge_fs.capability_keys.adapters
+    services.knowledge_fs.control_plane_service
+    services.knowledge_fs.control_space_commands
+    services.knowledge_fs.data_facade
+    services.knowledge_fs.document_detail.adapters
+    services.knowledge_fs.documents.adapters
+    services.knowledge_fs.download_service
+    services.knowledge_fs.object_storage
+    services.knowledge_fs.operation_specs
+    services.knowledge_fs.product_dto
+    services.knowledge_fs.product_operations
+    services.knowledge_fs.product_remote
+    services.knowledge_fs.product_service
+    services.knowledge_fs.quality.adapters
+    services.knowledge_fs.query_image_previews.adapters
+    services.knowledge_fs.query_images
+    services.knowledge_fs.remote_calls
+    services.knowledge_fs.retrieval.adapters
+    services.knowledge_fs.source_imports.adapters
+    services.knowledge_fs.source_previews.adapters
+    services.knowledge_fs.sources.adapters
+    services.knowledge_fs.space_access.adapters
+    services.knowledge_fs.space_members.adapters
+    services.knowledge_fs.space_overview.adapters
+    services.knowledge_fs.space_settings.adapters
+    services.knowledge_fs.space_settings.public_failures
+    services.knowledge_fs.space_tag_service
+    services.knowledge_fs.spaces.adapters
+    services.knowledge_fs.tidy.adapters
+    services.knowledge_fs.uploads.adapters
+    services.knowledge_fs_capability
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:console-knowledge-fs-controller-boundary]
+name = Console KnowledgeFS handlers reach KnowledgeFS only through slice contracts and the composition root
+type = forbidden
+source_modules =
+    controllers.console.knowledge_fs.agent_access
+    controllers.console.knowledge_fs.app_bindings
+    controllers.console.knowledge_fs.capability_keys
+    controllers.console.knowledge_fs.document_detail
+    controllers.console.knowledge_fs.documents
+    controllers.console.knowledge_fs.quality
+    controllers.console.knowledge_fs.request_checks
+    controllers.console.knowledge_fs.retrieval
+    controllers.console.knowledge_fs.source_imports
+    controllers.console.knowledge_fs.source_previews
+    controllers.console.knowledge_fs.sources
+    controllers.console.knowledge_fs.space_members
+    controllers.console.knowledge_fs.space_overview
+    controllers.console.knowledge_fs.space_settings
+    controllers.console.knowledge_fs.spaces
+    controllers.console.knowledge_fs.tidy
+    controllers.console.knowledge_fs.uploads
+forbidden_modules =
+    core.db
+    domain
+    extensions.ext_database
+    extensions.ext_redis
+    extensions.ext_storage
+    models
+    repositories
+    services.authorization_server.authorization
+    services.authorization_server.clients
+    services.authorization_server.tokens
+    services.file_scan
+    services.knowledge_agent.access_service
+    services.knowledge_agent.grants
+    services.knowledge_fs.agent_access.adapters
+    services.knowledge_fs.app_binding_management
+    services.knowledge_fs.app_bindings.adapters
+    services.knowledge_fs.capability_keys.adapters
+    services.knowledge_fs.control_plane_service
+    services.knowledge_fs.control_space_commands
+    services.knowledge_fs.data_facade
+    services.knowledge_fs.document_detail.adapters
+    services.knowledge_fs.document_detail.application
+    services.knowledge_fs.documents.adapters
+    services.knowledge_fs.documents.application
+    services.knowledge_fs.download_service
+    services.knowledge_fs.object_storage
+    services.knowledge_fs.product_service
+    services.knowledge_fs.quality.adapters
+    services.knowledge_fs.quality.application
+    services.knowledge_fs.query_image_previews.adapters
+    services.knowledge_fs.query_images
+    services.knowledge_fs.remote_calls
+    services.knowledge_fs.retrieval.adapters
+    services.knowledge_fs.retrieval.application
+    services.knowledge_fs.runtime
+    services.knowledge_fs.source_imports.adapters
+    services.knowledge_fs.source_imports.application
+    services.knowledge_fs.source_previews.adapters
+    services.knowledge_fs.source_previews.application
+    services.knowledge_fs.sources.adapters
+    services.knowledge_fs.sources.application
+    services.knowledge_fs.space_access
+    services.knowledge_fs.space_members.adapters
+    services.knowledge_fs.space_overview.adapters
+    services.knowledge_fs.space_overview.application
+    services.knowledge_fs.space_settings.adapters
+    services.knowledge_fs.space_settings.application
+    services.knowledge_fs.space_settings.change_rule
+    services.knowledge_fs.space_tag_service
+    services.knowledge_fs.spaces.adapters
+    services.knowledge_fs.spaces.application
+    services.knowledge_fs.tidy.adapters
+    services.knowledge_fs.tidy.application
+    services.knowledge_fs.uploads.adapters
+    services.knowledge_fs.uploads.application
+    services.knowledge_fs_capability
+    sqlalchemy
+    werkzeug
+# The composition root (extensions.ext_application_services) wires the adapters,
+# so only direct imports are checked here.
+allow_indirect_imports = True
+
+[importlinter:contract:console-knowledge-fs-space-overview-product-dto-boundary]
+name = Console space overview handlers read no KnowledgeFS product DTOs
+type = forbidden
+source_modules =
+    controllers.console.knowledge_fs.space_overview
+forbidden_modules =
+    services.knowledge_fs.product_dto
+allow_indirect_imports = True
+
+[importlinter:contract:draft-variable-service-boundary]
+name = Draft-variable service, contracts and errors are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.workflow.draft_variables
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    graphon
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:console-draft-variable-controller-boundary]
+name = Console draft-variable controllers reach persistence only through the composition root
+type = forbidden
+source_modules =
+    controllers.console.draft_variable_admission
+    controllers.console.app.workflow_draft_variable
+    controllers.console.snippets.snippet_workflow_draft_variable
+    controllers.console.datasets.rag_pipeline.rag_pipeline_draft_variable
+forbidden_modules =
+    domain
+    extensions.ext_database
+    models
+    repositories
+    services.workflow_draft_variable_service
+    sqlalchemy
+# The composition root (extensions.ext_application_services) wires repositories,
+# so only direct imports are checked here.
+allow_indirect_imports = True
+
+[importlinter:contract:app-draft-definition-service-boundary]
+name = App draft definition service, contracts and errors are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.app.draft_definition_service
+    services.app.draft_definition_contracts
+    services.app.draft_definition_errors
+    services.workflow.environment_variable_patch
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:rag-workflow-controller]
+name = RAG workflow HTTP handlers reach storage through the composition root
+type = forbidden
+source_modules =
+    controllers.console.datasets.rag_pipeline.rag_pipeline_workflow
+    controllers.console.datasets.rag_pipeline.rag_pipeline_import
+    controllers.console.datasets.rag_pipeline.rag_pipeline_datasets
+    controllers.console.datasets.rag_pipeline.workflow_admission
+forbidden_modules =
+    models
+    repositories
+    sqlalchemy
+    extensions.ext_database
+allow_indirect_imports = True
+
+[importlinter:contract:rag-workflow-use-cases]
+name = RAG workflow, catalog and conversion use cases depend on detached contracts
+type = forbidden
+source_modules =
+    services.rag_pipeline.workflows
+    services.rag_pipeline.runs
+    services.rag_pipeline.rag_pipeline_manage_service
+    services.rag_pipeline.rag_pipeline_transform_service
+forbidden_modules =
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:rag-dataset-creation]
+name = RAG pipeline dataset creation and its contracts are independent of persistence and HTTP
+type = forbidden
+source_modules =
+    services.rag_pipeline.datasets
+forbidden_modules =
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    werkzeug
+
+[importlinter:contract:data-source-website-crawl-application-boundary]
+name = Website crawl use cases and contracts are framework, transport and persistence neutral
+type = forbidden
+source_modules =
+    services.data_source.website_crawl.access
+    services.data_source.website_crawl.claiming
+    services.data_source.website_crawl.contracts
+    services.data_source.website_crawl.crawling
+    services.data_source.website_crawl.errors
+    services.data_source.website_crawl.pages
+    services.data_source.website_crawl.retention
+    services.data_source.website_crawl.stored_sources
+forbidden_modules =
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    flask_login
+    httpx
+    models
+    redis
+    repositories
+    services.data_source.provider_service
+    services.data_source.website_crawl.gateways
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:data-source-website-crawl-gateway-boundary]
+name = Website crawl gateways are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.data_source.website_crawl.gateways
+forbidden_modules =
+    configs
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:console-website-crawl-controller-boundary]
+name = Console website crawl reaches persistence and providers through the composition root
+type = forbidden
+source_modules =
+    controllers.console.datasets.website
+forbidden_modules =
+    extensions.ext_database
+    extensions.ext_redis
+    extensions.ext_storage
+    models
+    repositories
+    services.data_source.website_crawl.gateways
+    sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:rag-pipeline-dsl-application-boundary]
+name = Pipeline DSL use cases and contracts are framework and persistence neutral
+type = forbidden
+source_modules =
+    services.rag_pipeline.dsl.contracts
+    services.rag_pipeline.dsl.errors
+    services.rag_pipeline.dsl.exporting
+    services.rag_pipeline.dsl.importing
+    services.rag_pipeline.dataset_from_dsl
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:console-rag-pipeline-dsl-controller-boundary]
+name = Console pipeline DSL import and export reach persistence through the composition root
+type = forbidden
+source_modules =
+    controllers.console.datasets.rag_pipeline.rag_pipeline_import
+forbidden_modules =
+    extensions.ext_database
+    extensions.ext_redis
+    extensions.ext_storage
+    models
+    repositories
+    sqlalchemy
 allow_indirect_imports = True

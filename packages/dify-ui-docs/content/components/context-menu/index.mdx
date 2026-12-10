@@ -1,0 +1,106 @@
+---
+title: Context Menu
+description: A menu of contextual actions that opens on right-click or long press.
+---
+
+import { ContextMenuAnchoredDemo } from './demos/anchored'
+import { ContextMenuCanvasDemo } from './demos/canvas'
+import { ContextMenuHeroDemo } from './demos/hero'
+
+<Demo preview={<ContextMenuHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `ContextMenu` as a shortcut to actions that are also reachable from a visible control, such as a `Menu` behind a "More actions" button. Touch, keyboard and assistive-technology users may not find or open a context menu.
+- Wrap the area that owns the actions in `ContextMenuTrigger`, such as a card, a list row or a canvas. The trigger is a plain `<div>` and not a focus stop: let its content describe it, and do not give it an `aria-label` or a `tabIndex`.
+- Keep the `Menu` with the same actions outside `ContextMenu`, as a sibling. A `Menu` inside `ContextMenu` joins the context menu instead of opening on its own.
+- Use `ContextMenuContent` for the popup at the pointer. Compose `ContextMenuPortal`, `ContextMenuPositioner` and `ContextMenuPopup` when the popup anchors to an element instead of the pointer, or when it renders into a custom container, such as a canvas in fullscreen.
+- Items, groups, submenus and checkbox or radio items follow the same rules as in `Menu`. A dialog that an item opens stays a sibling of the `ContextMenu` and opens through its handle.
+
+## Anatomy
+
+```tsx
+import {
+  ContextMenu,
+  ContextMenuCheckboxItem,
+  ContextMenuCheckboxItemIndicator,
+  ContextMenuContent,
+  ContextMenuGroup,
+  ContextMenuGroupLabel,
+  ContextMenuItem,
+  ContextMenuLinkItem,
+  ContextMenuRadioGroup,
+  ContextMenuRadioItem,
+  ContextMenuRadioItemIndicator,
+  ContextMenuSeparator,
+  ContextMenuSubmenu,
+  ContextMenuSubmenuTrigger,
+  ContextMenuTrigger,
+} from '@langgenius/dify-ui/context-menu'
+```
+
+```tsx
+<ContextMenu>
+  <ContextMenuTrigger />
+  <ContextMenuContent>
+    <ContextMenuItem />
+    <ContextMenuLinkItem />
+    <ContextMenuSeparator />
+    <ContextMenuGroup>
+      <ContextMenuGroupLabel />
+      <ContextMenuRadioGroup>
+        <ContextMenuRadioItem>
+          <ContextMenuRadioItemIndicator />
+        </ContextMenuRadioItem>
+      </ContextMenuRadioGroup>
+    </ContextMenuGroup>
+    <ContextMenuCheckboxItem>
+      <ContextMenuCheckboxItemIndicator />
+    </ContextMenuCheckboxItem>
+    <ContextMenuSubmenu>
+      <ContextMenuSubmenuTrigger />
+      <ContextMenuContent />
+    </ContextMenuSubmenu>
+  </ContextMenuContent>
+</ContextMenu>
+```
+
+`ContextMenuContent` bundles the portal, positioner and styled popup. `ContextMenuPopup` is the bare popup for a surface that places and dresses itself; compose it with `ContextMenuPortal` and `ContextMenuPositioner`.
+
+## Examples
+
+### Submenus and settings
+
+Right-click the canvas to add blocks from a submenu or toggle the minimap. The "Canvas actions" menu offers the same items, so both share the minimap state.
+
+<Demo preview={<ContextMenuCanvasDemo />}>
+  <include meta='title="canvas.tsx"'>./demos/canvas.tsx</include>
+</Demo>
+
+### Anchoring to an element
+
+`ContextMenuPositioner` takes an `anchor`, so the popup lines up with the workflow block instead of the pointer. `ContextMenuPortal` takes a `container` in the same way. The block's "More actions" menu offers the same actions.
+
+<Demo preview={<ContextMenuAnchoredDemo />}>
+  <include meta='title="anchored.tsx"'>./demos/anchored.tsx</include>
+</Demo>
+
+## Keyboard
+
+The trigger area is not a focus stop, so keyboard users open the same actions from the visible `Menu`. These keys apply once the context menu is open.
+
+| Key                    | Action                                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------------------------- |
+| `ArrowDown`, `ArrowUp` | Focuses the first or last item after the menu opens, then moves focus between items.                    |
+| `Home`, `End`          | Focuses the first or last item.                                                                         |
+| Printable characters   | Focuses the next item whose label starts with the typed text.                                           |
+| `Enter`, `Space`       | Activates the focused item and closes the menu. Checkbox and radio items toggle and keep the menu open. |
+| `Enter`, `ArrowRight`  | Opens the submenu of a focused submenu trigger and focuses its first item.                              |
+| `ArrowLeft`            | Closes the submenu and returns focus to its trigger.                                                    |
+| `Escape`               | Closes the innermost open menu.                                                                         |
+
+## API reference
+
+<ApiReference module="context-menu" />

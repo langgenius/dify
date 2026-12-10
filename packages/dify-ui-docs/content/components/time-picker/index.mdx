@@ -1,0 +1,105 @@
+---
+title: Time Picker
+description: A popover with hour and minute columns that picks a wall time.
+---
+
+import { TimePickerConstraintsDemo } from './demos/constraints'
+import { TimePickerFormDemo } from './demos/form'
+import { TimePickerHeroDemo } from './demos/hero'
+import { TimePickerStep24HourDemo } from './demos/step-24-hour'
+
+<Demo preview={<TimePickerHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `TimePicker` for a wall time stored as 24-hour `HH:mm`, such as a daily schedule. Use `DatePicker` for a civil date `YYYY-MM-DD` and `DateTimePicker` for an instant (`Date`) shown in an IANA time zone. The pickers do not accept typed text.
+- `timeZone` only sets Now and the initial empty draft; it never converts the stored wall time. Parse API payloads and convert business values outside the picker.
+- **Name the field at the call site**: prefer one visible picker Label. It names both the trigger and the popup through `aria-labelledby`, and clicking its text focuses the trigger without opening it. A Label with `className="sr-only"` names a compact field without visible text. `FieldLabel nativeLabel={false} render={<div />}` also works. Do not point a native `label[for]` at the trigger: activating it clicks the button.
+- Without a Label, name the trigger and the content with `aria-label` or `aria-labelledby`. The trigger's name appends its visible value (or placeholder) to label text; an explicit `aria-label` replaces the whole name, so include the visible value in it. Put meaningful annotations inside the Value part so they join the name.
+- **Put Clear inside Group, after the trigger**: Group owns the field's width and hover scope, so set width on Group and height or padding on the trigger. Clear takes the trailing icon's place on hover or focus within the field and stays visible on touch screens; never nest it inside the trigger button. A field without Clear needs no Group.
+- **Name Clear explicitly**: give it an `aria-label` or `aria-labelledby` that names the field, such as "Clear start date".
+- Use `defaultValue`, or `value` with `onValueChange`, and keep that choice for the field's lifetime. `null` means empty, and Clear emits `null`. `details.reason` is `item-press`, `clear-press` or `reset`; `details.cancel()` rejects that change and its follow-up close. Unchanged values do not emit again.
+- Edits in the popup, including Now, stay in a draft until OK. Close, `Escape` and an outside press discard the draft, and reopening starts from the committed value.
+- `hourCycle` switches between 12-hour (default) and 24-hour display; the stored value stays 24-hour. `minuteStep` (1, 5, 10, 15, 20 or 30) limits the minute column, and Now rounds down to that step. A value off the step counts as unavailable.
+- `isTimeUnavailable` checks the complete time. Unavailable drafts stay reachable while you move through the columns, but OK is disabled and the reason is announced.
+- Content keeps its natural height and flips above or below the trigger; it does not shrink on small screens. Pass `maxHeight` only to opt into scrolling the body while the actions stay visible.
+- `locale` takes an Intl locale identifier and changes formatting and digits, not the stored value. Translate action labels through `labels`, plus placeholders, `requiredLabel` and `validationMessage`. Direction comes from the nearest `DirectionProvider`; for a local RTL region, also set `dir` on the wrapper and on the content.
+- With `name`, the committed value joins native `FormData`, and an empty field submits `''`. Inside a `Field`, `Field.name` takes precedence, `validate` receives the domain value, and `Form.onFormSubmit` receives the same strings as `FormData`. Required and invalid fields block submission and focus the first invalid trigger. Reset restores `defaultValue`. Disabled fields are left out; read-only fields open for browsing and still submit.
+
+## Anatomy
+
+```tsx
+import {
+  TimePicker,
+  TimePickerClear,
+  TimePickerContent,
+  TimePickerGroup,
+  TimePickerIcon,
+  TimePickerLabel,
+  TimePickerTrigger,
+  TimePickerValue,
+} from '@langgenius/dify-ui/time-picker'
+```
+
+```tsx
+<TimePicker>
+  <TimePickerLabel />
+  <TimePickerGroup>
+    <TimePickerTrigger>
+      <TimePickerValue />
+      <TimePickerIcon />
+    </TimePickerTrigger>
+    <TimePickerClear />
+  </TimePickerGroup>
+  <TimePickerContent />
+</TimePicker>
+```
+
+`TimePickerTrigger` is a native button and the field's only surface; its default children are `TimePickerValue` and `TimePickerIcon`, a decorative clock icon. When you replace them, include exactly one `TimePickerValue` and end with `TimePickerIcon` so Clear has its trailing place; the Value's render callback receives the formatted text, not the raw value. `TimePickerGroup` wraps the trigger and Clear. `TimePickerContent` owns the portal, initial focus, columns and actions.
+
+## Examples
+
+### Minute step and 24-hour display
+
+`hourCycle={24}` drops the period column, and `minuteStep={15}` offers quarter hours. The time-zone suffix lives inside `TimePickerValue`, so it is part of the trigger's name.
+
+<Demo preview={<TimePickerStep24HourDemo />}>
+  <include meta='title="step-24-hour.tsx"'>./demos/step-24-hour.tsx</include>
+</Demo>
+
+### Unavailable times
+
+`isTimeUnavailable` blocks business hours here. You can still move through them, but OK stays disabled until the draft is available.
+
+<Demo preview={<TimePickerConstraintsDemo />}>
+  <include meta='title="constraints.tsx"'>./demos/constraints.tsx</include>
+</Demo>
+
+### Controlled value in a form
+
+The controlled value changes only when OK confirms the draft. Inside a `Field`, `onFormSubmit` receives the `HH:mm` string.
+
+<Demo preview={<TimePickerFormDemo />}>
+  <include meta='title="form.tsx"'>./demos/form.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                    | Action                                                                       |
+| ---------------------- | ---------------------------------------------------------------------------- |
+| `Enter`, `Space`       | Opens the popup from the trigger and focuses the selected hour.              |
+| `Tab`                  | From the trigger, moves to Clear when the field has a value.                 |
+| `Enter`, `Space`       | On Clear, empties the field and returns focus to the trigger.                |
+| `ArrowUp`, `ArrowDown` | Selects the previous or next option in the draft, stopping at the ends.      |
+| `PageUp`, `PageDown`   | Moves the selection five options.                                            |
+| `Home`, `End`          | Selects the first or last option.                                            |
+| Digits                 | Selects the option that starts with the typed number.                        |
+| `Tab`                  | Moves between the columns, Now and OK, wrapping inside the popup.            |
+| `Enter`, `Space`       | On OK, commits the draft, closes the popup and returns focus to the trigger. |
+| `Escape`               | Discards the draft, closes the popup and returns focus to the trigger.       |
+
+## API reference
+
+<ApiReference module="time-picker" />

@@ -1,8 +1,8 @@
 import type { ModelType } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { QueryClient, QueryKey } from '@tanstack/react-query'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
-import { consoleQuery } from '@/service/console'
-import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { consoleQuery } from './console'
+import { invalidateQueryKeys } from './query-invalidation'
 
 export type PluginRefreshTarget = {
   category: PluginCategoryEnum

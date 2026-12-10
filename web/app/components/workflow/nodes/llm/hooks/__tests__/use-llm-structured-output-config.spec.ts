@@ -145,7 +145,7 @@ describe('use-llm-structured-output-config', () => {
       useLLMStructuredOutputConfig({
         id: 'llm-node',
         model: createPayload().model,
-        inputRef: { current: createPayload() } as RefObject<LLMNodeType>,
+        inputRef: { current: createPayload() },
         setInputs: vi.fn(),
         deleteNodeInspectorVars: vi.fn(),
       }),

@@ -1,9 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
-import CheckCode from '@/app/(shareLayout)/webapp-signin/check-code/page'
-import MailAndCodeAuth from '@/app/(shareLayout)/webapp-signin/components/mail-and-code-auth'
-import MailAndPasswordAuth from '@/app/(shareLayout)/webapp-signin/components/mail-and-password-auth'
+import MailAndCodeAuth from '@/app/(webapp)/webapp-signin/_components/mail-and-code-auth'
+import MailAndPasswordAuth from '@/app/(webapp)/webapp-signin/_components/mail-and-password-auth'
+import CheckCode from '@/app/(webapp)/webapp-signin/check-code/page'
 import { useWebAppStore } from '@/context/web-app-context'
 
 const replaceMock = vi.fn()

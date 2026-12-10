@@ -1,9 +1,9 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'
-import { seedModelProviderQueries } from '@/test/console/model-provider'
-import { seedAppDetail, seedAppDslVersion } from '@/test/console/query-data'
-import { seedToolProviders } from '@/test/console/tool-providers'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { seedModelProviderQueries } from './model-provider'
+import { seedAppDetail, seedAppDslVersion } from './query-data'
+import { seedToolProviders } from './tool-providers'
 
 export function seedExternalAgentWorkflowQueries(queryClient: QueryClient, appId: string) {
   seedModelProviderQueries(queryClient)

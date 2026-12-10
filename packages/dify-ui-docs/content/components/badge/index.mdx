@@ -1,0 +1,70 @@
+---
+title: Badge
+description: A compact inline label for status, metadata, or counts.
+---
+
+import { BadgeHeroDemo } from './demos/hero'
+import { BadgeOnSurfaceDemo } from './demos/on-surface'
+import { BadgeSizesDemo } from './demos/sizes'
+import { BadgeTonesDemo } from './demos/tones'
+import { BadgeWithIconDemo } from './demos/with-icon'
+
+<Demo preview={<BadgeHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- **Keep labels short**: Use one to two words or a short count. `Badge` preserves your text casing—write labels in the case you want.
+- **Pick tone by meaning**: `neutral` is the default for metadata and versions. Use `accent`, `success`, `warning`, or `destructive` for semantic states, and `on-surface` on a primary [`Button`](/components/button) or other dark, saturated fill. Do not recolor `Badge` with classes.
+- **Keep badges non-interactive**: `Badge` renders a static `<span>` with no hover, active, or focus styles, so it nests safely inside buttons, headings, and list rows. Use [`Button`](/components/button) for clickable controls, and do not use `Badge` as an interactive trigger element.
+- **Keep meaning in visible text**: A default `<span>` cannot be named with `aria-label` or `aria-labelledby` (see [Accessible names](/guides/accessible-names)). Put readable text inside `Badge` and mark decorative icons `aria-hidden="true"`.
+- **Truncate on an inner span**: If dynamic text must truncate, bound width on `Badge` with `max-w-*` and apply `truncate` to a child `<span>`.
+
+## Anatomy
+
+```tsx
+import { Badge } from '@langgenius/dify-ui/badge'
+```
+
+```tsx
+<Badge>Beta</Badge>
+```
+
+## Examples
+
+### Tones
+
+Five tones cover neutral metadata and semantic states. Use `on-surface` on dark or saturated fills (shown below).
+
+<Demo preview={<BadgeTonesDemo />}>
+  <include meta='title="tones.tsx"'>./demos/tones.tsx</include>
+</Demo>
+
+### Sizes
+
+`xs` (16px), `sm` (18px, the default), and `md` (20px) scale height, padding, corner radius, and type size together.
+
+<Demo preview={<BadgeSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
+
+### On a button surface
+
+Use `tone="on-surface"` inside a primary [`Button`](/components/button), and `tone="neutral"` inside a secondary [`Button`](/components/button).
+
+<Demo preview={<BadgeOnSurfaceDemo />}>
+  <include meta='title="on-surface.tsx"'>./demos/on-surface.tsx</include>
+</Demo>
+
+### With an icon
+
+Place a decorative `size-3` icon directly inside `Badge` with `aria-hidden="true"`.
+
+<Demo preview={<BadgeWithIconDemo />}>
+  <include meta='title="with-icon.tsx"'>./demos/with-icon.tsx</include>
+</Demo>
+
+## API reference
+
+<ApiReference module="badge" />

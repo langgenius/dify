@@ -4,10 +4,12 @@ import { ORPCError } from '@orpc/client'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ALL_PLANS } from '@/app/components/billing/config'
-import { CloudPlanItem } from '@/app/components/billing/pricing/plans/cloud-plan-item'
+import { CloudPlanCard } from '@/app/components/billing/pricing/plan-card'
+import { PlanFeatureInfotip } from '@/app/components/billing/pricing/plan-card/features'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createErrorToastCaches } from '@/app/query-error-toast'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { render } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 
@@ -22,10 +24,10 @@ vi.mock('@/context/workspace-state', async () => {
 })
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses } = await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'billing.subscription.get': mockGetSubscription,
       'billing.invoices.get': mockGetInvoices,
     }),
@@ -46,25 +48,27 @@ const renderPlan = ({
   plan?: CloudPlan
   billingInterval?: GetBillingSubscriptionData['query']['interval']
 } = {}) => {
-  const { wrapper } = createConsoleQueryWrapper()
+  const { wrapper } = createConsoleQueryWrapper({
+    queryClient: createConsoleQueryClient({ caches: createErrorToastCaches() }),
+  })
   return render(
     <>
       <AppToaster timeout={0} />
-      <CloudPlanItem
-        plan={plan}
-        billingInterval={billingInterval}
-        billing={{
-          currentPlan,
-          currentBillingInterval: 'month',
-          isEducationDiscountEligible: false,
-          isEducationDiscountActivated: false,
-        }}
-      />
+      <PlanFeatureInfotip>
+        <CloudPlanCard
+          plan={plan}
+          billingInterval={billingInterval}
+          billing={{
+            currentPlan,
+            currentBillingInterval: 'month',
+            isEducationDiscountEligible: false,
+          }}
+        />
+      </PlanFeatureInfotip>
     </>,
     { wrapper },
   )
 }
-const popup = { opener: null as unknown, location: { href: '' }, close: vi.fn() }
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -73,9 +77,7 @@ beforeEach(() => {
   mockGetSubscription.mockReset().mockResolvedValue({ url: 'https://pay.example.com/checkout' })
   mockGetInvoices.mockReset().mockResolvedValue({ url: 'https://pay.example.com/invoices' })
   vi.stubGlobal('location', { href: 'https://app.example.com/billing' })
-  popup.opener = window
-  popup.location.href = ''
-  vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window)
+  vi.spyOn(window, 'open').mockReturnValue(null)
 })
 afterEach(() => {
   vi.restoreAllMocks()
@@ -84,8 +86,8 @@ afterEach(() => {
 
 describe('Cloud plan payment flow', () => {
   it.each([
-    { plan: 'professional', interval: 'month', label: 'startBuilding' },
-    { plan: 'team', interval: 'year', label: 'getStarted' },
+    { plan: 'professional', interval: 'month', label: 'upgradeToProfessional' },
+    { plan: 'team', interval: 'year', label: 'upgradeToTeam' },
   ] as const)(
     'displays $plan pricing and redirects to its $interval checkout',
     async ({ plan, interval, label }) => {
@@ -93,7 +95,6 @@ describe('Cloud plan payment flow', () => {
       renderPlan({ plan, billingInterval: interval })
       const price = ALL_PLANS[plan].price
       expect(screen.getByText(`$${price * (interval === 'year' ? 10 : 1)}`)).toBeInTheDocument()
-      if (interval === 'year') expect(screen.getByText(`$${price * 12}`)).toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: `billing.plansCommon.${label}` }))
       await waitFor(() => expect(window.location.href).toBe('https://pay.example.com/checkout'))
       expect(mockGetSubscription).toHaveBeenCalledExactlyOnceWith({ query: { plan, interval } })
@@ -109,62 +110,64 @@ describe('Cloud plan payment flow', () => {
         defined: true,
         status: 429,
         message: 'Backend text',
+        data: { code: 'billing_request_in_progress' },
       }),
     )
     renderPlan()
-    const button = screen.getByRole('button', { name: 'billing.plansCommon.startBuilding' })
+    const button = screen.getByRole('button', { name: 'billing.plansCommon.upgradeToProfessional' })
     await user.click(button)
-    expect(await screen.findByText('billing.errors.requestInProgress')).toBeInTheDocument()
+    expect(
+      await screen.findByText('requestErrors.code.billing_request_in_progress'),
+    ).toBeInTheDocument()
     expect(screen.queryByText('Backend text')).not.toBeInTheDocument()
     expect(window.location.href).toBe(startUrl)
     expect(button).toBeEnabled()
   })
 
   it.each([
-    { currentPlan: 'sandbox', plan: 'sandbox', label: 'currentPlan' },
-    { currentPlan: 'professional', plan: 'sandbox', label: 'startForFree' },
-    { currentPlan: 'team', plan: 'sandbox', label: 'startForFree' },
-    { currentPlan: 'team', plan: 'professional', label: 'startBuilding' },
-  ] as const)(
-    'prevents purchasing $plan from $currentPlan',
-    async ({ currentPlan, plan, label }) => {
-      const user = userEvent.setup()
-      renderPlan({ currentPlan, plan })
-      const button = screen.getByRole('button', { name: `billing.plansCommon.${label}` })
-      expect(button).toBeDisabled()
-      await user.click(button)
-      expect(mockGetSubscription).not.toHaveBeenCalled()
-      expect(mockGetInvoices).not.toHaveBeenCalled()
-      expect(window.open).not.toHaveBeenCalled()
-    },
-  )
+    ['sandbox', 'sandbox'],
+    ['professional', 'sandbox'],
+    ['team', 'sandbox'],
+    ['team', 'professional'],
+  ] as const)('hides the purchase action for %s viewing %s', (currentPlan, plan) => {
+    renderPlan({ currentPlan, plan })
+    expect(
+      screen.queryByRole('button', {
+        name: /billing\.plansCommon\.(upgradeToProfessional|upgradeToTeam|manageSubscription)$/,
+      }),
+    ).not.toBeInTheDocument()
+  })
 
   it('opens the billing portal for the current paid subscription after resolving its URL', async () => {
     const user = userEvent.setup()
     const request = createDeferred<{ url: string }>()
     mockGetInvoices.mockReturnValue(request.promise)
     renderPlan({ currentPlan: 'professional', plan: 'professional' })
-    await user.click(screen.getByRole('button', { name: 'billing.plansCommon.currentPlan' }))
-    expect(window.open).toHaveBeenCalledWith('about:blank', '_blank', undefined)
-    expect(popup.opener).toBeNull()
-    expect(popup.location.href).toBe('')
+    await user.click(screen.getByRole('button', { name: 'billing.plansCommon.manageSubscription' }))
+    expect(window.location.href).toBe('https://app.example.com/billing')
     await act(async () => request.resolve({ url: 'https://pay.example.com/invoices' }))
-    await waitFor(() => expect(popup.location.href).toBe('https://pay.example.com/invoices'))
+    await waitFor(() => expect(window.location.href).toBe('https://pay.example.com/invoices'))
+    expect(window.open).not.toHaveBeenCalled()
     expect(mockGetInvoices).toHaveBeenCalledOnce()
     expect(mockGetSubscription).not.toHaveBeenCalled()
   })
 
-  it('closes the pending portal and reports its URL request failure', async () => {
+  it('stays on the billing page and reports a portal URL request failure', async () => {
     const user = userEvent.setup()
     mockGetInvoices.mockRejectedValueOnce(
-      new ORPCError('billing_unavailable', { defined: true, status: 503, message: 'Backend text' }),
+      new ORPCError('billing_unavailable', {
+        defined: true,
+        status: 503,
+        message: 'Backend text',
+        data: { code: 'billing_unavailable' },
+      }),
     )
     renderPlan({ currentPlan: 'professional', plan: 'professional' })
-    await user.click(screen.getByRole('button', { name: 'billing.plansCommon.currentPlan' }))
-    expect(await screen.findByText('billing.errors.unavailable')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'billing.plansCommon.manageSubscription' }))
+    expect(await screen.findByText('requestErrors.code.billing_unavailable')).toBeInTheDocument()
     expect(screen.queryByText('Backend text')).not.toBeInTheDocument()
-    expect(popup.close).toHaveBeenCalledOnce()
-    expect(popup.location.href).toBe('')
+    expect(window.location.href).toBe('https://app.example.com/billing')
+    expect(window.open).not.toHaveBeenCalled()
   })
 
   it('prevents duplicate subscription requests while checkout is pending', async () => {
@@ -172,7 +175,7 @@ describe('Cloud plan payment flow', () => {
     mockGetSubscription.mockReturnValue(request.promise)
     const user = userEvent.setup()
     renderPlan()
-    const button = screen.getByRole('button', { name: 'billing.plansCommon.startBuilding' })
+    const button = screen.getByRole('button', { name: 'billing.plansCommon.upgradeToProfessional' })
     await user.click(button)
     await user.click(button)
     expect(mockGetSubscription).toHaveBeenCalledOnce()
@@ -181,19 +184,40 @@ describe('Cloud plan payment flow', () => {
   })
 
   it.each([
-    { currentPlan: 'sandbox', label: 'startBuilding' },
-    { currentPlan: 'professional', label: 'currentPlan' },
+    { currentPlan: 'sandbox', plan: 'professional', label: 'upgradeToProfessional' },
+    { currentPlan: 'professional', plan: 'team', label: 'upgradeToTeam' },
   ] as const)(
-    'blocks the $label action without billing permission',
-    async ({ currentPlan, label }) => {
+    'tells a member without billing permission to contact the owner on $label before any click',
+    async ({ currentPlan, plan, label }) => {
       const user = userEvent.setup()
       canManageBilling = false
-      renderPlan({ currentPlan })
-      await user.click(screen.getByRole('button', { name: `billing.plansCommon.${label}` }))
-      expect(await screen.findByText('billing.buyPermissionDeniedTip')).toBeInTheDocument()
+      renderPlan({ currentPlan, plan })
+      const button = screen.getByRole('button', { name: `billing.plansCommon.${label}` })
+      expect(button).toHaveAttribute('aria-disabled', 'true')
+      expect(button).toHaveAccessibleDescription('billing.buyPermissionDeniedTip')
+      await user.click(button)
       expect(mockGetSubscription).not.toHaveBeenCalled()
       expect(mockGetInvoices).not.toHaveBeenCalled()
       expect(window.open).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    ['sandbox', 'sandbox'],
+    ['professional', 'sandbox'],
+    ['professional', 'professional'],
+    ['team', 'professional'],
+    ['team', 'team'],
+  ] as const)(
+    'shows no action to a member without billing permission for %s viewing %s',
+    (currentPlan, plan) => {
+      canManageBilling = false
+      renderPlan({ currentPlan, plan })
+      expect(
+        screen.queryByRole('button', {
+          name: /billing\.plansCommon\.(upgradeToProfessional|upgradeToTeam|manageSubscription)$/,
+        }),
+      ).not.toBeInTheDocument()
     },
   )
 })

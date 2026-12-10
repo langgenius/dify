@@ -1,7 +1,7 @@
 import type { EChartsOption, EChartsType } from 'echarts'
 import type EChartsReact from 'echarts-for-react'
 import type { EChartsReactProps } from 'echarts-for-react'
-import type { JSX } from 'react'
+import type { ReactElement } from 'react'
 import type { CodeTheme } from './code-highlight'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Toggle } from '@langgenius/dify-ui/toggle'
@@ -29,7 +29,7 @@ const MermaidDiagram = dynamic(
 // React.lazy preserves the chart adapter's ref and loads each runtime only when rendered.
 const ReactEcharts = lazy(() => import('echarts-for-react'))
 const MarkdownMusic = lazy(() => import('./music'))
-const SVGRenderer = lazy(() => import('../svg-gallery'))
+const SVGRenderer = lazy(() => import('@/app/components/base/svg-gallery'))
 
 const capitalizationLanguageNameMap: Record<string, string> = {
   sql: 'SQL',
@@ -85,7 +85,7 @@ const HighlightedCodeBlock = memo(
     code: string
     language: string
     theme: CodeTheme
-    initial?: JSX.Element
+    initial?: ReactElement
   }) => {
     const [nodes, setNodes] = useState(initial)
 
@@ -517,7 +517,7 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
       case 'abc':
         return (
           <ErrorBoundary>
-            <MarkdownMusic children={content} />
+            <MarkdownMusic>{content}</MarkdownMusic>
           </ErrorBoundary>
         )
       default:

@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type {
   WorkflowToolOutputVariable,
@@ -6,19 +7,17 @@ import type {
 } from '@/app/components/tools/types'
 import type { InputVar } from '@/app/components/workflow/types'
 import { zWorkflowToolDetailResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
 import { InputVarType } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
+import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
+import { createTestQueryClient } from '@/test/query-client'
 import { isParametersOutdated, useConfigureButton } from '../use-configure-button'
 
 const mockCreateWorkflowToolProvider = vi.fn()
 const mockSaveWorkflowToolProvider = vi.fn()
-vi.mock('@/service/tools', () => ({
-  createWorkflowToolProvider: (...args: unknown[]) => mockCreateWorkflowToolProvider(...args),
-  saveWorkflowToolProvider: (...args: unknown[]) => mockSaveWorkflowToolProvider(...args),
-}))
 
 const getDetail = vi.fn()
 
@@ -44,16 +43,15 @@ vi.mock('@/app/notifications', () => ({
 
 const createMockEmoji = () => ({ content: '🔧', background: '#ffffff' })
 
-const createMockInputVar = (overrides: Partial<InputVar> = {}): InputVar =>
-  ({
-    variable: 'test_var',
-    label: 'Test Variable',
-    type: InputVarType.textInput,
-    required: true,
-    max_length: 100,
-    options: [],
-    ...overrides,
-  }) as InputVar
+const createMockInputVar = (overrides: Partial<InputVar> = {}): InputVar => ({
+  variable: 'test_var',
+  label: 'Test Variable',
+  type: InputVarType.textInput,
+  required: true,
+  max_length: 100,
+  options: [],
+  ...overrides,
+})
 
 const createMockVariable = (
   overrides: Partial<WorkflowToolOutputVariable> = {},
@@ -211,9 +209,8 @@ describe('isParametersOutdated', () => {
 describe('useConfigureButton', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-    })
+    // The app's client refreshes the tool catalogs after a successful write.
+    queryClient = createTestQueryClient(undefined, { invalidation: createMutationInvalidation() })
     queryClient.setQueryData(workflowToolsKey, [])
     queryClient.setQueryData(detailKey, createMockDetailResponse())
     getDetail.mockReturnValue(new Promise(() => {}))
@@ -455,10 +452,10 @@ describe('useConfigureButton', () => {
         )
       })
 
-      expect(mockCreateWorkflowToolProvider).toHaveBeenCalledWith(
-        createMockRequest({ workflow_app_id: 'app-123' }),
-      )
-      expect(isInvalidated(workflowToolsKey)).toBe(true)
+      expect(mockCreateWorkflowToolProvider).toHaveBeenCalledWith({
+        body: createMockRequest({ workflow_app_id: 'app-123' }),
+      })
+      await waitFor(() => expect(isInvalidated(workflowToolsKey)).toBe(true))
       expect(onRefreshData).toHaveBeenCalled()
       expect(isInvalidated(detailKey)).toBe(true)
       expect(mockToastNotify).toHaveBeenCalledWith({ type: 'success', message: expect.any(String) })
@@ -509,11 +506,11 @@ describe('useConfigureButton', () => {
       })
 
       expect(handlePublish).toHaveBeenCalled()
-      expect(mockSaveWorkflowToolProvider).toHaveBeenCalledWith(
-        createMockRequest({ workflow_tool_id: 'tool-456' }),
-      )
+      expect(mockSaveWorkflowToolProvider).toHaveBeenCalledWith({
+        body: createMockRequest({ workflow_tool_id: 'tool-456' }),
+      })
       expect(onRefreshData).toHaveBeenCalled()
-      expect(isInvalidated(workflowToolsKey)).toBe(true)
+      await waitFor(() => expect(isInvalidated(workflowToolsKey)).toBe(true))
       expect(isInvalidated(detailKey)).toBe(true)
       expect(mockToastNotify).toHaveBeenCalledWith({ type: 'success', message: expect.any(String) })
       expect(onConfigured).toHaveBeenCalled()
@@ -547,7 +544,7 @@ describe('useConfigureButton', () => {
       )
 
       await act(async () => {
-        await result.current.handleUpdate(createMockRequest())
+        await result.current.handleUpdate(createMockRequest({ workflow_tool_id: 'tool-456' }))
       })
 
       expect(mockToastNotify).toHaveBeenCalledWith({ type: 'error', message: 'Save failed' })
@@ -615,6 +612,10 @@ vi.mock('@/service/console', async (importOriginal) => {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.toolProvider.workflow.get.get': (input) => getDetail(input),
+      'workspaces.current.toolProvider.workflow.create.post': (input) =>
+        mockCreateWorkflowToolProvider(input),
+      'workspaces.current.toolProvider.workflow.update.post': (input) =>
+        mockSaveWorkflowToolProvider(input),
     }),
   }
 })

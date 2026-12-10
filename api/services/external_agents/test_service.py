@@ -19,8 +19,9 @@ from .contracts import (
 from .file_profile import FileLimits, validate_blob
 from .invocation_service import ExternalInvocationService
 from .io_contracts import FileBlob, FileWriteReservation, JsonObject, OutputField
-from .output_mapping import validate_output_fields
+from .output_mapping import DEFAULT_OVERVIEW_TEST_OUTPUTS, validate_output_fields
 from .runtime_contracts import (
+    OVERVIEW_TEST_FILE_RESULTS,
     ExecutionIdentity,
     Invocation,
     InvocationDraft,
@@ -195,14 +196,21 @@ class ExternalTestService:
         idempotency_key: str,
         task_text: str,
         input_lease_ids: tuple[str, ...],
-        outputs: tuple[OutputField, ...],
+        outputs: tuple[OutputField, ...] | None,
         policy: WaitPolicy,
     ) -> Invocation:
+        """Freeze the output mode for an admitted, current-generation Overview test.
+
+        None selects the default text test with support for returned file Parts.
+        Explicit declarations, including an empty tuple, use strict mapping.
+        Replay preserves the existing Invocation and never submits another Task.
+        """
         self._admit(context, agent_id)
         self._page(page_session_id)
         if not idempotency_key or len(idempotency_key) > 255 or len(task_text.encode()) > self._max_variable_bytes:
             raise ExternalAgentInvalidInputError("The request key or task text exceeds its limit.")
-        validate_output_fields(outputs)
+        declared_outputs = DEFAULT_OVERVIEW_TEST_OUTPUTS if outputs is None else outputs
+        validate_output_fields(declared_outputs)
         asset = self._assets.get_asset(tenant_id=context.active_workspace_id, agent_id=agent_id)
         if expected_generation != asset.test_display_generation:
             raise ExternalAgentConflictError("The saved configuration changed; reset the displayed test result.")
@@ -221,10 +229,14 @@ class ExternalTestService:
                 identity=ExecutionIdentity(execution_id=execution, node_id="overview-test", frame_id="root"),
                 message_id=str(uuid5(NAMESPACE_URL, f"dify:external-test-message:{execution}")),
                 parts=({"text": task_text}, *references),
-                declared_outputs=outputs,
+                declared_outputs=declared_outputs,
                 policy=policy,
                 test_generation=expected_generation,
-                job={"page_session_id": page_session_id, "input_lease_ids": list(input_lease_ids)},
+                job={
+                    "page_session_id": page_session_id,
+                    "input_lease_ids": list(input_lease_ids),
+                    OVERVIEW_TEST_FILE_RESULTS: outputs is None,
+                },
             ),
         )
 

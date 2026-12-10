@@ -1,24 +1,24 @@
 'use client'
 
-/**
- * Meter — a graphical display of a numeric value within a known range
- * (quota usage, capacity, scores). For task-completion semantics use a
- * Progress primitive instead; `role="meter"` and `role="progressbar"` are
- * not interchangeable.
- *
- * Consumers import from `@langgenius/dify-ui/meter` and must NOT import
- * `@base-ui/react/meter` directly.
- */
-
 import type { VariantProps } from 'class-variance-authority'
 import { Meter as BaseMeter } from '@base-ui/react/meter'
 import { cva } from 'class-variance-authority'
 import { cn } from '../cn'
 import { resolveClassName } from '../internal/resolve-class-name'
 
+/**
+ * Displays a numeric value within a known range, such as quota usage, capacity, or a score.
+ * Renders a `<div>` element.
+ *
+ * Use `Progress` instead for task completion; `role="meter"` and `role="progressbar"` are not
+ * interchangeable.
+ *
+ * Upstream: [Base UI Meter](https://base-ui.com/react/components/meter)
+ */
 const Meter = BaseMeter.Root
 type MeterProps = BaseMeter.Root.Props
 
+// Same bar as ProgressTrack; change both together.
 const meterTrackClassName =
   'relative block h-1 w-full overflow-hidden rounded-md bg-components-progress-bar-bg'
 
@@ -33,6 +33,7 @@ function MeterTrack({ className, ...props }: MeterTrackProps) {
   )
 }
 
+// Same bar as ProgressIndicator; change both together.
 const meterIndicatorVariants = cva(
   'block h-full rounded-md transition-[width] motion-reduce:transition-none',
   {
@@ -52,6 +53,10 @@ const meterIndicatorVariants = cva(
 type MeterTone = NonNullable<VariantProps<typeof meterIndicatorVariants>['tone']>
 
 type MeterIndicatorProps = BaseMeter.Indicator.Props & {
+  /**
+   * The color of the indicator, conveying how critical the measured value is.
+   * @default 'neutral'
+   */
   tone?: MeterTone
 }
 

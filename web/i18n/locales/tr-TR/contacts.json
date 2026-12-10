@@ -240,7 +240,6 @@
   "platformPicker.addConflict": "Seçilen kişiler veri çakışması nedeniyle eklenemedi. Listeyi yenileyip tekrar deneyin. Seçiminiz korundu.",
   "platformPicker.addFailed": "Seçilen kişiler eklenemedi. Seçiminiz korundu.",
   "platformPicker.addForbidden": "Platform kişilerini yalnızca Enterprise dağıtımındaki çalışma alanı yöneticileri ekleyebilir.",
-  "platformPicker.allMembers": "Tüm Üyeler",
   "platformPicker.description": "Bu çalışma alanının Kişiler dizininde henüz bulunmayan Platform kişilerini seçin.",
   "platformPicker.empty": "Bu aramayla eşleşen kullanılabilir Platform kişisi yok.",
   "platformPicker.error": "Platform kişileri yüklenemedi.",

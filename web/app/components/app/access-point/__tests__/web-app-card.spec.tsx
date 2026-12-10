@@ -23,7 +23,7 @@ import { WebAppAccessPointCard } from '../built-in-access-points/web-app-card'
 const mocks = vi.hoisted(() => ({
   appInfo: null as AppDetailWithSite | null,
   getAppDetail: vi.fn<() => Promise<AppDetailWithSite | null>>(),
-  getUserCanAccess: vi.fn<() => Promise<{ result: boolean }>>(),
+  isUserAllowedToAccessWebApp: vi.fn<() => Promise<{ result: boolean }>>(),
   siteEnable: vi.fn(),
   accessSubjects: vi.fn(),
   updateAccess: vi.fn(),
@@ -48,13 +48,10 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.byAppId.site.accessTokenReset.post': mocks.resetSiteAccessToken,
       'enterprise.webAppAuth.getWebAppWhitelistSubjects': mocks.accessSubjects,
       'enterprise.webAppAuth.updateWebAppWhitelistSubjects': mocks.updateAccess,
+      'enterprise.webAppAuth.isUserAllowedToAccessWebApp': mocks.isUserAllowedToAccessWebApp,
     }),
   }
 })
-
-vi.mock('@/service/share', () => ({
-  getUserCanAccess: mocks.getUserCanAccess,
-}))
 
 vi.mock('@/context/i18n', () => ({
   useDocLink: () => (path: string) => `https://docs.example.test/en${path}`,
@@ -203,7 +200,7 @@ describe('WebAppAccessPointCard', () => {
     mocks.getAppDetail.mockReset().mockImplementation(async () => mocks.appInfo)
     mocks.accessSubjects.mockResolvedValue({ groups: [], members: [] })
     mocks.updateAccess.mockResolvedValue({ result: 'success' })
-    mocks.getUserCanAccess.mockResolvedValue({ result: true })
+    mocks.isUserAllowedToAccessWebApp.mockResolvedValue({ result: true })
     mocks.siteEnable.mockImplementation(async ({ body }) => {
       mocks.appInfo = { ...mocks.appInfo!, ...body }
       return mocks.appInfo
@@ -260,7 +257,7 @@ describe('WebAppAccessPointCard', () => {
 
   it('disables Open and explains when the user cannot access the Web App', async () => {
     const user = userEvent.setup()
-    mocks.getUserCanAccess.mockResolvedValue({ result: false })
+    mocks.isUserAllowedToAccessWebApp.mockResolvedValue({ result: false })
     renderCard('workflow', 'available', undefined, {
       accessMode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
     })
@@ -279,9 +276,32 @@ describe('WebAppAccessPointCard', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('marks specific access as not set when no listed member is usable', async () => {
+    mocks.accessSubjects.mockResolvedValue({ groups: [], members: [{ id: 'm', name: 'No Email' }] })
+    renderCard('chat', 'available', undefined, {
+      accessMode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
+    })
+
+    expect(await screen.findByText('app.publishApp.notSet')).toBeInTheDocument()
+  })
+
+  it('does not mark specific access as not set once a usable member is listed', async () => {
+    mocks.accessSubjects.mockResolvedValue({
+      groups: [],
+      members: [{ id: 'm', name: 'Mia', email: 'mia@example.com' }],
+    })
+    renderCard('chat', 'available', undefined, {
+      accessMode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
+    })
+
+    await waitFor(() => expect(mocks.accessSubjects).toHaveBeenCalled())
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(screen.queryByText('app.publishApp.notSet')).not.toBeInTheDocument()
+  })
+
   it('keeps Open disabled until access is granted', async () => {
     const permission = createDeferredPromise<{ result: boolean }>()
-    mocks.getUserCanAccess.mockReturnValueOnce(permission.promise)
+    mocks.isUserAllowedToAccessWebApp.mockReturnValueOnce(permission.promise)
     renderCard('workflow')
 
     expect(screen.getByRole('button', { name: /studio\.accessPoint\.open/ })).toHaveAttribute(
@@ -298,7 +318,7 @@ describe('WebAppAccessPointCard', () => {
   })
 
   it('allows opening external-member Web Apps independently of platform access', () => {
-    mocks.getUserCanAccess.mockResolvedValue({ result: false })
+    mocks.isUserAllowedToAccessWebApp.mockResolvedValue({ result: false })
     renderCard('workflow', 'available', undefined, {
       accessMode: AccessMode.EXTERNAL_MEMBERS,
     })
@@ -316,12 +336,12 @@ describe('WebAppAccessPointCard', () => {
       'href',
       `https://site.example.test${basePath}/chat/site-code`,
     )
-    expect(mocks.getUserCanAccess).not.toHaveBeenCalled()
+    expect(mocks.isUserAllowedToAccessWebApp).not.toHaveBeenCalled()
   })
 
   it('updates Open after saving Web App access permissions', async () => {
     const user = userEvent.setup()
-    mocks.getUserCanAccess.mockResolvedValue({ result: false })
+    mocks.isUserAllowedToAccessWebApp.mockResolvedValue({ result: false })
     renderCard('chat', 'available', undefined, {
       accessMode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
     })
@@ -339,7 +359,7 @@ describe('WebAppAccessPointCard', () => {
       }),
     )
 
-    mocks.getUserCanAccess.mockResolvedValue({ result: true })
+    mocks.isUserAllowedToAccessWebApp.mockResolvedValue({ result: true })
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
 
     await waitFor(() =>
@@ -412,6 +432,144 @@ describe('WebAppAccessPointCard', () => {
     }
   })
 
+  it('allows cancel before confirming, holds the regenerate confirmation open while pending, and returns focus on success', async () => {
+    const user = userEvent.setup()
+    const request = createDeferredPromise<AppSiteResponse>()
+    mocks.resetSiteAccessToken.mockReturnValueOnce(request.promise)
+    renderCard('chat')
+
+    const regenerate = screen.getByRole('button', { name: /overview\.appInfo\.regenerate/ })
+    await user.click(regenerate)
+    await user.click(
+      within(
+        screen.getByRole('alertdialog', { name: 'appOverview.overview.appInfo.regenerate' }),
+      ).getByRole('button', { name: 'common.operation.cancel' }),
+    )
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(mocks.resetSiteAccessToken).not.toHaveBeenCalled()
+
+    await user.click(regenerate)
+
+    const dialogElement = screen.getByRole('alertdialog', {
+      name: 'appOverview.overview.appInfo.regenerate',
+    })
+    const dialog = within(dialogElement)
+    const confirm = dialog.getByRole('button', { name: 'common.operation.confirm' })
+    const cancel = dialog.getByRole('button', { name: 'common.operation.cancel' })
+
+    confirm.focus()
+    await act(async () => {
+      confirm.click()
+      confirm.click()
+    })
+
+    await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'true'))
+    expect(mocks.resetSiteAccessToken).toHaveBeenCalledExactlyOnceWith({
+      params: { app_id: 'app-1' },
+    })
+    expect(confirm).toHaveFocus()
+    expect(cancel).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'common.operation.copy', hidden: true }),
+    ).toBeDisabled()
+
+    await user.keyboard('{Enter}{Escape}')
+    await user.click(cancel)
+    expect(
+      screen.getByRole('alertdialog', { name: 'appOverview.overview.appInfo.regenerate' }),
+    ).toBeInTheDocument()
+    expect(mocks.resetSiteAccessToken).toHaveBeenCalledTimes(1)
+    expect(confirm).toHaveFocus()
+
+    mocks.appInfo = {
+      ...mocks.appInfo!,
+      site: { ...mocks.appInfo!.site!, code: 'new-site-code', access_token: 'new-site-code' },
+    }
+    await act(async () =>
+      request.resolve({
+        app_id: 'app-1',
+        code: 'new-site-code',
+        customize_token_strategy: 'not_allow',
+        default_language: 'en-US',
+        prompt_public: false,
+        show_workflow_steps: false,
+        title: 'App',
+        use_icon_as_answer_icon: false,
+      }),
+    )
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(regenerate).toHaveFocus())
+    expect(screen.getByRole('link', { name: /studio\.accessPoint\.open/ })).toHaveAttribute(
+      'href',
+      `https://site.example.test${basePath}/chat/new-site-code`,
+    )
+  })
+
+  it('keeps the regenerate confirmation open on failure and closes after a successful retry', async () => {
+    const user = userEvent.setup()
+    const failed = createDeferredPromise<AppSiteResponse>()
+    const retry = createDeferredPromise<AppSiteResponse>()
+    mocks.resetSiteAccessToken
+      .mockReturnValueOnce(failed.promise)
+      .mockReturnValueOnce(retry.promise)
+    renderCard('chat')
+
+    const regenerate = screen.getByRole('button', { name: /overview\.appInfo\.regenerate/ })
+    await user.click(regenerate)
+
+    const dialog = within(
+      screen.getByRole('alertdialog', { name: 'appOverview.overview.appInfo.regenerate' }),
+    )
+    const confirm = dialog.getByRole('button', { name: 'common.operation.confirm' })
+    const cancel = dialog.getByRole('button', { name: 'common.operation.cancel' })
+
+    await user.click(confirm)
+    await act(async () => failed.reject(new Error('Reset failed')))
+
+    await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled', 'true'))
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('Reset failed')
+    expect(
+      screen.getByRole('alertdialog', { name: 'appOverview.overview.appInfo.regenerate' }),
+    ).toBeInTheDocument()
+    expect(cancel).toBeEnabled()
+    expect(confirm).toHaveFocus()
+
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(mocks.resetSiteAccessToken).toHaveBeenCalledTimes(2))
+    expect(mocks.resetSiteAccessToken.mock.calls[1]?.[0]).toEqual({
+      params: { app_id: 'app-1' },
+    })
+
+    mocks.appInfo = {
+      ...mocks.appInfo!,
+      site: {
+        ...mocks.appInfo!.site!,
+        code: 'retried-site-code',
+        access_token: 'retried-site-code',
+      },
+    }
+    await act(async () =>
+      retry.resolve({
+        app_id: 'app-1',
+        code: 'retried-site-code',
+        customize_token_strategy: 'not_allow',
+        default_language: 'en-US',
+        prompt_public: false,
+        show_workflow_steps: false,
+        title: 'App',
+        use_icon_as_answer_icon: false,
+      }),
+    )
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(regenerate).toHaveFocus())
+    expect(screen.getByRole('link', { name: /studio\.accessPoint\.open/ })).toHaveAttribute(
+      'href',
+      `https://site.example.test${basePath}/chat/retried-site-code`,
+    )
+  })
+
   it('keeps generated mutation failures inside the card owner', async () => {
     const user = userEvent.setup()
     const error = new Error('request failed')
@@ -455,7 +613,7 @@ describe('WebAppAccessPointCard', () => {
   it('allows configuring workflow inputs but prevents launching without Web App access', async () => {
     const user = userEvent.setup()
     const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
-    mocks.getUserCanAccess.mockResolvedValue({ result: false })
+    mocks.isUserAllowedToAccessWebApp.mockResolvedValue({ result: false })
     renderCard('workflow', 'available', workflowWithHiddenInput, {
       accessMode: AccessMode.SPECIFIC_GROUPS_MEMBERS,
     })
