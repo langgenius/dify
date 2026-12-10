@@ -406,11 +406,6 @@
       "count": 1
     }
   },
-  "web/app/components/app/app-publisher/__tests__/suggested-action.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 6
-    }
-  },
   "web/app/components/app/app-publisher/built-in-publisher/summary-section.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -3557,16 +3552,6 @@
   "web/app/components/plugins/plugin-item/action.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-page/__tests__/context-provider.spec.tsx": {
-    "react/button-has-type": {
-      "count": 2
-    }
-  },
-  "web/app/components/plugins/plugin-page/__tests__/plugins-panel.spec.tsx": {
-    "react/button-has-type": {
-      "count": 4
     }
   },
   "web/app/components/plugins/plugin-page/category-marketplace-panel.tsx": {
