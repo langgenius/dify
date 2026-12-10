@@ -77,7 +77,17 @@ export function DrawerGroup({
           segInfo={currSegment.segInfo ?? { id: '' }}
           docForm={docForm}
           isEditMode={currSegment.isEditMode}
-          onUpdate={onUpdateSegment}
+          onUpdate={(segmentId, question, answer, keywords, attachments, summary, needRegenerate) =>
+            void onUpdateSegment(
+              segmentId,
+              question,
+              answer,
+              keywords,
+              attachments,
+              summary,
+              needRegenerate,
+            )
+          }
           onCancel={onCloseSegmentDetail}
         />
       </DocumentDetailDrawer>
@@ -106,7 +116,9 @@ export function DrawerGroup({
           chunkId={currChunkId}
           childChunkInfo={currChildChunk.childChunkInfo ?? { id: '' }}
           docForm={docForm}
-          onUpdate={onUpdateChildChunk}
+          onUpdate={(segmentId, childChunkId, content) =>
+            void onUpdateChildChunk(segmentId, childChunkId, content)
+          }
           onCancel={onCloseChildSegmentDetail}
         />
       </DocumentDetailDrawer>

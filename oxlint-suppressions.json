@@ -1136,9 +1136,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 6
-    },
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/app/components/base/chat/embedded-chatbot/context.ts": {
@@ -1884,9 +1881,6 @@
   "web/app/components/datasets/create/index.tsx": {
     "eslint-react/use-state": {
       "count": 3
-    },
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/app/components/datasets/create/step-one/index.tsx": {
@@ -1907,9 +1901,6 @@
   "web/app/components/datasets/create/step-two/index.tsx": {
     "eslint-react/use-state": {
       "count": 4
-    },
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/app/components/datasets/create/stepper/index.tsx": {
@@ -2169,11 +2160,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/documents/detail/completed/components/drawer-group.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
   "web/app/components/datasets/documents/detail/completed/hooks/use-child-segment-data.ts": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
@@ -2187,14 +2173,6 @@
   "web/app/components/datasets/documents/detail/completed/index.tsx": {
     "eslint-react/use-state": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 2
-    }
-  },
-  "web/app/components/datasets/documents/detail/completed/new-child-segment.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/app/components/datasets/documents/detail/completed/segment-card/__tests__/index.spec.tsx": {
@@ -2205,9 +2183,6 @@
   "web/app/components/datasets/documents/detail/completed/segment-card/index.tsx": {
     "react/jsx-no-useless-fragment": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/app/components/datasets/documents/detail/completed/segment-detail.tsx": {
@@ -2246,11 +2221,6 @@
     },
     "typescript/no-misused-promises": {
       "count": 3
-    }
-  },
-  "web/app/components/datasets/documents/detail/new-segment.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/app/components/datasets/documents/detail/settings/document-settings.tsx": {
@@ -2394,11 +2364,6 @@
   "web/app/components/datasets/metadata/hooks/use-metadata-document.ts": {
     "typescript/no-explicit-any": {
       "count": 1
-    }
-  },
-  "web/app/components/datasets/metadata/metadata-dataset/dataset-metadata-drawer.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 2
     }
   },
   "web/app/components/datasets/metadata/metadata-dataset/dataset-metadata-picker.tsx": {

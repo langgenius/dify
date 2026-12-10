@@ -263,9 +263,7 @@ const SegmentCard = ({
                       aria-label={t(($) => $['batchAction.enable'], { ns: 'dataset' })}
                       disabled={!canEdit || archived || detail?.status !== 'completed'}
                       checked={enabled}
-                      onCheckedChange={async (val) => {
-                        await onChangeSwitch?.(val, id)
-                      }}
+                      onCheckedChange={(val) => void onChangeSwitch?.(val, id)}
                     />
                   </div>
                 </div>
@@ -323,12 +321,7 @@ const SegmentCard = ({
             <AlertDialogCancelButton>
               {t(($) => $['operation.cancel'], { ns: 'common' })}
             </AlertDialogCancelButton>
-            <AlertDialogConfirmButton
-              disabled={!canEdit}
-              onClick={async () => {
-                await onDelete?.(id)
-              }}
-            >
+            <AlertDialogConfirmButton disabled={!canEdit} onClick={() => void onDelete?.(id)}>
               {t(($) => $['operation.sure'], { ns: 'common' })}
             </AlertDialogConfirmButton>
           </AlertDialogFooter>

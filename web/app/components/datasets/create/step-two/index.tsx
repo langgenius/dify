@@ -145,7 +145,7 @@ const StepTwo = ({
     updateResultCache,
     updateRetrievalMethodCache,
     onSave,
-    mutateDatasetRes,
+    mutateDatasetRes: () => void mutateDatasetRes?.(),
   })
   const estimateHook = useIndexingEstimate({
     dataSourceType,
@@ -382,7 +382,7 @@ const StepTwo = ({
           isSetting={isSetting}
           isCreating={creation.isCreating}
           onPrevious={() => onStepChange?.(-1)}
-          onCreate={handleCreate}
+          onCreate={() => void handleCreate()}
           onCancel={onCancel}
         />
       </div>

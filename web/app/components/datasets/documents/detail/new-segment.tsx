@@ -163,7 +163,7 @@ const NewSegmentModal = ({
               <ActionButtons
                 target={editorRef}
                 handleCancel={handleCancel.bind(null, 'esc')}
-                handleSave={handleSave}
+                handleSave={() => void handleSave()}
                 loading={loading}
                 actionType="add"
               />
@@ -237,7 +237,7 @@ const NewSegmentModal = ({
           <ActionButtons
             target={editorRef}
             handleCancel={handleCancel.bind(null, 'esc')}
-            handleSave={handleSave}
+            handleSave={() => void handleSave()}
             loading={loading}
             actionType="add"
           />

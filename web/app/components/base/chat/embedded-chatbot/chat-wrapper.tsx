@@ -159,7 +159,8 @@ const ChatWrapper = () => {
   }, [inputsFormValue, inputsForms, allInputsHidden])
 
   useEffect(() => {
-    if (currentChatInstanceRef.current) currentChatInstanceRef.current.handleStop = handleStop
+    if (currentChatInstanceRef.current)
+      currentChatInstanceRef.current.handleStop = () => void handleStop()
   }, [currentChatInstanceRef, handleStop])
   useEffect(() => {
     setIsResponding(respondingState)
@@ -517,7 +518,7 @@ const ChatWrapper = () => {
       inputs={currentConversationId ? (currentConversationInputs as any) : newConversationInputs}
       inputsForm={inputsForms}
       onRegenerate={doRegenerate}
-      onStopResponding={handleStop}
+      onStopResponding={() => void handleStop()}
       humanInputFormDisabled={!connectionsReady}
       onHumanInputFormSubmit={handleSubmitHumanInputForm}
       chatNode={

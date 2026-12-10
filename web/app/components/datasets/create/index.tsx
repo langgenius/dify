@@ -162,7 +162,7 @@ const DatasetUpdateForm = ({ datasetId }: DatasetUpdateFormProps) => {
             {step === 1 && (
               <StepOne
                 authedDataSourceList={dataSourceList?.result || []}
-                onSetting={() => setSettingsDestination('data-source')}
+                onSetting={() => void setSettingsDestination('data-source')}
                 datasetId={datasetId}
                 dataSourceType={dataSourceType}
                 dataSourceTypeDisable={!!datasetDetail?.data_source_type}
@@ -186,7 +186,7 @@ const DatasetUpdateForm = ({ datasetId }: DatasetUpdateFormProps) => {
             {step === 2 && (!datasetId || (datasetId && !!datasetDetail)) && (
               <StepTwo
                 isAPIKeySet={!!embeddingsDefaultModel}
-                onSetting={() => setSettingsDestination('provider')}
+                onSetting={() => void setSettingsDestination('provider')}
                 indexingType={datasetDetail?.indexing_technique ?? undefined}
                 datasetId={datasetId}
                 dataSourceType={dataSourceType}

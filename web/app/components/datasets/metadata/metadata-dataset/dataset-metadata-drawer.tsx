@@ -160,7 +160,10 @@ const Item = ({ readonly, disabled, payload, onRename, onDelete }: ItemProps) =>
                   <AlertDialogCancelButton disabled={isDeleting}>
                     {t(($) => $['operation.cancel'], { ns: 'common' })}
                   </AlertDialogCancelButton>
-                  <AlertDialogConfirmButton loading={isDeleting} onClick={handleDelete}>
+                  <AlertDialogConfirmButton
+                    loading={isDeleting}
+                    onClick={() => void handleDelete()}
+                  >
                     {t(($) => $['operation.confirm'], { ns: 'common' })}
                   </AlertDialogConfirmButton>
                 </AlertDialogFooter>
@@ -327,7 +330,7 @@ function DatasetMetadataDrawerContent({
             </Button>
           }
           hasBack
-          onSave={handleAdd}
+          onSave={(data) => void handleAdd(data)}
         />
 
         <div className="mt-3 space-y-1">

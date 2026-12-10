@@ -262,8 +262,8 @@ const Completed = ({
           className="absolute inset-s-0 bottom-16 z-20"
           selectedIds={selectionState.selectedSegmentIds}
           disabled={!canEdit}
-          onBatchEnable={() => segmentListDataHook.onChangeSwitch(true, '')}
-          onBatchDisable={() => segmentListDataHook.onChangeSwitch(false, '')}
+          onBatchEnable={() => void segmentListDataHook.onChangeSwitch(true, '')}
+          onBatchDisable={() => void segmentListDataHook.onChangeSwitch(false, '')}
           onBatchDelete={() => segmentListDataHook.onDelete('')}
           onCancel={selectionState.onCancelBatchOperation}
         />
