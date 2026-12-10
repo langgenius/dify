@@ -14,6 +14,81 @@ import PickerList from './picker-list'
 const resourceKey = (resource: PersonalAccessTokenResourceResponse) =>
   `${resource.resource_type}:${resource.resource_id}`
 
+type ResourceRowProps = {
+  resource: PersonalAccessTokenResourceResponse
+  checked: boolean
+  onToggle: (resource: PersonalAccessTokenResourceResponse) => void
+  nested?: boolean
+  displayName?: string
+  lastNested?: boolean
+}
+
+const ResourceRow = ({
+  resource,
+  checked,
+  onToggle,
+  nested = false,
+  displayName = resource.display_name,
+  lastNested = false,
+}: ResourceRowProps) => {
+  const { t } = useTranslation(['accountSettings', 'common', 'dataset'])
+
+  return (
+    <div
+      className={`relative flex items-center gap-3 py-1.5 ${nested ? 'min-h-13 ps-6' : 'min-h-10'}`}
+    >
+      {nested && <TreeBranchLine last={lastNested} />}
+      {!nested && (
+        <Avatar size="xs">
+          <AvatarFallback>{displayName.slice(0, 1)}</AvatarFallback>
+        </Avatar>
+      )}
+      <div className="min-w-0 flex-1">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                onClick={() => onToggle(resource)}
+                disabled={!resource.available && !checked}
+                className="max-w-full truncate text-start system-sm-medium text-text-secondary focus-visible:outline-2"
+              />
+            }
+          >
+            {displayName}
+          </TooltipTrigger>
+          <TooltipContent>
+            {resource.resource_type === 'app_deployment' ? 'deployment_id' : 'ID'}:{' '}
+            {resource.resource_id}
+          </TooltipContent>
+        </Tooltip>
+        {!nested && (
+          <p className="system-xs-regular break-words text-text-tertiary">
+            {resource.resource_type === 'app_deployment'
+              ? t(($) => $['personalAccessToken.appDeployment'])
+              : t(($) => $['resourceAccessToken.tabApps'])}{' '}
+            · {resource.workspace_name}
+          </p>
+        )}
+      </div>
+      {!resource.available && (
+        <span className="system-xs-regular text-text-warning">
+          {resource.reason === 'workspace_not_current'
+            ? t(($) => $['personalAccessToken.workspaceNotCurrent'])
+            : t(($) => $['personalAccessToken.deleted'])}
+        </span>
+      )}
+      <Checkbox
+        data-pat-picker-item=""
+        checked={checked}
+        disabled={!resource.available && !checked}
+        aria-label={displayName}
+        onCheckedChange={() => onToggle(resource)}
+      />
+    </div>
+  )
+}
+
 export default function ResourcePicker({
   selected,
   onToggle,
@@ -61,70 +136,6 @@ export default function ResourcePicker({
       resource.resource_type === 'app_deployment' && !nestedDeploymentIds.has(resource.resource_id),
   )
   const isExpanded = (appId: string) => !collapsedApps.has(appId)
-
-  const renderResource = (
-    resource: PersonalAccessTokenResourceResponse,
-    nested = false,
-    displayName = resource.display_name,
-    lastNested = false,
-  ) => {
-    const checked = selectedKeys.has(resourceKey(resource))
-    return (
-      <div
-        key={resourceKey(resource)}
-        className={`relative flex items-center gap-3 py-1.5 ${nested ? 'min-h-13 ps-6' : 'min-h-10'}`}
-      >
-        {nested && <TreeBranchLine last={lastNested} />}
-        {!nested && (
-          <Avatar size="xs">
-            <AvatarFallback>{displayName.slice(0, 1)}</AvatarFallback>
-          </Avatar>
-        )}
-        <div className="min-w-0 flex-1">
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <button
-                  type="button"
-                  onClick={() => onToggle(resource)}
-                  disabled={!resource.available && !checked}
-                  className="max-w-full truncate text-start system-sm-medium text-text-secondary focus-visible:outline-2"
-                />
-              }
-            >
-              {displayName}
-            </TooltipTrigger>
-            <TooltipContent>
-              {resource.resource_type === 'app_deployment' ? 'deployment_id' : 'ID'}:{' '}
-              {resource.resource_id}
-            </TooltipContent>
-          </Tooltip>
-          {!nested && (
-            <p className="system-xs-regular break-words text-text-tertiary">
-              {resource.resource_type === 'app_deployment'
-                ? t(($) => $['personalAccessToken.appDeployment'])
-                : t(($) => $['resourceAccessToken.tabApps'])}{' '}
-              · {resource.workspace_name}
-            </p>
-          )}
-        </div>
-        {!resource.available && (
-          <span className="system-xs-regular text-text-warning">
-            {resource.reason === 'workspace_not_current'
-              ? t(($) => $['personalAccessToken.workspaceNotCurrent'])
-              : t(($) => $['personalAccessToken.deleted'])}
-          </span>
-        )}
-        <Checkbox
-          data-pat-picker-item=""
-          checked={checked}
-          disabled={!resource.available && !checked}
-          aria-label={displayName}
-          onCheckedChange={() => onToggle(resource)}
-        />
-      </div>
-    )
-  }
 
   return (
     <div className="contents">
@@ -198,28 +209,44 @@ export default function ResourcePicker({
               </Tooltip>
               {isExpanded(app.resource_id) && (
                 <div className="ms-3">
-                  {renderResource(
-                    app,
-                    true,
-                    t(($) => $['metadata.datasetMetadata.builtIn'], { ns: 'dataset' }),
-                    (app.app_deployments ?? []).length === 0,
-                  )}
-                  {(app.app_deployments ?? []).map((runner, index, runners) =>
-                    renderResource(
-                      runner,
-                      true,
-                      runner.display_name.startsWith(`${app.display_name} / `)
-                        ? runner.display_name.slice(app.display_name.length + 3)
-                        : runner.display_name,
-                      index === runners.length - 1,
-                    ),
-                  )}
+                  <ResourceRow
+                    resource={app}
+                    checked={selectedKeys.has(resourceKey(app))}
+                    onToggle={onToggle}
+                    nested
+                    displayName={t(($) => $['metadata.datasetMetadata.builtIn'], {
+                      ns: 'dataset',
+                    })}
+                    lastNested={(app.app_deployments ?? []).length === 0}
+                  />
+                  {(app.app_deployments ?? []).map((runner, index, runners) => (
+                    <ResourceRow
+                      key={resourceKey(runner)}
+                      resource={runner}
+                      checked={selectedKeys.has(resourceKey(runner))}
+                      onToggle={onToggle}
+                      nested
+                      displayName={
+                        runner.display_name.startsWith(`${app.display_name} / `)
+                          ? runner.display_name.slice(app.display_name.length + 3)
+                          : runner.display_name
+                      }
+                      lastNested={index === runners.length - 1}
+                    />
+                  ))}
                 </div>
               )}
             </div>
           ))}
         </div>
-        {standaloneDeployments.map((runner) => renderResource(runner))}
+        {standaloneDeployments.map((runner) => (
+          <ResourceRow
+            key={resourceKey(runner)}
+            resource={runner}
+            checked={selectedKeys.has(resourceKey(runner))}
+            onToggle={onToggle}
+          />
+        ))}
       </PickerList>
     </div>
   )

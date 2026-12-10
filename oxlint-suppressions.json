@@ -265,11 +265,6 @@
       "count": 1
     }
   },
-  "web/app/account/account-page/personal-access-tokens/resource-picker.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
   "web/app/account/account-page/personal-access-tokens/saved-token-form.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -2981,9 +2976,6 @@
     }
   },
   "web/app/components/header/account-setting/workspace-role-picker.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -3423,9 +3415,6 @@
     }
   },
   "web/app/components/plugins/plugin-detail-panel/subscription-list/log-viewer.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    },
     "eslint-react/use-state": {
       "count": 1
     },

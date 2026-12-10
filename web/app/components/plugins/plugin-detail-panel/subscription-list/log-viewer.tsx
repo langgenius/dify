@@ -20,6 +20,75 @@ const LogTypeEnum = {
 
 type LogTypeEnum = (typeof LogTypeEnum)[keyof typeof LogTypeEnum]
 
+const parseRequestData = (data: any) => {
+  if (typeof data === 'string' && data.startsWith('payload=')) {
+    try {
+      const urlDecoded = decodeURIComponent(data.substring(8)) // Remove 'payload='
+      return JSON.parse(urlDecoded)
+    } catch {
+      return data
+    }
+  }
+
+  if (typeof data === 'object') return data
+
+  try {
+    return JSON.parse(data)
+  } catch {
+    return data
+  }
+}
+
+type JsonContentProps = {
+  originalData: any
+  title: LogTypeEnum
+}
+
+const JsonContent = ({ originalData, title }: JsonContentProps) => {
+  const { t } = useTranslation(['common', 'pluginTrigger'])
+  const parsedData =
+    title === LogTypeEnum.REQUEST
+      ? { headers: originalData.headers, data: parseRequestData(originalData.data) }
+      : originalData
+  const isJsonObject = typeof parsedData === 'object'
+
+  if (isJsonObject) {
+    return (
+      <CodeEditor
+        readOnly
+        title={<div className="system-xs-semibold-uppercase text-text-secondary">{title}</div>}
+        language={CodeLanguage.json}
+        value={parsedData}
+        isJSONStringifyBeauty
+        nodeId=""
+      />
+    )
+  }
+
+  return (
+    <div className="rounded-md bg-components-input-bg-normal">
+      <div className="flex items-center justify-between px-2 py-1">
+        <div className="system-xs-semibold-uppercase text-text-secondary">{title}</div>
+        <button
+          onClick={(e) => {
+            e.stopPropagation()
+            navigator.clipboard.writeText(String(parsedData))
+            toast.success(t(($) => $['actionMsg.copySuccessfully'], { ns: 'common' }))
+          }}
+          className="rounded-md p-0.5 hover:bg-components-panel-border"
+        >
+          <span aria-hidden="true" className="i-ri-file-copy-line size-4 text-text-tertiary" />
+        </button>
+      </div>
+      <div className="px-2 pt-1 pb-2">
+        <pre className="code-xs-regular break-all whitespace-pre-wrap text-text-secondary">
+          {String(parsedData)}
+        </pre>
+      </div>
+    </div>
+  )
+}
+
 const LogViewer = ({ logs, className }: Props) => {
   const { t } = useTranslation(['common', 'pluginTrigger'])
   const [expandedLogs, setExpandedLogs] = useState<Set<string>>(new Set())
@@ -30,69 +99,6 @@ const LogViewer = ({ logs, className }: Props) => {
     else newExpanded.add(logId)
 
     setExpandedLogs(newExpanded)
-  }
-
-  const parseRequestData = (data: any) => {
-    if (typeof data === 'string' && data.startsWith('payload=')) {
-      try {
-        const urlDecoded = decodeURIComponent(data.substring(8)) // Remove 'payload='
-        return JSON.parse(urlDecoded)
-      } catch {
-        return data
-      }
-    }
-
-    if (typeof data === 'object') return data
-
-    try {
-      return JSON.parse(data)
-    } catch {
-      return data
-    }
-  }
-
-  const renderJsonContent = (originalData: any, title: LogTypeEnum) => {
-    const parsedData =
-      title === LogTypeEnum.REQUEST
-        ? { headers: originalData.headers, data: parseRequestData(originalData.data) }
-        : originalData
-    const isJsonObject = typeof parsedData === 'object'
-
-    if (isJsonObject) {
-      return (
-        <CodeEditor
-          readOnly
-          title={<div className="system-xs-semibold-uppercase text-text-secondary">{title}</div>}
-          language={CodeLanguage.json}
-          value={parsedData}
-          isJSONStringifyBeauty
-          nodeId=""
-        />
-      )
-    }
-
-    return (
-      <div className="rounded-md bg-components-input-bg-normal">
-        <div className="flex items-center justify-between px-2 py-1">
-          <div className="system-xs-semibold-uppercase text-text-secondary">{title}</div>
-          <button
-            onClick={(e) => {
-              e.stopPropagation()
-              navigator.clipboard.writeText(String(parsedData))
-              toast.success(t(($) => $['actionMsg.copySuccessfully'], { ns: 'common' }))
-            }}
-            className="rounded-md p-0.5 hover:bg-components-panel-border"
-          >
-            <span aria-hidden="true" className="i-ri-file-copy-line size-4 text-text-tertiary" />
-          </button>
-        </div>
-        <div className="px-2 pt-1 pb-2">
-          <pre className="code-xs-regular break-all whitespace-pre-wrap text-text-secondary">
-            {String(parsedData)}
-          </pre>
-        </div>
-      </div>
-    )
   }
 
   if (!logs || logs.length === 0) return null
@@ -199,8 +205,8 @@ const LogViewer = ({ logs, className }: Props) => {
 
             {isExpanded && (
               <div className="flex flex-col gap-1 px-1 pb-1">
-                {renderJsonContent(log.request, LogTypeEnum.REQUEST)}
-                {renderJsonContent(log.response, LogTypeEnum.RESPONSE)}
+                <JsonContent originalData={log.request} title={LogTypeEnum.REQUEST} />
+                <JsonContent originalData={log.response} title={LogTypeEnum.RESPONSE} />
               </div>
             )}
           </div>

@@ -56,6 +56,32 @@ const getLegacyRoleDescriptionKey = (role: Role) => {
   return candidateKeys.find(isLegacyRoleKey)
 }
 
+type RoleTextProps = {
+  role: Role
+  allowMultipleRoles: boolean
+}
+
+const RoleText = ({ role, allowMultipleRoles }: RoleTextProps) => {
+  const { t } = useTranslation(['permission', 'workspaceMembers'])
+  const legacyRoleDescriptionKey = allowMultipleRoles
+    ? undefined
+    : getLegacyRoleDescriptionKey(role)
+  const description = role.description
+    ? role.description
+    : legacyRoleDescriptionKey
+      ? t(($) => $[LEGACY_ROLE_DESCRIPTION_KEY_MAP[legacyRoleDescriptionKey]], {
+          ns: 'workspaceMembers',
+        })
+      : t(($) => $['role.noDescription'], { ns: 'permission' })
+
+  return (
+    <span className="min-w-0 flex-1">
+      <span className="block system-sm-semibold text-text-secondary">{role.name}</span>
+      <span className="mt-0.5 block system-xs-regular text-text-tertiary">{description}</span>
+    </span>
+  )
+}
+
 const WorkspaceRolePicker = ({
   searchInputRef,
   readOnly = false,
@@ -150,32 +176,6 @@ const WorkspaceRolePicker = ({
       ? t(($) => $['role.noMatchingRoles'], { ns: 'permission' })
       : ''
 
-  const getRoleDescription = (role: Role) => {
-    if (role.description) return role.description
-
-    const legacyRoleDescriptionKey = allowMultipleRoles
-      ? undefined
-      : getLegacyRoleDescriptionKey(role)
-
-    if (legacyRoleDescriptionKey)
-      return t(($) => $[LEGACY_ROLE_DESCRIPTION_KEY_MAP[legacyRoleDescriptionKey]], {
-        ns: 'workspaceMembers',
-      })
-
-    return t(($) => $['role.noDescription'], { ns: 'permission' })
-  }
-
-  const renderRoleText = (role: Role) => {
-    const description = getRoleDescription(role)
-
-    return (
-      <span className="min-w-0 flex-1">
-        <span className="block system-sm-semibold text-text-secondary">{role.name}</span>
-        <span className="mt-0.5 block system-xs-regular text-text-tertiary">{description}</span>
-      </span>
-    )
-  }
-
   const comboboxProps = {
     inline: true,
     readOnly,
@@ -239,7 +239,7 @@ const WorkspaceRolePicker = ({
                   <span className="i-ri-check-line hidden size-3 group-data-selected/role:block" />
                 )}
               </span>
-              {renderRoleText(role)}
+              <RoleText role={role} allowMultipleRoles={allowMultipleRoles} />
             </ComboboxItem>
           )}
         </ComboboxList>
