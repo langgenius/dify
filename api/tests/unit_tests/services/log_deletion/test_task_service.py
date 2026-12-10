@@ -5,18 +5,24 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import override
 
 import pytest
+import redis
+from redis.commands.core import Script
 from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
 from domain.log_deletion import (
     LogDeletionActorType,
     LogDeletionFilters,
     LogDeletionKind,
     LogDeletionStatus,
+    LogDeletionTaskAgg,
     WorkflowLogDeletionFilters,
     WorkflowTerminalStatus,
 )
+from extensions.ext_redis import RedisClientWrapper
 from repositories.log_deletion import SQLAlchemyLogDeletionTaskRepository
 from services.log_deletion import (
     CreateLogDeletionTaskCommand,
@@ -86,10 +92,22 @@ class _InMemoryWorkspaceQueue:
             return None
         return remaining[0]
 
-    def release_dispatch_lease(self, *, tenant_id: str) -> None:
+    def release_dispatch_lease(self, *, tenant_id: str, app_id: str, task_id: str) -> None:
         if self.fail_operations:
             raise RuntimeError("redis down")
-        self.dispatched.pop(tenant_id, None)
+        if self.dispatched.get(tenant_id) == (app_id, task_id):
+            self.dispatched.pop(tenant_id, None)
+
+
+@dataclass(frozen=True, slots=True)
+class _BatchSpec:
+    deleted_logs: int
+    deleted_rows: int
+    skipped: int
+    has_more: bool
+    next_cursor: str | None = None
+    on_before_commit: Callable[[str | None], None] | None = None
+    on_after_commit: Callable[[str | None], None] | None = None
 
 
 @dataclass
@@ -102,18 +120,23 @@ class _RecordingDispatcher:
 
 @dataclass
 class _ScriptedDeleter:
-    steps: list[LogDeletionBatchResult | Exception | Callable[[str | None], LogDeletionBatchResult]]
+    store: SQLAlchemyLogDeletionTaskRepository
+    steps: list[_BatchSpec | Exception | Callable[[str, str, str | None], _BatchSpec]]
     cursors_seen: list[str | None] = field(default_factory=list)
     cutoffs_seen: list[datetime] = field(default_factory=list)
 
     def delete_next_batch(
         self,
         *,
+        task_id: str,
+        claim_token: str,
         tenant_id: str,
         app_id: str,
         filters: LogDeletionFilters,
         cutoff_at: datetime,
         after_cursor: str | None,
+        now: datetime,
+        lease_duration: timedelta,
     ) -> LogDeletionBatchResult:
         del tenant_id, app_id, filters
         self.cursors_seen.append(after_cursor)
@@ -122,9 +145,22 @@ class _ScriptedDeleter:
         step = self.steps.pop(0)
         if isinstance(step, Exception):
             raise step
-        if callable(step):
-            return step(after_cursor)
-        return step
+        spec = step(task_id, claim_token, after_cursor) if callable(step) else step
+        if spec.on_before_commit is not None:
+            spec.on_before_commit(after_cursor)
+        updated = self.store.record_batch_progress(
+            task_id=task_id,
+            claim_token=claim_token,
+            deleted_logs=spec.deleted_logs,
+            deleted_rows=spec.deleted_rows,
+            skipped=spec.skipped,
+            next_cursor=spec.next_cursor,
+            now=now,
+            lease_duration=lease_duration,
+        )
+        if updated is not None and spec.on_after_commit is not None:
+            spec.on_after_commit(after_cursor)
+        return LogDeletionBatchResult(task=updated, has_more=spec.has_more)
 
 
 def _workflow_command(*, app_id: str = _APP_1, app_mode: str = "workflow") -> CreateLogDeletionTaskCommand:
@@ -152,11 +188,12 @@ def test_workspace_fifo_serialization_chunk_cursor_and_pacing(
     dispatcher = _RecordingDispatcher()
     pacing_calls: list[int] = []
     deleter = _ScriptedDeleter(
+        store=store,
         steps=[
-            LogDeletionBatchResult(deleted_logs=10, deleted_rows=10, skipped=1, has_more=True, next_cursor="c-1"),
-            LogDeletionBatchResult(deleted_logs=5, deleted_rows=5, skipped=2, has_more=False, next_cursor=None),
-            LogDeletionBatchResult(deleted_logs=4, deleted_rows=4, skipped=0, has_more=False, next_cursor=None),
-        ]
+            _BatchSpec(deleted_logs=10, deleted_rows=10, skipped=1, has_more=True, next_cursor="c-1"),
+            _BatchSpec(deleted_logs=5, deleted_rows=5, skipped=2, has_more=False, next_cursor="c-2"),
+            _BatchSpec(deleted_logs=4, deleted_rows=4, skipped=0, has_more=False, next_cursor="c-3"),
+        ],
     )
     service = LogDeletionTaskService(
         store=store,
@@ -207,17 +244,18 @@ def test_cancel_pending_wakes_next_and_cancel_processing_stops_between_batches(
     service_holder: list[LogDeletionTaskService] = []
     task_b_id_holder: list[str] = []
 
-    def _batch_one_then_cancel(_cursor: str | None) -> LogDeletionBatchResult:
+    def _batch_one_then_cancel(_task_id: str, _claim_token: str, _cursor: str | None) -> _BatchSpec:
         # Simulate user cancelling task_b while batch 1 is running.
         service_holder[0].cancel_task(tenant_id=_TENANT_ID, app_id=_APP_2, task_id=task_b_id_holder[0])
-        return LogDeletionBatchResult(deleted_logs=7, deleted_rows=7, skipped=0, has_more=True, next_cursor="c-next")
+        return _BatchSpec(deleted_logs=7, deleted_rows=7, skipped=0, has_more=True, next_cursor="c-next")
 
     deleter = _ScriptedDeleter(
+        store=store,
         steps=[
             _batch_one_then_cancel,
             # Batch 2 should never be called once cancellation is observed after batch 1.
-            LogDeletionBatchResult(deleted_logs=99, deleted_rows=99, skipped=0, has_more=False, next_cursor=None),
-        ]
+            _BatchSpec(deleted_logs=99, deleted_rows=99, skipped=0, has_more=False, next_cursor=None),
+        ],
     )
     service = LogDeletionTaskService(
         store=store,
@@ -260,11 +298,12 @@ def test_retryable_errors_retry_up_to_max_attempts_and_fatal_errors_fail_safely(
     queue = _InMemoryWorkspaceQueue()
     dispatcher = _RecordingDispatcher()
     deleter = _ScriptedDeleter(
+        store=store,
         steps=[
             LogDeletionRetryableError("temporary storage timeout", error_code="storage_timeout"),
-            LogDeletionBatchResult(deleted_logs=3, deleted_rows=3, skipped=0, has_more=False, next_cursor=None),
+            _BatchSpec(deleted_logs=3, deleted_rows=3, skipped=0, has_more=False, next_cursor="c-done"),
             RuntimeError("sensitive stack trace detail"),
-        ]
+        ],
     )
     service = LogDeletionTaskService(
         store=store,
@@ -372,35 +411,276 @@ def test_service_validates_mode_mismatch_missing_task_and_missing_executor(
     assert result.error_code == "executor_not_configured"
 
 
-def test_redis_workspace_queue_member_encoding_and_script_delegation() -> None:
+def test_cancel_during_pacing_stops_before_next_batch_and_late_cancel_never_marks_completed(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    clock = _SteppingClock(datetime(2026, 6, 1, 12, 0, 0))
+    store = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
+    queue = _InMemoryWorkspaceQueue()
+    dispatcher = _RecordingDispatcher()
+    active_task_id: list[str] = []
+
+    def _cancel_during_pacing() -> None:
+        service.cancel_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=active_task_id[0])
+
+    deleter = _ScriptedDeleter(
+        store=store,
+        steps=[
+            _BatchSpec(deleted_logs=5, deleted_rows=5, skipped=1, has_more=True, next_cursor="c-1"),
+            # Must NOT execute once cancellation arrives during pacing before batch 2.
+            _BatchSpec(deleted_logs=99, deleted_rows=99, skipped=0, has_more=False, next_cursor="c-2"),
+        ],
+    )
+    service = LogDeletionTaskService(
+        store=store,
+        queue=queue,
+        dispatcher=dispatcher,
+        deleters={LogDeletionKind.WORKFLOW: deleter},
+        clock=clock,
+        pace_between_batches=_cancel_during_pacing,
+    )
+
+    task_pacing = service.create_task(_workflow_command(app_id=_APP_1))
+    active_task_id.append(task_pacing.task_id)
+    result = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task_pacing.task_id)
+    assert result is not None
+    assert result.status is LogDeletionStatus.CANCELED
+    assert result.deleted_log_count == 5
+    assert len(deleter.steps) == 1
+
+    # Late cancel right after final batch commits must finalize as CANCELED, never COMPLETED.
+    task_late = service.create_task(_workflow_command(app_id=_APP_2))
+
+    def _cancel_after_final_commit(_cursor: str | None) -> None:
+        service_late.cancel_task(tenant_id=_TENANT_ID, app_id=_APP_2, task_id=task_late.task_id)
+
+    late_deleter = _ScriptedDeleter(
+        store=store,
+        steps=[
+            _BatchSpec(
+                deleted_logs=3,
+                deleted_rows=3,
+                skipped=0,
+                has_more=False,
+                next_cursor="c-final",
+                on_after_commit=_cancel_after_final_commit,
+            )
+        ],
+    )
+    service_late = LogDeletionTaskService(
+        store=store,
+        queue=queue,
+        dispatcher=dispatcher,
+        deleters={LogDeletionKind.WORKFLOW: late_deleter},
+        clock=clock,
+    )
+    late_result = service_late.execute_task(tenant_id=_TENANT_ID, app_id=_APP_2, task_id=task_late.task_id)
+    assert late_result is not None
+    assert late_result.status is LogDeletionStatus.CANCELED
+    assert late_result.deleted_log_count == 3
+
+
+def test_retry_resumes_from_persisted_cursor_without_recounting_skipped_rows(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    clock = _SteppingClock(datetime(2026, 6, 1, 12, 0, 0))
+    store = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
+    queue = _InMemoryWorkspaceQueue()
+    dispatcher = _RecordingDispatcher()
+    deleter = _ScriptedDeleter(
+        store=store,
+        steps=[
+            _BatchSpec(deleted_logs=10, deleted_rows=10, skipped=2, has_more=True, next_cursor="2026-05-01|id-10"),
+            LogDeletionRetryableError("transient db blip", error_code="db_retry"),
+            _BatchSpec(deleted_logs=5, deleted_rows=5, skipped=1, has_more=False, next_cursor="2026-05-02|id-15"),
+        ],
+    )
+    service = LogDeletionTaskService(
+        store=store,
+        queue=queue,
+        dispatcher=dispatcher,
+        deleters={LogDeletionKind.WORKFLOW: deleter},
+        clock=clock,
+        max_attempts=3,
+    )
+
+    task = service.create_task(_workflow_command(app_id=_APP_1))
+    assert service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task.task_id) is None
+
+    # Attempt 2 resumes from persisted cursor "2026-05-01|id-10" rather than restarting from None.
+    completed = service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task.task_id)
+    assert completed is not None
+    assert completed.status is LogDeletionStatus.COMPLETED
+    assert completed.attempt == 2
+    assert (completed.deleted_log_count, completed.deleted_row_count, completed.skipped_count) == (15, 15, 3)
+    assert deleter.cursors_seen == [None, "2026-05-01|id-10", "2026-05-01|id-10"]
+
+
+def test_stale_worker_losing_lease_does_not_release_reclaimed_queue_or_wake_next(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    clock = _SteppingClock(datetime(2026, 6, 1, 12, 0, 0))
+    store = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
+    queue = _InMemoryWorkspaceQueue()
+    dispatcher = _RecordingDispatcher()
+
+    def _takeover_then_raise(task_id: str, _claim_token: str, _cursor: str | None) -> _BatchSpec:
+        # Simulate lease expiration and takeover by a healthy new worker before this stale worker fails.
+        clock.advance(200)
+        reclaimed = store.claim_next_for_task(
+            tenant_id=_TENANT_ID,
+            app_id=_APP_1,
+            task_id=task_id,
+            claim_token="new-worker-lease",
+            now=clock(),
+            lease_duration=timedelta(seconds=120),
+            max_attempts=3,
+        )
+        assert reclaimed is not None
+        raise RuntimeError("stale worker boom")
+
+    deleter = _ScriptedDeleter(store=store, steps=[_takeover_then_raise])
+    service = LogDeletionTaskService(
+        store=store,
+        queue=queue,
+        dispatcher=dispatcher,
+        deleters={LogDeletionKind.WORKFLOW: deleter},
+        clock=clock,
+        lease_duration=timedelta(seconds=120),
+        max_attempts=3,
+    )
+
+    task_a = service.create_task(_workflow_command(app_id=_APP_1))
+    task_b = service.create_task(_workflow_command(app_id=_APP_2))
+    assert dispatcher.dispatched == [(_TENANT_ID, _APP_1, task_a.task_id)]
+
+    # Stale worker loses lease and fails; it must NOT clear task_a from the workspace queue or wake task_b.
+    assert service.execute_task(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task_a.task_id) is None
+    assert dispatcher.dispatched == [(_TENANT_ID, _APP_1, task_a.task_id)]
+    assert queue.queues[_TENANT_ID] == [(_APP_1, task_a.task_id), (_APP_2, task_b.task_id)]
+    assert queue.dispatched[_TENANT_ID] == (_APP_1, task_a.task_id)
+
+    still_running = store.get(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task_a.task_id)
+    assert still_running is not None
+    assert still_running.status is LogDeletionStatus.PROCESSING
+    assert still_running.claim_token == "new-worker-lease"
+
+
+def test_recovery_sweep_does_not_fail_task_renewed_after_initial_scan(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    clock = _SteppingClock(datetime(2026, 6, 1, 12, 0, 0))
+    base_store = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
+    queue = _InMemoryWorkspaceQueue()
+    dispatcher = _RecordingDispatcher()
+
+    class _RenewingScanStore(SQLAlchemyLogDeletionTaskRepository):
+        @override
+        def list_recoverable_tasks(
+            self, *, now: datetime, pending_grace: timedelta, limit: int
+        ) -> tuple[LogDeletionTaskAgg, ...]:
+            rows = super().list_recoverable_tasks(now=now, pending_grace=pending_grace, limit=limit)
+            for row in rows:
+                if row.claim_token is not None:
+                    # Live worker renews its lease right after the recovery scan finishes.
+                    super().record_batch_progress(
+                        task_id=row.id,
+                        claim_token=row.claim_token,
+                        deleted_logs=1,
+                        deleted_rows=1,
+                        skipped=0,
+                        next_cursor="c-renewed",
+                        now=now,
+                        lease_duration=timedelta(seconds=120),
+                    )
+            return rows
+
+    store = _RenewingScanStore(session_factory=sqlite_session_factory)
+    service = LogDeletionTaskService(
+        store=store,
+        queue=queue,
+        dispatcher=dispatcher,
+        deleters={},
+        clock=clock,
+        lease_duration=timedelta(seconds=30),
+        max_attempts=1,
+    )
+
+    task = service.create_task(_workflow_command(app_id=_APP_1))
+    assert (
+        base_store.claim_next_for_task(
+            tenant_id=_TENANT_ID,
+            app_id=_APP_1,
+            task_id=task.task_id,
+            claim_token="live-worker",
+            now=clock(),
+            lease_duration=timedelta(seconds=30),
+            max_attempts=1,
+        )
+        is not None
+    )
+
+    clock.advance(35)
+    assert service.recover_stalled_tasks(limit=10) == 0
+
+    current = base_store.get(tenant_id=_TENANT_ID, app_id=_APP_1, task_id=task.task_id)
+    assert current is not None
+    assert current.status is LogDeletionStatus.PROCESSING
+    assert queue.queues[_TENANT_ID] == [(_APP_1, task.task_id)]
+
+
+def test_redis_workspace_queue_uses_cluster_hash_tags_and_prefixed_register_script(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     encoded = _encode_member(_APP_1, "task-1")
     assert _decode_member(encoded) == (_APP_1, "task-1")
     assert _decode_member(encoded.encode("utf-8")) == (_APP_1, "task-1")
     assert _decode_member(None) is None
     assert _decode_member("malformed") is None
 
-    @dataclass
-    class _FakeRedis:
-        eval_calls: list[tuple[int, tuple[str, ...]]] = field(default_factory=list)
-        deleted_keys: list[str] = field(default_factory=list)
-        next_eval_result: object = 1
+    recorded_calls: list[tuple[tuple[str | bytes, ...], list[object] | tuple[object, ...] | None]] = []
+    next_result: list[object] = [1]
 
-        def eval(self, script: str, numkeys: int, *keys_and_args: str) -> object:
-            del script
-            self.eval_calls.append((numkeys, keys_and_args))
-            return self.next_eval_result
+    class _FakeScript(Script):
+        def __init__(self, script: str | bytes) -> None:
+            self.script = script
+            self.sha = "fake-sha"
 
-        def delete(self, *names: str) -> int:
-            self.deleted_keys.extend(names)
-            return len(names)
+        def __call__(
+            self,
+            keys: list[str | bytes] | tuple[str | bytes, ...] = (),
+            args: list[object] | tuple[object, ...] = (),
+            client: object = None,
+        ) -> object:
+            del client
+            recorded_calls.append((tuple(keys), args))
+            return next_result[0]
 
-    fake_redis = _FakeRedis()
-    queue = RedisLogDeletionWorkspaceQueue(redis=fake_redis)
+    raw_redis = redis.Redis()
+    monkeypatch.setattr(raw_redis, "register_script", _FakeScript)
+    wrapper = RedisClientWrapper()
+    wrapper.initialize(raw_redis)
+    monkeypatch.setattr(dify_config, "REDIS_KEY_PREFIX", "dify-test")
+    queue = RedisLogDeletionWorkspaceQueue(redis=wrapper)
+
+    expected_queue_key = f"dify-test:log_deletion_queue:{{{_TENANT_ID}}}"
+    expected_dispatch_key = f"dify-test:log_deletion_dispatch:{{{_TENANT_ID}}}"
 
     assert queue.enqueue(tenant_id=_TENANT_ID, app_id=_APP_1, task_id="task-1") is True
-    fake_redis.next_eval_result = f"{_APP_1}:task-1".encode()
+    next_result[0] = f"{_APP_1}:task-1".encode()
     assert queue.reserve_head(tenant_id=_TENANT_ID) == (_APP_1, "task-1")
-    fake_redis.next_eval_result = f"{_APP_2}:task-2"
+    next_result[0] = f"{_APP_2}:task-2"
     assert queue.release_and_peek_next(tenant_id=_TENANT_ID, app_id=_APP_1, task_id="task-1") == (_APP_2, "task-2")
-    queue.release_dispatch_lease(tenant_id=_TENANT_ID)
-    assert fake_redis.deleted_keys == [f"log_deletion_dispatch:{_TENANT_ID}"]
+    next_result[0] = 1
+    queue.release_dispatch_lease(tenant_id=_TENANT_ID, app_id=_APP_1, task_id="task-1")
+
+    assert [keys for keys, _args in recorded_calls] == [
+        (expected_queue_key,),
+        (expected_queue_key, expected_dispatch_key),
+        (expected_queue_key, expected_dispatch_key),
+        (expected_dispatch_key,),
+    ]
+    # Both multi-key script keys share the exact same Redis Cluster hash tag.
+    reserve_keys = recorded_calls[1][0]
+    assert f"{{{_TENANT_ID}}}" in str(reserve_keys[0])
+    assert f"{{{_TENANT_ID}}}" in str(reserve_keys[1])

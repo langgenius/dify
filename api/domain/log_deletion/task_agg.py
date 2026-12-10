@@ -17,6 +17,7 @@ from .errors import (
 )
 
 MAX_LOG_DELETION_FILTER_IDS: Final[int] = 100
+MAX_LOG_DELETION_CURSOR_LENGTH: Final[int] = 255
 MAX_LOG_DELETION_ERROR_MESSAGE_LENGTH: Final[int] = 1000
 
 
@@ -136,8 +137,8 @@ def _validate_session_id_tuple(values: tuple[str, ...], *, field_name: str) -> N
         )
     seen: set[str] = set()
     for raw in values:
-        if not raw or raw != raw.strip():
-            raise InvalidLogDeletionFilterError(f"'{field_name}' cannot contain empty or untrimmed identifiers.")
+        if raw == "":
+            raise InvalidLogDeletionFilterError(f"'{field_name}' cannot contain empty identifiers.")
         if raw in seen:
             raise InvalidLogDeletionFilterError(f"'{field_name}' contains duplicate identifier: '{raw}'.")
         seen.add(raw)
@@ -170,12 +171,11 @@ def _normalize_session_id_tuple(values: Sequence[str], *, field_name: str) -> tu
     normalized: list[str] = []
     seen: set[str] = set()
     for raw in values:
-        text = raw.strip()
-        if not text:
+        if raw == "":
             raise InvalidLogDeletionFilterError(f"'{field_name}' cannot contain empty identifiers.")
-        if text not in seen:
-            seen.add(text)
-            normalized.append(text)
+        if raw not in seen:
+            seen.add(raw)
+            normalized.append(raw)
     return tuple(normalized)
 
 
@@ -471,6 +471,7 @@ class LogDeletionTaskAgg:
     deleted_log_count: int
     deleted_row_count: int
     skipped_count: int
+    last_cursor: str | None
     attempt: int
     claim_token: str | None
     lease_expires_at: datetime | None
@@ -520,6 +521,7 @@ class LogDeletionTaskAgg:
             deleted_log_count=0,
             deleted_row_count=0,
             skipped_count=0,
+            last_cursor=None,
             attempt=0,
             claim_token=None,
             lease_expires_at=None,
@@ -579,14 +581,21 @@ class LogDeletionTaskAgg:
         skipped: int,
         now: datetime,
         lease_duration: timedelta,
+        next_cursor: str | None = None,
     ) -> None:
-        """Accumulate counts from one committed deletion chunk and renew the worker lease."""
+        """Accumulate counts from one committed deletion chunk, advance the checkpoint, and renew the lease."""
         current = ensure_naive_utc_datetime(now)
         self._require_active_owner(claim_token)
         if deleted_logs < 0 or deleted_rows < 0 or skipped < 0:
             raise InvalidLogDeletionStateTransitionError("Batch deletion counts must be non-negative.")
         if lease_duration <= timedelta(0):
             raise InvalidLogDeletionStateTransitionError("lease_duration must be positive.")
+        if next_cursor is not None:
+            if next_cursor == "" or len(next_cursor) > MAX_LOG_DELETION_CURSOR_LENGTH:
+                raise InvalidLogDeletionStateTransitionError(
+                    f"Batch cursor must be a non-empty string up to {MAX_LOG_DELETION_CURSOR_LENGTH} characters."
+                )
+            self.last_cursor = next_cursor
         self.deleted_log_count += deleted_logs
         self.deleted_row_count += deleted_rows
         self.skipped_count += skipped
@@ -622,11 +631,22 @@ class LogDeletionTaskAgg:
         """Mark a processing task as completed after all eligible batches finish."""
         current = ensure_naive_utc_datetime(now)
         self._require_active_owner(claim_token)
+        if self.cancel_requested:
+            raise InvalidLogDeletionStateTransitionError(
+                "Cannot mark a task completed after cancellation has been requested."
+            )
         self.status = LogDeletionStatus.COMPLETED
         self.completed_at = current
         self.updated_at = current
         self.claim_token = None
         self.lease_expires_at = None
+
+    def finalize_after_batches(self, *, claim_token: str, now: datetime) -> None:
+        """Finalize a processing task after its last batch, honoring any late cancellation request."""
+        if self.cancel_requested:
+            self.finish_canceled(claim_token=claim_token, now=now)
+            return
+        self.complete(claim_token=claim_token, now=now)
 
     def release_for_retry(self, *, claim_token: str, now: datetime) -> None:
         """Release the current worker lease so the task can be retried on a subsequent attempt."""

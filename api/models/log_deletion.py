@@ -8,10 +8,13 @@ from uuid import uuid4
 
 import sqlalchemy as sa
 from sqlalchemy import event, func
+from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import TypeBase
 from .types import AdjustedJSON, LongText, StringUUID
+
+_PRECISE_DATETIME = sa.DateTime().with_variant(mysql.DATETIME(fsp=6), "mysql")
 
 
 class AppLogDeletionTask(TypeBase):
@@ -45,7 +48,7 @@ class AppLogDeletionTask(TypeBase):
     actor_type: Mapped[str] = mapped_column(sa.String(32), nullable=False)
     requested_by: Mapped[str] = mapped_column(StringUUID, nullable=False)
     filters_snapshot: Mapped[dict[str, Any]] = mapped_column(AdjustedJSON(), nullable=False)
-    cutoff_at: Mapped[datetime] = mapped_column(sa.DateTime, nullable=False)
+    cutoff_at: Mapped[datetime] = mapped_column(_PRECISE_DATETIME, nullable=False)
 
     id: Mapped[str] = mapped_column(
         StringUUID,
@@ -60,9 +63,10 @@ class AppLogDeletionTask(TypeBase):
     deleted_log_count: Mapped[int] = mapped_column(sa.Integer, nullable=False, server_default=sa.text("0"), default=0)
     deleted_row_count: Mapped[int] = mapped_column(sa.Integer, nullable=False, server_default=sa.text("0"), default=0)
     skipped_count: Mapped[int] = mapped_column(sa.Integer, nullable=False, server_default=sa.text("0"), default=0)
+    last_cursor: Mapped[str | None] = mapped_column(sa.String(255), nullable=True, default=None)
     attempt: Mapped[int] = mapped_column(sa.Integer, nullable=False, server_default=sa.text("0"), default=0)
     claim_token: Mapped[str | None] = mapped_column(sa.String(64), nullable=True, default=None)
-    lease_expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime, nullable=True, default=None)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(_PRECISE_DATETIME, nullable=True, default=None)
     error_code: Mapped[str | None] = mapped_column(sa.String(64), nullable=True, default=None)
     error_message: Mapped[str | None] = mapped_column(LongText, nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(

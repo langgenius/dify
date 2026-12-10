@@ -18,7 +18,10 @@ from domain.log_deletion import (
     WorkflowLogDeletionFilters,
     WorkflowTerminalStatus,
 )
-from repositories.log_deletion import SQLAlchemyLogDeletionTaskRepository
+from repositories.log_deletion import (
+    SQLAlchemyLogDeletionTaskRepository,
+    record_log_deletion_batch_progress_in_session,
+)
 from services.log_deletion.errors import (
     LogDeletionTaskInProgressError,
     LogDeletionTaskNotCancelableAppError,
@@ -177,14 +180,18 @@ def test_claim_progress_cancel_and_max_attempts_exhaustion(
         deleted_logs=2,
         deleted_rows=6,
         skipped=1,
+        next_cursor="2026-05-01T00:00:00|conv-2",
         now=t0 + timedelta(seconds=12),
         lease_duration=timedelta(seconds=30),
     )
     assert refreshed is not None
     assert refreshed.cancel_requested is True
+    assert refreshed.last_cursor == "2026-05-01T00:00:00|conv-2"
     assert (refreshed.deleted_log_count, refreshed.deleted_row_count, refreshed.skipped_count) == (2, 6, 1)
 
-    finished = repo.finish_canceled(task_id=conv_task.id, claim_token="lease-a", now=t0 + timedelta(seconds=13))
+    # Calling complete() while cancel_requested=True is rejected; finalize_after_batches transitions to CANCELED.
+    assert repo.complete(task_id=conv_task.id, claim_token="lease-a", now=t0 + timedelta(seconds=13)) is None
+    finished = repo.finalize_after_batches(task_id=conv_task.id, claim_token="lease-a", now=t0 + timedelta(seconds=13))
     assert finished is not None
     assert finished.status is LogDeletionStatus.CANCELED
 
@@ -283,3 +290,86 @@ def test_list_recoverable_tasks_returns_only_stalled_pending_and_expired_process
     )
     assert conv_total == 0
     assert conv_items == ()
+
+
+def test_prepare_next_batch_in_session_progress_and_atomic_exhausted_fail(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    repo = SQLAlchemyLogDeletionTaskRepository(session_factory=sqlite_session_factory)
+    t0 = datetime(2026, 6, 1, 10, 0, 0)
+    task = repo.create(_make_workflow_task(now=t0))
+
+    claimed = repo.claim_next_for_task(
+        tenant_id=_TENANT_ID,
+        app_id=_APP_ID,
+        task_id=task.id,
+        claim_token="lease-1",
+        now=t0 + timedelta(seconds=1),
+        lease_duration=timedelta(seconds=30),
+        max_attempts=1,
+    )
+    assert claimed is not None
+
+    # Wrong claim token fails pre-batch verification.
+    assert repo.prepare_next_batch(task_id=task.id, claim_token="stale", now=t0 + timedelta(seconds=2)) is None
+
+    # Active owner gets fresh processing aggregate and can persist progress + cursor in the caller's DB session.
+    ready = repo.prepare_next_batch(task_id=task.id, claim_token="lease-1", now=t0 + timedelta(seconds=2))
+    assert ready is not None
+    assert ready.status is LogDeletionStatus.PROCESSING
+    with sqlite_session_factory.begin() as session:
+        progressed = record_log_deletion_batch_progress_in_session(
+            session,
+            task_id=task.id,
+            claim_token="lease-1",
+            deleted_logs=4,
+            deleted_rows=8,
+            skipped=1,
+            next_cursor="2026-05-01T00:00:00|run-4",
+            now=t0 + timedelta(seconds=10),
+            lease_duration=timedelta(seconds=60),
+        )
+    assert progressed is not None
+    assert progressed.last_cursor == "2026-05-01T00:00:00|run-4"
+
+    # Renewed lease (expires at t0 + 70s) prevents fail_if_expired_and_exhausted from killing the healthy task.
+    assert (
+        repo.fail_if_expired_and_exhausted(
+            task_id=task.id,
+            now=t0 + timedelta(seconds=40),
+            max_attempts=1,
+            error_code="max_attempts_exceeded",
+            error_message="exhausted",
+        )
+        is None
+    )
+
+    # Once lease actually expires, fail_if_expired_and_exhausted atomically transitions it to FAILED.
+    failed = repo.fail_if_expired_and_exhausted(
+        task_id=task.id,
+        now=t0 + timedelta(seconds=75),
+        max_attempts=1,
+        error_code="max_attempts_exceeded",
+        error_message="exhausted",
+    )
+    assert failed is not None
+    assert failed.status is LogDeletionStatus.FAILED
+
+    # prepare_next_batch atomically cancels when cancel_requested was written after claim.
+    task2 = repo.create(_make_workflow_task(now=t0 + timedelta(seconds=80)))
+    assert (
+        repo.claim_next_for_task(
+            tenant_id=_TENANT_ID,
+            app_id=_APP_ID,
+            task_id=task2.id,
+            claim_token="lease-2",
+            now=t0 + timedelta(seconds=81),
+            lease_duration=timedelta(seconds=30),
+            max_attempts=3,
+        )
+        is not None
+    )
+    repo.request_cancel(tenant_id=_TENANT_ID, app_id=_APP_ID, task_id=task2.id, now=t0 + timedelta(seconds=82))
+    canceled = repo.prepare_next_batch(task_id=task2.id, claim_token="lease-2", now=t0 + timedelta(seconds=83))
+    assert canceled is not None
+    assert canceled.status is LogDeletionStatus.CANCELED

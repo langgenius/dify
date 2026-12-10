@@ -7,10 +7,12 @@ from typing import Protocol, override
 from services.log_deletion.ports import LogDeletionWorkspaceQueue
 
 
-class _RedisQueueClient(Protocol):
-    def eval(self, script: str, numkeys: int, *keys_and_args: str) -> object: ...
+class _RedisScript(Protocol):
+    def __call__(self, *, keys: list[str], args: list[str]) -> object: ...
 
-    def delete(self, *names: str) -> object: ...
+
+class _RedisQueueClient(Protocol):
+    def register_script(self, script: str) -> _RedisScript: ...
 
 
 _QUEUE_KEY_PREFIX = "log_deletion_queue:"
@@ -65,6 +67,16 @@ end
 return next_head
 """
 
+_RELEASE_DISPATCH_LEASE_SCRIPT = """
+local dispatch_key = KEYS[1]
+local member = ARGV[1]
+if redis.call("GET", dispatch_key) == member then
+    redis.call("DEL", dispatch_key)
+    return 1
+end
+return 0
+"""
+
 
 def _encode_member(app_id: str, task_id: str) -> str:
     return f"{app_id}:{task_id}"
@@ -101,21 +113,21 @@ class RedisLogDeletionWorkspaceQueue(LogDeletionWorkspaceQueue):
 
     @staticmethod
     def _queue_key(tenant_id: str) -> str:
-        return f"{_QUEUE_KEY_PREFIX}{tenant_id}"
+        # Hash-tag by tenant_id so multi-key Lua scripts stay in one Redis Cluster slot.
+        return f"{_QUEUE_KEY_PREFIX}{{{tenant_id}}}"
 
     @staticmethod
     def _dispatch_key(tenant_id: str) -> str:
-        return f"{_DISPATCH_KEY_PREFIX}{tenant_id}"
+        # Hash-tag by tenant_id so multi-key Lua scripts stay in one Redis Cluster slot.
+        return f"{_DISPATCH_KEY_PREFIX}{{{tenant_id}}}"
 
     @override
     def enqueue(self, *, tenant_id: str, app_id: str, task_id: str) -> bool:
         member = _encode_member(app_id, task_id)
-        result = self._redis.eval(
-            _ENQUEUE_SCRIPT,
-            1,
-            self._queue_key(tenant_id),
-            member,
-            str(_QUEUE_TTL_SECONDS),
+        script = self._redis.register_script(_ENQUEUE_SCRIPT)
+        result = script(
+            keys=[self._queue_key(tenant_id)],
+            args=[member, str(_QUEUE_TTL_SECONDS)],
         )
         if isinstance(result, (int, bytes, str)):
             return bool(int(result))
@@ -123,26 +135,26 @@ class RedisLogDeletionWorkspaceQueue(LogDeletionWorkspaceQueue):
 
     @override
     def reserve_head(self, *, tenant_id: str) -> tuple[str, str] | None:
-        raw = self._redis.eval(
-            _RESERVE_HEAD_SCRIPT,
-            2,
-            self._queue_key(tenant_id),
-            self._dispatch_key(tenant_id),
-            str(self._dispatch_lease_seconds),
+        script = self._redis.register_script(_RESERVE_HEAD_SCRIPT)
+        raw = script(
+            keys=[self._queue_key(tenant_id), self._dispatch_key(tenant_id)],
+            args=[str(self._dispatch_lease_seconds)],
         )
         return _decode_member(raw)
 
     @override
     def release_and_peek_next(self, *, tenant_id: str, app_id: str, task_id: str) -> tuple[str, str] | None:
-        raw = self._redis.eval(
-            _RELEASE_AND_PEEK_NEXT_SCRIPT,
-            2,
-            self._queue_key(tenant_id),
-            self._dispatch_key(tenant_id),
-            _encode_member(app_id, task_id),
+        script = self._redis.register_script(_RELEASE_AND_PEEK_NEXT_SCRIPT)
+        raw = script(
+            keys=[self._queue_key(tenant_id), self._dispatch_key(tenant_id)],
+            args=[_encode_member(app_id, task_id)],
         )
         return _decode_member(raw)
 
     @override
-    def release_dispatch_lease(self, *, tenant_id: str) -> None:
-        self._redis.delete(self._dispatch_key(tenant_id))
+    def release_dispatch_lease(self, *, tenant_id: str, app_id: str, task_id: str) -> None:
+        script = self._redis.register_script(_RELEASE_DISPATCH_LEASE_SCRIPT)
+        script(
+            keys=[self._dispatch_key(tenant_id)],
+            args=[_encode_member(app_id, task_id)],
+        )

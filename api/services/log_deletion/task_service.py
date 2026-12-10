@@ -23,7 +23,6 @@ from .contracts import (
     task_record_from_agg,
 )
 from .errors import (
-    LogDeletionExecutorNotConfiguredError,
     LogDeletionInvalidFilterAppError,
     LogDeletionRetryableError,
     LogDeletionTaskNotFoundError,
@@ -190,53 +189,53 @@ class LogDeletionTaskService:
                 error_message=f"No log deletion executor is configured for '{claimed.log_kind.value}'.",
                 now=self._clock(),
             )
-            self._release_and_wake_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
-            if failed is None:
-                raise LogDeletionExecutorNotConfiguredError(
-                    f"No log deletion executor is configured for '{claimed.log_kind.value}'."
-                )
-            return task_record_from_agg(failed)
+            if failed is not None:
+                self._release_and_wake_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
+                return task_record_from_agg(failed)
+            return None
 
         current = claimed
-        cursor: str | None = None
         try:
             while True:
-                if current.cancel_requested:
-                    canceled = self._store.finish_canceled(
-                        task_id=current.id,
-                        claim_token=claim_token,
-                        now=self._clock(),
+                active = self._store.prepare_next_batch(
+                    task_id=current.id,
+                    claim_token=claim_token,
+                    now=self._clock(),
+                )
+                if active is None:
+                    logger.warning(
+                        "Lost worker lease before starting log-deletion batch: tenant=%s app=%s task=%s",
+                        tenant_id,
+                        app_id,
+                        task_id,
                     )
+                    return None
+                if active.status is LogDeletionStatus.CANCELED:
                     self._release_and_wake_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
-                    return task_record_from_agg(canceled) if canceled is not None else None
+                    return task_record_from_agg(active)
 
+                current = active
                 batch = deleter.delete_next_batch(
+                    task_id=current.id,
+                    claim_token=claim_token,
                     tenant_id=current.tenant_id,
                     app_id=current.app_id,
                     filters=current.filters,
                     cutoff_at=current.cutoff_at,
-                    after_cursor=cursor,
-                )
-                refreshed = self._store.record_batch_progress(
-                    task_id=current.id,
-                    claim_token=claim_token,
-                    deleted_logs=batch.deleted_logs,
-                    deleted_rows=batch.deleted_rows,
-                    skipped=batch.skipped,
+                    after_cursor=current.last_cursor,
                     now=self._clock(),
                     lease_duration=self._lease_duration,
                 )
-                if refreshed is None:
+                if batch.task is None:
                     logger.warning(
-                        "Lost worker lease while recording log-deletion batch: tenant=%s app=%s task=%s",
+                        "Lost worker lease while committing log-deletion batch: tenant=%s app=%s task=%s",
                         tenant_id,
                         app_id,
                         task_id,
                     )
                     return None
 
-                current = refreshed
-                cursor = batch.next_cursor
+                current = batch.task
                 if not batch.has_more:
                     break
                 if current.cancel_requested:
@@ -245,25 +244,22 @@ class LogDeletionTaskService:
                         claim_token=claim_token,
                         now=self._clock(),
                     )
-                    self._release_and_wake_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
-                    return task_record_from_agg(canceled) if canceled is not None else None
+                    if canceled is not None:
+                        self._release_and_wake_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
+                        return task_record_from_agg(canceled)
+                    return None
                 if self._pace_between_batches is not None:
                     self._pace_between_batches()
 
-            if current.cancel_requested:
-                terminal = self._store.finish_canceled(
-                    task_id=current.id,
-                    claim_token=claim_token,
-                    now=self._clock(),
-                )
-            else:
-                terminal = self._store.complete(
-                    task_id=current.id,
-                    claim_token=claim_token,
-                    now=self._clock(),
-                )
-            self._release_and_wake_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
-            return task_record_from_agg(terminal) if terminal is not None else None
+            terminal = self._store.finalize_after_batches(
+                task_id=current.id,
+                claim_token=claim_token,
+                now=self._clock(),
+            )
+            if terminal is not None:
+                self._release_and_wake_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
+                return task_record_from_agg(terminal)
+            return None
         except LogDeletionRetryableError as exc:
             logger.warning(
                 "Retryable failure during log deletion (attempt %s/%s): tenant=%s app=%s task=%s error=%s",
@@ -275,8 +271,13 @@ class LogDeletionTaskService:
                 exc,
             )
             if current.attempt < self._max_attempts:
-                self._store.release_for_retry(task_id=current.id, claim_token=claim_token, now=self._clock())
-                self._release_dispatch_lease_and_redrive(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
+                released = self._store.release_for_retry(
+                    task_id=current.id,
+                    claim_token=claim_token,
+                    now=self._clock(),
+                )
+                if released is not None:
+                    self._release_dispatch_lease_and_redrive(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
                 return None
             failed = self._store.fail(
                 task_id=current.id,
@@ -285,8 +286,10 @@ class LogDeletionTaskService:
                 error_message=str(exc) or "Log deletion failed after maximum retry attempts.",
                 now=self._clock(),
             )
-            self._release_and_wake_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
-            return task_record_from_agg(failed) if failed is not None else None
+            if failed is not None:
+                self._release_and_wake_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
+                return task_record_from_agg(failed)
+            return None
         except Exception:
             logger.exception(
                 "Unexpected failure during log deletion: tenant=%s app=%s task=%s",
@@ -301,8 +304,10 @@ class LogDeletionTaskService:
                 error_message="Log deletion failed due to an internal error.",
                 now=self._clock(),
             )
-            self._release_and_wake_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
-            return task_record_from_agg(failed) if failed is not None else None
+            if failed is not None:
+                self._release_and_wake_next(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
+                return task_record_from_agg(failed)
+            return None
 
     def recover_stalled_tasks(self, *, limit: int = 100) -> int:
         """Scan DB for stalled pending or expired-lease tasks and redrive or fail exhausted ones."""
@@ -315,15 +320,16 @@ class LogDeletionTaskService:
         recovered = 0
         for task in tasks:
             if task.status is LogDeletionStatus.PROCESSING and task.attempt >= self._max_attempts:
-                self._store.fail(
+                failed = self._store.fail_if_expired_and_exhausted(
                     task_id=task.id,
-                    claim_token=None,
+                    now=self._clock(),
+                    max_attempts=self._max_attempts,
                     error_code="max_attempts_exceeded",
                     error_message="Log deletion exceeded the maximum number of retry attempts.",
-                    now=self._clock(),
                 )
-                self._release_and_wake_next(tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.id)
-                recovered += 1
+                if failed is not None:
+                    self._release_and_wake_next(tenant_id=task.tenant_id, app_id=task.app_id, task_id=task.id)
+                    recovered += 1
                 continue
             self._enqueue_and_dispatch_head(
                 tenant_id=task.tenant_id,
@@ -368,7 +374,7 @@ class LogDeletionTaskService:
 
     def _release_dispatch_lease_and_redrive(self, *, tenant_id: str, app_id: str, task_id: str) -> None:
         try:
-            self._queue.release_dispatch_lease(tenant_id=tenant_id)
+            self._queue.release_dispatch_lease(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
             self._enqueue_and_dispatch_head(tenant_id=tenant_id, app_id=app_id, task_id=task_id)
         except Exception:
             logger.exception(

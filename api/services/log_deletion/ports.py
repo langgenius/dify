@@ -20,10 +20,12 @@ class LogDeletionTaskStore(Protocol):
     - ``create`` guarantees at most one active (``pending`` or ``processing``) task per
       ``(tenant_id, app_id)`` via PostgreSQL/SQLite partial unique index and row locking
       on ``apps`` for MySQL, raising ``LogDeletionTaskInProgressError`` on conflict.
-    - ``request_cancel``, ``claim_next_for_task``, ``record_batch_progress``, ``complete``,
-      ``finish_canceled``, ``release_for_retry``, and ``fail`` lock the target task row
-      inside their transaction and evaluate ``LogDeletionTaskAgg`` state transitions
-      atomically so concurrent workers or cancelers cannot corrupt state.
+    - ``request_cancel``, ``claim_next_for_task``, ``prepare_next_batch``,
+      ``record_batch_progress``, ``complete``, ``finalize_after_batches``,
+      ``finish_canceled``, ``release_for_retry``, ``fail``, and
+      ``fail_if_expired_and_exhausted`` lock the target task row inside their
+      transaction and evaluate ``LogDeletionTaskAgg`` state transitions atomically
+      so concurrent workers or cancelers cannot corrupt state.
     """
 
     def create(self, task: LogDeletionTaskAgg) -> LogDeletionTaskAgg: ...
@@ -65,6 +67,16 @@ class LogDeletionTaskStore(Protocol):
         """
         ...
 
+    def prepare_next_batch(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None:
+        """Verify active lease ownership before starting a batch, finalizing immediately if cancel was requested.
+
+        Return:
+        - ``None`` when the caller no longer owns the active claim lease.
+        - A ``CANCELED`` aggregate when ``cancel_requested`` was observed and atomically finalized.
+        - The refreshed ``PROCESSING`` aggregate (including latest ``last_cursor``) when execution may proceed.
+        """
+        ...
+
     def record_batch_progress(
         self,
         *,
@@ -75,14 +87,19 @@ class LogDeletionTaskStore(Protocol):
         skipped: int,
         now: datetime,
         lease_duration: timedelta,
+        next_cursor: str | None = None,
     ) -> LogDeletionTaskAgg | None:
-        """Persist batch progress, renew the lease, and return the refreshed aggregate.
+        """Persist batch progress, advance the checkpoint cursor, renew the lease, and return the refreshed aggregate.
 
         Return ``None`` when the caller no longer owns the active claim lease.
         """
         ...
 
     def complete(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None: ...
+
+    def finalize_after_batches(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None:
+        """Atomically transition a finished task to ``canceled`` if cancel was requested, else ``completed``."""
+        ...
 
     def finish_canceled(self, *, task_id: str, claim_token: str, now: datetime) -> LogDeletionTaskAgg | None: ...
 
@@ -98,6 +115,18 @@ class LogDeletionTaskStore(Protocol):
         now: datetime,
     ) -> LogDeletionTaskAgg | None: ...
 
+    def fail_if_expired_and_exhausted(
+        self,
+        *,
+        task_id: str,
+        now: datetime,
+        max_attempts: int,
+        error_code: str,
+        error_message: str,
+    ) -> LogDeletionTaskAgg | None:
+        """Atomically fail a task only if it is still ``processing``, expired, and at or past ``max_attempts``."""
+        ...
+
     def list_recoverable_tasks(
         self,
         *,
@@ -110,16 +139,26 @@ class LogDeletionTaskStore(Protocol):
 
 
 class LogDeletionBatchDeleter(Protocol):
-    """Kind-specific hard-deletion executor plugged in per LogDeletionKind."""
+    """Kind-specific hard-deletion executor plugged in per LogDeletionKind.
+
+    Implementations execute one bounded deletion chunk and atomically persist the
+    matching ``app_log_deletion_tasks`` counter increments, ``last_cursor``
+    checkpoint, and lease renewal in the same database transaction while verifying
+    active ``claim_token`` ownership.
+    """
 
     def delete_next_batch(
         self,
         *,
+        task_id: str,
+        claim_token: str,
         tenant_id: str,
         app_id: str,
         filters: LogDeletionFilters,
         cutoff_at: datetime,
         after_cursor: str | None,
+        now: datetime,
+        lease_duration: timedelta,
     ) -> LogDeletionBatchResult: ...
 
 
@@ -138,8 +177,8 @@ class LogDeletionWorkspaceQueue(Protocol):
         """Remove a finished or canceled task from the queue, release its dispatch lease, and peek the next head."""
         ...
 
-    def release_dispatch_lease(self, *, tenant_id: str) -> None:
-        """Clear the short dispatch lease so a retryable head task can be re-dispatched."""
+    def release_dispatch_lease(self, *, tenant_id: str, app_id: str, task_id: str) -> None:
+        """Clear the short dispatch lease only if it is currently held by ``(app_id, task_id)``."""
         ...
 
 

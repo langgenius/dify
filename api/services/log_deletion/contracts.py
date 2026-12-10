@@ -38,13 +38,14 @@ class LogDeletionPreviewResult:
 
 @dataclass(frozen=True, slots=True)
 class LogDeletionBatchResult:
-    """Outcome of one bounded hard-deletion batch executed by a kind-specific deleter."""
+    """Outcome of one atomically committed hard-deletion batch and task progress checkpoint.
 
-    deleted_logs: int
-    deleted_rows: int
-    skipped: int
+    ``task`` is ``None`` when the worker lost its active claim lease before commit,
+    indicating that the batch database transaction was rolled back.
+    """
+
+    task: LogDeletionTaskAgg | None
     has_more: bool
-    next_cursor: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

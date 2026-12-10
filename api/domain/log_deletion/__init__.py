@@ -20,6 +20,7 @@ from .policy import (
     ensure_supported_log_deletion_app_mode,
 )
 from .task_agg import (
+    MAX_LOG_DELETION_CURSOR_LENGTH,
     MAX_LOG_DELETION_ERROR_MESSAGE_LENGTH,
     MAX_LOG_DELETION_FILTER_IDS,
     AgentLogDeletionFilters,
@@ -41,6 +42,7 @@ from .task_agg import (
 )
 
 __all__ = [
+    "MAX_LOG_DELETION_CURSOR_LENGTH",
     "MAX_LOG_DELETION_ERROR_MESSAGE_LENGTH",
     "MAX_LOG_DELETION_FILTER_IDS",
     "PRIVILEGED_LOG_DELETION_ROLES",

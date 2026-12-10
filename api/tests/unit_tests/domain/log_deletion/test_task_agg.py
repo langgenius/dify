@@ -74,14 +74,15 @@ def test_filter_value_objects_round_trip_and_validate_invariants() -> None:
         end=datetime(2026, 6, 1, 0, 0, 0),
         annotation_status=ConversationAnnotationFilter.ANNOTATED,
         end_user_ids=[_USER_UUID.upper(), _USER_UUID],
-        end_user_session_ids=[" sess-1 ", "sess-1", "sess-2"],
+        end_user_session_ids=[" demo-user", "demo-user", "demo-user", "sess-2"],
         account_ids=[_ACCOUNT_ID],
     )
     assert conv.end_user_ids == (_USER_UUID,)
-    assert conv.end_user_session_ids == ("sess-1", "sess-2")
+    # Whitespace-significant session IDs are distinct end users and must stay verbatim.
+    assert conv.end_user_session_ids == (" demo-user", "demo-user", "sess-2")
     assert deserialize_log_deletion_filters(LogDeletionKind.CONVERSATION, conv.to_snapshot()) == conv
 
-    # Direct construction rejects unnormalized / duplicate entries without mutating frozen state.
+    # Direct construction rejects unnormalized UUIDs / exact duplicates without mutating frozen state.
     with pytest.raises(InvalidLogDeletionFilterError):
         ConversationLogDeletionFilters(
             start=datetime(2026, 1, 1, 0, 0, 0),
@@ -89,11 +90,18 @@ def test_filter_value_objects_round_trip_and_validate_invariants() -> None:
             annotation_status=ConversationAnnotationFilter.ALL,
             end_user_ids=(_USER_UUID, _USER_UUID),
         )
+    # Direct construction accepts leading/trailing spaces verbatim and rejects exact duplicates.
+    raw_agent = AgentLogDeletionFilters(
+        start=datetime(2026, 1, 1, 0, 0, 0),
+        end=datetime(2026, 6, 1, 0, 0, 0),
+        end_user_session_ids=(" demo-user", "demo-user"),
+    )
+    assert raw_agent.end_user_session_ids == (" demo-user", "demo-user")
     with pytest.raises(InvalidLogDeletionFilterError):
         AgentLogDeletionFilters(
             start=datetime(2026, 1, 1, 0, 0, 0),
             end=datetime(2026, 6, 1, 0, 0, 0),
-            end_user_session_ids=(" sess-1 ",),
+            end_user_session_ids=(" demo-user", " demo-user"),
         )
 
     wf = WorkflowLogDeletionFilters(
@@ -136,7 +144,7 @@ def test_filter_value_objects_round_trip_and_validate_invariants() -> None:
         AgentLogDeletionFilters(
             start=datetime(2026, 1, 1),
             end=datetime(2026, 1, 2),
-            end_user_session_ids=("   ",),
+            end_user_session_ids=("",),
         )
     with pytest.raises(InvalidLogDeletionFilterError):
         AgentLogDeletionFilters(
@@ -209,17 +217,43 @@ def test_task_lifecycle_claim_progress_and_complete() -> None:
         deleted_logs=5,
         deleted_rows=12,
         skipped=1,
+        next_cursor="2026-05-01T00:00:00|id-5",
         now=t2,
         lease_duration=timedelta(seconds=60),
     )
     assert (task.deleted_log_count, task.deleted_row_count, task.skipped_count) == (5, 12, 1)
+    assert task.last_cursor == "2026-05-01T00:00:00|id-5"
 
-    # Expired lease allows a takeover attempt while preserving original started_at.
-    t3 = t2 + timedelta(seconds=61)
+    # Recording a final empty-cursor batch does not erase the last persisted checkpoint.
+    task.record_batch(
+        claim_token="lease-1",
+        deleted_logs=0,
+        deleted_rows=0,
+        skipped=0,
+        next_cursor=None,
+        now=t2 + timedelta(seconds=1),
+        lease_duration=timedelta(seconds=60),
+    )
+    assert task.last_cursor == "2026-05-01T00:00:00|id-5"
+
+    with pytest.raises(InvalidLogDeletionStateTransitionError):
+        task.record_batch(
+            claim_token="lease-1",
+            deleted_logs=0,
+            deleted_rows=0,
+            skipped=0,
+            next_cursor="",
+            now=t2 + timedelta(seconds=2),
+            lease_duration=timedelta(seconds=60),
+        )
+
+    # Expired lease allows a takeover attempt while preserving original started_at and last_cursor.
+    t3 = t2 + timedelta(seconds=65)
     task.claim(claim_token="lease-2", now=t3, lease_duration=timedelta(seconds=60), max_attempts=3)
     assert task.attempt == 2
     assert task.started_at == t1
     assert task.claim_token == "lease-2"
+    assert task.last_cursor == "2026-05-01T00:00:00|id-5"
 
     t4 = t3 + timedelta(seconds=5)
     task.complete(claim_token="lease-2", now=t4)
@@ -255,7 +289,11 @@ def test_task_cancel_pending_processing_and_terminal() -> None:
     assert processing.status == LogDeletionStatus.PROCESSING
     assert processing.cancel_requested is True
 
-    processing.finish_canceled(claim_token="lease-1", now=t0 + timedelta(seconds=4))
+    # A cancel-requested task must not be marked completed; finalize_after_batches honors cancellation.
+    with pytest.raises(InvalidLogDeletionStateTransitionError):
+        processing.complete(claim_token="lease-1", now=t0 + timedelta(seconds=4))
+
+    processing.finalize_after_batches(claim_token="lease-1", now=t0 + timedelta(seconds=4))
     assert processing.status == LogDeletionStatus.CANCELED
     assert processing.deleted_log_count == 3
     assert processing.completed_at == t0 + timedelta(seconds=4)

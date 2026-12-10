@@ -94,14 +94,15 @@ Console exposes a dedicated toggle endpoint (mirroring `POST /console/api/apps/<
 | `status` | `String(32)`, NOT NULL | `pending` \| `processing` \| `completed` \| `failed` \| `canceled` |
 | `cancel_requested` | `Boolean`, NOT NULL, default `false` | Allows graceful halt between batches when cancelling a `processing` task |
 | `filters_snapshot` | `AdjustedJSON`, NOT NULL | Normalized UTC filter snapshot |
-| `cutoff_at` | `DateTime`, NOT NULL | Naive UTC upper bound `min(filter.end, created_at)` frozen at creation |
+| `cutoff_at` | `DateTime` (`DATETIME(6)` on MySQL), NOT NULL | Naive UTC upper bound `min(filter.end, created_at)` frozen at creation with microsecond precision |
 | `estimated_count` | `Integer`, nullable | Optional preview estimate |
 | `deleted_log_count` | `Integer`, NOT NULL, default `0` | Conversations or workflow runs hard-deleted |
 | `deleted_row_count` | `Integer`, NOT NULL, default `0` | Messages (for conversation/agent) or runs deleted |
 | `skipped_count` | `Integer`, NOT NULL, default `0` | Active (`running`/`paused`) records skipped |
+| `last_cursor` | `String(255)`, nullable | Persisted monotonic pagination checkpoint committed atomically with each deleted batch |
 | `attempt` | `Integer`, NOT NULL, default `0` | Retry attempt counter |
 | `claim_token` | `String(64)`, nullable | Active worker lease token |
-| `lease_expires_at` | `DateTime`, nullable | DB-persisted lease deadline for stale-worker recovery |
+| `lease_expires_at` | `DateTime` (`DATETIME(6)` on MySQL), nullable | DB-persisted lease deadline for stale-worker recovery |
 | `error_code` | `String(64)`, nullable | Safe machine-readable terminal error code |
 | `error_message` | `LongText`, nullable | Safe user-facing summary (no stack traces or PII) |
 | `created_at` | `DateTime`, NOT NULL | Submission timestamp (naive UTC) |
