@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import string
+from base64 import b64decode
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Never
 
@@ -205,58 +206,175 @@ def prompt_text(prompt_messages: Sequence[PromptMessage]) -> str:
 
 
 _URL_SCHEMES = ("http://", "https://", "ftp://")
-_DATA_URL_MEDIA_TYPE_CHARS = frozenset(string.ascii_letters + string.digits + "!#$&^_.+/;=~-")
+_URL_METADATA_MAX_LENGTH = 1024
+_URL_WORD_SEPARATORS = frozenset("-_.~+/=&?%#;:@!$'()*,[]")
+_URL_SCHEME_SEPARATORS = frozenset("/?#")
+
+_DATA_URL_BINARY_MEDIA_TYPES = frozenset({"application/octet-stream", "application/pdf"})
+_DATA_URL_BINARY_MEDIA_TYPE_PREFIXES = ("image/", "audio/", "video/", "font/")
+_DATA_URL_MEDIA_TYPE_MAX_LENGTH = 64
+_MEDIA_TYPE_TOKEN_CHARS = frozenset(string.ascii_letters + string.digits + "!#$&^_.+-")
+
 _BASE64_DATA_CHARS = frozenset(string.ascii_letters + string.digits + "+/")
 _BASE64_SIGNAL_CHARS = frozenset("+/=")
+_BASE64_PRINTABLE_BYTE_LIMIT = 0.8
+_BASE64_INSPECT_LENGTH = 4096
+_BASE64_PROSE_MIN_WORDS = 4
+_BASE64_PROSE_MAX_WORD_LENGTH = 10
+
+
+def _base64_payload_bytes(text: str) -> bytes | None:
+    """Decode a payload with at most two trailing padding characters, or return None."""
+    body = text.removesuffix("==") if text.endswith("==") else text.removesuffix("=")
+    if not body or not _BASE64_DATA_CHARS.issuperset(body):
+        return None
+    try:
+        return b64decode(body + "=" * (-len(body) % 4), validate=True)
+    except ValueError:
+        return None
 
 
 def _is_base64_payload(text: str) -> bool:
     """Return whether text is non-empty base64 data with at most two trailing padding characters."""
-    body = text.removesuffix("==") if text.endswith("==") else text.removesuffix("=")
-    return bool(body) and _BASE64_DATA_CHARS.issuperset(body)
+    return _base64_payload_bytes(text) is not None
 
 
-def _is_ascii_url(text: str) -> bool:
-    """Return whether text is a standalone ASCII HTTP, HTTPS, or FTP URL with visible characters."""
-    if not text.isascii():
+def _is_binary_payload(text: str) -> bool:
+    """Return whether a base64 payload decodes to mostly non-printable bytes.
+
+    Text encoded as base64 decodes to readable ASCII, so it is prompt content
+    rather than an opaque attachment. Only a leading multiple-of-four sample is
+    decoded, so large attachments stay cheap to classify.
+    """
+    data = _base64_payload_bytes(text[:_BASE64_INSPECT_LENGTH])
+    if not data:
         return False
+    printable = sum(1 for byte in data if byte in b"\t\n\r" or 0x20 <= byte <= 0x7E)
+    return printable / len(data) < _BASE64_PRINTABLE_BYTE_LIMIT
+
+
+def _is_token_separated_prose(text: str) -> bool:
+    """Return whether ``+`` and ``/`` join short alphabetic words rather than base64 output.
+
+    Base64 of arbitrary binary mixes digits and case within each run, so runs of
+    plain lowercase and capitalised words between encoding characters are prompt
+    text that happens to use the base64 alphabet.
+    """
+    words = "".join(" " if character in "+/=" else character for character in text).split()
+    if len(words) < _BASE64_PROSE_MIN_WORDS or not all(word.isalpha() for word in words):
+        return False
+    return sum(len(word) for word in words) / len(words) <= _BASE64_PROSE_MAX_WORD_LENGTH
+
+
+def _url_rest(text: str) -> str | None:
+    """Return the visible part after a supported scheme, or None for non-URL text."""
+    if not text.isascii():
+        return None
     lower = text.lower()
     for scheme in _URL_SCHEMES:
         if lower.startswith(scheme):
             rest = text[len(scheme) :]
-            return bool(rest) and all(0x21 <= ord(ch) <= 0x7E for ch in rest)
-    return False
+            if rest and all(0x21 <= ord(character) <= 0x7E for character in rest):
+                return rest
+            return None
+    return None
+
+
+def _url_words(portion: str) -> set[str]:
+    """Return distinct lowercase alphabetic words of at least three characters."""
+    normalized = "".join(" " if character in _URL_WORD_SEPARATORS else character for character in portion)
+    return {word.lower() for word in normalized.split() if len(word) >= 3 and word.isalpha()}
+
+
+def _url_prose(portion: str, minimum_words: int) -> bool:
+    """Return whether a URL portion carries readable sentence-like words."""
+    words = _url_words(portion)
+    if len(words) >= minimum_words:
+        return True
+    # Two short joined words read as prose; two long ones are a generated slug.
+    return minimum_words > 2 and len(words) == 2 and min(map(len, words)) <= 4
+
+
+def _is_metadata_url(text: str) -> bool:
+    """Return whether a URL carries no readable prose worth inspecting.
+
+    Generated identifiers, short paths, and random tokens stay metadata.
+    Readable words in a hyphenated host, a path segment, or a query string keep
+    the whole URL for moderation, and a very long URL is never treated as an
+    opaque identifier.
+    """
+    rest = _url_rest(text)
+    if rest is None or len(rest) > _URL_METADATA_MAX_LENGTH:
+        return False
+    authority_end = len(rest)
+    for index, character in enumerate(rest):
+        if character in _URL_SCHEME_SEPARATORS:
+            authority_end = index
+            break
+    authority, tail = rest[:authority_end], rest[authority_end:]
+    path_end = len(tail)
+    for index, character in enumerate(tail):
+        if character in "?#":
+            path_end = index
+            break
+    host_is_prose = any(separator in authority for separator in "-_") and _url_prose(authority, 3)
+    path_is_prose = any(_url_prose(segment, 3) for segment in tail[:path_end].split("/"))
+    query_is_prose = _url_prose(tail[path_end:], 2)
+    return not (host_is_prose or path_is_prose or query_is_prose)
+
+
+def _is_binary_media_type(media_type: str) -> bool:
+    """Return whether a data-URL media type names a standard binary type."""
+    if not media_type or len(media_type) > _DATA_URL_MEDIA_TYPE_MAX_LENGTH:
+        return False
+    if media_type.count("/") != 1:
+        return False
+    type_, _, subtype = media_type.partition("/")
+    if not type_ or not subtype:
+        return False
+    if not _MEDIA_TYPE_TOKEN_CHARS.issuperset(type_) or not _MEDIA_TYPE_TOKEN_CHARS.issuperset(subtype):
+        return False
+    lowered = media_type.lower()
+    return lowered in _DATA_URL_BINARY_MEDIA_TYPES or lowered.startswith(_DATA_URL_BINARY_MEDIA_TYPE_PREFIXES)
 
 
 def _is_base64_data_url(text: str) -> bool:
-    """Return whether text is an ASCII base64 data URL with a permitted media type and payload."""
+    """Return whether text is an ASCII base64 data URL for a standard binary media type."""
     if not text.isascii():
         return False
-    header, sep, payload = text.partition(",")
-    if not sep:
+    header, separator, payload = text.partition(",")
+    if not separator:
         return False
-    header_lower = header.lower()
-    if not (header_lower.startswith("data:") and header_lower.endswith(";base64")):
+    lowered = header.lower()
+    if not (lowered.startswith("data:") and lowered.endswith(";base64")):
         return False
     media_type = header[len("data:") : -len(";base64")]
-    return _DATA_URL_MEDIA_TYPE_CHARS.issuperset(media_type) and _is_base64_payload(payload)
+    return (
+        _is_binary_media_type(media_type)
+        and _is_base64_payload(payload)
+        and _is_binary_payload(payload)
+        and not _is_token_separated_prose(payload)
+    )
 
 
 def _is_json_payload_metadata(text: str) -> bool:
-    """Identify standalone URLs and recognizable base64 payloads among JSON string values.
+    """Identify standalone URLs and recognizable binary payloads among JSON string values.
 
     URLs are matched with ASCII URI characters only, and data URLs only with
-    ASCII media-type characters, so non-ASCII prose that happens to follow a
-    scheme is still inspected.
+    standard binary media types, so non-ASCII prose that happens to follow a
+    scheme is still inspected. Readable words inside a URL, and base64 that
+    decodes to readable text, are prompt content rather than metadata.
     """
-    if _is_ascii_url(text) or _is_base64_data_url(text):
+    if _is_metadata_url(text) or _is_base64_data_url(text):
         return True
     # Short or alphanumeric-only strings are ambiguous without an explicit encoding marker.
     return (
         len(text) >= 128
         and len(text) % 4 == 0
-        and any(ch in _BASE64_SIGNAL_CHARS for ch in text)
+        and any(character in _BASE64_SIGNAL_CHARS for character in text)
         and _is_base64_payload(text)
+        and _is_binary_payload(text)
+        and not _is_token_separated_prose(text)
     )
 
 
@@ -281,19 +399,31 @@ def _reject_non_json_constant(constant: str) -> Never:
     raise ValueError(f"Invalid JSON constant: {constant}")
 
 
-_JSON_SCHEMA_KEY = re.compile(r"[A-Za-z0-9_.$:@-]{1,64}")
+_JSON_SCHEMA_KEY_CHARS = frozenset(string.ascii_letters + string.digits + "_.$:@-")
+_JSON_SCHEMA_KEY_MAX_LENGTH = 32
+_JSON_SCHEMA_KEY_MAX_SEPARATORS = 1
+
+
+def _is_json_schema_key(key: str) -> bool:
+    """Return whether a JSON key is a short schema identifier rather than user prose."""
+    return (
+        len(key) <= _JSON_SCHEMA_KEY_MAX_LENGTH
+        and _JSON_SCHEMA_KEY_CHARS.issuperset(key)
+        and key.count("-") <= _JSON_SCHEMA_KEY_MAX_SEPARATORS
+        and key.count("_") <= _JSON_SCHEMA_KEY_MAX_SEPARATORS
+    )
 
 
 def _json_object_values(pairs: list[tuple[str, object]]) -> list[object]:
     """Flatten an object into decoded values while retaining prose-like keys.
 
     Schema identifiers are metadata, but JSON keys can carry user-visible text.
-    Keys containing whitespace, longer than 64 characters, or non-ASCII text are
-    moderated alongside values so prompt text cannot hide in a key.
+    Keys that are not short identifiers are moderated alongside values so prompt
+    text cannot hide in a key.
     """
     values: list[object] = []
     for key, value in pairs:
-        if _JSON_SCHEMA_KEY.fullmatch(key) is None:
+        if not _is_json_schema_key(key):
             values.append(key)
         values.append(value)
     return values
@@ -305,13 +435,14 @@ _JSON_INPUT_DECODER = json.JSONDecoder(
 )
 
 
-def _json_value_text(root: object) -> str | None:
-    """Return readable values in decoded order, or None for an unpaired surrogate.
+def _json_value_text(root: object) -> tuple[str, bool] | None:
+    """Return readable values in decoded order and whether metadata filters dropped a string.
 
     JSON arrays and object values both arrive as lists. An empty string means
-    the container has no readable text.
+    the container has no readable text, and None marks an unpaired surrogate.
     """
     parts: list[str] = []
+    filtered = False
     pending = [root]
     while pending:
         value = pending.pop()
@@ -321,9 +452,12 @@ def _json_value_text(root: object) -> str | None:
             value = value.strip()
             if re.search(r"[\ud800-\udfff]", value):
                 return None
-            if value and not _is_json_payload_metadata(value):
-                parts.append(value)
-    return "\n".join(parts)
+            if value:
+                if _is_json_payload_metadata(value):
+                    filtered = True
+                else:
+                    parts.append(value)
+    return "\n".join(parts), filtered
 
 
 _JSON_BRACKET_PROSE_MAX_FAILURE_DISTANCE = 64
@@ -380,14 +514,17 @@ def _json_input_text(text: str) -> str | None:
             continue
         except ValueError:
             return None
-        prose = _json_value_text(root)
-        if prose is None:
+        extracted = _json_value_text(root)
+        if extracted is None:
             return None
+        prose, filtered = extracted
         if bare_json:
             if text[:start].strip(" \t\r\n"):
                 return None
             if not text[end:].strip(" \t\r\n"):
-                return prose
+                # A parsed payload with no inspectable prose falls back to raw
+                # text so the moderation backend still sees the whole input.
+                return None if not prose and filtered else prose
             if not re.fullmatch(r"\[[0-9]+\]", text[start:end]):
                 return None
             # A leading numeric footnote remains in the surrounding text.
