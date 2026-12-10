@@ -49,7 +49,7 @@ STATE_FILE := .integration-state
 
 integration-up:
 	@echo "Building runtime image..."
-	docker build -t $(IMAGE_NAME) -f docker/Dockerfile .
+	docker build -t $(IMAGE_NAME) -f docker/Dockerfile ..
 	$(eval TEST_ID := $(shell printf '%05d' $$((RANDOM % 100000))))
 	$(eval CONTAINER_NAME := sandbox-rt-$(TEST_ID))
 	$(eval HOST_PORT := $(shell python3 -c 'import socket; s=socket.socket(); s.bind(("",0)); print(s.getsockname()[1]); s.close()'))
