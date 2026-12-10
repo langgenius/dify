@@ -1,5 +1,5 @@
 'use client'
-import type { InputValueTypes, Task } from '../../../share/text-generation/types'
+import type { InputValueTypes, Task } from '@/app/components/share/text-generation/types'
 import type { MoreLikeThisConfig, PromptConfig, TextToSpeechConfig } from '@/models/debug'
 import type { AppData, CustomConfigValueType, SiteInfo } from '@/models/share'
 import type { VisionFile, VisionSettings } from '@/types/app'
@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import Res from '@/app/components/share/text-generation/result'
+import RunOnce from '@/app/components/share/text-generation/run-once'
 import { TaskStatus } from '@/app/components/share/text-generation/types'
 import { appDefaultIconBackground } from '@/config'
 import { useWebAppStore } from '@/context/web-app-context'
@@ -20,7 +21,6 @@ import { AppSourceType } from '@/service/share'
 import { tryAppParamsQueryOptions } from '@/service/try-app-queries'
 import { Resolution, TransferMethod } from '@/types/app'
 import { userInputsFormToPromptVariables } from '@/utils/model-config'
-import RunOnce from '../../../share/text-generation/run-once'
 
 type Props = {
   appId: string

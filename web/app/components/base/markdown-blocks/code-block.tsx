@@ -29,7 +29,7 @@ const MermaidDiagram = dynamic(
 // React.lazy preserves the chart adapter's ref and loads each runtime only when rendered.
 const ReactEcharts = lazy(() => import('echarts-for-react'))
 const MarkdownMusic = lazy(() => import('./music'))
-const SVGRenderer = lazy(() => import('../svg-gallery'))
+const SVGRenderer = lazy(() => import('@/app/components/base/svg-gallery'))
 
 const capitalizationLanguageNameMap: Record<string, string> = {
   sql: 'SQL',
@@ -517,7 +517,7 @@ export const CodeBlock: any = memo(({ inline, className, children = '', ...props
       case 'abc':
         return (
           <ErrorBoundary>
-            <MarkdownMusic children={content} />
+            <MarkdownMusic>{content}</MarkdownMusic>
           </ErrorBoundary>
         )
       default:

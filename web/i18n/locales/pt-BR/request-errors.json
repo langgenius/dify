@@ -6,6 +6,7 @@
   "code.account_not_found": "A conta não foi encontrada.",
   "code.account_not_initialized": "A conta ainda não foi configurada. Conclua a configuração primeiro.",
   "code.account_not_link_tenant": "A conta não pertence a nenhum espaço de trabalho.",
+  "code.agent_archived_error": "Um Agent arquivado não pode ser modificado.",
   "code.agent_build_sandbox_not_found": "A sandbox de build não está mais disponível.",
   "code.agent_model_not_configured": "Configure primeiro o modelo do Soul do Agente.",
   "code.agent_name_conflict_error": "Já existe um Agente com este nome.",

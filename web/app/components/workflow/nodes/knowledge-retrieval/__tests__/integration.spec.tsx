@@ -14,7 +14,6 @@ import { ModelTypeEnum } from '@/app/components/header/account-setting/model-pro
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
-import { updateDatasetSetting } from '@/service/datasets'
 import { TEST_DATASET_ID } from '@/test/console/ids'
 import {
   createCatalogModelFixture,
@@ -123,19 +122,19 @@ const createCondition = (
   ...overrides,
 })
 
+const updateDatasetSetting = vi.fn()
 const getDatasets = vi.hoisted(() => vi.fn<typeof consoleClient.datasets.get>())
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
   const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    consoleQuery: withConsoleResponses(actual.consoleQuery, { 'datasets.get': getDatasets }),
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.get': getDatasets,
+      'datasets.byDatasetId.patch': (input) => updateDatasetSetting(input),
+    }),
   }
 })
-vi.mock('@/service/datasets', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/datasets')>()),
-  updateDatasetSetting: vi.fn(),
-}))
 
 describe('knowledge-retrieval path', () => {
   beforeEach(() => {
@@ -148,9 +147,7 @@ describe('knowledge-retrieval path', () => {
         total: 1,
       }),
     )
-    vi.mocked(updateDatasetSetting)
-      .mockReset()
-      .mockResolvedValue(createDataset({ name: 'Updated Dataset' }))
+    updateDatasetSetting.mockReset().mockResolvedValue(createDataset({ name: 'Updated Dataset' }))
   })
 
   describe('Dataset controls', () => {
@@ -202,7 +199,7 @@ describe('knowledge-retrieval path', () => {
       })
       expect(updateDatasetSetting).toHaveBeenCalledWith(
         expect.objectContaining({
-          datasetId: TEST_DATASET_ID,
+          params: { dataset_id: TEST_DATASET_ID },
           body: expect.objectContaining({ name: 'Updated Dataset' }),
         }),
       )

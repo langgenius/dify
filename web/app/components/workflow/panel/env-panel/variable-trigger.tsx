@@ -5,7 +5,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import VariableModal from '@/app/components/workflow/panel/env-panel/variable-modal'
+import VariableModal from './variable-modal'
 
 type Props = {
   open: boolean

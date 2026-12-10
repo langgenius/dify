@@ -70,6 +70,7 @@ from services.dsl_dataset_reference import export_dataset_reference, restore_dat
 from services.dsl_version import check_version_compatibility
 from services.enterprise import rbac_service
 from services.enterprise.rbac_service import RBACService
+from services.entities.app_list_entities import AppListMode
 from services.entities.dsl_entities import (
     AppDslExportData,
     AppImportPackage,
@@ -78,12 +79,19 @@ from services.entities.dsl_entities import (
     Import,
     ImportStatus,
     PendingImportOwner,
+    dsl_app_mode,
+    ensure_import_listed,
     make_app_dsl,
     serialize_app_dsl,
 )
 from services.entities.dsl_import_status import ImportMode
 from services.entities.site_dsl import SiteDsl, apply_site_dsl
-from services.errors.app import AppQuotaCheckError, DraftChangedError, WorkflowNotFoundError
+from services.errors.app import (
+    AppImportListModeMismatchError,
+    AppQuotaCheckError,
+    DraftChangedError,
+    WorkflowNotFoundError,
+)
 from services.errors.base import NoPermissionError
 from services.external_agents.contracts import ExternalAssetAccess
 from services.external_agents.workflow_portability import import_graph as import_external_graph
@@ -269,11 +277,14 @@ class AppDslService:
         package: AppImportPackage | None = None,
         preserve_agent_bindings: bool = False,
         draft_hash: str | None = None,
+        list_mode: AppListMode | None = None,
     ) -> Import:
         """Import an App DSL after validating applicable entitlements and staging archive resources.
 
         With ``draft_hash``, an overwrite saves only while the draft's ``draft_token`` still equals it and
         raises DraftChangedError otherwise; a pending import keeps it for the confirm.
+        With ``list_mode``, an app the list filtered by it does not show raises AppImportListModeMismatchError
+        before any side effect, so a pending import never holds one.
         """
         self._warnings = []
         import_id = str(uuid.uuid4())
@@ -369,6 +380,8 @@ class AppDslService:
                     status=ImportStatus.FAILED,
                     error=missing_app_section_error(original_top_level_keys),
                 )
+
+            ensure_import_listed(list_mode, dsl_app_mode(data))
 
             if not app_id:
                 self._check_app_quota(account)
@@ -506,7 +519,7 @@ class AppDslService:
                 error=f"Invalid YAML format: {str(e)}",
             )
 
-        except (NoPermissionError, DraftChangedError, AppQuotaCheckError):
+        except (NoPermissionError, DraftChangedError, AppQuotaCheckError, AppImportListModeMismatchError):
             raise
 
         except Exception as e:

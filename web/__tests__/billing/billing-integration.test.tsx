@@ -33,7 +33,12 @@ let mockFeatures: DeepPartial<GetFeaturesResponse> = {}
 let mockVectorSpace: GetFeaturesVectorSpaceResponse = { size: 0, limit: 50, usage_unknown: false }
 let workspaceRole: 'owner' | 'normal' = 'owner'
 let workspacePermissionKeys: string[] = []
-let mockEducationStatus = { is_student: false, allow_refresh: false, expire_at: null }
+let mockEducationStatus = {
+  is_student: false,
+  allow_refresh: false,
+  can_redeem_discount: false,
+  expire_at: null,
+}
 
 const renderWithoutPricing = (
   ui: ReactElement,
@@ -84,6 +89,7 @@ const setupBilling = (
   mockEducationStatus = {
     is_student: false,
     allow_refresh: false,
+    can_redeem_discount: false,
     expire_at: null,
     ...educationStatus,
   }
@@ -154,7 +160,7 @@ describe('Billing Page + Plan Integration', () => {
       expect(quotaValue).not.toHaveTextContent('< 50')
     })
 
-    it('should show "unlimited" for infinite quotas (professional App Runs)', () => {
+    it('should show the App Runs unlimited label for infinite quotas (professional App Runs)', () => {
       setupBilling({
         billing: { subscription: { plan: 'professional' } },
         app_runs: { usage: 0, limit: -1, reset_date: -1 },
@@ -165,8 +171,8 @@ describe('Billing Page + Plan Integration', () => {
       expect(
         within(screen.getByRole('group', { name: /usagePage\.appRuns/i })).getByTestId(
           'billing-quota-value',
-        ),
-      ).toHaveTextContent('billing.plansCommon.unlimited')
+        ).textContent,
+      ).toBe('billing.pricing.runs.unlimited')
     })
   })
 
@@ -248,7 +254,7 @@ describe('Plan Type Display Integration', () => {
     setupBilling(
       { billing: { subscription: { plan: 'sandbox' } } },
       { enableEducationPlan: true },
-      { is_student: true },
+      { is_student: true, can_redeem_discount: true },
     )
     setupConsoleState({ role: 'owner', workspacePermissionKeys: [] })
 
@@ -261,7 +267,7 @@ describe('Plan Type Display Integration', () => {
     setupBilling(
       { billing: { subscription: { plan: 'sandbox' } } },
       { enableEducationPlan: true },
-      { is_student: true },
+      { is_student: true, can_redeem_discount: true },
     )
     setupConsoleState({
       role: 'normal',

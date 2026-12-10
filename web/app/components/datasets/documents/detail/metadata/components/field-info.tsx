@@ -28,6 +28,8 @@ type FieldInfoProps = {
   onUpdate?: (v: string) => void
 }
 
+const EMPTY_SELECT_OPTIONS: NonNullable<FieldInfoProps['selectOptions']> = []
+
 const FieldInfo = ({
   label,
   value = '',
@@ -36,7 +38,7 @@ const FieldInfo = ({
   defaultValue,
   showEdit = false,
   inputType = 'input',
-  selectOptions = [],
+  selectOptions = EMPTY_SELECT_OPTIONS,
   onUpdate,
 }: FieldInfoProps) => {
   const { t } = useTranslation(['datasetDocuments'])

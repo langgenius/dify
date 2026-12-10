@@ -6,6 +6,7 @@
   "code.account_not_found": "Аккаунт не найден.",
   "code.account_not_initialized": "Аккаунт ещё не настроен. Сначала завершите настройку.",
   "code.account_not_link_tenant": "Аккаунт не принадлежит ни одному рабочему пространству.",
+  "code.agent_archived_error": "Архивированный Agent нельзя изменить.",
   "code.agent_build_sandbox_not_found": "Песочница сборки больше недоступна.",
   "code.agent_model_not_configured": "Сначала настройте модель для Soul Агента.",
   "code.agent_name_conflict_error": "Агент с таким названием уже существует.",

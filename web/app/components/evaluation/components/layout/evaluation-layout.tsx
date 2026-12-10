@@ -52,6 +52,7 @@ const EvaluationLayout = ({ resourceType, resourceId }: EvaluationResourceProps)
                 title={t(($) => $['judgeModel.title'])}
                 titleId={judgeModelTitleId}
                 tooltip={t(($) => $['judgeModel.description'])}
+                required
               />
               <div className="mt-1.5">
                 <JudgeModelSelector

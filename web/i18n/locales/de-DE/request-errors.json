@@ -6,6 +6,7 @@
   "code.account_not_found": "Das Konto wurde nicht gefunden.",
   "code.account_not_initialized": "Das Konto wurde noch nicht eingerichtet. Schließen Sie zuerst die Einrichtung ab.",
   "code.account_not_link_tenant": "Das Konto gehört zu keinem Arbeitsbereich.",
+  "code.agent_archived_error": "Ein archivierter Agent kann nicht geändert werden.",
   "code.agent_build_sandbox_not_found": "Die Build-Sandbox ist nicht mehr verfügbar.",
   "code.agent_model_not_configured": "Konfigurieren Sie zuerst das Modell für die Soul des Agents.",
   "code.agent_name_conflict_error": "Ein Agent mit diesem Namen existiert bereits.",

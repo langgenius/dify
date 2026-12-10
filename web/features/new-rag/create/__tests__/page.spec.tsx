@@ -178,6 +178,8 @@ vi.mock('@/service/console', async (importOriginal) => {
       [`${space}.sources.bySourceId.syncPolicy.get`]: serviceMock.getSyncPolicy,
       [`${space}.sources.bySourceId.syncPolicy.put`]: serviceMock.updateSyncPolicy,
       [`${space}.sources.post`]: serviceMock.createKfsSource,
+      'website.crawl.post': serviceMock.createCrawl,
+      'website.crawl.status.byJobId.get': serviceMock.getCrawlStatus,
     }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.defaultModel.get': (input) =>
@@ -192,15 +194,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-
-vi.mock('@/service/datasets', () => ({
-  checkFirecrawlTaskStatus: serviceMock.getCrawlStatus,
-  checkJinaReaderTaskStatus: serviceMock.getCrawlStatus,
-  checkWatercrawlTaskStatus: serviceMock.getCrawlStatus,
-  createFirecrawlTask: serviceMock.createCrawl,
-  createJinaReaderTask: serviceMock.createCrawl,
-  createWatercrawlTask: serviceMock.createCrawl,
-}))
 
 const firecrawlDatasourcePlugin = {
   declaration: {
