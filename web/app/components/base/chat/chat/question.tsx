@@ -10,7 +10,7 @@ import Textarea from 'react-textarea-autosize'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
-import { CssTransform } from '../embedded-chatbot/theme/utils'
+import { cssTransform } from '../embedded-chatbot/theme/utils'
 import ContentSwitch from './content-switch'
 import { useChatContextSelector } from './context'
 import { areMessagePropsEqual } from './utils'
@@ -181,7 +181,7 @@ const Question = ({
           )}
           style={
             !isEditing && theme?.chatBubbleColorStyle
-              ? CssTransform(theme.chatBubbleColorStyle)
+              ? cssTransform(theme.chatBubbleColorStyle)
               : {}
           }
         >
