@@ -2367,9 +2367,6 @@
     }
   },
   "web/app/components/datasets/documents/index.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    },
     "eslint-react/use-state": {
       "count": 1
     },

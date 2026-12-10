@@ -1,5 +1,6 @@
 'use client'
 
+import type { ComponentProps } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -42,6 +43,87 @@ type IDocumentsProps = {
 const POLLING_INTERVAL = 2500
 const TERMINAL_INDEXING_STATUSES = new Set(['completed', 'paused', 'error'])
 const FORCED_POLLING_STATUSES = new Set(['queuing', 'indexing', 'paused'])
+
+type ListProps = ComponentProps<typeof List>
+
+type DocumentsContentProps = {
+  isListLoading: boolean
+  hasDocumentsRes: boolean
+  isPlaceholderData: boolean
+  total: number
+  documents: ListProps['documents']
+  embeddingAvailable: boolean
+  datasetId: string
+  selectedIds: string[]
+  onSelectedIdChange: (selectedIds: string[]) => void
+  remoteSortValue: ListProps['remoteSortValue']
+  onSortChange: ListProps['onSortChange']
+  currPage: number
+  limit: number
+  onLimitChange: ListProps['pagination']['onLimitChange']
+  onPageChange: ListProps['pagination']['onChange']
+  onUpdate: ListProps['onUpdate']
+  onDelete: ListProps['onDelete']
+  onManageMetadata: ListProps['onManageMetadata']
+  canAdd: boolean
+  emptyType: 'upload' | 'sync'
+  onAddDocument: () => void
+}
+
+const DocumentsContent = ({
+  isListLoading,
+  hasDocumentsRes,
+  isPlaceholderData,
+  total,
+  documents,
+  embeddingAvailable,
+  datasetId,
+  selectedIds,
+  onSelectedIdChange,
+  remoteSortValue,
+  onSortChange,
+  currPage,
+  limit,
+  onLimitChange,
+  onPageChange,
+  onUpdate,
+  onDelete,
+  onManageMetadata,
+  canAdd,
+  emptyType,
+  onAddDocument,
+}: DocumentsContentProps) => {
+  // An empty result kept from the previous filter says nothing about the next one.
+  if ((isListLoading && !hasDocumentsRes) || (isPlaceholderData && total === 0))
+    return <LoadingPlaceholder className="h-full" />
+
+  if (total > 0) {
+    return (
+      <List
+        embeddingAvailable={embeddingAvailable}
+        documents={documents}
+        datasetId={datasetId}
+        isPlaceholderData={isPlaceholderData}
+        onUpdate={onUpdate}
+        onDelete={onDelete}
+        selectedIds={selectedIds}
+        onSelectedIdChange={onSelectedIdChange}
+        remoteSortValue={remoteSortValue}
+        onSortChange={onSortChange}
+        pagination={{
+          total,
+          limit,
+          onLimitChange,
+          current: currPage,
+          onChange: onPageChange,
+        }}
+        onManageMetadata={onManageMetadata}
+      />
+    )
+  }
+
+  return <EmptyElement canAdd={canAdd} onClick={onAddDocument} type={emptyType} />
+}
 
 const Documents = ({ datasetId }: IDocumentsProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
@@ -199,55 +281,19 @@ const Documents = ({ datasetId }: IDocumentsProps) => {
   const total = documentsRes?.total || 0
   const documentsList = documentsRes?.data
 
-  // Render content based on loading and data state
-  const renderContent = () => {
-    // An empty result kept from the previous filter says nothing about the next one.
-    if ((isListLoading && !documentsRes) || (isPlaceholderData && total === 0))
-      return <LoadingPlaceholder className="h-full" />
-
-    if (total > 0) {
-      return (
-        <List
-          embeddingAvailable={embeddingAvailable}
-          documents={documentsList || []}
-          datasetId={datasetId}
-          isPlaceholderData={isPlaceholderData}
-          onUpdate={handleUpdate}
-          onDelete={(id, row) => {
-            const adjacentFocusTargets = getAdjacentFocusTargets(row, (sibling) =>
-              sibling.querySelector<HTMLAnchorElement>('a[href]'),
-            )
-            deleteDialog.openWithPayload({
-              id,
-              adjacentFocusTargets,
-              fallbackFocus: { current: null },
-            })
-          }}
-          selectedIds={selectedIds}
-          onSelectedIdChange={setSelectedIds}
-          remoteSortValue={sortValue}
-          onSortChange={handleSortChange}
-          pagination={{
-            total,
-            limit,
-            onLimitChange: handleLimitChange,
-            current: currPage,
-            onChange: handlePageChange,
-          }}
-          onManageMetadata={showEditMetadataModal}
-        />
+  const handleDeleteDocument = useCallback(
+    (id: string, row: HTMLTableRowElement | null) => {
+      const adjacentFocusTargets = getAdjacentFocusTargets(row, (sibling) =>
+        sibling.querySelector<HTMLAnchorElement>('a[href]'),
       )
-    }
-
-    const isDataSourceNotion = dataset?.data_source_type === DataSourceType.NOTION
-    return (
-      <EmptyElement
-        canAdd={embeddingAvailable && datasetACLCapabilities.canUse}
-        onClick={routeToDocCreate}
-        type={isDataSourceNotion ? 'sync' : 'upload'}
-      />
-    )
-  }
+      deleteDialog.openWithPayload({
+        id,
+        adjacentFocusTargets,
+        fallbackFocus: { current: null },
+      })
+    },
+    [deleteDialog],
+  )
 
   return (
     <div className="flex h-full flex-col">
@@ -284,7 +330,29 @@ const Documents = ({ datasetId }: IDocumentsProps) => {
         aria-label={t(($) => $['list.title'], { ns: 'datasetDocuments' })}
         className="flex h-0 grow flex-col px-6 pt-4 focus-visible:outline-2 focus-visible:outline-state-accent-solid"
       >
-        {renderContent()}
+        <DocumentsContent
+          isListLoading={isListLoading}
+          hasDocumentsRes={!!documentsRes}
+          isPlaceholderData={isPlaceholderData}
+          total={total}
+          documents={documentsList || []}
+          embeddingAvailable={embeddingAvailable}
+          datasetId={datasetId}
+          selectedIds={selectedIds}
+          onSelectedIdChange={setSelectedIds}
+          remoteSortValue={sortValue}
+          onSortChange={handleSortChange}
+          currPage={currPage}
+          limit={limit}
+          onLimitChange={handleLimitChange}
+          onPageChange={handlePageChange}
+          onUpdate={handleUpdate}
+          onDelete={handleDeleteDocument}
+          onManageMetadata={showEditMetadataModal}
+          canAdd={embeddingAvailable && datasetACLCapabilities.canUse}
+          emptyType={dataset?.data_source_type === DataSourceType.NOTION ? 'sync' : 'upload'}
+          onAddDocument={routeToDocCreate}
+        />
       </div>
       <AlertDialog
         handle={deleteDialog}
