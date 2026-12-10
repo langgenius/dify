@@ -20,6 +20,7 @@ from constants.trigger import (
 )
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.trigger.entities.entities import Subscription
+from core.workflow.generator.types import GraphDict
 from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
 from graphon.entities.graph_config import NodeConfigDictAdapter
@@ -83,12 +84,23 @@ def test_publish_blocks_start_and_trigger_coexistence(
     """Publishing should fail when both start and trigger nodes coexist."""
     tenant, account = tenant_and_account
 
-    graph: dict[str, list[dict[str, Any]]] = {
+    graph: GraphDict = {
         "nodes": [
-            {"id": "start", "data": {"type": BuiltinNodeTypes.START}},
-            {"id": "trig", "data": {"type": TRIGGER_WEBHOOK_NODE_TYPE}},
+            {
+                "id": "start",
+                "type": "custom",
+                "position": {"x": 0, "y": 0},
+                "data": {"type": BuiltinNodeTypes.START},
+            },
+            {
+                "id": "trig",
+                "type": "custom",
+                "position": {"x": 300, "y": 0},
+                "data": {"type": TRIGGER_WEBHOOK_NODE_TYPE},
+            },
         ],
         "edges": [],
+        "viewport": {"x": 0, "y": 0, "zoom": 1},
     }
     draft_workflow = Workflow.new(
         tenant_id=tenant.id,
