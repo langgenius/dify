@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy.orm import Session
 
+from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from core.logging.context import get_request_id, get_trace_id
 from machinery.context import CallerIdentity, RequestContext
@@ -26,7 +27,6 @@ from models.model import App, EndUser
 from services.run_job import RunPlan
 
 if TYPE_CHECKING:
-    from controllers.openapi.auth.spec import Effect
     from controllers.openapi.auth.subjects import Subject
 
 type Caller = Account | EndUser
@@ -49,8 +49,8 @@ class Context:
     trace_id: str | None = field(default_factory=get_trace_id)
     # None means the endpoint has not opted into PAT access; PAT admission must deny it.
     pat_policy: PersonalAccessTokenPolicy | None = field(default=None, kw_only=True)
-    # What the request does, set by the router; None means it did not say, and grant admission must deny.
-    effect: Effect | None = field(default=None, kw_only=True)
+    # The grant scope the request needs, set by the router; None means it did not say, and grant admission must deny.
+    grant_scope: Scope | None = field(default=None, kw_only=True)
     resource_app_ids: frozenset[str] | None = field(default=None, init=False)
     personal_workspace_ids: IdScope = field(default=UNRESTRICTED, init=False)
     personal_app_ids: IdScope = field(default=UNRESTRICTED, init=False)

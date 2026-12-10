@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from _typeshed.wsgi import WSGIEnvironment
 
 WWW_AUTHENTICATE: Final = "WWW-Authenticate"
-_EFFECT_UNDECLARED: Final = "grant_effect_undeclared"
+_SCOPE_UNDECLARED: Final = "grant_scope_undeclared"
 _WORKSPACE_NOT_GRANTED: Final = "workspace_not_granted"
 
 
@@ -75,7 +75,8 @@ class InsufficientGrantScope(Forbidden):
 
 
 class CheckGrant(Requirement):
-    """Hold a grant-bound bearer to its grant: write ops need write access, and only its workspaces are reached.
+    """Hold a grant-bound bearer to its grant: write ops and ops that reveal a secret need write access,
+    and only its workspaces are reached.
 
     Write access includes read. A grant that names its workspaces narrows workspace listings to
     them, as a personal access token's do; one that reaches every workspace leaves the account's
@@ -89,9 +90,9 @@ class CheckGrant(Requirement):
         grant = subject.auth.grant
         if grant is None:
             return
-        if ctx.effect is None:
-            raise Forbidden(_EFFECT_UNDECLARED)
-        if not _allows(grant, ctx.effect.scope):
+        if ctx.grant_scope is None:
+            raise Forbidden(_SCOPE_UNDECLARED)
+        if not _allows(grant, ctx.grant_scope):
             raise InsufficientGrantScope()
         if grant.tenant_ids is None:
             return

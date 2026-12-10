@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from typing import override
+from typing import Final, override
 from unittest.mock import patch
 
 import pytest
@@ -13,12 +13,16 @@ from sqlalchemy.orm import Session, sessionmaker
 from app_factory import create_flask_app_with_configs
 from constants.oauth_bearer import GRANT_BOUND_SCOPES, Scope, TokenType
 from controllers.openapi import bp as openapi_bp
-from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
+from controllers.openapi._catalog import CATALOG_HEADER, catalog_for, iter_handlers
+from controllers.openapi.auth.spec import Effect, spec_of
 from extensions.ext_application_services import ApplicationServices
 from libs.oauth_bearer import AuthContext
+from machinery.context import AccountRequestContext
 from machinery.scope import UNRESTRICTED
 from models.account import TenantAccountJoin, TenantAccountRole
+from models.model import App, AppModelConfig
 from services.authorization_server.contracts import BearerVerifier, InvalidToken, VerifiedBearer
+from services.personal_access_token_service import PersonalAccessTokenScopes
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
     BEARER_VERIFIER,
@@ -152,6 +156,7 @@ def test_a_grant_that_reaches_every_workspace_reaches_only_the_accounts_own(
 
 APP_IN_FIRST = "00000000-0000-0000-0000-0000000000a1"
 APP_IN_SECOND = "00000000-0000-0000-0000-0000000000b1"
+PAT_SIGNING_KEY: Final = "test-only-pat-signing-key-of-32-bytes"
 
 
 @pytest.fixture
@@ -190,6 +195,81 @@ def test_the_workspace_less_app_list_walks_only_the_workspaces_a_grant_reaches(
     body = response.get_json()
     assert {row["id"] for row in body["data"]} == listed
     assert body["total"] == len(listed)
+
+
+# Read ops that can return a secret in usable form, so a grant needs write access to run them.
+# A DSL export needs it whether or not it asks for secrets: one permission per op.
+SECRET_REVEALING_OPS: Final = frozenset({"get.app_api_key", "export.console_app.dsl"})
+SECRET_PATHS: Final = {
+    "api_keys": f"/openapi/v1/apps/{APP_IN_FIRST}/api-keys",
+    "dsl": f"/openapi/v1/apps/{APP_IN_FIRST}/dsl",
+    "dsl_with_secrets": f"/openapi/v1/apps/{APP_IN_FIRST}/dsl?include_secret=true",
+}
+
+
+def test_only_the_secret_revealing_read_ops_ask_a_grant_for_write_access() -> None:
+    bare = Flask(__name__)
+    bare.register_blueprint(openapi_bp)
+    specs = {spec.catalog.op: spec for _rule, _verb, handler in iter_handlers(bare) if (spec := spec_of(handler))}
+    raised = {op for op, spec in specs.items() if spec.grant_scope is not None}
+    assert raised == SECRET_REVEALING_OPS
+    assert {specs[op].catalog.effect_for("GET") for op in raised} == {Effect.READ}
+    assert {specs[op].grant_scope_for("GET") for op in raised} == {Scope.OPENAPI_WRITE}
+
+
+@pytest.fixture
+def secret_ops(
+    member_of_two: Flask,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    account_application_services: ApplicationServices,
+) -> Flask:
+    """API keys and DSL exports answer from the real services, and a personal access token can be signed."""
+    config_overrides(SECRET_KEY=PAT_SIGNING_KEY)
+    config = AppModelConfig(app_id=APP_IN_FIRST, model="{}")
+    persist(sqlite_session, config)
+    exported = sqlite_session.get(App, APP_IN_FIRST)
+    assert exported is not None
+    exported.app_model_config_id = config.id
+    sqlite_session.commit()
+    for module in ("app_api_keys", "app_dsl", "auth.personal_access"):
+        monkeypatch.setattr(f"controllers.openapi.{module}.application_services", lambda: account_application_services)
+    return member_of_two
+
+
+@pytest.mark.parametrize("path", sorted(SECRET_PATHS))
+@pytest.mark.parametrize(
+    ("scopes", "status"), [({"openapi:read"}, 403), ({"openapi:read", "openapi:write"}, 200)], ids=["read", "write"]
+)
+def test_a_grant_needs_write_access_to_reveal_a_secret(
+    secret_ops: Flask, path: str, scopes: set[str], status: int
+) -> None:
+    auth = grant_auth(scopes=scopes, tenant_ids=None)
+    response = call_route(secret_ops, auth=auth, method="GET", path=SECRET_PATHS[path])
+    assert response.status_code == status
+    if status == 403:
+        assert 'error="insufficient_scope"' in response.headers["WWW-Authenticate"]
+        assert 'scope="openapi:write"' in response.headers["WWW-Authenticate"]
+
+
+@pytest.mark.parametrize("path", sorted(SECRET_PATHS))
+def test_a_device_token_reveals_secrets_as_before(secret_ops: Flask, path: str) -> None:
+    response = call_route(secret_ops, auth=make_auth(TokenType.OAUTH_ACCOUNT), method="GET", path=SECRET_PATHS[path])
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("path", sorted(SECRET_PATHS))
+def test_a_personal_access_token_reveals_secrets_as_before(
+    secret_ops: Flask, account_application_services: ApplicationServices, path: str
+) -> None:
+    context = AccountRequestContext(request_id="req", trace_id=None, account_id=ACCOUNT_ID)
+    created = account_application_services.personal_access_tokens.create(
+        context, name="test", expiration_days=None, scopes=PersonalAccessTokenScopes()
+    )
+    assert created.secret is not None
+    response = secret_ops.test_client().get(SECRET_PATHS[path], headers=bearer(created.secret))
+    assert response.status_code == 200
 
 
 def test_a_signed_in_token_is_admitted_only_through_its_grant(app: Flask, tokens: dict[str, str]) -> None:
