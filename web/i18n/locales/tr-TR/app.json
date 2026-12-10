@@ -236,6 +236,8 @@
   "newApp.foundResult": "{{count}} Sonuç",
   "newApp.foundResults": "{{count}} Sonuç",
   "newApp.import": "İçe Aktar",
+  "newApp.importBelongsInAgents": "Bu dosya bir ajan. Bunun yerine Ajanlar bölümünden içe aktarın.",
+  "newApp.importBelongsInStudio": "Bu uygulama Studio'ya ait. Bunun yerine Studio bölümünden içe aktarın.",
   "newApp.menu.agentDescription": "Modelin kullanacağı araçları seçtiği sohbet; araştırma, veri sorgulama veya çok adımlı görevler için uygundur.",
   "newApp.menu.chatbotDescription": "Tuval olmadan istemle oluşturulan sohbet uygulaması; müşteri desteği, yazma yardımı veya rol yapma için uygundur.",
   "newApp.menu.chatflowDescription": "Sohbeti sürdürür; destek botu, belge soru-cevap sistemi veya başlangıç asistanı için uygundur.",
