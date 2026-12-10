@@ -845,3 +845,31 @@ class TestMCPForwardedIdentity:
         assert response.get_json()["result"]["content"][0]["text"] == "ok"
         verify.assert_not_called()
         assert run_as == [_SERVER_ID]
+
+
+def test_chatflow_tool_call_can_commit_and_continue(app: Flask) -> None:
+    db.session.add_all(
+        [
+            _app(module.AppMode.ADVANCED_CHAT, workflow_variables=[]),
+            _server(module.AppMCPServerStatus.ACTIVE),
+            _end_user(),
+        ]
+    )
+    db.session.commit()
+
+    def generate(*, session: Session, app_model: App, **_: object) -> dict[str, str]:
+        session.commit()
+        session.refresh(app_model)
+        app_model.description = "updated after commit"
+        return {"answer": "ok"}
+
+    fake_payload(_tools_call_payload())
+    with (
+        app.test_request_context("/"),
+        patch("core.mcp.server.streamable_http.AppGenerateService.generate", side_effect=generate),
+    ):
+        response = unwrap(module.MCPAppApi().post)("server-1")
+
+    assert response.get_json()["result"]["content"][0]["text"] == "ok"
+    with Session(db.engine) as session:
+        assert session.scalar(select(App.description).where(App.id == _APP_ID)) == "updated after commit"
