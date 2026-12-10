@@ -51,7 +51,7 @@ export const ResourceInteraction = ({
       footer={
         <Button
           type="button"
-          onClick={handleSubmit}
+          onClick={() => void handleSubmit()}
           size="small"
           variant="primary"
           loading={pending}

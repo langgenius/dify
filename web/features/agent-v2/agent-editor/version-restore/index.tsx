@@ -90,10 +90,12 @@ export function AgentVersionRestore({
     mutation.mutate(
       { params: { agent_id: agentId, version_id: version.id } },
       {
-        onSuccess: async () => {
-          await onRestored?.()
-          setStage('closed')
-          toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
+        onSuccess: () => {
+          void (async () => {
+            await onRestored?.()
+            setStage('closed')
+            toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
+          })()
         },
       },
     )

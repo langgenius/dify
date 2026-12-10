@@ -502,7 +502,9 @@ export function useAgentSkillDetail({
         ? inspectQuery.data?.skill_md.truncated
         : previewQuery.data?.truncated,
     },
-    onDownloadFile: canDownload ? handleDownloadFile : undefined,
+    onDownloadFile: canDownload
+      ? (action: AgentSkillDetailDownloadAction) => void handleDownloadFile(action)
+      : undefined,
     onSelectFile: (file) => setSelectedFileId(file.id),
     selectedFileId: previewFileId,
     sections: [],

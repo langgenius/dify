@@ -400,7 +400,9 @@ export function TokenCreatedDialog({
                 variant="ghost"
                 size="md"
                 aria-label={tCommon(($) => $['operation.copy'])}
-                onClick={() => result && copy(result.token)}
+                onClick={() => {
+                  if (result) void copy(result.token)
+                }}
               >
                 <span aria-hidden className="i-ri-file-copy-line size-4" />
               </IconButton>

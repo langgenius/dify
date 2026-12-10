@@ -68,7 +68,7 @@ export const FormInteraction = ({
         item={card}
         busy={busy || pending}
         formId={formId}
-        onSubmit={handleSubmit}
+        onSubmit={(payload) => void handleSubmit(payload)}
       />
     </InteractionDockShell>
   )

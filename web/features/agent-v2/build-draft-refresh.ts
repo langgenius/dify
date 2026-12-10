@@ -22,17 +22,19 @@ export function useAgentBuildDraftRefresh({
     (onRefreshed?: () => void) => {
       cancelBuildDraftRefresh()
       const generation = generationRef.current
-      timerRef.current = setTimeout(async () => {
-        timerRef.current = null
-        try {
-          const result = await refetchBuildDraft()
-          if (generation !== generationRef.current) return
-          const config = result.data?.agent_soul
-          if (config) rebaseComposerDraft(config)
-        } catch {
-        } finally {
-          if (generation === generationRef.current) onRefreshed?.()
-        }
+      timerRef.current = setTimeout(() => {
+        void (async () => {
+          timerRef.current = null
+          try {
+            const result = await refetchBuildDraft()
+            if (generation !== generationRef.current) return
+            const config = result.data?.agent_soul
+            if (config) rebaseComposerDraft(config)
+          } catch {
+          } finally {
+            if (generation === generationRef.current) onRefreshed?.()
+          }
+        })()
       }, 1000)
     },
     [cancelBuildDraftRefresh, rebaseComposerDraft, refetchBuildDraft],

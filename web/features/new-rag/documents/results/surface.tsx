@@ -380,12 +380,14 @@ export function DocumentResultsSurface() {
               <AlertDialogConfirmButton
                 loading={deleting}
                 tone="destructive"
-                onClick={async () => {
-                  if (!payload || deleting) return
-                  if (await removeDocument(payload.documentId)) {
-                    payload.fallbackFocus.current = listRef.current
-                    deleteDialog.close()
-                  }
+                onClick={() => {
+                  void (async () => {
+                    if (!payload || deleting) return
+                    if (await removeDocument(payload.documentId)) {
+                      payload.fallbackFocus.current = listRef.current
+                      deleteDialog.close()
+                    }
+                  })()
                 }}
               >
                 {tCommon(($) => $['operation.delete'])}

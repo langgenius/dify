@@ -107,22 +107,24 @@ export function AppCreationFlow({ children, onCreateTemplate, loadingRef }: AppC
         },
       },
       {
-        onSuccess: async (app) => {
-          if (metadata) setIsRedirecting(true)
-          try {
-            const tracking = trackCreateApp({ source: 'studio_blank', appMode: mode })
-            if (metadata) await tracking
-          } catch {
-            // Analytics must not prevent navigation after creation succeeds.
-          }
-          if (goal) setPendingCreation({ appId: app.id, prompt: goal })
-          onCreated?.()
-          getRedirection(app, push, {
-            currentUserId,
-            resourceMaintainer: app.maintainer,
-            workspacePermissionKeys,
-            isRbacEnabled: systemFeatures.rbac_enabled,
-          })
+        onSuccess: (app) => {
+          void (async () => {
+            if (metadata) setIsRedirecting(true)
+            try {
+              const tracking = trackCreateApp({ source: 'studio_blank', appMode: mode })
+              if (metadata) await tracking
+            } catch {
+              // Analytics must not prevent navigation after creation succeeds.
+            }
+            if (goal) setPendingCreation({ appId: app.id, prompt: goal })
+            onCreated?.()
+            getRedirection(app, push, {
+              currentUserId,
+              resourceMaintainer: app.maintainer,
+              workspacePermissionKeys,
+              isRbacEnabled: systemFeatures.rbac_enabled,
+            })
+          })()
         },
       },
     )

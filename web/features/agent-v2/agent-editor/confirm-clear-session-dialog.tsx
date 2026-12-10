@@ -74,7 +74,7 @@ export function AgentConfigureClearSessionConfirmDialog({
           <AlertDialogConfirmButton
             disabled={confirmDisabled}
             loading={isConfirming}
-            onClick={handleConfirm}
+            onClick={() => void handleConfirm()}
           >
             {tCommon(($) => $['operation.confirm'])}
           </AlertDialogConfirmButton>

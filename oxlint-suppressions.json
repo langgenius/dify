@@ -5440,9 +5440,6 @@
   "web/app/components/workflow/panel/inputs-panel.tsx": {
     "typescript/no-explicit-any": {
       "count": 4
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow/panel/version-history-panel/__tests__/index.spec.tsx": {
@@ -5539,11 +5536,6 @@
   "web/app/components/workflow/run/utils/format-log/agent/index.ts": {
     "typescript/no-explicit-any": {
       "count": 9
-    }
-  },
-  "web/app/components/workflow/run/workflow-tool-tracing.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow/selection-contextmenu.tsx": {
@@ -5724,11 +5716,6 @@
       "count": 1
     }
   },
-  "web/features/agent-v2/agent-detail/sidebar-actions.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/agent-editor/__tests__/workflow-panel.spec.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -5770,18 +5757,10 @@
   "web/features/agent-v2/agent-editor/configuration/skills/use-skill-detail.ts": {
     "react/preserve-manual-memoization": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/features/agent-v2/agent-editor/configuration/tools/provider-tool/item.tsx": {
     "typescript/no-floating-promises": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/agent-editor/confirm-clear-session-dialog.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -5806,9 +5785,6 @@
   "web/features/agent-v2/agent-editor/preview/working-directory-panel.tsx": {
     "react/preserve-manual-memoization": {
       "count": 2
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/features/agent-v2/agent-editor/roster-session.tsx": {
@@ -5829,18 +5805,8 @@
       "count": 1
     }
   },
-  "web/features/agent-v2/agent-editor/version-restore/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/features/agent-v2/agent-editor/workflow-sync.ts": {
     "react/refs": {
-      "count": 1
-    }
-  },
-  "web/features/agent-v2/build-draft-refresh.ts": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -5926,9 +5892,6 @@
   "web/features/app-creation/entry.tsx": {
     "dify/feature-boundary": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/features/app-creation/prompt-dialog/index.tsx": {
@@ -5994,16 +5957,6 @@
       "count": 1
     }
   },
-  "web/features/dify-builder/interactions/form/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/features/dify-builder/interactions/resource/index.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/features/dify-builder/model/selector.tsx": {
     "dify/prefer-react-component": {
       "count": 1
@@ -6058,11 +6011,6 @@
       "count": 1
     }
   },
-  "web/features/human-input/console/form.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/features/human-input/public/__tests__/use-form-session.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -6093,19 +6041,9 @@
       "count": 1
     }
   },
-  "web/features/new-rag/agent-access/personal-token-dialogs.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/features/new-rag/create/__tests__/page.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 2
-    }
-  },
-  "web/features/new-rag/create/page.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/features/new-rag/create/upload-queue.tsx": {
@@ -6177,9 +6115,6 @@
   },
   "web/features/new-rag/documents/results/surface.tsx": {
     "react/exhaustive-effect-dependencies": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },

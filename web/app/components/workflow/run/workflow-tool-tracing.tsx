@@ -62,7 +62,7 @@ export default function WorkflowToolTracing({
       {isError && (
         <div role="alert" className="space-y-2 px-4 py-2 text-text-destructive">
           <div>{t(($) => $['api.actionFailed'], { ns: 'common' })}</div>
-          <Button onClick={() => refetch().catch(noop)}>
+          <Button onClick={() => void refetch().catch(noop)}>
             {t(($) => $['operation.retry'], { ns: 'common' })}
           </Button>
         </div>

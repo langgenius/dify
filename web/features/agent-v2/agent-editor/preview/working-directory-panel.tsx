@@ -632,7 +632,9 @@ function AgentWorkingDirectoryContent({
           isLoading: isFileListLoading || isFileReadLoading,
           truncated: fileReadQuery.data?.truncated,
         },
-        onDownloadFile: selectedWorkingDirectoryFile ? handleDownloadFile : undefined,
+        onDownloadFile: selectedWorkingDirectoryFile
+          ? (action: AgentSkillDetailDownloadAction) => void handleDownloadFile(action)
+          : undefined,
         folderOpenState: ({ file }) => {
           const queryIndex = loadedFolderPathIndexes.get(file.id)
           const folderLoaded = queryIndex !== undefined && expandedFolders[queryIndex]?.isLoaded

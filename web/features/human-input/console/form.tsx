@@ -124,7 +124,7 @@ export default function ConsoleHumanInputForm({ formToken }: { formToken: string
         title={errorText}
         subtitle={
           !terminal && (
-            <Button onClick={() => form.refetch()} loading={form.isFetching}>
+            <Button onClick={() => void form.refetch()} loading={form.isFetching}>
               {t(($) => $['operation.retry'], { ns: 'common' })}
             </Button>
           )

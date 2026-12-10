@@ -675,7 +675,7 @@ function CreateKnowledgeSession() {
                               uploadFailures={uploadFailures}
                               uploadPhases={uploadPhases}
                               uploading={uploading || stagingCount > 0}
-                              onChange={handleUploadsChange}
+                              onChange={(nextUploads) => void handleUploadsChange(nextUploads)}
                             />
                           </StartMode>
                         </RadioGroup>

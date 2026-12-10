@@ -101,7 +101,7 @@ export function AgentDetailSidebarActions({ agent }: { agent: AgentDetailSidebar
             </MenuItem>
           )}
           {capabilities.canImportExportDSL && (
-            <MenuItem className="gap-2" disabled={isExporting} onClick={handleExport}>
+            <MenuItem className="gap-2" disabled={isExporting} onClick={() => void handleExport()}>
               <span
                 aria-hidden
                 className="i-ri-file-download-line size-4 shrink-0 text-text-tertiary"

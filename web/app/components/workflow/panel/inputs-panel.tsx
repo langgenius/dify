@@ -143,7 +143,7 @@ const InputsPanel = ({ onRun, beforeRun, preparingRun = false, disabled = false 
             workflowRunningData?.result?.status === WorkflowRunningStatus.Running
           }
           className="w-full"
-          onClick={doRun}
+          onClick={() => void doRun()}
         >
           {t(($) => $['singleRun.startRun'], { ns: 'workflow' })}
         </Button>
