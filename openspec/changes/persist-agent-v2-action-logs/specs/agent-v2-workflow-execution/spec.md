@@ -32,3 +32,10 @@ An authorized trace viewer SHALL be able to review Agent V2 tool calls in start 
 - **WHEN** a tool call belongs to a prepared tool whose provider icon is known when the run is prepared
 - **THEN** its live updates and its saved history entry include that icon as an image address or an emoji
 - **AND** calls to tools without a known icon include no icon, so the viewer can show a generic one
+
+#### Scenario: Tell the viewer when a request or response was not saved in full
+
+- **WHEN** a tool request or response exceeds the per-field limit, or the history budget cannot keep it
+- **THEN** the saved history entry marks that request or response as truncated, and the live update marks fields shortened by the per-field limit
+- **AND** a request or response removed by the history budget is saved empty rather than as a partial value, while error text may keep a readable prefix
+- **AND** a request or response saved in full carries no truncation mark

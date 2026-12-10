@@ -85,6 +85,9 @@ class WorkflowAgentToolActivityData(BaseModel):
     node_title: str
     # Absent for unlimited tools and records produced by older runtimes.
     call_limit: ToolCallLimitMetadata | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Present only when the field limit or the history budget removed content.
+    tool_input_truncated: bool = Field(default=False, exclude_if=lambda value: not value)
+    tool_output_truncated: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class WorkflowAgentToolActivityMetadata(BaseModel):
@@ -133,18 +136,26 @@ class _ToolStreamPart(BaseModel):
     metadata: JsonValue = None
 
 
+@dataclass(frozen=True)
+class _ClippedText:
+    """Field-limited text and whether the limit removed content."""
+
+    text: str
+    truncated: bool = False
+
+
 @dataclass
 class _ToolCallState:
     """Mutable per-call state; snapshots are emitted as new models."""
 
     tool_call_id: str
     tool_name: str
-    tool_input: str
+    tool_input: _ClippedText
     started_at: float
-    tool_output: str = ""
-    history_input: str | None = None
-    history_output: str | None = None
-    history_error: str | None = None
+    tool_output: _ClippedText = _ClippedText("")
+    history_input: _ClippedText | None = None
+    history_output: _ClippedText | None = None
+    history_error: _ClippedText | None = None
     status: ActivityStatus = ActivityStatus.STARTED
     error: str | None = None
     call_limit: ToolCallLimitMetadata | None = None
@@ -155,21 +166,26 @@ class _ToolCallState:
         self.elapsed_time = round(monotonic() - self.started_at, 3)
 
 
-def _bounded_text(value: JsonValue | None) -> str:
+def _clip(text: str) -> _ClippedText:
+    """Keep at most ``_TOOL_FIELD_LIMIT`` characters and record whether any were removed."""
+    return _ClippedText(text[:_TOOL_FIELD_LIMIT], len(text) > _TOOL_FIELD_LIMIT)
+
+
+def _bounded_text(value: JsonValue | None) -> _ClippedText:
     """Return a bounded display string for one JSON-safe tool field.
 
     Strings pass through; structured values are compactly JSON-serialized.
-    The result never exceeds ``_TOOL_FIELD_LIMIT`` characters.
+    The text never exceeds ``_TOOL_FIELD_LIMIT`` characters.
     """
     if value is None:
-        return ""
+        return _ClippedText("")
     if isinstance(value, str):
-        return value[:_TOOL_FIELD_LIMIT]
+        return _clip(value)
     try:
         serialized = json.dumps(value, ensure_ascii=False, default=str)
     except (TypeError, ValueError):
         serialized = str(value)
-    return serialized[:_TOOL_FIELD_LIMIT]
+    return _clip(serialized)
 
 
 def _is_secret_key(key: str) -> bool:
@@ -220,21 +236,27 @@ def _history_value(value: JsonValue, depth: int = 0) -> JsonValue:
     return value
 
 
-def _history_text(value: JsonValue) -> str:
+def _history_text(value: JsonValue) -> _ClippedText:
     """Return bounded display text with backend credentials removed from decoded fields."""
     sanitized = redact_for_agent_backend_log(_history_value(value))
-    return (sanitized if isinstance(sanitized, str) else json.dumps(sanitized, ensure_ascii=False))[:_TOOL_FIELD_LIMIT]
+    return _clip(sanitized if isinstance(sanitized, str) else json.dumps(sanitized, ensure_ascii=False))
 
 
-def _oversized_history_text(value: JsonValue | None, bounded: str) -> str | None:
+def _oversized_history_text(value: JsonValue | None, bounded: _ClippedText) -> _ClippedText | None:
     """Sanitize oversized JSON payloads before field-limit clipping turns them into invalid JSON."""
-    if value is None or len(bounded) < _TOOL_FIELD_LIMIT:
+    if value is None or not bounded.truncated:
         return None
-    if isinstance(value, (dict, list)):
-        return _history_text(value)
-    if isinstance(value, str) and len(value) > _TOOL_FIELD_LIMIT and value.lstrip().startswith(("{", "[")):
+    if isinstance(value, (dict, list)) or (isinstance(value, str) and value.lstrip().startswith(("{", "["))):
         return _history_text(value)
     return None
+
+
+def _history_field(live: _ClippedText, oversized: _ClippedText | None) -> _ClippedText:
+    """Return the persisted form of a tool field, keeping truncation from the live or history bound."""
+    if oversized is not None:
+        return oversized
+    history = _history_text(live.text)
+    return _ClippedText(history.text, history.truncated or live.truncated)
 
 
 def _json_bytes(value: object) -> int:
@@ -259,20 +281,35 @@ def _bound_history(logs: list[dict[str, Any]], limit: int) -> bool:
 
     Return whether content was omitted. Rebalance prior attempts too, so a large
     earlier result cannot crowd out a later failure. Never mutate live snapshots.
+    Errors that do not fit keep a plain-text prefix. Inputs and outputs are kept
+    whole or emptied, so no partial JSON is stored, and each emptied field is
+    marked truncated. Sizing a call reserves its markers, except for texts no
+    larger than a marker, which are always kept, so retained calls fit with them.
     """
     if _json_bytes(logs) <= limit:
         return False
 
     remaining = limit - 2  # Array brackets
-    errors: list[tuple[dict[str, Any], str, str]] = []
-    details: list[tuple[dict[str, Any], str, str]] = []
+    errors: list[tuple[dict[str, Any], str]] = []
+    details: list[tuple[dict[str, Any], str, str, bool]] = []
     index = 0
     while index < len(logs):
         log = logs[index]
         data = log["data"]
         error = log["error"]
-        input_text, output_text = data["tool_input"], data["tool_output"]
-        data["tool_input"] = data["tool_output"] = ""
+        pending: list[tuple[str, str, bool]] = []
+        for key in ("tool_input", "tool_output"):
+            text, marked = data[key], f"{key}_truncated" in data
+            data[key] = ""
+            unmarked = _json_bytes(data)
+            data[f"{key}_truncated"] = True
+            if _json_bytes(text) - 2 <= _json_bytes(data) - unmarked:
+                # Text no larger than its marker is kept whole.
+                data[key] = text
+                if not marked:
+                    data.pop(f"{key}_truncated")
+            else:
+                pending.append((key, text, marked))
         if error:
             log["error"] = ""
         cost = _json_bytes(log) + (2 if index else 0)
@@ -282,19 +319,25 @@ def _bound_history(logs: list[dict[str, Any]], limit: int) -> bool:
             remaining -= cost
             index += 1
             if error:
-                errors.append((log, "error", error))
-            if input_text:
-                details.append((data, "tool_input", input_text))
-            if output_text:
-                details.append((data, "tool_output", output_text))
+                errors.append((log, error))
+            details.extend((data, key, text, marked) for key, text, marked in pending)
 
-    for fields in (errors, details):
-        # Short fields can fit in full. Share the remaining bytes among larger fields.
-        fields.sort(key=lambda field: _json_bytes(field[2]))
-        for index, (target, key, text) in enumerate(fields):
-            share = remaining // (len(fields) - index)
-            target[key] = text if _json_bytes(text) - 2 <= share else _fit_text(text, share)
-            remaining -= _json_bytes(target[key]) - 2
+    # Short fields can fit in full. Share the remaining bytes among larger fields.
+    errors.sort(key=lambda field: _json_bytes(field[1]))
+    for index, (log, error) in enumerate(errors):
+        share = remaining // (len(errors) - index)
+        log["error"] = error if _json_bytes(error) - 2 <= share else _fit_text(error, share)
+        remaining -= _json_bytes(log["error"]) - 2
+    details.sort(key=lambda field: _json_bytes(field[2]))
+    for index, (data, key, text, truncated) in enumerate(details):
+        share = remaining // (len(details) - index)
+        if _json_bytes(text) - 2 <= share:
+            data[key] = text
+            remaining -= _json_bytes(text) - 2
+            if not truncated:
+                reserved = _json_bytes(data)
+                data.pop(f"{key}_truncated")
+                remaining += reserved - _json_bytes(data)
     return True
 
 
@@ -387,7 +430,7 @@ class WorkflowAgentToolActivityProjector:
         fill usage for a call without a return; they are marked ``unconfirmed``
         and never imply that its external execution succeeded or even began.
         """
-        bounded_error = _bounded_text(error) or None
+        bounded_error = _bounded_text(error).text or None
         activities: list[WorkflowAgentToolActivity] = []
         for (run_id, _tool_call_id), state in self._calls.items():
             if state.status in {ActivityStatus.STARTED, ActivityStatus.RUNNING}:
@@ -416,17 +459,20 @@ class WorkflowAgentToolActivityProjector:
             metadata["action_logs_truncated"] = True
         for (run_id, _), state in islice(self._calls.items(), min(slots, len(self._calls))):
             activity = self._snapshot(run_id, state)
-            data = activity.data.model_dump(mode="json")
-            data["tool_input"] = (
-                state.history_input if state.history_input is not None else _history_text(state.tool_input)
-            )
-            data["tool_output"] = (
-                state.history_output if state.history_output is not None else _history_text(state.tool_output)
-            )
+            history_input = _history_field(state.tool_input, state.history_input)
+            history_output = _history_field(state.tool_output, state.history_output)
+            data = activity.data.model_copy(
+                update={
+                    "tool_input": history_input.text,
+                    "tool_input_truncated": history_input.truncated,
+                    "tool_output": history_output.text,
+                    "tool_output_truncated": history_output.truncated,
+                }
+            ).model_dump(mode="json")
             error_text = (
-                state.history_error
+                state.history_error.text
                 if state.history_error is not None
-                else (_history_text(state.error) if state.error else None)
+                else (_history_text(state.error).text if state.error else None)
             )
             action = {
                 "message_id": activity.id,
@@ -558,7 +604,7 @@ class WorkflowAgentToolActivityProjector:
             state = _ToolCallState(
                 tool_call_id=part.tool_call_id,
                 tool_name=part.tool_name,
-                tool_input="",
+                tool_input=_ClippedText(""),
                 started_at=monotonic(),
             )
             self._calls[key] = state
@@ -569,7 +615,7 @@ class WorkflowAgentToolActivityProjector:
         if is_retry:
             bounded_error = _bounded_text(part.content)
             state.status = ActivityStatus.FAILED
-            state.error = bounded_error or None
+            state.error = bounded_error.text or None
             state.history_error = _oversized_history_text(part.content, bounded_error) if state.error else None
         else:
             output = _bounded_text(part.content)
@@ -588,7 +634,7 @@ class WorkflowAgentToolActivityProjector:
                 part.metadata, has_quota=state.call_limit is not None
             ):
                 state.status = ActivityStatus.FAILED
-                state.error = output or None
+                state.error = output.text or None
                 state.history_error = history_output if state.error else None
             else:
                 state.status = ActivityStatus.SUCCEEDED
@@ -607,10 +653,12 @@ class WorkflowAgentToolActivityProjector:
             data=WorkflowAgentToolActivityData(
                 tool_call_id=state.tool_call_id,
                 tool_name=state.tool_name,
-                tool_input=state.tool_input,
-                tool_output=state.tool_output,
+                tool_input=state.tool_input.text,
+                tool_output=state.tool_output.text,
                 node_title=self._node_title,
                 call_limit=state.call_limit,
+                tool_input_truncated=state.tool_input.truncated,
+                tool_output_truncated=state.tool_output.truncated,
             ),
             metadata=WorkflowAgentToolActivityMetadata(
                 icon=self._tool_icons.get(state.tool_name),

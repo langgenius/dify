@@ -10,6 +10,8 @@ Record per-call duration as `metadata.elapsed_time`, in seconds rounded to milli
 
 Record `metadata.icon` in the same shape as the Tool node icon: a console URL string for plugin and built-in providers, or an emoji object for API, workflow and MCP providers. The icon is derived while preparing tool layers from the runtime already resolved for the label, keyed by exposed tool name, so no extra provider query runs per call. Icons stored only as uploaded files are omitted because their signed URLs expire before history is reopened.
 
+Mark cut details with `data.tool_input_truncated` and `data.tool_output_truncated`, written only when true. The 16K field limit keeps its prefix and sets the marker, both live and in history, including when sanitized JSON grows past the limit. The history budget keeps an input or output whole or empties it and sets the marker, because a byte-cut JSON prefix cannot be rendered as JSON; errors are plain text and keep a prefix. Sizing a call reserves its markers so retained calls fit the byte limit with them; text no larger than its marker is always kept, so a marker never costs a call its place. Icons and durations are part of the measured summaries.
+
 ## Risks and trade-offs
 
 Free text can contain unrecognized secrets. Restrict history to existing trace permissions and redact known credential patterns. Very small budgets may omit entire calls. Lowering a limit affects new executions only.

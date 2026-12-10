@@ -1150,3 +1150,140 @@ def test_prepared_icons_appear_on_every_snapshot_and_in_history() -> None:
         {"background": "#FFEAD5", "content": "🔍"},
     ]
     assert "icon" not in logs[2]["metadata"]
+
+
+@pytest.mark.parametrize(
+    ("args", "content", "input_truncated", "output_truncated"),
+    [
+        pytest.param({"q": "x"}, "x" * _TOOL_FIELD_LIMIT, False, False, id="at-limit"),
+        pytest.param({"q": "x" * _TOOL_FIELD_LIMIT}, "y" * (_TOOL_FIELD_LIMIT + 1), True, True, id="over-limit"),
+        pytest.param({"q": "x"}, json.dumps({"rows": ["y" * _TOOL_FIELD_LIMIT]}), False, True, id="oversized-json"),
+    ],
+)
+def test_field_limit_marks_truncated_fields_live_and_in_history(
+    args: dict[str, object], content: str, input_truncated: bool, output_truncated: bool
+) -> None:
+    """Only fields the 16K limit actually shortened carry a marker; complete fields carry none."""
+    projector = _projector()
+    (running,) = projector.handle(_tool_call("a", args=args))
+    (finished,) = projector.handle(_tool_result("a", content=content))
+    live = finished.data.model_dump(mode="json")
+    assert running.data.tool_input_truncated is input_truncated
+    assert live.get("tool_input_truncated", False) is input_truncated
+    assert live.get("tool_output_truncated", False) is output_truncated
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    assert action["data"].get("tool_input_truncated", False) is input_truncated
+    assert action["data"].get("tool_output_truncated", False) is output_truncated
+    assert len(action["data"]["tool_output"]) <= _TOOL_FIELD_LIMIT
+    if not output_truncated:
+        assert "tool_output_truncated" not in action["data"]
+        assert action["data"]["tool_output"] == content
+
+
+def test_history_marks_output_that_grows_past_the_field_limit_after_redaction() -> None:
+    """Compact JSON within the live limit can exceed it once sanitized and re-serialized."""
+    content = json.dumps({"items": ["v"] * (_TOOL_FIELD_LIMIT // 5)}, separators=(",", ":"))
+    assert len(content) <= _TOOL_FIELD_LIMIT
+    projector = _projector()
+    (finished,) = projector.handle(_tool_result("a", content=content))
+    assert finished.data.tool_output_truncated is False
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    assert action["data"]["tool_output_truncated"] is True
+    assert len(action["data"]["tool_output"]) == _TOOL_FIELD_LIMIT
+
+
+def test_budget_empties_unfit_inputs_and_outputs_and_marks_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Budget-cut details become empty with a marker, and markers count toward the limit."""
+    monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_BYTES", 2048)
+    _clock(monkeypatch, 0.0, 1.5, 2.0, 2.25, 3.0, 3.0)
+    projector = WorkflowAgentToolActivityProjector(
+        node_id="agent-node",
+        node_execution_id="exec-1",
+        node_title="Research agent",
+        tool_icons={"shell_run": {"background": "#FFEAD5", "content": "🐚"}},
+    )
+    projector.handle(_tool_call("ok", args={"q": "small"}))
+    projector.handle(_tool_result("ok", content=json.dumps({"rows": ["r" * 50] * 40})))
+    projector.handle(_tool_call("bad", args={"q": "i" * 3000}))
+    projector.handle(_retry_result("bad", content="E" * 100))
+    projector.handle(_tool_result("skipped", metadata=_not_executed_metadata()))
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    ok, bad, skipped = logs
+
+    assert metadata["action_logs_truncated"] is True
+    assert len(json.dumps([ok, bad, skipped], ensure_ascii=False).encode()) <= 2048
+    assert all("elapsed_time" in log["metadata"] and "icon" in log["metadata"] for log in (ok, bad, skipped))
+    assert ok["data"]["tool_input"] == '{"q": "small"}'
+    assert "tool_input_truncated" not in ok["data"]
+    assert (ok["data"]["tool_output"], ok["data"]["tool_output_truncated"]) == ("", True)
+    assert (bad["data"]["tool_input"], bad["data"]["tool_input_truncated"]) == ("", True)
+    assert bad["status"] == "failed"
+    assert bad["error"] == "E" * 100
+    assert "tool_output_truncated" not in bad["data"]
+    assert skipped["status"] == "not_executed"
+    assert skipped["data"]["tool_output"] == "file.txt"
+    assert "tool_output_truncated" not in skipped["data"]
+
+
+def test_budget_markers_survive_rebalancing_across_attempts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A retry can push an earlier full output out; the earlier call then records the cut."""
+    monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_BYTES", 1200)
+    metadata: dict[str, object] = {"attempt": 0}
+    first = _projector()
+    first.handle(_tool_result("a", content="a" * 400))
+    first.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (saved,) = logs
+    assert saved["data"]["tool_output"] == "a" * 400
+    assert "tool_output_truncated" not in saved["data"]
+
+    metadata["attempt"] = 1
+    second = _projector()
+    second.handle(_tool_result("b", run_id="retry", content="b" * 400))
+    second.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    earlier, retry = logs
+    assert [earlier["metadata"]["attempt"], retry["metadata"]["attempt"]] == [0, 1]
+    assert (earlier["data"]["tool_output"], earlier["data"]["tool_output_truncated"]) == ("", True)
+    assert retry["data"]["tool_output"] == "b" * 400
+    assert "tool_output_truncated" not in retry["data"]
+    assert metadata["action_logs_truncated"] is True
+    assert len(json.dumps([earlier, retry], ensure_ascii=False).encode()) <= 1200
+
+
+def test_budget_fits_every_limit_including_markers_icons_and_durations(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every retained call fits once markers are added, and each detail is either whole or emptied and marked."""
+    payloads = [("a", "x" * 120), ("b", "y" * 90), ("c", "z" * 60)]
+    for limit in range(200, 1600, 3):
+        monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_BYTES", limit)
+        projector = WorkflowAgentToolActivityProjector(
+            node_id="agent-node",
+            node_execution_id="exec-1",
+            node_title="Research agent",
+            tool_icons={"shell_run": "https://console.example.com/icon.svg"},
+        )
+        for call_id, text in payloads:
+            projector.handle(_tool_call(call_id, args={"q": text}))
+            projector.handle(_tool_result(call_id, content=text))
+        metadata: dict[str, object] = {}
+        projector.append_action_logs(metadata)
+        logs = metadata.get("action_logs", [])
+        assert isinstance(logs, list)
+        assert len(json.dumps(logs, ensure_ascii=False).encode()) <= limit, limit
+        for log, (_, text) in zip(logs, payloads, strict=False):
+            assert log["data"]["tool_output"] in ("", text)
+            assert log["data"].get("tool_output_truncated", False) is (log["data"]["tool_output"] == "")
+            assert log["data"].get("tool_input_truncated", False) is (log["data"]["tool_input"] == "")

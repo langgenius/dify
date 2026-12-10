@@ -49,6 +49,7 @@ from clients.agent_backend import (
     FakeAgentBackendRunClient,
     FakeAgentBackendScenario,
 )
+from configs import dify_config
 from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
 from core.app.llm.model_access import ModelRuntimeProfile
@@ -2197,3 +2198,40 @@ def test_agent_node_carries_prepared_tool_icons_into_live_events_and_history(str
     assert isinstance(completed, StreamCompletedEvent)
     (action,) = completed.node_run_result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
     assert action["metadata"]["icon"] == icon
+
+
+def test_buffered_run_history_marks_details_cut_by_the_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Structured runs emit no live activity, yet their saved calls still mark budget cuts without partial JSON."""
+
+    def run_buffered() -> StreamCompletedEvent:
+        monkeypatch.setattr(tool_activity, "monotonic", itertools.count(0.0, 0.5).__next__)
+        events = list(
+            _node(
+                declared_outputs=[{"name": "summary", "type": DeclaredOutputType.STRING}],
+                agent_backend_client=ToolActivityBackendClient(
+                    output={"text": "hello agent", "summary": "Short"}, early_start=True
+                ),
+            )._run()
+        )
+        assert not any(isinstance(event, AgentLogEvent) for event in events)
+        completed = events[-1]
+        assert isinstance(completed, StreamCompletedEvent)
+        return completed
+
+    (full,) = run_buffered().node_run_result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]["action_logs"]
+    assert "tool_input_truncated" not in full["data"]
+    assert "tool_output_truncated" not in full["data"]
+    limit = len(json.dumps([full], ensure_ascii=False).encode()) - 1
+    monkeypatch.setattr(dify_config, "AGENT_V2_ACTION_LOG_MAX_BYTES", limit)
+
+    agent_log = run_buffered().node_run_result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]
+    (cut,) = agent_log["action_logs"]
+
+    assert agent_log["action_logs_truncated"] is True
+    assert len(json.dumps([cut], ensure_ascii=False).encode()) <= limit
+    for key in ("tool_input", "tool_output"):
+        assert cut["data"][key] in ("", full["data"][key])
+        assert cut["data"].get(f"{key}_truncated", False) is (cut["data"][key] == "")
+    # The arguments are larger than their marker; the short output is kept whole.
+    assert (cut["data"]["tool_input"], cut["data"]["tool_input_truncated"]) == ("", True)
+    assert cut["data"]["tool_output"] == "a.txt"
