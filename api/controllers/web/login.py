@@ -25,6 +25,8 @@ from controllers.console.error import AccountBannedError
 from controllers.console.wraps import (
     decrypt_code_field,
     decrypt_password_field,
+    email_code_login_enabled,
+    email_password_login_enabled,
     model_validate,
     only_edition_enterprise,
     setup_required,
@@ -89,6 +91,7 @@ class LoginApi(Resource):
     @web_ns.expect(web_ns.models[LoginPayload.__name__])
     @setup_required
     @only_edition_enterprise
+    @email_password_login_enabled
     @web_ns.doc("web_app_login")
     @web_ns.doc(description="Authenticate user for web application access")
     @web_ns.doc(
@@ -197,6 +200,7 @@ class LogoutApi(Resource):
 class EmailCodeLoginSendEmailApi(Resource):
     @setup_required
     @only_edition_enterprise
+    @email_code_login_enabled
     @web_ns.doc("send_email_code_login")
     @web_ns.doc(description="Send email verification code for login")
     @web_ns.expect(web_ns.models[EmailCodeLoginSendPayload.__name__])
@@ -226,6 +230,7 @@ class EmailCodeLoginSendEmailApi(Resource):
 class EmailCodeLoginApi(Resource):
     @setup_required
     @only_edition_enterprise
+    @email_code_login_enabled
     @web_ns.doc("verify_email_code_login")
     @web_ns.doc(description="Verify email code and complete login")
     @web_ns.expect(web_ns.models[EmailCodeLoginVerifyPayload.__name__])

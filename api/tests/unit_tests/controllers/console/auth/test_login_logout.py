@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 from flask import Flask
+from werkzeug.exceptions import Forbidden
 
 from controllers.console import wraps
 from controllers.console.auth import login
@@ -104,6 +105,7 @@ def admit_authentication_requests(
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
     monkeypatch.setattr(wraps.SystemFeatureService, "is_email_password_login_enabled", lambda: True)
+    monkeypatch.setattr(wraps.SystemFeatureService, "is_email_code_login_enabled", lambda: True)
 
 
 @pytest.fixture
@@ -261,6 +263,40 @@ def test_email_code_login_decodes_code_and_serializes_tokens(
             ip_address="127.0.0.1",
         )
     ]
+
+
+@pytest.mark.parametrize(
+    ("path", "view", "payload"),
+    [
+        pytest.param(
+            "/email-code-login",
+            lambda: login.EmailCodeLoginSendEmailApi().post(),
+            {"email": "owner@example.com"},
+            id="send",
+        ),
+        pytest.param(
+            "/email-code-login/validity",
+            lambda: login.EmailCodeLoginApi().post(),
+            {"email": "owner@example.com", "code": _encode("123456"), "token": TEST_TOKEN},
+            id="verify",
+        ),
+    ],
+)
+def test_email_code_endpoints_reject_when_email_code_login_disabled(
+    app: Flask,
+    service: FakeAuthenticationService,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    view: Callable[[], object],
+    payload: dict[str, str],
+) -> None:
+    monkeypatch.setattr(wraps.SystemFeatureService, "is_email_code_login_enabled", lambda: False)
+
+    with app.test_request_context(path, method="POST", json=payload), pytest.raises(Forbidden):
+        view()
+
+    assert service.email_code_send_commands == []
+    assert service.email_code_login_commands == []
 
 
 def test_logout_uses_optional_current_account(

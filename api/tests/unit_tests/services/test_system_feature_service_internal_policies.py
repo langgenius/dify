@@ -126,3 +126,36 @@ def test_license_status_ignores_unrelated_malformed_quota_fields(
     )
 
     assert SystemFeatureService.get_license_status() == LicenseStatus.ACTIVE
+
+
+@pytest.mark.parametrize(
+    ("enterprise_info", "expected"),
+    [
+        pytest.param({"EnableEmailCodeLogin": False}, False, id="enterprise-disables"),
+        pytest.param({"EnableEmailCodeLogin": True}, True, id="enterprise-enables"),
+        pytest.param({}, True, id="enterprise-silent-keeps-config"),
+    ],
+)
+def test_email_code_login_policy_uses_enterprise_override(
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+    enterprise_info: dict[str, bool],
+    expected: bool,
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE, ENABLE_EMAIL_CODE_LOGIN=True)
+    monkeypatch.setattr("services.system_feature_service.EnterpriseService.get_info", lambda: enterprise_info)
+
+    assert SystemFeatureService.is_email_code_login_enabled() is expected
+
+
+@pytest.mark.parametrize("configured", [True, False])
+def test_email_code_login_policy_outside_enterprise_uses_config_only(
+    monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None], configured: bool
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, ENABLE_EMAIL_CODE_LOGIN=configured)
+    monkeypatch.setattr(
+        "services.system_feature_service.EnterpriseService.get_info",
+        lambda: (_ for _ in ()).throw(AssertionError("enterprise API should not be called")),
+    )
+
+    assert SystemFeatureService.is_email_code_login_enabled() is configured
