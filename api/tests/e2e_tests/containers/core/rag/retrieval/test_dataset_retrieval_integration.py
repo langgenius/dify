@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from graphon.model_runtime.entities.llm_entities import LLMUsage
+from models.account import Account
 from models.dataset import Dataset, Document
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus
 from repositories.knowledge.external_repository import SQLAlchemyExternalKnowledgeRepository
@@ -509,10 +510,10 @@ class TestGetAvailableDatasetsIntegration:
 
 class TestListExistingDatasetIdsIntegration:
     def test_keeps_tenant_datasets_and_drops_deleted_foreign_and_malformed_ids(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
+        self, db_session_with_containers: Session, mock_external_service_dependencies: object
+    ) -> None:
         fake = Faker()
-        tenants = []
+        accounts_by_tenant: list[tuple[Account, str]] = []
         for _ in range(2):
             account = account_fixtures.create_account(
                 email=fake.email(),
@@ -522,17 +523,19 @@ class TestListExistingDatasetIdsIntegration:
                 session=db_session_with_containers,
             )
             account_fixtures.create_owner_workspace(account, name=fake.company(), session=db_session_with_containers)
-            tenants.append((account, account.current_tenant))
+            tenant_id = account.current_tenant_id
+            assert tenant_id is not None
+            accounts_by_tenant.append((account, tenant_id))
         datasets = [
             Dataset(
                 id=str(uuid.uuid4()),
-                tenant_id=tenant.id,
+                tenant_id=tenant_id,
                 name=fake.company(),
                 provider="dify",
                 data_source_type=DataSourceType.UPLOAD_FILE,
                 created_by=account.id,
             )
-            for account, tenant in tenants
+            for account, tenant_id in accounts_by_tenant
         ]
         db_session_with_containers.add_all(datasets)
         db_session_with_containers.commit()
