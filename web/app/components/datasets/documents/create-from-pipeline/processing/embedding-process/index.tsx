@@ -26,6 +26,7 @@ import { invalidateQueryKeys } from '@/service/query-invalidation'
 import RuleDetail from './rule-detail'
 
 const EMPTY_STATUS_LIST: DocumentStatusResponse[] = []
+const EMPTY_DOCUMENTS: PipelineDocument[] = []
 
 const isNotionPageIcon = (value: unknown): value is DataSourceNotionPage['page_icon'] =>
   typeof value === 'object' && value !== null && 'type' in value
@@ -41,7 +42,7 @@ type EmbeddingProcessProps = {
 const EmbeddingProcess = ({
   datasetId,
   batchId,
-  documents = [],
+  documents = EMPTY_DOCUMENTS,
   indexingType,
   retrievalMethod,
 }: EmbeddingProcessProps) => {

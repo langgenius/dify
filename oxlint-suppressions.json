@@ -1599,9 +1599,6 @@
   "web/app/components/base/prompt-editor/plugins/context-block/component.tsx": {
     "react/hooks": {
       "count": 1
-    },
-    "react/no-object-type-as-default-prop": {
-      "count": 1
     }
   },
   "web/app/components/base/prompt-editor/plugins/context-block/context-block-replacement-block.tsx": {
@@ -2117,9 +2114,6 @@
     }
   },
   "web/app/components/datasets/documents/create-from-pipeline/processing/embedding-process/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -3907,9 +3901,6 @@
   },
   "web/app/components/workflow/block-selector/blocks.tsx": {
     "dify/feature-boundary": {
-      "count": 1
-    },
-    "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },

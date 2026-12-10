@@ -23,6 +23,8 @@ import { useBlocks } from './hooks'
 import { HumanInputMigrationItem } from './human-input-migration-item'
 import { BlockSelectorPreviewCardContent } from './preview-card'
 
+const EMPTY_AVAILABLE_BLOCK_TYPES: BlockEnum[] = []
+
 type BlocksProps = {
   searchText: string
   onSelect: OnSelectBlock
@@ -33,7 +35,7 @@ type BlocksProps = {
 const Blocks = ({
   searchText,
   onSelect,
-  availableBlocksTypes = [],
+  availableBlocksTypes = EMPTY_AVAILABLE_BLOCK_TYPES,
   blocks: blocksFromProps,
 }: BlocksProps) => {
   const { t } = useTranslation(['workflow', 'workflowLogic', 'navigation'])

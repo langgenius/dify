@@ -8,6 +8,8 @@ import { UPDATE_DATASETS_EVENT_EMITTER } from '../../constants'
 import { useSelectOrDelete, useTrigger } from '../../hooks'
 import { DELETE_CONTEXT_BLOCK_COMMAND } from './commands'
 
+const EMPTY_DATASETS: Dataset[] = []
+
 type ContextBlockComponentProps = {
   nodeKey: string
   datasets?: Dataset[]
@@ -17,7 +19,7 @@ type ContextBlockComponentProps = {
 
 const ContextBlockComponent = ({
   nodeKey,
-  datasets = [],
+  datasets = EMPTY_DATASETS,
   onAddContext,
   canNotAddContext,
 }: ContextBlockComponentProps) => {
