@@ -1,9 +1,9 @@
-import type { Ref } from 'react'
+import type { ComponentProps, Ref } from 'react'
 import type { FileEntity } from '../types'
 import type { FileUpload } from '@/app/components/base/features/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useCallback, useImperativeHandle } from 'react'
+import { useImperativeHandle } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TransferMethod } from '@/types/app'
 import FileFromLinkOrLocal from '../file-from-link-or-local'
@@ -17,6 +17,62 @@ type Option = {
   value: string
   label: string
   icon: React.JSX.Element
+}
+type UploadTriggerProps = ComponentProps<'button'> & {
+  option: Option
+  fileConfig: FileUpload
+  disabled: boolean
+}
+const UploadTrigger = ({ option, fileConfig, disabled, ...props }: UploadTriggerProps) => {
+  return (
+    <Button
+      {...props}
+      variant="tertiary"
+      className={cn(
+        'relative w-full min-w-0',
+        'data-popup-open:bg-components-button-tertiary-bg-hover',
+      )}
+      disabled={disabled}
+    >
+      <span className="shrink-0">{option.icon}</span>
+      <span className="min-w-0 truncate">{option.label}</span>
+      {option.value === TransferMethod.local_file && <FileInput fileConfig={fileConfig} />}
+    </Button>
+  )
+}
+type UploadOptionProps = {
+  option: Option
+  fileConfig: FileUpload
+  disabled: boolean
+}
+const UploadOption = ({ option, fileConfig, disabled }: UploadOptionProps) => {
+  if (
+    option.value === TransferMethod.local_file &&
+    fileConfig?.allowed_file_upload_methods?.includes(TransferMethod.local_file)
+  ) {
+    return (
+      <div key={option.value} className="min-w-0 flex-1">
+        <UploadTrigger option={option} fileConfig={fileConfig} disabled={disabled} />
+      </div>
+    )
+  }
+
+  if (
+    option.value === TransferMethod.remote_url &&
+    fileConfig?.allowed_file_upload_methods?.includes(TransferMethod.remote_url)
+  ) {
+    return (
+      <div key={option.value} className="min-w-0 flex-1">
+        <FileFromLinkOrLocal
+          showFromLocal={false}
+          trigger={<UploadTrigger option={option} fileConfig={fileConfig} disabled={disabled} />}
+          fileConfig={fileConfig}
+        />
+      </div>
+    )
+  }
+
+  return null
 }
 export type FileUploaderInAttachmentRef = {
   clear: () => void
@@ -47,60 +103,22 @@ const FileUploaderInAttachment = ({
       icon: <span aria-hidden="true" className="i-ri-link size-4" />,
     },
   ]
-
-  const renderButton = useCallback(
-    (option: Option) => {
-      return (
-        <Button
-          variant="tertiary"
-          className={cn(
-            'relative w-full min-w-0',
-            'data-popup-open:bg-components-button-tertiary-bg-hover',
-          )}
-          disabled={!!(fileConfig.number_limits && files.length >= fileConfig.number_limits)}
-        >
-          <span className="shrink-0">{option.icon}</span>
-          <span className="min-w-0 truncate">{option.label}</span>
-          {option.value === TransferMethod.local_file && <FileInput fileConfig={fileConfig} />}
-        </Button>
-      )
-    },
-    [fileConfig, files.length],
-  )
-  const renderOption = useCallback(
-    (option: Option) => {
-      if (
-        option.value === TransferMethod.local_file &&
-        fileConfig?.allowed_file_upload_methods?.includes(TransferMethod.local_file)
-      ) {
-        return (
-          <div key={option.value} className="min-w-0 flex-1">
-            {renderButton(option)}
-          </div>
-        )
-      }
-
-      if (
-        option.value === TransferMethod.remote_url &&
-        fileConfig?.allowed_file_upload_methods?.includes(TransferMethod.remote_url)
-      ) {
-        return (
-          <div key={option.value} className="min-w-0 flex-1">
-            <FileFromLinkOrLocal
-              showFromLocal={false}
-              trigger={renderButton(option)}
-              fileConfig={fileConfig}
-            />
-          </div>
-        )
-      }
-    },
-    [renderButton, fileConfig],
-  )
+  const isUploadDisabled = !!(fileConfig.number_limits && files.length >= fileConfig.number_limits)
 
   return (
     <div>
-      {!isDisabled && <div className="flex items-center gap-1">{options.map(renderOption)}</div>}
+      {!isDisabled && (
+        <div className="flex items-center gap-1">
+          {options.map((option) => (
+            <UploadOption
+              key={option.value}
+              option={option}
+              fileConfig={fileConfig}
+              disabled={isUploadDisabled}
+            />
+          ))}
+        </div>
+      )}
       <div className="mt-1 space-y-1">
         {files.map((file) => (
           <FileItem

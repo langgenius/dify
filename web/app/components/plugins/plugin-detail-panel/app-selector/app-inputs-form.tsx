@@ -21,11 +21,114 @@ const toAppInputFile = (file: FileEntity): FileEntity => {
   return persistedFile
 }
 
+type AppInputs = Record<string, any>
+
+type AppInputFieldProps = {
+  form: any
+  labelId: string
+  inputs: AppInputs
+  onFormChange: (variable: string, value: any) => void
+}
+const AppInputField = ({ form, labelId, inputs, onFormChange }: AppInputFieldProps) => {
+  const { label, variable, options } = form
+  if (form.type === InputVarType.textInput) {
+    return (
+      <Input
+        aria-labelledby={labelId}
+        value={inputs[variable] || ''}
+        onValueChange={(value) => onFormChange(variable, value)}
+        placeholder={label}
+      />
+    )
+  }
+  if (form.type === InputVarType.number) {
+    return (
+      <Input
+        aria-labelledby={labelId}
+        type="number"
+        value={inputs[variable] || ''}
+        onValueChange={(value) => onFormChange(variable, value)}
+        placeholder={label}
+      />
+    )
+  }
+  if (form.type === InputVarType.paragraph) {
+    return (
+      <Textarea
+        aria-labelledby={labelId}
+        value={inputs[variable] || ''}
+        onValueChange={(value) => onFormChange(variable, value)}
+        placeholder={label}
+      />
+    )
+  }
+  if (form.type === InputVarType.select) {
+    const selectOptions: Array<{ value: string; name: string }> = options.map((option: string) => ({
+      value: option,
+      name: option,
+    }))
+    const selectedOption =
+      selectOptions.find((option) => option.value === (inputs[variable] || '')) ?? null
+
+    return (
+      <Select
+        value={selectedOption?.value ?? null}
+        onValueChange={(value) => value && onFormChange(variable, value)}
+      >
+        <SelectTrigger aria-labelledby={labelId} className="w-full">
+          {selectedOption?.name ?? label}
+        </SelectTrigger>
+        <SelectContent>
+          {selectOptions.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              <SelectItemText>{option.name}</SelectItemText>
+              <SelectItemIndicator />
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    )
+  }
+  if (form.type === InputVarType.singleFile) {
+    return (
+      <FileUploaderInAttachmentWrapper
+        value={inputs[variable] ? [inputs[variable]] : []}
+        onChange={(files) =>
+          onFormChange(variable, files[0] ? toAppInputFile(files[0]) : undefined)
+        }
+        fileConfig={{
+          allowed_file_types: form.allowed_file_types,
+          allowed_file_extensions: form.allowed_file_extensions,
+          allowed_file_upload_methods: form.allowed_file_upload_methods,
+          number_limits: 1,
+          fileUploadConfig: form.fileUploadConfig,
+        }}
+      />
+    )
+  }
+  if (form.type === InputVarType.multiFiles) {
+    return (
+      <FileUploaderInAttachmentWrapper
+        value={inputs[variable]}
+        onChange={(files) => onFormChange(variable, files.map(toAppInputFile))}
+        fileConfig={{
+          allowed_file_types: form.allowed_file_types,
+          allowed_file_extensions: form.allowed_file_extensions,
+          allowed_file_upload_methods: form.allowed_file_upload_methods,
+          number_limits: form.max_length,
+          fileUploadConfig: form.fileUploadConfig,
+        }}
+      />
+    )
+  }
+  return null
+}
+
 type Props = {
   inputsForms: any[]
-  inputs: Record<string, any>
+  inputs: AppInputs
   inputsRef: any
-  onFormChange: (value: Record<string, any>) => void
+  onFormChange: (value: AppInputs) => void
 }
 const AppInputsForm = ({ inputsForms, inputs, inputsRef, onFormChange }: Props) => {
   const { t } = useTranslation(['workflow'])
@@ -40,99 +143,6 @@ const AppInputsForm = ({ inputsForms, inputs, inputsRef, onFormChange }: Props) 
     },
     [onFormChange, inputsRef],
   )
-
-  const renderField = (form: any, labelId: string) => {
-    const { label, variable, options } = form
-    if (form.type === InputVarType.textInput) {
-      return (
-        <Input
-          aria-labelledby={labelId}
-          value={inputs[variable] || ''}
-          onValueChange={(value) => handleFormChange(variable, value)}
-          placeholder={label}
-        />
-      )
-    }
-    if (form.type === InputVarType.number) {
-      return (
-        <Input
-          aria-labelledby={labelId}
-          type="number"
-          value={inputs[variable] || ''}
-          onValueChange={(value) => handleFormChange(variable, value)}
-          placeholder={label}
-        />
-      )
-    }
-    if (form.type === InputVarType.paragraph) {
-      return (
-        <Textarea
-          aria-labelledby={labelId}
-          value={inputs[variable] || ''}
-          onValueChange={(value) => handleFormChange(variable, value)}
-          placeholder={label}
-        />
-      )
-    }
-    if (form.type === InputVarType.select) {
-      const selectOptions: Array<{ value: string; name: string }> = options.map(
-        (option: string) => ({ value: option, name: option }),
-      )
-      const selectedOption =
-        selectOptions.find((option) => option.value === (inputs[variable] || '')) ?? null
-
-      return (
-        <Select
-          value={selectedOption?.value ?? null}
-          onValueChange={(value) => value && handleFormChange(variable, value)}
-        >
-          <SelectTrigger aria-labelledby={labelId} className="w-full">
-            {selectedOption?.name ?? label}
-          </SelectTrigger>
-          <SelectContent>
-            {selectOptions.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                <SelectItemText>{option.name}</SelectItemText>
-                <SelectItemIndicator />
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )
-    }
-    if (form.type === InputVarType.singleFile) {
-      return (
-        <FileUploaderInAttachmentWrapper
-          value={inputs[variable] ? [inputs[variable]] : []}
-          onChange={(files) =>
-            handleFormChange(variable, files[0] ? toAppInputFile(files[0]) : undefined)
-          }
-          fileConfig={{
-            allowed_file_types: form.allowed_file_types,
-            allowed_file_extensions: form.allowed_file_extensions,
-            allowed_file_upload_methods: form.allowed_file_upload_methods,
-            number_limits: 1,
-            fileUploadConfig: form.fileUploadConfig,
-          }}
-        />
-      )
-    }
-    if (form.type === InputVarType.multiFiles) {
-      return (
-        <FileUploaderInAttachmentWrapper
-          value={inputs[variable]}
-          onChange={(files) => handleFormChange(variable, files.map(toAppInputFile))}
-          fileConfig={{
-            allowed_file_types: form.allowed_file_types,
-            allowed_file_extensions: form.allowed_file_extensions,
-            allowed_file_upload_methods: form.allowed_file_upload_methods,
-            number_limits: form.max_length,
-            fileUploadConfig: form.fileUploadConfig,
-          }}
-        />
-      )
-    }
-  }
 
   if (!inputsForms.length) return null
 
@@ -153,7 +163,12 @@ const AppInputsForm = ({ inputsForms, inputs, inputsRef, onFormChange }: Props) 
                 </span>
               )}
             </div>
-            {renderField(form, labelId)}
+            <AppInputField
+              form={form}
+              labelId={labelId}
+              inputs={inputs}
+              onFormChange={handleFormChange}
+            />
           </div>
         )
       })}
