@@ -171,7 +171,7 @@ export function useAgentConfigureSessionController({
       }
 
       modeRef.current = 'preview'
-      onModeChange('preview')
+      void onModeChange('preview')
       return true
     },
     [onModeChange, rotateBuildCallbackGeneration, waitForPendingBuildDraftPreparation],
@@ -245,7 +245,7 @@ export function useAgentConfigureSessionController({
         rotateBuildCallbackGeneration(true)
         registerPreviewDraftSave(savePreviewDraft())
         if (nextUsesBuildDraft) rebaseComposerDraft(buildDraftAgentSoulConfig)
-        onModeChange(nextMode)
+        void onModeChange(nextMode)
         return
       }
 
@@ -253,7 +253,7 @@ export function useAgentConfigureSessionController({
         rebaseComposerDraft(nextUsesBuildDraft ? buildDraftAgentSoulConfig : normalAgentSoulConfig)
       }
       modeRef.current = nextMode
-      onModeChange(nextMode)
+      void onModeChange(nextMode)
     },
     [
       buildDraftAgentSoulConfig,

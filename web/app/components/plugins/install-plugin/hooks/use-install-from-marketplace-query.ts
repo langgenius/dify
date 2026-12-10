@@ -48,7 +48,7 @@ export const useInstallFromMarketplaceQuery = ({
     if (isPermissionLoading) return
 
     if (!canInstallPlugin) {
-      setInstallState(null)
+      void setInstallState(null)
       return
     }
 
@@ -95,7 +95,7 @@ export const useInstallFromMarketplaceQuery = ({
       }
     }
 
-    loadMarketplaceInstall()
+    void loadMarketplaceInstall()
 
     return () => {
       ignore = true
@@ -113,7 +113,7 @@ export const useInstallFromMarketplaceQuery = ({
     setMarketplaceInstall(null)
     setDependencies([])
     setIsShowInstallFromMarketplace(false)
-    setInstallState(null)
+    void setInstallState(null)
   }
 
   return {

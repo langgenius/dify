@@ -1165,9 +1165,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 14
-    },
-    "typescript/no-floating-promises": {
-      "count": 3
     }
   },
   "web/app/components/base/chat/embedded-chatbot/index.tsx": {
@@ -2280,11 +2277,6 @@
       "count": 3
     }
   },
-  "web/app/components/datasets/documents/hooks/use-document-list-query-state.ts": {
-    "typescript/no-floating-promises": {
-      "count": 3
-    }
-  },
   "web/app/components/datasets/documents/hooks/use-documents-page-state.ts": {
     "eslint-react/use-state": {
       "count": 1
@@ -2588,9 +2580,6 @@
   "web/app/components/header/account-setting/data-source-page-new/card.tsx": {
     "react/immutability": {
       "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 3
     },
     "typescript/no-misused-promises": {
       "count": 1
@@ -2952,11 +2941,6 @@
       "count": 1
     }
   },
-  "web/app/components/plugins/install-plugin/hooks/use-install-from-marketplace-query.ts": {
-    "typescript/no-floating-promises": {
-      "count": 3
-    }
-  },
   "web/app/components/plugins/install-plugin/install-bundle/steps/install-multi.tsx": {
     "react/no-array-index-key": {
       "count": 4
@@ -3135,11 +3119,6 @@
       "count": 1
     },
     "typescript/no-misused-promises": {
-      "count": 3
-    }
-  },
-  "web/app/components/plugins/plugin-auth/workspace-auth/use-workspace-connection-operations.ts": {
-    "typescript/no-floating-promises": {
       "count": 3
     }
   },
@@ -3827,7 +3806,7 @@
   },
   "web/app/components/workflow-app/hooks/use-workflow-run.ts": {
     "typescript/no-floating-promises": {
-      "count": 3
+      "count": 1
     },
     "typescript/no-misused-promises": {
       "count": 6
@@ -4164,11 +4143,6 @@
   "web/app/components/workflow/hooks/use-edge-accessible-label.ts": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/hooks/use-edges-interactions.ts": {
-    "typescript/no-floating-promises": {
-      "count": 3
     }
   },
   "web/app/components/workflow/hooks/use-fetch-workflow-inspect-vars.ts": {
@@ -5828,11 +5802,6 @@
     },
     "react/refs": {
       "count": 1
-    }
-  },
-  "web/features/agent-v2/agent-editor/use-agent-configure-session-controller.ts": {
-    "typescript/no-floating-promises": {
-      "count": 3
     }
   },
   "web/features/agent-v2/agent-editor/use-agent-configure-sync.ts": {

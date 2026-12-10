@@ -87,20 +87,20 @@ export function useDocumentListQueryState() {
       // If keyword is part of this patch (even with page reset), treat it as a search update:
       // use replace to avoid creating a history entry per input-driven change.
       if ('keyword' in patch) {
-        setQuery(patch, {
+        void setQuery(patch, {
           history: 'replace',
           limitUrlUpdates: patch.keyword === '' ? undefined : KEYWORD_URL_UPDATE_THROTTLE,
         })
         return
       }
 
-      setQuery(patch, { history: 'push' })
+      void setQuery(patch, { history: 'push' })
     },
     [setQuery],
   )
 
   const resetQuery = useCallback(() => {
-    setQuery(null, { history: 'replace' })
+    void setQuery(null, { history: 'replace' })
   }, [setQuery])
 
   return useMemo(

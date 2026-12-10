@@ -108,7 +108,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
   useEffect(() => {
     if (isTryApp) return
     let cancelled = false
-    getProcessedSystemVariablesFromUrlParams().then(({ user_id, conversation_id }) => {
+    void getProcessedSystemVariablesFromUrlParams().then(({ user_id, conversation_id }) => {
       if (cancelled) return
       setUserId(user_id)
       setConversationId(conversation_id)
@@ -137,7 +137,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
         await changeLanguage((appInfo as AppData).site?.default_language)
       }
     }
-    setLanguageFromParams()
+    void setLanguageFromParams()
   }, [appInfo, isTryApp])
   const allowResetChat = !conversationId
   const conversationScopeId = getWebAppConversationScopeId(resolveWebAppAddress(), appId)
@@ -301,7 +301,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
   }, [inputsForms])
   useEffect(() => {
     // init inputs from url params
-    ;(async () => {
+    void (async () => {
       if (isTryApp) return
       const inputs = await getProcessedInputsFromUrlParams()
       const userVariables = await getProcessedUserVariablesFromUrlParams()

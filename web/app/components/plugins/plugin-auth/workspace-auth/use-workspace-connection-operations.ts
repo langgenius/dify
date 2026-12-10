@@ -79,7 +79,7 @@ export const useWorkspaceConnectionOperations = ({
           return { credentialId: result.id }
         return
       }
-      onUpdate()
+      void onUpdate()
     },
   }
   const canManageConnection: ConnectionActionsDataSource['canManageConnection'] = (credential) =>
@@ -94,7 +94,7 @@ export const useWorkspaceConnectionOperations = ({
       remove: async (credential) => {
         await deleteCredential.mutateAsync({ params, body: { credential_id: credential.id } })
         toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-        onUpdate()
+        void onUpdate()
       },
       edit: {
         canEdit: canManageCredential,
@@ -121,7 +121,7 @@ export const useWorkspaceConnectionOperations = ({
             toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
           } finally {
             // A rename can succeed even when setting the default connection fails.
-            onUpdate()
+            void onUpdate()
           }
         },
       },

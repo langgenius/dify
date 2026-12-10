@@ -155,7 +155,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
   const completeExternalWaitRun = useCallback(
     (run: WorkflowRunDetailResponse) => {
       void fetchInspectVars({})
-      invalidAllLastRun()
+      void invalidAllLastRun()
       invalidateRunHistory()
       const failed = run.status === 'failed' || run.status === 'stopped'
       void externalCallbacksRef.current.onCompleted?.(failed, run.error ?? undefined)
@@ -208,7 +208,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
         features,
         environmentVariables,
       })
-      doSyncWorkflowDraft()
+      void doSyncWorkflowDraft()
     }
   }, [reactflow, workflowStore, store, featuresStore, doSyncWorkflowDraft])
 

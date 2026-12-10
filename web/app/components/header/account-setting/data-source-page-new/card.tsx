@@ -104,13 +104,13 @@ const Card = ({ item, disabled, pluginDetail, onPluginUpdate }: CardProps) => {
       }
       if (action === 'delete') openConfirm(credentialItem.id)
 
-      if (action === 'setDefault') handleSetDefault(credentialItem.id)
+      if (action === 'setDefault') void handleSetDefault(credentialItem.id)
 
-      if (action === 'rename' && renamePayload) handleRename(renamePayload)
+      if (action === 'rename' && renamePayload) void handleRename(renamePayload)
 
       if (action === 'change') {
         changeCredentialIdRef.current = credentialItem.id
-        handleOAuth()
+        void handleOAuth()
       }
     },
     [openConfirm, handleEdit, handleSetDefault, handleRename, handleOAuth],

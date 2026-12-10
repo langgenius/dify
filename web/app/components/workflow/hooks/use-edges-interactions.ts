@@ -44,7 +44,7 @@ export const useEdgesInteractions = () => {
         })
       )
         workflowStore.setState({ contextMenuTarget: undefined })
-      handleSyncWorkflowDraft()
+      void handleSyncWorkflowDraft()
       saveStateToHistory(WorkflowHistoryEvent.EdgeDelete)
     },
     [collaborativeWorkflow, workflowStore, handleSyncWorkflowDraft, saveStateToHistory],
@@ -111,7 +111,7 @@ export const useEdgesInteractions = () => {
     (nodeId: string, branchId: string) => {
       if (!removeBranchEdges(nodeId, [branchId])) return
 
-      handleSyncWorkflowDraft()
+      void handleSyncWorkflowDraft()
       saveStateToHistory(WorkflowHistoryEvent.EdgeDeleteByDeleteBranch)
     },
     [removeBranchEdges, handleSyncWorkflowDraft, saveStateToHistory],
@@ -187,7 +187,7 @@ export const useEdgesInteractions = () => {
       ) {
         workflowStore.setState({ contextMenuTarget: undefined })
       }
-      handleSyncWorkflowDraft()
+      void handleSyncWorkflowDraft()
       saveStateToHistory(WorkflowHistoryEvent.EdgeSourceHandleChange)
     },
     [
