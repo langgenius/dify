@@ -16,7 +16,6 @@ from pydantic_ai.messages import (
     OutputToolCallEvent,
     PartDeltaEvent,
     PartStartEvent,
-    RetryPromptPart,
     TextPartDelta,
     ToolCallPart,
     ToolReturnPart,
@@ -814,7 +813,8 @@ def test_real_pydantic_ai_stream_events_through_adapter() -> None:
     assert projector.finish("succeeded") == []
 
 
-def test_real_retry_prompt_event_through_adapter_fails_call() -> None:
+def test_retried_tool_return_through_adapter_fails_call() -> None:
+    """A native retried result must close the call with feedback and no tool output."""
     adapter = AgentBackendRunEventAdapter()
     projector = _projector()
 
@@ -832,7 +832,9 @@ def test_real_retry_prompt_event_through_adapter_fails_call() -> None:
             run_id="run-1",
             created_at=_CREATED_AT,
             data=FunctionToolResultEvent(
-                part=RetryPromptPart(content="command must be a string", tool_name="shell_run", tool_call_id="call-7")
+                part=ToolReturnPart(
+                    content="command must be a string", tool_name="shell_run", tool_call_id="call-7", outcome="retried"
+                )
             ),
         ),
     ]
@@ -845,3 +847,4 @@ def test_real_retry_prompt_event_through_adapter_fails_call() -> None:
 
     assert [a.status for a in activities] == ["running", "failed"]
     assert activities[1].error == "command must be a string"
+    assert activities[1].data.tool_output == ""

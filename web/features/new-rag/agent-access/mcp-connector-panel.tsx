@@ -30,7 +30,7 @@ import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { consoleQuery } from '@/service/console'
 import { AgentIcon } from './agent-icon'
 import { AGENTS } from './agents'
-import { grantName, useInvalidateAgentAccess } from './grants'
+import { grantName } from './grants'
 import { knowledgeBaseSummary, useKnowledgeBaseOptions } from './knowledge-base-options'
 import {
   CreateTokenDialog,
@@ -291,10 +291,10 @@ function MyConnections({
     <table className="block w-full overflow-hidden rounded-lg border border-divider-subtle">
       <thead className="block bg-background-neutral-subtle">
         <tr className="flex h-6.5 items-center gap-3 ps-2.5 pe-2 text-[11px]/4 font-medium text-text-tertiary">
-          <th scope="col" className="min-w-0 flex-1 text-start font-medium">
+          <th scope="col" className="min-w-0 flex-1">
             {t(($) => $['agents.columnConnection'])}
           </th>
-          <th scope="col" className="w-27.5 shrink-0 text-start font-medium">
+          <th scope="col" className="w-27.5 shrink-0">
             {t(($) => $['agents.columnExpiration'])}
           </th>
           <th scope="col" className="w-13 shrink-0">
@@ -362,7 +362,6 @@ function WorkspaceSection({
   const isManager = useAtomValue(isCurrentWorkspaceManagerAtom)
   const switchLabelId = useId()
   const switchHintId = useId()
-  const invalidate = useInvalidateAgentAccess()
   const workspace = useQuery({
     ...consoleQuery.knowledgeFs.agentAccess.workspace.get.queryOptions({
       meta: { errorToast: false },
@@ -372,7 +371,6 @@ function WorkspaceSection({
   const toggle = useMutation(
     consoleQuery.knowledgeFs.agentAccess.workspace.patch.mutationOptions({
       meta: { errorToast: false },
-      onSettled: () => invalidate(),
     }),
   )
   if (!isManager) return null
@@ -456,13 +454,13 @@ function MemberConnections({
         <table className="block w-full overflow-hidden rounded-lg border border-divider-regular">
           <thead className="block bg-background-neutral-subtle">
             <tr className="flex items-center gap-2 py-1 ps-10 pe-2 system-xs-medium text-text-tertiary">
-              <th scope="col" className="min-w-0 flex-1 text-start font-medium">
+              <th scope="col" className="min-w-0 flex-1">
                 {t(($) => $['agents.columnMember'])}
               </th>
-              <th scope="col" className="w-22 shrink-0 text-start font-medium">
+              <th scope="col" className="w-22 shrink-0">
                 {t(($) => $['agents.columnClient'])}
               </th>
-              <th scope="col" className="w-28 shrink-0 text-end font-medium">
+              <th scope="col" className="w-28 shrink-0 text-end">
                 {t(($) => $['agents.columnLastUsed'])}
               </th>
               <th scope="col" className="w-6 shrink-0">

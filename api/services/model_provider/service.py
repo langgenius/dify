@@ -76,8 +76,12 @@ class ModelProviderService:
     Model Provider Service
     """
 
-    @staticmethod
-    def _get_provider_manager(tenant_id: str) -> ProviderManager:
+    def __init__(self, provider_manager: ProviderManager | None = None) -> None:
+        self._provider_manager = provider_manager
+
+    def _get_provider_manager(self, tenant_id: str) -> ProviderManager:
+        if self._provider_manager is not None:
+            return self._provider_manager
         return create_plugin_provider_manager(tenant_id=tenant_id)
 
     def get_default_model_selection(
@@ -762,7 +766,7 @@ class ModelProviderService:
 
     def remove_model(self, tenant_id: str, provider: str, model_type: str, model: str):
         """
-        remove model credentials.
+        Remove a custom model from the provider's model list, keeping its saved credentials.
 
         :param tenant_id: workspace id
         :param provider: provider name

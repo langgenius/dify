@@ -1,10 +1,12 @@
 from collections.abc import Mapping
-from typing import Any, Protocol, TypedDict
+from typing import Any, Protocol, TypedDict, runtime_checkable
 
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
+
+SUMMARY_INDEX_SERVICE_CONTEXT_KEY = "_dify_summary_index_service"
 
 
 class IndexingResultDict(TypedDict):
@@ -63,6 +65,7 @@ class IndexProcessorProtocol(Protocol):
     ) -> Preview: ...
 
 
+@runtime_checkable
 class SummaryIndexServiceProtocol(Protocol):
     def generate_and_vectorize_summary(
         self,

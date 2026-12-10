@@ -40,14 +40,17 @@ aliases, credentials, plugin package versions and repeated declarations do not
 create extra allowance; the smallest explicit limit applies to all equivalent
 declarations. Other operations and new runs have independent allowance.
 Composition is fixed for an admitted run; editing a draft affects later runs.
+Workflow node output-validation retries are part of the same logical node
+execution and share the operation allowance, even across native runs.
 
 The transport owner validates prepared arguments and atomically reserves a
 slot immediately before dispatch. Rejected arguments and denied reservations
 do not consume quota. Once dispatched, failures, timeouts and a model-initiated
 retry consume allowance. Internal HTTP retries and nested Workflow operations
-are not counted separately. Exhausted operations disappear from subsequent
-model requests, but every call already generated in a batch still reserves
-individually. Other tools and the final response remain available.
+are not counted separately. Reaching the limit does not change the tool list
+sent to the model. Further valid requests, whether in the same batch or on
+later turns, return `not_executed` without another dispatch or charge. The Agent
+can still use other tools or finish with the results it already has.
 
 Here dispatch means invoking the configured tool transport: the plugin daemon
 or the core-tools inner API. Parameter errors caught by prepared-schema/default
@@ -62,7 +65,15 @@ and runner. Checking allowance, deduplicating native call IDs and reserving a
 slot contain no await, so parallel tool tasks on the same event loop cannot
 overbook the final slot. Counters are not kept in server-lifespan Services,
 Redis quota keys or live run-record fields. Borrowing the same clients or
-restoring a session snapshot does not share allowance with a new run.
+restoring a session snapshot does not share allowance with a new run. To
+continue a logical execution explicitly, pass the previous terminal event's
+`tool_call_limits` map as `initial_tool_call_limits` on `CreateRunRequest`.
+This preserves the original limit, cumulative used count and deduplication of
+reserved call IDs; an exhausted tool remains visible and returns the usual
+structured denial. The terminal event retains inherited reservations even
+when a retry makes no calls. A conflicting configured limit fails validation.
+Omitting the field or sending an empty map starts fresh counters and preserves
+the legacy normalized request fingerprint.
 
 The scheduler closes tool admission as soon as its local owner observes a
 cancellation intent, observer failure or server shutdown. The same owner closes

@@ -24,17 +24,17 @@ import {
   FOCUS_COMMAND,
   KEY_ESCAPE_COMMAND,
 } from 'lexical'
-import * as React from 'react'
+import { useEffect, useMemo } from 'react'
 import { GeneratorType } from '@/app/components/app/configuration/config/automatic/types'
 import { VarType } from '@/app/components/workflow/types'
 import { TestLexicalComposer } from '@/test/lexical'
 import { INSERT_AGENT_OUTPUT_BLOCK_COMMAND } from '../../agent-output-block/commands'
-import { INSERT_CONTEXT_BLOCK_COMMAND } from '../../context-block'
-import { INSERT_CURRENT_BLOCK_COMMAND } from '../../current-block'
+import { INSERT_CONTEXT_BLOCK_COMMAND } from '../../context-block/commands'
+import { INSERT_CURRENT_BLOCK_COMMAND } from '../../current-block/commands'
 import { CustomTextNode } from '../../custom-text/node'
-import { INSERT_ERROR_MESSAGE_BLOCK_COMMAND } from '../../error-message-block'
-import { INSERT_LAST_RUN_BLOCK_COMMAND } from '../../last-run-block'
-import { INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '../../workflow-variable-block'
+import { INSERT_ERROR_MESSAGE_BLOCK_COMMAND } from '../../error-message-block/commands'
+import { INSERT_LAST_RUN_BLOCK_COMMAND } from '../../last-run-block/commands'
+import { INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND } from '../../workflow-variable-block/commands'
 import ComponentPicker from '../index'
 
 // Mock Range.getClientRects / getBoundingClientRect for Lexical menu positioning in JSDOM.
@@ -126,10 +126,10 @@ type Captures = {
   editor: LexicalEditor | null
 }
 
-const CaptureEditor: React.FC<{ captures: Captures }> = ({ captures }) => {
+const CaptureEditor = ({ captures }: { captures: Captures }) => {
   const [editor] = useLexicalComposerContext()
 
-  React.useEffect(() => {
+  useEffect(() => {
     captures.editor = editor
   }, [captures, editor])
 
@@ -138,18 +138,7 @@ const CaptureEditor: React.FC<{ captures: Captures }> = ({ captures }) => {
 
 const CONTENT_EDITABLE_TEST_ID = 'component-picker-ce'
 
-const MinimalEditor: React.FC<{
-  triggerString: string
-  contextBlock?: ContextBlockType
-  queryBlock?: QueryBlockType
-  variableBlock?: VariableBlockType
-  workflowVariableBlock?: WorkflowVariableBlockType
-  agentOutputBlock?: AgentOutputBlockType
-  currentBlock?: CurrentBlockType
-  errorMessageBlock?: ErrorMessageBlockType
-  lastRunBlock?: LastRunBlockType
-  captures: Captures
-}> = ({
+const MinimalEditor = ({
   triggerString,
   contextBlock,
   queryBlock,
@@ -160,8 +149,19 @@ const MinimalEditor: React.FC<{
   errorMessageBlock,
   lastRunBlock,
   captures,
+}: {
+  triggerString: string
+  contextBlock?: ContextBlockType
+  queryBlock?: QueryBlockType
+  variableBlock?: VariableBlockType
+  workflowVariableBlock?: WorkflowVariableBlockType
+  agentOutputBlock?: AgentOutputBlockType
+  currentBlock?: CurrentBlockType
+  errorMessageBlock?: ErrorMessageBlockType
+  lastRunBlock?: LastRunBlockType
+  captures: Captures
 }) => {
-  const initialConfig = React.useMemo(
+  const initialConfig = useMemo(
     () => ({
       namespace: 'component-picker-test',
       nodes: [CustomTextNode],
@@ -427,8 +427,8 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
       const row = (label as HTMLElement).parentElement?.parentElement
       expect(row).not.toBeNull()
 
-      // `ahooks/useHover` listens for native `mouseenter` / `mouseleave`. `user.hover` triggers
-      // a realistic event sequence that reliably hits those listeners in JSDOM.
+      // Hovering the row opens the nested field popover via React `onMouseEnter` / `onMouseLeave`.
+      // `user.hover` triggers a realistic event sequence that reliably hits those handlers.
       await user.hover(row as HTMLElement)
       const field = await screen.findByText(fieldName)
       fireEvent.mouseDown(field)
@@ -501,6 +501,103 @@ describe('ComponentPicker (component-picker-block/index.tsx)', () => {
     ])
     await waitFor(() => expect(readEditorText(editor)).not.toContain('/child'))
   })
+
+  it('keeps the slash query when a visible parent is not selectable and permits its supported child', async () => {
+    const captures: Captures = { editor: null }
+    const user = userEvent.setup()
+    const source = makeWorkflowVarNode('source', 'Source', [
+      makeWorkflowNodeVar('payload', VarType.object, [makeWorkflowNodeVar('name', VarType.string)]),
+      makeWorkflowNodeVar('hidden_file', VarType.file),
+    ])
+    render(
+      <MinimalEditor
+        triggerString="/"
+        workflowVariableBlock={makeWorkflowVariableBlock(
+          {
+            selectableVariables: [{ ...source, vars: source.vars.slice(0, 1) }],
+            filterVar: (_variable, selector) => selector.at(-1) === 'name',
+          },
+          [source],
+        )}
+        captures={captures}
+      />,
+    )
+    const editor = await waitForEditor(captures)
+    const dispatchSpy = vi.spyOn(editor, 'dispatchCommand')
+    await setEditorText(editor, '/', true)
+    const root = await screen.findByText('payload')
+    expect(screen.queryByText('hidden_file')).not.toBeInTheDocument()
+    await user.click(root)
+    expect(readEditorText(editor)).toBe('/')
+    expect(dispatchSpy).not.toHaveBeenCalledWith(
+      INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND,
+      expect.anything(),
+    )
+
+    await user.hover(root)
+    await user.click(await screen.findByText('name'))
+    expect(dispatchSpy).toHaveBeenCalledWith(INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND, [
+      'source',
+      'payload',
+      'name',
+    ])
+    await waitFor(() => expect(readEditorText(editor)).toBe(''))
+  })
+
+  it.each<[string, string, string[]]>([
+    ['start', 'sys.files', ['sys', 'files', 'name']],
+    ['env', 'env.PROFILE', ['env', 'PROFILE', 'name']],
+    ['conversation', 'conversation.PROFILE', ['conversation', 'PROFILE', 'name']],
+    ['rag', 'rag.PROFILE', ['rag', 'PROFILE', 'name']],
+    ['source.with.dots', 'payload', ['source.with.dots', 'payload', 'name']],
+  ])(
+    'guards and inserts the same nested selector for %s / %s',
+    async (nodeId, variableName, expectedSelector) => {
+      const captures: Captures = { editor: null }
+      const user = userEvent.setup()
+      const variable = {
+        ...makeWorkflowNodeVar(variableName, VarType.object, [
+          makeWorkflowNodeVar('name', VarType.string),
+          makeWorkflowNodeVar('blocked', VarType.number),
+        ]),
+        des: variableName,
+      }
+      const filterVar = vi.fn((_variable: Var, selector: string[]) => selector.at(-1) === 'name')
+      render(
+        <MinimalEditor
+          triggerString="/"
+          workflowVariableBlock={makeWorkflowVariableBlock({ filterVar }, [
+            makeWorkflowVarNode(nodeId, 'Source', [variable]),
+          ])}
+          captures={captures}
+        />,
+      )
+      const editor = await waitForEditor(captures)
+      const dispatchSpy = vi.spyOn(editor, 'dispatchCommand')
+      await setEditorText(editor, '/', true)
+      const root = document.querySelector(`[title="${variableName}"]`)
+      expect(root).not.toBeNull()
+      await user.hover(root as HTMLElement)
+      await user.click(await screen.findByText('blocked'))
+      expect(filterVar).toHaveBeenLastCalledWith(variable, [
+        ...expectedSelector.slice(0, -1),
+        'blocked',
+      ])
+      expect(readEditorText(editor)).toBe('/')
+      expect(dispatchSpy).not.toHaveBeenCalledWith(
+        INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND,
+        expect.anything(),
+      )
+
+      await user.click(screen.getByText('name'))
+      expect(filterVar).toHaveBeenLastCalledWith(variable, expectedSelector)
+      expect(dispatchSpy).toHaveBeenCalledWith(
+        INSERT_WORKFLOW_VARIABLE_BLOCK_COMMAND,
+        expectedSelector,
+      )
+      await waitFor(() => expect(readEditorText(editor)).toBe(''))
+    },
+  )
 
   it('filters workflow variables on the first character after slash and does not highlight context by default', async () => {
     const captures: Captures = { editor: null }

@@ -337,6 +337,15 @@ def adapt_node_config_for_graph(node_config: Mapping[str, Any] | BaseModel) -> d
 def _adapt_tool_node_data_for_graph(node_data: Mapping[str, Any]) -> dict[str, Any]:
     normalized = dict(node_data)
 
+    # The editor saves an input left in variable mode with no variable picked as "" or [].
+    # That input is unset, so drop it here like the graph drops inputs whose value is None.
+    for key in ("tool_parameters", "tool_configurations"):
+        tool_inputs = normalized.get(key)
+        if isinstance(tool_inputs, Mapping):
+            normalized[key] = {
+                name: value for name, value in tool_inputs.items() if not _is_unset_variable_tool_input(value)
+            }
+
     raw_tool_configurations = normalized.get("tool_configurations")
     if not isinstance(raw_tool_configurations, Mapping):
         return normalized
@@ -381,6 +390,12 @@ def _adapt_tool_node_data_for_graph(node_data: Mapping[str, Any]) -> dict[str, A
     normalized["tool_parameters"] = normalized_tool_parameters
     normalized["tool_configurations"] = normalized_tool_configurations
     return normalized
+
+
+def _is_unset_variable_tool_input(tool_input: Any) -> bool:
+    return (
+        isinstance(tool_input, Mapping) and tool_input.get("type") == "variable" and tool_input.get("value") in ("", [])
+    )
 
 
 def _flatten_legacy_tool_configuration_value(*, input_type: Any, input_value: Any) -> str | int | float | bool | None:

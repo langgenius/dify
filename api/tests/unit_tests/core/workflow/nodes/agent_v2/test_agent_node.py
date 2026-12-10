@@ -12,6 +12,8 @@ from dify_agent.protocol import (
     DIFY_AGENT_OUTPUT_LAYER_ID,
     CancelRunRequest,
     CancelRunResponse,
+    CreateRunRequest,
+    CreateRunResponse,
     PydanticAIStreamRunEvent,
     RunCancelledEvent,
     RunCancelledEventData,
@@ -23,7 +25,7 @@ from dify_agent.protocol import (
     RunSucceededEventData,
 )
 from dify_agent.protocol.snapshot import SessionSnapshot
-from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot, tool_call_digest
 from pydantic import JsonValue
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
@@ -45,6 +47,7 @@ from clients.agent_backend import (
     FakeAgentBackendRunClient,
     FakeAgentBackendScenario,
 )
+from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.workflow.agent_log_events import AgentLogEvent, NodeRunAgentLogEvent
@@ -99,7 +102,7 @@ from models.agent_config_entities import (
     DeclaredOutputType,
     WorkflowNodeJobConfig,
 )
-from services.agent.workspace_service import AgentWorkspaceNotFoundError
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 @pytest.fixture(autouse=True)
@@ -812,6 +815,116 @@ def test_agent_node_structured_output_type_failure_stops_the_node():
     assert result.error_type == "output_type_check_failed"
     agent_log = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]
     assert agent_log["output_failure_decision"] == "fail_node"
+
+
+@pytest.mark.parametrize(("first_used", "skip_middle"), [(2, False), (3, False), (2, True)])
+@pytest.mark.parametrize("final_status", ["succeeded", "failed", "cancelled"])
+def test_output_retry_continues_latest_snapshot_and_cumulative_limit(
+    first_used: int, skip_middle: bool, final_status: str
+) -> None:
+    identity = '["builtin","search","search"]'
+    digest = tool_call_digest(identity)
+
+    def quota(used: int) -> dict[str, ToolCallLimitSnapshot]:
+        return {
+            digest: ToolCallLimitSnapshot(
+                tool_identity=identity,
+                limit=3,
+                used=used,
+                call_ids={tool_call_digest(f"call-{ordinal}"): ordinal for ordinal in range(1, used + 1)},
+            )
+        }
+
+    retry_count = 2 if skip_middle else 1
+    snapshots = [
+        SessionSnapshot(layers={"history": {"messages": [{"attempt": attempt}]}}) for attempt in range(retry_count + 1)
+    ]
+    unsafe_value = "private-invalid-transfer-method"
+    initial_snapshot = SessionSnapshot(layers={"history": {"messages": []}})
+    store = FakeSessionStore(snapshot=initial_snapshot)
+
+    class RetryingBackendClient(FakeAgentBackendRunClient):
+        def __init__(self) -> None:
+            super().__init__()
+            self.requests: list[CreateRunRequest] = []
+
+        @override
+        def create_run(self, request: CreateRunRequest) -> CreateRunResponse:
+            self.requests.append(request)
+            return super().create_run(request)
+
+        @override
+        def _events(self, run_id: str) -> tuple[RunEvent, ...]:
+            attempt = len(self.requests) - 1
+            kwargs = {"id": "2-0", "run_id": run_id, "created_at": datetime(2026, 1, 1, tzinfo=UTC)}
+            if attempt == retry_count and final_status != "succeeded":
+                # An older/missing terminal summary must not erase initial usage.
+                if final_status == "failed":
+                    return (RunFailedEvent(**kwargs, data=RunFailedEventData(error="failed")),)
+                return (RunCancelledEvent(**kwargs, data=RunCancelledEventData(reason="cancelled")),)
+            if attempt < retry_count:
+                output = {"report": {"transfer_method": unsafe_value, "reference": "private-reference"}}
+                limits = quota(first_used) if attempt == 0 else {}
+            else:
+                output = {"report": {"transfer_method": "remote_url", "url": "https://example.com/report.pdf"}}
+                limits = quota(3)
+            return (
+                RunSucceededEvent(
+                    **kwargs,
+                    tool_call_limits=limits,
+                    data=RunSucceededEventData(output=output, session_snapshot=snapshots[attempt]),
+                ),
+            )
+
+    client = RetryingBackendClient()
+    node = _node(
+        session_store=store,
+        agent_backend_client=client,
+        declared_outputs=[
+            {
+                "name": "report",
+                "type": "file",
+                "failure_strategy": {"retry": {"enabled": True, "max_retries": retry_count}},
+            }
+        ],
+    )
+    terminal = list(node._run())[-1]
+    assert isinstance(terminal, StreamCompletedEvent)
+    result = terminal.node_run_result
+    assert len(client.requests) == retry_count + 1
+    assert client.requests[0].session_snapshot == initial_snapshot
+    assert "initial_tool_call_limits" not in client.requests[0].model_dump(mode="json")
+    for attempt, request in enumerate(client.requests[1:], start=1):
+        assert request.session_snapshot == snapshots[attempt - 1]
+        assert request.initial_tool_call_limits == quota(first_used)
+        assert request.idempotency_key == f"{client.requests[0].idempotency_key}:retry-{attempt}"
+        prompt = next(
+            layer.config["user"] for layer in request.composition.layers if layer.name == "workflow_user_prompt"
+        )
+        assert isinstance(prompt, str)
+        assert '"field": "report"' in prompt
+        assert '"expected_type": "file"' in prompt
+        assert "unsupported file transfer_method" in prompt
+        assert "existing conversation context and tool results" in prompt
+        assert "remaining limits" in prompt
+        assert unsafe_value not in prompt
+        assert "private-reference" not in prompt
+    assert result.inputs["agent_backend_request"]["idempotency_key"] == client.requests[0].idempotency_key
+    assert "initial_tool_call_limits" not in result.inputs["agent_backend_request"]
+    agent_log = result.metadata[WorkflowNodeExecutionMetadataKey.AGENT_LOG]
+    assert agent_log["attempt"] == retry_count
+    assert agent_log["agent_backend"]["tool_call_limits"] == {
+        digest: quota(3 if final_status == "succeeded" else first_used)[digest].model_dump(mode="json")
+    }
+    assert [saved for _, _, saved in store.saved] == snapshots[: retry_count + (final_status == "succeeded")]
+    assert result.status == (
+        WorkflowNodeExecutionStatus.SUCCEEDED if final_status == "succeeded" else WorkflowNodeExecutionStatus.FAILED
+    )
+    # A separate node execution may restore history, but not this node's quota.
+    next_client = PlainTextOutputBackendClient()
+    list(_node(session_store=FakeSessionStore(snapshot=snapshots[-1]), agent_backend_client=next_client)._run())
+    assert next_client.request is not None
+    assert "initial_tool_call_limits" not in next_client.request.model_dump(mode="json")
 
 
 def test_agent_node_uses_resolved_backend_binding_before_backend_invocation() -> None:
@@ -1803,10 +1916,16 @@ def test_agent_routes_initialize_through_workflow_node_factory(
     enabled, error_strategy, expected_execution_type, config_overrides
 ):
     from core.workflow.node_factory import DifyNodeFactory
+    from core.workflow.node_runtime import build_knowledge_index_files
 
     config_overrides(AGENT_BACKEND_USE_FAKE=True)
     template = _node()
-    factory = DifyNodeFactory(template.init_params, template.runtime_state)
+    factory = DifyNodeFactory(
+        template.init_params,
+        template.runtime_state,
+        knowledge_retrieval=make_knowledge_retriever(),
+        knowledge_index_files=build_knowledge_index_files(),
+    )
     node_data = template.node_data.model_dump(mode="python", by_alias=True)
     node_data.update(
         agent_output_routes={

@@ -1,5 +1,4 @@
 import type { TFunction } from 'i18next'
-import type { FC } from 'react'
 import type { Node } from 'reactflow'
 import type { ScheduleTriggerNodeType } from '@/app/components/workflow/nodes/trigger-schedule/types'
 import type { WebhookTriggerNodeType } from '@/app/components/workflow/nodes/trigger-webhook/types'
@@ -12,8 +11,8 @@ import { useStoreApi } from 'reactflow'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { getNextExecutionTime } from '@/app/components/workflow/nodes/trigger-schedule/utils/execution-time-calculator'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { useGetToolIcon } from '../hooks/use-tool-icon'
-import { useStore } from '../store'
+import { useGetToolIconSources } from '../hooks/use-tool-icon'
+import { useStore } from '../store/workflow'
 
 const resolveListeningDescription = (
   message: string | undefined,
@@ -83,7 +82,7 @@ type ListeningProps = {
   message?: string
 }
 
-const Listening: FC<ListeningProps> = ({ onStop, message }) => {
+const Listening = ({ onStop, message }: ListeningProps) => {
   const { t } = useTranslation(['workflow', 'workflowDebug', 'workflowIntegrations'])
   const store = useStoreApi()
 
@@ -93,7 +92,7 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
   const listeningTriggerNodeIds = useStore((s) => s.listeningTriggerNodeIds)
   const listeningTriggerIsAll = useStore((s) => s.listeningTriggerIsAll)
 
-  const getToolIcon = useGetToolIcon()
+  const getToolIconSources = useGetToolIconSources()
 
   // Get the trigger node data to extract icon information
   const { getNodes } = store.getState()
@@ -142,11 +141,11 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
 
   const iconsToRender = displayNodes.map((node) => {
     const blockType = (node.data as { type?: BlockEnum })?.type || BlockEnum.TriggerWebhook
-    const icon = getToolIcon(node.data as any)
+    const sources = getToolIconSources(node.data)
     return {
       key: node.id,
       type: blockType,
-      toolIcon: icon,
+      sources,
     }
   })
 
@@ -154,8 +153,10 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
     iconsToRender.push({
       key: 'default',
       type: listeningTriggerIsAll ? BlockEnum.TriggerWebhook : triggerType,
-      toolIcon:
-        !listeningTriggerIsAll && triggerNode ? getToolIcon(triggerNode.data as any) : undefined,
+      sources:
+        !listeningTriggerIsAll && triggerNode
+          ? getToolIconSources(triggerNode.data)
+          : { toolIcon: undefined },
     })
   }
 
@@ -170,7 +171,7 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
           <BlockIcon
             key={icon.key}
             type={icon.type}
-            toolIcon={icon.toolIcon}
+            {...icon.sources}
             size="md"
             className="size-10! rounded-xl!"
             iconClassName="size-7"
@@ -198,7 +199,7 @@ const Listening: FC<ListeningProps> = ({ onStop, message }) => {
                   aria-label={t(($) => $['nodes.triggerWebhook.debugUrlCopy'], {
                     ns: 'workflowIntegrations',
                   })}
-                  className={`inline-flex items-center rounded-md border border-divider-regular bg-components-badge-white-to-dark px-1.5 py-0.5 font-mono text-[13px] leading-4.5 text-text-secondary transition-colors hover:bg-components-panel-on-panel-item-bg-hover focus:outline-hidden focus-visible:outline-2 focus-visible:outline-components-panel-border focus-visible:outline-solid ${debugUrlCopied ? 'bg-components-panel-on-panel-item-bg-hover text-text-primary' : ''}`}
+                  className={`inline-flex items-center rounded-md border border-divider-regular bg-components-badge-white-to-dark px-1.5 py-0.5 font-mono text-[13px] leading-4.5 text-text-secondary transition-colors hover:bg-components-panel-on-panel-item-bg-hover focus-visible:outline-2 focus-visible:outline-components-panel-border focus-visible:outline-solid ${debugUrlCopied ? 'bg-components-panel-on-panel-item-bg-hover text-text-primary' : ''}`}
                   onClick={() => {
                     copy(webhookDebugUrl)
                     setDebugUrlCopied(true)

@@ -16,10 +16,6 @@ import {
   TimePickerTrigger,
   TimePickerValue,
 } from '@/app/components/base/date-time-picker/time-picker'
-import {
-  settingsQueryParamName,
-  settingsQueryParser,
-} from '@/app/components/header/account-setting/query-params'
 import PluginsPicker from '@/app/components/plugins/reference-setting-modal/auto-update-setting/plugins-picker'
 import {
   AUTO_UPDATE_MODE,
@@ -31,6 +27,7 @@ import {
 } from '@/app/components/plugins/reference-setting-modal/auto-update-setting/utils'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { convertTimezoneToOffsetStr } from '@/utils/timezone'
+import { settingsQueryParamName, settingsQueryParser } from './query-params'
 import UpdateSettingOptionCard from './update-setting-option-card'
 
 type UpdateSettingDialogFormProps = {
@@ -51,7 +48,7 @@ function SettingTimeZone({ children }: { children?: ReactNode }) {
 
   return (
     <DialogClose
-      className="cursor-pointer border-none bg-transparent p-0 text-start body-xs-regular text-text-accent focus-visible:ring-2 focus-visible:ring-state-accent-solid focus-visible:outline-hidden"
+      className="border-none bg-transparent p-0 text-start body-xs-regular text-text-accent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
       onClick={() => {
         if (settingsDestination)
           setSettingsDestination('preferences', { history: 'replace', shallow: true })

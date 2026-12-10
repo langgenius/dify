@@ -3,7 +3,6 @@ import type { RequestErrorTranslator } from '@/service/request-error-message'
 import { ORPCError } from '@orpc/client'
 import { MutationCache, QueryCache } from '@tanstack/react-query'
 import { getI18n } from 'react-i18next'
-import { toast } from '@/app/notifications'
 import { isErrorHandled, markErrorHandled } from '@/service/handled-error'
 import { getHttpErrorBodyMessage } from '@/service/http-error'
 import {
@@ -11,6 +10,7 @@ import {
   isExplainedRequestError,
   resolveRequestErrorMessage,
 } from '@/service/request-error-message'
+import { toast } from './notifications'
 
 const DEDUPE_WINDOW_MS = 10000
 

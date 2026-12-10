@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, override
 
 from dify_agent.protocol import CancelRunRequest
 from dify_agent.protocol.snapshot import SessionSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 
 from clients.agent_backend import (
     AgentBackendAgentMessageDeltaInternalEvent,
@@ -25,6 +26,7 @@ from clients.agent_backend import (
     AgentBackendTransportError,
     AgentBackendValidationError,
 )
+from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.tools.entities.common_entities import I18nObjectDict
 from core.workflow.agent_log_events import (
@@ -61,7 +63,6 @@ from graphon.runtime.execution import ROOT_FRAME_ID, GraphExecution
 from models.agent_config_entities import WorkflowNodeJobConfig, WorkflowOutputRoutes
 from services.agent.knowledge_citations import knowledge_sources_from_stream_event
 from services.agent.prompt_mentions import extract_workflow_node_output_selectors
-from services.agent.workspace_service import AgentWorkspaceNotFoundError
 
 from .binding_resolver import WorkflowAgentBindingError, WorkflowAgentBindingResolver
 from .entities import DifyAgentNodeData
@@ -259,6 +260,8 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         Pre: the graph was captured for this run and its caller row is persisted.
         Post: policy, history, and working resources share the same scope; a
         resumed execution retains its persisted settings despite draft edits.
+        Output-validation retries retain the latest session state and cumulative
+        tool allowance only within this node execution.
         Runtime failures follow the existing node failure path.
         """
         dify_ctx = DifyRunContext.model_validate(self.require_run_context_value(DIFY_RUN_CONTEXT_KEY))
@@ -374,6 +377,9 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         )
         # ──── Retry loop (Stage 4 §7) ────
         attempt = 0
+        current_session_snapshot = stored_session.session_snapshot
+        accumulated_tool_call_limits: dict[str, ToolCallLimitSnapshot] = {}
+        retry_failures: tuple[FailedOutput, ...] = ()
         while True:
             try:
                 runtime_request = self._runtime_request_builder.build(
@@ -390,7 +396,9 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                         binding_id=stored_session.binding_id,
                         backend_binding_ref=stored_session.backend_binding_ref,
                         attempt=attempt,
-                        session_snapshot=stored_session.session_snapshot,
+                        session_snapshot=current_session_snapshot,
+                        initial_tool_call_limits=accumulated_tool_call_limits.copy(),
+                        retry_failures=retry_failures,
                     )
                 )
             except WorkflowAgentRuntimeRequestBuildError as error:
@@ -419,6 +427,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             metadata.clear()
             metadata.update(runtime_request.metadata)
             metadata["attempt"] = attempt
+            self._record_tool_call_limits(metadata, accumulated_tool_call_limits)
             evaluation_trace_collector = self._build_evaluation_trace_collector(
                 enabled=dify_ctx.capture_agent_evaluation_trace,
                 available_tools=runtime_request.available_tools,
@@ -455,17 +464,20 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             )
             if metadata.get("knowledge_fs_sources"):
                 yield RunRetrieverResourceEvent(retriever_resources=metadata["knowledge_fs_sources"], context="")
-            # None means no post-exit snapshot was produced; leave the previously stored session snapshot untouched.
-            if (
-                isinstance(terminal_event, AgentBackendRunFailedInternalEvent | AgentBackendRunCancelledInternalEvent)
-                and terminal_event.session_snapshot is not None
-            ):
-                self._save_session_snapshot(
-                    session_scope=session_scope,
-                    binding_id=stored_session.binding_id,
-                    snapshot=terminal_event.session_snapshot,
-                    metadata=metadata,
-                )
+            if terminal_event is not None:
+                # Terminal summaries include inherited reservations. An absent
+                # summary cannot erase reservations from earlier attempts.
+                accumulated_tool_call_limits.update(terminal_event.tool_call_limits)
+                self._record_tool_call_limits(metadata, accumulated_tool_call_limits)
+                # A missing snapshot leaves the last available state untouched.
+                if terminal_event.session_snapshot is not None:
+                    current_session_snapshot = terminal_event.session_snapshot
+                    self._save_session_snapshot(
+                        session_scope=session_scope,
+                        binding_id=stored_session.binding_id,
+                        snapshot=current_session_snapshot,
+                        metadata=metadata,
+                    )
             if exhausted is not None:
                 # Streaming error / unexpected end — surface immediately without
                 # retrying because the failure is transport-level.
@@ -494,13 +506,6 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                 )
                 return
 
-            self._save_session_snapshot(
-                session_scope=session_scope,
-                binding_id=stored_session.binding_id,
-                snapshot=terminal_event.session_snapshot,
-                metadata=metadata,
-            )
-
             success_event = terminal_event
             if custom_outputs:
                 # ──── Stage 4: per-output type check ────
@@ -528,6 +533,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
 
                     if outcome.decision == OutputFailureDecision.RETRY:
                         attempt = outcome.next_attempt
+                        retry_failures = tuple(failures)
                         continue
 
                     if outcome.decision == OutputFailureDecision.USE_DEFAULT:
@@ -655,14 +661,8 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                 call_limits=terminal_event.tool_call_limits if terminal_event is not None else None,
             ):
                 yield self._agent_log_event(activity)
-        if terminal_event is not None and terminal_event.tool_call_limits:
-            metadata["agent_backend"] = {
-                **dict(metadata.get("agent_backend") or {}),
-                "tool_call_limits": {
-                    identity: summary.model_dump(mode="json")
-                    for identity, summary in terminal_event.tool_call_limits.items()
-                },
-            }
+        if terminal_event is not None:
+            self._record_tool_call_limits(metadata, terminal_event.tool_call_limits)
         if stream_text and (metadata.get("agent_backend") or {}).get("agent_message_delta_count"):
             yield StreamChunkEvent(selector=[self._node_id, "text"], chunk="", is_final=True)
         return terminal_event, transport_failure  # noqa: B901  # StopIteration.value is the generator completion result.
@@ -828,6 +828,15 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         except Exception:
             logger.warning("Failed to finish cancelling Workflow Agent backend run: run_id=%s", run_id, exc_info=True)
         return None
+
+    @staticmethod
+    def _record_tool_call_limits(metadata: dict[str, Any], limits: Mapping[str, ToolCallLimitSnapshot]) -> None:
+        """Expose cumulative node-execution reservations without replacing other metadata."""
+        if limits:
+            metadata["agent_backend"] = {
+                **dict(metadata.get("agent_backend") or {}),
+                "tool_call_limits": {identity: summary.model_dump(mode="json") for identity, summary in limits.items()},
+            }
 
     @staticmethod
     def _record_type_check_metadata(metadata: dict[str, Any], outcome: OutputTypeCheckOutcome) -> None:

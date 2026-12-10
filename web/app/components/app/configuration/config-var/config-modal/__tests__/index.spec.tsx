@@ -1,7 +1,7 @@
+import type { ReactElement } from 'react'
 import type { InputVar } from '@/app/components/workflow/types'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import * as React from 'react'
 import { toast } from '@/app/components/app/configuration/toast'
 import { InputVarType, SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
@@ -32,7 +32,7 @@ vi.mock('@monaco-editor/react', async () => ({
   ),
 }))
 
-const render = (ui: React.ReactElement) => {
+const render = (ui: ReactElement) => {
   const queryClient = createConsoleQueryClient()
   seedAppDetail(queryClient, createAppDetailFixture({ id: 'app-1', mode: 'chat' as const }))
   // Upload limits stay pending unless a case seeds them.
@@ -558,7 +558,7 @@ describe('ConfigModal', () => {
       />,
     )
 
-    const editor = screen.getByRole('textbox', { name: 'JSON schema editor' })
+    const editor = await screen.findByRole('textbox', { name: 'JSON schema editor' })
     await user.click(editor)
     await user.clear(editor)
     await user.paste('{invalid}')

@@ -2,11 +2,19 @@ import type { EvaluationRunResponse } from '@dify/contracts/api/console/evaluate
 import type { EvaluationResourceProps } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { Pagination } from '@langgenius/dify-ui/pagination'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  Pagination,
+  PaginationContent,
+  PaginationNavigation,
+  PaginationNext,
+  PaginationPageJump,
+  PaginationPageList,
+  PaginationPrevious,
+} from '@/app/components/base/pagination'
 import { toast } from '@/app/notifications'
 import useTimestamp from '@/hooks/use-timestamp'
 import { consoleQuery } from '@/service/console'
@@ -167,13 +175,13 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
           </colgroup>
           <thead>
             <tr className="border-b border-divider-regular">
-              <th className="h-7 px-3 text-start system-xs-medium-uppercase text-text-tertiary">
+              <th className="h-7 px-3 system-xs-medium-uppercase text-text-tertiary">
                 <span className="inline-flex items-center gap-0.5">
                   {t(($) => $['history.columns.time'])}
                   <span aria-hidden="true" className="i-ri-arrow-down-line h-3.5 w-3.5" />
                 </span>
               </th>
-              <th className="h-7 px-3 text-start system-xs-medium-uppercase text-text-tertiary">
+              <th className="h-7 px-3 system-xs-medium-uppercase text-text-tertiary">
                 {t(($) => $['history.columns.creator'])}
               </th>
               <th className="h-7 px-3 text-center system-xs-medium-uppercase text-text-tertiary">
@@ -340,7 +348,16 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
           page={page + 1}
           totalPages={Math.ceil(total / PAGE_SIZE)}
           onPageChange={(nextPage) => setPage(nextPage - 1)}
-        />
+        >
+          <PaginationContent>
+            <PaginationNavigation>
+              <PaginationPrevious />
+              <PaginationPageJump />
+              <PaginationNext />
+            </PaginationNavigation>
+            <PaginationPageList />
+          </PaginationContent>
+        </Pagination>
       )}
       {hasResultsPreview && (
         <PipelineResultsDialog

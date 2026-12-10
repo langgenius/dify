@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 // type
 import type { GenRes } from '@/service/debug'
@@ -8,9 +7,7 @@ import type { CompletionParams, Model, ModelModeType } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
-import { useBoolean, useSessionStorageState } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useId, useMemo, useState } from 'react'
+import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/components/app/configuration/toast'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -21,6 +18,7 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { consoleQuery } from '@/service/console'
 import { generateBasicAppFirstTimeRule, generateRule } from '@/service/debug'
 import { useAutoGenModel } from '../auto-gen-model-storage'
+import { useImproveInstructionStorage } from '../improve-instruction-storage'
 import IdeaOutput from './idea-output'
 import InstructionEditorInBasic from './instruction-editor'
 import InstructionEditorInWorkflow from './instruction-editor-in-workflow'
@@ -44,15 +42,19 @@ type IGetAutomaticResProps = {
   isBasicMode?: boolean
 }
 
-const TryLabel: FC<{
+const TryLabel = ({
+  iconClassName,
+  text,
+  onClick,
+}: {
   iconClassName: string
   text: string
   onClick: () => void
-}> = ({ iconClassName, text, onClick }) => {
+}) => {
   return (
     <button
       type="button"
-      className="me-1 mt-2 flex h-7 shrink-0 cursor-pointer items-center rounded-lg bg-components-button-secondary-bg px-2"
+      className="me-1 mt-2 flex h-7 shrink-0 items-center rounded-lg bg-components-button-secondary-bg px-2"
       onClick={onClick}
     >
       <span aria-hidden className={`${iconClassName} size-4 text-text-tertiary`} />
@@ -61,7 +63,7 @@ const TryLabel: FC<{
   )
 }
 
-const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
+const GetAutomaticRes = ({
   modelMode,
   isShow,
   onClose,
@@ -71,11 +73,11 @@ const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
   currentPrompt,
   isBasicMode,
   onFinished,
-}) => {
+}: IGetAutomaticResProps) => {
   const { t } = useTranslation(['appDebug', 'common', 'appGeneration'])
   const instructionLabelId = useId()
   const [storedModel, setStoredModel] = useAutoGenModel()
-  const [selectedModel, setSelectedModel] = React.useState<Model>()
+  const [selectedModel, setSelectedModel] = useState<Model>()
   const { defaultModel } = useModelListAndDefaultModelAndCurrentProviderAndModel(
     ModelTypeEnum.textGeneration,
   )
@@ -130,9 +132,7 @@ const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
   ] as const
 
   const [instructionFromSessionStorage, setInstructionFromSessionStorage] =
-    useSessionStorageState<string>(
-      `improve-instruction-${flowId}${isBasicMode ? '' : `-${nodeId}${editorId ? `-${editorId}` : ''}`}`,
-    )
+    useImproveInstructionStorage({ flowId, nodeId, editorId, isBasicMode })
   const [ideaOutput, setIdeaOutput] = useState<string>('')
 
   type TemplateKey = (typeof tryList)[number]['key']
@@ -173,7 +173,7 @@ const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
     }
     return true
   }
-  const [isLoading, { setTrue: setLoadingTrue, setFalse: setLoadingFalse }] = useBoolean(false)
+  const [isLoading, setIsLoading] = useState(false)
   const storageKey = `${flowId}${isBasicMode ? '' : `-${nodeId}${editorId ? `-${editorId}` : ''}`}`
   const { addVersion, current, currentVersionIndex, setCurrentVersionIndex, versions } = useGenData(
     {
@@ -219,7 +219,7 @@ const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
   const onGenerate = async () => {
     if (!isValid()) return
     if (isLoading) return
-    setLoadingTrue()
+    setIsLoading(true)
     try {
       let apiRes: GenRes
       let hasError = false
@@ -232,7 +232,7 @@ const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
         apiRes = {
           ...res,
           modified: res.prompt,
-        } as GenRes
+        }
         if (error) {
           hasError = true
           toast.error(error)
@@ -256,7 +256,7 @@ const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
     } catch (error) {
       reportRequestError(error)
     } finally {
-      setLoadingFalse()
+      setIsLoading(false)
     }
   }
 
@@ -385,13 +385,13 @@ const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
           {!isLoading && current && (
             <div className="min-w-0 bg-background-default-subtle p-6 pb-0 xl:h-full xl:flex-1">
               <Result
-                current={current!}
+                current={current}
                 isBasicMode={isBasicMode}
-                nodeId={nodeId!}
+                nodeId={nodeId}
                 currentVersionIndex={currentVersionIndex || 0}
                 setCurrentVersionIndex={setCurrentVersionIndex}
                 versions={versions || []}
-                onApply={() => onFinished(current!)}
+                onApply={() => onFinished(current)}
                 generatorType={GeneratorType.prompt}
               />
             </div>
@@ -403,4 +403,4 @@ const GetAutomaticRes: FC<IGetAutomaticResProps> = ({
     </Dialog>
   )
 }
-export default React.memo(GetAutomaticRes)
+export default memo(GetAutomaticRes)

@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass
+from http.cookies import SimpleCookie
 from typing import cast
 from unittest.mock import MagicMock
 
@@ -27,16 +28,24 @@ class MockRequest:
     method: str = "GET"
 
 
-def test_extract_access_token() -> None:
+@pytest.mark.parametrize("secure", [False, True])
+def test_extract_access_token(config_overrides: Callable[..., None], secure: bool) -> None:
+    scheme = "https" if secure else "http"
+    config_overrides(
+        CONSOLE_WEB_URL=f"{scheme}://console.example.invalid",
+        CONSOLE_API_URL=f"{scheme}://api.example.invalid",
+        COOKIE_DOMAIN="",
+    )
+
     def _mock_request(headers: dict[str, str], cookies: dict[str, str], args: dict[str, str]) -> Request:
         return cast(Request, MockRequest(headers, cookies, args))
 
     test_cases = [
         (_mock_request({"Authorization": "Bearer 123"}, {}, {}), "123", "123"),
-        (_mock_request({}, {COOKIE_NAME_ACCESS_TOKEN: "123"}, {}), "123", None),
+        (_mock_request({}, {token._real_cookie_name(COOKIE_NAME_ACCESS_TOKEN): "123"}, {}), "123", None),
         (_mock_request({}, {}, {}), None, None),
         (_mock_request({"Authorization": "Bearer_aaa 123"}, {}, {}), None, None),
-        (_mock_request({}, {COOKIE_NAME_WEBAPP_ACCESS_TOKEN: "123"}, {}), None, "123"),
+        (_mock_request({}, {token._real_cookie_name(COOKIE_NAME_WEBAPP_ACCESS_TOKEN): "123"}, {}), None, "123"),
     ]
     for request, expected_console, expected_webapp in test_cases:
         assert extract_access_token(request) == expected_console
@@ -79,6 +88,28 @@ def test_set_csrf_cookie_includes_domain_when_configured(config_overrides: Calla
     assert any("csrf_token=abc123" in c for c in cookies)
     assert any("Domain=example.com" in c for c in cookies)
     assert all("__Host-" not in c for c in cookies)
+
+
+@pytest.mark.parametrize(("host", "domain"), [("apps.example.com", "example.com"), ("apps.notexample.com", "")])
+def test_webapp_login_and_logout_only_share_an_applicable_cookie_domain(
+    app: Flask, config_overrides: Callable[..., None], host: str, domain: str
+) -> None:
+    config_overrides(
+        COOKIE_DOMAIN=".example.com",
+        CONSOLE_API_URL="https://api.example.com",
+        CONSOLE_WEB_URL="https://console.example.com",
+    )
+    response = Response()
+    with app.test_request_context("/api/account/session", base_url=f"https://{host}"):
+        token.set_webapp_access_token_to_cookie(flask_request, response, "proof", expires_at=2_000_000_000)
+        token.clear_webapp_access_token_from_cookie(flask_request, response)
+    issued, cleared = response.headers.getlist("Set-Cookie")
+    for header, value in [(issued, "proof"), (cleared, "")]:
+        cookie = SimpleCookie(header)[COOKIE_NAME_WEBAPP_ACCESS_TOKEN]
+        assert cookie.value == value
+        assert cookie["domain"] == domain
+        assert cookie["secure"]
+        assert cookie["httponly"]
 
 
 def test_workflow_run_archive_download_file_bypasses_csrf() -> None:
@@ -136,6 +167,9 @@ def test_exact_workflow_draft_path_bypasses_csrf() -> None:
         "/console/api/apps/5923ce20-2914-44af-45f0-580fb49f1cc9/workflows/draft/iteration/nodes/node-1/run",
         "/console/api/apps/5923ce20-2914-44af-45f0-580fb49f1cc9/workflows/draft/loop/nodes/node-1/run",
         "/console/api/workflow-run-archives/downloads/5923ce20291444af45f0580fb49f1cc9/file/extra",
+        "/console/api/apps/5923ce20-2914-44af-45f0-580fb49f1cc9/conversation-log-exports",
+        "/console/api/apps/5923ce20-2914-44af-45f0-580fb49f1cc9/conversation-log-exports/5923ce20-2914-44af-45f0-580fb49f1cc8",
+        "/console/api/apps/5923ce20-2914-44af-45f0-580fb49f1cc9/conversation-log-exports/5923ce20-2914-44af-45f0-580fb49f1cc8/file/extra",
     ],
 )
 def test_whitelist_prefix_paths_still_require_csrf(path: str) -> None:

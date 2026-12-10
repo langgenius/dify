@@ -11,7 +11,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from '#i18n'
-import { trackEvent } from '@/app/components/base/amplitude'
+import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { trackMarketplaceSiteEvent } from '@/utils/marketplace-site-track'
 import TrendingNavigation from './home-trending-navigation'
 import { HomeBannerSlide } from './home-trending-slides'
@@ -329,6 +329,7 @@ function HomeTrending({
           )}
           data-home-trending-carousel-root
         >
+          {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Swipe gesture viewport delegates keyboard navigation to inner slide links and carousel region controls. */}
           <div
             className={cn(
               'h-full overflow-hidden rounded-2xl',

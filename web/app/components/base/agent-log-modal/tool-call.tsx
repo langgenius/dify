@@ -1,8 +1,6 @@
 'use client'
 import type { AgentToolCallResponse } from '@dify/contracts/api/console/apps/types.gen'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { RiCheckboxCircleLine, RiErrorWarningLine } from '@remixicon/react'
 import { useState } from 'react'
 import { useLocale } from '#i18n'
 import BlockIcon from '@/app/components/workflow/block-icon'
@@ -17,23 +15,23 @@ const getToolIcon = (icon: AgentToolCallResponse['tool_icon']) => {
   return undefined
 }
 
-type Props = Readonly<{
+type Props = {
   toolCall: Partial<AgentToolCallResponse> & Pick<AgentToolCallResponse, 'status'>
   isLLM: boolean
   isFinal?: boolean
   tokens?: number
   observation?: any
   finalAnswer?: any
-}>
+}
 
-const ToolCallItem: FC<Props> = ({
+const ToolCallItem = ({
   toolCall,
   isLLM = false,
   isFinal,
   tokens,
   observation,
   finalAnswer,
-}) => {
+}: Props) => {
   const [collapseState, setCollapseState] = useState<boolean>(true)
   const locale = useLocale()
   const toolName = isLLM
@@ -62,9 +60,10 @@ const ToolCallItem: FC<Props> = ({
           'group rounded-2xl border border-components-panel-border bg-background-default shadow-xs transition-all hover:shadow-md',
         )}
       >
-        <div
+        <button
+          type="button"
           className={cn(
-            'flex cursor-pointer items-center py-3 ps-1.5 pe-3',
+            'flex w-full items-center py-3 ps-1.5 pe-3 text-start focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             !collapseState && 'pb-2!',
           )}
           onClick={() => setCollapseState(!collapseState)}
@@ -95,12 +94,18 @@ const ToolCallItem: FC<Props> = ({
             {isLLM && <span>{`${getTokenCount(tokens || 0)} tokens`}</span>}
           </div>
           {toolCall.status === 'success' && (
-            <RiCheckboxCircleLine className="ms-2 h-3.5 w-3.5 shrink-0 text-[#12B76A]" />
+            <span
+              aria-hidden="true"
+              className="ms-2 i-ri-checkbox-circle-line h-3.5 w-3.5 shrink-0 text-[#12B76A]"
+            />
           )}
           {toolCall.status === 'error' && (
-            <RiErrorWarningLine className="ms-2 h-3.5 w-3.5 shrink-0 text-[#F04438]" />
+            <span
+              aria-hidden="true"
+              className="ms-2 i-ri-error-warning-line h-3.5 w-3.5 shrink-0 text-[#F04438]"
+            />
           )}
-        </div>
+        </button>
         {!collapseState && (
           <div className="pb-2">
             <div className={cn('px-2.5 py-1')}>

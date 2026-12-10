@@ -1,14 +1,14 @@
 import type { VariantProps } from 'class-variance-authority'
+import type { MouseEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { cva } from 'class-variance-authority'
-import * as React from 'react'
-import { useCallback } from 'react'
-import { FileTypeIcon } from '../file-uploader'
-import { getFileAppearanceType } from '../file-uploader/utils'
+import { memo, useCallback } from 'react'
+import FileTypeIcon from '@/app/components/base/file-uploader/file-type-icon'
+import { getFileAppearanceType } from '@/app/components/base/file-uploader/utils'
 import ImageRender from './image-render'
 
-const FileThumbVariants = cva('flex cursor-pointer items-center justify-center', {
+const FileThumbVariants = cva('flex items-center justify-center', {
   variants: {
     size: {
       sm: 'size-6',
@@ -40,7 +40,7 @@ const FileThumb = ({ file, size, className, onClick, onError }: FileThumbProps) 
   const isImage = mimeType.startsWith('image/')
 
   const handleClick = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
+    (e: MouseEvent<HTMLButtonElement>) => {
       e.stopPropagation()
       e.preventDefault()
       onClick?.(file)
@@ -81,4 +81,4 @@ const FileThumb = ({ file, size, className, onClick, onError }: FileThumbProps) 
   )
 }
 
-export default React.memo(FileThumb)
+export default memo(FileThumb)
