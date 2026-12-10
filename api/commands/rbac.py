@@ -26,6 +26,7 @@ from models import (
 )
 from services.enterprise.rbac_service import RBACService
 from services.rbac.contracts import (
+    DEFAULT_ACCESS_POLICY_ID,
     AgentRoleMigration,
     ListOption,
     RBACResourceType,
@@ -33,7 +34,6 @@ from services.rbac.contracts import (
     ReplaceUserAccessPolicies,
 )
 
-_RBAC_DEFAULT_ACCESS_POLICY_ID = "default"
 _RBAC_RESOURCE_ACCESS_POLICY_BATCH_SIZE = 500
 
 _AGENT_MIGRATION_STATE_LABEL = {
@@ -548,7 +548,7 @@ def _replace_resource_default_access_policies(
     if not account_ids:
         return
     payload = ReplaceUserAccessPolicies(
-        access_policy_ids=[_RBAC_DEFAULT_ACCESS_POLICY_ID],
+        access_policy_ids=[DEFAULT_ACCESS_POLICY_ID],
         account_ids=account_ids,
     )
     if resource_type == "app":
@@ -1091,7 +1091,7 @@ def migrate_dataset_permissions_to_rbac(
                 partial_dataset_count += 1
                 for member_account_id in partial_member_ids:
                     replace_user_access_policies_payload = ReplaceUserAccessPolicies(
-                        access_policy_ids=[_RBAC_DEFAULT_ACCESS_POLICY_ID],
+                        access_policy_ids=[DEFAULT_ACCESS_POLICY_ID],
                     )
                     if dry_run:
                         _emit_dataset_permission_migration_event(
@@ -1108,7 +1108,7 @@ def migrate_dataset_permissions_to_rbac(
                                     "legacy_partial_member_id": member_account_id,
                                 },
                                 "after": {
-                                    "rbac_user_access_policy_ids": [_RBAC_DEFAULT_ACCESS_POLICY_ID],
+                                    "rbac_user_access_policy_ids": [DEFAULT_ACCESS_POLICY_ID],
                                 },
                                 "call": {
                                     "method": "RBACService.DatasetAccess.replace_user_access_policies",
@@ -1247,7 +1247,7 @@ def _write_agent_access_rows(options: _AgentAccessBootstrapOptions) -> None:
             agent_id=options.agent_id,
             target_account_id=None,
             payload=ReplaceUserAccessPolicies(
-                access_policy_ids=[_RBAC_DEFAULT_ACCESS_POLICY_ID],
+                access_policy_ids=[DEFAULT_ACCESS_POLICY_ID],
                 account_ids=batch,
             ),
         )

@@ -797,6 +797,12 @@ ROUTES: tuple[Route, ...] = (
         frozenset({Trait.ACCOUNT_PRIMARY}),
     ),
     Route(
+        "set.dataset_access",
+        "PUT",
+        "/workspaces/{workspace_id}/datasets/{dataset_id}/access",
+        frozenset({Trait.ACCOUNT_PRIMARY}),
+    ),
+    Route(
         "delete.dataset",
         "DELETE",
         "/workspaces/{workspace_id}/datasets/{dataset_id}",
@@ -1687,6 +1693,7 @@ MATRIX: dict[str, dict[Case, Expect]] = {
     "create.dataset": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "describe.dataset": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
     "set.dataset": dict(_ACCOUNT_MEMBER_WITH_ROLE),
+    "set.dataset_access": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "delete.dataset": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "create.dataset_document": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "delete.dataset_document": dict(_ACCOUNT_MEMBER_WITH_ROLE),
@@ -2121,6 +2128,9 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
     ),
     "describe.dataset": _REQ_DATASET_READ,
     "set.dataset": _req_dataset_write(RBACPermission.DATASET_EDIT, DatasetId(), extra=(CheckKnowledgeRateLimit(),)),
+    "set.dataset_access": _req_dataset_write(
+        RBACPermission.DATASET_ACCESS_CONFIG, DatasetId(), extra=(CheckKnowledgeRateLimit(),)
+    ),
     "delete.dataset": _req_dataset_write(
         RBACPermission.DATASET_DELETE, DatasetId(), extra=(CheckKnowledgeRateLimit(),)
     ),
@@ -2721,6 +2731,7 @@ EXPECTED_RESPONSE_CODES: dict[tuple[str, str], frozenset[str]] = {
     ("get", "/workspaces/{workspace_id}/datasets/{dataset_id}"): frozenset({"200", "default"}),
     ("patch", "/workspaces/{workspace_id}/datasets/{dataset_id}"): frozenset({"200", "422", "default"}),
     ("delete", "/workspaces/{workspace_id}/datasets/{dataset_id}"): frozenset({"200", "default"}),
+    ("put", "/workspaces/{workspace_id}/datasets/{dataset_id}/access"): frozenset({"200", "422", "default"}),
     ("post", "/workspaces/{workspace_id}/datasets/{dataset_id}/documents:createByText"): frozenset(
         {"200", "422", "default"}
     ),
@@ -3147,6 +3158,7 @@ class TestAuthMatrixCases:
             "create.dataset",
             "describe.dataset",
             "set.dataset",
+            "set.dataset_access",
             "delete.dataset",
             "create.dataset_document",
             "get.dataset_document",

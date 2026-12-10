@@ -38,7 +38,7 @@ from services.knowledge.admission.application import DatasetAdmissionService
 from services.knowledge.admission.limits import KnowledgeApiLimitsGateway
 from services.knowledge.api_key_service import DatasetApiKeyService
 from services.knowledge.dataset_access import DatasetAccessService
-from services.knowledge.datasets.adapters import SQLAlchemyDatasetOperations
+from services.knowledge.datasets.adapters import RBACDatasetMemberAccess, SQLAlchemyDatasetOperations
 from services.knowledge.datasets.application import DatasetApplicationService
 from services.knowledge.datasets.model_configuration import KnowledgeModelConfigurationGateway
 from services.knowledge.datasets.task_gateway import dispatch_dataset_cleanup
@@ -100,6 +100,7 @@ from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.rag_pipeline.rag_pipeline_task_proxy import dispatch_pipeline_jobs
 from services.rag_pipeline.workflows import RetireWorkflowAgents
 from services.rbac.members import MemberService
+from services.rbac.resources import ResourceAccessService
 from services.tag_application_service import TagTargetQuery
 from services.workflow_run_agg import WorkflowRunAgg
 from tasks.batch_create_segment_to_index_task import batch_create_segment_to_index_task
@@ -152,6 +153,7 @@ def build_knowledge_services(
     redis: RedisClientWrapper,
     tags: TagTargetQuery,
     rbac_members: MemberService,
+    rbac_resources: ResourceAccessService,
     workspaces: WorkspaceRepository,
     subscription_limits: bool,
     retire_workflow_agents: RetireWorkflowAgents,
@@ -256,6 +258,7 @@ def build_knowledge_services(
         models=model_configuration,
         operations=dataset_operations,
         cleanup_dataset=dispatch_dataset_cleanup,
+        member_access=RBACDatasetMemberAccess(rbac_resources),
         rbac_enabled=dify_config.RBAC_ENABLED,
         service_api_url=dify_config.SERVICE_API_URL,
         vector_store=dify_config.VECTOR_STORE,

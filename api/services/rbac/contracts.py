@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
+from typing import Any, Final
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
+
+# The access policy RBAC grants a member it adds to a resource whitelist.
+DEFAULT_ACCESS_POLICY_ID: Final = "default"
 
 
 class _RBACModel(BaseModel):
@@ -238,11 +241,13 @@ class ResourceWhitelistConfigItem(_RBACModel):
     resource_id: str
     automatic_include_workspace_members: bool = False
     account_ids: list[str] = Field(default_factory=list)
+    # Accounts whose binding RBAC refuses to remove, such as the creator's.
+    locked_account_ids: list[str] = Field(default_factory=list)
     rbac_whitelist_scope: str | None = Field(
         default=None, validation_alias=AliasChoices("rbac_whitelist_scope", "scope")
     )
 
-    @field_validator("account_ids", mode="before")
+    @field_validator("account_ids", "locked_account_ids", mode="before")
     @classmethod
     def _coerce_account_ids(cls, value: Any) -> list[str]:
         if value is None:

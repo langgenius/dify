@@ -1831,8 +1831,9 @@ class DatasetCreatePayload(BaseModel):
     )
     permission: DatasetPermission | None = Field(
         default=None,
-        description="Legacy dataset permission. Only `only_me` and `all_team_members` are "
-        "supported when RBAC is disabled. Ignored when RBAC is enabled.",
+        description="Who may reach the knowledge base; defaults to `only_me`. `partial_members` is not "
+        "accepted here. With RBAC on, only `only_me` is accepted: widen access afterwards with "
+        "set.dataset_access.",
     )
     provider: DatasetProvider = Field(
         default=DatasetProvider.VENDOR,
@@ -1894,7 +1895,9 @@ class DatasetUpdatePayload(BaseModel):
         default=None, min_length=1, max_length=40, description="Knowledge base name. Omit to keep the current name."
     )
     description: str | None = Field(default=None, max_length=dify_config.DATASET_DESCRIPTION_MAX_LENGTH)
-    permission: DatasetPermission | None = None
+    permission: DatasetPermission | None = Field(
+        default=None, description="Who may reach the knowledge base. Rejected with RBAC on: use set.dataset_access."
+    )
     retrieval_model: dict[str, Any] | None = Field(
         default=None, description="Retrieval model configuration as a JSON object."
     )
@@ -1902,7 +1905,9 @@ class DatasetUpdatePayload(BaseModel):
         default=None, description="Summary index settings as a JSON object."
     )
     partial_member_list: list[DatasetPartialMemberPayload] | None = Field(
-        default=None, description="Member ids granted access when `permission` is `partial_members`."
+        default=None,
+        description="Member ids granted access when `permission` is `partial_members`. "
+        "Rejected with RBAC on: use set.dataset_access.",
     )
     external_retrieval_model: dict[str, Any] | None = Field(
         default=None, description="Retrieval model configuration for external knowledge bases as a JSON object."
@@ -1934,6 +1939,36 @@ class DatasetUpdatePayload(BaseModel):
         return value
 
 
+class DatasetAccessPayload(BaseModel):
+    """Who may reach a knowledge base under RBAC. The whole setting is replaced.
+
+    Workspace owners and admins reach every knowledge base, and its creator always keeps access.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    permission: DatasetPermission
+    partial_member_list: list[DatasetPartialMemberPayload] = Field(
+        default_factory=list,
+        description="Members who may reach the knowledge base; required exactly when `permission` is "
+        "`partial_members`. Members already listed keep their access policies; new ones get the default policy.",
+    )
+
+    @model_validator(mode="after")
+    def _members_match_permission(self) -> DatasetAccessPayload:
+        if bool(self.partial_member_list) != (self.permission == DatasetPermission.PARTIAL_MEMBERS):
+            raise ValueError("partial_member_list must be non-empty exactly when permission is partial_members")
+        return self
+
+
+class DatasetAccessResponse(BaseModel):
+    permission: DatasetPermission
+    partial_member_list: list[str] = Field(
+        description="Every member who may reach the knowledge base, its creator and the workspace admins "
+        "included, when `permission` is `partial_members`; otherwise empty."
+    )
+
+
 class DatasetListQuery(PageQuery):
     model_config = ConfigDict(extra="forbid")
 
@@ -1959,7 +1994,7 @@ class DatasetResponse(BaseModel):
 class DatasetDetailResponse(DatasetResponse):
     partial_member_list: list[str] | None = Field(
         default=None,
-        description="Member IDs for a legacy partial-members knowledge base; null when not applicable.",
+        description="Member IDs when `permission` is `partial_members`; null otherwise.",
     )
 
 

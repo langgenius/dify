@@ -27,6 +27,14 @@ from services.knowledge.datasets.contracts import (
     PreparedRagPipelineDatasetUpdate,
     RagPipelineDatasetSettings,
 )
+from services.knowledge.datasets.member_access import (
+    DatasetMemberAccess,
+    DatasetMemberAccessRequiresRBACError,
+    DatasetMemberAccessUnavailableError,
+    DatasetWhitelist,
+    plan_whitelist_change,
+    read_member_access,
+)
 from services.knowledge.datasets.retrieval import retrieval_methods
 from services.knowledge.entities.datasets import DatasetCleanupRecord, DatasetDetailRecord, DatasetPage
 from services.knowledge.entities.model_configuration import EmbeddingModelConfiguration
@@ -75,6 +83,15 @@ class DatasetMutationStore(Protocol):
     def external_api_exists(self, tenant_id: str, api_id: str) -> bool: ...
     def set_api_enabled(self, ref: DatasetRef, /, *, actor_id: str, enabled: bool) -> bool: ...
     def delete_with_relations(self, ref: DatasetRef, /) -> DatasetCleanupRecord | None: ...
+
+
+class DatasetMemberAccessGateway(Protocol):
+    """RBAC whitelist reads and writes; each write is idempotent and done when the call returns."""
+
+    def whitelists(self, context: RequestContext, dataset_ids: list[str]) -> Mapping[str, DatasetWhitelist]: ...
+    def include_workspace_members(self, context: RequestContext, dataset_id: str, *, enabled: bool) -> None: ...
+    def add_member(self, context: RequestContext, dataset_id: str, account_id: str) -> None: ...
+    def remove_member(self, context: RequestContext, dataset_id: str, account_id: str) -> None: ...
 
 
 class DatasetModelConfigurationGateway(Protocol):
@@ -185,6 +202,10 @@ def _partial_member_ids(value: object) -> tuple[str, ...] | None:
     return tuple(result)
 
 
+def _owner_ids(record: DatasetDetailRecord) -> frozenset[str]:
+    return frozenset(owner_id for owner_id in (record["created_by"], record["maintainer"]) if owner_id)
+
+
 class DatasetApplicationService:
     def __init__(
         self,
@@ -194,6 +215,7 @@ class DatasetApplicationService:
         mutations: DatasetMutationStore,
         models: DatasetModelConfigurationGateway,
         cleanup_dataset: Callable[[DatasetCleanupRecord], None],
+        member_access: DatasetMemberAccessGateway,
         rbac_enabled: bool,
         service_api_url: str,
         vector_store: str | None,
@@ -204,6 +226,7 @@ class DatasetApplicationService:
         self._mutations = mutations
         self._models = models
         self._cleanup_dataset = cleanup_dataset
+        self._member_access = member_access
         self._rbac_enabled = rbac_enabled
         self._service_api_url = service_api_url
         self._vector_store = vector_store
@@ -298,6 +321,60 @@ class DatasetApplicationService:
                 "search_method": "keyword_search",
             }
         return result
+
+    def replace_member_access(
+        self,
+        context: RequestContext,
+        *,
+        dataset_id: str,
+        access: DatasetMemberAccess,
+    ) -> DatasetMemberAccess:
+        """Make RBAC grant ``access`` on one dataset, with the writes the console's access page sends.
+
+        Preconditions: RBAC is on and the caller passed the endpoint's access-config check.
+        Postconditions: the returned value is the whitelist read back after the writes; the
+        dataset's creator, maintainer and locked accounts stay listed.
+        The writes are separate RBAC calls with no shared transaction. A failure midway
+        leaves part of the change applied; repeating the request converges.
+        """
+        self._require_rbac()
+        owner_ids = _owner_ids(self._operations.get_dataset(context, self._dataset(context, dataset_id)))
+        current = self._whitelists(context, [dataset_id])[dataset_id]
+        change = plan_whitelist_change(current, access, owner_ids=owner_ids)
+        self._member_access.include_workspace_members(context, dataset_id, enabled=change.includes_workspace_members)
+        for account_id in change.remove_ids:
+            self._member_access.remove_member(context, dataset_id, account_id)
+        for account_id in change.add_ids:
+            self._member_access.add_member(context, dataset_id, account_id)
+        return read_member_access(self._whitelists(context, [dataset_id])[dataset_id], owner_ids=owner_ids)
+
+    def attach_member_access(self, context: RequestContext, records: Sequence[DatasetDetailRecord]) -> None:
+        """Overwrite each record's ``permission`` and ``partial_member_list`` with what RBAC grants.
+
+        The dataset row's ``permission`` is not enforced under RBAC, so it can disagree with
+        the whitelist. With RBAC off the records already hold the enforced value and are
+        left alone.
+        """
+        if not self._rbac_enabled:
+            return
+        if not records:
+            return
+        whitelists = self._whitelists(context, [record["id"] for record in records])
+        for record in records:
+            access = read_member_access(whitelists[record["id"]], owner_ids=_owner_ids(record))
+            record["permission"] = access.permission.value
+            record["partial_member_list"] = list(access.member_ids) or None
+
+    def _require_rbac(self) -> None:
+        if not self._rbac_enabled:
+            raise DatasetMemberAccessRequiresRBACError()
+
+    def _whitelists(self, context: RequestContext, dataset_ids: list[str]) -> Mapping[str, DatasetWhitelist]:
+        found = self._member_access.whitelists(context, dataset_ids)
+        missing = [dataset_id for dataset_id in dataset_ids if dataset_id not in found]
+        if missing:
+            raise DatasetMemberAccessUnavailableError(f"RBAC returned no whitelist for datasets {missing}")
+        return found
 
     def create_dataset(
         self,
