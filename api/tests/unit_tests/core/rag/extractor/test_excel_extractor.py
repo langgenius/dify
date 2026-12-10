@@ -142,7 +142,7 @@ class TestExcelExtractor:
         closed: list[bool] = []
         monkeypatch.setattr(loaded, "close", lambda: closed.append(True))
 
-        def _load_workbook(file_path: str, **kwargs):
+        def _load_workbook(file_path: str, **kwargs: object) -> Workbook:
             # The formula view opens a second read-only load; give it a fresh
             # workbook so closing it does not close the cached `loaded` twice.
             if kwargs.get("data_only") is False:
@@ -175,7 +175,7 @@ class TestExcelExtractor:
         closed: list[bool] = []
         monkeypatch.setattr(loaded, "close", lambda: closed.append(True))
 
-        def _load_workbook(file_path: str, **kwargs):
+        def _load_workbook(file_path: str, **kwargs: object) -> Workbook:
             # The formula view opens a second read-only load for the image-only
             # cell; give it a fresh workbook so closing it does not close the
             # cached `loaded` twice.
@@ -280,7 +280,7 @@ class TestExcelExtractor:
         _pin_image_bytes(loaded, image_bytes, monkeypatch)
         _fail_on_second_row_scan(loaded["Data"], monkeypatch)
 
-        def _load_workbook(file_path: str, **kwargs):
+        def _load_workbook(file_path: str, **kwargs: object) -> Workbook:
             # The formula view opens a second read-only load; give it a fresh
             # workbook so the patched second-scan failure stays on the cached
             # sheet only.
