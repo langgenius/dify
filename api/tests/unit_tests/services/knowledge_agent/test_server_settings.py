@@ -102,7 +102,7 @@ def test_registration_limits_follow_the_configuration(
 def test_a_sign_in_lasts_as_many_days_as_configured(
     sqlite_session_factory: sessionmaker[Session], config_overrides: Callable[..., None]
 ) -> None:
-    config_overrides(OAUTH_TTL_DAYS=3)
+    config_overrides(OAUTH_REFRESH_TOKEN_IDLE_DAYS=3)
     now = datetime.now(UTC)
     with knowledge_agent_world(
         sqlite_session_factory, clock=lambda: now, settings=authorization_server_settings()
@@ -111,3 +111,5 @@ def test_a_sign_in_lasts_as_many_days_as_configured(
         with world.sessions() as session:
             expires_at = session.scalars(select(OAuthRefreshToken.expires_at)).one()
     assert aware(expires_at) == now + timedelta(days=3)
+    config_overrides(OAUTH_TTL_DAYS=9)
+    assert authorization_server_settings().refresh_token_ttl == timedelta(days=3)

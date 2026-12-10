@@ -58,7 +58,7 @@ def fetch_client_metadata(url: str) -> tuple[int, bytes]:
 def authorization_server_settings() -> AuthorizationServerSettings:
     """The authorization server's settings from this deployment's configuration."""
     return AuthorizationServerSettings(
-        refresh_token_ttl=timedelta(days=dify_config.OAUTH_TTL_DAYS),
+        refresh_token_ttl=timedelta(days=dify_config.OAUTH_REFRESH_TOKEN_IDLE_DAYS),
         client_registration_enabled=dify_config.OAUTH_DYNAMIC_CLIENT_REGISTRATION_ENABLED,
         client_metadata_hosts=dify_config.OAUTH_CLIENT_METADATA_ALLOWED_HOSTS,
         client_registrations_per_ip_per_hour=dify_config.OAUTH_CLIENT_REGISTRATION_RATE_LIMIT_PER_IP_PER_HOUR,

@@ -27,6 +27,22 @@ logger = logging.getLogger(__name__)
 DEFAULT_OAUTH_TTL_DAYS: Final = 14
 MIN_OAUTH_TTL_DAYS: Final = 1
 MAX_OAUTH_TTL_DAYS: Final = 365
+DEFAULT_OAUTH_REFRESH_TOKEN_IDLE_DAYS: Final = 30
+MIN_OAUTH_REFRESH_TOKEN_IDLE_DAYS: Final = 1
+MAX_OAUTH_REFRESH_TOKEN_IDLE_DAYS: Final = 365
+
+
+def _clamp_days(name: str, value: object, *, default: int, minimum: int, maximum: int) -> int:
+    # Clamp and warn instead of failing startup, so deployments with a bad value keep booting.
+    try:
+        days = int(str(value))
+    except ValueError:
+        logger.warning("%s=%r is not an int; falling back to %d", name, value, default)
+        return default
+    clamped = min(max(days, minimum), maximum)
+    if clamped != days:
+        logger.warning("%s=%d outside %d-%d; clamping to %d", name, days, minimum, maximum, clamped)
+    return clamped
 
 
 @cache
@@ -1203,8 +1219,7 @@ class AuthConfig(BaseSettings):
     )
 
     OAUTH_TTL_DAYS: int = Field(
-        description="Lifetime in days of the OAuth bearer tokens the device flow issues (difyctl login), "
-        "and how long an MCP client's sign-in lasts without use. "
+        description="Lifetime in days of the OAuth bearer tokens the device flow issues (difyctl login). "
         f"Values outside {MIN_OAUTH_TTL_DAYS}-{MAX_OAUTH_TTL_DAYS} are clamped; a non-integer falls back "
         "to the default.",
         ge=MIN_OAUTH_TTL_DAYS,
@@ -1215,22 +1230,29 @@ class AuthConfig(BaseSettings):
     @field_validator("OAUTH_TTL_DAYS", mode="before")
     @classmethod
     def _clamp_oauth_ttl_days(cls, v: object) -> int:
-        # Clamp and warn instead of failing startup, so deployments with a bad value keep booting.
-        try:
-            value = int(str(v))
-        except ValueError:
-            logger.warning("OAUTH_TTL_DAYS=%r is not an int; falling back to %d", v, DEFAULT_OAUTH_TTL_DAYS)
-            return DEFAULT_OAUTH_TTL_DAYS
-        clamped = min(max(value, MIN_OAUTH_TTL_DAYS), MAX_OAUTH_TTL_DAYS)
-        if clamped != value:
-            logger.warning(
-                "OAUTH_TTL_DAYS=%d outside %d-%d; clamping to %d",
-                value,
-                MIN_OAUTH_TTL_DAYS,
-                MAX_OAUTH_TTL_DAYS,
-                clamped,
-            )
-        return clamped
+        return _clamp_days(
+            "OAUTH_TTL_DAYS", v, default=DEFAULT_OAUTH_TTL_DAYS, minimum=MIN_OAUTH_TTL_DAYS, maximum=MAX_OAUTH_TTL_DAYS
+        )
+
+    OAUTH_REFRESH_TOKEN_IDLE_DAYS: int = Field(
+        description="Days an MCP client's sign-in lasts without use before the client must sign in again. "
+        f"Values outside {MIN_OAUTH_REFRESH_TOKEN_IDLE_DAYS}-{MAX_OAUTH_REFRESH_TOKEN_IDLE_DAYS} are clamped; "
+        "a non-integer falls back to the default.",
+        ge=MIN_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+        le=MAX_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+        default=DEFAULT_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+    )
+
+    @field_validator("OAUTH_REFRESH_TOKEN_IDLE_DAYS", mode="before")
+    @classmethod
+    def _clamp_oauth_refresh_token_idle_days(cls, v: object) -> int:
+        return _clamp_days(
+            "OAUTH_REFRESH_TOKEN_IDLE_DAYS",
+            v,
+            default=DEFAULT_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+            minimum=MIN_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+            maximum=MAX_OAUTH_REFRESH_TOKEN_IDLE_DAYS,
+        )
 
     OAUTH_DYNAMIC_CLIENT_REGISTRATION_ENABLED: bool = Field(
         description="Let MCP clients register themselves (RFC 7591). When false, registration is refused and "

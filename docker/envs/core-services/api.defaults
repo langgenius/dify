@@ -57,9 +57,10 @@ PLUGIN_DAEMON_TIMEOUT=${PLUGIN_DAEMON_TIMEOUT:-600.0}
 # Retrieval tests have a 60-second KnowledgeFS execution budget and need transport headroom.
 # KNOWLEDGE_FS_RETRIEVAL_TEST_TIMEOUT_SECONDS=75
 
-# Lifetime in days of difyctl (OAuth device flow) tokens, and how long an MCP client's sign-in lasts
-# without use, 1-365; out-of-range values are clamped
+# Lifetime in days of difyctl (OAuth device flow) tokens, 1-365; out-of-range values are clamped
 # OAUTH_TTL_DAYS=14
+# Days an MCP client's sign-in lasts without use, 1-365; out-of-range values are clamped
+# OAUTH_REFRESH_TOKEN_IDLE_DAYS=30
 # Let MCP clients register themselves; existing connections keep working when this is false
 # OAUTH_DYNAMIC_CLIENT_REGISTRATION_ENABLED=true
 # Comma-separated host names MCP client metadata documents may come from; empty allows any HTTPS host
