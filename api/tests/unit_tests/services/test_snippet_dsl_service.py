@@ -20,7 +20,9 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
 )
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from services import snippet_dsl_service
+from services.entities.dsl_entities import OLDER_DSL_VERSION_WARNING_CODE
 from services.snippet_dsl_service import (
+    CURRENT_DSL_VERSION,
     IMPORT_INFO_REDIS_EXPIRY,
     ImportMode,
     ImportStatus,
@@ -1100,3 +1102,30 @@ def test_append_workflow_export_data_rewrites_knowledge_dataset_ids(
         "tenant-1:dataset-1",
         "tenant-1:dataset-2",
     ]
+
+
+@pytest.mark.parametrize(
+    ("version", "expected_status", "expected_codes"),
+    [
+        ("0.1.0", ImportStatus.COMPLETED_WITH_WARNINGS, [OLDER_DSL_VERSION_WARNING_CODE]),
+        (CURRENT_DSL_VERSION, ImportStatus.COMPLETED, []),
+    ],
+)
+def test_import_snippet_explains_an_older_dsl_version(
+    service: SnippetDslService,
+    monkeypatch: pytest.MonkeyPatch,
+    version: str,
+    expected_status: ImportStatus,
+    expected_codes: list[str],
+) -> None:
+    monkeypatch.setattr(service, "_create_or_update_snippet", lambda **_kwargs: _snippet())
+
+    result = service.import_snippet(
+        account=_account(),
+        import_mode=ImportMode.YAML_CONTENT.value,
+        yaml_content=f"version: {version}\nkind: snippet\nsnippet:\n  name: Old\n"
+        "workflow:\n  graph:\n    nodes: []\n    edges: []\n",
+    )
+
+    assert result.status == expected_status, result.error
+    assert [warning.code for warning in result.warnings] == expected_codes

@@ -1035,7 +1035,10 @@ class NodeRunPayload(BaseModel):
 
     inputs: dict[str, Any] = Field(
         default_factory=dict,
-        description="Overrides for what the last draft run saved, keyed by variable reference such as #llm.text#",
+        description="Overrides for what the last draft run saved. Keys are the node's own inputs and depend on its "
+        "type: a reference to another node's output such as #<node_id>.text# (node id, not title), or a local "
+        "variable name such as arg1 for a template transform. An input the node does not read is rejected with "
+        "the list of inputs it reads.",
     )
     files: UploadParts | None = Field(
         default=None,

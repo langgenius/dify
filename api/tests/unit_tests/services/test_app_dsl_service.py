@@ -39,7 +39,7 @@ from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.agent.roster_package_entities import PackageIcon
 from services.app_dsl_service import AppDslService, PendingData
 from services.app_package_service import PreparedAppPackage
-from services.entities.dsl_entities import ImportStatus
+from services.entities.dsl_entities import OLDER_DSL_VERSION_WARNING_CODE, ImportStatus
 from services.entities.feature_entities import FeatureModel, LimitationModel
 from services.entities.site_dsl import SiteDsl
 from services.errors.app import DraftChangedError, WorkflowNotFoundError
@@ -1882,3 +1882,37 @@ def test_confirmed_import_reports_creation_only_for_new_apps(
     assert result.status == ImportStatus.COMPLETED
     assert result.app_created is not overwrite
     assert (result.app_id == existing.id) is overwrite
+
+
+@pytest.mark.parametrize(
+    ("version", "expected_status", "expected_codes"),
+    [
+        ("0.1.0", ImportStatus.COMPLETED_WITH_WARNINGS, [OLDER_DSL_VERSION_WARNING_CODE]),
+        (CURRENT_APP_DSL_VERSION, ImportStatus.COMPLETED, []),
+    ],
+)
+def test_import_app_explains_an_older_dsl_version(
+    monkeypatch: pytest.MonkeyPatch,
+    unbound_session: Session,
+    version: str,
+    expected_status: ImportStatus,
+    expected_codes: list[str],
+) -> None:
+    service = AppDslService(unbound_session)
+    monkeypatch.setattr(service, "_create_or_update_app", lambda **_kwargs: _app())
+    monkeypatch.setattr(
+        "services.app_dsl_service.WorkflowDraftVariableService.delete_app_workflow_variables",
+        lambda *_args, **_kwargs: None,
+    )
+
+    result = service.import_app(
+        account=_account(),
+        import_mode="yaml-content",
+        yaml_content=yaml.safe_dump({"version": version, "kind": "app", "app": {"name": "Old", "mode": "chat"}}),
+    )
+
+    assert result.status == expected_status, result.error
+    assert [warning.code for warning in result.warnings] == expected_codes
+    if expected_codes:
+        [warning] = result.warnings
+        assert warning.details == {"imported_version": version, "current_version": CURRENT_APP_DSL_VERSION}

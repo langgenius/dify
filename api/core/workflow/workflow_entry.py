@@ -248,6 +248,7 @@ class WorkflowEntry:
         knowledge_retrieval: "KnowledgeRetriever",
         variable_loader: VariableLoader = DUMMY_VARIABLE_LOADER,
         execution_driver: "WorkflowRunDriver | None",
+        reject_unread_inputs: bool = False,
     ) -> tuple[Node, Generator[NodeEvent | ContainerAwaitRequest]]:
         """
         Single step run workflow node.
@@ -257,6 +258,9 @@ class WorkflowEntry:
         filters, into the supplied pool before constructing the node. Value-free
         filter operators do not introduce variable dependencies. Legacy Agent
         nodes do not resolve an Agent Soul binding.
+        A user input the node does not read is otherwise dropped and the loaded value used;
+        ``reject_unread_inputs`` raises ``ValueError`` naming the inputs the node reads instead.
+        Start nodes take their inputs directly and are not checked.
         :param workflow: Workflow instance
         :param node_id: node id
         :param user_id: user id
@@ -366,6 +370,8 @@ class WorkflowEntry:
             variable_pool=variable_pool,
             user_inputs=user_inputs,
         )
+        if reject_unread_inputs and not is_start_node_type(node_type):
+            _reject_unread_inputs(variable_mapping, user_inputs)
         if node_type != BuiltinNodeTypes.DATASOURCE:
             cls.mapping_user_inputs_to_variable_pool(
                 variable_mapping=variable_mapping,
@@ -711,3 +717,11 @@ class WorkflowEntry:
                 snippet_context.run(events.close)
 
         return scoped_events()
+
+
+def _reject_unread_inputs(variable_mapping: Mapping[str, Sequence[str]], user_inputs: Mapping[str, Any]) -> None:
+    """A mapping key is ``<node_id>.<input key>``; an input applies under either form."""
+    readable = {key.split(".", 1)[1] for key in variable_mapping if "." in key}
+    unread = [key for key in user_inputs if key not in variable_mapping and key not in readable]
+    if unread:
+        raise ValueError(f"The node does not read inputs {unread}. It reads: {sorted(readable)}")

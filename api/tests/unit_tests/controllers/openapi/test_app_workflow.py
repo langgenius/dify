@@ -464,6 +464,7 @@ def test_run_draft_node_merges_local_files_into_the_inputs(
     ]
     assert [run["user_inputs"] for run in node_runs] == [{"x": 1, "doc": {"id": "file-1"}}]
     assert node_runs[0]["knowledge_retrieval"] is knowledge_retrieval
+    assert node_runs[0]["reject_unread_inputs"] is True
 
 
 def test_node_run_payloads_take_files_as_multipart_parts() -> None:

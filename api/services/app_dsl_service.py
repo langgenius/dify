@@ -360,6 +360,8 @@ class AppDslService:
             if not isinstance(imported_version, str):
                 raise ValueError(f"Invalid version type, expected str, got {type(imported_version)}")
             status = check_version_compatibility(imported_version, CURRENT_DSL_VERSION)
+            if status == ImportStatus.COMPLETED_WITH_WARNINGS:
+                self._warnings.append(DslImportWarning.older_version(imported_version, CURRENT_DSL_VERSION))
 
             # Extract app data
             app_data = data.get("app")
@@ -394,7 +396,8 @@ class AppDslService:
                             raise ValueError("App not found")
                         self._validate_workflow_overwrite(target, data)
                 package.materialize_icons(data=data, tenant_id=tenant_id, account_id=account.id)
-                agents, self._warnings = package.materialize_agents(tenant_id=tenant_id, account_id=account.id)
+                agents, package_warnings = package.materialize_agents(tenant_id=tenant_id, account_id=account.id)
+                self._warnings.extend(package_warnings)
                 if agents:
                     data["agent_packages"] = agents
                 content = yaml.safe_dump(data, allow_unicode=True)

@@ -180,6 +180,8 @@ class SnippetDslService:
             if not isinstance(imported_version, str):
                 raise ValueError(f"Invalid version type, expected str, got {type(imported_version)}")
             status = _check_version_compatibility(imported_version)
+            if status == ImportStatus.COMPLETED_WITH_WARNINGS:
+                self._warnings.append(DslImportWarning.older_version(imported_version, CURRENT_DSL_VERSION))
 
             # Extract snippet data
             snippet_data = data.get("snippet")

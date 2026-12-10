@@ -1513,8 +1513,12 @@ class WorkflowService:
         files: Sequence[File] | None = None,
         *,
         knowledge_retrieval: "KnowledgeRetriever",
+        reject_unread_inputs: bool = False,
     ) -> WorkflowNodeExecutionModel:
         """Run a node of the app's draft workflow with the supplied debug inputs.
+
+        ``reject_unread_inputs`` raises ``ValueError`` for inputs the node does not read, instead of
+        dropping them and using the values the last draft run saved.
 
         Return its recorded execution. Save Secret outputs from the runtime result so
         the draft retains their type and value while execution outputs stay masked.
@@ -1601,6 +1605,7 @@ class WorkflowService:
             user_id=account.id,
             variable_pool=variable_pool,
             variable_loader=variable_loader,
+            reject_unread_inputs=reject_unread_inputs,
         )
 
         draft_variable_sessions = sessionmaker(bind=db.engine, expire_on_commit=False)

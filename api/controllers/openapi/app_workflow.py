@@ -452,6 +452,7 @@ def run_draft_node(
             user_inputs=user_inputs,
             account=ctx.account,
             query=query,
+            reject_unread_inputs=True,
         )
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
@@ -471,7 +472,7 @@ class WorkflowDraftNodeRunApi(Resource):
             Example(title="Test a node", input={"app_id": "<app_id>", "node_id": "<node_id>"}),
             Example(
                 title="Test a node with an upstream value overridden",
-                input={"app_id": "<app_id>", "node_id": "<node_id>", "inputs": {"#llm.text#": "Hello"}},
+                input={"app_id": "<app_id>", "node_id": "<node_id>", "inputs": {"#<llm_node_id>.text#": "Hello"}},
             ),
         ),
         requirements=_node_run_guards(AppMode.WORKFLOW),

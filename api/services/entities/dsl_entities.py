@@ -1,6 +1,6 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol, Self, TypedDict
+from typing import Any, Final, Literal, Protocol, Self, TypedDict
 from uuid import UUID
 
 import yaml
@@ -55,13 +55,29 @@ class PendingImportOwner(BaseModel):
         return tenant_id is not None and (self.tenant_id, self.account_id) == (tenant_id, account_id)
 
 
+OLDER_DSL_VERSION_WARNING_CODE: Final = "dsl_version_older"
+
+
 class DslImportWarning(BaseModel):
-    """Portable DSL reference that could not be restored in the target workspace."""
+    """Something an import could not carry over as written, such as a reference missing in the target workspace."""
 
     code: str
     path: str
     message: str
     details: dict[str, Any] = Field(default_factory=dict)
+
+    @classmethod
+    def older_version(cls, imported_version: str, current_version: str) -> Self:
+        """Why an import of an older minor DSL version completes with warnings."""
+        return cls(
+            code=OLDER_DSL_VERSION_WARNING_CODE,
+            path="version",
+            message=(
+                f"The DSL is version {imported_version}, older than this server's {current_version}. "
+                "It was upgraded on import; check the result before publishing."
+            ),
+            details={"imported_version": imported_version, "current_version": current_version},
+        )
 
 
 class PackagedWorkflowTool(BaseModel):
