@@ -26,6 +26,7 @@ from .errors import (
 from .ports import (
     LogDeletionBatchDeleter,
     LogDeletionDispatcher,
+    LogDeletionPreviewer,
     LogDeletionTaskStore,
     LogDeletionWorkspaceQueue,
 )
@@ -70,6 +71,7 @@ __all__ = [
     "LogDeletionInvalidFilterAppError",
     "LogDeletionPaidPlanRequiredAppError",
     "LogDeletionPreviewResult",
+    "LogDeletionPreviewer",
     "LogDeletionRetryableError",
     "LogDeletionTaskInProgressError",
     "LogDeletionTaskNotCancelableAppError",

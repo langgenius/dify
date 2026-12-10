@@ -7,7 +7,7 @@ from typing import Protocol
 
 from domain.log_deletion import LogDeletionFilters, LogDeletionKind, LogDeletionTaskAgg
 
-from .contracts import LogDeletionBatchResult
+from .contracts import LogDeletionBatchResult, LogDeletionPreviewResult
 
 
 class LogDeletionTaskStore(Protocol):
@@ -149,6 +149,18 @@ class LogDeletionTaskStore(Protocol):
     ) -> tuple[LogDeletionTaskAgg, ...]:
         """Return pending tasks past the dispatch grace window and processing tasks with expired leases."""
         ...
+
+
+class LogDeletionPreviewer(Protocol):
+    """Kind-specific bounded preview count query sharing exact deletion filter semantics."""
+
+    def preview(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        filters: LogDeletionFilters,
+    ) -> LogDeletionPreviewResult: ...
 
 
 class LogDeletionBatchDeleter(Protocol):

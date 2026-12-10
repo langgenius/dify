@@ -1,0 +1,593 @@
+"""Shared workflow-run hard-deletion cascade, active/shared guards, and keyset cursors.
+
+Reused by both ``SQLAlchemyWorkflowLogDeleter`` (Step 3: standalone workflow apps)
+and Chatflow conversation deletion (Step 4: exclusive linked workflow runs).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Final
+
+from sqlalchemy import delete, select, update
+from sqlalchemy.engine import CursorResult
+from sqlalchemy.orm import Session
+
+from core.workflow.nodes.human_input.enums import HumanInputFormStatus
+from domain.log_deletion import ensure_naive_utc_datetime
+from graphon.enums import WorkflowExecutionStatus
+from models.evaluation import EvaluationRunItem
+from models.execution_extra_content import ExecutionExtraContent
+from models.external_agent import (
+    ExternalAgentCommand,
+    ExternalAgentContextSlot,
+    ExternalAgentFileLease,
+    ExternalAgentInvocation,
+    ExternalWorkflowBudget,
+)
+from models.human_input import (
+    HumanInputDelivery,
+    HumanInputForm,
+    HumanInputFormRecipient,
+    HumanInputFormUploadFile,
+    HumanInputFormUploadToken,
+)
+from models.human_input_v2 import (
+    HumanInputAuditEvent as HitlV2AuditEvent,
+)
+from models.human_input_v2 import (
+    HumanInputDelivery as HitlV2Delivery,
+)
+from models.human_input_v2 import (
+    HumanInputDeliveryAttempt as HitlV2DeliveryAttempt,
+)
+from models.human_input_v2 import (
+    HumanInputForm as HitlV2Form,
+)
+from models.human_input_v2 import (
+    HumanInputRecipient as HitlV2Recipient,
+)
+from models.model import Message
+from models.trigger import WorkflowTriggerLog
+from models.workflow import (
+    WorkflowAppLog,
+    WorkflowNodeExecutionModel,
+    WorkflowNodeExecutionOffload,
+    WorkflowPause,
+    WorkflowPauseReason,
+    WorkflowRun,
+)
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from services.file_reference_parser import trusted_upload_file_ids
+from services.log_deletion.errors import LogDeletionRetryableError
+
+logger = logging.getLogger(__name__)
+
+TERMINAL_WORKFLOW_RUN_STATUSES: Final[tuple[WorkflowExecutionStatus, ...]] = (
+    WorkflowExecutionStatus.SUCCEEDED,
+    WorkflowExecutionStatus.FAILED,
+    WorkflowExecutionStatus.STOPPED,
+    WorkflowExecutionStatus.PARTIAL_SUCCEEDED,
+)
+
+ACTIVE_WORKFLOW_RUN_STATUSES: Final[frozenset[WorkflowExecutionStatus]] = frozenset(
+    {
+        WorkflowExecutionStatus.SCHEDULED,
+        WorkflowExecutionStatus.RUNNING,
+        WorkflowExecutionStatus.PAUSED,
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class WorkflowRunCleanupArtifacts:
+    """Storage objects and candidate UploadFile IDs discovered before deleting DB rows."""
+
+    exclusive_blob_keys: tuple[str, ...]
+    candidate_upload_file_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class WorkflowRunCascadeResult:
+    """Exact counts and retired Agent Workspace IDs produced by one atomic cascade delete."""
+
+    deleted_runs: int
+    retired_workspace_ids: tuple[str, ...]
+
+
+def encode_keyset_cursor(created_at: datetime, record_id: str) -> str:
+    """Encode a deterministic ``(created_at, id)`` keyset pagination checkpoint."""
+    normalized = ensure_naive_utc_datetime(created_at)
+    return f"{normalized.isoformat()}|{record_id}"
+
+
+def decode_keyset_cursor(cursor: str) -> tuple[datetime, str]:
+    """Decode a persisted ``(created_at, id)`` keyset pagination checkpoint."""
+    ts_part, sep, record_id = cursor.partition("|")
+    if not sep or not ts_part or not record_id:
+        raise ValueError(f"Malformed log-deletion keyset cursor: '{cursor}'.")
+    return ensure_naive_utc_datetime(datetime.fromisoformat(ts_part)), record_id
+
+
+def _decode_json_payload(payload: object) -> object:
+    if isinstance(payload, Mapping):
+        return {key: _decode_json_payload(value) for key, value in payload.items()}
+    if isinstance(payload, (list, tuple)):
+        return [_decode_json_payload(value) for value in payload]
+    if isinstance(payload, str):
+        try:
+            decoded = json.loads(payload)
+        except (TypeError, ValueError):
+            return payload
+        if decoded == payload:
+            return payload
+        return _decode_json_payload(decoded)
+    return payload
+
+
+def _extract_upload_ids_from_payloads(payloads: Sequence[object]) -> set[str]:
+    file_ids: set[str] = set()
+    for payload in payloads:
+        if payload is None or payload == "":
+            continue
+        decoded = _decode_json_payload(payload)
+        file_ids.update(str(file_id) for file_id in trusted_upload_file_ids(decoded))
+    return file_ids
+
+
+def _deleted_rowcount(result: object) -> int:
+    if isinstance(result, CursorResult) and result.rowcount is not None and result.rowcount > 0:
+        return int(result.rowcount)
+    return 0
+
+
+def find_active_workflow_run_ids(
+    session: Session,
+    *,
+    tenant_id: str,
+    run_ids: Sequence[str],
+) -> set[str]:
+    """Return workflow run IDs that are currently active, paused, or awaiting human input."""
+    if not run_ids:
+        return set()
+
+    active_ids: set[str] = set(
+        session.scalars(
+            select(WorkflowRun.id).where(
+                WorkflowRun.tenant_id == tenant_id,
+                WorkflowRun.id.in_(run_ids),
+                WorkflowRun.status.notin_(TERMINAL_WORKFLOW_RUN_STATUSES),
+            )
+        )
+    )
+    active_ids.update(
+        session.scalars(
+            select(WorkflowPause.workflow_run_id).where(
+                WorkflowPause.workflow_run_id.in_(run_ids),
+                WorkflowPause.resumed_at.is_(None),
+            )
+        )
+    )
+    active_ids.update(
+        run_id
+        for run_id in session.scalars(
+            select(HumanInputForm.workflow_run_id).where(
+                HumanInputForm.tenant_id == tenant_id,
+                HumanInputForm.workflow_run_id.in_(run_ids),
+                HumanInputForm.status == HumanInputFormStatus.WAITING,
+            )
+        )
+        if run_id is not None
+    )
+    active_ids.update(
+        run_id
+        for run_id in session.scalars(
+            select(HitlV2Form.workflow_run_id).where(
+                HitlV2Form.tenant_id == tenant_id,
+                HitlV2Form.workflow_run_id.in_(run_ids),
+                HitlV2Form.status == HumanInputFormStatus.WAITING,
+            )
+        )
+        if run_id is not None
+    )
+    return active_ids
+
+
+def find_shared_workflow_run_ids(
+    session: Session,
+    *,
+    tenant_id: str,
+    run_ids: Sequence[str],
+    ignored_message_ids: Sequence[str] = (),
+    check_workflow_app_logs: bool = False,
+) -> set[str]:
+    """Return workflow run IDs still referenced by records outside the current deletion target."""
+    if not run_ids:
+        return set()
+
+    shared_ids: set[str] = set()
+    shared_ids.update(
+        run_id
+        for run_id in session.scalars(
+            select(EvaluationRunItem.workflow_run_id).where(
+                EvaluationRunItem.workflow_run_id.in_(run_ids),
+            )
+        )
+        if run_id is not None
+    )
+
+    msg_stmt = select(Message.workflow_run_id).where(Message.workflow_run_id.in_(run_ids))
+    if ignored_message_ids:
+        msg_stmt = msg_stmt.where(Message.id.notin_(ignored_message_ids))
+    shared_ids.update(run_id for run_id in session.scalars(msg_stmt) if run_id is not None)
+
+    if check_workflow_app_logs:
+        shared_ids.update(
+            session.scalars(
+                select(WorkflowAppLog.workflow_run_id).where(
+                    WorkflowAppLog.tenant_id == tenant_id,
+                    WorkflowAppLog.workflow_run_id.in_(run_ids),
+                )
+            )
+        )
+    return shared_ids
+
+
+def collect_workflow_run_cleanup_artifacts(
+    session: Session,
+    *,
+    tenant_id: str,
+    run_ids: Sequence[str],
+) -> WorkflowRunCleanupArtifacts:
+    """Collect exclusive storage keys and candidate UploadFile IDs before deleting DB rows."""
+    if not run_ids:
+        return WorkflowRunCleanupArtifacts(exclusive_blob_keys=(), candidate_upload_file_ids=())
+
+    blob_keys: set[str] = set()
+    candidate_file_ids: set[str] = set()
+
+    # 1. Exclusive pause state blobs.
+    for key in session.scalars(
+        select(WorkflowPause.state_object_key).where(WorkflowPause.workflow_run_id.in_(run_ids))
+    ):
+        if key:
+            blob_keys.add(key)
+
+    # 2. WorkflowRun payload UploadFile references.
+    run_payload_rows = session.execute(
+        select(WorkflowRun.inputs, WorkflowRun.outputs).where(
+            WorkflowRun.tenant_id == tenant_id,
+            WorkflowRun.id.in_(run_ids),
+        )
+    ).all()
+    candidate_file_ids.update(_extract_upload_ids_from_payloads([value for row in run_payload_rows for value in row]))
+
+    # 3. Node executions + offloaded UploadFile records.
+    node_exec_rows = session.execute(
+        select(
+            WorkflowNodeExecutionModel.id,
+            WorkflowNodeExecutionModel.inputs,
+            WorkflowNodeExecutionModel.process_data,
+            WorkflowNodeExecutionModel.outputs,
+            WorkflowNodeExecutionModel.execution_metadata,
+        ).where(
+            WorkflowNodeExecutionModel.tenant_id == tenant_id,
+            WorkflowNodeExecutionModel.workflow_run_id.in_(run_ids),
+        )
+    ).all()
+    node_exec_ids = [row[0] for row in node_exec_rows]
+    candidate_file_ids.update(_extract_upload_ids_from_payloads([value for row in node_exec_rows for value in row[1:]]))
+    if node_exec_ids:
+        candidate_file_ids.update(
+            session.scalars(
+                select(WorkflowNodeExecutionOffload.file_id).where(
+                    WorkflowNodeExecutionOffload.tenant_id == tenant_id,
+                    WorkflowNodeExecutionOffload.node_execution_id.in_(node_exec_ids),
+                )
+            )
+        )
+
+    # 4. Legacy HITL forms + direct upload associations.
+    legacy_form_rows = session.execute(
+        select(
+            HumanInputForm.id,
+            HumanInputForm.form_definition,
+            HumanInputForm.rendered_content,
+            HumanInputForm.submitted_data,
+        ).where(
+            HumanInputForm.tenant_id == tenant_id,
+            HumanInputForm.workflow_run_id.in_(run_ids),
+        )
+    ).all()
+    legacy_form_ids = [row[0] for row in legacy_form_rows]
+    candidate_file_ids.update(
+        _extract_upload_ids_from_payloads([value for row in legacy_form_rows for value in row[1:]])
+    )
+    if legacy_form_ids:
+        candidate_file_ids.update(
+            session.scalars(
+                select(HumanInputFormUploadFile.upload_file_id).where(
+                    HumanInputFormUploadFile.tenant_id == tenant_id,
+                    HumanInputFormUploadFile.form_id.in_(legacy_form_ids),
+                )
+            )
+        )
+
+    # 5. HITL v2 forms submission UploadFile references.
+    v2_form_rows = session.execute(
+        select(HitlV2Form.raw_submission_inputs, HitlV2Form.normalized_submission_data).where(
+            HitlV2Form.tenant_id == tenant_id,
+            HitlV2Form.workflow_run_id.in_(run_ids),
+        )
+    ).all()
+    candidate_file_ids.update(_extract_upload_ids_from_payloads([value for row in v2_form_rows for value in row]))
+
+    # 6. External Agent file leases (UploadFile IDs + unshared temporary storage copies).
+    invocation_ids = list(
+        session.scalars(
+            select(ExternalAgentInvocation.id).where(
+                ExternalAgentInvocation.tenant_id == tenant_id,
+                ExternalAgentInvocation.workflow_run_id.in_(run_ids),
+            )
+        )
+    )
+    if invocation_ids:
+        lease_rows = session.execute(
+            select(
+                ExternalAgentFileLease.id,
+                ExternalAgentFileLease.file_id,
+                ExternalAgentFileLease.temporary_copy,
+                ExternalAgentFileLease.storage_key,
+            ).where(
+                ExternalAgentFileLease.tenant_id == tenant_id,
+                ExternalAgentFileLease.invocation_id.in_(invocation_ids),
+            )
+        ).all()
+        lease_ids = [row[0] for row in lease_rows]
+        candidate_temp_keys: set[str] = set()
+        for _lease_id, file_id, temporary_copy, storage_key in lease_rows:
+            if file_id:
+                candidate_file_ids.add(file_id)
+            if temporary_copy and storage_key:
+                candidate_temp_keys.add(storage_key)
+        if candidate_temp_keys:
+            shared_temp_keys = set(
+                session.scalars(
+                    select(ExternalAgentFileLease.storage_key).where(
+                        ExternalAgentFileLease.tenant_id == tenant_id,
+                        ExternalAgentFileLease.storage_key.in_(candidate_temp_keys),
+                        ExternalAgentFileLease.id.notin_(lease_ids),
+                    )
+                )
+            )
+            blob_keys.update(key for key in candidate_temp_keys if key not in shared_temp_keys)
+
+    return WorkflowRunCleanupArtifacts(
+        exclusive_blob_keys=tuple(sorted(blob_keys)),
+        candidate_upload_file_ids=tuple(sorted(candidate_file_ids)),
+    )
+
+
+def delete_storage_blobs(
+    keys: Sequence[str],
+    *,
+    delete_blob: Callable[[str], None],
+) -> None:
+    """Delete exclusive storage objects outside DB transactions; raise retryable error on failure."""
+    for key in keys:
+        if not key:
+            continue
+        try:
+            delete_blob(key)
+        except FileNotFoundError:
+            continue
+        except Exception as exc:
+            logger.warning("Failed to delete log-deletion storage object key=%s: %s", key, exc)
+            raise LogDeletionRetryableError(
+                "Failed to delete log storage object; task will retry.",
+                error_code="storage_delete_failed",
+            ) from exc
+
+
+def delete_workflow_runs_in_session(
+    session: Session,
+    *,
+    tenant_id: str,
+    app_id: str,
+    run_ids: Sequence[str],
+) -> WorkflowRunCascadeResult:
+    """Hard-delete a batch of exclusive terminal workflow runs and all dependent rows in one transaction.
+
+    Caller owns the enclosing transaction and must have verified active task lease
+    ownership beforehand.
+    """
+    if not run_ids:
+        return WorkflowRunCascadeResult(deleted_runs=0, retired_workspace_ids=())
+
+    run_id_list = list(dict.fromkeys(run_ids))
+
+    # 1. Stage Agent Workspace retirement BEFORE removing node executions (which identify nested tool ownership).
+    workspaces = AgentWorkspaceRepository(session=session)
+    retired_workspace_ids: list[str] = []
+    for run_id in run_id_list:
+        retired_workspace_ids.extend(
+            workspaces.retire_workflow_run(tenant_id=tenant_id, app_id=app_id, workflow_run_id=run_id)
+        )
+
+    # 2. Workflow pauses and pause reasons.
+    pause_ids = list(session.scalars(select(WorkflowPause.id).where(WorkflowPause.workflow_run_id.in_(run_id_list))))
+    if pause_ids:
+        session.execute(delete(WorkflowPauseReason).where(WorkflowPauseReason.pause_id.in_(pause_ids)))
+        session.execute(delete(WorkflowPause).where(WorkflowPause.id.in_(pause_ids)))
+
+    # 3. Legacy Human Input forms and child tables.
+    legacy_form_ids = list(
+        session.scalars(
+            select(HumanInputForm.id).where(
+                HumanInputForm.tenant_id == tenant_id,
+                HumanInputForm.workflow_run_id.in_(run_id_list),
+            )
+        )
+    )
+    if legacy_form_ids:
+        session.execute(
+            delete(HumanInputFormUploadFile).where(
+                HumanInputFormUploadFile.tenant_id == tenant_id,
+                HumanInputFormUploadFile.form_id.in_(legacy_form_ids),
+            )
+        )
+        session.execute(
+            delete(HumanInputFormUploadToken).where(
+                HumanInputFormUploadToken.tenant_id == tenant_id,
+                HumanInputFormUploadToken.form_id.in_(legacy_form_ids),
+            )
+        )
+        session.execute(delete(HumanInputFormRecipient).where(HumanInputFormRecipient.form_id.in_(legacy_form_ids)))
+        session.execute(delete(HumanInputDelivery).where(HumanInputDelivery.form_id.in_(legacy_form_ids)))
+        session.execute(
+            delete(HumanInputForm).where(
+                HumanInputForm.tenant_id == tenant_id,
+                HumanInputForm.id.in_(legacy_form_ids),
+            )
+        )
+
+    # 4. HITL v2 forms and child tables.
+    v2_form_ids = list(
+        session.scalars(
+            select(HitlV2Form.id).where(
+                HitlV2Form.tenant_id == tenant_id,
+                HitlV2Form.workflow_run_id.in_(run_id_list),
+            )
+        )
+    )
+    if v2_form_ids:
+        session.execute(
+            delete(HitlV2AuditEvent).where(
+                HitlV2AuditEvent.tenant_id == tenant_id,
+                HitlV2AuditEvent.form_id.in_(v2_form_ids),
+            )
+        )
+        session.execute(
+            delete(HitlV2DeliveryAttempt).where(
+                HitlV2DeliveryAttempt.tenant_id == tenant_id,
+                HitlV2DeliveryAttempt.form_id.in_(v2_form_ids),
+            )
+        )
+        session.execute(
+            delete(HitlV2Delivery).where(
+                HitlV2Delivery.tenant_id == tenant_id,
+                HitlV2Delivery.form_id.in_(v2_form_ids),
+            )
+        )
+        session.execute(
+            delete(HitlV2Recipient).where(
+                HitlV2Recipient.tenant_id == tenant_id,
+                HitlV2Recipient.form_id.in_(v2_form_ids),
+            )
+        )
+        session.execute(
+            delete(HitlV2Form).where(
+                HitlV2Form.tenant_id == tenant_id,
+                HitlV2Form.id.in_(v2_form_ids),
+            )
+        )
+
+    # 5. Execution extra contents.
+    session.execute(delete(ExecutionExtraContent).where(ExecutionExtraContent.workflow_run_id.in_(run_id_list)))
+
+    # 6. External Agent invocations, commands, leases, context-slot reservations, and budgets.
+    invocation_ids = list(
+        session.scalars(
+            select(ExternalAgentInvocation.id).where(
+                ExternalAgentInvocation.tenant_id == tenant_id,
+                ExternalAgentInvocation.workflow_run_id.in_(run_id_list),
+            )
+        )
+    )
+    if invocation_ids:
+        session.execute(
+            update(ExternalAgentContextSlot)
+            .where(
+                ExternalAgentContextSlot.tenant_id == tenant_id,
+                ExternalAgentContextSlot.reserved_invocation_id.in_(invocation_ids),
+            )
+            .values(reserved_invocation_id=None)
+        )
+        session.execute(
+            delete(ExternalAgentCommand).where(
+                ExternalAgentCommand.tenant_id == tenant_id,
+                ExternalAgentCommand.invocation_id.in_(invocation_ids),
+            )
+        )
+        session.execute(
+            delete(ExternalAgentFileLease).where(
+                ExternalAgentFileLease.tenant_id == tenant_id,
+                ExternalAgentFileLease.invocation_id.in_(invocation_ids),
+            )
+        )
+        session.execute(
+            delete(ExternalAgentInvocation).where(
+                ExternalAgentInvocation.tenant_id == tenant_id,
+                ExternalAgentInvocation.id.in_(invocation_ids),
+            )
+        )
+    session.execute(
+        delete(ExternalWorkflowBudget).where(
+            ExternalWorkflowBudget.tenant_id == tenant_id,
+            ExternalWorkflowBudget.workflow_run_id.in_(run_id_list),
+        )
+    )
+
+    # 7. Node executions (including nested workflow-tool rows with the same workflow_run_id) & offloads.
+    node_exec_ids = list(
+        session.scalars(
+            select(WorkflowNodeExecutionModel.id).where(
+                WorkflowNodeExecutionModel.tenant_id == tenant_id,
+                WorkflowNodeExecutionModel.workflow_run_id.in_(run_id_list),
+            )
+        )
+    )
+    if node_exec_ids:
+        session.execute(
+            delete(WorkflowNodeExecutionOffload).where(
+                WorkflowNodeExecutionOffload.tenant_id == tenant_id,
+                WorkflowNodeExecutionOffload.node_execution_id.in_(node_exec_ids),
+            )
+        )
+        session.execute(
+            delete(WorkflowNodeExecutionModel).where(
+                WorkflowNodeExecutionModel.tenant_id == tenant_id,
+                WorkflowNodeExecutionModel.id.in_(node_exec_ids),
+            )
+        )
+
+    # 8. Trigger logs, app logs, and root workflow runs.
+    session.execute(
+        delete(WorkflowTriggerLog).where(
+            WorkflowTriggerLog.tenant_id == tenant_id,
+            WorkflowTriggerLog.app_id == app_id,
+            WorkflowTriggerLog.workflow_run_id.in_(run_id_list),
+        )
+    )
+    session.execute(
+        delete(WorkflowAppLog).where(
+            WorkflowAppLog.tenant_id == tenant_id,
+            WorkflowAppLog.app_id == app_id,
+            WorkflowAppLog.workflow_run_id.in_(run_id_list),
+        )
+    )
+    runs_result = session.execute(
+        delete(WorkflowRun).where(
+            WorkflowRun.tenant_id == tenant_id,
+            WorkflowRun.app_id == app_id,
+            WorkflowRun.id.in_(run_id_list),
+        )
+    )
+    return WorkflowRunCascadeResult(
+        deleted_runs=_deleted_rowcount(runs_result),
+        retired_workspace_ids=tuple(dict.fromkeys(retired_workspace_ids)),
+    )

@@ -135,8 +135,8 @@ Console exposes a dedicated toggle endpoint (mirroring `POST /console/api/apps/<
 Every deleter operates in bounded chunks (e.g., 100–200 root IDs per transaction) with brief pacing between chunks to avoid long locks and replication lag. All storage deletions run **outside** open DB transactions and **before** deleting the DB metadata rows that hold the storage keys (matching `api/services/app_storage_cleanup_service.py`).
 
 #### A. Workflow App (`WorkflowLogDeleter`)
-1. Query matching `WorkflowRun.id` via the declared workflow log deletion filter criteria, constrained by `tenant_id`, `app_id`, `WorkflowRun.created_at <= cutoff_at`, and `WorkflowRun.triggered_from == WorkflowRunTriggeredFrom.APP_RUN`.
-2. Partition each batch into active (`status in {RUNNING, PAUSED}`) vs terminal runs:
+1. Query matching `WorkflowRun.id` via the declared workflow log deletion filter criteria, constrained by `tenant_id`, `app_id`, matching live `WorkflowAppLog` entries (`created_at <= cutoff_at`), `WorkflowRun.created_at <= cutoff_at`, and excluding non-live `DEBUGGING`/`RAG_PIPELINE_*` trigger sources (so `APP_RUN`, `WEBHOOK`, `SCHEDULE`, and `PLUGIN` published runs are all covered).
+2. Partition each batch into active (`status in {SCHEDULED, RUNNING, PAUSED}`, unresumed `WorkflowPause`, or `WAITING` HITL forms) vs terminal runs:
    - Increment `skipped_count` for active runs (never delete them).
    - Check shared references on candidate terminal `run_ids`: exclude any `run_id` still referenced by `evaluation_run_items.workflow_run_id` or `messages.workflow_run_id` (outside the current deletion batch).
 3. **Pre-DB storage cleanup (outside DB tx)**:

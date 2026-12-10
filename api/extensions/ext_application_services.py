@@ -25,6 +25,7 @@ from core.plugin.plugin_service import PluginService
 from core.schemas.schema_manager import SchemaManager
 from core.tools.tool_file_manager import ToolFileManager
 from core.tools.tool_manager import ToolManager
+from domain.log_deletion import LogDeletionKind
 from enums import DeploymentEdition, WebAppAccessMode
 from extensions.application_services.account import AccountServices, build_account_services
 from extensions.application_services.agent import (
@@ -109,11 +110,13 @@ from repositories.explore_banner_query_repository import ExploreBannerQueryRepos
 from repositories.file.file_grant_repository import FileGrantRepository
 from repositories.file.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
 from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
+from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.file_transfer_repository import SQLAlchemyFileTransferRepository
 from repositories.installation_state_repository import InstallationStateRepository
 from repositories.log_deletion import (
     SQLAlchemyAppApiLogDeletionSettingsRepository,
     SQLAlchemyLogDeletionTaskRepository,
+    SQLAlchemyWorkflowLogDeleter,
 )
 from repositories.log_export_email_repository import LogExportEmailRepository
 from repositories.message_repository import MessageRepository
@@ -216,7 +219,7 @@ from services.explore_banner_query_service import ExploreBannerQueryService
 from services.feature_query_service import FeatureQueryService
 from services.feature_service import FeatureService
 from services.feature_service_gateway import FeatureServiceGateway
-from services.file_adapters import build_file_service
+from services.file_adapters import build_file_service, build_upload_file_reclaimer, delete_upload_blob
 from services.file_grant_gateways import FileGrantFileGateway, FileGrantRemoteFileGateway, FileGrantTokenGateway
 from services.file_grant_service import FileGrantService
 from services.file_service import FileService
@@ -925,6 +928,17 @@ def build_application_services(
     )
     log_deletion_settings_repo = SQLAlchemyAppApiLogDeletionSettingsRepository(session_factory=database_client)
     log_deletion_task_repo = SQLAlchemyLogDeletionTaskRepository(session_factory=database_client)
+    log_deletion_upload_reclaimer = build_upload_file_reclaimer(
+        session_factory=database_client,
+        files=UploadFileRepository(session_factory=database_client),
+        scan_full_chat_history=True,
+    )
+    workflow_log_deleter = SQLAlchemyWorkflowLogDeleter(
+        session_factory=database_client,
+        delete_blob=delete_upload_blob,
+        upload_file_reclaimer=log_deletion_upload_reclaimer,
+        enqueue_agent_resource_collection=enqueue_agent_resource_collection,
+    )
 
     return ApplicationServices(
         consumer=build_consumer_service(
@@ -976,7 +990,12 @@ def build_application_services(
             store=log_deletion_task_repo,
             queue=RedisLogDeletionWorkspaceQueue(redis=redis),
             dispatcher=CeleryLogDeletionDispatcher(),
-            deleters={},
+            deleters={
+                LogDeletionKind.WORKFLOW: workflow_log_deleter,
+            },
+            previewers={
+                LogDeletionKind.WORKFLOW: workflow_log_deleter,
+            },
             clock=naive_utc_now,
         ),
         log_export_command=LogExportCommandService(

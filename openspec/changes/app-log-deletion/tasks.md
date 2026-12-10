@@ -23,8 +23,8 @@ Each section corresponds to one independently reviewable incremental delivery st
 
 ## 3. Hard-Deletion Executor A — Workflow Logs (Step 3)
 
-- [ ] 3.1 Implement `WorkflowLogDeleter` with chunked hard deletion, `cutoff_at` enforcement, active (`running`/`paused`) skipping, shared `workflow_run` exclusion, storage-before-DB cleanup (`WorkflowPause.state_object_key`), and `UploadFileReclaimer(scan_full_chat_history=True)`.
-  - Verification: Targeted unit & repository tests verifying complete cascade removal, active run skipping (`skipped_count`), shared file preservation, and retry idempotency.
+- [x] 3.1 Implement `WorkflowLogDeleter` with chunked hard deletion, `cutoff_at` enforcement, active (`running`/`paused`) skipping, shared `workflow_run` exclusion, storage-before-DB cleanup (`WorkflowPause.state_object_key`), and `UploadFileReclaimer(scan_full_chat_history=True)`.
+  - Verification: Targeted unit & repository tests (`test_workflow_deleter.py`) verifying full cascade removal across all dependent tables, active run skipping (`skipped_count`), shared run & shared file preservation, tied-timestamp keyset pagination, mid-run cancel, lease-loss rollback, preview timeout handling, and retry idempotency.
 
 ## 4. Hard-Deletion Executor B — Conversation, Chatflow & Completion Logs (Step 4)
 

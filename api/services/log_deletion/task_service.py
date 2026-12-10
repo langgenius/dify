@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from domain.log_deletion import (
     InvalidLogDeletionFilterError,
+    LogDeletionFilters,
     LogDeletionKind,
     LogDeletionStatus,
     LogDeletionTaskAgg,
@@ -18,11 +19,13 @@ from domain.log_deletion import (
 
 from .contracts import (
     CreateLogDeletionTaskCommand,
+    LogDeletionPreviewResult,
     LogDeletionTaskPage,
     LogDeletionTaskRecord,
     task_record_from_agg,
 )
 from .errors import (
+    LogDeletionExecutorNotConfiguredError,
     LogDeletionInvalidFilterAppError,
     LogDeletionRetryableError,
     LogDeletionTaskNotFoundError,
@@ -31,6 +34,7 @@ from .errors import (
 from .ports import (
     LogDeletionBatchDeleter,
     LogDeletionDispatcher,
+    LogDeletionPreviewer,
     LogDeletionTaskStore,
     LogDeletionWorkspaceQueue,
 )
@@ -55,6 +59,7 @@ class LogDeletionTaskService:
         dispatcher: LogDeletionDispatcher,
         deleters: Mapping[LogDeletionKind, LogDeletionBatchDeleter],
         clock: Callable[[], datetime],
+        previewers: Mapping[LogDeletionKind, LogDeletionPreviewer] | None = None,
         id_generator: Callable[[], str] | None = None,
         pace_between_batches: Callable[[], None] | None = None,
         lease_duration: timedelta = DEFAULT_LEASE_DURATION,
@@ -65,12 +70,41 @@ class LogDeletionTaskService:
         self._queue = queue
         self._dispatcher = dispatcher
         self._deleters = dict(deleters)
+        self._previewers = dict(previewers) if previewers is not None else {}
         self._clock = clock
         self._id_generator = id_generator or (lambda: str(uuid4()))
         self._pace_between_batches = pace_between_batches
         self._lease_duration = lease_duration
         self._pending_recovery_grace = pending_recovery_grace
         self._max_attempts = max_attempts
+
+    def preview_logs(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        app_mode: str,
+        log_kind: LogDeletionKind,
+        filters: LogDeletionFilters,
+    ) -> LogDeletionPreviewResult:
+        """Return bounded unpaginated count of eligible live logs matching validated filters."""
+        try:
+            ensure_app_mode_matches_log_kind(app_mode, log_kind)
+            if filters.log_kind is not log_kind:
+                raise InvalidLogDeletionFilterError(
+                    f"Filter kind '{filters.log_kind.value}' does not match '{log_kind.value}'."
+                )
+        except LogDeletionUnsupportedAppModeError as exc:
+            raise LogDeletionUnsupportedAppModeAppError(str(exc)) from exc
+        except InvalidLogDeletionFilterError as exc:
+            raise LogDeletionInvalidFilterAppError(str(exc)) from exc
+
+        previewer = self._previewers.get(log_kind)
+        if previewer is None:
+            raise LogDeletionExecutorNotConfiguredError(
+                f"No log deletion previewer is configured for '{log_kind.value}'."
+            )
+        return previewer.preview(tenant_id=tenant_id, app_id=app_id, filters=filters)
 
     def create_task(self, command: CreateLogDeletionTaskCommand) -> LogDeletionTaskRecord:
         """Persist a pending deletion task, enqueue it in the workspace FIFO, and wake the head."""

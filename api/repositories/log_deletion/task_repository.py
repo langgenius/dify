@@ -94,6 +94,39 @@ def _lock_task_row(
     return session.scalar(stmt.with_for_update().execution_options(populate_existing=True))
 
 
+def lock_active_log_deletion_task_in_session(
+    session: Session,
+    *,
+    task_id: str,
+    claim_token: str,
+) -> AppLogDeletionTask | None:
+    """Lock the task row with ``populate_existing=True`` and return it only if ``claim_token`` still owns it."""
+    row = _lock_task_row(session, task_id=task_id)
+    if row is None:
+        return None
+    if row.status != LogDeletionStatus.PROCESSING.value or row.claim_token != claim_token:
+        return None
+    return row
+
+
+def is_active_log_deletion_task_owner(
+    session: Session,
+    *,
+    task_id: str,
+    claim_token: str,
+) -> bool:
+    """Fast non-locking check used before pre-DB storage cleanup to bail out early if lease was lost."""
+    row = session.execute(
+        select(AppLogDeletionTask.status, AppLogDeletionTask.claim_token)
+        .where(AppLogDeletionTask.id == task_id)
+        .limit(1)
+    ).one_or_none()
+    if row is None:
+        return False
+    status, current_token = row
+    return bool(status == LogDeletionStatus.PROCESSING.value and current_token == claim_token)
+
+
 def record_log_deletion_batch_progress_in_session(
     session: Session,
     *,
