@@ -1,0 +1,196 @@
+# Workspace Lifecycle
+
+## Purpose
+
+Define the observable behavior of creating, activating, listing, switching, renaming, branding, and cleaning up workspaces in Dify. Encryption keys are specified in [Tenant Key Management and Encryption/Decryption](../tenant-key-management/spec.md), member management in [Workspace Members](../workspace-members/spec.md), and custom RBAC in [Workspace RBAC](../workspace-rbac/spec.md). Tracked in https://github.com/langgenius/dify/issues/47602.
+
+## Requirements
+
+### Requirement: Provision a workspace with defaults
+
+Creating a workspace SHALL initialize its encryption key and default plugin auto-upgrade settings. When an owner is assigned, the system SHALL also create their owner membership, provision their contact identity, and record when their first workspace was created.
+
+#### Scenario: Initial registration or setup creates an owner workspace
+
+- **GIVEN** a new user completing registration or initial deployment setup
+- **WHEN** their workspace is created without an explicit name
+- **THEN** the workspace is named `<owner-name>'s Workspace`
+- **AND** the user becomes the workspace owner, encryption and plugin auto-upgrade defaults are initialized, and the account records its first-workspace creation time
+
+#### Scenario: Downstream notification failure does not undo completed registration
+
+- **GIVEN** registration has already created the account, its owner workspace, and owner membership
+- **WHEN** a follow-up notification or Enterprise default-workspace join fails
+- **THEN** the account and workspace remain intact and the completed registration cannot be replayed
+
+### Requirement: Enforce workspace creation policies and Enterprise license capacity
+
+Outside initial setup, creating an owned workspace SHALL respect the deployment's workspace-creation policy and Enterprise workspace-count license limits. Enterprise deployments SHALL also support creating a workspace by owner email or without an initial owner.
+
+#### Scenario: Workspace creation is blocked when policy disallows it
+
+- **GIVEN** workspace creation is disabled by deployment policy
+- **WHEN** an account attempts to create a new owned workspace outside initial setup
+- **THEN** creation is rejected and no workspace or membership is created
+
+#### Scenario: EE - Enterprise workspace creation enforces license limits and owner lookup
+
+- **GIVEN** an Enterprise deployment with a licensed workspace limit
+- **WHEN** workspace creation references an unknown owner email, or concurrent owned creations would exceed the limit
+- **THEN** the unknown-email request and any creation beyond capacity are rejected
+
+#### Scenario: EE - Enterprise ownerless creation bypasses owner assignment
+
+- **GIVEN** an Enterprise deployment
+- **WHEN** an internal caller creates a workspace without specifying an owner
+- **THEN** the workspace is created without an initial owner membership
+
+#### Scenario: EE - Owner creation binds the built-in RBAC owner role
+
+- **GIVEN** an Enterprise deployment with RBAC enabled
+- **WHEN** a workspace is created with an owner
+- **THEN** the owner is also bound to the workspace's built-in RBAC owner role
+
+### Requirement: Activate a Cloud account's first workspace
+
+Cloud activation SHALL require a workspace name of 1 to 255 characters that is not blank after trimming. It SHALL create a workspace only if the account has no active workspace membership, activate an uninitialized account atomically, and treat retries as idempotent.
+
+#### Scenario: Cloud activation creates a first workspace and activates the account
+
+- **GIVEN** an uninitialized Cloud account with no active workspace membership
+- **WHEN** the account activates a workspace with a valid name (or via automatic activation, which defaults to `<owner-name>'s Workspace` truncated to 255 characters)
+- **THEN** the workspace and owner membership are created, the account becomes active, and its first-workspace creation time is recorded
+
+#### Scenario: Repeated Cloud activation reuses the existing workspace
+
+- **GIVEN** a Cloud account that already has an active workspace
+- **WHEN** activation is called again
+- **THEN** the existing active workspace is returned without creating a second workspace or changing the first-workspace creation time
+
+#### Scenario: Cloud activation rejects invalid names and closed accounts
+
+- **GIVEN** a closed account, or a workspace name that is empty, longer than 255 characters, or blank after trimming
+- **WHEN** Cloud activation is attempted
+- **THEN** activation is rejected with no changes persisted
+
+### Requirement: Provision a personal workspace after invitation acceptance
+
+When configured, accepting an invitation SHALL attempt to create the invitee's first owned personal workspace only if the account is active, has never created a workspace before, and currently belongs only to the joined workspace.
+
+#### Scenario: Personal workspace is created without switching away from the joined workspace
+
+- **GIVEN** an active user who just accepted an invitation, has no prior owned workspace, and belongs only to the joined workspace
+- **WHEN** post-invitation provisioning runs and creation is allowed
+- **THEN** a personal workspace is created while the joined workspace remains the user's current workspace
+
+#### Scenario: Policy or capacity denial does not fail invitation acceptance
+
+- **GIVEN** an eligible invitee whose personal workspace cannot be created due to policy or capacity limits
+- **WHEN** post-invitation provisioning runs
+- **THEN** the personal workspace is skipped and the invitation acceptance remains successful
+
+### Requirement: List workspaces and inspect active workspace summary
+
+Console workspace listing SHALL return the account's active workspaces oldest-first, marking the selected workspace as current and including each workspace's last-opened time and plan (defaulting to `sandbox` on non-Cloud and Enterprise deployments). The active workspace summary SHALL report ID, name, caller role, plan, and remaining credits (`-1` for unlimited) and SHALL reject archived workspaces.
+
+#### Scenario: Console listing excludes archived workspaces and marks the current workspace
+
+- **GIVEN** an account belonging to two active workspaces and one archived workspace
+- **WHEN** the account lists workspaces in the console
+- **THEN** only the two active workspaces are returned in creation order, with the selected one marked current
+
+#### Scenario: Active workspace summary reports credits and rejects archived workspaces
+
+- **GIVEN** an account inspecting its active workspace summary
+- **WHEN** the workspace is active versus archived
+- **THEN** an active workspace returns its ID, name, role, plan, and remaining credits (`-1` when unlimited), while an archived workspace is rejected as a conflict
+
+#### Scenario: Administrative listing paginates all workspaces newest-first
+
+- **GIVEN** a platform administrator listing all workspaces
+- **WHEN** a page of workspaces is requested
+- **THEN** workspaces are returned newest-first with pagination metadata
+
+#### Scenario: Token-scoped discovery respects bearer type
+
+- **GIVEN** a resource-access token bound to one workspace and an account token scoped to specific workspaces
+- **WHEN** each token lists accessible workspaces
+- **THEN** the resource-access token sees only its bound workspace with no account role, and the account token sees only workspaces allowed by its scope
+
+### Requirement: Switch the active workspace
+
+Switching workspaces SHALL require membership in an active target workspace, mark only that workspace as current, update its last-opened time, and return its details. Unlinked or archived targets SHALL be rejected.
+
+#### Scenario: Switching changes the current workspace and updates last-opened time
+
+- **GIVEN** an account belonging to two active workspaces
+- **WHEN** the account switches to the non-current workspace
+- **THEN** the target becomes current, the previous workspace is no longer current, and the target's last-opened time is updated
+- **AND** custom branding details are included in the response only when logo replacement is enabled and the workspace has an owner or admin
+
+#### Scenario: Switching to an unlinked or archived workspace is rejected
+
+- **GIVEN** a workspace the account does not belong to, or a workspace that is archived
+- **WHEN** the account attempts to switch to it
+- **THEN** the request is rejected and the previously current workspace remains selected
+
+### Requirement: Rename a workspace and configure Web App branding
+
+Workspace members SHALL be able to rename the active workspace. Custom branding updates and logo uploads SHALL require the workspace customization entitlement, preserve unspecified settings on partial updates, verify workspace ownership of referenced logo files, and accept only a single in-size `.svg` or `.png` file (case-insensitive).
+
+#### Executable Scenario
+
+```gherkin
+@workspace @authenticated @core
+Feature: Rename active workspace
+
+  Scenario: Rename the active workspace and verify persistence
+    Given I am signed in as the default E2E admin
+    When I open workspace members settings
+    And I rename the active workspace to a new disposable E2E name
+    Then the active workspace name should persist after reopening workspace members settings
+```
+
+#### Scenario: Partial branding update preserves existing settings and checks logo ownership
+
+- **GIVEN** a workspace entitled to custom branding with an existing brand-visibility setting and custom logo
+- **WHEN** a member updates only one setting, or references a logo file owned by another workspace
+- **THEN** the partial update preserves the untouched setting, while the foreign logo reference is rejected
+
+#### Scenario: Logo upload accepts SVG or PNG and rejects invalid uploads
+
+- **GIVEN** a workspace entitled to custom branding
+- **WHEN** a member uploads a single in-size `.svg` or `.png` file versus no file, multiple files, a nameless file, an oversized file, or an unsupported file type
+- **THEN** the valid SVG or PNG is stored and returns a workspace-owned logo ID, while every invalid upload is rejected
+
+### Requirement: Expose Enterprise workspace permission flags
+
+Enterprise deployments SHALL expose whether member invitations and ownership transfers are allowed in the active workspace. Non-Enterprise deployments SHALL reject this query.
+
+#### Scenario: EE - Enterprise workspace reports invite and transfer flags
+
+- **GIVEN** an Enterprise workspace with configured member-invite and owner-transfer settings
+- **WHEN** a member queries the workspace's permission flags
+- **THEN** the workspace ID and both permission flags are returned
+
+#### Scenario: Non-Enterprise deployments reject the permission-flag query
+
+- **GIVEN** a Community or Cloud deployment
+- **WHEN** a member queries Enterprise workspace permission flags
+- **THEN** the request is rejected as unsupported
+
+### Requirement: Clean up Enterprise workspace resources without deleting the workspace
+
+Enterprise workspace cleanup SHALL schedule deletion of all Apps and Datasets and retirement of all standalone Agents (including archived, workflow-only, and unlinked Agents, plus their agent workspaces, bindings, and home snapshots) while keeping the workspace and its memberships intact.
+
+#### Scenario: EE - Cleanup schedules removal of all workspace resources and keeps memberships
+
+- **GIVEN** an Enterprise workspace with Apps, Datasets, and standalone Agents (active, archived, workflow-only, and without an associated App)
+- **WHEN** workspace resource cleanup is triggered
+- **THEN** deletion or retirement is scheduled for all of those resources while the workspace and its memberships remain intact
+
+#### Scenario: EE - Partial failures do not stop remaining resource groups from being attempted
+
+- **GIVEN** an Enterprise workspace where one App and one Dataset fail to delete
+- **WHEN** workspace resource cleanup is triggered
+- **THEN** cleanup still attempts all remaining Apps, Datasets, and Agents, then reports every failed item so cleanup can be retried idempotently
