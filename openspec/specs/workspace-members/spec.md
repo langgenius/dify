@@ -110,9 +110,9 @@ Feature: Invite and revoke a pending workspace member
     When I close the invitation confirmation dialog
     Then the invited email should appear as a pending invitation
     When I refresh the current page
-    Then the invited email should still appear as a pending invitation
+    Then the invited email should appear as a pending invitation
     When I revoke the pending invitation for the invited email
-    Then the invited email should no longer appear as a pending invitation
+    Then the invited email should not appear as a pending invitation
     When I refresh the current page
     Then the invited email should not appear as a pending invitation
 ```

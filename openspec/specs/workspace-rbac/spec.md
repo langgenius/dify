@@ -160,11 +160,11 @@ When RBAC is enabled, creating an access-controlled resource SHALL initialize cr
 - **THEN** the system attempts to sync creator access-policy bindings, enable automatic workspace-member inclusion, and schedule default access initialization for current members
 - **AND** initialization failures are logged rather than failing Agent creation
 
-#### Scenario: EE - Newly joined active members receive default access to auto-included resources
+#### Scenario: EE - Newly joined active members receive default access on resources that automatically include workspace members
 
 - **GIVEN** an Enterprise workspace with access-controlled resources (`App`, `Dataset`, standalone `Agent`) that automatically include workspace members
 - **WHEN** a new active non-owner member joins the workspace
-- **THEN** asynchronous synchronization grants that member the default access policy on each auto-included resource without affecting resources with manual member lists
+- **THEN** asynchronous synchronization grants that member the default access policy on each of those resources without affecting resources with manual member lists
 
 ### Requirement: Support offline RBAC migration and repair commands
 

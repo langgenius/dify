@@ -148,13 +148,6 @@ Then('the invited email should appear as a pending invitation', async function (
   await expectInvitedEmailPending(this.getPage(), getInvitedEmail(this))
 })
 
-Then(
-  'the invited email should still appear as a pending invitation',
-  async function (this: DifyWorld) {
-    await expectInvitedEmailPending(this.getPage(), getInvitedEmail(this))
-  },
-)
-
 When('I revoke the pending invitation for the invited email', async function (this: DifyWorld) {
   const email = getInvitedEmail(this)
   const page = this.getPage()
@@ -171,13 +164,6 @@ When('I revoke the pending invitation for the invited email', async function (th
   await confirmDialog.getByRole('button', { name: 'Revoke invitation' }).click()
   await expect(confirmDialog).toBeHidden({ timeout: 30_000 })
 })
-
-Then(
-  'the invited email should no longer appear as a pending invitation',
-  async function (this: DifyWorld) {
-    await expectInvitedEmailAbsent(this.getPage(), getInvitedEmail(this))
-  },
-)
 
 Then(
   'the invited email should not appear as a pending invitation',
