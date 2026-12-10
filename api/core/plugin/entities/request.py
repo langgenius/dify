@@ -12,6 +12,7 @@ from core.credit_usage import (
     normalize_credit_usage_app_type,
     normalize_credit_usage_created_by,
 )
+from core.app.entities.app_invoke_entities import InvokeFrom
 from core.datasource.entities.datasource_entities import (
     DatasourceProviderType,
     GetOnlineDocumentPageContentRequest,
@@ -63,6 +64,8 @@ class RequestInvokeTool(BaseModel):
     tool: str
     tool_parameters: dict[str, Any]
     credential_id: str | None = None
+    app_id: str | None = None
+    invoke_from: InvokeFrom = InvokeFrom.SERVICE_API
 
 
 DatasourceInvocationOperation = Literal[

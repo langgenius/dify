@@ -9,6 +9,7 @@ from typing import Any, cast, override
 
 from sqlalchemy.orm import Session
 
+from core.app.entities.app_invoke_entities import UserFrom
 from configs import dify_config
 from core.entities.mcp_provider import IdentityMode
 from core.mcp.auth_client import MCPClientWithAuthRetry
@@ -319,6 +320,10 @@ class MCPTool(Tool):
             raise ToolInvokeError(
                 "Forward-user-identity is enabled for this MCP provider but no end-user context was supplied."
             )
+        if self._forwarding_requested and not app_id:
+            raise ToolInvokeError(
+                "Forward-user-identity is enabled for this MCP provider but no application context was supplied."
+            )
 
         headers = self.headers.copy() if self.headers else {}
         tool_parameters = self._handle_none_parameter(tool_parameters)
@@ -411,6 +416,10 @@ class MCPTool(Tool):
         """Return "account" for console-authenticated callers (debugger/explore),
         "end_user" for webapp / service-api / trigger callers — so the enterprise
         side routes to the console store vs the published-webapp store."""
+        dify_context = self.runtime.dify_run_context
+        if dify_context is not None:
+            return "account" if dify_context.user_from == UserFrom.ACCOUNT else "end_user"
+
         invoke_from = self.runtime.invoke_from
         if invoke_from is not None and invoke_from.runs_as_account():
             return "account"
