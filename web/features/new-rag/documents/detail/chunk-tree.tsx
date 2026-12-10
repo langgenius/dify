@@ -1,5 +1,6 @@
 'use client'
 
+import type { DocumentChunkTreeNode } from './model'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
@@ -62,6 +63,67 @@ function AutomaticChunkPageLoader({
   }, [hasNextPage, isFetchingNextPage])
 
   return <div ref={sentinelRef} aria-hidden className="h-px" />
+}
+
+type VisibleChunkNode = ReturnType<typeof visibleDocumentChunkNodes>[number]
+
+type ChunkTreeItemProps = {
+  item: VisibleChunkNode
+  style?: React.CSSProperties
+  expanded: boolean
+  activeSelectedNodeId?: string
+  currentFocusedNodeId?: string
+  treeHasFocus: boolean
+  hasNextPage: boolean
+  onActivate: (node: DocumentChunkTreeNode) => void
+}
+
+function ChunkTreeItem({
+  item,
+  style,
+  expanded,
+  activeSelectedNodeId,
+  currentFocusedNodeId,
+  treeHasFocus,
+  hasNextPage,
+  onActivate,
+}: ChunkTreeItemProps) {
+  const { depth, node, positionInSet, setSize } = item
+  const hasChildren = node.children.length > 0
+
+  return (
+    <button
+      id={`document-chunk-treeitem-${node.id}`}
+      aria-expanded={hasChildren ? expanded : undefined}
+      aria-level={depth + 1}
+      aria-posinset={positionInSet}
+      aria-selected={activeSelectedNodeId === node.id}
+      aria-setsize={hasNextPage ? -1 : setSize}
+      className={cn(
+        'flex h-7 w-full items-center gap-1.5 rounded-lg px-2 text-start system-xs-regular outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+        activeSelectedNodeId === node.id && 'bg-state-accent-hover text-text-accent',
+        treeHasFocus &&
+          currentFocusedNodeId === node.id &&
+          'bg-state-base-hover outline-1 -outline-offset-1 outline-state-accent-solid outline-solid',
+      )}
+      role="treeitem"
+      style={{
+        ...style,
+        paddingInlineStart: TREE_ROW_INLINE_PADDING + depth * TREE_DEPTH_INDENT,
+      }}
+      tabIndex={-1}
+      onClick={() => onActivate(node)}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          'mt-0.5 size-3.5 shrink-0 rtl:-scale-x-100',
+          hasChildren ? (expanded ? 'i-ri-arrow-down-s-line' : 'i-ri-arrow-right-s-line') : '',
+        )}
+      />
+      <span className="min-w-0 truncate">{chunkTreeLabel(node.label)}</span>
+    </button>
+  )
 }
 
 export function DocumentChunkTreePanel() {
@@ -186,50 +248,11 @@ export function DocumentChunkTreePanel() {
     if (nextId) focusNode(nextId)
   }
 
-  const renderTreeItem = (item: (typeof visibleNodes)[number], style?: React.CSSProperties) => {
-    const { depth, node, positionInSet, setSize } = item
-    const hasChildren = node.children.length > 0
-    const expanded = expandedNodeIds.has(node.id)
-    const label = chunkTreeLabel(node.label)
-    return (
-      <button
-        key={node.id}
-        id={`document-chunk-treeitem-${node.id}`}
-        aria-expanded={hasChildren ? expanded : undefined}
-        aria-level={depth + 1}
-        aria-posinset={positionInSet}
-        aria-selected={activeSelectedNodeId === node.id}
-        aria-setsize={hasNextPage ? -1 : setSize}
-        className={cn(
-          'flex h-7 w-full items-center gap-1.5 rounded-lg px-2 text-start system-xs-regular outline-hidden hover:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
-          activeSelectedNodeId === node.id && 'bg-state-accent-hover text-text-accent',
-          treeHasFocus &&
-            currentFocusedNodeId === node.id &&
-            'bg-state-base-hover outline-1 -outline-offset-1 outline-state-accent-solid outline-solid',
-        )}
-        role="treeitem"
-        style={{
-          ...style,
-          paddingInlineStart: TREE_ROW_INLINE_PADDING + depth * TREE_DEPTH_INDENT,
-        }}
-        tabIndex={-1}
-        onClick={() => {
-          setFocusedNodeId(node.id)
-          treeScrollRef.current?.focus()
-          selectNode(node)
-          if (hasChildren) toggleExpanded(node.id)
-        }}
-      >
-        <span
-          aria-hidden
-          className={cn(
-            'mt-0.5 size-3.5 shrink-0 rtl:-scale-x-100',
-            hasChildren ? (expanded ? 'i-ri-arrow-down-s-line' : 'i-ri-arrow-right-s-line') : '',
-          )}
-        />
-        <span className="min-w-0 truncate">{label}</span>
-      </button>
-    )
+  const activateNode = (node: DocumentChunkTreeNode) => {
+    setFocusedNodeId(node.id)
+    treeScrollRef.current?.focus()
+    selectNode(node)
+    if (node.children.length > 0) toggleExpanded(node.id)
   }
 
   return (
@@ -280,17 +303,41 @@ export function DocumentChunkTreePanel() {
         >
           {shouldVirtualize ? (
             <div className="relative" style={{ height: `${rowVirtualizer.getTotalSize()}px` }}>
-              {virtualRows.map((virtualRow) =>
-                renderTreeItem(visibleNodes[virtualRow.index]!, {
-                  left: 0,
-                  position: 'absolute',
-                  top: 0,
-                  transform: `translateY(${virtualRow.start}px)`,
-                }),
-              )}
+              {virtualRows.map((virtualRow) => {
+                const item = visibleNodes[virtualRow.index]!
+                return (
+                  <ChunkTreeItem
+                    key={item.node.id}
+                    item={item}
+                    style={{
+                      left: 0,
+                      position: 'absolute',
+                      top: 0,
+                      transform: `translateY(${virtualRow.start}px)`,
+                    }}
+                    expanded={expandedNodeIds.has(item.node.id)}
+                    activeSelectedNodeId={activeSelectedNodeId}
+                    currentFocusedNodeId={currentFocusedNodeId}
+                    treeHasFocus={treeHasFocus}
+                    hasNextPage={hasNextPage}
+                    onActivate={activateNode}
+                  />
+                )
+              })}
             </div>
           ) : (
-            visibleNodes.map((item) => renderTreeItem(item))
+            visibleNodes.map((item) => (
+              <ChunkTreeItem
+                key={item.node.id}
+                item={item}
+                expanded={expandedNodeIds.has(item.node.id)}
+                activeSelectedNodeId={activeSelectedNodeId}
+                currentFocusedNodeId={currentFocusedNodeId}
+                treeHasFocus={treeHasFocus}
+                hasNextPage={hasNextPage}
+                onActivate={activateNode}
+              />
+            ))
           )}
         </div>
       )}

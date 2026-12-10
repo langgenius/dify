@@ -1278,9 +1278,6 @@
     "dify/feature-boundary": {
       "count": 2
     },
-    "dify/prefer-react-component": {
-      "count": 1
-    },
     "react/no-object-type-as-default-prop": {
       "count": 2
     }
@@ -6333,9 +6330,6 @@
     }
   },
   "web/features/new-rag/documents/detail/chunk-tree.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    },
     "react/button-has-type": {
       "count": 1
     }
