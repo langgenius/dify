@@ -40,7 +40,7 @@ def oauth_protected_resource(resource_path: str) -> Response:
 @bp.get("/.well-known/oauth-protected-resource")
 def oauth_protected_resource_root() -> Response:
     """The knowledge server's RFC 9728 document, which clients have saved at the root; 404 while it is off."""
-    return _metadata(mcp_authorization_server().resource_metadata(RESOURCE_PATH, authorization_urls(request.host_url)))
+    return oauth_protected_resource(RESOURCE_PATH.removeprefix("/"))
 
 
 @bp.get("/.well-known/oauth-authorization-server")
