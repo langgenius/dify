@@ -86,11 +86,13 @@ type CommentMessageProps = {
   className?: string
 }
 
+const EMPTY_MENTION_NAMES: NonNullable<CommentMessageProps['mentionNames']> = []
+
 export function CommentMessage({
   author,
   timeLabel,
   content,
-  mentionNames = [],
+  mentionNames = EMPTY_MENTION_NAMES,
   className,
 }: CommentMessageProps) {
   return (

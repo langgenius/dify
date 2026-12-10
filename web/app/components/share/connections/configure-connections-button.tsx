@@ -12,8 +12,10 @@ type Props = Omit<ButtonProps, 'children' | 'variant'> & {
   warningCount?: number
 }
 
+const EMPTY_SERVICES: readonly RequiredConnectionService[] = []
+
 export default function ConfigureConnectionsButton({
-  services = [],
+  services = EMPTY_SERVICES,
   warningCount,
   ...props
 }: Props) {

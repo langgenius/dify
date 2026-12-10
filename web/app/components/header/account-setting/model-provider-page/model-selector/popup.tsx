@@ -67,11 +67,13 @@ export type PopupProps = {
   onSelect: (provider: string, model: ModelSelectorModel) => void
   onHide: () => void
 }
+const EMPTY_SCOPE_FEATURES: NonNullable<PopupProps['scopeFeatures']> = []
+
 function Popup({
   defaultModel,
   inputValue,
   modelList,
-  scopeFeatures = [],
+  scopeFeatures = EMPTY_SCOPE_FEATURES,
   onOpenProviderSettings,
   modelPredicate,
   modelSuggestionPredicate,

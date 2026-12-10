@@ -57,9 +57,11 @@ const SnippetImportStatus = {
 
 const getImportedSnippetId = (response: SnippetDSLImportResponse) => response.snippet_id
 
+const DEFAULT_VERSIONS = { importedVersion: '', systemVersion: '' }
+
 function SnippetDSLConfirmDialog({
   open = true,
-  versions = { importedVersion: '', systemVersion: '' },
+  versions = DEFAULT_VERSIONS,
   confirmDisabled = false,
   onCancel,
   onConfirm,

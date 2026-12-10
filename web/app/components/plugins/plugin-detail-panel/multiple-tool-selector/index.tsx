@@ -31,9 +31,11 @@ type Props = {
 
 const getToolKey = (tool: ToolValue) => `${tool.provider_name}:${tool.tool_name}`
 
+const EMPTY_TOOL_VALUES: NonNullable<Props['value']> = []
+
 const MultipleToolSelector = ({
   disabled,
-  value = [],
+  value = EMPTY_TOOL_VALUES,
   label,
   required,
   tooltip,

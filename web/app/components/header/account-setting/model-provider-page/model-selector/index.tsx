@@ -68,6 +68,8 @@ type SplitModelSelectorProps = ModelSelectorBaseProps & {
   surface?: 'default' | 'workflow'
 }
 
+const EMPTY_SCOPE_FEATURES: NonNullable<ModelSelectorBaseProps['scopeFeatures']> = []
+
 function ModelSelectorRoot({
   ariaDescribedBy,
   ariaInvalid,
@@ -88,7 +90,7 @@ function ModelSelectorRoot({
   size,
   surface,
   shape,
-  scopeFeatures = [],
+  scopeFeatures = EMPTY_SCOPE_FEATURES,
   showDeprecatedWarnIcon = true,
   onOpenProviderSettings,
   showModelMeta,

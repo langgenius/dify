@@ -44,6 +44,8 @@ type ParameterItemProps = {
   availableNodes?: Node[]
 }
 
+const EMPTY_NODES: NonNullable<ParameterItemProps['availableNodes']> = []
+
 function ParameterItem({
   parameterRule,
   value,
@@ -51,7 +53,7 @@ function ParameterItem({
   onSwitch,
   isInWorkflow,
   nodesOutputVars,
-  availableNodes = [],
+  availableNodes = EMPTY_NODES,
 }: ParameterItemProps) {
   const { t } = useTranslation(['workflow'])
   const language = useLanguage()

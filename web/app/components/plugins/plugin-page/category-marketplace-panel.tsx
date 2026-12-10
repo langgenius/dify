@@ -22,11 +22,13 @@ import { usePluginSettingsAccess } from './use-reference-setting'
 
 const MARKETPLACE_PAGE_SIZE = 30
 
+const EMPTY_TAGS: string[] = []
+
 const CategoryMarketplacePanel = ({
   marketplace,
   category,
   searchText,
-  tags = [],
+  tags = EMPTY_TAGS,
 }: {
   marketplace: MarketplaceLinks
   category: EmbeddedMarketplaceCategory
