@@ -4,21 +4,19 @@ import { page } from 'vite-plus/test/browser'
 import { appId, taskId } from '@/app/components/app/log/__tests__/log-export-fixtures'
 import { logsStateCache } from '@/app/components/app/log/list-query'
 import { toast } from '@/app/notifications'
-import common from '@/i18n/locales/en-US/common.json'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import { seedCurrentWorkspaceQuery } from '@/test/console/current-workspace'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import {
-  announcement,
   announceOtherTab,
-  cardRegion,
   createResult,
   createResultNotificationFixture,
   currentScope,
   dialog,
-  failedCard,
-  readyCard,
+  failedToast,
+  notificationsRegion,
+  readyToast,
   renderConsole,
   retryId,
   scopeKey,
@@ -57,6 +55,10 @@ function fakePollingClock() {
   })
 }
 
+beforeEach(() => {
+  toast.dismiss()
+})
+
 afterEach(() => {
   vi.useRealTimers()
   focusManager.setFocused(undefined)
@@ -76,7 +78,7 @@ it('recovers once on entry, stays idle without active tasks, and recovers again 
   fixture.finish('ready')
   focusManager.setFocused(false)
   focusManager.setFocused(true)
-  await expect.element(readyCard()).toBeVisible()
+  await expect.element(readyToast()).toBeVisible()
   expect(resultApi().get).toHaveBeenCalledTimes(2)
 })
 
@@ -97,7 +99,7 @@ it('keeps polling after the progress dialog closes and the actual Logs page unmo
   fixture.finish('ready')
   await vi.advanceTimersByTimeAsync(1500)
   await vi.advanceTimersByTimeAsync(0)
-  await expect.element(readyCard()).toBeVisible()
+  await expect.element(readyToast()).toBeVisible()
   const reads = resultApi().get.mock.calls.length
   await vi.advanceTimersByTimeAsync(6000)
   expect(resultApi().get).toHaveBeenCalledTimes(reads)
@@ -112,12 +114,11 @@ it('consumes a result shown in the open progress dialog rather than replaying it
   await expect.poll(() => resultActions().delete.mock.calls.length).toBe(1)
   await dialog().getByRole('button', { name: 'Close' }).last().click()
   await expect.element(dialog()).not.toBeInTheDocument()
-  await expect.element(readyCard()).not.toBeInTheDocument()
-  await expect.element(announcement()).toHaveTextContent('')
+  await expect.element(readyToast()).not.toBeInTheDocument()
   expect(fixture.resultPage(currentScope)).toEqual([])
 })
 
-it('reconciles a canceled queued export without ever showing a terminal card', async () => {
+it('reconciles a canceled queued export without ever showing a terminal toast', async () => {
   await renderConsole(true)
   await submitFromLogs()
   await expect.poll(() => resultApi().get.mock.calls.length).toBeGreaterThanOrEqual(2)
@@ -128,10 +129,10 @@ it('reconciles a canceled queued export without ever showing a terminal card', a
   fakePollingClock()
   await vi.advanceTimersByTimeAsync(6000)
   expect(resultApi().get).toHaveBeenCalledTimes(reads)
-  await expect.element(cardRegion()).not.toBeInTheDocument()
+  await expect.element(notificationsRegion().getByRole('dialog')).not.toBeInTheDocument()
 })
 
-it('does not auto-dismiss a result, but removes it on the actual export expiry', async () => {
+it('does not auto-dismiss a result, but removes it on the actual export expiry without deleting on the server', async () => {
   fixture.resultsByScope.set(scopeKey(currentScope), [
     createResult({ expires_at: new Date(Date.now() + 12_000).toISOString() }),
   ])
@@ -142,21 +143,22 @@ it('does not auto-dismiss a result, but removes it on the actual export expiry',
   firstRead.release()
   await vi.advanceTimersByTimeAsync(0)
   await vi.advanceTimersByTimeAsync(0)
-  await expect.element(readyCard()).toBeVisible()
+  await expect.element(readyToast()).toBeVisible()
   await vi.advanceTimersByTimeAsync(6000)
-  await expect.element(readyCard()).toBeVisible()
+  await expect.element(readyToast()).toBeVisible()
   expect(resultApi().get).toHaveBeenCalledTimes(1)
   await vi.advanceTimersByTimeAsync(7000)
-  await expect.element(readyCard()).not.toBeInTheDocument()
+  await expect.element(readyToast()).not.toBeInTheDocument()
   expect(resultActions().delete).not.toHaveBeenCalled()
 })
 
-it('downloads through the existing kind/workspace route, and consumes the card across tabs', async () => {
+it('downloads through the existing kind/workspace route, and syncs across tabs without duplicate delete', async () => {
   const downloads = captureLogExportDownloads()
   fixture.resultsByScope.set(scopeKey(currentScope), [createResult({ kind: 'workflow' })])
   const pending = hold(resultActions().delete)
   await renderConsole()
-  await readyCard().getByRole('button', { name: 'Download' }).click()
+  await expect.element(readyToast()).toBeVisible()
+  await readyToast().getByRole('button', { name: 'Download' }).click()
   await pending.arrived
   expect(downloads).toEqual([
     {
@@ -166,35 +168,43 @@ it('downloads through the existing kind/workspace route, and consumes the card a
       frame: null,
     },
   ])
-  await expect.element(readyCard()).toBeVisible()
+  await expect.element(readyToast()).toBeVisible()
   pending.release()
-  await expect.element(readyCard()).not.toBeInTheDocument()
+  await expect.element(readyToast()).not.toBeInTheDocument()
+  expect(resultActions().delete).toHaveBeenCalledTimes(1)
   expect(fixture.resultPage(currentScope)).toEqual([])
   fixture.finish('failed', retryId)
   announceOtherTab()
-  await expect.element(failedCard()).toBeVisible()
+  await expect.element(failedToast()).toBeVisible()
   fixture.resultsByScope.set(scopeKey(currentScope), [])
   announceOtherTab()
-  await expect.element(failedCard()).not.toBeInTheDocument()
+  await expect.element(failedToast()).not.toBeInTheDocument()
+  expect(resultActions().delete).toHaveBeenCalledTimes(1)
 })
 
-it('keeps the ready card retryable without an error toast if consuming it after download fails', async () => {
+it('keeps the ready toast retryable without an error toast if consuming it after download fails', async () => {
   const downloads = captureLogExportDownloads()
   const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '')
-  const pending = hold(resultActions().delete)
-  fixture.resultsByScope.set(scopeKey(currentScope), [createResult()])
-  await renderConsole()
-  const download = readyCard().getByRole('button', { name: 'Download' })
-  await download.click()
-  await pending.arrived
-  expect(downloads).toHaveLength(1)
-  await expect.element(readyCard()).toBeVisible()
-  pending.reject(apiError({ status: 503, message: 'Temporary outage' }))
-  await expect.element(download).toBeEnabled()
-  expect(errorToast).not.toHaveBeenCalled()
-  await download.click()
-  await expect.element(readyCard()).not.toBeInTheDocument()
-  expect(downloads).toHaveLength(2)
+  try {
+    const pending = hold(resultActions().delete)
+    fixture.resultsByScope.set(scopeKey(currentScope), [createResult()])
+    await renderConsole()
+    await expect.element(readyToast()).toBeVisible()
+    const download = readyToast().getByRole('button', { name: 'Download' })
+    await download.click()
+    await pending.arrived
+    expect(downloads).toHaveLength(1)
+    await expect.element(download).toBeDisabled()
+    await expect.element(readyToast()).toBeVisible()
+    pending.reject(apiError({ status: 503, message: 'Temporary outage' }))
+    await expect.element(download).toBeEnabled()
+    expect(errorToast).not.toHaveBeenCalled()
+    await download.click()
+    await expect.element(readyToast()).not.toBeInTheDocument()
+    expect(downloads).toHaveLength(2)
+  } finally {
+    errorToast.mockRestore()
+  }
 })
 
 it('does not start another download when consumption settles after switching workspaces', async () => {
@@ -206,44 +216,46 @@ it('does not start another download when consumption settles after switching wor
     [createResult({ task_id: retryId, app_name: 'Other workspace' })],
   )
   const { queryClient } = await renderConsole()
-  await readyCard().getByRole('button', { name: 'Download' }).click()
+  await expect.element(readyToast()).toBeVisible()
+  await readyToast().getByRole('button', { name: 'Download' }).click()
   expect(await pending.arrived).toEqual({
     params: { export_kind: 'conversation', target_id: appId, task_id: taskId },
     query: currentScope,
   })
   expect(downloads).toHaveLength(1)
   seedCurrentWorkspaceQuery(queryClient, { id: secondWorkspace, role: 'owner' })
-  await expect.element(cardRegion().getByText('Other workspace')).toBeVisible()
+  await expect.element(notificationsRegion().getByText(/Other workspace/)).toBeVisible()
   pending.release()
   await expect.poll(() => fixture.resultPage(currentScope)).toEqual([])
   await expect.poll(() => queryClient.isMutating()).toBe(0)
   expect(downloads).toHaveLength(1)
-  await expect.element(cardRegion().getByText('Other workspace')).toBeVisible()
+  await expect.element(notificationsRegion().getByText(/Other workspace/)).toBeVisible()
+  expect(resultActions().delete).toHaveBeenCalledTimes(1)
 })
 
 it('keeps a failed result on retry error and opens progress for a successful retry using its task ID', async () => {
   fixture.resultsByScope.set(scopeKey(currentScope), [createResult({ status: 'failed' })])
   await renderConsole()
+  await expect.element(failedToast()).toBeVisible()
   resultActions().post.mockRejectedValueOnce(apiError({ status: 503, message: 'Temporary outage' }))
-  await failedCard().getByRole('button', { name: 'Try again' }).click()
-  await expect.element(failedCard().getByRole('alert')).toBeVisible()
-  await failedCard().getByRole('button', { name: 'Try again' }).click()
+  await failedToast().getByRole('button', { name: 'Try again' }).click()
+  await expect.element(failedToast().getByRole('alert')).toBeVisible()
+  await failedToast().getByRole('button', { name: 'Try again' }).click()
   await expect.element(dialog().getByText('Waiting to start…')).toBeVisible()
+  await expect.element(failedToast()).not.toBeInTheDocument()
+  expect(resultActions().delete).not.toHaveBeenCalled()
   expect(resultActions().post).toHaveBeenLastCalledWith({
     params: { export_kind: 'conversation', target_id: appId, task_id: taskId },
     query: currentScope,
   })
   await dialog().getByRole('button', { name: 'Close' }).last().click()
   await expect.element(dialog()).not.toBeInTheDocument()
-  await expect
-    .element(page.getByRole('link', { name: common['navigation.skipToMain'] }))
-    .toHaveFocus()
   fixture.finish('failed', retryId)
-  await expect.element(failedCard()).toBeVisible()
+  await expect.element(failedToast()).toBeVisible()
   expect(fixture.resultPage(currentScope)[0]?.task_id).toBe(retryId)
 })
 
-it('uses the active account and workspace after switching, and hides results after a role change', async () => {
+it('uses the active account and workspace after switching, and hides results after a role change without deleting on the server', async () => {
   fixture.resultsByScope.set(scopeKey(currentScope), [
     createResult({ app_name: 'Original workspace' }),
   ])
@@ -256,13 +268,16 @@ it('uses the active account and workspace after switching, and hides results aft
     [createResult({ task_id: v4(), app_name: 'Other account' })],
   )
   const { queryClient } = await renderConsole()
-  await expect.element(cardRegion().getByText('Original workspace')).toBeVisible()
+  await expect.element(notificationsRegion().getByText(/Original workspace/)).toBeVisible()
   seedCurrentWorkspaceQuery(queryClient, { id: secondWorkspace, role: 'owner' })
-  await expect.element(cardRegion().getByText('Other workspace')).toBeVisible()
-  await expect.element(cardRegion().getByText('Original workspace')).not.toBeInTheDocument()
+  await expect.element(notificationsRegion().getByText(/Other workspace/)).toBeVisible()
+  await expect
+    .element(notificationsRegion().getByText(/Original workspace/))
+    .not.toBeInTheDocument()
   seedAccountProfileQuery(queryClient, { id: secondAccount, timezone: 'UTC' })
-  await expect.element(cardRegion().getByText('Other account')).toBeVisible()
-  await expect.element(cardRegion().getByText('Other workspace')).not.toBeInTheDocument()
+  await expect.element(notificationsRegion().getByText(/Other account/)).toBeVisible()
+  await expect.element(notificationsRegion().getByText(/Other workspace/)).not.toBeInTheDocument()
   seedCurrentWorkspaceQuery(queryClient, { id: secondWorkspace, role: 'editor' })
-  await expect.element(cardRegion()).not.toBeInTheDocument()
+  await expect.element(notificationsRegion().getByRole('dialog')).not.toBeInTheDocument()
+  expect(resultActions().delete).not.toHaveBeenCalled()
 })

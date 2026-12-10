@@ -1,15 +1,18 @@
 import { useState } from 'react'
-import ConsoleNotificationStack from '@/app/(console)/notification-stack'
+import InSiteMessageNotification from '@/app/components/app/in-site-message/notification'
 import Logs from '@/app/components/app/log'
 import { appId } from '@/app/components/app/log/__tests__/log-export-fixtures'
 import { MAIN_CONTENT_ID, SkipLink } from '@/app/components/main-nav/skip-link'
+import { AppToaster } from '@/app/notifications/app-toaster'
 import common from '@/i18n/locales/en-US/common.json'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import LogExportNotifications from '../result-notifications'
 
 export function ConsolePage({ withLogs }: { withLogs: boolean }) {
   const [logs, setLogs] = useState(withLogs)
   return (
     <div className="flex h-dvh flex-col bg-background-body">
+      <AppToaster timeout={5000} limit={3} />
       <SkipLink>{common['navigation.skipToMain']}</SkipLink>
       {logs ? (
         <>
@@ -30,7 +33,8 @@ export function ConsolePage({ withLogs }: { withLogs: boolean }) {
           <button type="button">Workspace control</button>
         </main>
       )}
-      <ConsoleNotificationStack />
+      <InSiteMessageNotification />
+      <LogExportNotifications />
     </div>
   )
 }

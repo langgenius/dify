@@ -1857,7 +1857,6 @@ export default interface Resources {
     'export.noMatches': 'No matching records'
     'export.noMatchesDescription': 'Try a different time range or adjust the filters. Export is unavailable until at least one record matches.'
     'export.notificationFailed': 'Log export failed'
-    'export.notificationMore': 'View {{count}} more'
     'export.notificationReady': 'Your log export is ready'
     'export.previewAgentDescription': 'Each row contains one WebApp question and answer or one Workflow Agent node execution, with source, IDs, identity, timestamp, status, and feedback.'
     'export.previewChatflowDescription': 'Each row contains one question and answer, with identity, conversation and message IDs, timestamp, conversation status, and feedback.'

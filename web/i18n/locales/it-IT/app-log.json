@@ -89,7 +89,6 @@
   "export.noMatches": "Nessun record corrispondente",
   "export.noMatchesDescription": "Prova un altro intervallo di tempo o modifica i filtri. Per esportare, deve corrispondere almeno un record.",
   "export.notificationFailed": "Esportazione dei log non riuscita",
-  "export.notificationMore": "Visualizza altri {{count}}",
   "export.notificationReady": "Esportazione dei log pronta",
   "export.previewAgentDescription": "Ogni riga contiene una domanda e risposta della WebApp o un’esecuzione del nodo Agente nel workflow, con origine, ID, identità, data e ora, stato e feedback.",
   "export.previewChatflowDescription": "Ogni riga contiene una domanda e la relativa risposta, l’identità, gli ID della conversazione e del messaggio, data e ora, lo stato della conversazione e il feedback.",

@@ -152,11 +152,12 @@ export function createResultNotificationFixture() {
   return { api, resultsByScope, resultPage, finish }
 }
 
-export const cardRegion = () => page.getByRole('region', { name: 'Export logs', exact: true })
-export const readyCard = () => page.getByRole('article', { name: 'Your log export is ready' })
-export const failedCard = () => page.getByRole('article', { name: 'Log export failed' })
+export const notificationsRegion = () => page.getByRole('region', { name: 'Notifications' })
+export const readyToast = () =>
+  notificationsRegion().getByRole('dialog', { name: 'Your log export is ready' })
+export const failedToast = () =>
+  notificationsRegion().getByRole('dialog', { name: 'Log export failed' })
 export const dialog = () => page.getByRole('dialog', { name: 'Export logs' })
-export const announcement = () => page.getByRole('status')
 
 export async function renderConsole(
   withLogs = false,

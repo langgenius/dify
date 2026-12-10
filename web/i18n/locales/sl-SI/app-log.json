@@ -89,7 +89,6 @@
   "export.noMatches": "Ni ujemajočih se zapisov",
   "export.noMatchesDescription": "Izberite drugo časovno obdobje ali prilagodite filtre. Za izvoz je potreben vsaj en ujemajoč se zapis.",
   "export.notificationFailed": "Izvoz dnevnikov ni uspel",
-  "export.notificationMore": "Prikaži več ({{count}})",
   "export.notificationReady": "Izvoz dnevnikov je pripravljen",
   "export.previewAgentDescription": "Vsaka vrstica vsebuje vprašanje in odgovor iz WebApp ali eno izvedbo vozlišča agenta v delovnem toku, skupaj z virom, ID-ji, identiteto, časom, stanjem in povratnimi informacijami.",
   "export.previewChatflowDescription": "Vsaka vrstica vsebuje vprašanje in odgovor, podatke o uporabniku ali računu, ID-ja pogovora in sporočila, čas, stanje pogovora in povratne informacije.",

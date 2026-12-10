@@ -4,7 +4,11 @@ import dynamic from 'next/dynamic'
 import { Pricing } from '@/app/components/billing/pricing'
 import { SettingsModal } from '@/app/components/header/account-setting/settings-modal'
 
-const ConsoleNotificationStack = dynamic(() => import('./notification-stack'), {
+const InSiteMessageNotification = dynamic(
+  () => import('@/app/components/app/in-site-message/notification'),
+  { ssr: false },
+)
+const LogExportNotifications = dynamic(() => import('@/features/log-export/result-notifications'), {
   ssr: false,
 })
 const ReadmePanel = dynamic(() => import('@/app/components/plugins/readme-panel'), { ssr: false })
@@ -20,7 +24,8 @@ const GotoAnything = dynamic(
 export function ConsoleGlobalMounts() {
   return (
     <>
-      <ConsoleNotificationStack />
+      <InSiteMessageNotification />
+      <LogExportNotifications />
       <ReadmePanel />
       <GotoAnything />
       <WorkflowGeneratorMount />

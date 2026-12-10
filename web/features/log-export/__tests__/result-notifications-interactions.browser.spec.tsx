@@ -2,18 +2,17 @@ import { focusManager } from '@tanstack/react-query'
 import { v4 } from 'uuid'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { logsStateCache } from '@/app/components/app/log/list-query'
-import common from '@/i18n/locales/en-US/common.json'
+import { toast } from '@/app/notifications'
+import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
 import {
-  announcement,
-  announceOtherTab,
-  cardRegion,
   createResult,
   createResultNotificationFixture,
   currentScope,
   dialog,
-  failedCard,
-  readyCard,
+  failedToast,
+  notificationsRegion,
+  readyToast,
   renderConsole,
   retryId,
   scopeKey,
@@ -36,12 +35,16 @@ const fake = setupFakeApi(() => {
 const resultApi = () => fake.console.workspaces.current.logExports.results
 const resultActions = () => resultApi().byExportKind.byTargetId.byTaskId
 
+beforeEach(() => {
+  toast.dismiss()
+})
+
 afterEach(() => {
   vi.useRealTimers()
   focusManager.setFocused(undefined)
 })
 
-it('shows at most three offline results, refills on dismissal, and uses one card on narrow screens', async () => {
+it('limits visible toasts to three, promotes overflow on user dismissal, and sends delete only on user close', async () => {
   await page.viewport(1280, 800)
   fixture.resultsByScope.set(scopeKey(currentScope), [
     createResult({ app_name: 'Newest export' }),
@@ -55,92 +58,84 @@ it('shows at most three offline results, refills on dismissal, and uses one card
     }),
   ])
   const { screen } = await renderConsole()
-  await expect.element(cardRegion().getByText('View 1 more')).toBeVisible()
-  await expect.element(announcement()).toHaveTextContent('')
-  expect(cardRegion().getByRole('article').elements()).toHaveLength(3)
-  await expect.element(cardRegion().getByText('Agent logs')).not.toBeInTheDocument()
-  await cardRegion().getByRole('button', { name: 'View 1 more' }).click()
-  await expect.element(cardRegion().getByText('Agent logs')).toBeVisible()
-  await expect.element(cardRegion().getByRole('button', { name: 'Download' })).toHaveFocus()
-  await cardRegion().getByRole('button', { name: 'Back' }).click()
-  expect(cardRegion().getByRole('article').elements()).toHaveLength(3)
-  await expect
-    .element(cardRegion().getByRole('article').first().getByRole('button', { name: 'Download' }))
-    .toHaveFocus()
-  await cardRegion().getByRole('article').first().getByRole('button', { name: 'Close' }).click()
-  await expect.element(cardRegion().getByText('Agent logs')).toBeVisible()
-  await expect.poll(() => resultActions().delete.mock.calls.length).toBe(1)
+  const region = notificationsRegion()
+  await expect.element(region.getByText(/Newest export/)).toBeVisible()
+  await expect.element(region.getByText(/Expired export/)).not.toBeInTheDocument()
 
-  await page.viewport(390, 720)
-  await expect.element(cardRegion().getByText('View 2 more')).toBeVisible()
-  expect(cardRegion().getByRole('article').elements()).toHaveLength(1)
-  const bounds = cardRegion().element().getBoundingClientRect()
-  expect(bounds.left).toBeGreaterThanOrEqual(0)
-  expect(bounds.right).toBeLessThanOrEqual(390)
+  const toastDialogs = () => region.getByRole('dialog').elements()
+  expect(toastDialogs()).toHaveLength(4)
+  expect(toastDialogs().filter((element) => !element.hasAttribute('data-limited'))).toHaveLength(3)
+  expect(toastDialogs()[3]).toHaveAttribute('data-limited')
+
+  const newestToast = region.getByRole('dialog').first()
+  await newestToast.hover()
+  await newestToast.getByRole('button', { name: 'Close notification' }).click()
+
+  await expect.element(region.getByText(/Newest export/)).not.toBeInTheDocument()
+  await expect.poll(() => resultActions().delete.mock.calls.length).toBe(1)
+  expect(toastDialogs()).toHaveLength(3)
+  expect(toastDialogs().filter((element) => !element.hasAttribute('data-limited'))).toHaveLength(3)
+  await expect.element(region.getByText(/Agent logs/)).toBeInTheDocument()
+
   await screen.unmount()
+  expect(resultActions().delete).toHaveBeenCalledTimes(1)
+
   await renderConsole()
-  await expect.element(failedCard()).toBeVisible()
-  await expect.element(cardRegion().getByText('Newest export')).not.toBeInTheDocument()
-  await expect.element(cardRegion().getByText('Expired export')).not.toBeInTheDocument()
-  await expect.element(announcement()).toHaveTextContent('')
-  await page.viewport(1280, 800)
+  await expect.element(failedToast()).toBeVisible()
+  await expect.element(region.getByText(/Newest export/)).not.toBeInTheDocument()
+  await expect.element(region.getByText(/Expired export/)).not.toBeInTheDocument()
 })
 
-it('does not advance on a failed or filtered-empty next page, and can still reach a later page', async () => {
+it('refills from the next page after dismissing a visible toast', async () => {
   await page.viewport(1280, 800)
-  const current = [
+  const firstPage = [
     createResult({ app_name: 'First' }),
     createResult({ task_id: retryId, app_name: 'Second' }),
     createResult({ task_id: v4(), app_name: 'Third' }),
   ]
   const later = createResult({ task_id: v4(), app_name: 'Later' })
-  let fail = true
+  let pageOne = firstPage
   resultApi().get.mockImplementation(({ query }) => {
-    if (!query.offset) return { results: current, next_offset: 3, has_active: false }
-    if (query.offset === 3) {
-      if (fail) throw apiError({ status: 503, message: 'Temporary outage' })
-      return { results: [], next_offset: 6, has_active: false }
-    }
+    if (!query.offset) return { results: pageOne, next_offset: 3, has_active: false }
     return { results: [later], next_offset: null, has_active: false }
   })
+  resultActions().delete.mockImplementation(({ params }) => {
+    pageOne = pageOne.filter((result) => result.task_id !== params.task_id)
+  })
+
   await renderConsole()
-  const viewMore = cardRegion().getByRole('button', { name: 'VIEW MORE' })
-  await page.getByRole('button', { name: 'Workspace control' }).click()
-  for (let i = 0; i < 7; i++) await userEvent.tab()
-  await expect.element(viewMore).toHaveFocus()
-  await userEvent.keyboard('{Enter}')
-  await expect
-    .poll(() => resultApi().get.mock.calls.filter(([input]) => input.query.offset === 3).length, {
-      timeout: 3000,
-    })
-    .toBe(2)
-  await expect.element(viewMore).toBeEnabled()
-  expect(cardRegion().getByRole('article').elements()).toHaveLength(3)
-  await expect.element(cardRegion().getByText('First')).toBeVisible()
-  fail = false
-  await viewMore.click()
-  await expect
-    .poll(() => resultApi().get.mock.calls.filter(([input]) => input.query.offset === 3).length)
-    .toBe(3)
-  await expect.element(viewMore).toBeEnabled()
-  expect(cardRegion().getByRole('article').elements()).toHaveLength(3)
-  await expect.element(cardRegion().getByText('First')).toBeVisible()
-  await viewMore.click()
-  await expect.element(cardRegion().getByText('Later')).toBeVisible()
-  await expect.element(cardRegion().getByText('First')).not.toBeInTheDocument()
-  await expect.element(cardRegion().getByRole('button', { name: 'Download' })).toHaveFocus()
-  await expect.element(announcement()).toHaveTextContent('')
-  await cardRegion().getByRole('button', { name: 'Back' }).click()
-  await expect.element(cardRegion().getByText('First')).toBeVisible()
+  const region = notificationsRegion()
+  await expect.element(region.getByText(/First/)).toBeVisible()
+  expect(resultApi().get.mock.calls.filter(([input]) => input.query.offset === 3)).toHaveLength(0)
+
+  const front = region.getByRole('dialog').first()
+  await front.hover()
+  await front.getByRole('button', { name: 'Close notification' }).click()
+
+  await expect.element(region.getByText(/Later/)).toBeVisible()
+  await expect.element(region.getByText(/First/)).not.toBeInTheDocument()
 })
 
-it('keeps operations and export notifications separately reachable in the real Console stack', async () => {
+it('restores a toast if user dismissal fails on the server', async () => {
   await page.viewport(1280, 800)
-  fixture.resultsByScope.set(scopeKey(currentScope), [
-    createResult(),
-    createResult({ task_id: retryId }),
-    createResult({ task_id: v4(), status: 'failed' }),
-  ])
+  fixture.resultsByScope.set(scopeKey(currentScope), [createResult({ app_name: 'Retry dismiss' })])
+  const pending = hold(resultActions().delete)
+  await renderConsole()
+  await expect.element(readyToast()).toBeVisible()
+
+  await readyToast().hover()
+  await readyToast().getByRole('button', { name: 'Close notification' }).click()
+  await pending.arrived
+  await expect.element(readyToast()).not.toBeInTheDocument()
+
+  pending.reject(apiError({ status: 503, message: 'Temporary outage' }))
+  await expect.element(readyToast()).toBeVisible()
+  await expect.element(notificationsRegion().getByText(/Retry dismiss/)).toBeInTheDocument()
+})
+
+it('coexists with transient toasts and bottom-right InSiteMessage without overlap', async () => {
+  await page.viewport(1280, 800)
+  fixture.resultsByScope.set(scopeKey(currentScope), [createResult()])
   fake.console.notification.get.mockResolvedValue({
     should_show: true,
     notifications: [
@@ -161,79 +156,23 @@ it('keeps operations and export notifications separately reachable in the real C
     ],
   })
   await renderConsole(false, 'CLOUD')
-  const title = page.getByText('Operations update')
-  await expect.element(title).toBeVisible()
-  await expect.element(cardRegion()).toBeVisible()
-  const bounds = () => {
-    const cards = cardRegion().element()
-    const notice = Array.from(cards.parentElement!.children).find((child) =>
-      child.contains(title.element()),
-    )!
-    return { cards: cards.getBoundingClientRect(), notice: notice.getBoundingClientRect() }
-  }
-  expect(bounds().cards.bottom).toBeLessThanOrEqual(bounds().notice.top)
-  expect(cardRegion().getByRole('article').elements()).toHaveLength(3)
-  await page.viewport(390, 550)
-  await expect.poll(() => cardRegion().getByRole('article').elements().length).toBe(1)
-  expect(bounds().cards.bottom).toBeLessThanOrEqual(bounds().notice.top)
-  expect(bounds().notice.right).toBeLessThanOrEqual(390)
-  await page.getByRole('button', { name: 'Dismiss notice' }).click()
-  await expect.element(title).not.toBeInTheDocument()
-  await expect.element(cardRegion()).toBeVisible()
-})
+  const noticeTitle = page.getByText('Operations update')
+  await expect.element(noticeTitle).toBeVisible()
+  await expect.element(readyToast()).toBeVisible()
 
-it('announces new terminal results once without announcing initial history, pagination or a repeated read', async () => {
-  const old = createResult({ app_name: 'Offline result' })
-  fixture.resultsByScope.set(scopeKey(currentScope), [old])
-  await renderConsole()
-  await expect.element(cardRegion().getByText('Offline result')).toBeVisible()
-  await expect.element(announcement()).toHaveTextContent('')
-  const live = announcement().element()
-  const failed = createResult({ task_id: retryId, app_name: 'New failure', status: 'failed' })
-  fixture.resultsByScope.set(scopeKey(currentScope), [failed, old])
-  announceOtherTab()
-  await expect.element(announcement()).toHaveTextContent('Log export failed: New failure')
-  expect(announcement().element()).toBe(live)
-  const text = live.firstChild
-  const reads = resultApi().get.mock.calls.length
-  announceOtherTab()
-  await expect.poll(() => resultApi().get.mock.calls.length).toBeGreaterThan(reads)
-  expect(live.firstChild).toBe(text)
-  const ready = createResult({ task_id: v4(), app_name: 'New completion' })
-  fixture.resultsByScope.set(scopeKey(currentScope), [ready, failed, old])
-  announceOtherTab()
-  await expect.element(announcement()).toHaveTextContent('Your log export is ready: New completion')
-  expect(live.firstChild).not.toBe(text)
-  fixture.resultsByScope.set(scopeKey(currentScope), [])
-  announceOtherTab()
-  await expect.element(cardRegion()).not.toBeInTheDocument()
-  await expect.element(announcement()).toHaveTextContent('')
-})
+  const toastBounds = readyToast().element().getBoundingClientRect()
+  const noticeBounds = noticeTitle.element().closest('.fixed')!.getBoundingClientRect()
+  expect(toastBounds.bottom).toBeLessThan(noticeBounds.top)
 
-it('restores keyboard focus after a dismissed card disappears without moving focus from another control', async () => {
-  fixture.resultsByScope.set(scopeKey(currentScope), [
-    createResult(),
-    createResult({ task_id: retryId, status: 'failed' }),
-  ])
-  const pending = hold(resultActions().delete)
-  await renderConsole()
-  const other = page.getByRole('button', { name: 'Workspace control' })
-  const close = readyCard().getByRole('button', { name: 'Close' })
-  await other.click()
-  await userEvent.tab()
-  await userEvent.tab()
-  await expect.element(close).toHaveFocus()
-  await userEvent.keyboard('{Enter}')
-  await pending.arrived
-  await other.click()
-  pending.release()
-  await expect.element(readyCard()).not.toBeInTheDocument()
-  await expect.element(other).toHaveFocus()
-  await failedCard().getByRole('button', { name: 'Close' }).click()
-  await expect.element(cardRegion()).not.toBeInTheDocument()
+  toast.info('Workspace saved')
   await expect
-    .element(page.getByRole('link', { name: common['navigation.skipToMain'] }))
-    .toHaveFocus()
+    .element(notificationsRegion().getByRole('dialog', { name: 'Workspace saved' }))
+    .toBeVisible()
+  await expect.element(readyToast()).toBeInTheDocument()
+
+  await page.getByRole('button', { name: 'Dismiss notice' }).click()
+  await expect.element(noticeTitle).not.toBeInTheDocument()
+  await expect.element(readyToast()).toBeInTheDocument()
 })
 
 it('displays inclusive Agent custom and relative ends without changing other export kinds', async () => {
@@ -254,29 +193,86 @@ it('displays inclusive Agent custom and relative ends without changing other exp
     }),
   ])
   await renderConsole()
-  await expect
-    .element(cardRegion().getByRole('article').nth(0))
-    .toMatchTextContent(/12\/7\/26, 11:59 PM/)
-  await expect
-    .element(cardRegion().getByRole('article').nth(1))
-    .toMatchTextContent(/12\/8\/26, 1:15 PM/)
-  await expect
-    .element(cardRegion().getByRole('article').nth(2))
-    .toMatchTextContent(/12\/8\/26, 1:16 PM/)
+  const region = notificationsRegion()
+  await expect.element(region.getByRole('dialog').first()).toBeVisible()
+  await region.getByRole('dialog').first().hover()
+  await expect.element(region.getByRole('dialog').nth(0)).toMatchTextContent(/12\/7\/26, 11:59 PM/)
+  await expect.element(region.getByRole('dialog').nth(1)).toMatchTextContent(/12\/8\/26, 1:15 PM/)
+  await expect.element(region.getByRole('dialog').nth(2)).toMatchTextContent(/12\/8\/26, 1:16 PM/)
 })
 
-it('returns keyboard focus to a remaining card when the retry opener is consumed', async () => {
+it('supports F6 keyboard navigation into a failed toast and returns focus naturally after closing the retry dialog', async () => {
+  await page.viewport(1280, 800)
   fixture.resultsByScope.set(scopeKey(currentScope), [
     createResult({ status: 'failed' }),
     createResult({ task_id: v4(), app_name: 'Other export' }),
   ])
   await renderConsole()
+  await expect.element(failedToast()).toBeVisible()
+
   await page.getByRole('button', { name: 'Workspace control' }).click()
+  await userEvent.keyboard('{F6}')
   await userEvent.tab()
-  await expect.element(failedCard().getByRole('button', { name: 'Try again' })).toHaveFocus()
+  await expect.element(failedToast()).toHaveFocus()
+  await userEvent.tab()
+  await expect.element(failedToast().getByRole('button', { name: 'Try again' })).toHaveFocus()
+
   await userEvent.keyboard('{Enter}')
   await expect.element(dialog().getByText('Waiting to start…')).toBeVisible()
   await userEvent.keyboard('{Escape}')
   await expect.element(dialog()).not.toBeInTheDocument()
-  await expect.element(readyCard().getByRole('button', { name: 'Download' })).toHaveFocus()
+  await expect.element(readyToast()).toBeVisible()
+})
+
+it('keeps retry dialog content mounted during close transition and cancels closing while an in-dialog retry is pending', async () => {
+  await page.viewport(1280, 800)
+  await emulateReducedMotion(false)
+  const baseUiAnimations = globalThis as typeof globalThis & {
+    BASE_UI_ANIMATIONS_DISABLED: boolean
+  }
+  const previousAnimationsDisabled = baseUiAnimations.BASE_UI_ANIMATIONS_DISABLED
+  baseUiAnimations.BASE_UI_ANIMATIONS_DISABLED = false
+  const style = document.createElement('style')
+  style.textContent = `
+    [role="dialog"][data-ending-style] {
+      transition: opacity 600ms !important;
+    }
+  `
+  document.head.append(style)
+  try {
+    fixture.resultsByScope.set(scopeKey(currentScope), [createResult({ status: 'failed' })])
+    await renderConsole()
+    await expect.element(failedToast()).toBeVisible()
+    await failedToast().getByRole('button', { name: 'Try again' }).click()
+    await expect.element(dialog().getByText('Waiting to start…')).toBeVisible()
+
+    // Let the retried task fail inside the dialog, then hold a second retry to test the pending close guard.
+    fixture.finish('failed', retryId)
+    await expect.element(dialog().getByRole('button', { name: 'Try again' })).toBeVisible()
+    const secondRetryId = v4()
+    const pendingRetry = hold(resultActions().post)
+    await dialog().getByRole('button', { name: 'Try again' }).click()
+    await pendingRetry.arrived
+
+    await userEvent.keyboard('{Escape}')
+    await expect.element(dialog()).toBeVisible()
+
+    fake.console.apps.byAppId.conversationLogExports.byTaskId.get.mockResolvedValueOnce({
+      task_id: secondRetryId,
+      status: 'pending',
+      estimated_rows: 2,
+    })
+    pendingRetry.resolve({ task_id: secondRetryId, status: 'pending' })
+    await expect.element(dialog().getByText('Waiting to start…')).toBeVisible()
+
+    const dialogNode = dialog().element()
+    await userEvent.keyboard('{Escape}')
+    await expect.poll(() => dialogNode.hasAttribute('data-ending-style')).toBe(true)
+    expect(dialogNode.textContent).toContain('Waiting to start…')
+
+    await expect.element(dialog()).not.toBeInTheDocument()
+  } finally {
+    baseUiAnimations.BASE_UI_ANIMATIONS_DISABLED = previousAnimationsDisabled
+    style.remove()
+  }
 })
