@@ -37,6 +37,12 @@ import RetryLogTrigger from './retry-log/retry-log-trigger'
 import StatusContainer from './status-container'
 import { getToolCalls, isToolCallHistoryPartial } from './tool-calls/tool-calls'
 import { ToolCallsTrigger } from './tool-calls/tool-calls-trigger'
+import {
+  tracingItemClassName,
+  tracingItemHeaderClassName,
+  TracingItemStatus,
+  tracingItemTitleClassName,
+} from './tracing-item'
 import { WorkflowToolTracingContext } from './workflow-tool-tracing-context'
 
 type Props = {
@@ -167,17 +173,18 @@ const NodePanel = ({
 
   return (
     <div className={cn('px-2 py-1', className)}>
-      <div className="group rounded-[10px] border border-components-panel-border bg-background-default shadow-xs transition-all hover:shadow-md">
+      <div className={tracingItemClassName}>
         <Header
           type={hideProcessDetail ? undefined : 'button'}
           aria-expanded={hideProcessDetail ? undefined : !collapseState}
           aria-controls={hideProcessDetail ? undefined : detailsId}
           className={cn(
-            'flex w-full items-center rounded-[10px] ps-1 pe-3 text-start',
+            tracingItemHeaderClassName,
+            'rounded-[10px]',
             !hideProcessDetail &&
               'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
-            hideInfo ? 'py-2 ps-2' : 'py-1.5',
-            !collapseState && (hideInfo ? 'pb-1!' : 'pb-1.5!'),
+            hideInfo && 'ps-2',
+            !collapseState && 'pb-1',
           )}
           onClick={hideProcessDetail ? undefined : () => setCollapseState(!collapseState)}
         >
@@ -196,12 +203,7 @@ const NodePanel = ({
             type={nodeInfo.node_type}
             toolIcon={nodeInfo.extras?.icon || nodeInfo.extras}
           />
-          <span
-            className={cn(
-              'min-w-0 grow truncate system-xs-semibold-uppercase text-text-secondary',
-              hideInfo && 'text-xs!',
-            )}
-          >
+          <span className={cn(tracingItemTitleClassName, hideInfo && 'text-xs!')}>
             {nodeInfo.title}
           </span>
           {!['running', 'paused'].includes(displayStatus) && !hideInfo && (
@@ -214,54 +216,11 @@ const NodePanel = ({
                 : getTime(nodeInfo.elapsed_time ?? 0)}
             </div>
           )}
-          {displayStatus !== 'running' && statusLabels[displayStatus] && (
-            <span className="sr-only">{statusLabels[displayStatus]}</span>
-          )}
-          {displayStatus === 'succeeded' && (
-            <span
-              aria-hidden="true"
-              className="ms-2 i-ri-checkbox-circle-fill size-3.5 shrink-0 text-text-success"
-            />
-          )}
-          {displayStatus === 'failed' && (
-            <span
-              aria-hidden="true"
-              className="ms-2 i-ri-error-warning-fill size-3.5 shrink-0 text-text-destructive"
-            />
-          )}
-          {displayStatus === 'stopped' && (
-            <span
-              aria-hidden="true"
-              className={cn(
-                'ms-2 i-ri-alert-fill size-4 shrink-0 text-text-warning-secondary',
-                inMessage && 'size-3.5',
-              )}
-            />
-          )}
-          {displayStatus === 'paused' && (
-            <span
-              aria-hidden="true"
-              className={cn(
-                'ms-2 i-ri-pause-circle-fill size-4 shrink-0 text-text-warning-secondary',
-                inMessage && 'size-3.5',
-              )}
-            />
-          )}
-          {displayStatus === 'exception' && (
-            <span
-              aria-hidden="true"
-              className={cn(
-                'ms-2 i-ri-alert-fill size-4 shrink-0 text-text-warning-secondary',
-                inMessage && 'size-3.5',
-              )}
-            />
-          )}
-          {displayStatus === 'running' && (
-            <div className="flex shrink-0 items-center text-[13px] leading-4 font-medium text-text-accent">
-              <span className="me-2 text-xs font-normal">{statusLabels.running}</span>
-              <span aria-hidden="true" className="i-ri-loader-2-line size-3.5 animate-spin" />
-            </div>
-          )}
+          <TracingItemStatus
+            status={displayStatus}
+            label={statusLabels[displayStatus]}
+            className={cn(inMessage && 'size-3.5 *:size-3.5')}
+          />
         </Header>
         {!hideProcessDetail && (
           <div id={detailsId} hidden={collapseState} className="px-1 pb-1">

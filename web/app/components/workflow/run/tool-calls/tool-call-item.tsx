@@ -1,7 +1,7 @@
 import type { ToolCallData } from './tool-calls'
 import type { AgentLogItem } from '@/types/workflow'
+import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
-import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
@@ -9,6 +9,12 @@ import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import StatusContainer from '@/app/components/workflow/run/status-container'
 import { BlockEnum } from '@/app/components/workflow/types'
 import LargeDataAlert from '@/app/components/workflow/variable-inspect/large-data-alert'
+import {
+  tracingItemClassName,
+  tracingItemHeaderClassName,
+  TracingItemStatus,
+  tracingItemTitleClassName,
+} from '../tracing-item'
 import { getToolCallData, isToolCallRunning } from './tool-calls'
 
 const parseToolValue = (text: string): string | object => {
@@ -65,14 +71,13 @@ function ToolCallStatus({
   const { t } = useTranslation(['agentV2', 'workflow'])
   const elapsedTime = toolCall.metadata?.elapsed_time
 
-  if (isToolCallRunning(status)) {
+  if (isToolCallRunning(status))
     return (
-      <span className="ms-2 flex shrink-0 items-center">
-        <span className="sr-only">{t(($) => $['common.running'], { ns: 'workflow' })}</span>
-        <SpinnerIcon />
-      </span>
+      <TracingItemStatus
+        status="running"
+        label={t(($) => $['common.running'], { ns: 'workflow' })}
+      />
     )
-  }
   if (status === 'not_executed') {
     const limitReached = data.call_limit?.reason === 'call_limit_reached' ? data.call_limit : null
     return (
@@ -93,33 +98,21 @@ function ToolCallStatus({
       </span>
     )
   }
-  if (status === 'cancelled') {
-    return (
-      <span className="ms-2 flex shrink-0 items-center gap-2 system-xs-regular text-text-tertiary">
-        {t(($) => $['toolCalls.stopUnconfirmed'], { ns: 'agentV2' })}
-        <span aria-hidden className="i-ri-alert-fill size-4 text-text-warning-secondary" />
-      </span>
-    )
-  }
   return (
-    <span className="ms-2 flex shrink-0 items-center gap-2 system-xs-regular text-text-tertiary">
-      {elapsedTime !== undefined && `${elapsedTime.toFixed(3)} s`}
-      {status === 'failed' && (
-        <>
-          <span className="sr-only">
-            {t(($) => $['tracing.status.failed'], { ns: 'workflow' })}
-          </span>
-          <span aria-hidden className="i-ri-error-warning-fill size-3.5 text-text-destructive" />
-        </>
-      )}
-      {status === 'succeeded' && (
-        <>
-          <span className="sr-only">
-            {t(($) => $['tracing.status.succeeded'], { ns: 'workflow' })}
-          </span>
-          <span aria-hidden className="i-ri-checkbox-circle-fill size-3.5 text-text-success" />
-        </>
-      )}
+    <span className="ms-2 flex shrink-0 items-center system-xs-regular text-text-tertiary">
+      {status === 'cancelled'
+        ? t(($) => $['toolCalls.stopUnconfirmed'], { ns: 'agentV2' })
+        : elapsedTime !== undefined && `${elapsedTime.toFixed(3)} s`}
+      <TracingItemStatus
+        status={status}
+        label={
+          status === 'failed'
+            ? t(($) => $['tracing.status.failed'], { ns: 'workflow' })
+            : status === 'succeeded'
+              ? t(($) => $['tracing.status.succeeded'], { ns: 'workflow' })
+              : undefined
+        }
+      />
     </span>
   )
 }
@@ -161,8 +154,13 @@ export function ToolCallItem({ toolCall, nodeRunning }: ToolCallItemProps) {
   const showResponse = status === 'succeeded'
 
   return (
-    <Collapsible className="group rounded-[10px] border border-components-panel-border bg-background-default shadow-xs transition-shadow hover:shadow-md">
-      <CollapsibleTrigger className="group/trigger flex w-full items-center rounded-[10px] py-1.5 ps-1 pe-3 text-start focus-visible:-outline-offset-2">
+    <Collapsible className={tracingItemClassName}>
+      <CollapsibleTrigger
+        className={cn(
+          tracingItemHeaderClassName,
+          'group/trigger rounded-[10px] focus-visible:-outline-offset-2 data-panel-open:pb-1',
+        )}
+      >
         <span
           aria-hidden
           className="me-1 i-ri-arrow-right-s-line size-4 shrink-0 text-text-quaternary transition-transform group-hover:text-text-tertiary group-data-panel-open/trigger:rotate-90 motion-reduce:transition-none"
@@ -172,9 +170,7 @@ export function ToolCallItem({ toolCall, nodeRunning }: ToolCallItemProps) {
           type={BlockEnum.Tool}
           toolIcon={toolCall.metadata?.icon}
         />
-        <span className="min-w-0 grow truncate system-xs-semibold-uppercase text-text-secondary">
-          {toolCall.label}
-        </span>
+        <span className={tracingItemTitleClassName}>{toolCall.label}</span>
         <ToolCallStatus toolCall={toolCall} status={status} data={data} />
       </CollapsibleTrigger>
       <CollapsiblePanel>
