@@ -11,8 +11,10 @@ type ConditionCommonVariableSelectorProps = {
   onChange: (v: string) => void
 }
 
+const EMPTY_VARIABLES: NonNullable<ConditionCommonVariableSelectorProps['variables']> = []
+
 const ConditionCommonVariableSelector = ({
-  variables = [],
+  variables = EMPTY_VARIABLES,
   value,
   onChange,
   varType,

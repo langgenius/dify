@@ -7,6 +7,8 @@ import { useStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import Placeholder from './placeholder'
 
+const EMPTY_NODES: NonNullable<MixedVariableTextInputProps['availableNodes']> = []
+
 type MixedVariableTextInputProps = {
   readOnly?: boolean
   nodesOutputVars?: NodeOutPutVar[]
@@ -20,7 +22,7 @@ type MixedVariableTextInputProps = {
 const MixedVariableTextInput = ({
   readOnly = false,
   nodesOutputVars,
-  availableNodes = [],
+  availableNodes = EMPTY_NODES,
   value = '',
   onChange,
   showManageInputField,

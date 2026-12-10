@@ -6,9 +6,11 @@ import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import MetadataPanel from './metadata-panel'
 
+const EMPTY_METADATA_LIST: NonNullable<MetadataShape['metadataList']> = []
+
 const MetadataTrigger = ({
   metadataFilteringConditions,
-  metadataList = [],
+  metadataList = EMPTY_METADATA_LIST,
   handleRemoveCondition,
   selectedDatasetsLoaded,
   ...restProps

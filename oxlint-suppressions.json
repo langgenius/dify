@@ -4752,11 +4752,6 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/nodes/human-input-v2/components/recipients.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/human-input/components/delivery-method/email-configure-modal.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 2
@@ -4767,17 +4762,7 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/human-input/components/delivery-method/mail-body-input.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/human-input/components/delivery-method/recipient/__tests__/email-input.browser.spec.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/human-input/components/delivery-method/recipient/member-selector.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
     }
@@ -4874,11 +4859,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/knowledge-retrieval/components/metadata/condition-list/condition-common-variable-selector.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/knowledge-retrieval/components/metadata/condition-list/condition-item.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 7
@@ -4895,11 +4875,6 @@
   "web/app/components/workflow/nodes/knowledge-retrieval/components/metadata/condition-list/index.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 2
-    }
-  },
-  "web/app/components/workflow/nodes/knowledge-retrieval/components/metadata/metadata-trigger.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/knowledge-retrieval/panel.tsx": {
@@ -4934,9 +4909,6 @@
     }
   },
   "web/app/components/workflow/nodes/llm/components/config-prompt.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 1
     }
@@ -5020,11 +4992,6 @@
   },
   "web/app/components/workflow/nodes/loop/components/loop-variables/form-item.tsx": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/loop/components/loop-variables/index.tsx": {
-    "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },
@@ -5132,9 +5099,6 @@
     }
   },
   "web/app/components/workflow/nodes/tool/components/mixed-variable-text-input/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    },
     "typescript/no-explicit-any": {
       "count": 1
     }

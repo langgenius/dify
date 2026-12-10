@@ -5,6 +5,8 @@ import PromptEditor from '@/app/components/base/prompt-editor'
 import Placeholder from '@/app/components/workflow/nodes/tool/components/mixed-variable-text-input/placeholder'
 import { BlockEnum } from '@/app/components/workflow/types'
 
+const EMPTY_NODES: NonNullable<MailBodyInputProps['availableNodes']> = []
+
 type MailBodyInputProps = {
   readOnly?: boolean
   nodesOutputVars?: NodeOutPutVar[]
@@ -21,7 +23,7 @@ type MailBodyInputProps = {
 const MailBodyInput = ({
   readOnly = false,
   nodesOutputVars,
-  availableNodes = [],
+  availableNodes = EMPTY_NODES,
   value = '',
   onChange,
   children,

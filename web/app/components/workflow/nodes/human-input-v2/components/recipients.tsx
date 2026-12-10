@@ -54,6 +54,8 @@ import {
 import { InitiatorAvatar, RecipientAvatar } from './recipient-avatar'
 import { RecipientContactPreview } from './recipient-contact-preview'
 
+const EMPTY_NODES: NonNullable<RecipientsProps['availableNodes']> = []
+
 type RecipientsProps = {
   nodeId: string
   value: HumanInputV2Recipient[]
@@ -79,7 +81,7 @@ const RecipientsContent = ({
   onChange,
   readonly,
   isTriggerMode,
-  availableNodes = [],
+  availableNodes = EMPTY_NODES,
   workspaceId,
   workspaceName,
 }: RecipientsProps & {

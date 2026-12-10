@@ -17,6 +17,8 @@ import ConfigPromptItem from './config-prompt-item'
 
 const i18nPrefix = 'nodes.llm'
 
+const EMPTY_VAR_LIST: NonNullable<Props['varList']> = []
+
 type Props = {
   readOnly: boolean
   nodeId: string
@@ -46,7 +48,7 @@ const ConfigPrompt = ({
   onChange,
   isShowContext,
   hasSetBlockStatus,
-  varList = [],
+  varList = EMPTY_VAR_LIST,
   handleAddVariable,
   modelConfig,
 }: Props) => {

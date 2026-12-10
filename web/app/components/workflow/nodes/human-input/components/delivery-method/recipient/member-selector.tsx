@@ -16,7 +16,9 @@ type Props = {
   list: AccountWithRoleResponse[]
 }
 
-const MemberSelector = ({ value, email, onSelect, list = [] }: Props) => {
+const EMPTY_MEMBERS: AccountWithRoleResponse[] = []
+
+const MemberSelector = ({ value, email, onSelect, list = EMPTY_MEMBERS }: Props) => {
   const { t } = useTranslation(['workflowHumanInput'])
   const [open, setOpen] = useState(false)
   const [searchValue, setSearchValue] = useState('')
