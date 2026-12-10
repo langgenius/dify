@@ -2,187 +2,182 @@
 
 ## Purpose
 
-Define the observable behavior of Dify's workspace RBAC model: built-in legacy role compatibility projection when RBAC is disabled, custom RBAC roles, permission catalogs, resource access policies and binding locks, member role assignments and effective permission snapshots, workspace-wide and per-resource (`app`, `dataset`, `agent`) access matrices and whitelists, request-time authorization and resource scoping, automatic creator and member access initialization, and offline RBAC migration and repair commands. Workspace creation is owned by [Workspace Lifecycle](../workspace-lifecycle/spec.md), and membership lifecycle by [Workspace Members](../workspace-members/spec.md). Part of the Spec-Driven Development pilot tracked in https://github.com/langgenius/dify/issues/47602.
+Define the observable behavior of Dify's workspace RBAC system: legacy built-in role compatibility when RBAC is disabled, custom workspace roles and permission catalogs, member role assignment, and a unified Resource Access Control model shared across **access-controlled resource types** — currently `App` (including legacy Agent V1 apps), `Dataset`, and standalone `Agent` (Agent V2 and External Agents). Workspace lifecycle is specified in [Workspace Lifecycle](../workspace-lifecycle/spec.md), and membership management in [Workspace Members](../workspace-members/spec.md). Tracked in https://github.com/langgenius/dify/issues/47602.
 
 ## Requirements
 
-### Requirement: Project built-in legacy roles and permissions when RBAC is disabled
+### Requirement: Project built-in legacy roles when RBAC is disabled
 
-When RBAC is disabled, role listing SHALL project built-in `owner`, `admin`, `editor`, `normal`, and conditionally enabled `dataset_operator` roles, honoring owner inclusion, pagination, and reverse ordering. Member role reads SHALL return one projected role or empty; replacement SHALL require exactly one role ID. Effective and batch resource permissions SHALL project legacy capabilities across workspace, app, dataset, and agent scopes, empty for non-members or unknown roles.
+When Enterprise RBAC is disabled, RBAC read and assignment surfaces SHALL project Dify's legacy workspace roles (`owner`, `admin`, `editor`, `normal`, and `dataset_operator` when enabled) across workspace and access-controlled resource scopes.
 
-#### Scenario: Built-in role listing respects owner inclusion, dataset-operator enablement, pagination, and reverse order
+#### Scenario: Built-in role listing honors owner inclusion, dataset-operator setting, and pagination
 
-- **GIVEN** RBAC is disabled and `dataset_operator` is either enabled or disabled
-- **WHEN** a caller lists workspace roles with and without owner inclusion, with pagination, and with reverse ordering
-- **THEN** the built-in roles are returned or excluded according to owner inclusion and dataset-operator enablement
-- **AND** pagination slices the deterministic role order and reverse ordering reverses that order without changing role contents
+- **GIVEN** RBAC is disabled
+- **WHEN** a caller lists workspace roles with or without owner inclusion, with `dataset_operator` enabled or disabled, and with pagination or reverse ordering
+- **THEN** the matching built-in roles are returned in the requested order and page slice
 
-#### Scenario: Member role replacement without RBAC requires exactly one role ID
+#### Scenario: Replacing a member's roles without RBAC requires exactly one role
 
-- **GIVEN** RBAC is disabled and a workspace member has a legacy role
-- **WHEN** a caller replaces the member's roles with zero role IDs, multiple role IDs, or exactly one valid role ID
-- **THEN** zero or multiple IDs are rejected
-- **AND** exactly one valid ID updates the member through legacy workspace-role semantics and returns the single projected built-in role
+- **GIVEN** RBAC is disabled and a member has a legacy workspace role
+- **WHEN** a caller submits zero role IDs, multiple role IDs, or one valid legacy role ID
+- **THEN** zero or multiple IDs are rejected, while a single valid ID updates the member's legacy role
 
-#### Scenario: Effective permissions and batch resource permissions project legacy role capabilities
+#### Scenario: Effective and batch permissions project legacy capabilities
 
-- **GIVEN** RBAC is disabled and members with different legacy roles, plus an account that is not a workspace member
-- **WHEN** effective permissions or batch app and dataset permission keys are queried
-- **THEN** each member receives the built-in workspace, app, dataset, and agent capabilities projected for their legacy role
-- **AND** every requested resource receives the role's corresponding default resource keys, while non-members and unrecognized roles produce empty permission sets
+- **GIVEN** RBAC is disabled
+- **WHEN** effective permissions or batch resource permissions are queried for a workspace member versus a non-member
+- **THEN** the member receives the built-in capabilities for their legacy role across workspace and access-controlled resource scopes, while non-members receive empty permission sets
 
 ### Requirement: Manage custom workspace RBAC roles and permission catalogs
 
-Enterprise deployments SHALL expose localized (`en`, `ja`, `zh`) permission catalogs for workspace and resource scopes. Role list, read, create, update, delete, and copy SHALL require workspace role-management permission. Copying a role SHALL copy member assignments by default. Listing SHALL honor pagination, owner inclusion, billing, and dataset-operator filters. Role update/delete SHALL commit durable KnowledgeFS invalidation after RBAC success. Members MAY list role assignees.
+Enterprise deployments SHALL provide localized (`en`, `ja`, `zh`) permission catalogs for the workspace scope and each access-controlled resource type (`App`, `Dataset`, standalone `Agent`). Listing, reading, creating, updating, deleting, and copying workspace roles SHALL require workspace role-management permission.
 
-#### Scenario: EE - Workspace role CRUD and cloning require workspace role management and respect localization
-
-- **GIVEN** an Enterprise workspace with RBAC enabled and members with and without workspace role-management permission
-- **WHEN** roles are listed, read, created, updated, deleted, or copied in a supported language
-- **THEN** unauthorized operations are rejected as forbidden, while authorized operations use localized role and permission display data
-- **AND** copying a role without choosing whether to copy members copies assignments by default, and listing honors pagination, owner inclusion, billing, and dataset-operator filters
-
-#### Scenario: EE - Updating or deleting an RBAC role triggers KnowledgeFS authorization invalidation
-
-- **GIVEN** an Enterprise workspace in which KnowledgeFS access depends on an RBAC role
-- **WHEN** that role is successfully updated or deleted
-- **THEN** durable KnowledgeFS authorization invalidation is committed after the RBAC mutation succeeds
-- **AND** if invalidation cannot be committed, the operation reports failure rather than appearing fully successful
-
-#### Scenario: EE - Permission catalogs return localized workspace and resource-type permission groups
+#### Scenario: EE - Role CRUD and cloning enforce role-management permission
 
 - **GIVEN** an Enterprise workspace with RBAC enabled
-- **WHEN** a member reads permission catalogs for workspace scope and for `app`, `dataset`, and `agent` scopes in `en`, `ja`, or `zh`
-- **THEN** each catalog returns the permission groups and keys appropriate to that scope in the requested localization
+- **WHEN** a member without workspace role-management permission attempts any role list, read, create, update, delete, or copy operation, versus an authorized member
+- **THEN** unauthorized operations are rejected as forbidden, while authorized operations succeed in the requested display language
+- **AND** copying a role copies its member assignments by default unless explicitly opted out
+
+#### Scenario: EE - Updating or deleting a role invalidates prior KnowledgeFS authorization
+
+- **GIVEN** an Enterprise workspace where KnowledgeFS access relies on an RBAC role
+- **WHEN** that role is updated or deleted
+- **THEN** prior KnowledgeFS authorization is invalidated after the role change succeeds, and if invalidation fails the operation reports failure
+
+#### Scenario: EE - Permission catalogs return localized groups by scope
+
+- **GIVEN** an Enterprise workspace with RBAC enabled
+- **WHEN** a member reads the permission catalog for the workspace or any access-controlled resource type in `en`, `ja`, or `zh`
+- **THEN** the catalog returns that scope's permission groups and labels in the requested language
 
 ### Requirement: Manage resource access policies and binding locks
 
-Enterprise deployments SHALL list, read, create, update, delete, and copy resource access policies only for members with workspace role-management permission. Policy listing SHALL support pagination and an optional resource-type filter for `app`, `dataset`, or `agent`. Locking or unlocking an access-policy binding SHALL require that permission and return the updated lock state. A locked binding SHALL remain immutable during automatic default-access initialization.
+Enterprise deployments SHALL allow members with workspace role-management permission to list (optionally filtered by access-controlled resource type), read, create, update, delete, and copy resource access policies, and to lock or unlock individual policy bindings.
 
-#### Scenario: EE - Access policy CRUD, resource-type filtering, and cloning require workspace role management
+#### Scenario: EE - Access policy CRUD and filtering require role-management permission
 
-- **GIVEN** an Enterprise workspace with access policies for multiple resource types and members with and without workspace role-management permission
-- **WHEN** policies are listed with or without a resource-type filter, read, created, updated, deleted, or copied
-- **THEN** unauthorized operations are rejected as forbidden
-- **AND** authorized listing returns only the requested resource type when filtered, while create, update, delete, and copy apply to the targeted policy
+- **GIVEN** an Enterprise workspace with access policies across access-controlled resource types
+- **WHEN** an unauthorized member versus a member with workspace role-management permission lists, reads, creates, updates, deletes, or copies policies
+- **THEN** unauthorized requests are rejected as forbidden, and authorized filtered listings return only policies for the requested resource type
 
-#### Scenario: EE - Locking and unlocking a policy binding updates its lock state and protects locked defaults
+#### Scenario: EE - Locking a policy binding protects it from automatic default-access updates
 
-- **GIVEN** an Enterprise workspace with an access-policy binding used as a resource's default access
-- **WHEN** a member with workspace role-management permission locks and later unlocks the binding
-- **THEN** each operation reports the resulting lock state
-- **AND** while locked, automatic default-access initialization does not mutate that binding, although members may still receive default access through whitelist membership
+- **GIVEN** an Enterprise workspace with an access-policy binding used for a resource's default access
+- **WHEN** a member with workspace role-management permission locks and later unlocks that binding
+- **THEN** each call returns the updated lock state, and while locked, automatic default-access initialization leaves the binding unchanged
 
 ### Requirement: Assign member RBAC roles and query effective permissions
 
-Enterprise workspace members SHALL be able to read member RBAC roles. Replacement SHALL require workspace member-management permission and commit durable KnowledgeFS invalidation after RBAC update succeeds. Effective-permission queries SHALL support optional App, Dataset, or Agent scope and return workspace permissions with resource defaults and overrides. Batch lookup SHALL return per-resource keys for Apps and Datasets and an empty mapping for empty input.
+Enterprise workspace members SHALL be able to view a member's assigned RBAC roles and query their own effective permissions (unscoped or scoped to a specific access-controlled resource). Replacing a member's RBAC roles SHALL require workspace member-management permission. Batch per-resource permission lookups SHALL be supported for `App` and `Dataset`.
 
-#### Scenario: EE - Replacing member RBAC roles requires workspace member management and invalidates KnowledgeFS access
-
-- **GIVEN** an Enterprise workspace with RBAC enabled and a member whose KnowledgeFS access depends on assigned roles
-- **WHEN** a caller without workspace member-management permission replaces the member's roles, versus when an authorized caller replaces them successfully
-- **THEN** the unauthorized replacement is rejected as forbidden
-- **AND** the authorized replacement returns the updated role list and commits durable KnowledgeFS authorization invalidation after the RBAC update succeeds
-
-#### Scenario: EE - Effective permission queries return workspace permissions and optional resource-scoped overrides
-
-- **GIVEN** an Enterprise workspace member with workspace permissions, default resource permissions, and overrides on specific Apps, Datasets, or Agents
-- **WHEN** the member queries effective permissions without resource identifiers and with an App, Dataset, or Agent identifier
-- **THEN** the unscoped query returns workspace permissions and resource defaults
-- **AND** each scoped query includes the matching resource's effective default and override information without changing permissions for unrelated resources
-
-#### Scenario: EE - Batch resource permission lookup handles empty input and returns per-resource keys
-
-- **GIVEN** an Enterprise workspace member and a set of App and Dataset identifiers
-- **WHEN** batch resource permissions are requested with an empty identifier list or with multiple identifiers
-- **THEN** empty input returns an empty mapping
-- **AND** non-empty input returns a mapping keyed by each requested resource containing that resource's effective permission keys
-
-### Requirement: Configure workspace-wide and per-resource access matrices and whitelists
-
-Enterprise deployments SHALL support workspace-level and per-resource access administration for `app`, `dataset`, and `agent`. Matrix and binding reads SHALL hydrate member profiles; workspace-level bindings SHALL be replaceable. Resource administration SHALL cover whitelists, per-user policies, bindings, and member-binding deletion. App and Dataset user-policy listings SHALL order the maintainer first. Enabling automatic member inclusion SHALL initialize default access asynchronously.
-
-#### Scenario: EE - Per-resource user access policies order the resource maintainer first and hydrate member profiles
-
-- **GIVEN** an Enterprise workspace App or Dataset whose maintainer would otherwise appear later in the access-policy list
-- **WHEN** a member lists per-user access policies for that resource
-- **THEN** the maintainer's entry is ordered first
-- **AND** listed member entries are hydrated with current workspace member name, email, and avatar when available
-
-#### Scenario: EE - Enabling automatic workspace member inclusion on a resource initializes default access for existing members
-
-- **GIVEN** an Enterprise workspace resource whose whitelist does not automatically include workspace members
-- **WHEN** a member updates the whitelist to enable automatic workspace-member inclusion
-- **THEN** the whitelist configuration is updated
-- **AND** default-policy access initialization is triggered asynchronously for the workspace members current at that time
-
-#### Scenario: EE - Resource whitelist administration reads configuration and manages member bindings
-
-- **GIVEN** an Enterprise workspace resource with whitelist configuration, per-policy role bindings, and member bindings
-- **WHEN** a member reads the whitelist and whitelist configuration, lists role or member bindings, or deletes selected member bindings
-- **THEN** the reads expose the current automatic-inclusion and binding state
-- **AND** deleting selected member bindings removes only those members from the targeted policy binding
-
-#### Scenario: EE - Workspace-level access matrix and policy binding replacement apply across Apps, Datasets, and Agents
-
-- **GIVEN** an Enterprise workspace with workspace-level access policies for Apps, Datasets, and Agents
-- **WHEN** a member reads the workspace access matrix or role and member bindings, or replaces a policy's workspace-level role and account bindings for any of those resource types
-- **THEN** the matrix and bindings reflect the selected resource type with hydrated member profile fields
-- **AND** replacement establishes the supplied role and account binding set for that workspace-level policy
-
-### Requirement: Enforce request-time RBAC authorization, resource scoping, and visibility filtering
-
-With RBAC disabled, RBAC checks SHALL be a no-op. With RBAC enabled, scope-compatible checks and maintainer/creator bypass SHALL govern access, with unresolved targets treated as not found. Any successful check SHALL admit access. For members subject to per-Agent member access lists, Agent list visibility SHALL include only Agents whose access list includes that member; for members exempt from access-list scoping, it SHALL follow workspace/default preview permission or per-Agent overrides.
-
-#### Scenario: RBAC route checks are a no-op when RBAC is disabled
-
-- **GIVEN** RBAC is disabled and a protected operation declares RBAC checks
-- **WHEN** a caller passes the operation's legacy workspace authorization
-- **THEN** the RBAC check does not independently deny the request or require an RBAC authorization decision
-- **AND** legacy role authorization determines the outcome
-
-#### Scenario: EE - Resource maintainer or creator bypasses remote RBAC check while non-owners are evaluated against RBAC
-
-- **GIVEN** an Enterprise workspace with RBAC enabled and a protected operation on an App, Dataset, or directly addressed Agent
-- **WHEN** the resource maintainer or active Agent creator performs the operation, versus another workspace member
-- **THEN** the maintainer or creator is admitted without requiring a positive RBAC authorization decision for that resource
-- **AND** the non-owner is admitted only when at least one declared RBAC check grants access and is otherwise denied as forbidden
-
-#### Scenario: EE - Unresolved resource locators fail as not found and agent-backed Apps route to Agent scope
+#### Scenario: EE - Replacing member roles requires member-management permission and invalidates KnowledgeFS access
 
 - **GIVEN** an Enterprise workspace with RBAC enabled
-- **WHEN** a request uses a document or pipeline reference that does not resolve to a dataset, a plain App identifier, or the identifier of an App backing a non-workflow-only Agent
-- **THEN** unresolved document or pipeline references fail as not found, plain Apps are evaluated in App scope, and agent-backed Apps are evaluated in Agent scope
-- **AND** access routed through an Agent behind an App does not bypass authorization merely because the caller created or maintains the backing resource
+- **WHEN** a member without workspace member-management permission versus an authorized member replaces a target member's RBAC roles
+- **THEN** the unauthorized request is rejected as forbidden, while the authorized replacement updates the member's roles and invalidates prior KnowledgeFS authorization
 
-#### Scenario: EE - Agent list visibility enforces per-Agent member access lists and preview permissions
+#### Scenario: EE - Effective permission queries support optional access-controlled resource scoping
 
-- **GIVEN** an Enterprise workspace member who is either subject to or exempt from per-Agent member access-list scoping, with different combinations of workspace-level or default Agent preview permission and per-Agent preview overrides
-- **WHEN** the member lists Agents
-- **THEN** a member subject to per-Agent member access lists sees only Agents whose member access list includes that member, regardless of Agent preview permission at any level
-- **AND** a member exempt from per-Agent member access-list scoping sees all Agents when granted workspace-level or default Agent preview permission, or otherwise only Agents on which they have a per-Agent preview permission override
+- **GIVEN** an Enterprise workspace member with workspace permissions, default resource permissions, and per-resource overrides
+- **WHEN** the member queries effective permissions unscoped or scoped to a specific access-controlled resource
+- **THEN** unscoped queries return workspace permissions and resource defaults, and scoped queries additionally include that resource's effective overrides
 
-### Requirement: Automatically initialize resource access and support offline RBAC migration and repair
+#### Scenario: EE - Batch resource permission lookup handles empty and non-empty lists
 
-When RBAC is enabled, App and Dataset creation SHALL strictly synchronize creator access and whitelist creators. Agent creation SHALL best-effort initialize creator and workspace-member access without failing creation. Joining active non-owner members SHALL receive default access to auto-included resources. Offline commands SHALL provide dry-run, idempotent member-role backfill, resource-access repair, and Agent migration.
+- **GIVEN** an Enterprise workspace member
+- **WHEN** batch permissions are queried for `App` or `Dataset` with an empty list versus a list of resource IDs
+- **THEN** an empty list returns an empty mapping, and non-empty input returns each resource's effective permission keys
 
-#### Scenario: EE - Resource creation grants immediate creator access and Agent creation initializes workspace-member defaults
+### Requirement: Configure workspace-level and per-resource access control
 
-- **GIVEN** an Enterprise workspace with RBAC enabled and matching creator access policies
-- **WHEN** a member creates an App, Dataset, or Agent
-- **THEN** App and Dataset creation synchronize creator access-policy member bindings and append the creator to the resource whitelist, failing strict creation paths when no matching creator binding is returned
-- **AND** Agent creation best-effort synchronizes creator access-policy bindings, enables automatic workspace-member inclusion, and queues workspace-member default access initialization, logging failures rather than individually appending the creator to the whitelist or failing creation
+For every access-controlled resource type (`App`, `Dataset`, standalone `Agent`), Enterprise deployments SHALL support configuring workspace-level access matrices and policy bindings as well as per-resource access matrices, member access lists, per-user policy assignments, and member-binding removals.
 
-#### Scenario: EE - Joining an RBAC-enabled workspace grants default access to auto-included resources
+#### Scenario: EE - Workspace-level access matrices and binding replacements apply to every access-controlled resource type
 
-- **GIVEN** an Enterprise workspace with Apps, Datasets, and Agents configured to automatically include workspace members
+- **GIVEN** an Enterprise workspace with workspace-level access policies for an access-controlled resource type
+- **WHEN** a member reads the workspace matrix or bindings, or replaces a policy's workspace-level role and member bindings
+- **THEN** reads include each member's current workspace name, email, and avatar, and replacement sets the exact supplied roles and members for that policy
+
+#### Scenario: EE - Per-resource access administration manages member access lists and bindings
+
+- **GIVEN** an access-controlled resource with a member access list and per-policy role and member bindings
+- **WHEN** a member reads access-list settings or bindings, lists per-user access policies, or removes selected members from a policy binding
+- **THEN** reads reflect current settings and include each member's current workspace name, email, and avatar, and removal detaches only the selected members from that policy
+- **AND** for `App` and `Dataset`, the resource maintainer is ordered first in per-user access policy listings
+
+#### Scenario: EE - Enabling automatic workspace-member inclusion initializes default access
+
+- **GIVEN** an access-controlled resource whose member access list does not automatically include workspace members
+- **WHEN** a member enables automatic workspace-member inclusion on that resource
+- **THEN** the setting is updated and default access initialization is scheduled asynchronously for all current workspace members
+
+### Requirement: Enforce request-time RBAC authorization and resource visibility
+
+When RBAC is disabled, legacy workspace roles SHALL govern access. When RBAC is enabled, protected operations SHALL enforce authorization in their owning workspace or access-controlled resource scope, admit the resource owner (App/Dataset maintainer or active standalone Agent creator) without an explicit RBAC grant, and filter resource lists by each resource's member access list and preview permissions.
+
+#### Scenario: Legacy workspace roles govern access when RBAC is disabled
+
+- **GIVEN** RBAC is disabled on a workspace
+- **WHEN** a member invokes a protected operation that satisfies legacy role rules
+- **THEN** the request is admitted without requiring an RBAC authorization decision
+
+#### Scenario: EE - Resource owners bypass explicit RBAC checks while other members require permission
+
+- **GIVEN** an Enterprise workspace with RBAC enabled and an access-controlled resource
+- **WHEN** the resource's owner (`App` or `Dataset` maintainer, or active standalone `Agent` creator) performs an operation on it, versus another member
+- **THEN** the owner is admitted immediately, while other members are admitted only if an applicable RBAC permission grants access and are otherwise denied as forbidden
+
+#### Scenario: EE - List visibility enforces per-resource member access lists and preview permissions
+
+- **GIVEN** an Enterprise workspace member listing an access-controlled resource type (`App`, `Dataset`, or standalone `Agent`)
+- **WHEN** the member is subject to per-resource member access lists versus exempt from access-list scoping
+- **THEN** a member subject to per-resource member access lists sees only resources whose member access list includes them (plus resources they own), regardless of preview permissions at any level
+- **AND** a member exempt from access-list scoping sees all resources when granted workspace-level or default preview permission, or otherwise only resources with a per-resource preview override for that member
+
+#### Scenario: EE - Child-resource resolution and Agent-backed App routing enforce the owning scope
+
+- **GIVEN** an Enterprise workspace with RBAC enabled
+- **WHEN** a request references a document or pipeline whose owning `Dataset` does not exist, or addresses a standalone `Agent` through its associated `App` identifier
+- **THEN** the unresolved document or pipeline fails as not found
+- **AND** requests addressing a standalone `Agent` via its associated `App` are authorized in standalone `Agent` scope and do not inherit `App`-maintainer bypass
+
+### Requirement: Automatically initialize RBAC access on creation and membership join
+
+When RBAC is enabled, creating an access-controlled resource SHALL initialize creator access (strictly for `App` and `Dataset`; best-effort with automatic workspace-member inclusion for standalone `Agent`), and joining a new active non-owner member SHALL grant them default access on all access-controlled resources configured to automatically include workspace members.
+
+#### Scenario: EE - App and Dataset creation strictly initialize creator access
+
+- **GIVEN** an Enterprise workspace with RBAC enabled
+- **WHEN** a member creates an `App` or `Dataset`
+- **THEN** creator access-policy bindings are synchronized and the creator is added to the resource's member access list
+- **AND** strict creation paths fail if no matching creator policy binding is returned
+
+#### Scenario: EE - Standalone Agent creation performs best-effort access initialization
+
+- **GIVEN** an Enterprise workspace with RBAC enabled
+- **WHEN** a member creates a standalone `Agent`
+- **THEN** the system attempts to sync creator access-policy bindings, enable automatic workspace-member inclusion, and schedule default access initialization for current members
+- **AND** initialization failures are logged rather than failing Agent creation
+
+#### Scenario: EE - Newly joined active members receive default access to auto-included resources
+
+- **GIVEN** an Enterprise workspace with access-controlled resources (`App`, `Dataset`, standalone `Agent`) that automatically include workspace members
 - **WHEN** a new active non-owner member joins the workspace
-- **THEN** asynchronous access synchronization discovers all such resources
-- **AND** the member is appended under each resource's `default` access policy without altering resources that do not auto-include workspace members
+- **THEN** asynchronous synchronization grants that member the default access policy on each auto-included resource without affecting resources with manual member lists
 
-#### Scenario: EE - Offline RBAC migration and repair commands support dry-run and idempotent execution
+### Requirement: Support offline RBAC migration and repair commands
 
-- **GIVEN** an Enterprise deployment with legacy member roles, resources missing default access initialization, or pre-migration Agent role assignments
-- **WHEN** an operator runs the member-role migration or Agent migration in dry-run mode and then applies it repeatedly, or runs resource-access repair with and without a workspace owner
-- **THEN** dry runs report proposed changes without writing them, applied migrations write built-in role bindings or Agent access migration changes idempotently, and repeated application skips already-correct state
-- **AND** resource-access repair queues initialization for the selected resource types only when a workspace owner exists, while a missing owner causes the repair command to fail without queueing partial work
+Enterprise deployments SHALL provide idempotent offline CLI commands with dry-run support to backfill legacy member roles into built-in RBAC roles, migrate pre-migration Agent role assignments, and repair missing default access initialization across access-controlled resource types.
+
+#### Scenario: EE - Offline migration commands support dry-run and idempotent re-runs
+
+- **GIVEN** an Enterprise deployment with legacy member roles or pre-migration Agent role assignments
+- **WHEN** an operator runs member-role or Agent migration with dry-run enabled and then applies it repeatedly
+- **THEN** dry-run reports proposed changes without writing, applying writes the expected RBAC bindings, and re-running skips already-migrated records
+
+#### Scenario: EE - Resource-access repair requires a workspace owner
+
+- **GIVEN** an Enterprise workspace with or without a workspace owner
+- **WHEN** an operator runs the resource-access repair command for selected access-controlled resource types
+- **THEN** when an owner exists, default access initialization is scheduled for matching resources; when no owner exists, the command fails without scheduling partial work
