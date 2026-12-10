@@ -2678,16 +2678,6 @@
       "count": 1
     }
   },
-  "web/app/components/explore/installed-app/connections/__tests__/connections.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
-  "web/app/components/explore/installed-app/connections/__tests__/provider-session.browser.spec.tsx": {
-    "react/button-has-type": {
-      "count": 8
-    }
-  },
   "web/app/components/explore/installed-app/connections/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 3

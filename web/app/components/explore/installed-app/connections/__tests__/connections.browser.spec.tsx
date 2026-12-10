@@ -167,7 +167,11 @@ const parameters: InstalledAppParametersResponse = {
 function RunControl() {
   const state = useInstalledAppConnections()
   return (
-    <button disabled={!state.canRun} onClick={() => mocks.run(state.runConfiguration)}>
+    <button
+      type="button"
+      disabled={!state.canRun}
+      onClick={() => mocks.run(state.runConfiguration)}
+    >
       Run
     </button>
   )

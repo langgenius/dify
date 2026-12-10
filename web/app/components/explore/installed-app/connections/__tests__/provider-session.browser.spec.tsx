@@ -161,6 +161,7 @@ function ChatSession({ onComplete, onSwitch }: { onComplete: () => void; onSwitc
   return (
     <>
       <button
+        type="button"
         onClick={() => {
           setAnswer('The streamed answer')
           onComplete()
@@ -168,8 +169,11 @@ function ChatSession({ onComplete, onSwitch }: { onComplete: () => void; onSwitc
       >
         Complete first response
       </button>
-      <button onClick={onSwitch}>Switch conversation</button>
+      <button type="button" onClick={onSwitch}>
+        Switch conversation
+      </button>
       <button
+        type="button"
         onClick={() => {
           void state.onSelect('tool', alternative.id)
         }}
@@ -177,6 +181,7 @@ function ChatSession({ onComplete, onSwitch }: { onComplete: () => void; onSwitc
         Change connection
       </button>
       <button
+        type="button"
         onClick={() => {
           void state.retry()
         }}
@@ -198,7 +203,9 @@ function SetupControls() {
   return (
     <>
       <InstalledConnectionSetup onStart={() => {}} />
-      <button disabled={!state.canRun}>Run</button>
+      <button type="button" disabled={!state.canRun}>
+        Run
+      </button>
     </>
   )
 }
@@ -322,6 +329,7 @@ function CaptureRun({ onCapture }: { onCapture: (snapshot: WorkflowRunSnapshot) 
   const state = useInstalledAppConnections()
   return (
     <button
+      type="button"
       disabled={!state.canRun}
       onClick={() => {
         const snapshot = captureWorkflowRunConfiguration(state, state)
@@ -353,8 +361,11 @@ function ModalWorkflowApp() {
           />
         </InstalledAppConnectionsProvider>
       )}
-      <button onClick={() => setOpen(false)}>Close app</button>
+      <button type="button" onClick={() => setOpen(false)}>
+        Close app
+      </button>
       <button
+        type="button"
         onClick={() => {
           if (snapshot)
             setSnapshotStatus(isWorkflowRunSnapshotCurrent(snapshot) ? 'current' : 'expired')
