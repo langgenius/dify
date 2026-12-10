@@ -34,6 +34,7 @@ function StoreWriter() {
   return createElement(
     'button',
     {
+      type: 'button',
       'data-testid': 'store-writer',
       onClick: () =>
         store.setState({ showConfirm: { title: 'Test', onConfirm: () => {} } } as Partial<Shape>),

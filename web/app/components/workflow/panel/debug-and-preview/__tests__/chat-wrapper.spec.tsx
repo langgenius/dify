@@ -102,6 +102,7 @@ vi.mock('@/app/components/base/chat/chat', () => ({
         open-feature-panel
       </button>
       <button
+        type="button"
         onClick={() =>
           onOpenLog?.({ id: 'log-1', isAnswer: true, content: 'answer', workflow_run_id: 'run-1' })
         }

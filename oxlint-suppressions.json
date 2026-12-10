@@ -4134,19 +4134,9 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/__tests__/context.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/__tests__/edge-contextmenu.spec.tsx": {
     "react/globals": {
       "count": 3
-    }
-  },
-  "web/app/components/workflow/__tests__/index.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
     }
   },
   "web/app/components/workflow/__tests__/selection-contextmenu.spec.tsx": {
@@ -4159,15 +4149,7 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/__tests__/workflow-test-env.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/block-selector/__tests__/tabs.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -4412,9 +4394,6 @@
     }
   },
   "web/app/components/workflow/hooks-store/__tests__/provider.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -5706,9 +5685,6 @@
     }
   },
   "web/app/components/workflow/panel/debug-and-preview/__tests__/chat-wrapper.spec.tsx": {
-    "react/button-has-type": {
-      "count": 1
-    },
     "react/globals": {
       "count": 2
     },
@@ -5947,11 +5923,6 @@
   "web/app/components/workflow/utils/workflow.ts": {
     "typescript/no-explicit-any": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/variable-inspect/__tests__/value-content.spec.tsx": {
-    "react/button-has-type": {
-      "count": 3
     }
   },
   "web/app/components/workflow/variable-inspect/group.tsx": {

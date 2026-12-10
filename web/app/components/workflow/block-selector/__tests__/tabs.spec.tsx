@@ -89,7 +89,9 @@ vi.mock('../tool-browser', () => ({
       ))}
       <span>{props.showFeatured ? 'featured-on' : 'featured-off'}</span>
       <span>{props.featuredLoading ? 'featured-loading' : 'featured-idle'}</span>
-      <button onClick={() => props.onFeaturedInstallSuccess()}>Install featured tool</button>
+      <button type="button" onClick={() => props.onFeaturedInstallSuccess()}>
+        Install featured tool
+      </button>
     </div>
   ),
 }))

@@ -34,11 +34,17 @@ vi.mock(
 vi.mock('@/app/components/base/file-uploader/file-uploader-in-attachment', () => ({
   default: ({ onChange }: { onChange: (files: Array<Record<string, unknown>>) => void }) => (
     <div>
-      <button onClick={() => onChange([{ uploadedId: '' }])}>file-pending</button>
-      <button onClick={() => onChange([{ uploadedId: 'file-1', name: 'report.pdf' }])}>
+      <button type="button" onClick={() => onChange([{ uploadedId: '' }])}>
+        file-pending
+      </button>
+      <button
+        type="button"
+        onClick={() => onChange([{ uploadedId: 'file-1', name: 'report.pdf' }])}
+      >
         file-uploaded
       </button>
       <button
+        type="button"
         onClick={() =>
           onChange([
             { uploadedId: 'file-1', name: 'a.pdf' },

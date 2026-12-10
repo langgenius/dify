@@ -68,7 +68,9 @@ const ContextConsumer = () => {
         Local draft
         <input aria-label="Local draft" />
       </label>
-      <button onClick={advanceWorkflowHistory}>Advance workflow history</button>
+      <button type="button" onClick={advanceWorkflowHistory}>
+        Advance workflow history
+      </button>
     </>
   )
 }

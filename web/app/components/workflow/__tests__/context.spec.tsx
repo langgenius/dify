@@ -8,7 +8,10 @@ const StoreConsumer = () => {
   const store = useWorkflowStore()
 
   return (
-    <button onClick={() => store.getState().setShowSingleRunPanel(!showSingleRunPanel)}>
+    <button
+      type="button"
+      onClick={() => store.getState().setShowSingleRunPanel(!showSingleRunPanel)}
+    >
       {showSingleRunPanel ? 'open' : 'closed'}
     </button>
   )

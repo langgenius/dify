@@ -42,7 +42,7 @@ const ExportButton = () => {
   const isExporting = useHooksStore((state) => state.isExporting)
   const handleExportDSL = useHooksStore((state) => state.handleExportDSL)
   return (
-    <button disabled={isExporting} onClick={() => handleExportDSL?.()}>
+    <button type="button" disabled={isExporting} onClick={() => handleExportDSL?.()}>
       Export
     </button>
   )
