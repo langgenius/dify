@@ -157,7 +157,7 @@ const Snippets = ({ searchText, onSearchTextChange, insertPayload, onInserted }:
           <ScrollAreaContent className="p-1">
             {snippets.map((item) => {
               const row = (
-                <SnippetListItem snippet={item} onClick={() => handleSnippetClick(item.id)} />
+                <SnippetListItem snippet={item} onClick={() => void handleSnippetClick(item.id)} />
               )
 
               return (

@@ -183,7 +183,9 @@ const MCPModalContent = ({ data, onConfirm, onHide }: MCPModalContentProps) => {
               id={serverUrlInputId}
               value={state.url}
               onChange={(e) => actions.setUrl(e.target.value)}
-              onBlur={(e) => actions.handleUrlBlur(e.target.value.trim())}
+              onBlur={(e) => {
+                void actions.handleUrlBlur(e.target.value.trim())
+              }}
               placeholder={t(($) => $['mcp.modal.serverUrlPlaceholder'], { ns: 'tools' })}
             />
             {originalServerUrl && originalServerUrl !== state.url && (

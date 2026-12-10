@@ -16,7 +16,7 @@ export const useNodesSyncDraft = () => {
 
       if (sync) return doSyncWorkflowDraft(notRefreshWhenSyncError, callback)
 
-      debouncedSyncWorkflowDraft(doSyncWorkflowDraft)
+      debouncedSyncWorkflowDraft(() => void doSyncWorkflowDraft())
     },
     [debouncedSyncWorkflowDraft, doSyncWorkflowDraft, getNodesReadOnly],
   )

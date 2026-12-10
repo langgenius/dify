@@ -359,9 +359,11 @@ function FeaturedTriggerUninstalledItem({
             open={isInstallModalOpen}
             uniqueIdentifier={plugin.latest_package_identifier}
             manifest={plugin}
-            onSuccess={async () => {
-              setIsInstallModalOpen(false)
-              await onInstallSuccess?.()
+            onSuccess={() => {
+              void (async () => {
+                setIsInstallModalOpen(false)
+                await onInstallSuccess?.()
+              })()
             }}
             onClose={() => {
               setIsInstallModalOpen(false)

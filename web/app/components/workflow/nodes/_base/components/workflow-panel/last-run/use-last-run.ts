@@ -452,7 +452,7 @@ const useLastRun = <T>({ ...oneStepRunParams }: Params<T>) => {
     const vars = singleRunParams?.getDependentVars?.()
     // no need to input params
     if (isAggregatorNode ? checkAggregatorVarsSet(vars) : isAllVarsHasValue(vars)) {
-      callRunApi({}, async () => {
+      callRunApi({}, () => {
         setIsRunAfterSingleRun(true)
         setNodeRunning()
         void invalidLastRun()

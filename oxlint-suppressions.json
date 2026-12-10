@@ -3731,11 +3731,6 @@
       "count": 1
     }
   },
-  "web/app/components/tools/mcp/modal.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/tools/provider/custom-create-card.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
@@ -3909,16 +3904,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/block-selector/featured-tools.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/block-selector/featured-triggers.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/block-selector/index.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 2
@@ -3926,11 +3911,6 @@
   },
   "web/app/components/workflow/block-selector/marketplace-plugin/list.tsx": {
     "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/block-selector/snippets/index.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -3963,11 +3943,6 @@
       "count": 2
     }
   },
-  "web/app/components/workflow/block-selector/tool-picker.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/block-selector/types.ts": {
     "dify/feature-boundary": {
       "count": 1
@@ -3981,9 +3956,6 @@
   "web/app/components/workflow/block-selector/workflow-agent-selector.tsx": {
     "dify/feature-boundary": {
       "count": 2
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow/candidate-node-main.tsx": {
@@ -4054,11 +4026,6 @@
   },
   "web/app/components/workflow/datasets-detail-store/provider.tsx": {
     "react/exhaustive-effect-dependencies": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/features.tsx": {
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -4199,11 +4166,6 @@
     "typescript/no-floating-promises": {
       "count": 16
     },
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/hooks/use-nodes-sync-draft.ts": {
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -4355,11 +4317,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/_base/components/install-plugin-button.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/_base/components/memory-config.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -4494,9 +4451,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 7
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/_base/hooks/use-one-step-run.ts": {
@@ -4786,9 +4740,6 @@
   "web/app/components/workflow/nodes/human-input/components/single-run-form.tsx": {
     "react/no-array-index-key": {
       "count": 1
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow/nodes/human-input/hooks/use-single-run-form-params.ts": {
@@ -4921,11 +4872,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/nodes/llm/components/json-schema-config-modal/code-editor.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/llm/components/json-schema-config-modal/json-importer.tsx": {
     "typescript/no-explicit-any": {
       "count": 3
@@ -4971,9 +4917,6 @@
   },
   "web/app/components/workflow/nodes/llm/use-config.ts": {
     "react/exhaustive-effect-dependencies": {
-      "count": 1
-    },
-    "typescript/no-misused-promises": {
       "count": 1
     }
   },
@@ -5283,11 +5226,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow/operator/control.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/operator/export-image.tsx": {
     "typescript/no-misused-promises": {
       "count": 6
@@ -5403,9 +5341,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 5
-    },
-    "typescript/no-misused-promises": {
-      "count": 1
     }
   },
   "web/app/components/workflow/panel/debug-and-preview/conversation-variable-modal.tsx": {

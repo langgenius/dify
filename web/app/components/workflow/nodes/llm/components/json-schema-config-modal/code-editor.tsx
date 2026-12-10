@@ -162,7 +162,7 @@ const CodeEditor = ({
                     type="button"
                     aria-label={t(($) => $['operation.copy'], { ns: 'common' })}
                     className="flex size-6 items-center justify-center"
-                    onClick={() => copy(value)}
+                    onClick={() => void copy(value)}
                   >
                     <span aria-hidden className="i-ri-clipboard-line size-4 text-text-tertiary" />
                   </button>

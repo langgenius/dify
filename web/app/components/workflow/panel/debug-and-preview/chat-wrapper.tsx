@@ -138,10 +138,11 @@ const ChatWrapper = ({
       inputsForm: (startVariables || []) as any,
     },
     [],
-    (taskId) =>
-      stopChat({
+    (taskId) => {
+      void stopChat({
         params: { app_id: appId, task_id: taskId },
-      }),
+      })
+    },
     retireDebugWorkspaces,
   )
 

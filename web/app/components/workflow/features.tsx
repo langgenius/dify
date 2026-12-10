@@ -87,7 +87,7 @@ const Features = () => {
       show
       isChatMode={isChatflow}
       disabled={nodesReadOnly}
-      onChange={handleFeaturesChange}
+      onChange={() => void handleFeaturesChange()}
       onClose={() => setShowFeaturesPanel(false)}
       onAutoAddPromptVariable={handleAddOpeningStatementVariable}
       workflowVariables={data.variables}

@@ -48,44 +48,46 @@ export const InstallPluginButton = (props: InstallPluginButtonProps) => {
     install.mutate(
       { body },
       {
-        onSuccess: async (response) => {
-          const finish = async () => {
-            // Marketplace installs only seed the task list; the button reads the installed lookup.
-            await invalidateQueryKeys(queryClient, [manifestQueryOptions.queryKey])
-            onSuccess?.()
-            setIsTracking(false)
-            install.reset()
-          }
-
-          if (!response) {
-            await finish()
-            return
-          }
-
-          if (response.all_installed) {
-            await finish()
-            return
-          }
-
-          const { check } = checkTaskStatus()
-          try {
-            const { status } = await check({
-              taskId: response.task_id,
-              pluginUniqueIdentifier: uniqueIdentifier,
-            })
-
-            if (status === TaskStatus.failed) {
+        onSuccess: (response) => {
+          void (async () => {
+            const finish = async () => {
+              // Marketplace installs only seed the task list; the button reads the installed lookup.
+              await invalidateQueryKeys(queryClient, [manifestQueryOptions.queryKey])
+              onSuccess?.()
               setIsTracking(false)
               install.reset()
+            }
+
+            if (!response) {
+              await finish()
               return
             }
 
-            await finish()
-          } catch (error) {
-            reportRequestError(error)
-            setIsTracking(false)
-            install.reset()
-          }
+            if (response.all_installed) {
+              await finish()
+              return
+            }
+
+            const { check } = checkTaskStatus()
+            try {
+              const { status } = await check({
+                taskId: response.task_id,
+                pluginUniqueIdentifier: uniqueIdentifier,
+              })
+
+              if (status === TaskStatus.failed) {
+                setIsTracking(false)
+                install.reset()
+                return
+              }
+
+              await finish()
+            } catch (error) {
+              reportRequestError(error)
+              setIsTracking(false)
+              install.reset()
+            }
+          })()
         },
         onError: () => {
           setIsTracking(false)

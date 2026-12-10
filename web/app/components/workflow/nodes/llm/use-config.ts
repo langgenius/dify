@@ -224,7 +224,7 @@ const useConfig = (id: string, payload: LLMNodeType) => {
     model,
     inputRef,
     setInputs,
-    deleteNodeInspectorVars,
+    deleteNodeInspectorVars: (nodeId) => void deleteNodeInspectorVars(nodeId),
   })
 
   const { availableVars, availableNodesWithParent } = useAvailableVarList(id, {

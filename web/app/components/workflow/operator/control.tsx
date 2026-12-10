@@ -152,7 +152,7 @@ const Control = () => {
           disabled={nodesReadOnly}
           focusableWhenDisabled
           className="rounded-md"
-          onClick={handleLayout}
+          onClick={() => void handleLayout()}
         >
           <span aria-hidden className="i-ri-function-add-line size-4" />
         </IconButton>

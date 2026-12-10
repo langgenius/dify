@@ -110,7 +110,7 @@ const FormContent = ({ nodeName, data, showBackButton, handleBack, onSubmit }: P
               key={action.id}
               disabled={submission === 'submitting' || hasEmptySelectOrFileInput}
               variant={getButtonStyle(action.button_style)}
-              onClick={() => submit(action.id)}
+              onClick={() => void submit(action.id)}
             >
               {action.title}
             </Button>

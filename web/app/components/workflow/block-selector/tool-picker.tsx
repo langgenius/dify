@@ -157,7 +157,7 @@ export function ToolPickerContent({
           dialogClassName="bg-background-overlay"
           payload={null}
           onHide={() => setIsShowEditCollectionToolModal(false)}
-          onAdd={doCreateCustomToolCollection}
+          onAdd={(data) => void doCreateCustomToolCollection(data)}
         />
       )}
       <div
