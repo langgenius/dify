@@ -112,7 +112,7 @@ from machinery.context import RequestContext
 from models.model import AppMode
 from services.account_errors import AccountNotFoundError
 from services.agent.errors import AgentVersionNotFoundError
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app_definition_query_service import AppDefinitionUnavailableError, AppExecutionUnavailableError
 from services.app_preview_query_service import (
     AppPreviewOwnerUnavailableError,
     AppPreviewRef,
@@ -583,6 +583,8 @@ class TrialAppWorkflowRunApi(Resource):
             return helper.compact_generate_response(response)
         except TrialAppNotWorkflowError as error:
             raise NotWorkflowAppError() from error
+        except AppExecutionUnavailableError as error:
+            raise AppNotFoundError() from error
         except AppDefinitionUnavailableError as error:
             raise AppUnavailableError() from error
         except AccountNotFoundError as error:
@@ -668,6 +670,8 @@ class TrialChatApi(Resource):
             return helper.compact_generate_response(response)
         except TrialAppNotChatError as error:
             raise NotChatAppError() from error
+        except AppExecutionUnavailableError as error:
+            raise AppNotFoundError() from error
         except AppDefinitionUnavailableError as error:
             raise AppUnavailableError() from error
         except AccountNotFoundError as error:
@@ -950,6 +954,8 @@ class TrialCompletionApi(Resource):
             return helper.compact_generate_response(response)
         except TrialAppNotCompletionError as error:
             raise NotCompletionAppError() from error
+        except AppExecutionUnavailableError as error:
+            raise AppNotFoundError() from error
         except AppDefinitionUnavailableError as error:
             raise AppUnavailableError() from error
         except AccountNotFoundError as error:

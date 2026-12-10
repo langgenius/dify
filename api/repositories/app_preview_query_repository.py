@@ -49,10 +49,7 @@ class AppPreviewQueryRepository(AppPreviewQuery, AppPreviewDetailsQuery):
     def get_agent_composer(self, *, app: AppPreviewRef) -> AgentComposerState | None:
         """Return detached published state only for a visible snapshot of the owned Agent App."""
         with self._session_factory() as session:
-            try:
-                model = self._get_app(session=session, app=app)
-            except AppPreviewUnavailableError:
-                return None
+            model = self._get_app(session=session, app=app)
             if model.mode != AppMode.AGENT:
                 return None
             agent = model.agent_app_binding_with_session(session=session)
@@ -80,16 +77,20 @@ class AppPreviewQueryRepository(AppPreviewQuery, AppPreviewDetailsQuery):
     def get_site(self, *, app: AppPreviewRef) -> AppPreviewSite | None:
         with self._session_factory() as session:
             row = session.execute(
-                select(Site, Tenant.status)
+                select(Site, Tenant.status, available_app())
                 .select_from(App)
-                .join(Site, Site.app_id == App.id)
+                .outerjoin(Site, Site.app_id == App.id)
                 .outerjoin(Tenant, Tenant.id == App.tenant_id)
-                .where(App.id == app.app_id, App.tenant_id == app.tenant_id, available_app())
+                .where(App.id == app.app_id, App.tenant_id == app.tenant_id)
                 .limit(1)
             ).first()
             if row is None:
                 return None
-            site, owner_status = row
+            site, owner_status, available = row
+            if not available:
+                raise AppPreviewUnavailableError("App unavailable")
+            if site is None:
+                return None
             return AppPreviewSite(
                 configuration=map_site_configuration(site),
                 owner_status=owner_status.value if owner_status is not None else None,

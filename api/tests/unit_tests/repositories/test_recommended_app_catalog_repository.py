@@ -18,7 +18,7 @@ from models.agent import (
     AgentSource,
 )
 from models.agent_config_entities import AgentSoulConfig
-from models.enums import CustomizeTokenStrategy
+from models.enums import AppStatus, CustomizeTokenStrategy
 from models.model import App, AppMode, RecommendedApp, Site
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
 from services.recommended_app_query_service import RecommendedAppDetailRecord
@@ -203,6 +203,21 @@ def test_list_recommended_skips_private_apps_and_apps_without_sites(
     repository = _repository(sqlite_session_factory, redis=redis_transport[0])
 
     assert repository.list_recommended("en-US").recommended_apps == ()
+
+
+def test_disabled_source_is_hidden_from_lists_membership_and_detail(
+    redis_transport: tuple[RedisClientWrapper, MagicMock], sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    with sqlite_session_factory() as session:
+        disabled = _add_catalog_app(session, is_learn_dify=True)
+        disabled.status = AppStatus.DISABLED
+        visible = _add_catalog_app(session, is_learn_dify=True)
+
+    repository = _repository(sqlite_session_factory, redis=redis_transport[0])
+    for page in (repository.list_recommended("en-US"), repository.list_learn_dify("en-US")):
+        assert [app.app_id for app in page.recommended_apps] == [visible.id]
+    assert not repository.contains(disabled.id)
+    assert repository.get_detail(disabled.id) is None
 
 
 def test_list_recommended_does_not_restore_legacy_category_when_categories_are_empty(

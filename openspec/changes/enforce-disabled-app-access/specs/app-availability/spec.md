@@ -19,6 +19,12 @@ Quota-disabled Apps SHALL reject detail, preview, modification, copying, publica
 - **WHEN** an authorized Console user addresses a quota-disabled App
 - **THEN** the response is `403 app_disabled`, not `404 app_not_found`, while authorized export and deletion remain available
 
+#### Scenario: A trial template source becomes unavailable
+
+- **WHEN** the source App is no longer normal
+- **THEN** the database-backed recommended and Learn Dify catalogs omit the template, and preview or trial execution returns 404, including when generation rechecks after admission
+- **AND** a rejected trial does not consume a trial use
+
 #### Scenario: Public visitor opens a disabled App
 
 - **WHEN** a visitor opens the WebApp or uses an existing public session

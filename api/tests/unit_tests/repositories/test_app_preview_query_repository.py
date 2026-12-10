@@ -34,7 +34,12 @@ from services.agent.app_composer import redact_published_agent_composer
 from services.agent.composer_service import AgentComposerService
 from services.app_definition_query_service import AppDefinitionUnavailableError, AppSiteConfiguration
 from services.app_preview_details_service import AppPreviewAccount
-from services.app_preview_query_service import AppPreviewDataset, AppPreviewQueryService, AppPreviewRef
+from services.app_preview_query_service import (
+    AppPreviewDataset,
+    AppPreviewQueryService,
+    AppPreviewRef,
+    AppPreviewUnavailableError,
+)
 
 
 def _preview(session: Session, app: AppPreviewRef) -> AgentAppComposerResponse:
@@ -135,7 +140,7 @@ class TestAgentTrialPreviewCases:
         app, _, _ = _published_app(sqlite_session)
         preview = _preview(sqlite_session, AppPreviewRef(app_id=app.id, tenant_id=app.tenant_id))
         assert preview.agent_soul.prompt.system_prompt == "Published prompt"
-        with pytest.raises(AppDefinitionUnavailableError, match="unavailable"):
+        with pytest.raises(AppPreviewUnavailableError):
             _preview(sqlite_session, AppPreviewRef(app_id=app.id, tenant_id=str(uuid4())))
 
     @staticmethod
@@ -432,7 +437,11 @@ class TestAppPreviewQueryRepositoryCases:
 
         assert decoy_site is not None
         assert decoy_site.configuration.title == "Decoy Site"
-        assert repository.get_site(app=preview_ref) is None
+        if state == "not-normal":
+            with pytest.raises(AppPreviewUnavailableError):
+                repository.get_site(app=preview_ref)
+        else:
+            assert repository.get_site(app=preview_ref) is None
 
     @staticmethod
     @pytest.mark.parametrize("owner_state", ["missing", "archive", "normal"])

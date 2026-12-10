@@ -15,6 +15,7 @@ from extensions.ext_redis import RedisClientWrapper
 from models.account import Tenant, TenantStatus
 from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentConfigSnapshot, AgentScope, AgentStatus
 from models.model import App, AppMode, RecommendedApp, Site
+from repositories.app.availability import available_app
 from services.app_dsl_service import AppDslService
 from services.recommended_app_package_service import RecommendedAgentPackageSource
 from services.recommended_app_query_service import (
@@ -111,6 +112,7 @@ class DatabaseRecommendedAppCatalogRepository(RecommendedAppCatalogQuery):
                         RecommendedApp.app_id == app_id,
                         RecommendedApp.is_listed.is_(True),
                         App.is_public.is_(True),
+                        available_app(),
                     )
                     .limit(1)
                 )
@@ -164,7 +166,7 @@ class DatabaseRecommendedAppCatalogRepository(RecommendedAppCatalogQuery):
             return (), set()
 
         app_ids = [recommended_app.app_id for recommended_app in recommended_apps]
-        apps_by_id = {app.id: app for app in session.scalars(select(App).where(App.id.in_(app_ids))).all()}
+        apps_by_id = {app.id: app for app in session.scalars(select(App).where(App.id.in_(app_ids), available_app()))}
         sites_by_app_id = {
             site.app_id: site for site in session.scalars(select(Site).where(Site.app_id.in_(app_ids))).all()
         }
@@ -218,7 +220,7 @@ class DatabaseRecommendedAppCatalogRepository(RecommendedAppCatalogQuery):
         if recommended_app is None:
             return None
 
-        app = session.get(App, app_id)
+        app = session.scalar(select(App).where(App.id == app_id, available_app()))
         if app is None or not app.is_public:
             return None
 

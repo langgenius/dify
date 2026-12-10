@@ -4,10 +4,12 @@ from collections.abc import Callable
 from functools import wraps
 from typing import Concatenate
 
+from controllers.console.app.error import AppNotFoundError
 from controllers.console.explore.error import TrialAppFeatureDisabledError, TrialAppLimitExceeded, TrialAppNotAllowed
 from extensions.ext_application_services import application_services
 from libs.external_api import document_errors
 from machinery.context import RequestContext
+from services.app_definition_query_service import AppExecutionUnavailableError
 from services.trial_app_access_service import (
     TrialAppRef,
     TrialAppUnavailableError,
@@ -43,6 +45,8 @@ def get_trial_app[T, **P, R](
             trial_app = application_services().trial_apps.access.get_access(
                 app_id=str(app_id), account_id=request_context.account_id, check_usage=check_usage
             )
+        except AppExecutionUnavailableError as error:
+            raise AppNotFoundError() from error
         except TrialAppUnavailableError as error:
             raise TrialAppNotAllowed() from error
         except TrialAppUsageLimitExceededError as error:
@@ -50,7 +54,7 @@ def get_trial_app[T, **P, R](
         return view(self, request_context, trial_app, *args, **kwargs)
 
     documented = (TrialAppNotAllowed, TrialAppLimitExceeded) if check_usage else (TrialAppNotAllowed,)
-    return trial_feature_enable(document_errors(decorated, *documented))
+    return trial_feature_enable(document_errors(decorated, AppNotFoundError, *documented))
 
 
 def get_trial_app_for_stop[T, **P, R](
