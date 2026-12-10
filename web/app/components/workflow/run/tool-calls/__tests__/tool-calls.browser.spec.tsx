@@ -145,7 +145,7 @@ it('explains duplicate, cancelled and unsaved calls', async () => {
   await expect
     .element(
       screen.getByText(
-        'Tool call was cancelled before its result returned. 3 of 3 calls used in this run',
+        'Tool call was cancelled before its result returned. 3 of 3 calls used in this run.',
       ),
     )
     .toBeVisible()

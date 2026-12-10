@@ -401,6 +401,8 @@
   "toolCallLimit.used_one": "{{used}} din {{limit}} apel utilizat",
   "toolCallLimit.used_other": "{{used}} din {{limit}} apeluri utilizate",
   "toolCalls.cancelled": "Apelul instrumentului a fost anulat înainte de returnarea rezultatului.",
+  "toolCalls.cancelledWithUsage_one": "Apelul instrumentului a fost anulat înainte de returnarea rezultatului. {{used}} din {{limit}} apel folosit în această rulare.",
+  "toolCalls.cancelledWithUsage_other": "Apelul instrumentului a fost anulat înainte de returnarea rezultatului. {{used}} din {{limit}} apeluri folosite în această rulare.",
   "toolCalls.duplicate": "Apel de instrument duplicat. Această solicitare nu a fost executată.",
   "toolCalls.notExecutedCount_one": "{{count}} neexecutat",
   "toolCalls.notExecutedCount_other": "{{count}} neexecutate",

@@ -401,6 +401,8 @@
   "toolCallLimit.used_one": "已使用 {{used}} / {{limit}} 次",
   "toolCallLimit.used_other": "已使用 {{used}} / {{limit}} 次",
   "toolCalls.cancelled": "工具调用在返回结果前已取消。",
+  "toolCalls.cancelledWithUsage_one": "工具调用在返回结果前已取消。本次运行已使用 {{used}} / {{limit}} 次。",
+  "toolCalls.cancelledWithUsage_other": "工具调用在返回结果前已取消。本次运行已使用 {{used}} / {{limit}} 次。",
   "toolCalls.duplicate": "重复的工具调用。此请求未执行。",
   "toolCalls.notExecutedCount_one": "{{count}} 次未执行",
   "toolCalls.notExecutedCount_other": "{{count}} 次未执行",

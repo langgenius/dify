@@ -401,6 +401,8 @@
   "toolCallLimit.used_one": "{{used}} de {{limit}} chamada utilizada",
   "toolCallLimit.used_other": "{{used}} de {{limit}} chamadas utilizadas",
   "toolCalls.cancelled": "A chamada da ferramenta foi cancelada antes de retornar o resultado.",
+  "toolCalls.cancelledWithUsage_one": "A chamada da ferramenta foi cancelada antes de retornar o resultado. {{used}} de {{limit}} chamada usada nesta execução.",
+  "toolCalls.cancelledWithUsage_other": "A chamada da ferramenta foi cancelada antes de retornar o resultado. {{used}} de {{limit}} chamadas usadas nesta execução.",
   "toolCalls.duplicate": "Chamada de ferramenta duplicada. Esta solicitação não foi executada.",
   "toolCalls.notExecutedCount_one": "{{count}} não executada",
   "toolCalls.notExecutedCount_other": "{{count}} não executadas",

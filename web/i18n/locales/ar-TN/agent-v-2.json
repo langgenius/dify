@@ -401,6 +401,8 @@
   "toolCallLimit.used_one": "استُخدم {{used}} من {{limit}} استدعاء",
   "toolCallLimit.used_other": "استُخدم {{used}} من {{limit}} استدعاءات",
   "toolCalls.cancelled": "تم إلغاء استدعاء الأداة قبل إرجاع نتيجته.",
+  "toolCalls.cancelledWithUsage_one": "تم إلغاء استدعاء الأداة قبل إرجاع نتيجته. تم استخدام {{used}} من {{limit}} في هذا التشغيل.",
+  "toolCalls.cancelledWithUsage_other": "تم إلغاء استدعاء الأداة قبل إرجاع نتيجته. تم استخدام {{used}} من {{limit}} في هذا التشغيل.",
   "toolCalls.duplicate": "استدعاء أداة مكرر. لم يتم تنفيذ هذا الطلب.",
   "toolCalls.notExecutedCount_one": "{{count}} غير منفذ",
   "toolCalls.notExecutedCount_other": "{{count}} غير منفذ",

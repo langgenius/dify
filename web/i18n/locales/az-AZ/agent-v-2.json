@@ -401,6 +401,8 @@
   "toolCallLimit.used_one": "{{limit}} çağırışdan {{used}} istifadə olunub",
   "toolCallLimit.used_other": "{{limit}} çağırışdan {{used}} istifadə olunub",
   "toolCalls.cancelled": "Alət çağırışı nəticəsi qayıtmazdan əvvəl ləğv edildi.",
+  "toolCalls.cancelledWithUsage_one": "Alət çağırışı nəticəsi qayıtmazdan əvvəl ləğv edildi. Bu işə salınmada {{limit}} çağırışdan {{used}} istifadə olunub.",
+  "toolCalls.cancelledWithUsage_other": "Alət çağırışı nəticəsi qayıtmazdan əvvəl ləğv edildi. Bu işə salınmada {{limit}} çağırışdan {{used}} istifadə olunub.",
   "toolCalls.duplicate": "Təkrarlanan alət çağırışı. Bu sorğu icra edilmədi.",
   "toolCalls.notExecutedCount_one": "{{count}} icra edilmədi",
   "toolCalls.notExecutedCount_other": "{{count}} icra edilmədi",

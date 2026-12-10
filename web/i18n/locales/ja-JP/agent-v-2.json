@@ -401,6 +401,8 @@
   "toolCallLimit.used_one": "{{limit}} 回中 {{used}} 回使用済み",
   "toolCallLimit.used_other": "{{limit}} 回中 {{used}} 回使用済み",
   "toolCalls.cancelled": "結果が返る前にツール呼び出しがキャンセルされました。",
+  "toolCalls.cancelledWithUsage_one": "結果が返る前にツール呼び出しがキャンセルされました。この実行で {{limit}} 回中 {{used}} 回使用。",
+  "toolCalls.cancelledWithUsage_other": "結果が返る前にツール呼び出しがキャンセルされました。この実行で {{limit}} 回中 {{used}} 回使用。",
   "toolCalls.duplicate": "重複したツール呼び出しです。このリクエストは実行されませんでした。",
   "toolCalls.notExecutedCount_one": "{{count}} 件未実行",
   "toolCalls.notExecutedCount_other": "{{count}} 件未実行",

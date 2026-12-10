@@ -401,6 +401,8 @@
   "toolCallLimit.used_one": "{{used}} appel utilisé sur {{limit}}",
   "toolCallLimit.used_other": "{{used}} appels utilisés sur {{limit}}",
   "toolCalls.cancelled": "L’appel d’outil a été annulé avant le retour de son résultat.",
+  "toolCalls.cancelledWithUsage_one": "L’appel d’outil a été annulé avant le retour de son résultat. {{used}} appel sur {{limit}} utilisé dans cette exécution.",
+  "toolCalls.cancelledWithUsage_other": "L’appel d’outil a été annulé avant le retour de son résultat. {{used}} appels sur {{limit}} utilisés dans cette exécution.",
   "toolCalls.duplicate": "Appel d’outil en double. Cette requête n’a pas été exécutée.",
   "toolCalls.notExecutedCount_one": "{{count}} non exécuté",
   "toolCalls.notExecutedCount_other": "{{count}} non exécutés",

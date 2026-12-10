@@ -401,6 +401,8 @@
   "toolCallLimit.used_one": "ໃຊ້ແລ້ວ {{used}} ຈາກ {{limit}} ຄັ້ງ",
   "toolCallLimit.used_other": "ໃຊ້ແລ້ວ {{used}} ຈາກ {{limit}} ຄັ້ງ",
   "toolCalls.cancelled": "ການເອີ້ນໃຊ້ເຄື່ອງມືຖືກຍົກເລີກກ່ອນຜົນລັບຈະກັບມາ.",
+  "toolCalls.cancelledWithUsage_one": "ການເອີ້ນໃຊ້ເຄື່ອງມືຖືກຍົກເລີກກ່ອນຜົນລັບຈະກັບມາ. ໃຊ້ໄປ {{used}} ຈາກ {{limit}} ຄັ້ງໃນການແລ່ນນີ້",
+  "toolCalls.cancelledWithUsage_other": "ການເອີ້ນໃຊ້ເຄື່ອງມືຖືກຍົກເລີກກ່ອນຜົນລັບຈະກັບມາ. ໃຊ້ໄປ {{used}} ຈາກ {{limit}} ຄັ້ງໃນການແລ່ນນີ້",
   "toolCalls.duplicate": "ການເອີ້ນໃຊ້ເຄື່ອງມືຊ້ຳ. ຄຳຂໍນີ້ບໍ່ໄດ້ດຳເນີນການ.",
   "toolCalls.notExecutedCount_one": "ບໍ່ໄດ້ດຳເນີນການ {{count}} ລາຍການ",
   "toolCalls.notExecutedCount_other": "ບໍ່ໄດ້ດຳເນີນການ {{count}} ລາຍການ",

@@ -119,23 +119,22 @@ function ToolCallStatus({ toolCall, data }: { toolCall: AgentLogItem; data: Tool
 function ToolCallNote({ status, data }: { status: string; data: ToolCallData }) {
   const { t } = useTranslation(['agentV2'])
   const callLimit = data.call_limit
-  const usage =
-    callLimit && callLimit.reason !== 'duplicate_tool_call'
-      ? t(($) => $['toolCalls.usedInRun'], {
-          ns: 'agentV2',
-          count: callLimit.limit,
-          used: callLimit.used,
-          limit: callLimit.limit,
-        })
-      : ''
-  let note = usage
+  const usage = callLimit && {
+    ns: 'agentV2' as const,
+    count: callLimit.limit,
+    used: callLimit.used,
+    limit: callLimit.limit,
+  }
+  let note = usage ? t(($) => $['toolCalls.usedInRun'], usage) : ''
   if (status === 'not_executed') {
     note =
       callLimit?.reason === 'call_limit_reached'
         ? t(($) => $['toolCallLimit.reached'], { ns: 'agentV2', limit: callLimit.limit })
         : t(($) => $['toolCalls.duplicate'], { ns: 'agentV2' })
   } else if (status === 'cancelled') {
-    note = [t(($) => $['toolCalls.cancelled'], { ns: 'agentV2' }), usage].filter(Boolean).join(' ')
+    note = usage
+      ? t(($) => $['toolCalls.cancelledWithUsage'], usage)
+      : t(($) => $['toolCalls.cancelled'], { ns: 'agentV2' })
   }
   if (!note) return null
   return <p className="px-3 py-1.5 system-xs-regular text-text-tertiary">{note}</p>

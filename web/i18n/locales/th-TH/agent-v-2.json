@@ -401,6 +401,8 @@
   "toolCallLimit.used_one": "ใช้แล้ว {{used}} จาก {{limit}} ครั้ง",
   "toolCallLimit.used_other": "ใช้แล้ว {{used}} จาก {{limit}} ครั้ง",
   "toolCalls.cancelled": "การเรียกใช้เครื่องมือถูกยกเลิกก่อนที่ผลลัพธ์จะกลับมา",
+  "toolCalls.cancelledWithUsage_one": "การเรียกใช้เครื่องมือถูกยกเลิกก่อนที่ผลลัพธ์จะกลับมา ใช้ไป {{used}} จาก {{limit}} ครั้งในการรันนี้",
+  "toolCalls.cancelledWithUsage_other": "การเรียกใช้เครื่องมือถูกยกเลิกก่อนที่ผลลัพธ์จะกลับมา ใช้ไป {{used}} จาก {{limit}} ครั้งในการรันนี้",
   "toolCalls.duplicate": "การเรียกใช้เครื่องมือซ้ำ คำขอนี้ไม่ได้ดำเนินการ",
   "toolCalls.notExecutedCount_one": "ไม่ได้ดำเนินการ {{count}} รายการ",
   "toolCalls.notExecutedCount_other": "ไม่ได้ดำเนินการ {{count}} รายการ",

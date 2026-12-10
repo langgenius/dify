@@ -922,6 +922,9 @@ export default interface Resources {
     'toolCallLimit.title': 'Call limit per run'
     'toolCallLimit.used': '{{used}} of {{limit}} call used' | '{{used}} of {{limit}} calls used'
     'toolCalls.cancelled': 'Tool call was cancelled before its result returned.'
+    'toolCalls.cancelledWithUsage':
+      | 'Tool call was cancelled before its result returned. {{used}} of {{limit}} call used in this run.'
+      | 'Tool call was cancelled before its result returned. {{used}} of {{limit}} calls used in this run.'
     'toolCalls.duplicate': 'Duplicate tool call. This request was not executed.'
     'toolCalls.notExecutedCount': '{{count}} not executed' | '{{count}} not executed'
     'toolCalls.notSaved': 'Too large to save.'
