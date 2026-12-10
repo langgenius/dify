@@ -43,7 +43,10 @@ export function ToolCallsPanel({ nodeInfo, onBack }: ToolCallsPanelProps) {
           <ToolCallItem
             key={toolCall.message_id}
             toolCall={toolCall}
-            nodeRunning={nodeInfo.status === NodeRunningStatus.Running}
+            nodeRunning={
+              nodeInfo.status === NodeRunningStatus.Running ||
+              nodeInfo.status === NodeRunningStatus.Paused
+            }
           />
         ))}
       </div>

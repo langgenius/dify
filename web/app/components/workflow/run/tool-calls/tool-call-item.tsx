@@ -74,6 +74,7 @@ function ToolCallStatus({
   if (isToolCallRunning(status))
     return (
       <TracingItemStatus
+        className="ms-2"
         status="running"
         label={t(($) => $['common.running'], { ns: 'workflow' })}
       />
@@ -99,7 +100,7 @@ function ToolCallStatus({
     )
   }
   return (
-    <span className="ms-2 flex shrink-0 items-center system-xs-regular text-text-tertiary">
+    <span className="ms-2 flex shrink-0 items-center gap-2 system-xs-regular text-text-tertiary">
       {status === 'cancelled'
         ? t(($) => $['toolCalls.stopUnconfirmed'], { ns: 'agentV2' })
         : elapsedTime !== undefined && `${elapsedTime.toFixed(3)} s`}

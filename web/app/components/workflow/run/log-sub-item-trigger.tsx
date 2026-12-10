@@ -20,7 +20,7 @@ export function LogSubItemTrigger({
     <button
       type="button"
       className={cn(
-        'mb-1 flex min-h-8 w-full items-center gap-1 rounded-lg bg-components-button-tertiary-bg py-1.5 ps-3 pe-2 text-start system-sm-medium text-text-secondary hover:bg-components-button-tertiary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+        'flex min-h-8 w-full items-center gap-1 rounded-lg bg-components-button-tertiary-bg py-1.5 ps-3 pe-2 text-start system-sm-medium text-text-secondary hover:bg-components-button-tertiary-bg-hover focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
         className,
       )}
       {...props}

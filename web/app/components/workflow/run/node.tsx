@@ -184,7 +184,7 @@ const NodePanel = ({
             !hideProcessDetail &&
               'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
             hideInfo && 'ps-2',
-            !collapseState && 'pb-1',
+            'aria-expanded:pb-1',
           )}
           onClick={hideProcessDetail ? undefined : () => setCollapseState(!collapseState)}
         >
@@ -219,31 +219,35 @@ const NodePanel = ({
           <TracingItemStatus
             status={displayStatus}
             label={statusLabels[displayStatus]}
-            className={cn(inMessage && 'size-3.5 *:size-3.5')}
+            className="ms-2"
           />
         </Header>
         {!hideProcessDetail && (
           <div id={detailsId} hidden={collapseState} className="px-1 pb-1">
             {!collapseState && (
               <>
-                {/* The nav to the iteration detail */}
-                {isIterationNode && !notShowIterationNav && onShowIterationDetail && (
-                  <IterationLogTrigger
-                    nodeInfo={nodeInfo}
-                    allExecutions={allExecutions}
-                    onShowIterationResultList={onShowIterationDetail}
-                  />
-                )}
-                {/* The nav to the Loop detail */}
-                {isLoopNode && !notShowLoopNav && onShowLoopDetail && (
-                  <LoopLogTrigger nodeInfo={nodeInfo} onShowLoopResultList={onShowLoopDetail} />
-                )}
-                {isRetryNode && onShowRetryDetail && (
-                  <RetryLogTrigger nodeInfo={nodeInfo} onShowRetryResultList={onShowRetryDetail} />
-                )}
-                {(!!toolCalls.length || isToolCallHistoryPartial(nodeInfo)) && onShowToolCalls && (
-                  <ToolCallsTrigger toolCalls={toolCalls} onShowToolCalls={onShowToolCalls} />
-                )}
+                <div className="mb-1 flex flex-col gap-1 empty:hidden">
+                  {isIterationNode && !notShowIterationNav && onShowIterationDetail && (
+                    <IterationLogTrigger
+                      nodeInfo={nodeInfo}
+                      allExecutions={allExecutions}
+                      onShowIterationResultList={onShowIterationDetail}
+                    />
+                  )}
+                  {isLoopNode && !notShowLoopNav && onShowLoopDetail && (
+                    <LoopLogTrigger nodeInfo={nodeInfo} onShowLoopResultList={onShowLoopDetail} />
+                  )}
+                  {isRetryNode && onShowRetryDetail && (
+                    <RetryLogTrigger
+                      nodeInfo={nodeInfo}
+                      onShowRetryResultList={onShowRetryDetail}
+                    />
+                  )}
+                  {(!!toolCalls.length || isToolCallHistoryPartial(nodeInfo)) &&
+                    onShowToolCalls && (
+                      <ToolCallsTrigger toolCalls={toolCalls} onShowToolCalls={onShowToolCalls} />
+                    )}
+                </div>
                 {(isAgentNode || isToolNode) && onShowAgentOrToolLog && (
                   <AgentLogTrigger
                     nodeInfo={nodeInfo}

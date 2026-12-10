@@ -29,10 +29,10 @@ type TracingItemStatusProps = {
 
 export function TracingItemStatus({ status, label, className }: TracingItemStatusProps) {
   const iconClassName = statusIconClassName[status]
-  const running = status === 'running' || status === 'started'
-  if (!running && !iconClassName) return null
+  const running = status === 'running'
+  if (!running && !iconClassName) return label ? <span className="sr-only">{label}</span> : null
   return (
-    <span className={cn('ms-2 flex size-4 shrink-0 items-center justify-center', className)}>
+    <span className={cn('flex size-4 shrink-0 items-center justify-center', className)}>
       {label && <span className="sr-only">{label}</span>}
       {running ? <SpinnerIcon /> : <span aria-hidden className={cn('size-4', iconClassName)} />}
     </span>
