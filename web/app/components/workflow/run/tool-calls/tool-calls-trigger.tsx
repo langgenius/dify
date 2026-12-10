@@ -16,8 +16,9 @@ export function ToolCallsTrigger({ toolCalls, onShowToolCalls }: ToolCallsTrigge
     <LogSubItemTrigger
       icon="i-ri-hammer-line"
       meta={
-        notExecuted > 0 &&
-        t(($) => $['toolCalls.notExecutedCount'], { ns: 'agentV2', count: notExecuted })
+        notExecuted > 0
+          ? t(($) => $['toolCalls.notExecutedCount'], { ns: 'agentV2', count: notExecuted })
+          : undefined
       }
       onClick={(e) => {
         e.stopPropagation()

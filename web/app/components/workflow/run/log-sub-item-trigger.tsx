@@ -1,11 +1,11 @@
-import type { ComponentProps, ReactNode } from 'react'
+import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 
 type LogSubItemTriggerProps = Omit<ComponentProps<'button'>, 'type'> & {
   /** Icon class of the leading 16px glyph. */
   icon: string
   /** Supplementary text before the arrow, such as a not-executed count. */
-  meta?: ReactNode
+  meta?: string
 }
 
 /** Full-width row that opens a node's nested logs: retries, iterations, loops or tool calls. */
@@ -29,7 +29,7 @@ export function LogSubItemTrigger({
         <span aria-hidden className={cn('size-4 shrink-0', icon)} />
         <span className="flex min-w-0 items-center gap-1">{children}</span>
       </span>
-      {meta && <span className="shrink-0 system-sm-regular text-text-tertiary">{meta}</span>}
+      {!!meta && <span className="shrink-0 system-sm-regular text-text-tertiary">{meta}</span>}
       <span aria-hidden className="i-ri-arrow-right-line size-4 shrink-0 text-text-tertiary" />
     </button>
   )
