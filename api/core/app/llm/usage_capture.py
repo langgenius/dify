@@ -1,9 +1,9 @@
 """Per-invocation observation of raw plugin usage, before runtime normalization."""
 
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMUsage
 
@@ -17,6 +17,7 @@ class RawLLMUsageTracker:
     """
 
     latest_usage: LLMUsage | None = None
+    _raw_streams: set[Generator[LLMResultChunk]] = field(default_factory=set, init=False, repr=False, compare=False)
 
     @property
     def usage_present(self) -> bool:
@@ -28,8 +29,14 @@ class RawLLMUsageTracker:
         if usage is not None:
             self.latest_usage = usage.model_copy(deep=True)
 
+    def close_raw_streams(self) -> None:
+        """Close raw sources not explicitly closed by intermediate runtime wrappers."""
+        while self._raw_streams:
+            self._raw_streams.pop().close()
+
 
 _active_tracker: ContextVar[RawLLMUsageTracker | None] = ContextVar("raw_llm_usage_tracker", default=None)
+_STREAM_END = object()
 
 
 @contextmanager
@@ -51,14 +58,24 @@ def get_raw_llm_usage_tracker() -> RawLLMUsageTracker | None:
     return _active_tracker.get()
 
 
-def observe_raw_chunks(inner: Generator[LLMResultChunk], tracker: RawLLMUsageTracker) -> Generator[LLMResultChunk]:
+def observe_raw_chunks(inner: Iterator[LLMResultChunk], tracker: RawLLMUsageTracker) -> Generator[LLMResultChunk]:
     """Observe and deliver raw chunks one at a time, closing the source on exit."""
-    try:
-        for chunk in inner:
-            tracker.observe_chunk(chunk)
-            yield chunk
-    finally:
-        inner.close()
+    if isinstance(inner, Generator):
+        tracker._raw_streams.add(inner)
+
+    def observe() -> Generator[LLMResultChunk]:
+        try:
+            for chunk in inner:
+                tracker.observe_chunk(chunk)
+                yield chunk
+        finally:
+            if isinstance(inner, Generator):
+                try:
+                    inner.close()
+                finally:
+                    tracker._raw_streams.discard(inner)
+
+    return observe()
 
 
 def stream_with_usage_capture(
@@ -81,15 +98,24 @@ def stream_with_usage_capture(
         completed = False
         while not completed:
             with capture_raw_llm_usage(tracker):
-                chunk = next(inner, None)
-            if chunk is None:
+                chunk = next(inner, _STREAM_END)
+            if chunk is _STREAM_END:
                 completed = True
-            else:
+            elif isinstance(chunk, LLMResultChunk):
                 yield chunk
+            else:
+                raise TypeError("Streaming LLM invocation yielded a non-chunk value.")
     finally:
         try:
             if inner is not None:
                 with capture_raw_llm_usage(tracker):
                     inner.close()
         finally:
-            on_finish(tracker)
+            try:
+                # Graphon currently wraps the runtime iterator in a regular
+                # for-loop and does not explicitly close that iterator on stop.
+                # Close any still-owned raw source before settlement.
+                with capture_raw_llm_usage(tracker):
+                    tracker.close_raw_streams()
+            finally:
+                on_finish(tracker)

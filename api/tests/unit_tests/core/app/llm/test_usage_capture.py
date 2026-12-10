@@ -1,3 +1,4 @@
+import json
 from collections.abc import Generator
 from contextlib import closing
 
@@ -20,6 +21,27 @@ def _chunk(usage: LLMUsage | None) -> LLMResultChunk:
         prompt_messages=[],
         delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content="test"), usage=usage),
     )
+
+
+def test_raw_observer_accepts_an_iterator_without_close() -> None:
+    tracker = RawLLMUsageTracker()
+    chunks = [_chunk(None), _chunk(LLMUsage.empty_usage())]
+    assert list(observe_raw_chunks(iter(chunks), tracker)) == chunks
+    assert tracker.usage_present
+
+
+def test_malformed_none_chunk_is_an_error_not_end_of_stream() -> None:
+    tracker = RawLLMUsageTracker()
+    finalized: list[RawLLMUsageTracker] = []
+
+    def malformed() -> Generator[LLMResultChunk]:
+        # Dynamic input from a malformed upstream iterator can violate its annotation.
+        yield json.loads("null")
+
+    stream = stream_with_usage_capture(malformed, tracker, finalized.append)
+    with pytest.raises(TypeError, match="non-chunk value"):
+        next(stream)
+    assert finalized == [tracker]
 
 
 def test_usage_distinguishes_absence_explicit_zero_and_latest_cumulative_snapshot() -> None:

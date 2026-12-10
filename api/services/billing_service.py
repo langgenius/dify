@@ -5,6 +5,7 @@ from warnings import deprecated
 
 from pydantic import ValidationError
 
+from core.errors.error import InsufficientHostedCreditsError
 from extensions.ext_redis import redis_client
 from services.billing_client import billing, saas
 from services.errors.billing import BillingUpstreamInvalidResponseError, BillingUpstreamUnavailableError
@@ -142,6 +143,122 @@ class BillingService:
                 meta=_quota_meta(meta),
                 bucket=bucket,
             )
+        )
+
+    @classmethod
+    def prepare_hosted_model_invocation(
+        cls,
+        *,
+        tenant_id: str,
+        invocation_id: str,
+        bucket: str,
+        provider: str,
+        model_name: str,
+        est_input_tokens: int,
+        output_token_cap: int,
+        meta: Mapping[str, str],
+    ) -> billing.PrepareHostedModelInvocationReply:
+        """Reserve metered Credits; only a definitive insufficient-credit denial permits BYOK fallback."""
+        reply = billing.hosted_credits_prepare_hosted_model_invocation(
+            body=billing.PrepareHostedModelInvocationReq(
+                tenant_id=tenant_id,
+                invocation_id=invocation_id,
+                bucket=billing.HostedCreditsBucket(bucket),
+                provider=provider,
+                model_name=model_name,
+                est_input_tokens=est_input_tokens,
+                output_token_cap=output_token_cap,
+                meta=dict(meta),
+            )
+        )
+        if reply.invocation_id != invocation_id:
+            raise billing.BillingHostedCreditsUpstreamInvalidResponseError("Hosted Credits prepare invocation mismatch")
+        if not reply.admitted:
+            if (
+                reply.denial_reason == billing.HostedCreditsDenialReason.INSUFFICIENT_CREDITS
+                and reply.reservation_id is None
+            ):
+                raise InsufficientHostedCreditsError("Insufficient credits remaining")
+            raise billing.BillingHostedCreditsUpstreamInvalidResponseError("Invalid Hosted Credits denial")
+        if reply.denial_reason != billing.HostedCreditsDenialReason.NONE or not reply.reservation_id:
+            raise billing.BillingHostedCreditsUpstreamInvalidResponseError("Invalid Hosted Credits admission")
+        return reply
+
+    @classmethod
+    def finish_hosted_model_invocation(
+        cls,
+        *,
+        tenant_id: str,
+        invocation_id: str,
+        usage_missing: bool,
+        actual_input_tokens: int | None = None,
+        actual_output_tokens: int | None = None,
+        meta: Mapping[str, str],
+    ) -> billing.FinishHostedModelInvocationReply:
+        """Settle by invocation ID; a reported zero is distinct from missing usage.
+
+        The generated transport retries transient request errors with the same
+        immutable body. Other failures propagate and are logged for reconciliation.
+        """
+        try:
+            if usage_missing:
+                if actual_input_tokens is not None or actual_output_tokens is not None:
+                    raise ValueError("Missing usage cannot include token counts")
+            elif (
+                actual_input_tokens is None
+                or actual_output_tokens is None
+                or actual_input_tokens < 0
+                or actual_output_tokens < 0
+            ):
+                raise ValueError("Reported usage requires nonnegative input and output token counts")
+            reply = billing.hosted_credits_finish_hosted_model_invocation(
+                body=billing.FinishHostedModelInvocationReq(
+                    tenant_id=tenant_id,
+                    invocation_id=invocation_id,
+                    usage_missing=usage_missing,
+                    actual_input_tokens=actual_input_tokens,
+                    actual_output_tokens=actual_output_tokens,
+                    meta=dict(meta),
+                )
+            )
+            expected_usage = (
+                billing.HostedCreditsUsageStatus.MISSING if usage_missing else billing.HostedCreditsUsageStatus.REPORTED
+            )
+            expected_statuses = (
+                {billing.HostedCreditsInvocationStatus.RELEASED}
+                if usage_missing
+                else {billing.HostedCreditsInvocationStatus.COMMITTED, billing.HostedCreditsInvocationStatus.EXPIRED}
+            )
+            if (
+                reply.invocation_id != invocation_id
+                or reply.usage_status != expected_usage
+                or reply.actual_input_tokens != actual_input_tokens
+                or reply.actual_output_tokens != actual_output_tokens
+                or reply.status not in expected_statuses
+            ):
+                raise billing.BillingHostedCreditsUpstreamInvalidResponseError("Hosted Credits finish outcome mismatch")
+            return reply
+        except Exception:
+            logger.exception(
+                "Failed to finish hosted model invocation: tenant_id=%s invocation_id=%s usage_missing=%s",
+                tenant_id,
+                invocation_id,
+                usage_missing,
+                extra={
+                    "tenant_id": tenant_id,
+                    "invocation_id": invocation_id,
+                    "usage_missing": usage_missing,
+                    "actual_input_tokens": actual_input_tokens,
+                    "actual_output_tokens": actual_output_tokens,
+                },
+            )
+            raise
+
+    @classmethod
+    def get_hosted_credits_balance(cls, *, tenant_id: str, bucket: str) -> billing.GetHostedCreditsBalanceReply:
+        """Read the metered wallet without falling back to a legacy balance."""
+        return billing.hosted_credits_get_hosted_credits_balance(
+            tenant_id=tenant_id, bucket=billing.HostedCreditsBucket(bucket)
         )
 
     @classmethod

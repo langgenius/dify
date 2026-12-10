@@ -59,3 +59,31 @@ def test_hosted_deployment_uses_only_selected_typed_base_model_mapping() -> None
         "langgenius/openai/openai",
         "deployment",
     )
+
+
+def test_duplicate_hosted_deployments_select_last_nonempty_base_model() -> None:
+    config = make_model_config(provider="openai", model="deployment", mode="chat")
+    configuration = config.provider_model_bundle.configuration
+    configuration.using_provider_type = ProviderType.SYSTEM
+    configuration.system_configuration = SystemConfiguration(
+        enabled=True,
+        current_quota_type=ProviderQuotaType.PAID,
+        quota_configurations=[
+            QuotaConfiguration(
+                quota_type=ProviderQuotaType.PAID,
+                quota_unit=QuotaUnit.CREDITS,
+                quota_limit=100,
+                quota_used=0,
+                is_valid=True,
+                restrict_models=[
+                    RestrictModel(model="deployment", model_type=ModelType.LLM, base_model_name="previous"),
+                    RestrictModel(model="deployment", model_type=ModelType.LLM, base_model_name="gpt-4o-mini"),
+                    RestrictModel(model="deployment", model_type=ModelType.LLM, base_model_name=""),
+                ],
+            ),
+        ],
+    )
+    assert canonical_model_key(configuration, model_type=ModelType.LLM, model_name="deployment") == (
+        "langgenius/openai/openai",
+        "gpt-4o-mini",
+    )

@@ -261,6 +261,7 @@ def test_committed_snapshots_keep_only_the_reasons_of_called_services() -> None:
     assert sorted(reason_schemas["billing"]) == [
         "BillingComplianceErrorReason",
         "BillingEducationErrorReason",
+        "BillingHostedCreditsErrorReason",
         "BillingInvoiceErrorReason",
         "BillingModelProviderErrorReason",
         "BillingQuotaErrorReason",
@@ -275,6 +276,9 @@ def test_committed_snapshots_keep_only_the_reasons_of_called_services() -> None:
     education = reason_schemas["billing"]["BillingEducationErrorReason"]
     assert "EDUCATION_VERIFY_FAILED" in education
     assert "COMPLIANCE_DOCUMENT_NOT_FOUND" not in education
+    hosted = reason_schemas["billing"]["BillingHostedCreditsErrorReason"]
+    assert "HOSTED_CREDITS_PRICE_NOT_FOUND" in hosted
+    assert "HOSTED_CREDITS_PRICE_NOT_FOUND" not in reason_schemas["billing"]["BillingQuotaErrorReason"]
     assert "NETWORK_ACCESS_VERSION_CONFLICT" in reason_schemas["saas"]["SaasNetworkAccessPolicyErrorReason"]
     assert "NETWORK_ACCESS_VERSION_CONFLICT" not in reason_schemas["saas"]["AccountErrorReason"]
 

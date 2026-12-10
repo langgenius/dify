@@ -67,6 +67,26 @@ ERROR_REASON_SUFFIX = "ErrorReason"
 ERROR_CLASS_SUFFIXES = ("UpstreamError", "UpstreamUnavailableError", "UpstreamInvalidResponseError")
 # Older Billing versions omit these fields; a missing value means the same as a current protojson null.
 LEGACY_OMITTABLE_FIELDS = {("QuotaGetInfoReply", "app_runs")}
+# The new hosted-credit DTOs preserve protobuf's int64 JSON representation and
+# use named enum types without changing existing generated DTO contracts.
+HOSTED_CREDIT_MODELS = frozenset(
+    {
+        "PrepareHostedModelInvocationReq",
+        "PrepareHostedModelInvocationReply",
+        "FinishHostedModelInvocationReq",
+        "FinishHostedModelInvocationReply",
+        "GetHostedCreditsBalanceReply",
+    }
+)
+HOSTED_CREDIT_ENUMS = {
+    "PrepareHostedModelInvocationReq.bucket": "HostedCreditsBucket",
+    "GetHostedCreditsBalanceReply.bucket": "HostedCreditsBucket",
+    "PrepareHostedModelInvocationReply.denial_reason": "HostedCreditsDenialReason",
+    "FinishHostedModelInvocationReply.status": "HostedCreditsInvocationStatus",
+    "FinishHostedModelInvocationReply.usage_status": "HostedCreditsUsageStatus",
+    "GetHostedCreditsBalanceReply.status": "HostedCreditsCycleStatus",
+    "GetHostedCreditsBalanceReply.source_type": "HostedCreditsCycleSource",
+}
 
 
 @dataclass(frozen=True)
@@ -98,6 +118,9 @@ ALLOWED_OPERATIONS: dict[Service, tuple[AllowedOperation, ...]] = {
         AllowedOperation("POST", "/v1/quota/release", "BILLING_QUOTA"),
         AllowedOperation("GET", "/v1/quota/balance", "BILLING_QUOTA"),
         AllowedOperation("POST", "/v1/quota/consume-capped", "BILLING_QUOTA"),
+        AllowedOperation("POST", "/v1/hosted-credits/prepare", "BILLING_QUOTA"),
+        AllowedOperation("POST", "/v1/hosted-credits/finish", "BILLING_QUOTA"),
+        AllowedOperation("GET", "/v1/hosted-credits/balance", "BILLING_QUOTA"),
     ),
     "saas": (
         AllowedOperation("DELETE", "/v1/account", "SAAS"),
@@ -331,7 +354,16 @@ def python_type(schema: JsonObject, context: str) -> str:
     if "enum" in schema:
         if schema_type != "string":
             raise GenerationError(f"{context}: only string enums are supported")
+        if context in HOSTED_CREDIT_ENUMS:
+            return HOSTED_CREDIT_ENUMS[context]
         return f"Literal[{', '.join(json.dumps(value) for value in schema['enum'])}]"
+    if context.partition(".")[0] in HOSTED_CREDIT_MODELS:
+        if schema_type == "string" and schema.get("format") == "int64":
+            return "ProtoJSONInt64"
+        if schema_type == "boolean":
+            return "StrictBool"
+        if schema_type == "integer":
+            return "StrictInt"
     if schema_type == "integer" or (schema_type == "string" and schema.get("format") in {"int64", "uint64"}):
         return "int"
     if schema_type == "string" and schema.get("format") == "date-time":
@@ -550,7 +582,19 @@ def render_module(service: Service, snapshot: JsonObject) -> str:
     schemas: dict[str, JsonObject] = snapshot["components"]["schemas"]
     protos = proto_services(service, snapshot)
     check_error_schemas(service, protos, schemas)
-    blocks = [block for name in model_order(schemas) if (block := render_schema(name, schemas[name]))]
+    enums: dict[str, list[str]] = {}
+    for context, enum_name in HOSTED_CREDIT_ENUMS.items():
+        model_name, _, field_name = context.partition(".")
+        if model_name in schemas:
+            values = schemas[model_name]["properties"][field_name]["enum"]
+            if enum_name in enums and enums[enum_name] != values:
+                raise GenerationError(f"{enum_name}: inconsistent schema values")
+            enums[enum_name] = values
+    blocks = [
+        [f"class {name}(StrEnum):", *(f"    {value.upper() or 'NONE'} = {json.dumps(value)}" for value in values)]
+        for name, values in sorted(enums.items())
+    ]
+    blocks.extend(block for name in model_order(schemas) if (block := render_schema(name, schemas[name])))
     blocks.extend(render_errors(proto) for proto in protos)
     for allowed in ALLOWED_OPERATIONS[service]:
         operation = snapshot["paths"][allowed.path][allowed.method.lower()]
@@ -562,11 +606,12 @@ def render_module(service: Service, snapshot: JsonObject) -> str:
         f"# dify-saas commit: {snapshot[SNAPSHOT_COMMIT_KEY]}",
         "",
         "from datetime import datetime",
+        "from enum import StrEnum",
         "from typing import Literal, TypeIs, get_args",
         "",
-        "from pydantic import Field",
+        "from pydantic import Field, StrictBool, StrictInt",
         "",
-        "from services.billing_client.transport import BillingModel, ServiceErrors, Upstream, request",
+        "from services.billing_client.transport import BillingModel, ProtoJSONInt64, ServiceErrors, Upstream, request",
         "from services.errors.billing import (",
         "    BillingUpstreamError,",
         "    BillingUpstreamInvalidResponseError,",

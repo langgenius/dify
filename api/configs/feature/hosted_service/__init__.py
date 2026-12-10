@@ -23,6 +23,33 @@ class HostedCreditConfig(BaseSettings):
         ),
         default="",
     )
+    HOSTED_CREDITS_METERED_TENANT_IDS: str = Field(
+        description="Comma-separated workspace UUIDs enabled for hosted metered Credits (empty disables it).",
+        default="",
+    )
+    HOSTED_CREDITS_METERED_MODELS: str = Field(
+        description="Comma-separated canonical provider:model IDs enabled for hosted metered Credits.",
+        default="langgenius/openai/openai:gpt-4o-mini",
+    )
+
+    def is_hosted_credits_metered_tenant_enabled(self, tenant_id: str) -> bool:
+        """Check the workspace gate before any model identity or schema resolution."""
+        tenants = {
+            entry.strip().lower() for entry in self.HOSTED_CREDITS_METERED_TENANT_IDS.split(",") if entry.strip()
+        }
+        return tenant_id.strip().lower() in tenants
+
+    def is_hosted_credits_metered_enabled(self, tenant_id: str, provider: str, model_name: str) -> bool:
+        """Match both explicit allowlists exactly; whitespace and case are normalized."""
+        if not self.is_hosted_credits_metered_tenant_enabled(tenant_id):
+            return False
+        models = {
+            (provider_id.strip().lower(), model_id.strip().lower())
+            for entry in self.HOSTED_CREDITS_METERED_MODELS.split(",")
+            for provider_id, separator, model_id in [entry.partition(":")]
+            if separator and provider_id.strip() and model_id.strip()
+        }
+        return (provider.strip().lower(), model_name.strip().lower()) in models
 
     def get_model_credits(self, model_name: str) -> int:
         """

@@ -1,13 +1,18 @@
-from collections.abc import Callable, Iterator
+import json
+from collections.abc import Callable, Generator, Iterator
+from dataclasses import dataclass, field
 from io import BytesIO
+from typing import TypedDict
 from unittest.mock import MagicMock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+import httpx
 import pytest
 import redis
 from pytest_mock import MockerFixture
 
 from core.app.entities.app_invoke_entities import CreditUsageCreatedBy
+from core.app.llm.quota import HostedMeteredInvocationManager
 from core.entities.model_entities import ModelStatus
 from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations, ProviderModelBundle
 from core.entities.provider_entities import (
@@ -36,22 +41,27 @@ from core.model_manager import (
     ModelManager,
     QuotaManagedModelInstance,
 )
+from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly, create_plugin_model_runtime
+from core.plugin.plugin_service import PluginService
 from enums import DeploymentEdition
 from extensions.ext_redis import redis_client
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
-from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
+from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessageTool, UserPromptMessage
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, ProviderEntity
 from graphon.model_runtime.entities.text_embedding_entities import EmbeddingResult
+from graphon.model_runtime.errors.invoke import InvokeError
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
+from graphon.model_runtime.model_providers.base.text_embedding_model import TextEmbeddingModel
 from graphon.model_runtime.model_providers.base.tts_model import TTSModel
 from graphon.model_runtime.protocols.tts_runtime import TTSChunk
 from models.provider import ProviderType
-from services.billing_client import billing
+from services.billing_client import billing, transport
 from services.billing_service import BillingService
+from services.errors.billing import BillingUpstreamInvalidResponseError, BillingUpstreamUnavailableError
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.core.model_moderation_fixtures import (
     RecordingLLM,
@@ -1009,3 +1019,578 @@ def test_lb_model_manager_fetch_next(mocker: MockerFixture, lb_model_manager: LB
 
         config = lb_model_manager.fetch_next()
         assert config == config3
+
+
+# Metered Hosted Credits integration exercises the real ModelManager, Graphon,
+# raw plugin observer, generated client and HTTP transport. Only plugin I/O and
+# the remote Billing endpoint are replaced by deterministic local boundaries.
+_METERED_TENANT = "80554f0f-33ea-47b2-bc90-1279f861fce3"
+_METERED_PROVIDER = "langgenius/openai/openai"
+_METERED_MODEL = "gpt-4o-mini"
+
+
+@dataclass
+class _HostedBillingHTTP:
+    paths: list[str] = field(default_factory=list)
+    prepares: list[dict[str, object]] = field(default_factory=list)
+    finishes: list[dict[str, object]] = field(default_factory=list)
+    denied: bool = False
+    prepare_status: int = 200
+    prepare_reason: str = "UNKNOWN"
+    prepare_overrides: dict[str, object] = field(default_factory=dict)
+    finish_status: int = 200
+    finish_overrides: dict[str, object] = field(default_factory=dict)
+    finish_timeouts: int = 0
+    before_finish: Callable[[], None] | None = None
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        assert request.headers["Billing-Api-Secret-Key"] == "local-billing-test-secret"
+        assert request.url.host == "quota.test"
+        path = request.url.path
+        body: dict[str, object] = json.loads(request.content)
+        self.paths.append(path)
+        if path == "/v1/hosted-credits/prepare":
+            self.prepares.append(body)
+            if self.prepare_status != 200:
+                return httpx.Response(
+                    self.prepare_status,
+                    json={
+                        "code": self.prepare_status,
+                        "message": "prepare failed",
+                        "reason": self.prepare_reason,
+                        "metadata": {},
+                    },
+                )
+            assert isinstance(body["est_input_tokens"], str)
+            assert isinstance(body["output_token_cap"], str)
+            return httpx.Response(
+                200,
+                json={
+                    "admitted": not self.denied,
+                    "denial_reason": "insufficient_credits" if self.denied else "",
+                    "invocation_id": body["invocation_id"],
+                    "reservation_id": None if self.denied else "9cc9043e-02b1-49d0-b718-8141806fa9eb",
+                    "cycle_id": "0a75ef33-e07d-4b9b-8de3-99ea32655515",
+                    "price_version_id": "dacfdf52-23e7-4c94-9219-f332269f181e",
+                    "unit_version": "v2_micro_1e6",
+                    "reserved_amount": "150",
+                    "signed_balance": "1000000",
+                    "available_for_reserve": "999850",
+                    "display_reserved_credits": "0.000150",
+                    "display_available_credits": "0.999850",
+                    **self.prepare_overrides,
+                },
+            )
+        if path == "/v1/hosted-credits/finish":
+            if self.before_finish is not None:
+                self.before_finish()
+            self.finishes.append(body)
+            if self.finish_timeouts:
+                self.finish_timeouts -= 1
+                raise httpx.ReadTimeout("simulated transport timeout", request=request)
+            if self.finish_status != 200:
+                return httpx.Response(
+                    self.finish_status,
+                    json={"code": self.finish_status, "reason": "UNKNOWN", "message": "finish failed", "metadata": {}},
+                )
+            missing = body["usage_missing"]
+            tokens = (
+                {}
+                if missing
+                else {
+                    "actual_input_tokens": body["actual_input_tokens"],
+                    "actual_output_tokens": body["actual_output_tokens"],
+                    "actual_tier_index": 0,
+                }
+            )
+            if missing:
+                assert "actual_input_tokens" not in body
+                assert "actual_output_tokens" not in body
+            else:
+                assert isinstance(body["actual_input_tokens"], str)
+                assert isinstance(body["actual_output_tokens"], str)
+            return httpx.Response(
+                200,
+                json={
+                    "invocation_id": body["invocation_id"],
+                    "reservation_id": "9cc9043e-02b1-49d0-b718-8141806fa9eb",
+                    "cycle_id": "0a75ef33-e07d-4b9b-8de3-99ea32655515",
+                    "price_version_id": "dacfdf52-23e7-4c94-9219-f332269f181e",
+                    "unit_version": "v2_micro_1e6",
+                    "status": "released" if missing else "committed",
+                    "usage_status": "missing" if missing else "reported",
+                    "reserved_amount": "150",
+                    "calculated_amount": "0",
+                    "actual_amount": "0",
+                    "released_amount": "150",
+                    "settled_balance_after": "1000000",
+                    "display_actual_credits": "0.000000",
+                    "display_released_credits": "0.000150",
+                    "display_signed_credits": "1.000000",
+                    "pricing_breakdown": {},
+                    **tokens,
+                    **self.finish_overrides,
+                },
+            )
+        if path == "/v1/quota/reserve":
+            return httpx.Response(200, json={"reservation_id": "legacy-reservation", "available": 99, "reserved": 1})
+        if path == "/v1/quota/commit":
+            return httpx.Response(200, json={"available": 99, "reserved": 0, "refunded": 0})
+        raise AssertionError(f"Unexpected request path {path}")
+
+
+class _HostedPluginCall(TypedDict):
+    model: str
+    credentials: dict[str, object]
+    model_parameters: dict[str, object]
+
+
+@dataclass
+class _HostedRawPlugin:
+    usages: list[LLMUsage | None] = field(
+        default_factory=lambda: [None, LLMUsage.from_metadata({"prompt_tokens": 100, "completion_tokens": 50})]
+    )
+    failure_after: int | None = None
+    dispatch_failure: bool = False
+    calls: list[_HostedPluginCall] = field(default_factory=list)
+    closed: int = 0
+    # Keep an external reference so close is not satisfied by CPython GC.
+    raw_sources: list[Generator[LLMResultChunk]] = field(default_factory=list)
+
+    def invoke(
+        self, *, model: str, credentials: dict[str, object], model_parameters: dict[str, object], **_kwargs: object
+    ) -> Generator[LLMResultChunk]:
+        self.calls.append({"model": model, "credentials": credentials, "model_parameters": model_parameters})
+        if self.dispatch_failure:
+            raise TimeoutError("provider dispatch timed out")
+
+        def chunks() -> Generator[LLMResultChunk]:
+            try:
+                for index, usage in enumerate(self.usages):
+                    if self.failure_after == index:
+                        raise TimeoutError("provider stream timed out")
+                    yield LLMResultChunk(
+                        model=model,
+                        delta=LLMResultChunkDelta(
+                            index=index, message=AssistantPromptMessage(content=f"part-{index}"), usage=usage
+                        ),
+                    )
+                if self.failure_after == len(self.usages):
+                    raise TimeoutError("provider stream timed out")
+            finally:
+                self.closed += 1
+
+        result = chunks()
+        self.raw_sources.append(result)
+        return result
+
+
+@dataclass
+class _HostedMeteredHarness:
+    instance: HostedCreditFallbackModelInstance
+    manager: ModelManager
+    billing: _HostedBillingHTTP
+    plugin: _HostedRawPlugin
+    runtime: PluginModelRuntime
+
+
+@pytest.fixture
+def metered_harness(
+    monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
+) -> Iterator[_HostedMeteredHarness]:
+    config_overrides(
+        DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
+        HOSTED_MODERATION_ENABLED=False,
+        HOSTED_CREDITS_METERED_TENANT_IDS=_METERED_TENANT,
+        HOSTED_CREDITS_METERED_MODELS=f"{_METERED_PROVIDER}:{_METERED_MODEL}",
+        HOSTED_MODEL_CREDIT_CONFIG="gpt-4o-mini:1",
+        BILLING_API_URL="http://billing.test/v1",
+        BILLING_QUOTA_API_URL="http://quota.test/v1",
+        BILLING_API_SECRET_KEY="local-billing-test-secret",
+    )
+    config = make_model_config(provider=_METERED_PROVIDER, model=_METERED_MODEL, mode="chat")
+    schema = AIModelEntity.model_validate(
+        {
+            "model": _METERED_MODEL,
+            "label": {"en_US": "GPT-4o mini"},
+            "model_type": "llm",
+            "fetch_from": "predefined-model",
+            "model_properties": {"context_size": 128000, "mode": "chat"},
+            "parameter_rules": [{"name": "max_tokens", "label": {"en_US": "Output"}, "type": "int", "max": 16384}],
+        }
+    )
+    configuration = config.provider_model_bundle.configuration
+    configuration.tenant_id = _METERED_TENANT
+    configuration.provider.models = [schema]
+    configuration.using_provider_type = configuration.preferred_provider_type = ProviderType.SYSTEM
+    configuration.system_configuration = SystemConfiguration(
+        enabled=True,
+        current_quota_type=ProviderQuotaType.PAID,
+        credentials={"api_key": "hosted", "nested": {"unchanged": True}},
+        quota_configurations=[
+            QuotaConfiguration(
+                quota_type=ProviderQuotaType.PAID,
+                quota_unit=QuotaUnit.CREDITS,
+                quota_limit=100,
+                quota_used=0,
+                is_valid=True,
+                restrict_models=[RestrictModel(model=_METERED_MODEL, model_type=ModelType.LLM)],
+            )
+        ],
+    )
+    provider_client = PluginModelClient()
+    plugin = _HostedRawPlugin()
+    monkeypatch.setattr(provider_client, "invoke_llm", plugin.invoke)
+    runtime = PluginModelRuntime(
+        tenant_id=_METERED_TENANT, user_id="test-user", client=provider_client, plugin_service=PluginService
+    )
+    monkeypatch.setattr(runtime, "get_model_schema", lambda **_kwargs: schema)
+    configuration.bind_model_runtime(runtime)
+    llm = LargeLanguageModel(provider_schema=configuration.provider, model_runtime=runtime)
+    bundle = ProviderModelBundle(configuration=configuration, model_type_instance=llm)
+    manager = ModelManager(RecordingProviderManager(bundle))
+    instance = manager.get_model_instance(_METERED_TENANT, _METERED_PROVIDER, ModelType.LLM, _METERED_MODEL)
+    assert isinstance(instance, HostedCreditFallbackModelInstance)
+    billing_http = _HostedBillingHTTP()
+    with httpx.Client(transport=httpx.MockTransport(billing_http.handle)) as http_client:
+        monkeypatch.setattr(transport, "_http_client", http_client)
+        yield _HostedMeteredHarness(instance, manager, billing_http, plugin, runtime)
+
+
+def test_metered_stream_integrates_prepare_incremental_delivery_finish_and_uuid(
+    metered_harness: _HostedMeteredHarness,
+) -> None:
+    harness = metered_harness
+    invocation_id = uuid4()
+    params = {"max_completion_tokens": 20000, "temperature": 0.2}
+    prompts = [UserPromptMessage(content="hello")]
+    tool = PromptMessageTool(name="search", description="Search", parameters={"type": "object", "properties": {}})
+    stream = harness.instance.invoke_llm(
+        prompts,
+        model_parameters=params,
+        tools=[tool],
+        stream=True,
+        request_metadata={"invocation_id": invocation_id.hex.upper(), "app_type": "workflow"},
+    )
+    assert not harness.billing.paths
+    assert next(stream).delta.message.content == "part-0"
+    assert harness.billing.paths == ["/v1/hosted-credits/prepare"]
+    prepare = harness.billing.prepares[0]
+    assert prepare["invocation_id"] == str(invocation_id)
+    assert prepare["tenant_id"] == _METERED_TENANT
+    assert prepare["bucket"] == "paid"
+    assert prepare["provider"] == _METERED_PROVIDER
+    assert prepare["model_name"] == _METERED_MODEL
+    estimated = prepare["est_input_tokens"]
+    assert isinstance(estimated, str)
+    assert int(estimated) > len("hello")
+    assert prepare["output_token_cap"] == "16384"
+    assert harness.plugin.calls[0]["model_parameters"] == {"max_tokens": 16384, "temperature": 0.2}
+    assert harness.plugin.calls[0]["credentials"]["__dify_strict_actual_usage__"] is True
+    assert harness.plugin.calls[0]["credentials"] is not harness.instance.credentials
+    assert harness.instance.credentials == {"api_key": "hosted", "nested": {"unchanged": True}}
+    assert params == {"max_completion_tokens": 20000, "temperature": 0.2}
+    assert next(stream).delta.message.content == "part-1"
+    assert not harness.billing.finishes
+    assert list(stream) == []
+    assert harness.plugin.closed == 1
+    assert len(harness.billing.finishes) == 1
+    finish = harness.billing.finishes[0]
+    assert finish["invocation_id"] == str(invocation_id)
+    assert finish["usage_missing"] is False
+    assert (finish["actual_input_tokens"], finish["actual_output_tokens"]) == ("100", "50")
+    stream.close()
+    assert len(harness.billing.finishes) == 1
+
+
+@pytest.mark.parametrize("has_usage", [False, True])
+def test_metered_non_stream_distinguishes_synthetic_and_explicit_zero(
+    metered_harness: _HostedMeteredHarness, has_usage: bool
+) -> None:
+    harness = metered_harness
+    harness.plugin.usages = [None, LLMUsage.empty_usage() if has_usage else None]
+    response = harness.instance.invoke_llm([UserPromptMessage(content="hello")], stream=False)
+    assert response.usage == LLMUsage.empty_usage()
+    finish = harness.billing.finishes[0]
+    assert finish["usage_missing"] is not has_usage
+    if has_usage:
+        assert (finish["actual_input_tokens"], finish["actual_output_tokens"]) == ("0", "0")
+    else:
+        assert "actual_input_tokens" not in finish
+        assert "actual_output_tokens" not in finish
+    assert len(harness.billing.prepares) == len(harness.billing.finishes) == 1
+    assert harness.plugin.closed == 1
+    assert harness.plugin.calls[0]["model_parameters"] == {"max_tokens": 16384}
+
+
+def _consume_metered(instance: ModelInstance, *, stream: bool) -> None:
+    if stream:
+        list(instance.invoke_llm([], stream=True))
+    else:
+        instance.invoke_llm([], stream=False)
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("failure_after", [0, 1, 2])
+def test_metered_failure_settles_latest_raw_usage_and_preserves_invoke_error(
+    metered_harness: _HostedMeteredHarness, stream: bool, failure_after: int
+) -> None:
+    harness = metered_harness
+    harness.plugin.failure_after = failure_after
+    with pytest.raises(InvokeError, match="provider stream timed out"):
+        _consume_metered(harness.instance, stream=stream)
+    assert harness.plugin.closed == 1
+    assert len(harness.billing.finishes) == 1
+    finish = harness.billing.finishes[0]
+    assert finish["usage_missing"] is (failure_after < 2)
+    if failure_after == 2:
+        assert (finish["actual_input_tokens"], finish["actual_output_tokens"]) == ("100", "50")
+
+
+@pytest.mark.parametrize("with_usage", [False, True])
+def test_metered_explicit_close_finishes_once_after_raw_source_closes(
+    metered_harness: _HostedMeteredHarness, with_usage: bool
+) -> None:
+    harness = metered_harness
+    harness.plugin.usages = [LLMUsage.empty_usage() if with_usage else None, None]
+
+    def finish() -> None:
+        assert harness.plugin.closed == 1
+
+    harness.billing.before_finish = finish
+    stream = harness.instance.invoke_llm([], stream=True)
+    next(stream)
+    assert not harness.billing.finishes
+    stream.close()
+    stream.close()
+    assert harness.plugin.closed == 1
+    assert len(harness.billing.finishes) == 1
+    assert harness.billing.finishes[0]["usage_missing"] is not with_usage
+
+
+def test_metered_unstarted_stream_never_prepares_or_finishes(metered_harness: _HostedMeteredHarness) -> None:
+    stream = metered_harness.instance.invoke_llm([], stream=True)
+    stream.close()
+    assert not metered_harness.billing.paths
+    assert not metered_harness.plugin.calls
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_metered_dispatch_failure_releases_before_first_chunk(
+    metered_harness: _HostedMeteredHarness, stream: bool
+) -> None:
+    harness = metered_harness
+    harness.plugin.dispatch_failure = True
+    with pytest.raises(InvokeError, match="provider dispatch timed out"):
+        _consume_metered(harness.instance, stream=stream)
+    assert len(harness.billing.finishes) == 1
+    assert harness.billing.finishes[0]["usage_missing"] is True
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_metered_prepare_denial_falls_back_only_to_custom(metered_harness: _HostedMeteredHarness, stream: bool) -> None:
+    harness = metered_harness
+    harness.billing.denied = True
+    configuration = harness.instance.provider_model_bundle.configuration
+    configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={"api_key": "custom"})
+    if stream:
+        assert len(list(harness.instance.invoke_llm([], stream=True))) == 2
+    else:
+        assert harness.instance.invoke_llm([], stream=False).message.content == "part-0part-1"
+    assert harness.billing.paths == ["/v1/hosted-credits/prepare"]
+    assert len(harness.plugin.calls) == 1
+    assert harness.plugin.calls[0]["credentials"] == {"api_key": "custom"}
+    assert harness.instance.credentials["api_key"] == "hosted"
+    assert configuration.using_provider_type == ProviderType.SYSTEM
+
+
+def test_metered_denial_without_custom_propagates(metered_harness: _HostedMeteredHarness) -> None:
+    harness = metered_harness
+    harness.billing.denied = True
+    with pytest.raises(InsufficientHostedCreditsError):
+        harness.instance.invoke_llm([], stream=False)
+    assert harness.billing.paths == ["/v1/hosted-credits/prepare"]
+    assert not harness.plugin.calls
+
+
+@pytest.mark.parametrize(
+    ("status", "reason", "error"),
+    [
+        (503, "UNKNOWN", BillingUpstreamUnavailableError),
+        (404, "HOSTED_CREDITS_PRICE_NOT_FOUND", BillingUpstreamInvalidResponseError),
+        (404, "HOSTED_CREDITS_CYCLE_NOT_FOUND", BillingUpstreamInvalidResponseError),
+    ],
+)
+def test_metered_prepare_errors_fail_closed_without_byok(
+    metered_harness: _HostedMeteredHarness, status: int, reason: str, error: type[Exception]
+) -> None:
+    harness = metered_harness
+    harness.billing.prepare_status = status
+    harness.billing.prepare_reason = reason
+    harness.instance.provider_model_bundle.configuration.custom_configuration.provider = CustomProviderConfiguration(
+        credentials={"api_key": "custom"}
+    )
+    with pytest.raises(error):
+        harness.instance.invoke_llm([], stream=False)
+    assert harness.billing.paths == ["/v1/hosted-credits/prepare"]
+    assert not harness.plugin.calls
+
+
+def test_metered_malformed_prepare_is_not_a_definitive_denial(metered_harness: _HostedMeteredHarness) -> None:
+    harness = metered_harness
+    harness.billing.denied = True
+    harness.billing.prepare_overrides = {"admitted": "false"}
+    harness.instance.provider_model_bundle.configuration.custom_configuration.provider = CustomProviderConfiguration(
+        credentials={"api_key": "custom"}
+    )
+    with pytest.raises(BillingUpstreamInvalidResponseError):
+        harness.instance.invoke_llm([], stream=False)
+    assert not harness.plugin.calls
+    assert not harness.billing.finishes
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("provider_fails", [False, True])
+def test_metered_finish_failure_propagates_only_without_original_error(
+    metered_harness: _HostedMeteredHarness, caplog: pytest.LogCaptureFixture, stream: bool, provider_fails: bool
+) -> None:
+    harness = metered_harness
+    harness.billing.finish_status = 503
+    if provider_fails:
+        harness.plugin.failure_after = 2
+    with pytest.raises(InvokeError if provider_fails else BillingUpstreamUnavailableError):
+        _consume_metered(harness.instance, stream=stream)
+    assert len(harness.billing.finishes) == 1
+    invocation_id = harness.billing.prepares[0]["invocation_id"]
+    assert invocation_id in caplog.text
+    assert "Failed to finish hosted model invocation" in caplog.text
+
+
+def test_metered_finish_retries_same_body_after_transient_network_failure(
+    metered_harness: _HostedMeteredHarness,
+) -> None:
+    harness = metered_harness
+    harness.billing.finish_timeouts = 1
+    harness.instance.invoke_llm([], stream=False)
+    assert len(harness.billing.prepares) == 1
+    assert len(harness.billing.finishes) == 2
+    assert harness.billing.finishes[0] == harness.billing.finishes[1]
+    assert harness.billing.finishes[0]["invocation_id"] == harness.billing.prepares[0]["invocation_id"]
+
+
+def test_metered_expired_finish_keeps_ttl_abandon_semantics(metered_harness: _HostedMeteredHarness) -> None:
+    harness = metered_harness
+    harness.billing.finish_overrides = {"status": "expired", "actual_amount": "0", "calculated_amount": "100"}
+    harness.instance.invoke_llm([], stream=False)
+    assert len(harness.billing.finishes) == 1
+
+
+def test_metered_trial_uses_trial_bucket(metered_harness: _HostedMeteredHarness) -> None:
+    harness = metered_harness
+    system = harness.instance.provider_model_bundle.configuration.system_configuration
+    system.current_quota_type = ProviderQuotaType.TRIAL
+    system.quota_configurations[0].quota_type = ProviderQuotaType.TRIAL
+    harness.instance.invoke_llm([], stream=False)
+    assert harness.billing.prepares[0]["bucket"] == "trial"
+
+
+@pytest.mark.parametrize("disabled_by", ["tenant", "model"])
+def test_metered_rollout_excluded_llm_keeps_legacy_fixed_credits(
+    metered_harness: _HostedMeteredHarness, config_overrides: Callable[..., None], disabled_by: str
+) -> None:
+    harness = metered_harness
+    if disabled_by == "tenant":
+        config_overrides(HOSTED_CREDITS_METERED_TENANT_IDS="unrelated")
+    else:
+        config_overrides(HOSTED_CREDITS_METERED_MODELS=f"{_METERED_PROVIDER}:other")
+    stream = harness.instance.invoke_llm([], stream=True)
+    next(stream)
+    assert harness.billing.paths == ["/v1/quota/reserve", "/v1/quota/commit"]
+    assert "__dify_strict_actual_usage__" not in harness.plugin.calls[0]["credentials"]
+    assert len(list(stream)) == 1
+
+
+def test_metered_byok_is_unmetered_even_with_allowlists(metered_harness: _HostedMeteredHarness) -> None:
+    harness = metered_harness
+    configuration = harness.instance.provider_model_bundle.configuration
+    configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={"api_key": "custom"})
+    custom = harness.manager.get_model_instance(
+        _METERED_TENANT, _METERED_PROVIDER, ModelType.LLM, _METERED_MODEL, require_custom_credentials=True
+    )
+    custom.invoke_llm([], stream=False)
+    assert not harness.billing.paths
+    assert harness.plugin.calls[0]["credentials"] == {"api_key": "custom"}
+
+
+@pytest.mark.parametrize("quota_type", [ProviderQuotaType.FREE, ProviderQuotaType.PAID])
+def test_metered_only_uses_finite_paid_or_trial_credits(
+    metered_harness: _HostedMeteredHarness, quota_type: ProviderQuotaType
+) -> None:
+    configuration = metered_harness.instance.provider_model_bundle.configuration
+    configuration.system_configuration.current_quota_type = quota_type
+    configuration.system_configuration.quota_configurations[0].quota_type = quota_type
+    if quota_type == ProviderQuotaType.PAID:
+        configuration.system_configuration.quota_configurations[0].quota_limit = -1
+    assert HostedMeteredInvocationManager.for_instance(metered_harness.instance) is None
+
+
+def test_metered_non_llm_keeps_fixed_credits(
+    metered_harness: _HostedMeteredHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = metered_harness
+    configuration = harness.instance.provider_model_bundle.configuration
+    embedding_schema = AIModelEntity.model_validate(
+        {
+            "model": _METERED_MODEL,
+            "label": {"en_US": "test"},
+            "model_type": "text-embedding",
+            "fetch_from": "predefined-model",
+            "model_properties": {},
+        }
+    )
+    configuration.provider.models = [embedding_schema]
+    configuration.provider.supported_model_types = [ModelType.TEXT_EMBEDDING]
+    configuration.system_configuration.quota_configurations[0].restrict_models = [
+        RestrictModel(model=_METERED_MODEL, model_type=ModelType.TEXT_EMBEDDING)
+    ]
+    embedding = EmbeddingResult.model_validate(
+        {
+            "model": _METERED_MODEL,
+            "embeddings": [[0.1]],
+            "usage": {
+                "tokens": 1,
+                "total_tokens": 1,
+                "unit_price": 0,
+                "price_unit": 0,
+                "total_price": 0,
+                "currency": "USD",
+                "latency": 0,
+            },
+        }
+    )
+    monkeypatch.setattr(harness.runtime.client, "invoke_text_embedding", lambda **_kwargs: embedding)
+    model = HostedCreditFallbackModelInstance(
+        ProviderModelBundle(
+            configuration=configuration,
+            model_type_instance=TextEmbeddingModel(
+                provider_schema=configuration.provider, model_runtime=harness.runtime
+            ),
+        ),
+        _METERED_MODEL,
+        credentials={"api_key": "hosted"},
+    )
+    assert HostedMeteredInvocationManager.for_instance(model) is None
+    assert model.invoke_text_embedding(["text"]) == embedding
+    assert harness.billing.paths == ["/v1/quota/reserve", "/v1/quota/commit"]
+
+
+def test_metered_fresh_physical_calls_get_distinct_ids_when_metadata_invalid(
+    metered_harness: _HostedMeteredHarness,
+) -> None:
+    harness = metered_harness
+    for _ in range(2):
+        harness.instance.invoke_llm([], stream=False, request_metadata={"invocation_id": "not-a-uuid"})
+    ids = [UUID(str(request["invocation_id"])) for request in harness.billing.prepares]
+    assert ids[0] != ids[1]
+    assert all(invocation_id.version == 4 for invocation_id in ids)
+    assert [request["invocation_id"] for request in harness.billing.finishes] == [str(item) for item in ids]

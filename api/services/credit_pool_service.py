@@ -99,6 +99,56 @@ class CreditPoolReservation:
 
 
 class CreditPoolService:
+    @classmethod
+    def prepare_hosted_model_invocation(
+        cls,
+        *,
+        tenant_id: str,
+        invocation_id: str,
+        bucket: str,
+        provider: str,
+        model_name: str,
+        est_input_tokens: int,
+        output_token_cap: int,
+        meta: Mapping[str, str],
+    ) -> None:
+        """Admit a metered invocation or propagate Billing's definitive denial/upstream failure."""
+        from services.billing_service import BillingService
+
+        BillingService.prepare_hosted_model_invocation(
+            tenant_id=tenant_id,
+            invocation_id=invocation_id,
+            bucket=bucket,
+            provider=provider,
+            model_name=model_name,
+            est_input_tokens=est_input_tokens,
+            output_token_cap=output_token_cap,
+            meta=meta,
+        )
+
+    @classmethod
+    def finish_hosted_model_invocation(
+        cls,
+        *,
+        tenant_id: str,
+        invocation_id: str,
+        usage_missing: bool,
+        actual_input_tokens: int | None,
+        actual_output_tokens: int | None,
+        meta: Mapping[str, str],
+    ) -> None:
+        """Settle the admitted invocation once; retries preserve invocation identity and counts."""
+        from services.billing_service import BillingService
+
+        BillingService.finish_hosted_model_invocation(
+            tenant_id=tenant_id,
+            invocation_id=invocation_id,
+            usage_missing=usage_missing,
+            actual_input_tokens=actual_input_tokens,
+            actual_output_tokens=actual_output_tokens,
+            meta=meta,
+        )
+
     @staticmethod
     def _normalize_pool_type(pool_type: str | ProviderQuotaType) -> str:
         return pool_type.value if isinstance(pool_type, ProviderQuotaType) else str(pool_type)

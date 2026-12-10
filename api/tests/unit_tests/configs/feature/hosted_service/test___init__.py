@@ -63,3 +63,17 @@ def test_credit_rates_follow_the_current_price_table_without_changing_legacy_mat
 
     prices.HOSTED_MODEL_CREDIT_CONFIG = "free:3,paid:0"
     assert [prices.get_model_credits(name) for name in ("free", "paid")] == [3, 0]
+
+
+def test_metered_hosted_credits_require_both_exact_allowlists() -> None:
+    config = HostedCreditConfig(HOSTED_CREDITS_METERED_TENANT_IDS="")
+    provider = "langgenius/openai/openai"
+    model = "gpt-4o-mini"
+    assert not config.is_hosted_credits_metered_enabled("tenant", provider, model)
+    config.HOSTED_CREDITS_METERED_TENANT_IDS = " Tenant-1, TENANT-2 , "
+    config.HOSTED_CREDITS_METERED_MODELS = f" {provider.upper()} : {model.upper()}, bad-entry"
+    assert config.is_hosted_credits_metered_enabled("tenant-1", provider, model)
+    assert config.is_hosted_credits_metered_enabled(" TENANT-2 ", provider, model)
+    assert not config.is_hosted_credits_metered_enabled("tenant", provider, model)
+    assert not config.is_hosted_credits_metered_enabled("tenant-1", provider, model + "-2024")
+    assert not config.is_hosted_credits_metered_enabled("tenant-1", "other", model)

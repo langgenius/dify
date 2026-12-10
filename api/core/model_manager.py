@@ -55,7 +55,7 @@ from graphon.model_runtime.model_providers.base.tts_model import TTSModel
 from models.provider import ProviderType
 
 if TYPE_CHECKING:
-    from core.app.llm.quota import ModelQuotaReservation
+    from core.app.llm.quota import HostedMeteredInvocationManager, ModelQuotaReservation, PreparedHostedInvocation
 
 logger = logging.getLogger(__name__)
 P = ParamSpec("P")
@@ -677,6 +677,34 @@ class QuotaManagedModelInstance(ModelInstance):
         """Reserve hosted quota before inference; a subclass may return an unmetered executor instead."""
         return self._reserve_quota_for_request(request_metadata)
 
+    def _prepare_metered_invocation(
+        self,
+        metered: "HostedMeteredInvocationManager",
+        *,
+        prompt_messages: Sequence[PromptMessage],
+        model_parameters: dict[str, Any] | None,
+        tools: Sequence[PromptMessageTool] | None,
+        request_metadata: Mapping[str, object] | None,
+    ) -> "PreparedHostedInvocation | ModelInstance":
+        """Only a confirmed pre-dispatch credit denial may select a custom executor."""
+        request_id = self._get_reservation_request_id(request_metadata)
+        if request_id == str(UUID(int=0)):
+            request_id = None  # Billing does not admit the nil UUID.
+        try:
+            return metered.prepare(
+                prompt_messages=prompt_messages,
+                model_parameters=model_parameters,
+                tools=tools,
+                request_id=request_id,
+                request_metadata=request_metadata,
+            )
+        except InsufficientHostedCreditsError:
+            if isinstance(self, HostedCreditFallbackModelInstance):
+                custom = self._resolve_custom_model(request_metadata)
+                if custom is not None:
+                    return custom
+            raise
+
     @contextmanager
     def _admitted_invocation(
         self, request_metadata: Mapping[str, object] | None
@@ -748,6 +776,35 @@ class QuotaManagedModelInstance(ModelInstance):
             )
 
         effective_request_metadata = self._resolve_request_metadata(request_metadata)
+        from core.app.llm.quota import HostedMeteredInvocationManager
+
+        metered = HostedMeteredInvocationManager.for_instance(self)
+        if metered is not None:
+            prepared = self._prepare_metered_invocation(
+                metered,
+                prompt_messages=normalized_prompt_messages,
+                model_parameters=model_parameters,
+                tools=tools,
+                request_metadata=effective_request_metadata,
+            )
+            if isinstance(prepared, ModelInstance):
+                return prepared._invoke_llm(
+                    prompt_messages=normalized_prompt_messages,
+                    model_parameters=model_parameters,
+                    tools=tools,
+                    stop=normalized_stop,
+                    stream=False,
+                    callbacks=callbacks,
+                    request_metadata=effective_request_metadata,
+                )
+            return metered.invoke_non_stream(
+                prepared,
+                prompt_messages=normalized_prompt_messages,
+                tools=tools,
+                stop=normalized_stop,
+                callbacks=callbacks,
+                request_metadata=effective_request_metadata,
+            )
         with self._admitted_invocation(effective_request_metadata) as admission:
             invoke = admission._invoke_llm if isinstance(admission, ModelInstance) else super()._invoke_llm
             response = invoke(
@@ -776,6 +833,41 @@ class QuotaManagedModelInstance(ModelInstance):
         request_metadata: Mapping[str, object] | None,
     ) -> Generator:
         effective_request_metadata = self._resolve_request_metadata(request_metadata)
+        from core.app.llm.quota import HostedMeteredInvocationManager
+
+        metered = HostedMeteredInvocationManager.for_instance(self)
+        if metered is not None:
+            # This generator is lazy: abandoned, never-started streams do not reserve.
+            prepared = self._prepare_metered_invocation(
+                metered,
+                prompt_messages=prompt_messages,
+                model_parameters=model_parameters,
+                tools=tools,
+                request_metadata=effective_request_metadata,
+            )
+            if isinstance(prepared, ModelInstance):
+                response = prepared._invoke_llm(
+                    prompt_messages=prompt_messages,
+                    model_parameters=model_parameters,
+                    tools=tools,
+                    stop=stop,
+                    stream=True,
+                    callbacks=callbacks,
+                    request_metadata=effective_request_metadata,
+                )
+                if not isinstance(response, Generator):
+                    raise TypeError("Streaming LLM invocation did not return a generator.")
+                yield from response
+            else:
+                yield from metered.invoke_stream(
+                    prepared,
+                    prompt_messages=prompt_messages,
+                    tools=tools,
+                    stop=stop,
+                    callbacks=callbacks,
+                    request_metadata=effective_request_metadata,
+                )
+            return
         with self._admitted_invocation(effective_request_metadata) as admission:
             invoke = admission._invoke_llm if isinstance(admission, ModelInstance) else super()._invoke_llm
             response = invoke(
