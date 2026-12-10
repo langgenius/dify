@@ -1288,3 +1288,28 @@ def test_budget_fits_every_limit_including_markers_icons_and_durations(monkeypat
             assert log["data"]["tool_output"] in ("", text)
             assert log["data"].get("tool_output_truncated", False) is (log["data"]["tool_output"] == "")
             assert log["data"].get("tool_input_truncated", False) is (log["data"]["tool_input"] == "")
+
+
+def test_action_logs_keep_token_usage_counters_in_json_while_redacting_credentials() -> None:
+    """Allowlisted usage keys stay readable in decoded JSON; real token and key fields are still withheld."""
+    projector = _projector()
+    projector.handle(_tool_call("a", args={"max_tokens": 100, "api_key_v2": "private"}))
+    projector.handle(
+        _tool_result(
+            "a",
+            content=json.dumps({"max_tokens": 100, "usage": {"total_tokens": 5}, "auth": {"access_token": "private"}}),
+        )
+    )
+    projector.finish("succeeded")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    assert json.loads(action["data"]["tool_input"]) == {"max_tokens": 100, "api_key_v2": "[REDACTED]"}
+    assert json.loads(action["data"]["tool_output"]) == {
+        "max_tokens": 100,
+        "usage": {"total_tokens": 5},
+        "auth": {"access_token": "[REDACTED]"},
+    }
+    assert "private" not in json.dumps(metadata)

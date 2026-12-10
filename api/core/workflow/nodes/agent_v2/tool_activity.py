@@ -24,7 +24,7 @@ from dify_agent.protocol.tool_call_limits import (
 )
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
-from clients.agent_backend import AgentBackendStreamInternalEvent, redact_for_agent_backend_log
+from clients.agent_backend import AgentBackendStreamInternalEvent
 from configs import dify_config
 from core.tools.entities.common_entities import I18nObjectDict
 from core.tools.entities.tool_entities import EmojiIconDict
@@ -193,8 +193,8 @@ def _is_secret_key(key: str) -> bool:
     normalized = key.lower().replace("-", "").replace("_", "")
     if normalized in _NON_SECRET_TOKEN_KEYS:
         return False
-    return normalized.endswith(("authorization", "cookie", "apikey")) or any(
-        part in normalized for part in ("token", "password", "secret", "credential", "base64data")
+    return normalized.endswith(("authorization", "cookie")) or any(
+        part in normalized for part in ("token", "password", "secret", "credential", "apikey", "base64data")
     )
 
 
@@ -237,8 +237,12 @@ def _history_value(value: JsonValue, depth: int = 0) -> JsonValue:
 
 
 def _history_text(value: JsonValue) -> _ClippedText:
-    """Return bounded display text with backend credentials removed from decoded fields."""
-    sanitized = redact_for_agent_backend_log(_history_value(value))
+    """Return bounded display text with credentials removed from decoded fields.
+
+    Key decisions belong to ``_is_secret_key`` alone, so allowlisted usage
+    counters such as ``max_tokens`` stay readable.
+    """
+    sanitized = _history_value(value)
     return _clip(sanitized if isinstance(sanitized, str) else json.dumps(sanitized, ensure_ascii=False))
 
 
