@@ -49,7 +49,7 @@ const TracingPanel = ({
   const container = containerId ? findExecution(treeNodes, containerId) : undefined
   const iteration = container?.node_type === BlockEnum.Iteration ? container : undefined
   const loop = container?.node_type === BlockEnum.Loop ? container : undefined
-  const agent = container?.node_type === BlockEnum.AgentV2 ? container : undefined
+  const toolCallsNode = container && !iteration && !loop ? container : undefined
   // Keep parallel collapse state above TracingList so it survives unmounting during detail navigation.
   const { collapsedNodes, toggleCollapse } = useCollapsedNodes()
 
@@ -64,8 +64,8 @@ const TracingPanel = ({
         onBack={() => setWorkflowTool(null)}
         renderTracingPanel={renderTracingPanel}
       />
-    ) : agent ? (
-      <ToolCallsPanel nodeInfo={agent} onBack={() => setContainerId(null)} />
+    ) : toolCallsNode ? (
+      <ToolCallsPanel nodeInfo={toolCallsNode} onBack={() => setContainerId(null)} />
     ) : container || logs.showSpecialResultPanel ? (
       <SpecialResultPanel
         {...logs}

@@ -1,6 +1,7 @@
 import type { AgentLogItem, AgentLogItemWithChildren, NodeTracing } from '@/types/workflow'
 import { cloneDeep } from 'es-toolkit/object'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { isToolCallLog } from '../../../tool-calls/tool-calls'
 
 const supportedAgentLogNodes: BlockEnum[] = [BlockEnum.Agent, BlockEnum.Tool]
 
@@ -126,7 +127,7 @@ const format = (list: NodeTracing[]): NodeTracing[] => {
     const logs = item.execution_metadata?.agent_log
     item.agentLog =
       supportedAgentLogNodes.includes(item.node_type) && Array.isArray(logs)
-        ? listToTree(logs).map(removeCircleLogItem)
+        ? listToTree(logs.filter((log) => !isToolCallLog(log))).map(removeCircleLogItem)
         : []
 
     return item

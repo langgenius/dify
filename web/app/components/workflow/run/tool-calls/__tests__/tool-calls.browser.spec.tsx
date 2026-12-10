@@ -46,7 +46,7 @@ const agentNode = (
   createNodeTracing({
     id: 'agent-exec',
     node_id: 'agent',
-    node_type: BlockEnum.AgentV2,
+    node_type: BlockEnum.Agent,
     title: 'Research Agent',
     expand: true,
     execution_metadata: { total_tokens: 0, total_price: 0, currency: 'USD', agent_log: agentLog },
@@ -159,6 +159,8 @@ it('explains duplicate, cancelled and unsaved calls', async () => {
 it('updates the open list while the agent is running', async () => {
   const running = agentNode([toolCall('run:1', 'running')], { status: NodeRunningStatus.Running })
   const { screen, rerender } = await setup([running])
+  // Live V2 tool snapshots must not also open the legacy Agent strategy log.
+  expect(screen.getByRole('button', { name: /DETAIL/ }).elements()).toHaveLength(0)
   await screen.getByRole('button', { name: /Tool Calls\s*1/ }).click()
   await expect
     .element(screen.getByRole('button', { name: /DuckDuckGo Search/ }))

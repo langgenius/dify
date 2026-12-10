@@ -1,7 +1,6 @@
 import type { ToolCallLimitMetadata } from '@dify/contracts/api/console/agent/types.gen'
 import type { AgentLogItem, NodeTracing } from '@/types/workflow'
 import { zToolCallLimitMetadata } from '@dify/contracts/api/console/agent/zod.gen'
-import { BlockEnum } from '@/app/components/workflow/types'
 
 export type ToolCallData = {
   tool_input: string
@@ -16,11 +15,13 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
 
 const asString = (value: unknown) => (typeof value === 'string' ? value : '')
 
+export const isToolCallLog = (log: AgentLogItem) =>
+  log.metadata?.agent_node_version === '2' && log.metadata.kind === 'tool'
+
 /** Live runs stream tool snapshots as an array; saved runs keep them under `action_logs`. */
 export function getToolCalls(nodeInfo: NodeTracing): AgentLogItem[] {
-  if (nodeInfo.node_type !== BlockEnum.AgentV2) return []
   const agentLog = nodeInfo.execution_metadata?.agent_log
-  if (Array.isArray(agentLog)) return agentLog.filter((log) => log.metadata?.kind === 'tool')
+  if (Array.isArray(agentLog)) return agentLog.filter(isToolCallLog)
   return agentLog?.action_logs ?? []
 }
 
