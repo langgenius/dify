@@ -258,7 +258,7 @@ def world(
 ) -> Iterator[tuple[World, FakeKnowledgeFacade]]:
     """The routes wired to the real access service over the service tests' doubles."""
     facade = _document_facade()
-    monkeypatch.setattr("libs.oauth_bearer.enforce_bearer_rate_limit", lambda _hash: None)
+    monkeypatch.setattr("services.knowledge_agent.authentication.enforce_bearer_rate_limit", lambda _hash: None)
     monkeypatch.setattr(module.dify_config, "KNOWLEDGE_AGENT_ACCESS_ENABLED", True)
     monkeypatch.setattr(module.dify_config, "SERVICE_API_URL", "https://dify.test")
     monkeypatch.setattr(module.dify_config, "CONSOLE_WEB_URL", "https://cloud.dify.test")

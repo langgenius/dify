@@ -18,11 +18,11 @@ and consent modules through its own use cases. The work lives in:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from services.authorization_server.contracts import AuthorizationRedis, Clock, utcnow
+from services.authorization_server.contracts import BearerVerifier, Clock, utcnow
 from services.knowledge_agent.authentication import KnowledgeAgentBearerAuthentication
 from services.knowledge_agent.contracts import (
     AUDIT_GRANT_CREATED,
@@ -31,13 +31,11 @@ from services.knowledge_agent.contracts import (
     KnowledgeAgentPrincipal,
     KnowledgeAgentSpacePort,
 )
-from services.knowledge_agent.grants import TOKEN_HINT_LENGTH
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 
 __all__ = [
     "AUDIT_GRANT_CREATED",
     "AUDIT_GRANT_REVOKED",
-    "TOKEN_HINT_LENGTH",
     "KnowledgeAgentAccessService",
     "KnowledgeAgentAuthFailure",
     "KnowledgeAgentPrincipal",
@@ -52,18 +50,13 @@ class KnowledgeAgentAccessService:
         self,
         *,
         session_maker: sessionmaker[Session],
-        bearer_session: Callable[[], Session],
-        redis_client: AuthorizationRedis,
+        verifier: BearerVerifier,
         policy: KnowledgeAgentAccessPolicy,
         clock: Clock = utcnow,
     ) -> None:
         self._policy = policy
         self._authentication = KnowledgeAgentBearerAuthentication(
-            session_maker=session_maker,
-            bearer_session=bearer_session,
-            redis_client=redis_client,
-            policy=policy,
-            clock=clock,
+            session_maker=session_maker, verifier=verifier, policy=policy, clock=clock
         )
 
     def authenticate(self, token: str) -> KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure:

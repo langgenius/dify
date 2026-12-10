@@ -19,7 +19,6 @@ from services.authorization_server.contracts import (
 )
 from services.authorization_server.registry import ProtectedResource
 from services.authorization_server.tokens import GrantStore
-from services.openapi_resource.profile import OPENAPI_RESOURCE, OpenApiResourcePolicy
 from tests.helpers.unit.knowledge_agent import (
     SETTINGS,
     URLS,
@@ -28,6 +27,7 @@ from tests.helpers.unit.knowledge_agent import (
     World,
     issue_tokens,
     knowledge_agent_world,
+    openapi_server,
     token_verifier,
 )
 
@@ -68,7 +68,7 @@ class NotesPolicy(ResourcePolicy):
 
 @pytest.fixture(autouse=True)
 def _no_bearer_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("libs.oauth_bearer.enforce_bearer_rate_limit", lambda _hash: None)
+    monkeypatch.setattr("services.knowledge_agent.authentication.enforce_bearer_rate_limit", lambda _hash: None)
 
 
 @pytest.fixture
@@ -87,11 +87,7 @@ def world(
 ) -> Iterator[World]:
     redis = FakeRedis()
     resources = [
-        ProtectedResource(
-            spec=OPENAPI_RESOURCE,
-            policy=OpenApiResourcePolicy(enabled=lambda: openapi.on),
-            tokens=GrantStore(spec=OPENAPI_RESOURCE, settings=SETTINGS, redis_client=redis, clock=utcnow),
-        ),
+        openapi_server(redis, switch=openapi),
         ProtectedResource(
             spec=NOTES,
             policy=notes,

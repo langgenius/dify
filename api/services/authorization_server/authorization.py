@@ -30,6 +30,7 @@ from services.authorization_server.contracts import (
     AuthorizationUrls,
     Clock,
     ConsentSection,
+    GrantKind,
     Reach,
     ResourceSpec,
     access_unavailable,
@@ -265,7 +266,7 @@ class AuthorizationServer:
             return rejection
         with self._sessions.begin() as session:
             # Connecting the same client again with the same reach (one workspace, or all of them)
-            # replaces the earlier connection.
+            # replaces the earlier connection, once the new one has its limits.
             previous = session.scalars(
                 sa.select(OAuthGrant.id).where(
                     OAuthGrant.resource.in_(entry.spec.paths),
@@ -275,13 +276,11 @@ class AuthorizationServer:
                     OAuthGrant.revoked_at.is_(None),
                 )
             ).all()
-            for previous_id in previous:
-                entry.tokens.revoke_grant(session, previous_id, reason="replaced")
             grant = entry.tokens.create_grant(
                 session,
                 account_id=payload["account_id"],
                 tenant_id=payload["tenant_id"],
-                kind="oauth",
+                kind=GrantKind.OAUTH,
                 name=payload["client_name"],
                 scopes=payload["scopes"],
                 client_ref=payload["client_ref"],
@@ -290,12 +289,10 @@ class AuthorizationServer:
             )
             self._clients.mark_used(session, payload["client_ref"])
             tokens = entry.tokens.issue_tokens(session, grant)
-        try:
-            entry.policy.on_grant_created(grant_id=grant_id, tenant_id=payload["tenant_id"], limits=payload["limits"])
-        except Exception:
-            with self._sessions.begin() as session:
-                entry.tokens.revoke_grant(session, grant_id, reason="grant_limits_not_stored")
-            raise
+        entry.store_limits(self._sessions, grant_id=grant_id, tenant_id=payload["tenant_id"], limits=payload["limits"])
+        with self._sessions.begin() as session:
+            for previous_id in previous:
+                entry.tokens.revoke_grant(session, previous_id, reason="replaced")
         if self._redis.get(_CODE_REPLAYED_KEY.format(ref=code_ref)) is not None:
             # The code was presented again while this redemption was in flight, before there was a
             # committed connection for that caller to revoke. End it here instead.

@@ -20,15 +20,11 @@ from core.mcp import types as mcp_types
 from core.mcp.types import negotiate_protocol_version
 from extensions.ext_application_services import application_services
 from services.authorization_server.contracts import CONNECTIONS_UNAVAILABLE
-from services.knowledge_agent import (
-    KnowledgeAgentAuthFailure,
-    knowledge_agent_access_service,
-    knowledge_agent_origin_allowed,
-)
+from services.knowledge_agent import KnowledgeAgentAuthFailure, knowledge_agent_origin_allowed
 from services.knowledge_agent.mcp_server import KnowledgeAgentMcpServer
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
-from services.mcp_authorization import authorization_urls
+from services.mcp_authorization import authorization_urls, knowledge_agent_access_service
 
 
 @mcp_ns.route("/knowledge")

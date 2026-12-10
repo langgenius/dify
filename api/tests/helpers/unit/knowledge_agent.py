@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import sqlalchemy as sa
 from pydantic import JsonValue
-from sqlalchemy.orm import Session, scoped_session, sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
 from constants.oauth_bearer import TokenType
@@ -32,11 +32,13 @@ from repositories.oauth_device_token_repository import SQLAlchemyOAuthDeviceToke
 from repositories.oauth_token_repository import SQLAlchemyOAuthTokenLookup
 from services.authorization_server.authorization import AuthorizationServer
 from services.authorization_server.clients import ClientRegistry
+from services.authorization_server.connections import Connections, PersonalTokenIssuer
 from services.authorization_server.contracts import (
     ACCOUNT_ISSUER_SENTINEL,
     AuthorizationServerSettings,
     AuthorizationUrls,
     BearerVerifier,
+    Clock,
     ConsentSection,
     sha256_hex,
     utcnow,
@@ -77,7 +79,7 @@ from services.knowledge_fs.tidy.application import TidyService
 from services.knowledge_fs.tidy.contracts import TidyFindingFilter, TidyFindingPage, TidySummary
 from services.mcp_authorization import DCR_CLIENT_ID_PREFIX
 from services.oauth_device_contracts import OAuthDeviceTokenWrite
-from services.openapi_resource.profile import OPENAPI_RESOURCE
+from services.openapi_resource.profile import OPENAPI_RESOURCE, OpenApiResourcePolicy
 from tests.helpers.unit.knowledge_fs_console import RecordingRemote
 from tests.helpers.unit.knowledge_fs_space_access import space_grant
 
@@ -543,6 +545,8 @@ class World:
     admin_account: Account
     service: KnowledgeAgentAccessService
     grants: KnowledgeAgentGrantConsole
+    connections: Connections
+    verifier: BearerVerifier
     authorization: AuthorizationServer
     registry: ResourceRegistry
     sessions: sessionmaker[Session]
@@ -550,6 +554,15 @@ class World:
     spaces: FakeSpaces
     documents: dict[str, dict[str, object]]
     deployment: DeploymentSwitch
+
+
+def openapi_server(redis: FakeRedis, *, switch: DeploymentSwitch, clock: Clock = utcnow) -> ProtectedResource:
+    """The openapi MCP server, on while ``switch`` is, for ``other_resources`` of a world sharing ``redis``."""
+    return ProtectedResource(
+        spec=OPENAPI_RESOURCE,
+        policy=OpenApiResourcePolicy(enabled=lambda: switch.on),
+        tokens=GrantStore(spec=OPENAPI_RESOURCE, settings=SETTINGS, redis_client=redis, clock=clock),
+    )
 
 
 @contextmanager
@@ -584,20 +597,11 @@ def knowledge_agent_world(
     spaces = FakeSpaces(readable={"kb-handbook", "kb-finance", "kb-board"}, blocked={"kb-board"})
     documents: dict[str, dict[str, object]] = {}
     deployment = DeploymentSwitch()
-    # Stands in for Flask-SQLAlchemy's request-scoped session, which request teardown closes.
-    bearer_session = scoped_session(session_factory)
 
     def fetch_client_metadata(url: str) -> tuple[int, bytes]:
         return (200, json.dumps(documents[url]).encode()) if url in documents else (404, b"")
 
     policy = KnowledgeAgentAccessPolicy(session_maker=session_factory, spaces=spaces, enabled=lambda: deployment.on)
-    service = KnowledgeAgentAccessService(
-        session_maker=session_factory,
-        bearer_session=bearer_session,
-        redis_client=redis,
-        policy=policy,
-        clock=clock,
-    )
     tokens = GrantStore(spec=KNOWLEDGE_RESOURCE, settings=settings, redis_client=redis, clock=clock)
     clients = ClientRegistry(
         settings=settings,
@@ -607,13 +611,26 @@ def knowledge_agent_world(
         client_id_prefix=DCR_CLIENT_ID_PREFIX,
         clock=clock,
     )
-    grants = KnowledgeAgentGrantConsole(session_maker=session_factory, tokens=tokens, policy=policy, clock=clock)
     knowledge = ProtectedResource(
         spec=KNOWLEDGE_RESOURCE,
         policy=KnowledgeAgentResourcePolicy(policy=policy, session_maker=session_factory),
         tokens=tokens,
     )
     registry = ResourceRegistry([knowledge, *other_resources], default=knowledge)
+    verifier = TokenVerifier(
+        lookup=SQLAlchemyOAuthTokenLookup(session_maker=session_factory, redis_client=redis),
+        resources=registry,
+        ungranted_path=OPENAPI_RESOURCE.path,
+    )
+    service = KnowledgeAgentAccessService(session_maker=session_factory, verifier=verifier, policy=policy, clock=clock)
+    connections = Connections(resources=registry, session_maker=session_factory, clock=clock)
+    grants = KnowledgeAgentGrantConsole(
+        session_maker=session_factory,
+        issuer=PersonalTokenIssuer(resource=knowledge, session_maker=session_factory),
+        connections=connections,
+        policy=policy,
+        clock=clock,
+    )
     authorization = AuthorizationServer(
         settings=settings,
         resources=registry,
@@ -622,25 +639,24 @@ def knowledge_agent_world(
         clients=clients,
         clock=clock,
     )
-    try:
-        yield World(
-            tenant=tenant.id,
-            member=member.id,
-            admin=admin.id,
-            member_account=member,
-            admin_account=admin,
-            service=service,
-            grants=grants,
-            authorization=authorization,
-            registry=registry,
-            sessions=session_factory,
-            redis=redis,
-            spaces=spaces,
-            documents=documents,
-            deployment=deployment,
-        )
-    finally:
-        bearer_session.remove()
+    yield World(
+        tenant=tenant.id,
+        member=member.id,
+        admin=admin.id,
+        member_account=member,
+        admin_account=admin,
+        service=service,
+        grants=grants,
+        connections=connections,
+        verifier=verifier,
+        authorization=authorization,
+        registry=registry,
+        sessions=session_factory,
+        redis=redis,
+        spaces=spaces,
+        documents=documents,
+        deployment=deployment,
+    )
 
 
 def pkce() -> tuple[str, str]:
@@ -765,11 +781,7 @@ INITIALIZE: dict[str, JsonValue] = {
 
 def token_verifier(world: World) -> BearerVerifier:
     """The bearer check every MCP server uses, over the world's database, Redis and resources."""
-    return TokenVerifier(
-        lookup=SQLAlchemyOAuthTokenLookup(session_maker=world.sessions, redis_client=world.redis),
-        resources=world.registry,
-        ungranted_path=OPENAPI_RESOURCE.path,
-    )
+    return world.verifier
 
 
 def _device_token(world: World, token_type: TokenType, *, account_id: str | None, subject_issuer: str) -> str:

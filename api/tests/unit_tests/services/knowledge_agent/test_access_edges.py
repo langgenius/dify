@@ -65,11 +65,6 @@ class InterleavingRedis(FakeRedis):
         return removed
 
 
-@pytest.fixture(autouse=True)
-def _no_bearer_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("libs.oauth_bearer.enforce_bearer_rate_limit", lambda _hash: None)
-
-
 @pytest.fixture
 def redis() -> InterleavingRedis:
     return InterleavingRedis()

@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from sqlalchemy.orm import Session, sessionmaker
+
 from services.authorization_server.contracts import AccessError, AuthorizationUrls, ResourcePolicy, ResourceSpec
 from services.authorization_server.oauth import same_resource
 from services.authorization_server.tokens import GrantStore
@@ -21,6 +23,17 @@ class ProtectedResource:
         if not isinstance(resource, str):
             return False
         return any(same_resource(resource, urls.resource_url(path)) for path in self.spec.paths)
+
+    def store_limits(
+        self, sessions: sessionmaker[Session], *, grant_id: str, tenant_id: str | None, limits: object
+    ) -> None:
+        """Hand a committed grant's limits to the resource; if it cannot store them, end the grant and re-raise."""
+        try:
+            self.policy.on_grant_created(grant_id=grant_id, tenant_id=tenant_id, limits=limits)
+        except Exception:
+            with sessions.begin() as session:
+                self.tokens.revoke_grant(session, grant_id, reason="grant_limits_not_stored")
+            raise
 
 
 class ResourceRegistry:
@@ -51,6 +64,10 @@ class ResourceRegistry:
 
     def by_path(self, path: str) -> ProtectedResource | None:
         return self._by_path.get(path)
+
+    def paths(self) -> tuple[str, ...]:
+        """Every path and alias a stored grant of a registered resource may carry."""
+        return tuple(self._by_path)
 
     def enabled(self) -> list[ProtectedResource]:
         """The resources this deployment offers, in the order they were registered."""

@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any
 
 import sqlalchemy as sa
@@ -11,17 +10,21 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from models.account import Account
 from models.knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
-from models.oauth import OAuthClient, OAuthGrant
-from services.authorization_server.contracts import AccessError, AuthorizationUrls, Clock, aware
-from services.authorization_server.tokens import GrantStore
+from models.oauth import OAuthGrant
+from services.authorization_server.contracts import (
+    AccessError,
+    AuthorizationUrls,
+    Clock,
+    Connection,
+    ConnectionDirectory,
+    ConsentSection,
+    GrantIssuer,
+    aware,
+)
 from services.knowledge_agent.contracts import is_workspace_admin
 from services.knowledge_agent.oauth import PERSONAL_TOKEN_DEFAULT_DAYS, PERSONAL_TOKEN_MAX_DAYS
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE, add_grant_spaces
-
-TOKEN_HINT_LENGTH = 4
-# The shared bearer table requires an expiry; a personal token that never expires gets this one.
-_NEVER_EXPIRES = datetime(2999, 12, 31, tzinfo=UTC)
 
 
 class KnowledgeAgentGrantConsole:
@@ -31,23 +34,20 @@ class KnowledgeAgentGrantConsole:
         self,
         *,
         session_maker: sessionmaker[Session],
-        tokens: GrantStore,
+        issuer: GrantIssuer,
+        connections: ConnectionDirectory,
         policy: KnowledgeAgentAccessPolicy,
         clock: Clock,
     ) -> None:
         self._sessions = session_maker
-        self._tokens = tokens
+        self._issuer = issuer
+        self._connections = connections
         self._policy = policy
         self._now = clock
 
     def list_mine(self, *, account_id: str, tenant_id: str, urls: AuthorizationUrls) -> dict[str, Any]:
         """The member's live connections in this workspace, the MCP URL and the switches that apply."""
-        with self._sessions() as session:
-            grants = self._grant_views(
-                session,
-                (OAuthGrant.account_id == account_id, OAuthGrant.tenant_id == tenant_id),
-                with_account=False,
-            )
+        grants = self._views(self._mine(account_id=account_id, tenant_id=tenant_id))
         return {
             "available": self._policy.deployment_enabled(),
             "agent_access_enabled": self._policy.workspace_enabled(tenant_id),
@@ -76,24 +76,18 @@ class KnowledgeAgentGrantConsole:
         space_ids = self._policy.check_knowledge_bases(
             account_id=account_id, tenant_id=tenant_id, raw=body.get("knowledge_base_ids")
         )
-        expires_at = None if days is None else self._now() + timedelta(days=days)
-        with self._sessions.begin() as session:
-            grant = self._tokens.create_grant(
-                session,
-                account_id=account_id,
-                tenant_id=tenant_id,
-                kind="personal",
-                name=name,
-                scopes=[KNOWLEDGE_RESOURCE.default_scope],
-                client_ref=None,
-                expires_at=expires_at,
-            )
-            add_grant_spaces(session, grant_id=grant.id, tenant_id=tenant_id, space_ids=space_ids)
-            # The bearer row needs a date; the grant, which is what gets checked, carries "never".
-            token = self._tokens.upsert_bearer(session, grant, expires_at or _NEVER_EXPIRES)
-            grant.token_hint = token[-TOKEN_HINT_LENGTH:]
-            grant_id = grant.id
-        return {"grant": self._live_view(grant_id), "token": token}
+        issued = self._issuer.issue_personal_token(
+            account_id=account_id,
+            tenant_id=tenant_id,
+            name=name,
+            scopes=[KNOWLEDGE_RESOURCE.default_scope],
+            expires_at=None if days is None else self._now() + timedelta(days=days),
+            limits={ConsentSection.KNOWLEDGE_BASES: space_ids},
+        )
+        return {
+            "grant": self._live_view(account_id=account_id, tenant_id=tenant_id, grant_id=issued.grant_id),
+            "token": issued.token,
+        }
 
     def update_grant(self, *, account_id: str, tenant_id: str, grant_id: str, body: dict[str, Any]) -> dict[str, Any]:
         """Replace the knowledge bases of the member's own live connection.
@@ -117,23 +111,27 @@ class KnowledgeAgentGrantConsole:
                 .execution_options(synchronize_session=False)
             )
             add_grant_spaces(session, grant_id=grant.id, tenant_id=tenant_id, space_ids=space_ids)
-        return self._live_view(grant_id)
+        return self._live_view(account_id=account_id, tenant_id=tenant_id, grant_id=grant_id)
 
     def revoke_grant(self, *, account_id: str, tenant_id: str, role: str | None, grant_id: str) -> None:
         """Disconnect a connection: the owner's own, or any member's for a workspace admin."""
-        with self._sessions.begin() as session:
-            grant = self._find_grant(session, tenant_id=tenant_id, grant_id=grant_id)
-            if grant.account_id != account_id and not is_workspace_admin(role):
-                raise AccessError(403, "permission_denied", "Only the owner or a workspace admin can disconnect this")
-            self._tokens.revoke_grant(session, grant.id, reason="disconnected")
+        with self._sessions() as session:
+            owner_id = self._find_grant(session, tenant_id=tenant_id, grant_id=grant_id).account_id
+        if owner_id != account_id and not is_workspace_admin(role):
+            raise AccessError(403, "permission_denied", "Only the owner or a workspace admin can disconnect this")
+        self._connections.revoke_connection(account_id=owner_id, grant_id=grant_id)
 
     def workspace_settings(self, *, tenant_id: str, role: str | None) -> dict[str, Any]:
         """The workspace switch and every member's live connections (workspace admins only)."""
         if not is_workspace_admin(role):
             raise AccessError(403, "permission_denied", "Only workspace admins can do this")
-        with self._sessions() as session:
-            grants = self._grant_views(session, (OAuthGrant.tenant_id == tenant_id,), with_account=True)
-        return {"agent_access_enabled": self._policy.workspace_enabled(tenant_id), "grants": grants}
+        connections = self._connections.list_workspace_connections(
+            tenant_id=tenant_id, resource_path=KNOWLEDGE_RESOURCE.path
+        )
+        return {
+            "agent_access_enabled": self._policy.workspace_enabled(tenant_id),
+            "grants": self._with_accounts(connections, self._views(connections)),
+        }
 
     def update_workspace_settings(
         self, *, account_id: str, tenant_id: str, role: str | None, body: dict[str, Any]
@@ -181,82 +179,62 @@ class KnowledgeAgentGrantConsole:
             raise _grant_not_found()
         return grant
 
-    def _live_view(self, grant_id: str) -> dict[str, Any]:
-        """The view of one connection, or not-found if it was revoked or expired in the meantime."""
-        with self._sessions() as session:
-            views = self._grant_views(session, (OAuthGrant.id == grant_id,), with_account=False)
-        if not views:
-            raise _grant_not_found()
-        return views[0]
-
-    def _grant_views(self, session: Session, where: Iterable[Any], *, with_account: bool) -> list[dict[str, Any]]:
-        now = self._now()
-        grants = session.scalars(
-            sa.select(OAuthGrant)
-            .where(
-                *where,
-                OAuthGrant.resource.in_(KNOWLEDGE_RESOURCE.paths),
-                OAuthGrant.revoked_at.is_(None),
-                sa.or_(OAuthGrant.expires_at.is_(None), OAuthGrant.expires_at > now),
-            )
-            .order_by(OAuthGrant.created_at.desc(), OAuthGrant.id.desc())
-            .limit(500)
-        ).all()
-        if not grants:
-            return []
-        ids = [grant.id for grant in grants]
-        spaces: dict[str, list[str]] = {}
-        for grant_id, space_id in session.execute(
-            sa.select(KnowledgeAgentGrantSpace.grant_id, KnowledgeAgentGrantSpace.control_space_id).where(
-                KnowledgeAgentGrantSpace.grant_id.in_(ids)
-            )
-        ):
-            spaces.setdefault(grant_id, []).append(space_id)
-        clients = dict(
-            session.execute(
-                sa.select(OAuthClient.id, OAuthClient.name).where(
-                    OAuthClient.id.in_([grant.client_ref for grant in grants if grant.client_ref])
-                )
-            )
-            .tuples()
-            .all()
+    def _mine(self, *, account_id: str, tenant_id: str) -> tuple[Connection, ...]:
+        """The member's live knowledge connections in this workspace, newest first."""
+        return tuple(
+            connection
+            for connection in self._connections.list_connections(account_id=account_id)
+            if connection.resource_path in KNOWLEDGE_RESOURCE.paths and connection.tenant_id == tenant_id
         )
-        accounts: dict[str, tuple[str, str]] = {}
-        if with_account:
+
+    def _live_view(self, *, account_id: str, tenant_id: str, grant_id: str) -> dict[str, Any]:
+        """The view of one connection, or not-found if it was revoked or expired in the meantime."""
+        found = tuple(c for c in self._mine(account_id=account_id, tenant_id=tenant_id) if c.grant_id == grant_id)
+        if not found:
+            raise _grant_not_found()
+        return self._views(found)[0]
+
+    def _views(self, connections: tuple[Connection, ...]) -> list[dict[str, Any]]:
+        """Each connection as the Console shows it, with the knowledge bases chosen for it."""
+        spaces: dict[str, list[str]] = {}
+        with self._sessions() as session:
+            for grant_id, space_id in session.execute(
+                sa.select(KnowledgeAgentGrantSpace.grant_id, KnowledgeAgentGrantSpace.control_space_id).where(
+                    KnowledgeAgentGrantSpace.grant_id.in_([connection.grant_id for connection in connections])
+                )
+            ):
+                spaces.setdefault(grant_id, []).append(space_id)
+        return [
+            {
+                "id": connection.grant_id,
+                "kind": connection.kind,
+                "name": connection.name,
+                "client_name": connection.client_name,
+                "scopes": list(connection.scopes),
+                "knowledge_base_ids": spaces.get(connection.grant_id, []),
+                "created_at": connection.created_at,
+                "expires_at": connection.expires_at,
+                "token_hint": connection.token_hint,
+                "last_used_at": connection.last_used_at,
+            }
+            for connection in connections
+        ]
+
+    def _with_accounts(self, connections: tuple[Connection, ...], views: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The admin view: each connection also names the member it belongs to."""
+        with self._sessions() as session:
             accounts = {
                 row.id: (row.name, row.email)
                 for row in session.execute(
                     sa.select(Account.id, Account.name, Account.email).where(
-                        Account.id.in_({grant.account_id for grant in grants})
+                        Account.id.in_({connection.account_id for connection in connections})
                     )
                 )
             }
-        return [
-            {
-                "id": grant.id,
-                "kind": grant.kind,
-                "name": grant.name,
-                "client_name": clients.get(grant.client_ref) if grant.client_ref else None,
-                "scopes": grant.scope.split(),
-                "knowledge_base_ids": spaces.get(grant.id, []),
-                "created_at": aware(grant.created_at),
-                "expires_at": aware(grant.expires_at),
-                "token_hint": grant.token_hint,
-                "last_used_at": aware(grant.last_used_at),
-                **(
-                    {
-                        "account": {
-                            "id": grant.account_id,
-                            "name": accounts.get(grant.account_id, ("", ""))[0],
-                            "email": accounts.get(grant.account_id, ("", ""))[1],
-                        }
-                    }
-                    if with_account
-                    else {}
-                ),
-            }
-            for grant in grants
-        ]
+        for connection, view in zip(connections, views, strict=True):
+            name, email = accounts.get(connection.account_id, ("", ""))
+            view["account"] = {"id": connection.account_id, "name": name, "email": email}
+        return views
 
 
 def _grant_not_found() -> AccessError:

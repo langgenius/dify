@@ -1,29 +1,27 @@
 """Bearer authentication for the knowledge MCP endpoint.
 
-Only this endpoint resolves bearers bound to an OAuth grant. A resolved bearer is not enough: the
+The shared verifier admits only a bearer whose grant is for this server. That is not enough: the
 connection, the member, the deployment switch and the workspace switch are all re-checked on every
 request, and so is the bearer itself.
 
 The re-check costs two statements per request (one join, then the connection's knowledge bases)
-on top of the resolver's own lookup. None of it is cached: revocation, membership and switch
+on top of the verifier's own lookup. None of it is cached: revocation, membership and switch
 changes take effect on the next request.
 """
 
 from __future__ import annotations
 
 import secrets
-from collections.abc import Callable
 from datetime import timedelta
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
-from constants.oauth_bearer import TokenType
-from libs.oauth_bearer import BearerAuthenticator, InvalidBearerError, OAuthAccessTokenResolver
+from libs.rate_limit import enforce_bearer_rate_limit
 from models.account import Account, AccountStatus, TenantAccountJoin
 from models.knowledge_agent import KnowledgeAgentGrantSpace, KnowledgeAgentWorkspaceSetting
 from models.oauth import OAuthAccessToken, OAuthClient, OAuthGrant
-from services.authorization_server.contracts import AuthorizationRedis, Clock, aware, sha256_hex
+from services.authorization_server.contracts import BearerVerifier, Clock, InvalidToken, aware, sha256_hex
 from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
@@ -38,27 +36,22 @@ class KnowledgeAgentBearerAuthentication:
         self,
         *,
         session_maker: sessionmaker[Session],
-        bearer_session: Callable[[], Session],
-        redis_client: AuthorizationRedis,
+        verifier: BearerVerifier,
         policy: KnowledgeAgentAccessPolicy,
         clock: Clock,
     ) -> None:
         self._sessions = session_maker
+        self._verifier = verifier
         self._policy = policy
         self._now = clock
-        # The shared bearer resolver neither closes nor scopes its session: like the OpenAPI
-        # authenticator, it gets the request-scoped session, which request teardown closes.
-        resolver = OAuthAccessTokenResolver(bearer_session, redis_client)
-        self._authenticator = BearerAuthenticator(
-            {TokenType.OAUTH_ACCOUNT: resolver.for_token_type(TokenType.OAUTH_ACCOUNT, grant_bound=True)}
-        )
 
     def authenticate(self, token: str) -> KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure:
-        """Resolve the bearer and re-check its connection; also records the connection's last use."""
+        """Verify the bearer and re-check its connection; also records the connection's last use."""
         invalid = KnowledgeAgentAuthFailure(401, "invalid_token")
+        enforce_bearer_rate_limit(sha256_hex(token))
         try:
-            context = self._authenticator.authenticate(token)
-        except InvalidBearerError:
+            bearer = self._verifier.verify(token, resource=KNOWLEDGE_RESOURCE.path)
+        except InvalidToken:
             return invalid
         now = self._now()
         with self._sessions.begin() as session:
@@ -88,7 +81,7 @@ class KnowledgeAgentBearerAuthentication:
                     KnowledgeAgentWorkspaceSetting.tenant_id == OAuthGrant.tenant_id,
                 )
                 .outerjoin(OAuthClient, OAuthClient.id == OAuthGrant.client_ref)
-                .where(OAuthAccessToken.id == str(context.token_id), OAuthGrant.resource.in_(KNOWLEDGE_RESOURCE.paths))
+                .where(OAuthAccessToken.id == bearer.token_id)
                 .limit(1)
             ).first()
             if found is None:
@@ -126,7 +119,7 @@ class KnowledgeAgentBearerAuthentication:
                 account_id=grant.account_id,
                 tenant_id=grant.tenant_id,
                 grant_id=grant.id,
-                token_id=str(context.token_id),
+                token_id=bearer.token_id,
                 kind=grant.kind,
                 client_name=client_name,
                 control_space_ids=space_ids,

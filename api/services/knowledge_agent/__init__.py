@@ -12,9 +12,6 @@ from urllib.parse import urlsplit
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.db.session_factory import session_factory
-from extensions.ext_database import db
-from extensions.ext_redis import redis_client
 from services.authorization_server.contracts import is_loopback_url
 from services.knowledge_agent.access_service import KnowledgeAgentAccessService
 from services.knowledge_agent.contracts import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
@@ -28,18 +25,6 @@ def knowledge_agent_policy(session_maker: sessionmaker[Session]) -> KnowledgeAge
         session_maker=session_maker,
         spaces=SQLKnowledgeAgentSpacePort(session_maker),
         enabled=lambda: bool(dify_config.KNOWLEDGE_AGENT_ACCESS_ENABLED),
-    )
-
-
-def knowledge_agent_access_service() -> KnowledgeAgentAccessService:
-    """The service wired to this process: database sessions and Redis."""
-    session_maker = session_factory.get_session_maker()
-    return KnowledgeAgentAccessService(
-        session_maker=session_maker,
-        # The request-scoped session (as the OpenAPI authenticator uses); request teardown closes it.
-        bearer_session=lambda: db.session(),
-        redis_client=redis_client,
-        policy=knowledge_agent_policy(session_maker),
     )
 
 
@@ -68,7 +53,6 @@ __all__ = [
     "KnowledgeAgentAccessService",
     "KnowledgeAgentAuthFailure",
     "KnowledgeAgentPrincipal",
-    "knowledge_agent_access_service",
     "knowledge_agent_origin_allowed",
     "knowledge_agent_policy",
 ]

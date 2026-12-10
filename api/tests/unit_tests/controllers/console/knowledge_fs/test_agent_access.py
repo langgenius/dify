@@ -21,16 +21,11 @@ from enums.account import TenantAccountRole
 from libs.exception import RelayedHTTPError
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
-from services.authorization_server.contracts import AccessError, utcnow
-from services.authorization_server.tokens import GrantStore
+from services.authorization_server.contracts import AccessError
 from services.knowledge_agent.access_service import KnowledgeAgentPrincipal
-from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
-from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
-from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections, KnowledgeAgentConsent
 from tests.helpers.unit.knowledge_agent import (
     CALLBACK,
-    SETTINGS,
     URLS,
     World,
     console_account,
@@ -68,14 +63,8 @@ class _Services:
 
 def _knowledge_fs(world: World) -> _KnowledgeFS:
     """The console use cases over the same records, Redis and spaces as the world's MCP service."""
-    policy = KnowledgeAgentAccessPolicy(
-        session_maker=world.sessions, spaces=world.spaces, enabled=lambda: world.deployment.on
-    )
-    tokens = GrantStore(spec=KNOWLEDGE_RESOURCE, settings=SETTINGS, redis_client=world.redis, clock=utcnow)
     return _KnowledgeFS(
-        agent_connections=KnowledgeAgentConnections(
-            grants=KnowledgeAgentGrantConsole(session_maker=world.sessions, tokens=tokens, policy=policy, clock=utcnow)
-        ),
+        agent_connections=KnowledgeAgentConnections(grants=world.grants),
         agent_consent=KnowledgeAgentConsent(server=world.authorization),
     )
 
@@ -100,7 +89,7 @@ class SignedIn:
 
 @pytest.fixture
 def signed_in(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> Iterator[SignedIn]:
-    monkeypatch.setattr("libs.oauth_bearer.enforce_bearer_rate_limit", lambda _hash: None)
+    monkeypatch.setattr("services.knowledge_agent.authentication.enforce_bearer_rate_limit", lambda _hash: None)
     monkeypatch.setattr(request_checks, "get_knowledge_fs_features", lambda: knowledge_fs_features(enabled=True))
     with knowledge_agent_world(sqlite_session_factory) as world:
         session = SignedIn(world)

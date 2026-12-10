@@ -4,7 +4,6 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
 from repositories.knowledge_fs.staged_upload_repository import SQLAlchemyStagedUploadRepository
@@ -12,13 +11,11 @@ from repositories.sqlalchemy_knowledge_fs_capability_issuance_auditor import (
     SQLAlchemyKnowledgeFSCapabilityIssuanceAuditor,
 )
 from services.authorization_server.contracts import utcnow
-from services.authorization_server.tokens import GrantStore
 from services.feature_service import FeatureService
 from services.file_scan import FileScanService
 from services.file_service import UploadFileCreator
 from services.knowledge_agent import knowledge_agent_policy
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
-from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
 from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections, KnowledgeAgentConsent
 from services.knowledge_fs.agent_access.contracts import AgentConnections, AgentConsent
 from services.knowledge_fs.app_bindings.adapters import ManagedAppBindings
@@ -83,7 +80,7 @@ from services.knowledge_fs.uploads.adapters import (
 )
 from services.knowledge_fs.uploads.application import UploadsService
 from services.knowledge_fs_capability import create_configured_knowledge_fs_capability_issuer
-from services.mcp_authorization import authorization_server_settings, build_authorization_server
+from services.mcp_authorization import build_authorization_server, build_connections, knowledge_token_issuer
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,12 +132,8 @@ def build_knowledge_fs_services(
         agent_connections=KnowledgeAgentConnections(
             grants=KnowledgeAgentGrantConsole(
                 session_maker=database_client,
-                tokens=GrantStore(
-                    spec=KNOWLEDGE_RESOURCE,
-                    settings=authorization_server_settings(),
-                    redis_client=redis_client,
-                    clock=utcnow,
-                ),
+                issuer=knowledge_token_issuer(database_client),
+                connections=build_connections(database_client),
                 policy=knowledge_agent_policy(database_client),
                 clock=utcnow,
             )

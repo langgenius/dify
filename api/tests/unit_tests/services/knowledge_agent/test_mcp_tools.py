@@ -210,7 +210,7 @@ def test_initialize_keeps_a_supported_version_and_otherwise_offers_the_latest(
     assert reply["result"] == {
         "protocolVersion": negotiated,
         "capabilities": {"tools": {"listChanged": False}},
-        "serverInfo": {"name": "dify-knowledge", "title": "Dify Agent Knowledge Base", "version": "1.0.0"},
+        "serverInfo": {"name": "dify-knowledge", "title": "Dify Knowledge", "version": "1.0.0"},
         "instructions": INSTRUCTIONS,
     }
     assert harness.events == []

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import replace
 
 from constants.oauth_bearer import TokenType
@@ -15,6 +16,8 @@ from services.authorization_server.contracts import (
     sha256_hex,
 )
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
+
+logger = logging.getLogger(__name__)
 
 # The token types whose rows live in ``oauth_access_tokens``.
 _STORED_TOKEN_TYPES = frozenset({TokenType.OAUTH_ACCOUNT, TokenType.OAUTH_EXTERNAL_SSO})
@@ -63,12 +66,19 @@ def _stored_token_type(token: str) -> TokenType:
 
 def _issued_as(stored: StoredToken, token_type: TokenType) -> bool:
     """Whether the row is one the token's type issues: its prefix and its account binding agree."""
-    if (stored.account_id is not None) != token_type.subject.bound_to_account:
-        return False
+    bound = (stored.account_id is not None) == token_type.subject.bound_to_account
     # A cache entry does not hold the prefix; the token's hash, which found the entry, includes it.
     if stored.prefix is None:
-        return True
-    return stored.prefix in token_type.prefixes
+        return bound
+    matches = bound and stored.prefix in token_type.prefixes
+    if not matches:
+        # The hash of the whole token found this row, so a mismatch means a corrupted row.
+        logger.error(
+            "internal_state_invariant: account_id/prefix mismatch token_id=%s prefix=%s",
+            stored.token_id,
+            stored.prefix,
+        )
+    return matches
 
 
 def _verified(stored: StoredToken, token_type: TokenType) -> VerifiedBearer:

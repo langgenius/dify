@@ -6,7 +6,7 @@ Nothing here touches the database or Redis, so a resource's own contracts can im
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -36,6 +36,13 @@ class Reach(StrEnum):
     def grant_tenant_id(self, workspace_id: str) -> str | None:
         """The grant's ``tenant_id`` when consent was given in ``workspace_id``; None means every workspace."""
         return None if self is Reach.ALL else workspace_id
+
+
+class GrantKind(StrEnum):
+    """How a connection was made: an OAuth sign-in, or a personal token minted in the Console."""
+
+    OAUTH = "oauth"
+    PERSONAL = "personal"
 
 
 class ConsentSection(StrEnum):
@@ -247,6 +254,76 @@ class StoredToken:
 class TokenLookup(Protocol):
     def find_live(self, token_hash: str) -> StoredToken | None:
         """The live row stored under ``token_hash``; None when there is none or its grant has ended."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class IssuedToken:
+    """A new personal token: shown to its owner once, then only its grant remains to refer to."""
+
+    grant_id: str
+    token: str
+
+
+class GrantIssuer(Protocol):
+    def issue_personal_token(
+        self,
+        *,
+        account_id: str,
+        tenant_id: str,
+        name: str,
+        scopes: Sequence[str],
+        expires_at: datetime | None,
+        limits: object,
+    ) -> IssuedToken:
+        """Mint a token on a new personal grant; ``expires_at`` None means never.
+
+        ``limits`` reach the resource's ``on_grant_created`` as a sign-in's consent answers do.
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Connection:
+    """One live grant of an account, on one MCP server."""
+
+    grant_id: str
+    # The server's own path, whichever of its paths the grant was stored under.
+    resource_path: str
+    resource_name: str
+    kind: GrantKind
+    name: str
+    # None for a personal token, or when the client's registration is gone.
+    client_name: str | None
+    account_id: str
+    # None means every workspace.
+    tenant_id: str | None
+    scopes: tuple[str, ...]
+    created_at: datetime
+    # None means no expiry.
+    expires_at: datetime | None
+    # None means never used.
+    last_used_at: datetime | None
+    # None for an OAuth connection, whose tokens are never shown.
+    token_hint: str | None
+
+
+class ConnectionDirectory(Protocol):
+    """An account's live connections across every server, and the one way to end one."""
+
+    def list_connections(self, *, account_id: str) -> tuple[Connection, ...]:
+        """The account's live connections, newest first."""
+        ...
+
+    def list_workspace_connections(self, *, tenant_id: str, resource_path: str) -> tuple[Connection, ...]:
+        """Every member's live connections to one server in one workspace, newest first."""
+        ...
+
+    def revoke_connection(self, *, account_id: str, grant_id: str) -> None:
+        """End a connection of ``account_id`` and every token under it, or raise ``AccessError`` 404.
+
+        A connection already revoked, or another account's, is not found; an expired one can still be ended.
+        """
         ...
 
 

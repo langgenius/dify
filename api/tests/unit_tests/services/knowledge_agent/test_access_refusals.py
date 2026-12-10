@@ -29,12 +29,14 @@ from tests.helpers.unit.knowledge_agent import (
     MCP_URL,
     SETTINGS,
     URLS,
+    DeploymentSwitch,
     FakeRedis,
     World,
     authorize,
     code_form,
     exchange,
     knowledge_agent_world,
+    openapi_server,
     pkce,
     register,
 )
@@ -80,19 +82,23 @@ class MovableClock:
         self.now += by
 
 
-@pytest.fixture(autouse=True)
-def _no_bearer_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("libs.oauth_bearer.enforce_bearer_rate_limit", lambda _hash: None)
-
-
 @pytest.fixture
 def clock() -> MovableClock:
     return MovableClock()
 
 
 @pytest.fixture
-def world(sqlite_session_factory: sessionmaker[Session], clock: MovableClock) -> Iterator[World]:
-    with knowledge_agent_world(sqlite_session_factory, clock=clock) as built:
+def openapi() -> DeploymentSwitch:
+    return DeploymentSwitch()
+
+
+@pytest.fixture
+def world(
+    sqlite_session_factory: sessionmaker[Session], clock: MovableClock, openapi: DeploymentSwitch
+) -> Iterator[World]:
+    redis = FakeRedis()
+    server = openapi_server(redis, switch=openapi, clock=clock)
+    with knowledge_agent_world(sqlite_session_factory, redis, clock=clock, other_resources=[server]) as built:
         yield built
 
 
@@ -566,10 +572,13 @@ def test_a_choice_names_the_bases_that_are_unavailable_and_repeats_are_chosen_on
     assert sorted(created["grant"]["knowledge_base_ids"]) == ["kb-finance", "kb-handbook"]
 
 
-def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_get_a_404(world: World) -> None:
+def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_get_a_404(
+    world: World, openapi: DeploymentSwitch
+) -> None:
     client_id = register(world)
     token = _personal_token(world)["token"]
     world.deployment.on = False
+    openapi.on = False
 
     unavailable = _refused_token(world)
     assert (unavailable.status, unavailable.code) == (404, "agent_access_unavailable")
@@ -593,6 +602,7 @@ def test_with_the_deployment_switch_off_nothing_can_be_created_and_bearers_get_a
     assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
 
     world.deployment.on = True
+    openapi.on = True
     world.authorization.require_enabled()
     assert isinstance(world.service.authenticate(token), KnowledgeAgentPrincipal)
 
@@ -688,6 +698,20 @@ def test_a_connection_ended_just_after_its_bases_were_changed_reads_as_not_found
 
 
 # -- Bearers -----------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("token_of", ["knowledge_dfok", "knowledge_dfoa"])
+def test_a_live_knowledge_token_of_either_prefix_authenticates(
+    world: World, tokens: dict[str, str], token_of: str
+) -> None:
+    assert isinstance(world.service.authenticate(tokens[token_of]), KnowledgeAgentPrincipal)
+
+
+@pytest.mark.parametrize("token_of", ["openapi_dfoa", "device_dfoa", "personal_dpat"])
+def test_a_token_of_another_server_is_401_on_knowledge(world: World, tokens: dict[str, str], token_of: str) -> None:
+    refused = world.service.authenticate(tokens[token_of])
+    assert isinstance(refused, KnowledgeAgentAuthFailure)
+    assert refused.status == 401
 
 
 def test_a_bearer_whose_row_is_gone_is_refused_even_while_it_is_still_cached(world: World) -> None:

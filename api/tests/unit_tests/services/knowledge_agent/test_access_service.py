@@ -31,11 +31,6 @@ from tests.helpers.unit.knowledge_agent import pkce as _pkce
 from tests.helpers.unit.knowledge_agent import register as _register
 
 
-@pytest.fixture(autouse=True)
-def _no_bearer_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("libs.oauth_bearer.enforce_bearer_rate_limit", lambda _hash: None)
-
-
 @pytest.fixture
 def world(sqlite_session_factory: sessionmaker[Session]) -> Iterator[World]:
     with knowledge_agent_world(sqlite_session_factory) as built:

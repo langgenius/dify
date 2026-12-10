@@ -32,6 +32,7 @@ from services.authorization_server.contracts import (
     AuthorizationRedis,
     AuthorizationServerSettings,
     Clock,
+    GrantKind,
     ResourceSpec,
     sha256_hex,
 )
@@ -81,7 +82,7 @@ class GrantStore:
         *,
         account_id: str,
         tenant_id: str | None,
-        kind: str,
+        kind: GrantKind,
         name: str,
         scopes: list[str],
         client_ref: str | None,

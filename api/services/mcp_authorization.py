@@ -18,6 +18,7 @@ Production deployments should set both variables.
 from __future__ import annotations
 
 from datetime import timedelta
+from functools import cache
 
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -28,16 +29,19 @@ from extensions.ext_redis import redis_client
 from repositories.oauth_token_repository import SQLAlchemyOAuthTokenLookup
 from services.authorization_server.authorization import AuthorizationServer
 from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES, ClientRegistry
+from services.authorization_server.connections import Connections, PersonalTokenIssuer
 from services.authorization_server.contracts import (
     AuthorizationServerSettings,
     AuthorizationUrls,
     BearerVerifier,
+    ConnectionDirectory,
+    GrantIssuer,
     utcnow,
 )
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
 from services.authorization_server.tokens import GrantStore
 from services.authorization_server.verify import TokenVerifier
-from services.knowledge_agent import knowledge_agent_policy
+from services.knowledge_agent import KnowledgeAgentAccessService, knowledge_agent_policy
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE, KnowledgeAgentResourcePolicy
 from services.openapi_resource.profile import OPENAPI_RESOURCE, OpenApiResourcePolicy
 
@@ -81,15 +85,22 @@ def openapi_mcp_enabled() -> bool:
     return bool(dify_config.OPENAPI_ENABLED and dify_config.ENABLE_OAUTH_BEARER and dify_config.OPENAPI_MCP_ENABLED)
 
 
-def build_resource_registry(
+def knowledge_server(
     session_maker: sessionmaker[Session], *, settings: AuthorizationServerSettings
-) -> ResourceRegistry:
-    """Every MCP server that offers OAuth sign-in; this is where one is registered."""
-    knowledge = ProtectedResource(
+) -> ProtectedResource:
+    """The knowledge MCP server as the authorization server sees it."""
+    return ProtectedResource(
         spec=KNOWLEDGE_RESOURCE,
         policy=KnowledgeAgentResourcePolicy(policy=knowledge_agent_policy(session_maker), session_maker=session_maker),
         tokens=GrantStore(spec=KNOWLEDGE_RESOURCE, settings=settings, redis_client=redis_client, clock=utcnow),
     )
+
+
+def build_resource_registry(
+    session_maker: sessionmaker[Session], *, settings: AuthorizationServerSettings
+) -> ResourceRegistry:
+    """Every MCP server that offers OAuth sign-in; this is where one is registered."""
+    knowledge = knowledge_server(session_maker, settings=settings)
     openapi = ProtectedResource(
         spec=OPENAPI_RESOURCE,
         policy=OpenApiResourcePolicy(enabled=openapi_mcp_enabled),
@@ -123,13 +134,46 @@ def mcp_authorization_server() -> AuthorizationServer:
     return build_authorization_server(session_factory.get_session_maker())
 
 
+@cache
 def bearer_verifier() -> BearerVerifier:
-    """The bearer check of every MCP server and openapi; a token with no grant works only on openapi."""
+    """The bearer check of every MCP server and openapi, built once per process.
+
+    A token with no grant works only on openapi.
+    """
     session_maker = session_factory.get_session_maker()
     return TokenVerifier(
         lookup=SQLAlchemyOAuthTokenLookup(session_maker=session_maker, redis_client=redis_client),
         resources=build_resource_registry(session_maker, settings=authorization_server_settings()),
         ungranted_path=OPENAPI_RESOURCE.path,
+    )
+
+
+def knowledge_agent_access_service() -> KnowledgeAgentAccessService:
+    """The knowledge MCP server's access checks over this process's database sessions."""
+    session_maker = session_factory.get_session_maker()
+    return KnowledgeAgentAccessService(
+        session_maker=session_maker, verifier=bearer_verifier(), policy=knowledge_agent_policy(session_maker)
+    )
+
+
+def build_connections(session_maker: sessionmaker[Session]) -> ConnectionDirectory:
+    """Every account's connections across the registered MCP servers."""
+    return Connections(
+        resources=build_resource_registry(session_maker, settings=authorization_server_settings()),
+        session_maker=session_maker,
+    )
+
+
+def connections() -> ConnectionDirectory:
+    """The connection directory over this process's database sessions."""
+    return build_connections(session_factory.get_session_maker())
+
+
+def knowledge_token_issuer(session_maker: sessionmaker[Session]) -> GrantIssuer:
+    """Mints the knowledge server's personal tokens."""
+    return PersonalTokenIssuer(
+        resource=knowledge_server(session_maker, settings=authorization_server_settings()),
+        session_maker=session_maker,
     )
 
 
