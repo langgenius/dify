@@ -2,12 +2,12 @@ import base64
 import json
 import logging
 import types
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from importlib.metadata import EntryPoint, EntryPoints
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Protocol
-from unittest.mock import MagicMock, create_autospec, patch
+from typing import TYPE_CHECKING
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
@@ -24,34 +24,6 @@ from models.model import UploadFile
 
 if TYPE_CHECKING:
     from core.rag.datasource.vdb.vector_factory import Vector
-
-
-class _MultimodalEmbeddings:
-    def __init__(self) -> None:
-        self.calls: list[tuple[dict[str, object], ...]] = []
-
-    def embed_multimodal_documents(self, documents: list[dict[str, object]]) -> list[list[float]]:
-        self.calls.append(tuple(documents))
-        return [[0.1] for _ in documents]
-
-
-class _RecordingMultimodalProcessor:
-    def __init__(self) -> None:
-        self.create_calls: list[tuple[Document, ...]] = []
-        self.existing_ids: set[str] = set()
-        self.existence_checks: list[str] = []
-
-    def text_exists(self, doc_id: str) -> bool:
-        self.existence_checks.append(doc_id)
-        return doc_id in self.existing_ids
-
-    def create(self, *, texts: Sequence[Document], embeddings: Sequence[Sequence[float]]) -> None:
-        assert len(texts) == len(embeddings)
-        ids = {str(document.metadata["doc_id"]) for document in texts}
-        if ids & self.existing_ids:
-            raise RuntimeError("duplicate primary key")
-        self.existing_ids.update(ids)
-        self.create_calls.append(tuple(texts))
 
 
 class _InMemoryVector(BaseVector):
@@ -129,23 +101,6 @@ class _LengthEmbeddings(Embeddings):
     def embed_multimodal_query(self, multimodel_document: dict[str, object]) -> list[float]:
         self.multimodal_queries.append(multimodel_document)
         return [float(len(str(multimodel_document["content"])))]
-
-
-class _VectorWithEmbeddings(Protocol):
-    _embeddings: Embeddings
-
-
-def _processor_port(processor: _RecordingMultimodalProcessor) -> BaseVector:
-    processor_port = create_autospec(BaseVector, instance=True, spec_set=True)
-    processor_port.text_exists.side_effect = processor.text_exists
-    processor_port.create.side_effect = processor.create
-    return processor_port
-
-
-def _install_multimodal_embeddings(vector: _VectorWithEmbeddings, embeddings: _MultimodalEmbeddings) -> None:
-    embeddings_port = create_autospec(Embeddings, instance=True, spec_set=True)
-    embeddings_port.embed_multimodal_documents.side_effect = embeddings.embed_multimodal_documents
-    vector._embeddings = embeddings_port
 
 
 class _Unset:
@@ -656,14 +611,14 @@ def test_create_multimodal_keeps_completed_batches_before_later_local_failure(
             raise OSError("second batch local read failed")
         return b"abc"
 
-    embeddings = _MultimodalEmbeddings()
-    processor = _RecordingMultimodalProcessor()
+    embeddings = _LengthEmbeddings()
+    backend = _InMemoryVector()
     vector = _vector_with_processor(
         vector_factory_module,
-        _processor_port(processor),
+        backend,
         dataset=Dataset(tenant_id=tenant_id, name="dataset", created_by=creator_id),
+        embeddings=embeddings,
     )
-    _install_multimodal_embeddings(vector, embeddings)
     monkeypatch.setattr(vector_factory_module.storage, "load_once", load_until_second_batch)
     with pytest.raises(OSError, match="second batch local read failed"):
         vector.create_multimodal(
@@ -671,10 +626,8 @@ def test_create_multimodal_keeps_completed_batches_before_later_local_failure(
             upload_file_keys={file_id: upload.key for file_id, upload in uploads.items()},
         )
 
-    assert len(processor.create_calls) == 1
-    first_batch = processor.create_calls[0]
-    assert [document.metadata["doc_id"] for document in first_batch] == attachment_ids[:1000]
-    assert [document.metadata["document_id"] for document in first_batch] == attachment_ids[:1000]
+    assert backend.batches == [attachment_ids[:1000]]
+    assert [document.metadata["document_id"] for document, _ in backend.stored.values()] == attachment_ids[:1000]
 
 
 def test_create_multimodal_stably_deduplicates_attachment_ids_before_batching(
@@ -705,23 +658,22 @@ def test_create_multimodal_stably_deduplicates_attachment_ids_before_batching(
         documents.append(Document(page_content="image", metadata={"doc_id": attachment_id, "doc_type": "image"}))
     documents.append(Document(page_content="duplicate", metadata={"doc_id": attachment_ids[0], "doc_type": "image"}))
 
-    embeddings = _MultimodalEmbeddings()
-    processor = _RecordingMultimodalProcessor()
+    embeddings = _LengthEmbeddings()
+    backend = _InMemoryVector()
     vector = _vector_with_processor(
         vector_factory_module,
-        _processor_port(processor),
+        backend,
         dataset=Dataset(tenant_id=tenant_id, name="dataset", created_by=creator_id),
+        embeddings=embeddings,
     )
-    _install_multimodal_embeddings(vector, embeddings)
     monkeypatch.setattr(vector_factory_module.storage, "load_once", lambda _key: b"abc")
     vector.create_multimodal(
         file_documents=documents,
         upload_file_keys={file_id: upload.key for file_id, upload in uploads.items()},
     )
 
-    assert len(processor.create_calls) == 1
-    assert [document.metadata["doc_id"] for document in processor.create_calls[0]] == attachment_ids
-    assert [document.metadata["document_id"] for document in processor.create_calls[0]] == attachment_ids
+    assert backend.batches == [attachment_ids]
+    assert [document.metadata["document_id"] for document, _ in backend.stored.values()] == attachment_ids
 
 
 def test_create_multimodal_supports_image_only_first_write_and_shared_replay(
@@ -729,14 +681,14 @@ def test_create_multimodal_supports_image_only_first_write_and_shared_replay(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     attachment_id = str(uuid4())
-    embeddings = _MultimodalEmbeddings()
-    processor = _RecordingMultimodalProcessor()
+    embeddings = _LengthEmbeddings()
+    backend = _InMemoryVector()
     vector = _vector_with_processor(
         vector_factory_module,
-        _processor_port(processor),
+        backend,
         dataset=Dataset(tenant_id=str(uuid4()), name="dataset", created_by=str(uuid4())),
+        embeddings=embeddings,
     )
-    _install_multimodal_embeddings(vector, embeddings)
     loaded_keys: list[str] = []
 
     def load_blob(key: str) -> bytes:
@@ -757,10 +709,11 @@ def test_create_multimodal_supports_image_only_first_write_and_shared_replay(
     vector.create_multimodal([first_owner], upload_file_keys={attachment_id: "shared-key"})
     vector.create_multimodal([second_owner], upload_file_keys={attachment_id: "shared-key"})
 
-    assert processor.existing_ids == {attachment_id}
-    assert processor.existence_checks == [attachment_id, attachment_id]
-    assert len(processor.create_calls) == 1
-    assert len(embeddings.calls) == 1
+    # The second owner finds the shared vector already stored, so nothing is loaded, embedded or written again.
+    assert list(backend.stored) == [attachment_id]
+    assert backend.stored[attachment_id][0].metadata["document_id"] == attachment_id
+    assert len(backend.batches) == 1
+    assert len(embeddings.multimodal_documents) == 1
     assert loaded_keys == ["shared-key"]
 
 
