@@ -5,7 +5,11 @@ import { $createParagraphNode, $getRoot, createEditor } from 'lexical'
 import RosterReferenceBlockComponent from '../component'
 import { RosterReferenceBlockContext } from '../context'
 import { $createRosterReferenceBlockNode, RosterReferenceBlockNode } from '../node'
-import { getRosterReferenceFileIconType, parseRosterReferenceToken } from '../utils'
+import {
+  getRosterReferenceFileIconType,
+  parseRosterReferenceToken,
+  ROSTER_REFERENCE_REGEX,
+} from '../utils'
 
 describe('RosterReferenceBlockNode', () => {
   let editor: LexicalEditor
@@ -35,6 +39,16 @@ describe('RosterReferenceBlockNode', () => {
     expect(getRosterReferenceFileIconType('qna_report.pdf')).toBe('pdf')
   })
 
+  it('recognizes Agent references without capturing legacy outputs', () => {
+    const id = '01a259b9-d05e-72cc-a492-621367bf63cd'
+    const token = `[§agent:${id.toUpperCase()}:output§]`
+    const legacy = '[§agent:Report:output§]'
+    expect(ROSTER_REFERENCE_REGEX.test(token)).toBe(true)
+    expect(parseRosterReferenceToken(token)).toEqual({ kind: 'agent', id, label: 'output' })
+    expect(ROSTER_REFERENCE_REGEX.test(legacy)).toBe(false)
+    expect(parseRosterReferenceToken(legacy)).toBeNull()
+  })
+
   it('should render warning state for missing references', async () => {
     const user = userEvent.setup()
     render(
@@ -55,8 +69,10 @@ describe('RosterReferenceBlockNode', () => {
     expect(await screen.findByText('Playwright does not exist')).toBeVisible()
   })
 
-  it('preserves a reference token when saving and restoring editor state', () => {
-    const text = '[§knowledge:manual-1:产品手册§]'
+  it.each([
+    '[§knowledge:manual-1:产品手册§]',
+    '[§agent:01a259b9-d05e-72cc-a492-621367bf63cd:Review§]',
+  ])('preserves %s when saving and restoring editor state', (text) => {
     runInEditor(() =>
       $getRoot().append($createParagraphNode().append($createRosterReferenceBlockNode(text))),
     )

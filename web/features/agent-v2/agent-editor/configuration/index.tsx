@@ -179,7 +179,15 @@ export function AgentConfigurationPanel({
                           </>
                         ) : (
                           <>
-                            <AgentPromptEditor />
+                            <AgentPromptEditor
+                              callAgents={
+                                callAgents && {
+                                  agentId,
+                                  candidates: callAgents.candidates,
+                                  onAdd: callAgents.onAdd,
+                                }
+                              }
+                            />
                             <AgentSkills />
                             <AgentFiles />
                             <AgentTools />

@@ -584,10 +584,10 @@ describe('policy writes and reads started before them', () => {
       options: (query) => query.agent.byAgentId.composer.put.mutationOptions(),
       key: (query) =>
         query.agent.byAgentId.composer.get.queryKey({ input: { params: { agent_id: 'a-1' } } }),
-      cached: { draft: 'before' },
-      data: { draft: 'autosaved' },
+      cached: { draft: 'before', agent_soul: {} },
+      data: { draft: 'autosaved', agent_soul: {} },
       variables: { params: { agent_id: 'a-1' }, body: { save_strategy: 'draft' } },
-      written: { draft: 'autosaved' },
+      written: { draft: 'autosaved', agent_soul: {} },
     },
     {
       // The shared helper cancels the list read before adding the created key.

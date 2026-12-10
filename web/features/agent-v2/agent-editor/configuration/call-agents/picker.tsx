@@ -1,8 +1,5 @@
-import type {
-  AgentCallCandidateRef,
-  CallTargetIdentity,
-  CallTargetListItem,
-} from '@dify/contracts/api/console/agent/types.gen'
+import type { CallTargetListItem } from '@dify/contracts/api/console/agent/types.gen'
+import type { Ref } from 'react'
 import type { AgentSelectorSource } from '@/app/components/workflow/block-selector/agent-selector-content'
 import { Button } from '@langgenius/dify-ui/button'
 import { useInfiniteQuery } from '@tanstack/react-query'
@@ -29,7 +26,7 @@ function CallAgentOption({
   added: boolean
   disabled: boolean
   loading: boolean
-  onSelect: (target: CallTargetIdentity) => void
+  onSelect: (agent: CallTargetListItem) => void
 }) {
   const { t } = useTranslation(['common'])
   const { name, target } = agent
@@ -41,7 +38,7 @@ function CallAgentOption({
       disabled={added || disabled}
       loading={loading}
       className="min-h-12 w-full shrink-0 justify-start gap-2 rounded-lg py-1.5 ps-2 pe-3"
-      onClick={() => onSelect(target)}
+      onClick={() => onSelect(agent)}
     >
       <span className="inline-flex shrink-0 text-text-primary">
         <CallAgentAvatar kind={target.kind} icon={icon} />
@@ -70,24 +67,28 @@ function CallAgentOption({
 
 export function CallAgentPicker({
   agentId,
-  candidates,
+  addedAgentIds,
   pendingTargetId,
   pending,
   error,
+  initialSearch = '',
+  searchInputRef,
   onSelect,
   onConnectExternal,
 }: {
   agentId: string
-  candidates: readonly AgentCallCandidateRef[]
+  addedAgentIds: ReadonlySet<string>
   pendingTargetId?: string
   pending: boolean
   error?: string
-  onSelect: (target: CallTargetIdentity) => void
-  onConnectExternal: () => void
+  initialSearch?: string
+  searchInputRef?: Ref<HTMLInputElement>
+  onSelect: (agent: CallTargetListItem) => void
+  onConnectExternal?: () => void
 }) {
   const { t } = useTranslation(['agentRoster', 'common'])
   const [source, setSource] = useState<AgentSelectorSource>('all')
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(initialSearch)
   const keyword = useDebouncedValue(search.trim(), 300)
   const isSearching = search.trim() !== keyword
   const available = useInfiniteQuery(
@@ -107,7 +108,6 @@ export function CallAgentPicker({
     }),
   )
   const items = available.data?.pages.flatMap((page) => page.items) ?? []
-  const addedIds = new Set(candidates.map((candidate) => candidate.agent_id))
   const showConnect = available.data?.pages[0]?.can_connect_external === true
 
   return (
@@ -118,6 +118,7 @@ export function CallAgentPicker({
       listClassName="max-h-62 min-h-0"
       search={
         <SearchInput
+          ref={searchInputRef}
           value={search}
           onValueChange={setSearch}
           aria-label={t(($) => $['roster.searchLabel'])}
@@ -132,7 +133,8 @@ export function CallAgentPicker({
         )
       }
       action={
-        showConnect && (
+        showConnect &&
+        onConnectExternal && (
           <div className="border-t border-divider-subtle p-1">
             <Button
               variant="ghost"
@@ -165,7 +167,7 @@ export function CallAgentPicker({
             <CallAgentOption
               key={`${agent.target.kind}:${agent.target.id}`}
               agent={agent}
-              added={addedIds.has(agent.target.id)}
+              added={addedAgentIds.has(agent.target.id)}
               disabled={isSearching || (pending && pendingTargetId !== agent.target.id)}
               loading={pendingTargetId === agent.target.id}
               onSelect={onSelect}

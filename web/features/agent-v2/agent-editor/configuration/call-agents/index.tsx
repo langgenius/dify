@@ -150,11 +150,11 @@ export function AgentCallAgents({
             </PopoverTitle>
             <CallAgentPicker
               agentId={agentId}
-              candidates={candidates}
+              addedAgentIds={new Set(candidates.map((candidate) => candidate.agent_id))}
               pending={pending}
               pendingTargetId={pendingTargetId}
               error={pickerOpen ? error : undefined}
-              onSelect={(target) => void selectTarget(target, payload)}
+              onSelect={({ target }) => void selectTarget(target, payload)}
               onConnectExternal={() => {
                 connectRequestRef.current = { replace: payload, waitingForPicker: true }
                 picker.close()
