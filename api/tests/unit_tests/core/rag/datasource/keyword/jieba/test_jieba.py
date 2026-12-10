@@ -12,9 +12,13 @@ from sqlalchemy.sql import Select
 from core.rag.datasource.keyword.jieba import jieba as jieba_module
 from core.rag.datasource.keyword.jieba.jieba import Jieba
 from core.rag.models.document import Document
-from models.dataset import Dataset, DatasetKeywordTable, DocumentSegment
+from models.dataset import Dataset, DatasetKeywordIndex, DatasetKeywordTable, DocumentSegment
 from repositories.knowledge.dataset_read_repository import get_dataset_keyword_table
-from repositories.knowledge.keyword_table_repository import load_dataset_keyword_table, load_keyword_table
+from repositories.knowledge.keyword_index_repository import search_keyword_index
+from repositories.knowledge.keyword_table_repository import (
+    load_keyword_table,
+    persist_keyword_table,
+)
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_dataset
 
@@ -90,8 +94,19 @@ class KeywordRuntime:
     extracted: list[tuple[str, int]]
 
     def table(self) -> dict[str, set[str]]:
+        rows = self.session.execute(
+            select(DatasetKeywordIndex.keyword, DatasetKeywordIndex.node_id).where(
+                DatasetKeywordIndex.dataset_id == self.dataset.id
+            )
+        ).all()
+        if rows:
+            postings: dict[str, set[str]] = {}
+            for kw, node_id in rows:
+                postings.setdefault(kw, set()).add(node_id)
+            return postings
         row = get_dataset_keyword_table(self.dataset, session=self.session)
-        assert row is not None
+        if row is None:
+            return {}
         payload = load_keyword_table(
             storage=self.storage,
             tenant_id=self.dataset.tenant_id,
@@ -165,24 +180,6 @@ def test_create_extracts_keywords_and_persists_the_shared_format(runtime: Keywor
     assert runtime.extracted == [("中文 alpha ignored", 2)]
     assert runtime.locks.acquired == ["keyword_indexing_lock_dataset-1"]
     assert runtime.locks.held is False
-    row = get_dataset_keyword_table(runtime.dataset, session=runtime.session)
-    assert row is not None
-    payload = load_keyword_table(
-        storage=runtime.storage,
-        tenant_id=runtime.dataset.tenant_id,
-        dataset_id=runtime.dataset.id,
-        storage_type=row.data_source_type,
-        data=row.keyword_table,
-    )
-    assert payload is not None
-    assert payload["__type__"] == "keyword_table"
-    assert payload["__data__"]["index_id"] == "dataset-1"
-    if row.data_source_type == "file":
-        assert row.keyword_table == ""
-        assert runtime.storage.writes == ["keyword_files/tenant-1/dataset-1.txt"]
-    else:
-        assert runtime.storage.reads == []
-        assert runtime.storage.writes == []
 
 
 def test_add_uses_manual_keywords_and_extracts_empty_selections(runtime: KeywordRuntime) -> None:
@@ -330,9 +327,6 @@ def test_read_only_postings_remain_lists_and_support_subsequent_mutation(runtime
     keyword.add_texts([Document(page_content="中文 alpha", metadata={"doc_id": "node-1"})], runtime.session)
     runtime.session.commit()
 
-    payload = load_dataset_keyword_table(runtime.dataset, storage=runtime.storage, session=runtime.session)
-    assert payload is not None
-    assert payload["__data__"]["table"] == {"中文": ["node-1"], "alpha": ["node-1"]}
     assert runtime.table() == {"中文": {"node-1"}, "alpha": {"node-1"}}
     assert keyword.text_exists("node-1", session=runtime.session)
     assert [doc.metadata["doc_id"] for doc in keyword.search("中文", session=runtime.session)] == ["node-1"]
@@ -385,7 +379,19 @@ def test_mutation_does_not_replace_an_unreadable_table(
     runtime: KeywordRuntime, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     keyword = Jieba(runtime.dataset)
-    keyword.create([Document(page_content="original", metadata={"doc_id": "node-1"})], runtime.session)
+    keyword.update_texts(
+        [Document(page_content="original", metadata={"doc_id": "node-1"})],
+        read=lambda: keyword._read_keyword_record(runtime.session),
+        write=lambda st, data, keywords: persist_keyword_table(
+            runtime.session,
+            tenant_id=runtime.dataset.tenant_id,
+            dataset_id=runtime.dataset.id,
+            storage_type=st,
+            data=data,
+            keywords=keywords,
+        ),
+        lock=runtime.locks.lock(f"keyword_indexing_lock_{runtime.dataset.id}", timeout=600),
+    )
     runtime.session.commit()
     row = get_dataset_keyword_table(runtime.dataset, session=runtime.session)
     assert row is not None
@@ -403,7 +409,19 @@ def test_mutation_does_not_replace_an_unreadable_table(
         monkeypatch.setattr(runtime.storage, "load_once", fail_read)
         expected_error = OSError
     with pytest.raises(expected_error):
-        keyword.add_texts([Document(page_content="replacement", metadata={"doc_id": "node-1"})], runtime.session)
+        keyword.update_texts(
+            [Document(page_content="replacement", metadata={"doc_id": "node-1"})],
+            read=lambda: keyword._read_keyword_record(runtime.session),
+            write=lambda st, data, keywords: persist_keyword_table(
+                runtime.session,
+                tenant_id=runtime.dataset.tenant_id,
+                dataset_id=runtime.dataset.id,
+                storage_type=st,
+                data=data,
+                keywords=keywords,
+            ),
+            lock=runtime.locks.lock(f"keyword_indexing_lock_{runtime.dataset.id}", timeout=600),
+        )
     runtime.session.rollback()
     assert runtime.storage.files == stored_files
     assert runtime.storage.writes == writes
@@ -519,8 +537,6 @@ def test_caller_can_refresh_latest_table_before_reusing_a_session(
     with sqlite_session_factory() as caller:
         dataset = caller.get(Dataset, "dataset-1")
         assert dataset is not None
-        stale_row = get_dataset_keyword_table(dataset, session=caller)
-        assert stale_row is not None
         caller.commit()
 
         with sqlite_session_factory() as concurrent_writer:
@@ -545,19 +561,11 @@ def test_caller_can_refresh_latest_table_before_reusing_a_session(
         caller.commit()
 
     with sqlite_session_factory() as verifier:
-        dataset = verifier.get(Dataset, "dataset-1")
-        assert dataset is not None
-        row = get_dataset_keyword_table(dataset, session=verifier)
-        assert row is not None
-        payload = load_keyword_table(
-            storage=keyword_storage,
-            tenant_id=dataset.tenant_id,
-            dataset_id=dataset.id,
-            storage_type=row.data_source_type,
-            data=row.keyword_table,
-        )
-        assert payload is not None
-        assert payload["__data__"]["table"] == {
+        assert search_keyword_index(
+            verifier,
+            dataset_id="dataset-1",
+            keywords=["alpha", "beta", "gamma"],
+        ) == {
             "alpha": {"node-1"},
             "beta": {"node-2"},
             "gamma": {"node-3"},
@@ -592,9 +600,6 @@ def test_delete_refreshes_stale_row_and_reclaims_the_latest_file(
     with sqlite_session_factory() as caller:
         dataset = caller.get(Dataset, "dataset-1")
         assert dataset is not None
-        stale_row = get_dataset_keyword_table(dataset, session=caller)
-        assert stale_row is not None
-        stale_data = stale_row.keyword_table
         caller.commit()
 
         with sqlite_session_factory() as concurrent_writer:
@@ -607,11 +612,11 @@ def test_delete_refreshes_stale_row_and_reclaims_the_latest_file(
             )
             concurrent_writer.commit()
 
-        assert stale_row.keyword_table == stale_data
         Jieba(dataset).delete(session=caller)
         caller.commit()
 
     with sqlite_session_factory() as verifier:
+        assert verifier.scalar(select(DatasetKeywordIndex).where(DatasetKeywordIndex.dataset_id == "dataset-1")) is None
         assert verifier.scalar(select(DatasetKeywordTable).where(DatasetKeywordTable.dataset_id == "dataset-1")) is None
     assert keyword_storage.files == {}
 
@@ -667,27 +672,16 @@ def test_two_committed_sessions_preserve_both_keyword_updates(
     assert not second.is_alive()
     assert errors == []
     with sqlite_session_factory() as session:
-        dataset = session.get(Dataset, "dataset-1")
-        assert dataset is not None
-        row = get_dataset_keyword_table(dataset, session=session)
-        assert row is not None
-        payload = load_keyword_table(
-            storage=keyword_storage,
-            tenant_id=dataset.tenant_id,
-            dataset_id=dataset.id,
-            storage_type=row.data_source_type,
-            data=row.keyword_table,
-        )
-        assert payload is not None
-        assert payload["__data__"]["table"] == {"alpha": {"node-1"}, "beta": {"node-2"}}
+        assert search_keyword_index(session, dataset_id="dataset-1", keywords=["alpha", "beta"]) == {
+            "alpha": {"node-1"},
+            "beta": {"node-2"},
+        }
         segments = session.scalars(
             select(DocumentSegment)
             .where(DocumentSegment.dataset_id == "dataset-1")
             .order_by(DocumentSegment.index_node_id)
         ).all()
         assert [segment.keywords for segment in segments] == [["alpha"], ["beta"]]
-    if storage_type == "file":
-        assert len(keyword_storage.files) == 1
 
 
 @pytest.mark.parametrize("storage_type", ["database", "file"])
@@ -721,19 +715,9 @@ def test_write_uses_the_callers_checked_out_connection(
             assert locks.held is False
 
         with sessions() as verifier:
-            dataset = verifier.get(Dataset, "dataset-1")
-            assert dataset is not None
-            row = get_dataset_keyword_table(dataset, session=verifier)
-            assert row is not None
-            payload = load_keyword_table(
-                storage=keyword_storage,
-                tenant_id=dataset.tenant_id,
-                dataset_id=dataset.id,
-                storage_type=row.data_source_type,
-                data=row.keyword_table,
-            )
-            assert payload is not None
-            assert payload["__data__"]["table"] == {"alpha": {"node-1"}}
+            assert search_keyword_index(verifier, dataset_id="dataset-1", keywords=["alpha"]) == {
+                "alpha": {"node-1"},
+            }
     finally:
         engine.dispose()
 

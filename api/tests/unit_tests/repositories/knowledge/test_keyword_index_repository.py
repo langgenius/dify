@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import cast
-
 from sqlalchemy import Table, create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -20,7 +18,8 @@ from repositories.knowledge.keyword_index_repository import (
 
 def _make_session() -> Session:
     engine = create_engine("sqlite:///:memory:")
-    TypeBase.metadata.create_all(engine, tables=[cast(Table, DatasetKeywordIndex.__table__)])
+    tables = [t for t in (DatasetKeywordIndex.__table__,) if isinstance(t, Table)]
+    TypeBase.metadata.create_all(engine, tables=tables)
     return sessionmaker(bind=engine, expire_on_commit=False)()
 
 

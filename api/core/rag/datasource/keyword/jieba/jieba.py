@@ -4,7 +4,7 @@ from contextlib import AbstractContextManager
 from typing import Any, override
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from configs import dify_config
@@ -76,6 +76,16 @@ class Jieba(BaseKeyword):
                 selected[node_id] = list(keywords)
 
             insert_keyword_index_rows(session, dataset_id=self.dataset.id, node_keywords=selected)
+            for node_id, node_keywords in selected.items():
+                session.execute(
+                    update(DocumentSegment)
+                    .where(
+                        DocumentSegment.tenant_id == self.dataset.tenant_id,
+                        DocumentSegment.dataset_id == self.dataset.id,
+                        DocumentSegment.index_node_id == node_id,
+                    )
+                    .values(keywords=list(node_keywords))
+                )
             session.commit()
 
     def update_texts(
@@ -200,7 +210,7 @@ class Jieba(BaseKeyword):
                 data=data,
                 keywords=keywords,
             ),
-            lock=lock,
+            lock=redis_client.lock(f"keyword_indexing_lock_{self.dataset.id}", timeout=600),
             deleted_ids=ids,
         )
 

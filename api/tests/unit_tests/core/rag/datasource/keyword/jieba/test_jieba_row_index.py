@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from contextlib import nullcontext
 from types import SimpleNamespace
-from typing import cast
 
 from pytest_mock import MockerFixture
 from sqlalchemy import Table, create_engine
@@ -18,15 +17,17 @@ from repositories.knowledge.keyword_index_repository import has_keyword_index_ro
 
 def _make_session() -> Session:
     engine = create_engine("sqlite:///:memory:")
-    TypeBase.metadata.create_all(
-        engine,
-        tables=[
-            cast(Table, Dataset.__table__),
-            cast(Table, DatasetKeywordIndex.__table__),
-            cast(Table, DatasetKeywordTable.__table__),
-            cast(Table, DocumentSegment.__table__),
-        ],
-    )
+    tables = [
+        t
+        for t in (
+            Dataset.__table__,
+            DatasetKeywordIndex.__table__,
+            DatasetKeywordTable.__table__,
+            DocumentSegment.__table__,
+        )
+        if isinstance(t, Table)
+    ]
+    TypeBase.metadata.create_all(engine, tables=tables)
     return sessionmaker(bind=engine, expire_on_commit=False)()
 
 
