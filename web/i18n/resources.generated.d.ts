@@ -3808,7 +3808,6 @@ export default interface Resources {
     'authorize.ssoSubtitle': "difyctl is requesting access via SSO. If you didn't start this from your terminal, close this tab."
     'authorize.title': 'Authorize difyctl'
     'authorize.viaSSO': 'via SSO'
-    'authorize.workspace': 'Workspace:'
     'chooser.signInAccount': 'Sign in with Dify account'
     'chooser.signInSSO': 'Sign in with SSO'
     'chooser.subtitle': 'Code <codeTag>{{code}}</codeTag> is valid. Choose how to sign in.'
@@ -5126,11 +5125,12 @@ export default interface Resources {
     actionsColumn: 'Actions'
     addDocument: 'Add document'
     addSource: 'Add source'
+    'agents.access': 'Access'
     'agents.allow': 'Allow'
     'agents.allowAgents': 'Allow members to connect personal agents'
     'agents.allowAgentsDescription': 'Turning this off blocks agent access across the workspace.'
-    'agents.authorizeDescription': "{{client}} wants to read knowledge bases in this workspace as you. After you decide, you'll return to {{host}}."
-    'agents.authorizeDescriptionLocal': "{{client}} wants to read knowledge bases in this workspace as you. After you decide, you'll return to {{client}} on this device."
+    'agents.authorizeDescription': "{{client}} wants to use {{resource}} as you. After you decide, you'll return to {{host}}."
+    'agents.authorizeDescriptionLocal': "{{client}} wants to use {{resource}} as you. After you decide, you'll return to {{client}} on this device."
     'agents.authorizeFootnote': 'You can review or disconnect this agent anytime under MCP Connector on the knowledge base list.'
     'agents.authorizeInvalid': 'This request is invalid or has expired. Start connecting again from your agent.'
     'agents.authorizeInvalidTitle': "This connection request can't be used"
@@ -5157,7 +5157,6 @@ export default interface Resources {
     'agents.deleteToken': 'Delete token'
     'agents.deleteTokenDescription': 'Scripts and agents using this token will lose access immediately.'
     'agents.deleteTokenTitle': 'Delete personal access token?'
-    'agents.deny': 'Deny'
     'agents.disconnect': 'Disconnect'
     'agents.disconnectDescription': 'The agent loses access right away. To use it again, connect it again.'
     'agents.disconnectMemberDescription': "{{member}}'s agent loses access right away."
@@ -5188,9 +5187,13 @@ export default interface Resources {
     'agents.noConnections': 'No connected agents or personal tokens.'
     'agents.noKnowledgeBases': 'There are no knowledge bases you can share yet.'
     'agents.noMemberConnections': 'No connections from other members.'
-    'agents.permissionNoWrite': "It can't change, upload, or delete anything"
     'agents.permissionRead': 'Search and read the knowledge bases you choose, as you'
+    'agents.reach': 'Which workspaces it can reach'
+    'agents.reachAll': 'All your workspaces'
+    'agents.reachWorkspace': 'Only the current workspace ({{workspace}})'
     'agents.saveChanges': 'Save changes'
+    'agents.scopeOpenapiRead': 'Read-only'
+    'agents.scopeOpenapiWrite': 'Read and write'
     'agents.selectAll': 'Select all'
     'agents.selectedCount': '{{selected}} of {{total}} selected'
     'agents.title': 'MCP Connector'

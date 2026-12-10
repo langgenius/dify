@@ -154,4 +154,14 @@ describe('post-login redirect utilities', () => {
       href: '/account/oauth/authorize?client_id=marketplace-client&redirect_uri=https%3A%2F%2Fapi.marketplace.dify.ai%2Fapi%2Fv1%2Fauth%2Fcallback%2Fdify&state=oauth-state&response_type=code&utm_source=dify_marketplace',
     })
   })
+
+  it.each(['/account/mcp/authorize', '/account/knowledge-agent/authorize'])(
+    'preserves the whole MCP authorization request across signin: %s',
+    (path) => {
+      const target = `${path}?response_type=code&client_id=dfokc_1&redirect_uri=http%3A%2F%2F127.0.0.1%3A33418%2Fcallback%3Fa%3D1%26b%3D2&code_challenge=abc&code_challenge_method=S256&state=s-1&scope=openapi%3Aread&resource=https%3A%2F%2Fdify.test%2Fopenapi%2Fv1%2Fmcp`
+      setPostLoginRedirect(target)
+
+      expect(resolvePostLoginRedirect()).toEqual({ kind: 'internal', href: target })
+    },
+  )
 })

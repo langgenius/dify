@@ -45,6 +45,12 @@ class GrantKind(StrEnum):
     PERSONAL = "personal"
 
 
+# How a client is known: a metadata document it points to, or dynamic registration.
+class ClientKind(StrEnum):
+    CIMD = "cimd"
+    DCR = "dcr"
+
+
 class ConsentSection(StrEnum):
     """A server's own field on the consent page; the web shows one component per member."""
 

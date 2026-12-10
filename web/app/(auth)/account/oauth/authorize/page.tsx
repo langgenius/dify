@@ -1,8 +1,6 @@
 'use client'
 
-import { Avatar, AvatarFallback, AvatarImage } from '@langgenius/dify-ui/avatar'
-import { Button, buttonVariants } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
+import { Button } from '@langgenius/dify-ui/button'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { cva } from 'class-variance-authority'
 import { useTranslation } from 'react-i18next'
@@ -10,13 +8,15 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
 import { toast } from '@/app/notifications'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { ConsentActions } from '@/features/auth-consent/consent-actions'
+import { ConsentHeading } from '@/features/auth-consent/consent-heading'
+import { SignInPrompt } from '@/features/auth-consent/sign-in-prompt'
+import { SignedInAccount } from '@/features/auth-consent/signed-in-account'
 import useDocumentTitle from '@/hooks/use-document-title'
-import Link from '@/next/link'
 import { useRouter, useSearchParams } from '@/next/navigation'
 import { logoutMutationOptions } from '@/service/common-queries'
 import { consoleQuery } from '@/service/console'
 import { isUnauthorizedError } from '@/service/http-error'
-import { getAvatarInitial } from '@/utils/avatar'
 import { buildOAuthCallbackUrl, buildReturnUrl, useSilentAuthorize } from './use-silent-authorize'
 
 const OAUTH_SCOPE_ICON_VARIANTS = {
@@ -177,17 +177,14 @@ export default function OAuthAuthorize() {
       )}
 
       <div className={`mt-5 mb-4 flex flex-col gap-2 ${isLoggedIn ? 'pb-2' : ''}`}>
-        <div className="title-4xl-semi-bold">
-          {isLoggedIn && (
-            <div className="text-text-primary">{t(($) => $.connect, { ns: 'oauth' })}</div>
-          )}
-          <div className="text-saas-dify-blue-inverted">{appLabel}</div>
-          {!isLoggedIn && (
-            <div className="text-text-primary">
-              {t(($) => $['tips.notLoggedIn'], { ns: 'oauth' })}
-            </div>
-          )}
-        </div>
+        <ConsentHeading
+          title={
+            isLoggedIn
+              ? t(($) => $.connect, { ns: 'oauth' })
+              : t(($) => $['tips.notLoggedIn'], { ns: 'oauth' })
+          }
+          subject={appLabel}
+        />
         <div className="body-md-regular text-text-secondary">
           {isLoggedIn
             ? `${appLabel} ${t(($) => $['tips.loggedIn'], { ns: 'oauth' })}`
@@ -196,21 +193,12 @@ export default function OAuthAuthorize() {
       </div>
 
       {isLoggedIn && userProfile && (
-        <div className="flex items-center justify-between rounded-xl bg-background-section-burn-inverted p-3">
-          <div className="flex items-center gap-2.5">
-            <Avatar size="lg" aria-hidden="true">
-              <AvatarFallback>{getAvatarInitial(userProfile.name)}</AvatarFallback>
-              <AvatarImage src={userProfile.avatar_url || undefined} alt="" />
-            </Avatar>
-            <div>
-              <div className="text-text-secondary">{userProfile.name}</div>
-              <div className="system-xs-regular text-text-tertiary">{userProfile.email}</div>
-            </div>
-          </div>
-          <Button variant="tertiary" size="small" onClick={onLoginSwitchClick}>
-            {t(($) => $.switchAccount, { ns: 'oauth' })}
-          </Button>
-        </div>
+        <SignedInAccount
+          name={userProfile.name}
+          email={userProfile.email}
+          avatarUrl={userProfile.avatar_url}
+          onSwitch={onLoginSwitchClick}
+        />
       )}
 
       {isLoggedIn && Boolean(authAppInfo?.scope) && (
@@ -236,32 +224,16 @@ export default function OAuthAuthorize() {
         </div>
       )}
 
-      <div className="flex flex-col items-center gap-2 pt-4">
+      <div className="pt-4">
         {!isLoggedIn ? (
-          <Link
-            href={`/signin?redirect_url=${encodeURIComponent(
-              buildReturnUrl('/account/oauth/authorize', `?${searchParams.toString()}`),
-            )}`}
-            className={cn(buttonVariants({ variant: 'primary', size: 'large' }), 'w-full')}
-          >
-            {t(($) => $.login, { ns: 'oauth' })}
-          </Link>
+          <SignInPrompt returnUrl={returnUrl} label={t(($) => $.login, { ns: 'oauth' })} />
         ) : (
-          <>
-            <Button
-              variant="primary"
-              size="large"
-              className="w-full"
-              onClick={onAuthorize}
-              disabled={!clientId || !redirectUri || isOAuthError}
-              loading={authorizing}
-            >
-              {t(($) => $.continue, { ns: 'oauth' })}
-            </Button>
-            <Link href="/apps" className={cn(buttonVariants({ size: 'large' }), 'w-full')}>
-              {t(($) => $['operation.cancel'], { ns: 'common' })}
-            </Link>
-          </>
+          <ConsentActions
+            allowLabel={t(($) => $.continue, { ns: 'oauth' })}
+            onAllow={onAuthorize}
+            onCancel={() => router.push('/apps')}
+            pending={authorizing}
+          />
         )}
       </div>
       <div className="mt-4 py-2">

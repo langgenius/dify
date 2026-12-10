@@ -7,8 +7,21 @@ const REDIRECT_URL_KEY = 'redirect_url'
 const DEVICE_REDIRECT_KEY = 'dify_post_login_redirect'
 const DEVICE_TTL_MS = 15 * 60 * 1000
 
+const MCP_AUTHORIZATION_PARAMS = new Set([
+  'response_type',
+  'client_id',
+  'redirect_uri',
+  'code_challenge',
+  'code_challenge_method',
+  'state',
+  'scope',
+  'resource',
+])
+
 const ALLOWED: Record<string, ReadonlySet<string>> = {
   '/device': new Set(['user_code', 'sso_verified']),
+  '/account/mcp/authorize': MCP_AUTHORIZATION_PARAMS,
+  '/account/knowledge-agent/authorize': MCP_AUTHORIZATION_PARAMS,
   '/account/oauth/authorize': new Set([
     'client_id',
     'redirect_uri',

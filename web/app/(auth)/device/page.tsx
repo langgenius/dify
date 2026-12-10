@@ -7,6 +7,7 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { ConsentHeading } from '@/features/auth-consent/consent-heading'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import Link from '@/next/link'
@@ -161,12 +162,12 @@ export default function DevicePage() {
   return (
     <>
       {view.kind === 'code_entry' && (
-        <div className="flex flex-col gap-5">
-          <div>
-            <h1 className="text-2xl font-semibold text-text-primary">
-              {t(($) => $['codeEntry.title'])}
-            </h1>
-            <p className="mt-2 text-sm text-text-secondary">{t(($) => $['codeEntry.subtitle'])}</p>
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <ConsentHeading title={t(($) => $['codeEntry.title'])} />
+            <p className="body-md-regular text-text-secondary">
+              {t(($) => $['codeEntry.subtitle'])}
+            </p>
           </div>
           <CodeInput value={typed} onChange={setTyped} />
           <Button
@@ -182,12 +183,10 @@ export default function DevicePage() {
       )}
 
       {view.kind === 'chooser' && (
-        <div className="flex flex-col gap-5">
-          <div>
-            <h1 className="text-2xl font-semibold text-text-primary">
-              {t(($) => $['chooser.title'])}
-            </h1>
-            <p className="mt-2 text-sm text-text-secondary">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <ConsentHeading title={t(($) => $['chooser.title'])} />
+            <p className="body-md-regular text-text-secondary">
               <Trans
                 i18nKey={($) => $['chooser.subtitle']}
                 ns="deviceFlow"

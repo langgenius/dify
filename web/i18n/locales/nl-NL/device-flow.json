@@ -20,7 +20,6 @@
   "authorize.ssoSubtitle": "difyctl vraagt om toegang via SSO. Als je dit niet vanuit je terminal bent gestart, sluit dan dit tabblad.",
   "authorize.title": "difyctl autoriseren",
   "authorize.viaSSO": "via SSO",
-  "authorize.workspace": "Werkruimte:",
   "chooser.signInAccount": "Aanmelden met Dify-account",
   "chooser.signInSSO": "Aanmelden met SSO",
   "chooser.subtitle": "Code <codeTag>{{code}}</codeTag> is geldig. Kies hoe je wilt aanmelden.",

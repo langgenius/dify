@@ -1,4 +1,4 @@
-"""Personal agent connections as the console manages them: the member's own, the workspace switch, consent.
+"""Personal agent connections as the console manages them: the member's own and the workspace switch.
 
 A connection (grant) lets one member's agent read chosen knowledge bases in one workspace, through an
 OAuth client the member approved on the consent page or through a personal token.
@@ -13,16 +13,11 @@ from enums.account import TenantAccountRole
 from services.authorization_server.contracts import AuthorizationUrls
 
 
-# No docstrings on these two: the console response models publish them, and pydantic would publish a
-# docstring as the schema description.
+# No docstring: the console response models publish it, and pydantic would publish a docstring as the
+# schema description.
 class KnowledgeAgentGrantKind(StrEnum):
     OAUTH = "oauth"
     PERSONAL = "personal"
-
-
-class KnowledgeAgentClientKind(StrEnum):
-    CIMD = "cimd"
-    DCR = "dcr"
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,63 +70,6 @@ class PersonalTokenRequest:
     expires_in_days: int | None
 
 
-@dataclass(frozen=True, slots=True)
-class AuthorizationRequest:
-    """The OAuth authorization request an agent opened the consent page with, as the agent sent it."""
-
-    response_type: str | None
-    client_id: str | None
-    redirect_uri: str | None
-    code_challenge: str | None
-    code_challenge_method: str | None
-    state: str | None
-    scope: str | None
-    resource: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class AuthorizationAnswer:
-    request: AuthorizationRequest
-    approve: bool
-    knowledge_base_ids: tuple[str, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class AuthorizationClient:
-    kind: KnowledgeAgentClientKind
-    name: str
-    redirect_host: str
-
-
-@dataclass(frozen=True, slots=True)
-class AuthorizationWorkspace:
-    id: str
-    name: str
-
-
-@dataclass(frozen=True, slots=True)
-class AuthorizationResource:
-    path: str
-    name: str
-
-
-@dataclass(frozen=True, slots=True)
-class ConsentRequest:
-    """What the consent page shows for a valid authorization request."""
-
-    agent_access_enabled: bool
-    blocked_knowledge_base_ids: tuple[str, ...]
-    client: AuthorizationClient
-    resource: AuthorizationResource
-    scopes: tuple[str, ...]
-    workspace: AuthorizationWorkspace
-
-
-@dataclass(frozen=True, slots=True)
-class ConsentDecision:
-    redirect_to: str
-
-
 class AgentConnections(Protocol):
     """The connections of a workspace; refusals carry the status and code the console answers with."""
 
@@ -154,15 +92,3 @@ class AgentConnections(Protocol):
     def update_workspace_settings(
         self, *, workspace_id: str, account_id: str, role: TenantAccountRole | None, enabled: bool
     ) -> WorkspaceConnections: ...
-
-
-class AgentConsent(Protocol):
-    """The authorization server's consent step."""
-
-    def describe(
-        self, *, workspace_id: str, account_id: str, request: AuthorizationRequest, urls: AuthorizationUrls
-    ) -> ConsentRequest: ...
-
-    def decide(
-        self, *, workspace_id: str, account_id: str, answer: AuthorizationAnswer, urls: AuthorizationUrls
-    ) -> ConsentDecision: ...

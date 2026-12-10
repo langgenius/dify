@@ -27,6 +27,7 @@ from services.authorization_server.contracts import (
     AccessError,
     AuthorizationRedis,
     AuthorizationServerSettings,
+    ClientKind,
     ClientMetadataFetcher,
     Clock,
     aware,
@@ -109,7 +110,7 @@ class ClientRegistry:
                 OAuthClient(
                     client_id=client_id,
                     client_id_hash=sha256_hex(client_id),
-                    kind="dcr",
+                    kind=ClientKind.DCR,
                     name=name,
                     redirect_uris=[uri for uri in uris if uri],
                 )
@@ -122,7 +123,7 @@ class ClientRegistry:
             session.execute(
                 sa.delete(OAuthClient)
                 .where(
-                    OAuthClient.kind == "dcr",
+                    OAuthClient.kind == ClientKind.DCR,
                     sa.func.coalesce(OAuthClient.last_used_at, OAuthClient.created_at) < now - _DCR_IDLE_RETENTION,
                     ~active_grant,
                 )
@@ -167,7 +168,7 @@ class ClientRegistry:
             if cached is not None:
                 session.expunge(cached)
         if not is_client_metadata_url(raw_client_id):
-            if cached is None or cached.kind != "dcr" or not self._settings.client_registration_enabled:
+            if cached is None or cached.kind != ClientKind.DCR or not self._settings.client_registration_enabled:
                 raise AccessError(422, "invalid_client", "Unknown client")
             return cached
         allowed_hosts = self._settings.client_metadata_hosts
@@ -189,7 +190,7 @@ class ClientRegistry:
                 row = OAuthClient(
                     client_id=raw_client_id,
                     client_id_hash=sha256_hex(raw_client_id),
-                    kind="cimd",
+                    kind=ClientKind.CIMD,
                     name=name,
                     redirect_uris=uris,
                 )

@@ -1,17 +1,12 @@
-"""Connections and consent kept by the knowledge-agent modules, which answer with plain JSON objects."""
+"""Connections kept by the knowledge-agent modules, which answer with plain JSON objects."""
 
-from dataclasses import asdict
 from typing import Protocol
 
 from pydantic import TypeAdapter
 
 from enums.account import TenantAccountRole
-from services.authorization_server.contracts import AuthorizationUrls, ConsentSection
+from services.authorization_server.contracts import AuthorizationUrls
 from services.knowledge_fs.agent_access.contracts import (
-    AuthorizationAnswer,
-    AuthorizationRequest,
-    ConsentDecision,
-    ConsentRequest,
     Grant,
     MyConnections,
     PersonalToken,
@@ -23,9 +18,6 @@ _MY_CONNECTIONS = TypeAdapter(MyConnections)
 _WORKSPACE_CONNECTIONS = TypeAdapter(WorkspaceConnections)
 _PERSONAL_TOKEN = TypeAdapter(PersonalToken)
 _GRANT = TypeAdapter(Grant)
-_CONSENT_REQUEST = TypeAdapter(ConsentRequest)
-_CONSENT_DECISION = TypeAdapter(ConsentDecision)
-_CONSENT_SECTIONS = TypeAdapter(dict[ConsentSection, dict[str, object]])
 
 
 class _GrantConsole(Protocol):
@@ -46,16 +38,6 @@ class _GrantConsole(Protocol):
     def update_workspace_settings(
         self, *, account_id: str, tenant_id: str, role: str | None, body: dict[str, object]
     ) -> dict[str, object]: ...
-
-
-class _AuthorizationServer(Protocol):
-    def describe(
-        self, *, account_id: str, tenant_id: str, params: dict[str, object], urls: AuthorizationUrls
-    ) -> dict[str, object]: ...
-
-    def decide(
-        self, *, account_id: str, tenant_id: str, body: dict[str, object], urls: AuthorizationUrls
-    ) -> dict[str, str]: ...
 
 
 class KnowledgeAgentConnections:
@@ -108,36 +90,6 @@ class KnowledgeAgentConnections:
             account_id=account_id, tenant_id=workspace_id, role=_role(role), body={"enabled": enabled}
         )
         return _WORKSPACE_CONNECTIONS.validate_python(reply)
-
-
-class KnowledgeAgentConsent:
-    def __init__(self, *, server: _AuthorizationServer) -> None:
-        self._server = server
-
-    def describe(
-        self, *, workspace_id: str, account_id: str, request: AuthorizationRequest, urls: AuthorizationUrls
-    ) -> ConsentRequest:
-        reply = self._server.describe(
-            account_id=account_id, tenant_id=workspace_id, params=_present(request), urls=urls
-        )
-        sections = _CONSENT_SECTIONS.validate_python(reply["sections"])
-        return _CONSENT_REQUEST.validate_python({**reply, **sections[ConsentSection.KNOWLEDGE_BASES]})
-
-    def decide(
-        self, *, workspace_id: str, account_id: str, answer: AuthorizationAnswer, urls: AuthorizationUrls
-    ) -> ConsentDecision:
-        body: dict[str, object] = {
-            **_present(answer.request),
-            "approve": answer.approve,
-            "sections": {ConsentSection.KNOWLEDGE_BASES: {"knowledge_base_ids": list(answer.knowledge_base_ids)}},
-        }
-        reply = self._server.decide(account_id=account_id, tenant_id=workspace_id, body=body, urls=urls)
-        return _CONSENT_DECISION.validate_python(reply)
-
-
-def _present(request: AuthorizationRequest) -> dict[str, object]:
-    """The request's parameters the agent sent, in the order the consent page receives them."""
-    return {name: value for name, value in asdict(request).items() if value is not None}
 
 
 def _role(role: TenantAccountRole | None) -> str | None:

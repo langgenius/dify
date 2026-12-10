@@ -20,7 +20,6 @@
   "authorize.ssoSubtitle": "difyctl 正在透過 SSO 請求存取權限。如果您並非從終端機發起此操作，請關閉此分頁。",
   "authorize.title": "授權 difyctl",
   "authorize.viaSSO": "透過 SSO",
-  "authorize.workspace": "工作區：",
   "chooser.signInAccount": "使用 Dify 帳戶登入",
   "chooser.signInSSO": "使用 SSO 登入",
   "chooser.subtitle": "驗證碼 <codeTag>{{code}}</codeTag> 有效，請選擇登入方式。",

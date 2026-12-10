@@ -6,6 +6,14 @@ from enum import StrEnum
 from typing import Final
 
 
+# The scopes an MCP connection (a grant) can hold; the console's consent page labels each one.
+class GrantScope(StrEnum):
+    OPENAPI_READ = "openapi:read"
+    OPENAPI_WRITE = "openapi:write"
+    # Read chosen Agent Knowledge Bases over MCP, nothing else.
+    KNOWLEDGE_READ = "knowledge:read"
+
+
 class Scope(StrEnum):
     """Catalog of bearer scopes recognised by the openapi surface.
 
@@ -20,21 +28,15 @@ class Scope(StrEnum):
     APPS_RUN = "apps:run"
     WORKSPACE_READ = "workspace:read"
     WORKSPACE_WRITE = "workspace:write"
-    OPENAPI_READ = "openapi:read"
-    OPENAPI_WRITE = "openapi:write"
-    # Read chosen Agent Knowledge Bases over MCP, nothing else.
-    KNOWLEDGE_READ = "knowledge:read"
+    OPENAPI_READ = GrantScope.OPENAPI_READ.value
+    OPENAPI_WRITE = GrantScope.OPENAPI_WRITE.value
+    KNOWLEDGE_READ = GrantScope.KNOWLEDGE_READ.value
 
 
 # What a token bound to an OAuth grant carries on openapi: every per-route scope, never the `FULL`
 # umbrella, and not the grant scopes themselves, which `CheckGrant` reads off the grant. A new
-# `Scope` member joins it unless it is added to this exclusion.
-GRANT_BOUND_SCOPES: Final[frozenset[Scope]] = frozenset(Scope) - {
-    Scope.FULL,
-    Scope.OPENAPI_READ,
-    Scope.OPENAPI_WRITE,
-    Scope.KNOWLEDGE_READ,
-}
+# `Scope` member joins it unless it is a `GrantScope`.
+GRANT_BOUND_SCOPES: Final[frozenset[Scope]] = frozenset(Scope) - {Scope.FULL, *(Scope(scope) for scope in GrantScope)}
 
 
 class SubjectType(StrEnum):

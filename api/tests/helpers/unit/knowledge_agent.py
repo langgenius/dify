@@ -85,7 +85,7 @@ from tests.helpers.unit.knowledge_fs_space_access import space_grant
 
 URLS = AuthorizationUrls(
     issuer="https://dify.test",
-    authorize="https://cloud.dify.test/account/knowledge-agent/authorize",
+    authorize="https://cloud.dify.test/account/mcp/authorize",
     token="https://dify.test/openapi/v1/oauth/token",
     register="https://dify.test/openapi/v1/oauth/register",
     revocation="https://dify.test/openapi/v1/oauth/revoke",

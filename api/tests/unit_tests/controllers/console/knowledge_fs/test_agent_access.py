@@ -7,7 +7,6 @@ from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TypedDict
-from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from flask import Flask
@@ -21,39 +20,19 @@ from enums.account import TenantAccountRole
 from libs.exception import RelayedHTTPError
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
-from services.authorization_server.contracts import AccessError
 from services.knowledge_agent.access_service import KnowledgeAgentPrincipal
-from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections, KnowledgeAgentConsent
+from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections
 from tests.helpers.unit.knowledge_agent import (
-    CALLBACK,
-    URLS,
     World,
     console_account,
     knowledge_agent_world,
     knowledge_fs_features,
-    pkce,
-    register,
 )
-
-
-def test_access_errors_keep_their_code_status_and_details() -> None:
-    with pytest.raises(RelayedHTTPError) as error, module._agent_errors():
-        raise AccessError(
-            422, "knowledge_base_agent_access_blocked", "Agent access is turned off", {"knowledge_base_ids": ["kb-2"]}
-        )
-    assert error.value.code == 422
-    assert error.value.data == {
-        "code": "knowledge_base_agent_access_blocked",
-        "message": "Agent access is turned off",
-        "status": 422,
-        "details": {"knowledge_base_ids": ["kb-2"]},
-    }
 
 
 @dataclass(frozen=True)
 class _KnowledgeFS:
     agent_connections: KnowledgeAgentConnections
-    agent_consent: KnowledgeAgentConsent
 
 
 @dataclass(frozen=True)
@@ -63,10 +42,7 @@ class _Services:
 
 def _knowledge_fs(world: World) -> _KnowledgeFS:
     """The console use cases over the same records, Redis and spaces as the world's MCP service."""
-    return _KnowledgeFS(
-        agent_connections=KnowledgeAgentConnections(grants=world.grants),
-        agent_consent=KnowledgeAgentConsent(server=world.authorization),
-    )
+    return _KnowledgeFS(agent_connections=KnowledgeAgentConnections(grants=world.grants))
 
 
 # -- End to end: the real service behind the routes ------------------------------------------------
@@ -204,30 +180,7 @@ def _relayed(error: RelayedHTTPError) -> dict[str, object]:
     return {**data, "status": error.code}
 
 
-def test_the_consent_page_names_only_blocked_bases_the_member_can_read(app: Flask, signed_in: SignedIn) -> None:
-    """Regression: the authorize route described the request without saying which member asked."""
-    world = signed_in.world
-    world.spaces.blocked_ids.add("kb-secret")
-    client_id = register(world)
-    _, challenge = pkce()
-    query = {
-        "response_type": "code",
-        "client_id": client_id,
-        "redirect_uri": CALLBACK,
-        "code_challenge": challenge,
-        "code_challenge_method": "S256",
-    }
-    describe = knowledge_fs_enabled(inspect.unwrap(module.KnowledgeAgentAuthorizeApi.get))
-    with app.test_request_context(
-        "/console/api/knowledge-fs/agent-access/authorize", query_string=query, base_url="https://dify.test"
-    ):
-        described = describe(module.KnowledgeAgentAuthorizeApi(), _context())
-    assert described["blocked_knowledge_base_ids"] == ["kb-board"]
-    assert described["client"]["name"] == "Claude Code"
-    assert (world.tenant, world.member) in world.spaces.checks
-
-
-# -- The workspace switch, the consent decision, and the feature flag --------------------------------
+# -- The workspace switch and the feature flag --------------------------------
 
 
 class WorkspaceView(TypedDict):
@@ -237,8 +190,6 @@ class WorkspaceView(TypedDict):
 
 _workspace = knowledge_fs_enabled(inspect.unwrap(module.KnowledgeAgentWorkspaceApi.get))
 _set_workspace = knowledge_fs_enabled(inspect.unwrap(module.KnowledgeAgentWorkspaceApi.patch))
-_describe = knowledge_fs_enabled(inspect.unwrap(module.KnowledgeAgentAuthorizeApi.get))
-_decide = knowledge_fs_enabled(inspect.unwrap(module.KnowledgeAgentAuthorizeApi.post))
 
 
 def _refused(call: Callable[[], object]) -> dict[str, object]:
@@ -301,87 +252,6 @@ def test_an_account_without_a_workspace_role_is_not_a_workspace_admin(
     assert (refused["status"], refused["code"]) == (403, "permission_denied")
 
 
-def _authorization_request(world: World) -> dict[str, str]:
-    _, challenge = pkce()
-    return {
-        "response_type": "code",
-        "client_id": register(world),
-        "redirect_uri": CALLBACK,
-        "code_challenge": challenge,
-        "code_challenge_method": "S256",
-        "state": "state-1",
-    }
-
-
-def test_approving_sends_the_browser_back_with_a_code_for_the_chosen_bases(app: Flask, signed_in: SignedIn) -> None:
-    world = signed_in.world
-    verifier, challenge = pkce()
-    request = {**_authorization_request(world), "code_challenge": challenge}
-    with _console_request(app, "POST", {**request, "approve": True, "knowledge_base_ids": ["kb-finance"]}):
-        decided = _decide(module.KnowledgeAgentAuthorizeApi(), _context())
-    assert set(decided) == {"redirect_to"}
-    redirect = urlsplit(decided["redirect_to"])
-    query = parse_qs(redirect.query)
-    assert f"{redirect.scheme}://{redirect.netloc}{redirect.path}" == CALLBACK
-    assert query["state"] == ["state-1"]
-    # The issuer is the public API host of the request, which is what the client verifies.
-    assert query["iss"] == ["https://dify.test"]
-    assert "error" not in query
-
-    tokens = world.authorization.exchange_token(
-        {
-            "grant_type": "authorization_code",
-            "code": query["code"][0],
-            "client_id": request["client_id"],
-            "code_verifier": verifier,
-        },
-        URLS,
-    )
-    principal = world.service.authenticate(tokens["access_token"])
-    assert isinstance(principal, KnowledgeAgentPrincipal)
-    assert (principal.account_id, principal.control_space_ids) == (world.member, ("kb-finance",))
-
-
-def test_denying_sends_the_browser_back_without_a_code(app: Flask, signed_in: SignedIn) -> None:
-    world = signed_in.world
-    with _console_request(app, "POST", {**_authorization_request(world), "approve": False}):
-        decided = _decide(module.KnowledgeAgentAuthorizeApi(), _context())
-    query = parse_qs(urlsplit(decided["redirect_to"]).query)
-    assert query["error"] == ["access_denied"]
-    assert query["state"] == ["state-1"]
-    assert "code" not in query
-    assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
-
-
-def test_a_decision_the_service_refuses_keeps_its_code_and_details(app: Flask, signed_in: SignedIn) -> None:
-    world = signed_in.world
-    request = _authorization_request(world)
-    authorize_api = module.KnowledgeAgentAuthorizeApi()
-
-    def decide(**changes: object) -> dict[str, object]:
-        body = {**request, "approve": True, "knowledge_base_ids": ["kb-handbook"], **changes}
-        with _console_request(app, "POST", body):
-            return _refused(lambda: _decide(authorize_api, _context()))
-
-    blocked = decide(knowledge_base_ids=["kb-handbook", "kb-board"])
-    assert (blocked["status"], blocked["code"]) == (422, "knowledge_base_agent_access_blocked")
-    assert blocked["details"] == {"knowledge_base_ids": ["kb-board"]}
-    nothing = decide(knowledge_base_ids=[])
-    assert (nothing["status"], nothing["code"]) == (422, "invalid_knowledge_bases")
-    foreign = decide(redirect_uri="https://evil.example/cb")
-    assert (foreign["status"], foreign["code"]) == (422, "invalid_redirect_uri")
-    assert "details" not in foreign
-    assert not [key for key in world.redis.values if key.startswith("authorization_server:code")]
-
-    with app.test_request_context(
-        "/console/api/knowledge-fs/agent-access/authorize",
-        query_string={**request, "response_type": "token"},
-        base_url="https://dify.test",
-    ):
-        described = _refused(lambda: _describe(authorize_api, _context()))
-    assert (described["status"], described["code"]) == (422, "unsupported_response_type")
-
-
 @pytest.mark.parametrize(
     ("resource", "method", "path"),
     [
@@ -391,8 +261,6 @@ def test_a_decision_the_service_refuses_keeps_its_code_and_details(app: Flask, s
         (module.KnowledgeAgentGrantApi, "delete", ("grant-1",)),
         (module.KnowledgeAgentWorkspaceApi, "get", ()),
         (module.KnowledgeAgentWorkspaceApi, "patch", ()),
-        (module.KnowledgeAgentAuthorizeApi, "get", ()),
-        (module.KnowledgeAgentAuthorizeApi, "post", ()),
     ],
 )
 @pytest.mark.usefixtures("signed_in")

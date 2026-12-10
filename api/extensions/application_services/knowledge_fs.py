@@ -16,8 +16,8 @@ from services.file_scan import FileScanService
 from services.file_service import UploadFileCreator
 from services.knowledge_agent import knowledge_agent_policy
 from services.knowledge_agent.grants import KnowledgeAgentGrantConsole
-from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections, KnowledgeAgentConsent
-from services.knowledge_fs.agent_access.contracts import AgentConnections, AgentConsent
+from services.knowledge_fs.agent_access.adapters import KnowledgeAgentConnections
+from services.knowledge_fs.agent_access.contracts import AgentConnections
 from services.knowledge_fs.app_bindings.adapters import ManagedAppBindings
 from services.knowledge_fs.app_bindings.contracts import AppBindingRecords
 from services.knowledge_fs.buffered_upload_admission import DEFAULT_KNOWLEDGE_FS_BUFFERED_UPLOAD_ADMISSION
@@ -80,13 +80,12 @@ from services.knowledge_fs.uploads.adapters import (
 )
 from services.knowledge_fs.uploads.application import UploadsService
 from services.knowledge_fs_capability import create_configured_knowledge_fs_capability_issuer
-from services.mcp_authorization import build_authorization_server, build_connections, knowledge_token_issuer
+from services.mcp_authorization import build_connections, knowledge_token_issuer
 
 
 @dataclass(frozen=True, slots=True)
 class KnowledgeFSServices:
     agent_connections: AgentConnections
-    agent_consent: AgentConsent
     app_bindings: AppBindingRecords
     capability_keys: PublicKeySource
     document_detail: DocumentDetailService
@@ -138,7 +137,6 @@ def build_knowledge_fs_services(
                 clock=utcnow,
             )
         ),
-        agent_consent=KnowledgeAgentConsent(server=build_authorization_server(database_client)),
         capability_keys=ConfiguredPublicKeySource(
             load_issuer=lambda: create_configured_knowledge_fs_capability_issuer(
                 audit=SQLAlchemyKnowledgeFSCapabilityIssuanceAuditor(database_client)

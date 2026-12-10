@@ -193,7 +193,7 @@ def authorization_urls(request_root: str) -> AuthorizationUrls:
     oauth_base = f"{api_base}/openapi/v1/oauth"
     return AuthorizationUrls(
         issuer=api_base,
-        authorize=f"{web_base}/account/knowledge-agent/authorize",
+        authorize=f"{web_base}/account/mcp/authorize",
         token=f"{oauth_base}/token",
         register=f"{oauth_base}/register",
         revocation=f"{oauth_base}/revoke",

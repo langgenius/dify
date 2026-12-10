@@ -63,7 +63,7 @@ def test_discovery_documents(client: FlaskClient, config_overrides: Callable[...
     resource = json.loads(client.get("/.well-known/oauth-protected-resource/mcp/knowledge").get_data())
     server = json.loads(client.get("/.well-known/oauth-authorization-server").get_data())
     assert resource["resource"] == "https://dify.test/mcp/knowledge"
-    assert server["authorization_endpoint"] == "https://cloud.dify.test/account/knowledge-agent/authorize"
+    assert server["authorization_endpoint"] == "https://cloud.dify.test/account/mcp/authorize"
     assert server["token_endpoint"] == "https://dify.test/openapi/v1/oauth/token"
     assert json.loads(client.get("/.well-known/oauth-protected-resource").get_data()) == resource
     assert client.get("/.well-known/oauth-protected-resource/mcp/other").status_code == 404
