@@ -95,10 +95,6 @@ class PlainApp(_ParamLocator):
     scope = RBACResourceScope.APP
     default_param = "app_id"
 
-    def __init__(self, param: str | None = None, *, include_disabled: bool = False):
-        super().__init__(param)
-        self.include_disabled = include_disabled
-
     def locate(self, tenant_id: str, path_args: Mapping[str, object]) -> ResourceIdentity | None:
         app_id = _required(path_args, self.param)
         if agent_binding(tenant_id, app_id) is not None:
@@ -106,9 +102,7 @@ class PlainApp(_ParamLocator):
         return ResourceIdentity(self.scope, app_id)
 
     def owner_id(self, tenant_id: str, identity: ResourceIdentity) -> str | None:
-        return application_services().rbac.queries.get_app_maintainer(
-            tenant_id, identity.id, include_disabled=self.include_disabled
-        )
+        return application_services().rbac.queries.get_app_maintainer(tenant_id, identity.id)
 
 
 class AgentBehindApp(_ParamLocator):

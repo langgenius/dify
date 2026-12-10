@@ -469,7 +469,7 @@ class AppApi(AppResource):
         target_policy=ConsoleTargetPolicy.EXPORT_OR_DELETE,
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[
-            RBACCheck(RBACPermission.APP_DELETE, PlainApp(include_disabled=True)),
+            RBACCheck(RBACPermission.APP_DELETE, PlainApp()),
             RBACCheck(RBACPermission.AGENT_DELETE, AgentBehindApp()),
         ],
     )
@@ -523,7 +523,7 @@ class AppExportApi(AppResource):
         target_policy=ConsoleTargetPolicy.EXPORT_OR_DELETE,
         allowed_roles=_EDIT_ROLES,
         rbac_checks=[
-            RBACCheck(RBACPermission.APP_IMPORT_EXPORT_DSL, PlainApp(include_disabled=True)),
+            RBACCheck(RBACPermission.APP_IMPORT_EXPORT_DSL, PlainApp()),
             RBACCheck(RBACPermission.AGENT_IMPORT_EXPORT_DSL, AgentBehindApp()),
         ],
     )

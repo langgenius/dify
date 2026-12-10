@@ -2,7 +2,7 @@
 
 import pytest
 from flask import Flask
-from sqlalchemy import Engine, event, text
+from sqlalchemy import Engine, event
 from werkzeug.exceptions import Forbidden, NotFound
 
 from configs import dify_config
@@ -11,6 +11,7 @@ from controllers.common.rbac import locators
 from controllers.common.rbac.checks import RBACCheck, enforce_rbac_checks
 from core.rbac import RBACPermission, RBACResourceScope
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
+from models.enums import AppStatus
 from models.model import AppMode
 from tests.helpers.unit.model_factories import make_app, make_dataset, make_document
 from tests.helpers.unit.rbac_fakes import RBACDomain
@@ -110,23 +111,17 @@ def test_binding_cache_is_tenant_scoped_and_expires_with_request(
         event.remove(sqlite_engine, "before_cursor_execute", record_query)
 
 
-@pytest.mark.parametrize("normal", [True, False])
-def test_app_owner_resolution_preserves_normal_app_requirement(
-    app: Flask, rbac_domain: RBACDomain, normal: bool
+@pytest.mark.parametrize("status", [AppStatus.NORMAL, AppStatus.DISABLED])
+def test_app_owner_resolution_is_independent_of_quota_status(
+    app: Flask, rbac_domain: RBACDomain, status: AppStatus
 ) -> None:
     with rbac_domain.sessions.begin() as session:
-        session.add(make_app(app_id="app", tenant_id="workspace", maintainer="owner"))
-        if not normal:
-            session.flush()
-            session.execute(text("UPDATE apps SET status = 'disabled' WHERE id = 'app'"))
+        session.add(make_app(app_id="app", tenant_id="workspace", maintainer="owner", status=status))
     with app.test_request_context():
         locator = locators.PlainApp()
         identity = locators.ResourceIdentity(RBACResourceScope.APP, "app")
-        assert locator.owner_id("workspace", identity) == ("owner" if normal else None)
+        assert locator.owner_id("workspace", identity) == "owner"
         assert locator.owner_id("other-workspace", identity) is None
-        management = locators.PlainApp(include_disabled=True)
-        assert management.owner_id("workspace", identity) == "owner"
-        assert management.owner_id("other-workspace", identity) is None
 
 
 @pytest.mark.parametrize("status", list(AgentStatus))
