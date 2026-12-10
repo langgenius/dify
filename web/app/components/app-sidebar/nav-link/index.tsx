@@ -27,6 +27,16 @@ export type NavLinkProps = {
   onClick?: () => void
 } & LinkNavigationEventProps
 
+type NavLinkIconProps = {
+  iconClassName: string
+}
+
+const NavLinkIcon = ({ iconClassName }: NavLinkIconProps) => (
+  <div className="flex size-5 items-center justify-center">
+    <span aria-hidden className={cn('size-4.5 shrink-0', iconClassName)} />
+  </div>
+)
+
 const NavLink = ({
   name,
   href,
@@ -69,12 +79,6 @@ const NavLink = ({
     'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
   )
 
-  const renderIcon = () => (
-    <div className="flex size-5 items-center justify-center">
-      <span aria-hidden className={cn('size-4.5 shrink-0', iconClassName)} />
-    </div>
-  )
-
   if (disabled) {
     const disabledItem = (
       <button
@@ -93,7 +97,7 @@ const NavLink = ({
         title={mode === 'collapse' ? name : ''}
         aria-disabled
       >
-        {renderIcon()}
+        <NavLinkIcon iconClassName={iconClassName} />
         <span
           className={cn(
             'overflow-hidden whitespace-nowrap transition-[margin-left,max-width,opacity] duration-200 ease-in-out',
@@ -124,7 +128,7 @@ const NavLink = ({
         title={mode === 'collapse' ? name : ''}
         onClick={onClick}
       >
-        {renderIcon()}
+        <NavLinkIcon iconClassName={iconClassName} />
         <span
           className={cn(
             'overflow-hidden whitespace-nowrap transition-[margin-left,max-width,opacity] duration-200 ease-in-out',
@@ -148,7 +152,7 @@ const NavLink = ({
       onFocus={onFocus}
       onBlur={onBlur}
     >
-      {renderIcon()}
+      <NavLinkIcon iconClassName={iconClassName} />
       <span
         className={cn(
           'overflow-hidden whitespace-nowrap transition-[margin-left,max-width,opacity] duration-200 ease-in-out',

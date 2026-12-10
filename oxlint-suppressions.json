@@ -325,11 +325,6 @@
       "count": 1
     }
   },
-  "web/app/components/app-sidebar/nav-link/index.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    }
-  },
   "web/app/components/app-sidebar/snippet-info/actions-menu.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
