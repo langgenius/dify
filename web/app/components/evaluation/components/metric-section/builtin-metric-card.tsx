@@ -23,11 +23,13 @@ type BuiltinMetricCardProps = EvaluationResourceProps & {
   availableNodeInfoList?: NodeInfo[]
 }
 
+const EMPTY_NODE_INFO_LIST: NonNullable<BuiltinMetricCardProps['availableNodeInfoList']> = []
+
 const BuiltinMetricCard = ({
   resourceType,
   resourceId,
   metric,
-  availableNodeInfoList = [],
+  availableNodeInfoList = EMPTY_NODE_INFO_LIST,
 }: BuiltinMetricCardProps) => {
   const { t } = useTranslation(['evaluation'])
   const { t: tCommon } = useTranslation(['common'])

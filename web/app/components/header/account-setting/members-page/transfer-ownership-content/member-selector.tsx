@@ -14,7 +14,9 @@ type Props = {
   exclude?: string[]
 }
 
-export const MemberSelector = ({ value, onSelect, exclude = [] }: Props) => {
+const EMPTY_EXCLUDED: string[] = []
+
+export const MemberSelector = ({ value, onSelect, exclude = EMPTY_EXCLUDED }: Props) => {
   const { t } = useTranslation(['common', 'workspaceMembers'])
   const [open, setOpen] = useState(false)
   const [searchValue, setSearchValue] = useState('')

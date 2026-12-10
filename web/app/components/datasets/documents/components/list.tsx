@@ -66,9 +66,11 @@ type DocumentListProps = {
 /**
  * Document list component including basic information
  */
+const EMPTY_DOCUMENTS: NonNullable<DocumentListProps['documents']> = []
+
 const DocumentList = ({
   embeddingAvailable,
-  documents = [],
+  documents = EMPTY_DOCUMENTS,
   selectedIds,
   onSelectedIdChange,
   datasetId,

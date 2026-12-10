@@ -26,8 +26,10 @@ export type ReuseFromNodeProps = {
   onLocate?: (nodeId: string) => void
 }
 
+const EMPTY_NODES: NonNullable<ReuseFromNodeProps['nodes']> = []
+
 const ReuseFromNode = ({
-  nodes = [],
+  nodes = EMPTY_NODES,
   value,
   readOnly = false,
   onChange,

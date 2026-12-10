@@ -20,9 +20,14 @@ type DSLConfirmModalProps = {
   onConfirm: () => void
   confirmDisabled?: boolean
 }
+const DEFAULT_VERSIONS: NonNullable<DSLConfirmModalProps['versions']> = {
+  importedVersion: '',
+  systemVersion: '',
+}
+
 const DSLConfirmModal = ({
   open = true,
-  versions = { importedVersion: '', systemVersion: '' },
+  versions = DEFAULT_VERSIONS,
   onCancel,
   onConfirm,
   confirmDisabled = false,

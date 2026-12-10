@@ -139,6 +139,8 @@ type PromptEditorProps = PromptEditorAriaProps & {
   }>
 }
 
+const EMPTY_SHORTCUT_POPUPS: NonNullable<PromptEditorProps['shortcutPopups']> = []
+
 const PromptEditor = ({
   'aria-controls': ariaControls,
   'aria-haspopup': ariaHasPopup,
@@ -178,7 +180,7 @@ const PromptEditor = ({
   isSupportFileVar,
   disableSlashPicker = false,
   disableBracePicker = false,
-  shortcutPopups = [],
+  shortcutPopups = EMPTY_SHORTCUT_POPUPS,
 }: PromptEditorProps) => {
   const { eventEmitter } = useEventEmitterContextContext()
   const [extension] = useState(() =>

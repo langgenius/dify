@@ -89,10 +89,12 @@ const ActionButtons = ({
   )
 }
 
+const EMPTY_DOCUMENTS: NonNullable<EmbeddingProcessProps['documents']> = []
+
 const EmbeddingProcess = ({
   datasetId,
   batchId,
-  documents = [],
+  documents = EMPTY_DOCUMENTS,
   indexingType,
   retrievalMethod,
 }: EmbeddingProcessProps) => {

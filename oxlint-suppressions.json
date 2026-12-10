@@ -1560,11 +1560,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/prompt-editor/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/base/prompt-editor/plugins/agent-output-block/__tests__/test-helpers.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
@@ -1841,11 +1836,6 @@
       "count": 4
     }
   },
-  "web/app/components/datasets/create-from-pipeline/create-options/create-from-dsl-modal/dsl-confirm-modal.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/create-from-pipeline/create-options/create-from-dsl-modal/hooks/__tests__/use-dsl-import.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 5
@@ -1872,9 +1862,6 @@
     }
   },
   "web/app/components/datasets/create/embedding-process/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -2004,9 +1991,6 @@
     }
   },
   "web/app/components/datasets/documents/components/list.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 7
     }
@@ -2485,11 +2469,6 @@
       "count": 2
     }
   },
-  "web/app/components/evaluation/components/metric-section/builtin-metric-card.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/app/components/evaluation/use-sync-node-titles.ts": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
@@ -2672,11 +2651,6 @@
   },
   "web/app/components/header/account-setting/members-page/transfer-ownership-content/index.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/header/account-setting/members-page/transfer-ownership-content/member-selector.tsx": {
-    "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },
@@ -3132,11 +3106,6 @@
   "web/app/components/plugins/plugin-auth/plugin-auth-in-agent.tsx": {
     "typescript/no-misused-promises": {
       "count": 2
-    }
-  },
-  "web/app/components/plugins/plugin-auth/reuse-from-node/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
     }
   },
   "web/app/components/plugins/plugin-auth/workspace-auth/index.tsx": {
@@ -3732,11 +3701,6 @@
   },
   "web/app/components/tools/mcp/index.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/tools/mcp/mcp-server-modal.tsx": {
-    "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },

@@ -31,7 +31,16 @@ type ModalProps = {
   }
 }
 
-const MCPServerModal = ({ appID, latestParams = [], data, show, onHide, appInfo }: ModalProps) => {
+const EMPTY_PARAMS: NonNullable<ModalProps['latestParams']> = []
+
+const MCPServerModal = ({
+  appID,
+  latestParams = EMPTY_PARAMS,
+  data,
+  show,
+  onHide,
+  appInfo,
+}: ModalProps) => {
   const { t } = useTranslation(['common', 'tools'])
   const { mutate: createMCPServer, isPending: creating } = useMutation(
     consoleQuery.apps.byAppId.server.post.mutationOptions({ onSuccess: () => onHide() }),
