@@ -19,7 +19,7 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable, Sequence
 from functools import wraps
-from typing import Any, Final, ParamSpec, TypeVar, get_args, get_origin, override
+from typing import Any, Final, Protocol, get_args, get_origin, override
 
 from flask import request
 from pydantic import BaseModel, ValidationError
@@ -62,23 +62,25 @@ __all__ = [
 _INJECTED_KWARGS: Final = frozenset({"ctx", "query", "body"})
 MULTIPART_HEADER_BYTES_PER_PART: Final = 1024
 
-# These decorators wrap a view without changing how it is called, so the signature
-# travels through them as ``**P``: the decorated name keeps the view's own
-# parameters, and the checker stops seeing ``*args, **kwargs`` at every call site.
-_P = ParamSpec("_P")
-_R = TypeVar("_R")
+
+class _ViewDecorator(Protocol):
+    def __call__[**P](self, view: Callable[P, Any], /) -> Callable[P, Any]: ...
 
 
-def paginated(op: str) -> Callable[[Callable[_P, Any]], Callable[_P, Any]]:
+class _ResultPreservingViewDecorator(Protocol):
+    def __call__[**P, R](self, view: Callable[P, R], /) -> Callable[P, R]: ...
+
+
+def paginated(op: str) -> _ViewDecorator:
     """Add the ``Next page`` hint to a ``PaginationEnvelope`` result, unless the view already
     built one for this op. Sits inside ``accepts`` so it sees the validated ``query`` and the
     path kwargs the hint echoes; only this layer knows both those and the op id.
     """
 
-    def decorator(view: Callable[_P, Any]) -> Callable[_P, Any]:
+    def decorator[**P](view: Callable[P, Any]) -> Callable[P, Any]:
         @wraps(view)
         # ``kwargs`` is read by name here (the injected ``query``, the path args), so the
-        # wrapper stays generic over it; the decorator still hands back ``Callable[_P, Any]``.
+        # wrapper accepts general kwargs internally but the decorated view keeps its signature.
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             result = view(*args, **kwargs)
             if not isinstance(result, PaginationEnvelope) or any(h.op == op for h in result.hints):
@@ -135,7 +137,7 @@ def _list_fields(model: type[BaseModel]) -> tuple[str, ...]:
 
 def accepts(
     *, query: type[BaseModel] | None = None, body: type[BaseModel] | None = None
-) -> Callable[[Callable[_P, _R]], Callable[_P, _R]]:
+) -> _ResultPreservingViewDecorator:
     """Validate request models and inject their values into the wrapped view.
 
     Precondition: a Flask request context is active when invoking the wrapper if either
@@ -149,13 +151,13 @@ def accepts(
     other required route parameters remain required.
     """
 
-    def decorator(view: Callable[_P, _R]) -> Callable[_P, _R]:
+    def decorator[**P, R](view: Callable[P, R]) -> Callable[P, R]:
         body_file_fields = file_fields(body) if body is not None else frozenset()
         body_folder_fields = folder_fields(body) if body is not None else frozenset()
         query_list_fields = _list_fields(query) if query is not None else ()
 
         @wraps(view)
-        def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
             try:
                 if query is not None:
                     kwargs["query"] = query_params_from_request(query, list_fields=query_list_fields)
@@ -183,9 +185,7 @@ def accepts(
     return decorator
 
 
-def returns(
-    code: int, model: type[BaseModel], description: str | None = None
-) -> Callable[[Callable[_P, Any]], Callable[_P, Any]]:
+def returns(code: int, model: type[BaseModel], description: str | None = None) -> _ViewDecorator:
     """Serialise the handler's returned model and emit the response schema.
 
     Accepts a ``BaseModel`` (serialised with ``code``) or a ``(model, status[, headers])``
@@ -193,9 +193,9 @@ def returns(
     ``Response`` — pass through untouched.
     """
 
-    def decorator(view: Callable[_P, Any]) -> Callable[_P, Any]:
+    def decorator[**P](view: Callable[P, Any]) -> Callable[P, Any]:
         @wraps(view)
-        def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> Any:
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> Any:
             result = view(*args, **kwargs)
             if isinstance(result, BaseModel):
                 return result.model_dump(mode="json", by_alias=True), code
