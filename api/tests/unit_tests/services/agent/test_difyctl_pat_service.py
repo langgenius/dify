@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from typing import override
 from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.layers.shell import DifyShellLayerConfig
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from clients.agent_backend.request_builder import (
@@ -576,6 +577,7 @@ def test_difyctl_pat_issue_compensates_on_encrypt_failure_and_propagates_when_re
     tenant_id, owner_id, _colleague_id, agent_id = _seed_workspace_and_agent(session_maker)
 
     class _FailingRevokePatService(_FakePatService):
+        @override
         def revoke(self, context: AccountRequestContext, *, token_id: str) -> None:
             self.revoked_calls.append((context.account_id, token_id))
             raise RuntimeError("revoke store unavailable")
@@ -608,6 +610,7 @@ def test_difyctl_pat_issue_rejects_empty_secret_without_binding() -> None:
     tenant_id, owner_id, _colleague_id, agent_id = _seed_workspace_and_agent(session_maker)
 
     class _EmptySecretPatService(_FakePatService):
+        @override
         def create(
             self,
             context: AccountRequestContext,
@@ -640,3 +643,61 @@ def test_difyctl_pat_issue_rejects_empty_secret_without_binding() -> None:
         agent = session.get(Agent, agent_id)
         assert agent is not None
         assert agent.difyctl_pat_id is None
+
+
+def test_difyctl_pat_rotation_rolls_back_writes_and_compensates_new_pat_on_commit_failure() -> None:
+    session_maker = _create_sqlite_session_maker()
+    fake_pat = _FakePatService(session_maker)
+    tenant_id, owner_id, colleague_id, agent_id = _seed_workspace_and_agent(session_maker)
+    service = AgentDifyctlPatService(
+        store=AgentDifyctlPatRepository(session_factory=session_maker),
+        personal_access_tokens=fake_pat,
+        encrypt_token=lambda tid, tok: f"enc:{tid}:{tok}",
+    )
+
+    service.issue_or_rotate(_ctx(tenant_id, owner_id), agent_id)
+    first_pat_id = fake_pat.created_calls[0]["token_id"]
+    assert isinstance(first_pat_id, str)
+    original_encrypted = f"enc:{tenant_id}:{fake_pat.created_calls[0]['secret']}"
+
+    observed_in_tx: list[tuple[str | None, bool]] = []
+
+    def _fail_after_bind_writes(session: Session) -> None:
+        if len(fake_pat.created_calls) != 2 or observed_in_tx:
+            return
+        second_pat_id = fake_pat.created_calls[1]["token_id"]
+        assert isinstance(second_pat_id, str)
+        pending_agent = session.get(Agent, agent_id)
+        if pending_agent is None or pending_agent.difyctl_pat_id != second_pat_id:
+            return
+        pending_old_pat = session.get(PersonalAccessToken, first_pat_id)
+        observed_in_tx.append(
+            (
+                pending_agent.difyctl_pat_id,
+                pending_old_pat is not None and pending_old_pat.revoked_at is not None,
+            )
+        )
+        raise RuntimeError("simulated commit failure")
+
+    event.listen(session_maker, "before_commit", _fail_after_bind_writes)
+    try:
+        with pytest.raises(RuntimeError, match="simulated commit failure"):
+            service.issue_or_rotate(_ctx(tenant_id, colleague_id), agent_id)
+    finally:
+        event.remove(session_maker, "before_commit", _fail_after_bind_writes)
+
+    second_pat_id = fake_pat.created_calls[1]["token_id"]
+    assert isinstance(second_pat_id, str)
+    assert observed_in_tx == [(second_pat_id, True)]
+    assert fake_pat.revoked_calls == [(colleague_id, second_pat_id)]
+    with session_maker() as session:
+        agent = session.get(Agent, agent_id)
+        first_pat = session.get(PersonalAccessToken, first_pat_id)
+        second_pat = session.get(PersonalAccessToken, second_pat_id)
+        assert agent is not None
+        assert agent.difyctl_pat_id == first_pat_id
+        assert agent.difyctl_pat_encrypted == original_encrypted
+        assert first_pat is not None
+        assert first_pat.revoked_at is None
+        assert second_pat is not None
+        assert second_pat.revoked_at is not None
