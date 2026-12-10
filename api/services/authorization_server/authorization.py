@@ -1,9 +1,9 @@
 """The deployment's OAuth 2.1 authorization server: discovery, consent, codes, the token endpoint.
 
 PKCE S256 only, public clients, resource-bound tokens. One server issues the tokens of every
-registered resource: the ``resource`` parameter picks it at consent, and from then on the code and
-the grant say which resource they are for. The consent page lives in the Console; the token and
-revocation endpoints are called by the agent itself.
+registered resource: the ``resource`` parameter, else the requested scopes, picks it at consent, and
+from then on the code and the grant say which resource they are for. The consent page lives in the
+Console; the token and revocation endpoints are called by the agent itself.
 """
 
 from __future__ import annotations
@@ -39,7 +39,6 @@ from services.authorization_server.oauth import (
     is_pkce_challenge,
     parse_requested_scopes,
     redirect_uri_matches,
-    same_resource,
     verify_pkce,
 )
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
@@ -174,7 +173,6 @@ class AuthorizationServer:
             "limits": limits,
             "redirect_uri": request["redirect_uri"],
             "code_challenge": request["code_challenge"],
-            "resource": urls.resource_url(entry.spec.path),
             "resource_path": entry.spec.path,
         }
         self._redis.setex(_CODE_KEY.format(ref=sha256_hex(code)), AUTHORIZATION_CODE_TTL_SECONDS, json.dumps(payload))
@@ -190,15 +188,13 @@ class AuthorizationServer:
             raise AccessError(422, "invalid_redirect_uri", "redirect_uri is not registered for this client")
         if params.get("code_challenge_method") != "S256" or not is_pkce_challenge(params.get("code_challenge")):
             raise AccessError(422, "invalid_request", "PKCE with code_challenge_method=S256 is required")
-        entry = self._resources.requested(params.get("resource"), urls)
-        if entry is None:
-            raise AccessError(422, "invalid_target", "resource must be the URL of an MCP server of this deployment")
+        scope = params.get("scope")
+        entry = self._resources.requested(resource=params.get("resource"), scope=scope, urls=urls)
         if not entry.policy.enabled():
             raise access_unavailable()
         state = params.get("state") if isinstance(params.get("state"), str) and params.get("state") else None
         if state and len(state) > 1024:
             raise AccessError(422, "invalid_request", "state is too long")
-        scope = params.get("scope")
         return {
             "entry": entry,
             "client": client,
@@ -218,7 +214,7 @@ class AuthorizationServer:
             raise _unavailable()
         grant_type = form.get("grant_type")
         if grant_type == "authorization_code":
-            outcome = self._exchange_code(form)
+            outcome = self._exchange_code(form, urls)
         elif grant_type == "refresh_token":
             outcome = self._refresh(form, urls)
         else:
@@ -228,7 +224,7 @@ class AuthorizationServer:
             raise outcome
         return outcome
 
-    def _exchange_code(self, form: dict[str, Any]) -> dict[str, Any] | OAuthError:
+    def _exchange_code(self, form: dict[str, Any], urls: AuthorizationUrls) -> dict[str, Any] | OAuthError:
         code = form.get("code") if isinstance(form.get("code"), str) else ""
         client_id = form.get("client_id")
         if not code or not isinstance(client_id, str):
@@ -249,7 +245,7 @@ class AuthorizationServer:
         if not self._redis.set(used_key, grant_id, ex=CODE_REPLAY_MEMORY_SECONDS, nx=True):
             return self._refuse_spent_code(code_ref)
         self._redis.delete(_CODE_KEY.format(ref=code_ref))
-        rejection = _check_redemption(form, payload, client_id)
+        rejection = _check_redemption(form, payload, client_id=client_id, entry=entry, urls=urls)
         if rejection is not None:
             # The code is burnt but nothing was issued for it: it is simply invalid from now on.
             self._redis.delete(used_key)
@@ -341,7 +337,7 @@ class AuthorizationServer:
                 return OAuthError("invalid_grant", "The refresh token was already used")
             if aware(row.expires_at) <= self._now() or not member_active(session, grant):
                 return OAuthError("invalid_grant", "The refresh token is no longer valid")
-            if not _names_resource(form, urls.resource_url(entry.spec.path)):
+            if not _names_resource(form, entry, urls):
                 return OAuthError("invalid_target", "resource does not match the authorization")
             row.rotated_at = self._now()
             return entry.tokens.issue_tokens(session, grant)
@@ -373,19 +369,26 @@ def _unavailable() -> OAuthError:
     return OAuthError("invalid_request", CONNECTIONS_UNAVAILABLE)
 
 
-def _names_resource(form: dict[str, Any], resource_url: str) -> bool:
+def _names_resource(form: dict[str, Any], entry: ProtectedResource, urls: AuthorizationUrls) -> bool:
     """Whether a token request is for the resource; one without a ``resource`` parameter is."""
     resource = form.get("resource")
-    return not isinstance(resource, str) or not resource or same_resource(resource, resource_url)
+    return not isinstance(resource, str) or not resource or entry.names(resource, urls)
 
 
-def _check_redemption(form: dict[str, Any], payload: dict[str, Any], client_id: str) -> OAuthError | None:
+def _check_redemption(
+    form: dict[str, Any],
+    payload: dict[str, Any],
+    *,
+    client_id: str,
+    entry: ProtectedResource,
+    urls: AuthorizationUrls,
+) -> OAuthError | None:
     """Why this token request may not redeem the code it presented, if it may not."""
     if payload["client_id"] != client_id:
         return OAuthError("invalid_grant", "The authorization code is invalid")
     if form.get("redirect_uri") not in (None, payload["redirect_uri"]):
         return OAuthError("invalid_grant", "redirect_uri does not match the authorization")
-    if not _names_resource(form, payload["resource"]):
+    if not _names_resource(form, entry, urls):
         return OAuthError("invalid_target", "resource does not match the authorization")
     if not verify_pkce(form.get("code_verifier"), payload["code_challenge"]):
         return OAuthError("invalid_grant", "PKCE verification failed")

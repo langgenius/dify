@@ -78,7 +78,7 @@ def build_authorization_server(session_maker: sessionmaker[Session]) -> Authoriz
     )
     return AuthorizationServer(
         settings=settings,
-        resources=ResourceRegistry([knowledge]),
+        resources=ResourceRegistry([knowledge], default=knowledge),
         session_maker=session_maker,
         redis_client=redis_client,
         clients=ClientRegistry(

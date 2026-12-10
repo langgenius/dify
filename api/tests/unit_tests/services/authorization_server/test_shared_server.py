@@ -58,16 +58,17 @@ def _notes_code(world: World, client_id: str) -> dict[str, str]:
     return {**code_form({"code": code, "verifier": verifier, "client_id": client_id}), "resource": NOTES_URL}
 
 
-def test_the_resource_parameter_picks_the_server_and_is_required_when_there_are_several(world: World) -> None:
+def test_the_resource_parameter_picks_the_server_and_without_one_it_is_knowledge(world: World) -> None:
     client_id = register(world)
     knowledge = _describe(world, client_id, MCP_URL)
     assert (knowledge["resource"]["path"], knowledge["scopes"]) == ("/openapi/v1/mcp/knowledge", ["knowledge:read"])
     described = _describe(world, client_id, NOTES_URL)
     assert (described["resource"], described["scopes"]) == ({"path": "/mcp/notes", "name": "Notes"}, ["notes:read"])
-    for resource in (None, "", URLS.resource_url("/mcp/other")):
-        with pytest.raises(AccessError) as refused:
-            _describe(world, client_id, resource)
-        assert (refused.value.status, refused.value.code) == (422, "invalid_target")
+    for absent in (None, ""):
+        assert _describe(world, client_id, absent) == knowledge
+    with pytest.raises(AccessError) as refused:
+        _describe(world, client_id, URLS.resource_url("/mcp/other"))
+    assert (refused.value.status, refused.value.code) == (422, "invalid_target")
 
 
 def test_a_code_or_refresh_token_never_yields_a_token_of_another_resource(world: World) -> None:

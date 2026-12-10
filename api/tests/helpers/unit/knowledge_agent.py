@@ -72,6 +72,7 @@ URLS = AuthorizationUrls(
     revocation="https://dify.test/mcp/knowledge/oauth/revoke",
 )
 MCP_URL = URLS.resource_url(KNOWLEDGE_RESOURCE.path)
+LEGACY_MCP_URL = URLS.resource_url("/mcp/knowledge")
 CALLBACK = "http://127.0.0.1:33418/callback"
 SETTINGS = AuthorizationServerSettings(
     refresh_token_ttl=timedelta(days=14),
@@ -525,6 +526,7 @@ class World:
     service: KnowledgeAgentAccessService
     grants: KnowledgeAgentGrantConsole
     authorization: AuthorizationServer
+    registry: ResourceRegistry
     sessions: sessionmaker[Session]
     redis: FakeRedis
     spaces: FakeSpaces
@@ -593,9 +595,10 @@ def knowledge_agent_world(
         policy=KnowledgeAgentResourcePolicy(policy=policy, session_maker=session_factory),
         tokens=tokens,
     )
+    registry = ResourceRegistry([knowledge, *other_resources], default=knowledge)
     authorization = AuthorizationServer(
         settings=settings,
-        resources=ResourceRegistry([knowledge, *other_resources]),
+        resources=registry,
         session_maker=session_factory,
         redis_client=redis,
         clients=clients,
@@ -611,6 +614,7 @@ def knowledge_agent_world(
             service=service,
             grants=grants,
             authorization=authorization,
+            registry=registry,
             sessions=session_factory,
             redis=redis,
             spaces=spaces,
@@ -628,9 +632,21 @@ def pkce() -> tuple[str, str]:
     return verifier, challenge
 
 
-def authorize(world: World, *, client_id: str, spaces: list[str], redirect_uri: str = CALLBACK) -> dict[str, str]:
-    """The member approves a client's authorization request; returns the code and its verifier."""
+def authorize(
+    world: World,
+    *,
+    client_id: str,
+    spaces: list[str],
+    redirect_uri: str = CALLBACK,
+    resource: str | None = MCP_URL,
+    scope: str | None = None,
+) -> dict[str, str]:
+    """The member approves a client's authorization request; returns the code, its verifier and resource.
+
+    ``resource`` or ``scope`` None leaves that parameter out of the request.
+    """
     verifier, challenge = pkce()
+    named = {key: value for key, value in (("resource", resource), ("scope", scope)) if value is not None}
     params = {
         "response_type": "code",
         "client_id": client_id,
@@ -638,7 +654,7 @@ def authorize(world: World, *, client_id: str, spaces: list[str], redirect_uri: 
         "code_challenge": challenge,
         "code_challenge_method": "S256",
         "state": "s-1",
-        "resource": MCP_URL,
+        **named,
     }
     decided = world.authorization.decide(
         account_id=world.member,
@@ -649,7 +665,8 @@ def authorize(world: World, *, client_id: str, spaces: list[str], redirect_uri: 
     query = parse_qs(urlsplit(decided["redirect_to"]).query)
     assert query["state"] == ["s-1"]
     assert query["iss"] == [URLS.issuer]
-    return {"code": query["code"][0], "verifier": verifier, "client_id": client_id}
+    flow = {"code": query["code"][0], "verifier": verifier, "client_id": client_id}
+    return {**flow, **({"resource": resource} if resource is not None else {})}
 
 
 def register(world: World, name: str = "Claude Code") -> str:
@@ -662,13 +679,13 @@ def register(world: World, name: str = "Claude Code") -> str:
 
 
 def code_form(flow: dict[str, str]) -> dict[str, str]:
-    """The token-endpoint form that redeems an authorization code."""
+    """The token-endpoint form that redeems an authorization code, at the resource the flow signed in to."""
     return {
         "grant_type": "authorization_code",
         "code": flow["code"],
         "client_id": flow["client_id"],
         "code_verifier": flow["verifier"],
-        "resource": MCP_URL,
+        **({"resource": flow["resource"]} if "resource" in flow else {}),
     }
 
 
