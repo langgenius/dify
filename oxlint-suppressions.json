@@ -2427,9 +2427,6 @@
     }
   },
   "web/app/components/datasets/documents/detail/embedding/__tests__/index.spec.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    },
     "typescript/no-floating-promises": {
       "count": 1
     }
@@ -2522,11 +2519,6 @@
   },
   "web/app/components/datasets/external-knowledge-base/connector/index.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/datasets/external-knowledge-base/create/__tests__/ExternalApiSelection.browser.spec.tsx": {
-    "react/jsx-no-useless-fragment": {
       "count": 1
     }
   },
@@ -3368,11 +3360,6 @@
   },
   "web/app/components/plugins/plugin-auth/authorize/api-key-modal.tsx": {
     "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "web/app/components/plugins/plugin-auth/authorize/index.tsx": {
-    "react/jsx-no-useless-fragment": {
       "count": 1
     }
   },
@@ -5497,11 +5484,6 @@
       "count": 3
     }
   },
-  "web/app/components/workflow/nodes/template-transform/panel.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/nodes/template-transform/use-config.ts": {
     "react/exhaustive-effect-dependencies": {
       "count": 1
@@ -6080,11 +6062,6 @@
       "count": 4
     }
   },
-  "web/app/components/workflow/workflow-preview/components/node-handle.tsx": {
-    "react/jsx-no-useless-fragment": {
-      "count": 1
-    }
-  },
   "web/app/components/workflow/workflow-preview/components/nodes/base.tsx": {
     "react/no-clone-element": {
       "count": 2
@@ -6092,11 +6069,6 @@
   },
   "web/app/components/workflow/workflow-preview/components/nodes/constants.ts": {
     "typescript/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "web/app/components/workflow/workflow-preview/components/nodes/index.tsx": {
-    "react/jsx-no-useless-fragment": {
       "count": 1
     }
   },
