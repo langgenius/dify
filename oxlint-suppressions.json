@@ -5805,17 +5805,11 @@
     }
   },
   "web/app/components/workflow/run/iteration-log/iteration-result-panel.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    },
     "react/no-array-index-key": {
       "count": 1
     }
   },
   "web/app/components/workflow/run/loop-log/loop-result-panel.tsx": {
-    "dify/prefer-react-component": {
-      "count": 1
-    },
     "react/no-array-index-key": {
       "count": 1
     }

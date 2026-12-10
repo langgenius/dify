@@ -24,6 +24,59 @@ const getLoopRunKey = (loop: NodeTracing[], fallbackIndex: number) => {
   return String(fallbackIndex)
 }
 
+const countLoopDuration = (
+  loop: NodeTracing[],
+  index: number,
+  loopDurationMap: LoopDurationMap,
+): string => {
+  const loopItem = loopDurationMap[getLoopRunKey(loop, index)]
+  const duration = loopItem
+  return `${duration && duration > 0.01 ? duration.toFixed(2) : 0.01}s`
+}
+
+type LoopStatusProps = {
+  readonly index: number
+  readonly loop: NodeTracing[]
+  readonly loopDurationMap?: LoopDurationMap
+  readonly isExpanded: boolean
+}
+
+const LoopStatus = ({ index, loop, loopDurationMap, isExpanded }: LoopStatusProps) => {
+  const hasFailed = loop.some((item) => item.status === NodeRunningStatus.Failed)
+  const isRunning = loop.some((item) => item.status === NodeRunningStatus.Running)
+  const hasDurationMap = loopDurationMap && Object.keys(loopDurationMap).length !== 0
+
+  if (hasFailed)
+    return (
+      <span aria-hidden="true" className="i-ri-error-warning-line size-4 text-text-destructive" />
+    )
+
+  if (isRunning)
+    return (
+      <span
+        aria-hidden="true"
+        className="i-ri-loader-2-line size-3.5 animate-spin text-primary-600"
+      />
+    )
+
+  return (
+    <>
+      {hasDurationMap && (
+        <div className="system-xs-regular text-text-tertiary">
+          {countLoopDuration(loop, index, loopDurationMap)}
+        </div>
+      )}
+      <span
+        aria-hidden="true"
+        className={cn(
+          'i-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary transition-transform duration-200',
+          isExpanded && 'rotate-90',
+        )}
+      />
+    </>
+  )
+}
+
 type Props = {
   readonly list: NodeTracing[][]
   readonly onBack: () => void
@@ -50,56 +103,6 @@ const LoopResultPanel = ({
       [index]: !prev[index],
     }))
   }, [])
-
-  const countLoopDuration = (
-    loop: NodeTracing[],
-    index: number,
-    loopDurationMap: LoopDurationMap,
-  ): string => {
-    const loopItem = loopDurationMap[getLoopRunKey(loop, index)]
-    const duration = loopItem
-    return `${duration && duration > 0.01 ? duration.toFixed(2) : 0.01}s`
-  }
-
-  const loopStatusShow = (
-    index: number,
-    loop: NodeTracing[],
-    loopDurationMap?: LoopDurationMap,
-  ) => {
-    const hasFailed = loop.some((item) => item.status === NodeRunningStatus.Failed)
-    const isRunning = loop.some((item) => item.status === NodeRunningStatus.Running)
-    const hasDurationMap = loopDurationMap && Object.keys(loopDurationMap).length !== 0
-
-    if (hasFailed)
-      return (
-        <span aria-hidden="true" className="i-ri-error-warning-line size-4 text-text-destructive" />
-      )
-
-    if (isRunning)
-      return (
-        <span
-          aria-hidden="true"
-          className="i-ri-loader-2-line size-3.5 animate-spin text-primary-600"
-        />
-      )
-
-    return (
-      <>
-        {hasDurationMap && (
-          <div className="system-xs-regular text-text-tertiary">
-            {countLoopDuration(loop, index, loopDurationMap)}
-          </div>
-        )}
-        <span
-          aria-hidden="true"
-          className={cn(
-            'i-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary transition-transform duration-200',
-            expandedLoops[index] && 'rotate-90',
-          )}
-        />
-      </>
-    )
-  }
 
   return (
     <div className="bg-components-panel-bg">
@@ -144,7 +147,12 @@ const LoopResultPanel = ({
                 <span className="grow system-sm-semibold-uppercase text-text-primary">
                   {t(($) => $[`${i18nPrefix}.loop`], { ns: 'workflow' })} {index + 1}
                 </span>
-                {loopStatusShow(index, loop, loopDurationMap)}
+                <LoopStatus
+                  index={index}
+                  loop={loop}
+                  loopDurationMap={loopDurationMap}
+                  isExpanded={!!expandedLoops[index]}
+                />
               </div>
             </button>
             {expandedLoops[index] && <div className="h-px grow bg-divider-subtle"></div>}

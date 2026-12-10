@@ -11,6 +11,59 @@ import TracingList from '../tracing-list'
 
 const i18nPrefix = 'singleRun'
 
+const countIterDuration = (
+  iteration: NodeTracing[],
+  iterDurationMap: IterationDurationMap,
+): string => {
+  const IterRunIndex = iteration[0]?.execution_metadata?.iteration_index as number
+  const iterRunId = iteration[0]?.execution_metadata?.parallel_mode_run_id
+  const iterItem = iterDurationMap[iterRunId || IterRunIndex]
+  const duration = iterItem
+  return `${duration && duration > 0.01 ? duration.toFixed(2) : 0.01}s`
+}
+
+type IterationStatusProps = {
+  readonly iteration: NodeTracing[]
+  readonly iterDurationMap?: IterationDurationMap
+  readonly isExpanded: boolean
+}
+
+const IterationStatus = ({ iteration, iterDurationMap, isExpanded }: IterationStatusProps) => {
+  const hasFailed = iteration.some((item) => item.status === NodeRunningStatus.Failed)
+  const isRunning = iteration.some((item) => item.status === NodeRunningStatus.Running)
+  const hasDurationMap = iterDurationMap && Object.keys(iterDurationMap).length !== 0
+
+  if (hasFailed)
+    return (
+      <span aria-hidden="true" className="i-ri-error-warning-line size-4 text-text-destructive" />
+    )
+
+  if (isRunning)
+    return (
+      <span
+        aria-hidden="true"
+        className="i-ri-loader-2-line size-3.5 animate-spin text-primary-600"
+      />
+    )
+
+  return (
+    <>
+      {hasDurationMap && (
+        <div className="system-xs-regular text-text-tertiary">
+          {countIterDuration(iteration, iterDurationMap)}
+        </div>
+      )}
+      <span
+        aria-hidden="true"
+        className={cn(
+          'i-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary transition-transform duration-200',
+          isExpanded && 'rotate-90',
+        )}
+      />
+    </>
+  )
+}
+
 type Props = {
   readonly list: NodeTracing[][]
   readonly onBack: () => void
@@ -35,56 +88,6 @@ const IterationResultPanel = ({
       [index]: !prev[index],
     }))
   }, [])
-  const countIterDuration = (
-    iteration: NodeTracing[],
-    iterDurationMap: IterationDurationMap,
-  ): string => {
-    const IterRunIndex = iteration[0]?.execution_metadata?.iteration_index as number
-    const iterRunId = iteration[0]?.execution_metadata?.parallel_mode_run_id
-    const iterItem = iterDurationMap[iterRunId || IterRunIndex]
-    const duration = iterItem
-    return `${duration && duration > 0.01 ? duration.toFixed(2) : 0.01}s`
-  }
-  const iterationStatusShow = (
-    index: number,
-    iteration: NodeTracing[],
-    iterDurationMap?: IterationDurationMap,
-  ) => {
-    const hasFailed = iteration.some((item) => item.status === NodeRunningStatus.Failed)
-    const isRunning = iteration.some((item) => item.status === NodeRunningStatus.Running)
-    const hasDurationMap = iterDurationMap && Object.keys(iterDurationMap).length !== 0
-
-    if (hasFailed)
-      return (
-        <span aria-hidden="true" className="i-ri-error-warning-line size-4 text-text-destructive" />
-      )
-
-    if (isRunning)
-      return (
-        <span
-          aria-hidden="true"
-          className="i-ri-loader-2-line size-3.5 animate-spin text-primary-600"
-        />
-      )
-
-    return (
-      <>
-        {hasDurationMap && (
-          <div className="system-xs-regular text-text-tertiary">
-            {countIterDuration(iteration, iterDurationMap)}
-          </div>
-        )}
-        <span
-          aria-hidden="true"
-          className={cn(
-            'i-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary transition-transform duration-200',
-            expandedIterations[index] && 'rotate-90',
-          )}
-        />
-      </>
-    )
-  }
-
   return (
     <div className="bg-components-panel-bg">
       <button
@@ -128,7 +131,11 @@ const IterationResultPanel = ({
                 <span className="grow system-sm-semibold-uppercase text-text-primary">
                   {t(($) => $[`${i18nPrefix}.iteration`], { ns: 'workflow' })} {index + 1}
                 </span>
-                {iterationStatusShow(index, iteration, iterDurationMap)}
+                <IterationStatus
+                  iteration={iteration}
+                  iterDurationMap={iterDurationMap}
+                  isExpanded={!!expandedIterations[index]}
+                />
               </div>
             </button>
             {expandedIterations[index] && <div className="h-px grow bg-divider-subtle"></div>}
