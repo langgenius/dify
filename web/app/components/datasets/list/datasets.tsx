@@ -21,6 +21,8 @@ import { DeleteDatasetConfirmation } from '../delete-dataset-confirmation'
 import DatasetCard from './dataset-card'
 import { useInvalidDatasetList } from './use-dataset-list'
 
+const EMPTY_ON_OPEN_TAG_MANAGEMENT = () => {}
+
 const DATASET_GRID_CLASS_NAME = cn('content-start gap-2.5', MAIN_NAV_APP_CARD_GRID_CLASS_NAME)
 
 type DatasetListQuery = UseInfiniteQueryResult<InfiniteData<DatasetListResponse, number>>
@@ -49,7 +51,7 @@ const Datasets = ({
   isLoading,
   isPlaceholderData,
   emptyElement,
-  onOpenTagManagement = () => {},
+  onOpenTagManagement = EMPTY_ON_OPEN_TAG_MANAGEMENT,
   stepByStepTourActionMenuHighlightPart,
   stepByStepTourActionMenuOpen,
   stepByStepTourCardTarget,
