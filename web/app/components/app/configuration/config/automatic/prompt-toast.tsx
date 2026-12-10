@@ -1,17 +1,16 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/app/components/base/markdown'
 import s from './style.module.css'
 
-type Props = Readonly<{
+type Props = {
   message: string
   className?: string
-}>
+}
 const PromptToast = ({ message, className }: Props) => {
   const { t } = useTranslation(['appGeneration'])
-  const [isFold, { toggle: toggleFold }] = useBoolean(false)
+  const [isFold, setIsFold] = useState(false)
   // const message = `
   // list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1list1
   // # h1
@@ -49,7 +48,7 @@ const PromptToast = ({ message, className }: Props) => {
           aria-label={t(($) => $['generate.optimizationNote'], { ns: 'appGeneration' })}
           aria-expanded={!isFold}
           className="flex text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-          onClick={toggleFold}
+          onClick={() => setIsFold((prev) => !prev)}
         >
           <span
             aria-hidden="true"

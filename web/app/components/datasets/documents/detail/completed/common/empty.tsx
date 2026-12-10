@@ -1,12 +1,11 @@
-import type { FC } from 'react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type IEmptyProps = {
   onClearFilter: () => void
 }
 
-const EmptyCard = React.memo(() => {
+const EmptyCard = memo(() => {
   return <div className="h-32 w-full shrink-0 rounded-xl bg-background-section-burn opacity-30" />
 })
 
@@ -16,7 +15,7 @@ type LineProps = {
   className?: string
 }
 
-const Line = React.memo(({ className }: LineProps) => {
+const Line = memo(({ className }: LineProps) => {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -47,7 +46,7 @@ const Line = React.memo(({ className }: LineProps) => {
 
 Line.displayName = 'Line'
 
-const Empty: FC<IEmptyProps> = ({ onClearFilter }) => {
+const Empty = ({ onClearFilter }: IEmptyProps) => {
   const { t } = useTranslation(['datasetDocuments'])
 
   return (
@@ -81,4 +80,4 @@ const Empty: FC<IEmptyProps> = ({ onClearFilter }) => {
   )
 }
 
-export default React.memo(Empty)
+export default memo(Empty)

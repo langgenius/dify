@@ -1,10 +1,11 @@
 import type { GetSystemFeaturesResponse } from '@dify/contracts/api/console/system-features/types.gen'
-import type { FC, RefObject } from 'react'
+import type { RefObject } from 'react'
 import type { InputValueTypes, TextGenerationCustomConfig, TextGenerationRunControl } from './types'
 import type { AccessMode } from '@/models/access-control'
 import type { PromptConfig, SavedMessage, TextToSpeechConfig } from '@/models/debug'
 import type { SiteInfo } from '@/models/share'
 import type { VisionFile, VisionSettings } from '@/types/app'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
@@ -12,7 +13,6 @@ import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import SavedItems from '@/app/components/app/text-generate/saved-items'
 import AppIcon from '@/app/components/base/app-icon'
-import Badge from '@/app/components/base/badge'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
 import {
   InstalledConnectionControls,
@@ -60,7 +60,7 @@ type TextGenerationSidebarProps = {
   visionConfig: VisionSettings
 }
 
-const TextGenerationSidebar: FC<TextGenerationSidebarProps> = ({
+const TextGenerationSidebar = ({
   allTasksRun,
   connectionsReady = true,
   isConfiguringConnections = false,
@@ -87,7 +87,7 @@ const TextGenerationSidebar: FC<TextGenerationSidebarProps> = ({
   systemFeatures,
   textToSpeechConfig,
   visionConfig,
-}) => {
+}: TextGenerationSidebarProps) => {
   const { t } = useTranslation(['share'])
   const entry = useWebAppEntry()
   const showAccountFooter =
@@ -334,7 +334,7 @@ const TextGenerationSidebar: FC<TextGenerationSidebarProps> = ({
                       orientation="vertical"
                       className="hidden h-4 not-last:block"
                     />
-                    <BuildAppLink variant="footer" />
+                    <BuildAppLink entryPoint="web_app" variant="footer" />
                   </>
                 )}
               </div>

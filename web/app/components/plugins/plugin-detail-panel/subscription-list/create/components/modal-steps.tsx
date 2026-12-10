@@ -1,10 +1,11 @@
 'use client'
+import type { RefObject } from 'react'
 import type { FormRefObject, FormSchema } from '@/app/components/base/form/types'
 import type {
   TriggerLogEntity,
   TriggerSubscriptionBuilder,
 } from '@/app/components/workflow/block-selector/types'
-import * as React from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import BaseForm from '@/app/components/base/form/components/base/base-form'
 import { FormTypeEnum } from '@/app/components/base/form/types'
@@ -58,7 +59,7 @@ export const MultiSteps = ({ currentStep }: MultiStepsProps) => {
 
 type VerifyStepContentProps = {
   apiKeyCredentialsSchema: SchemaItem[]
-  apiKeyCredentialsFormRef: React.RefObject<FormRefObject | null>
+  apiKeyCredentialsFormRef: RefObject<FormRefObject | null>
   onChange: () => void
 }
 
@@ -84,14 +85,14 @@ export const VerifyStepContent = ({
 }
 
 type SubscriptionFormProps = {
-  subscriptionFormRef: React.RefObject<FormRefObject | null>
+  subscriptionFormRef: RefObject<FormRefObject | null>
   endpoint?: string
 }
 
 const SubscriptionForm = ({ subscriptionFormRef, endpoint }: SubscriptionFormProps) => {
   const { t } = useTranslation(['pluginTrigger'])
 
-  const formSchemas = React.useMemo(
+  const formSchemas = useMemo(
     () => [
       {
         name: 'subscription_name',
@@ -145,7 +146,7 @@ const normalizeFormType = (type: string): FormTypeEnum => {
 
 type AutoParametersFormProps = {
   schemas: SchemaItem[]
-  formRef: React.RefObject<FormRefObject | null>
+  formRef: RefObject<FormRefObject | null>
   pluginId: string
   provider: string
   credentialId: string
@@ -158,7 +159,7 @@ const AutoParametersForm = ({
   provider,
   credentialId,
 }: AutoParametersFormProps) => {
-  const formSchemas = React.useMemo(
+  const formSchemas = useMemo(
     () =>
       schemas.map((schema) => {
         const normalizedType = normalizeFormType(schema.type || FormTypeEnum.textInput)
@@ -200,7 +201,7 @@ const AutoParametersForm = ({
 
 type ManualPropertiesSectionProps = {
   schemas: SchemaItem[]
-  formRef: React.RefObject<FormRefObject | null>
+  formRef: RefObject<FormRefObject | null>
   onChange: () => void
   logs: TriggerLogEntity[]
   pluginName: string
@@ -215,7 +216,7 @@ const ManualPropertiesSection = ({
 }: ManualPropertiesSectionProps) => {
   const { t } = useTranslation(['pluginTrigger'])
 
-  const formSchemas = React.useMemo(
+  const formSchemas = useMemo(
     () =>
       schemas.map((schema) => ({
         ...schema,
@@ -262,11 +263,11 @@ const ManualPropertiesSection = ({
 type ConfigurationStepContentProps = {
   createType: SupportedCreationMethods
   subscriptionBuilder?: TriggerSubscriptionBuilder
-  subscriptionFormRef: React.RefObject<FormRefObject | null>
+  subscriptionFormRef: RefObject<FormRefObject | null>
   autoCommonParametersSchema: SchemaItem[]
-  autoCommonParametersFormRef: React.RefObject<FormRefObject | null>
+  autoCommonParametersFormRef: RefObject<FormRefObject | null>
   manualPropertiesSchema: SchemaItem[]
-  manualPropertiesFormRef: React.RefObject<FormRefObject | null>
+  manualPropertiesFormRef: RefObject<FormRefObject | null>
   onManualPropertiesChange: () => void
   logs: TriggerLogEntity[]
   pluginId: string

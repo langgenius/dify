@@ -1,5 +1,4 @@
-import type { FC } from 'react'
-import type { Label } from '@/app/components/tools/labels/constant'
+import type { Label } from './constant'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { useMemo, useState } from 'react'
@@ -11,7 +10,7 @@ type LabelFilterProps = {
   value: string[]
   onChange: (v: string[]) => void
 }
-const LabelFilter: FC<LabelFilterProps> = ({ value, onChange }) => {
+const LabelFilter = ({ value, onChange }: LabelFilterProps) => {
   const { t } = useTranslation(['common'])
   const { tags: labelList } = useTags()
   const [keywords, setKeywords] = useState('')

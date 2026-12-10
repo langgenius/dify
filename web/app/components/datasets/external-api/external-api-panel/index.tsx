@@ -5,7 +5,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import * as React from 'react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -14,8 +13,7 @@ import { ExternalApiDialogContent } from '@/app/components/datasets/external-api
 import { useSaveExternalApi } from '@/app/components/datasets/external-api/external-api-modal/use-save-external-api'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
-import { consoleQuery } from '@/service/console'
-import { fetchExternalAPI } from '@/service/datasets'
+import { consoleClient, consoleQuery } from '@/service/console'
 import { getHttpErrorStatus } from '@/service/http-error'
 import ExternalKnowledgeAPICard from '../external-knowledge-api-card'
 import DeleteExternalApiDialog from './delete-external-api-dialog'
@@ -25,10 +23,7 @@ type ExternalAPIPanelProps = {
   onClose: () => void
 }
 
-const ExternalAPIPanel: React.FC<ExternalAPIPanelProps> = ({
-  canManageExternalKnowledgeApi,
-  onClose,
-}) => {
+const ExternalAPIPanel = ({ canManageExternalKnowledgeApi, onClose }: ExternalAPIPanelProps) => {
   const { t } = useTranslation(['common', 'dataset'])
   const docLink = useDocLink()
   const [dialog] = useState(() => createDialogHandle<ExternalKnowledgeApiResponse>())
@@ -37,7 +32,10 @@ const ExternalAPIPanel: React.FC<ExternalAPIPanelProps> = ({
   const details = useMutation({
     networkMode: 'always',
     meta: { errorToast: false },
-    mutationFn: (apiTemplateId: string) => fetchExternalAPI({ apiTemplateId }),
+    mutationFn: (apiTemplateId: string) =>
+      consoleClient.datasets.externalKnowledgeApi.byExternalKnowledgeApiId.get({
+        params: { external_knowledge_api_id: apiTemplateId },
+      }),
   })
   const save = useSaveExternalApi()
   const externalKnowledgeApiQueryOptions =

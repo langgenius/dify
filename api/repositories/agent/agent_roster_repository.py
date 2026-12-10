@@ -36,7 +36,7 @@ from services.agent.invite_options_store import (
     AgentInviteReference,
     AgentInviteSnapshot,
 )
-from services.agent.package_export_store import (
+from services.agent.package_store import (
     AgentPackageSourceMissingError,
     RosterAgentPackageSource,
     RosterAgentYamlSource,

@@ -1,8 +1,7 @@
 import type { FileEntity } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import FileImageRender from './file-image-render'
@@ -10,7 +9,7 @@ import FileTypeIcon from './file-type-icon'
 import FileItem from './file-uploader-in-attachment/file-item'
 import { getFileAppearanceType } from './utils'
 
-type Props = Readonly<{
+type Props = {
   fileList: {
     varName: string
     list: FileEntity[]
@@ -18,7 +17,7 @@ type Props = Readonly<{
   isExpanded?: boolean
   noBorder?: boolean
   noPadding?: boolean
-}>
+}
 
 const FileListInLog = ({
   fileList,
@@ -61,7 +60,7 @@ const FileListInLog = ({
               const { id, name, type, supportFileType, base64Url, url } = file
               const isImageFile = supportFileType === SupportUploadFileTypes.image
               return (
-                <React.Fragment key={id}>
+                <Fragment key={id}>
                   {isImageFile && (
                     <Tooltip>
                       <TooltipTrigger
@@ -86,7 +85,7 @@ const FileListInLog = ({
                       <TooltipContent>{name}</TooltipContent>
                     </Tooltip>
                   )}
-                </React.Fragment>
+                </Fragment>
               )
             })}
           </div>

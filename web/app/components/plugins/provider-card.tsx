@@ -1,39 +1,34 @@
 'use client'
-import type { FC } from 'react'
 import type { Plugin } from './types'
 import type { MarketplaceLinks } from '@/features/marketplace/links'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useId, useMemo } from 'react'
+import { memo, useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import usePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-plugin-install-permission'
-import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
-import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
-import { useMarketplaceDetailNavigation } from '@/app/components/plugins/marketplace/use-detail-navigation'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { useRenderI18nObject } from '@/hooks/use-i18n'
-import Badge from '../base/badge'
 import Icon from './card/base/card-icon'
 import Description from './card/base/description'
 import DownloadCount from './card/base/download-count'
+import usePluginInstallPermission from './install-plugin/hooks/use-plugin-install-permission'
+import InstallFromMarketplace from './install-plugin/install-from-marketplace'
+import { getDarkIconUrl } from './marketplace/plugin-identity-icon/asset-url'
+import { useMarketplaceDetailNavigation } from './marketplace/use-detail-navigation'
 
-type Props = Readonly<{
+type Props = {
   className?: string
   marketplace: MarketplaceLinks
   payload: Plugin
-}>
+}
 
-const ProviderCardComponent: FC<Props> = ({ className, marketplace, payload }) => {
+const ProviderCardComponent = ({ className, marketplace, payload }: Props) => {
   const getValueFromI18nObject = useRenderI18nObject()
   const { t } = useTranslation(['plugin'])
   const theme = useResolvedTheme()
-  const [
-    isShowInstallFromMarketplace,
-    { setTrue: showInstallFromMarketplace, setFalse: hideInstallFromMarketplace },
-  ] = useBoolean(false)
+  const [isShowInstallFromMarketplace, setIsShowInstallFromMarketplace] = useState(false)
+  const hideInstallFromMarketplace = useCallback(() => setIsShowInstallFromMarketplace(false), [])
   const { canInstallPlugin } = usePluginInstallPermission()
   const { org, label } = payload
   const pluginLabel = getValueFromI18nObject(label)
@@ -90,7 +85,7 @@ const ProviderCardComponent: FC<Props> = ({ className, marketplace, payload }) =
       ></Description>
       <div className="mt-3 flex space-x-0.5">
         {payload.tags.map((tag) => (
-          <Badge key={tag.name} text={tag.name} />
+          <Badge key={tag.name}>{tag.name.toUpperCase()}</Badge>
         ))}
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-2 rounded-xl bg-linear-to-tr from-components-panel-on-panel-item-bg to-background-gradient-mask-transparent p-4 pt-4 opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
@@ -99,7 +94,7 @@ const ProviderCardComponent: FC<Props> = ({ className, marketplace, payload }) =
             aria-label={`${t(($) => $['detailPanel.operation.install'], { ns: 'plugin' })} ${pluginLabel}`}
             className="grow"
             variant="primary"
-            onClick={showInstallFromMarketplace}
+            onClick={() => setIsShowInstallFromMarketplace(true)}
           >
             {t(($) => $['detailPanel.operation.install'], { ns: 'plugin' })}
           </Button>
@@ -129,6 +124,6 @@ const ProviderCardComponent: FC<Props> = ({ className, marketplace, payload }) =
 }
 
 // Memoize the component to prevent unnecessary re-renders when props haven't changed
-const ProviderCard = React.memo(ProviderCardComponent)
+const ProviderCard = memo(ProviderCardComponent)
 
 export default ProviderCard

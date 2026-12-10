@@ -8,5 +8,5 @@ type FeaturesProviderProps = {
 export const FeaturesProvider = ({ children, ...props }: FeaturesProviderProps) => {
   const [store] = useState(() => createFeaturesStore(props))
 
-  return <FeaturesContext.Provider value={store}>{children}</FeaturesContext.Provider>
+  return <FeaturesContext value={store}>{children}</FeaturesContext>
 }

@@ -5,7 +5,6 @@ import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { cva } from 'class-variance-authority'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
@@ -283,9 +282,9 @@ export default function OAuthAuthorize() {
               y2="9.17666"
               gradientUnits="userSpaceOnUse"
             >
-              <stop stop-color="white" stop-opacity="0.01" />
-              <stop offset="0.505" stop-color="#101828" stop-opacity="0.08" />
-              <stop offset="1" stop-color="white" stop-opacity="0.01" />
+              <stop stopColor="white" stopOpacity="0.01" />
+              <stop offset="0.505" stopColor="#101828" stopOpacity="0.08" />
+              <stop offset="1" stopColor="white" stopOpacity="0.01" />
             </linearGradient>
           </defs>
         </svg>

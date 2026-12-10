@@ -57,8 +57,9 @@ export function useToolMarketplacePanel({
     if (!container || !target || marketplaceActivated) return
 
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry?.isIntersecting) return
+      (entries) => {
+        // The initial offscreen entry and the first visible entry can arrive together.
+        if (!entries.some((entry) => entry.isIntersecting)) return
         setMarketplaceActivated(true)
         observer.disconnect()
       },

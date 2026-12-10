@@ -1,5 +1,6 @@
 import type { FileTypeSelectOption } from './types'
-import * as React from 'react'
+import { Badge } from '@langgenius/dify-ui/badge'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import InputTypeIcon from './input-type-icon'
 
@@ -17,11 +18,9 @@ const Trigger = ({ option }: TriggerProps) => {
     <span className="flex min-w-0 items-center gap-x-0.5">
       <InputTypeIcon type={option.value} />
       <span className="min-w-0 grow truncate p-1">{option.label}</span>
-      <span className="relative inline-flex h-5 shrink-0 items-center rounded-[5px] border border-divider-deep px-1.25 system-xs-medium leading-3 whitespace-nowrap text-text-tertiary">
-        {option.type}
-      </span>
+      <Badge size="md">{option.type}</Badge>
     </span>
   )
 }
 
-export default React.memo(Trigger)
+export default memo(Trigger)

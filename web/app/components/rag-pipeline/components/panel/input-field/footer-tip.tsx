@@ -1,4 +1,4 @@
-import * as React from 'react'
+import { memo } from 'react'
 
 const FooterTip = () => {
   return (
@@ -9,4 +9,4 @@ const FooterTip = () => {
   )
 }
 
-export default React.memo(FooterTip)
+export default memo(FooterTip)

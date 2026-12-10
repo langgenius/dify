@@ -39,7 +39,10 @@ const displayInteractionValue = (value: unknown, copy: InteractionResponseCopy):
     if (typeof name === 'string' && name) return name
     return JSON.stringify(value)
   }
-  return String(value)
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'bigint' || typeof value === 'symbol')
+    return String(value)
+  return '—'
 }
 
 const choiceResponse = (

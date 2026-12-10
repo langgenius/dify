@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { RoleName } from '../../types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
@@ -15,11 +14,11 @@ type HistoryBlockComponentProps = {
   onEditRole: () => void
 }
 
-const HistoryBlockComponent: FC<HistoryBlockComponentProps> = ({
+const HistoryBlockComponent = ({
   nodeKey,
   roleName = { user: '', assistant: '' },
   onEditRole,
-}) => {
+}: HistoryBlockComponentProps) => {
   const { t } = useTranslation(['common'])
   const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_HISTORY_BLOCK_COMMAND, {
     notifyOnRangeDelete: true,

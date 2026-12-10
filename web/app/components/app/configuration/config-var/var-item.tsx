@@ -1,13 +1,11 @@
 'use client'
-import type { FC } from 'react'
 import type { IInputTypeIconProps } from './input-type-icon'
 import type { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import IconTypeIcon from './input-type-icon'
 
 type ItemProps = {
@@ -23,7 +21,7 @@ type ItemProps = {
   dragHandleProps?: ReturnType<ReturnType<typeof useKeyboardSortable>['getHandleProps']>
 }
 
-const VarItem: FC<ItemProps> = ({
+const VarItem = ({
   className,
   readonly,
   name,
@@ -34,7 +32,7 @@ const VarItem: FC<ItemProps> = ({
   onRemove,
   canDrag,
   dragHandleProps,
-}) => {
+}: ItemProps) => {
   const { t } = useTranslation(['common'])
   const [isDeleting, setIsDeleting] = useState(false)
 
@@ -75,7 +73,7 @@ const VarItem: FC<ItemProps> = ({
       </div>
       <div className="flex shrink-0 items-center">
         <div className="flex items-center">
-          {required && <Badge text="required" />}
+          {required && <Badge>REQUIRED</Badge>}
           <span className="ps-2 pe-1 system-xs-regular text-text-tertiary">{type}</span>
           <IconTypeIcon type={type as IInputTypeIconProps['type']} className="text-text-tertiary" />
         </div>

@@ -25,12 +25,12 @@ import { getErrorMessage } from '@/utils/error-message'
 import { usePluginStore } from '../../store'
 import { useSubscriptionList } from '../use-subscription-list'
 
-type Props = Readonly<{
+type Props = {
   open?: boolean
   onClose: () => void
   subscription: TriggerSubscription
   pluginDetail?: PluginDetail
-}>
+}
 
 const normalizeFormType = (type: string): FormTypeEnum => {
   switch (type) {
@@ -78,10 +78,9 @@ function ManualEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
   const detail = usePluginStore((state) => state.detail)
   const { refetch } = useSubscriptionList()
 
-  const { mutate: updateSubscription, isPending: isUpdating } = useMutation({
-    ...updateTriggerSubscriptionMutationOptions(),
-    meta: { errorToast: false },
-  })
+  const { mutate: updateSubscription, isPending: isUpdating } = useMutation(
+    updateTriggerSubscriptionMutationOptions({ meta: { errorToast: false } }),
+  )
 
   const propertiesSchema = useMemo<ParametersSchema[]>(
     () => detail?.declaration?.trigger?.subscription_schema || [],

@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { ChatItem } from '../../types'
 import type { ToolActivity } from './tool-activity-item'
 import { memo } from 'react'
@@ -9,7 +8,7 @@ type WorkflowToolActivityProps = {
   responding?: boolean
 }
 
-const WorkflowToolActivity: FC<WorkflowToolActivityProps> = ({ item, responding }) => {
+const WorkflowToolActivity = ({ item, responding }: WorkflowToolActivityProps) => {
   const activities = item.workflowAgentActivities
   if (!activities?.length) return null
 

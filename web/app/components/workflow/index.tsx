@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import type { Viewport } from 'reactflow'
 import type { CursorPosition, OnlineUser } from './collaboration/types/collaboration'
 import type { Shape as HooksStoreShape } from './hooks-store/store'
@@ -20,7 +19,6 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
-import { useEventListener } from 'ahooks'
 import { isEqual } from 'es-toolkit/predicate'
 import { setAutoFreeze } from 'immer'
 import { useAtomValue } from 'jotai'
@@ -47,8 +45,6 @@ import {
   useStoreApi,
 } from 'reactflow'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
-import { getEditorResourceId } from '@/app/components/workflow/editor-resource/resource'
-import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { IS_DEV } from '@/config'
@@ -66,6 +62,8 @@ import { CUSTOM_EDGE, CUSTOM_NODE, WORKFLOW_DATA_UPDATE } from './constants'
 import CustomConnectionLine from './custom-connection-line'
 import CustomEdge from './custom-edge'
 import DatasetsDetailProvider from './datasets-detail-store/provider'
+import { getEditorResourceId } from './editor-resource/resource'
+import { editorResourceAtom } from './editor-resource/state'
 import HelpLine from './help-line'
 import { HooksStoreContextProvider } from './hooks-store/provider'
 import { useCollaborativeWorkflow } from './hooks/use-collaborative-workflow'
@@ -141,7 +139,7 @@ export type WorkflowProps = {
   onlineUsers?: OnlineUser[]
 }
 
-export const Workflow: FC<WorkflowProps> = memo(
+export const Workflow = memo(
   ({
     nodes: originalNodes,
     edges: originalEdges,
@@ -153,7 +151,7 @@ export const Workflow: FC<WorkflowProps> = memo(
     cursors,
     myUserId,
     onlineUsers,
-  }) => {
+  }: WorkflowProps) => {
     const { t } = useTranslation(['common', 'workflow', 'workflowHistory', 'workflowComments'])
     const describeRequestError = useRequestErrorDescriber()
     const workflowContainerRef = useRef<HTMLDivElement>(null)
@@ -387,7 +385,7 @@ export const Workflow: FC<WorkflowProps> = memo(
       }
     }, [handleSyncWorkflowDraftWhenPageClose, handleBeforeUnload])
 
-    useEventListener('mousemove', (e) => {
+    const handleMouseMove = useEffectEvent((e: MouseEvent) => {
       const containerClientRect = workflowContainerRef.current?.getBoundingClientRect()
 
       if (containerClientRect) {
@@ -404,6 +402,14 @@ export const Workflow: FC<WorkflowProps> = memo(
         setIsMouseOverCanvas(onPane)
       }
     })
+
+    useEffect(() => {
+      const onMouseMove = (e: MouseEvent) => handleMouseMove(e)
+      window.addEventListener('mousemove', onMouseMove, { passive: true })
+      return () => {
+        window.removeEventListener('mousemove', onMouseMove)
+      }
+    }, [])
 
     // Prevent browser zoom interactions from hijacking gestures meant for the workflow canvas
     useEffect(() => {

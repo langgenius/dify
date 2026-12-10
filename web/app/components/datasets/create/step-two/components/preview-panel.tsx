@@ -1,12 +1,12 @@
 'use client'
 
 import type { IndexingEstimateResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import type { ComponentProps, FC } from 'react'
+import type { ComponentProps } from 'react'
 import type { ParentChildConfig } from '../hooks/use-segmentation-state'
 import type { DataSourceType } from '@/models/datasets'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import FloatRightContainer from '@/app/components/base/float-right-container'
 import {
   SkeletonContainer,
@@ -44,7 +44,7 @@ type PreviewPanelProps = {
   onPickerChange: (selected: { id: string; name: string }) => void
 }
 
-export const PreviewPanel: FC<PreviewPanelProps> = ({
+export const PreviewPanel = ({
   isBelowSm,
   isOpen,
   onClose,
@@ -59,7 +59,7 @@ export const PreviewPanel: FC<PreviewPanelProps> = ({
   isIdle,
   isPending,
   onPickerChange,
-}) => {
+}: PreviewPanelProps) => {
   const { t } = useTranslation(['common', 'datasetCreation'])
 
   return (

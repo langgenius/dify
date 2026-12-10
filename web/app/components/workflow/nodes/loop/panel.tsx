@@ -1,7 +1,6 @@
-import type { FC } from 'react'
 import type { LoopNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import { LOOP_NODE_MAX_COUNT } from '@/config'
@@ -13,7 +12,7 @@ import useConfig from './use-config'
 
 const i18nPrefix = 'nodes.loop'
 
-const Panel: FC<NodePanelProps<LoopNodeType>> = ({ id, data }) => {
+const Panel = ({ id, data }: NodePanelProps<LoopNodeType>) => {
   const { t } = useTranslation(['workflowLogic', 'common'])
 
   const {
@@ -127,4 +126,4 @@ const Panel: FC<NodePanelProps<LoopNodeType>> = ({ id, data }) => {
   )
 }
 
-export default React.memo(Panel)
+export default memo(Panel)

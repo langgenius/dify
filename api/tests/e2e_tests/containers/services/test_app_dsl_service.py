@@ -1239,7 +1239,9 @@ class TestAppDslService:
         assert source_config_file.id not in yaml_content
 
         mock_external_service_dependencies["app_was_created"].send.side_effect = (
-            lambda app, *, account, session, **_kwargs: create_site_record(app=app, account=account, session=session)
+            lambda app, *, account, session, **_kwargs: create_site_record(
+                app=app, interface_language=account.interface_language, session=session
+            )
         )
         result = AppDslService(db_session_with_containers).import_app(
             account=account,
@@ -1387,43 +1389,50 @@ class TestAppDslService:
             "graph": {
                 "nodes": [
                     {
+                        "id": "kr-node",
                         "data": {
                             "type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL,
                             "dataset_ids": ["d1", "d2"],
-                        }
+                        },
                     },
                     {
+                        "id": "tool-node",
                         "data": {
                             "type": BuiltinNodeTypes.TOOL,
                             "credential_id": "secret",
-                        }
+                        },
                     },
                     {
+                        "id": "agent-node",
                         "data": {
                             "type": BuiltinNodeTypes.AGENT,
                             "agent_parameters": {"tools": {"value": [{"credential_id": "secret"}]}},
-                        }
+                        },
                     },
                     {
+                        "id": "schedule-node",
                         "data": {
                             "type": TRIGGER_SCHEDULE_NODE_TYPE,
                             "config": {"x": 1},
-                        }
+                        },
                     },
                     {
+                        "id": "webhook-node",
                         "data": {
                             "type": TRIGGER_WEBHOOK_NODE_TYPE,
                             "webhook_url": "x",
                             "webhook_debug_url": "y",
-                        }
+                        },
                     },
                     {
+                        "id": "plugin-node",
                         "data": {
                             "type": TRIGGER_PLUGIN_NODE_TYPE,
                             "subscription_id": "s",
-                        }
+                        },
                     },
-                ]
+                ],
+                "edges": [],
             }
         }
 
@@ -1528,39 +1537,6 @@ class TestAppDslService:
             lambda provider: f"model:{provider}",
         )
 
-        monkeypatch.setattr(
-            app_dsl_service.LLMNodeData,
-            "model_validate",
-            lambda _d: SimpleNamespace(model=SimpleNamespace(provider="m1")),
-        )
-        monkeypatch.setattr(
-            app_dsl_service.QuestionClassifierNodeData,
-            "model_validate",
-            lambda _d: SimpleNamespace(model=SimpleNamespace(provider="m2")),
-        )
-        monkeypatch.setattr(
-            app_dsl_service.ParameterExtractorNodeData,
-            "model_validate",
-            lambda _d: SimpleNamespace(model=SimpleNamespace(provider="m3")),
-        )
-
-        def kr_validate(_d):
-            return SimpleNamespace(
-                retrieval_mode="multiple",
-                multiple_retrieval_config=SimpleNamespace(
-                    reranking_mode="weighted_score",
-                    weights=SimpleNamespace(vector_setting=SimpleNamespace(embedding_provider_name="m4")),
-                    reranking_model=None,
-                ),
-                single_retrieval_config=None,
-            )
-
-        monkeypatch.setattr(
-            app_dsl_service.KnowledgeRetrievalNodeData,
-            "model_validate",
-            kr_validate,
-        )
-
         graph = {
             "nodes": [
                 {
@@ -1576,10 +1552,56 @@ class TestAppDslService:
                         "tool_parameters": {},
                     }
                 },
-                {"data": {"type": BuiltinNodeTypes.LLM}},
-                {"data": {"type": BuiltinNodeTypes.QUESTION_CLASSIFIER}},
-                {"data": {"type": BuiltinNodeTypes.PARAMETER_EXTRACTOR}},
-                {"data": {"type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL}},
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.LLM,
+                        "title": "LLM",
+                        "model": {"provider": "m1", "name": "model", "mode": "chat"},
+                        "prompt_template": [{"role": "system", "text": "x"}],
+                        "context": {"enabled": False, "variable_selector": list[str]()},
+                        "vision": {"enabled": False},
+                    }
+                },
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.QUESTION_CLASSIFIER,
+                        "title": "Classifier",
+                        "query_variable_selector": ["start", "query"],
+                        "model": {"provider": "m2", "name": "model", "mode": "chat"},
+                        "classes": [{"id": "1", "name": "a"}],
+                    }
+                },
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.PARAMETER_EXTRACTOR,
+                        "title": "Extractor",
+                        "query": ["start", "query"],
+                        "model": {"provider": "m3", "name": "model", "mode": "chat"},
+                        "reasoning_mode": "prompt",
+                        "parameters": list[object](),
+                    }
+                },
+                {
+                    "data": {
+                        "type": BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL,
+                        "title": "Retrieval",
+                        "query_variable_selector": ["start", "query"],
+                        "dataset_ids": ["dataset-1"],
+                        "retrieval_mode": "multiple",
+                        "multiple_retrieval_config": {
+                            "top_k": 3,
+                            "reranking_mode": "weighted_score",
+                            "weights": {
+                                "vector_setting": {
+                                    "vector_weight": 0.7,
+                                    "embedding_provider_name": "m4",
+                                    "embedding_model_name": "embed",
+                                },
+                                "keyword_setting": {"keyword_weight": 0.3},
+                            },
+                        },
+                    }
+                },
                 {"data": {"type": "unknown"}},
             ]
         }

@@ -1,8 +1,7 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { downloadCsv } from '@/utils/csv'
 
@@ -11,7 +10,7 @@ type IResDownloadProps = {
   values: Record<string, string>[]
 }
 
-const ResDownload: FC<IResDownloadProps> = ({ compact, values }) => {
+const ResDownload = ({ compact, values }: IResDownloadProps) => {
   const { t } = useTranslation(['common'])
 
   const handleDownload = () => {
@@ -36,4 +35,4 @@ const ResDownload: FC<IResDownloadProps> = ({ compact, values }) => {
     </Button>
   )
 }
-export default React.memo(ResDownload)
+export default memo(ResDownload)

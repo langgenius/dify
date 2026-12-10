@@ -29,3 +29,5 @@ Each API reference links the Base UI part a component takes its props from.
 Every page has a Markdown version at the same path with a `.md` suffix. The **View as Markdown** link at the top of a page opens it, and **Copy page** copies it to the clipboard, ready to share with an AI assistant.
 
 Two files at the site root cover the whole site. [llms.txt](/llms.txt) lists every page with its description and Markdown link, and [llms-full.txt](/llms-full.txt) contains every page in one file.
+
+Published npm releases of `@langgenius/dify-ui` also bundle these consumer Markdown pages inside `docs/` starting at `docs/llms.txt`, so coding agents in external repositories can read version-matched documentation directly from `node_modules/@langgenius/dify-ui/docs/` without network access.

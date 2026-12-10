@@ -11,6 +11,20 @@ type RestrictedImportOptions = {
   patterns?: RestrictedImportPattern[]
 }
 
+// Retired thin wrappers must not come back under the same names. Only `service/<name>` paths
+// match, so `./plugins` inside `service/console/policies` is unaffected.
+const retiredServiceImports: RestrictedImportPattern[] = ['datasets', 'tools', 'plugins'].map(
+  (name) => ({
+    group: [
+      `@/service/${name}`,
+      `@/service/${name}/*`,
+      `**/service/${name}`,
+      `**/service/${name}/*`,
+    ],
+    message: `Do not import the retired service/${name} module. Use consoleQuery / consoleClient (or marketplaceQuery for marketplace data) from the generated service clients instead.`,
+  }),
+)
+
 const handwrittenApiMessage =
   'Use generated consoleClient/consoleQuery APIs. New special transports need a scoped lint exception with a concrete reason.'
 
@@ -70,15 +84,10 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
       message: 'Import Next APIs from the corresponding @/next module instead of next.',
     },
     {
-      name: 'ahooks',
-      importNames: ['useLocalStorageState'],
-      message: 'Do not use ahooks useLocalStorageState. Use foxact storage hooks instead.',
-    },
-    {
-      name: 'ahooks',
-      importNames: ['useInfiniteScroll'],
+      name: 'react',
+      importNames: ['FC', 'FunctionComponent', 'VFC', 'SFC'],
       message:
-        'Do not use ahooks useInfiniteScroll. Use InfiniteScrollSentinel from @/app/components/base/infinite-scroll-sentinel instead.',
+        'Do not use React.FC or FunctionComponent. Type component props directly on the parameter.',
     },
   ],
   patterns: [
@@ -127,6 +136,7 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
       message:
         'Do not import low-level service/fetch helpers directly. Use generated service clients or feature-specific service modules instead.',
     },
+    ...retiredServiceImports,
   ],
 }
 
@@ -381,6 +391,7 @@ export const difyUiTestRestrictionsOverride = {
     'packages/dify-ui/**/__tests__/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui/**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui/**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    'packages/dify-ui/test-utils/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui-docs/**/__tests__/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui-docs/**/*.spec.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
     'packages/dify-ui-docs/**/*.test.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
@@ -406,8 +417,10 @@ export const handwrittenApiPreThemeOverrides = [
         nextThemesRestrictedImport,
         { patterns: [rawHttpImports] },
       ),
+      'dify/no-manual-query-key-concat': 'error',
       'dify/no-module-scope-clock': 'error',
       'dify/no-mutation-policy-bypass': 'error',
+      'dify/prefer-keep-previous-data-for-key': 'error',
       'dify/prefer-fieldset': 'error',
       'dify/prefer-text-link': 'error',
     },

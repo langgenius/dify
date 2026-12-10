@@ -13,7 +13,7 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
+import { memo } from 'react'
 import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import {
   isFileFormInput,
@@ -24,12 +24,12 @@ import {
 
 export type HumanInputFieldValue = string | FileEntity | FileEntity[] | null
 
-type Props = Readonly<{
+type Props = {
   field: FormInputItem
   label?: string
   value?: HumanInputFieldValue
   onChange: (value: HumanInputFieldValue) => void
-}>
+}
 
 const HumanInputFieldRenderer = ({ field, label, value, onChange }: Props) => {
   if (isParagraphFormInput(field)) {
@@ -119,4 +119,4 @@ const HumanInputFieldRenderer = ({ field, label, value, onChange }: Props) => {
   return null
 }
 
-export default React.memo(HumanInputFieldRenderer)
+export default memo(HumanInputFieldRenderer)

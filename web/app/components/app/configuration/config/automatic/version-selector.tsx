@@ -7,7 +7,6 @@ import {
   MenuRadioItemIndicator,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
-import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
 type VersionSelectorProps = {

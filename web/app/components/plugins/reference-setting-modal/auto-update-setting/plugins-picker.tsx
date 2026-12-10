@@ -1,10 +1,7 @@
 'use client'
-import type { FC } from 'react'
 import type { PluginCategoryEnum } from '../../types'
 import { Button } from '@langgenius/dify-ui/button'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useInstalledPluginList } from '@/service/use-plugins'
 import NoPluginSelected from './no-plugin-selected'
@@ -14,14 +11,14 @@ import { AUTO_UPDATE_MODE } from './types'
 
 const i18nPrefix = 'autoUpdate'
 
-type Props = Readonly<{
+type Props = {
   updateMode: AUTO_UPDATE_MODE
   value: string[] // plugin ids
   onChange: (value: string[]) => void
   integrationCategory?: PluginCategoryEnum
-}>
+}
 
-const PluginsPicker: FC<Props> = ({ updateMode, value, onChange, integrationCategory }) => {
+const PluginsPicker = ({ updateMode, value, onChange, integrationCategory }: Props) => {
   const { t } = useTranslation(['plugin'])
   const { data } = useInstalledPluginList()
   const pluginsById = useMemo(() => {
@@ -62,7 +59,7 @@ const PluginsPicker: FC<Props> = ({ updateMode, value, onChange, integrationCate
     [hiddenPlugins, integrationCategory, onChange],
   )
 
-  const [isShowToolPicker, { set: setToolPicker }] = useBoolean(false)
+  const [isShowToolPicker, setIsShowToolPicker] = useState(false)
   return (
     <div className="mt-2 flex w-full flex-col gap-2 rounded-[10px] bg-background-section-burn p-2.5">
       {hasSelected ? (
@@ -104,10 +101,10 @@ const PluginsPicker: FC<Props> = ({ updateMode, value, onChange, integrationCate
         value={visiblePlugins}
         onChange={handleVisiblePluginsChange}
         isShow={isShowToolPicker}
-        onShowChange={setToolPicker}
+        onShowChange={setIsShowToolPicker}
         integrationCategory={integrationCategory}
       />
     </div>
   )
 }
-export default React.memo(PluginsPicker)
+export default memo(PluginsPicker)

@@ -1,6 +1,6 @@
 import type { FileTypeSelectOption } from './types'
-import * as React from 'react'
-import Badge from '@/app/components/base/badge'
+import { Badge } from '@langgenius/dify-ui/badge'
+import { memo } from 'react'
 import InputTypeIcon from './input-type-icon'
 
 type OptionProps = {
@@ -12,9 +12,9 @@ const Option = ({ option }: OptionProps) => {
     <>
       <InputTypeIcon type={option.value} />
       <span className="grow px-1">{option.label}</span>
-      <Badge text={option.type} uppercase={false} />
+      <Badge size="md">{option.type}</Badge>
     </>
   )
 }
 
-export default React.memo(Option)
+export default memo(Option)

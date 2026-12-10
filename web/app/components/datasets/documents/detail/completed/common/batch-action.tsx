@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -13,8 +12,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 
@@ -34,7 +32,7 @@ type IBatchActionProps = {
   onCancel: () => void
 }
 
-const BatchAction: FC<IBatchActionProps> = ({
+const BatchAction = ({
   className,
   selectedIds,
   disabled = false,
@@ -47,23 +45,22 @@ const BatchAction: FC<IBatchActionProps> = ({
   onEditMetadata,
   onBatchReIndex,
   onCancel,
-}) => {
+}: IBatchActionProps) => {
   const { t } = useTranslation(['common', 'dataset', 'datasetDocuments'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: ({ deployment_edition }) => deployment_edition,
   })
   const isNonCloudEdition = deploymentEdition === 'COMMUNITY' || deploymentEdition === 'ENTERPRISE'
-  const [isShowDeleteConfirm, { setTrue: showDeleteConfirm, setFalse: hideDeleteConfirm }] =
-    useBoolean(false)
-  const [isDeleting, { setTrue: setIsDeleting }] = useBoolean(false)
+  const [isShowDeleteConfirm, setIsShowDeleteConfirm] = useState(false)
+  const [isDeleting, setIsDeleting] = useState(false)
 
   const handleBatchDelete = async () => {
     if (!onBatchDelete) return
 
-    setIsDeleting()
+    setIsDeleting(true)
     await onBatchDelete()
-    hideDeleteConfirm()
+    setIsShowDeleteConfirm(false)
   }
   return (
     <div className={cn('pointer-events-none flex w-full justify-center gap-x-2', className)}>
@@ -124,7 +121,7 @@ const BatchAction: FC<IBatchActionProps> = ({
             variant="ghost"
             tone="destructive"
             disabled={disabled}
-            onClick={showDeleteConfirm}
+            onClick={() => setIsShowDeleteConfirm(true)}
           >
             <span aria-hidden="true" className="i-ri-delete-bin-line size-4" />
             <span>{t(($) => $[`${i18nPrefix}.delete`], { ns: 'dataset' })}</span>
@@ -139,7 +136,7 @@ const BatchAction: FC<IBatchActionProps> = ({
       {onBatchDelete && (
         <AlertDialog
           open={isShowDeleteConfirm}
-          onOpenChange={(open) => !open && hideDeleteConfirm()}
+          onOpenChange={(open) => !open && setIsShowDeleteConfirm(false)}
         >
           <AlertDialogContent>
             <AlertDialogHeader>
@@ -169,4 +166,4 @@ const BatchAction: FC<IBatchActionProps> = ({
   )
 }
 
-export default React.memo(BatchAction)
+export default memo(BatchAction)

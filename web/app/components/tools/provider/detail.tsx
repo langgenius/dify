@@ -30,7 +30,6 @@ import {
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import * as React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
@@ -44,29 +43,32 @@ import OrgInfo from '@/app/components/plugins/card/base/org-info'
 import Title from '@/app/components/plugins/card/base/title'
 import EditCustomToolModal from '@/app/components/tools/edit-custom-collection-modal'
 import { useCanManageTools } from '@/app/components/tools/hooks/use-tool-permissions'
+import {
+  selectBuiltinProviderTools,
+  selectCustomCollection,
+  selectWorkflowToolDetail,
+} from '@/app/components/tools/utils/query-select'
+import {
+  toCustomCollectionUpdateBody,
+  toWorkflowToolUpdateBody,
+} from '@/app/components/tools/utils/request-body'
 import { WorkflowToolDrawer } from '@/app/components/tools/workflow-tool'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { getPluginLanguage } from '@/i18n/metadata'
-import { consoleQuery } from '@/service/console'
-import { invalidateQueryKeys } from '@/service/query-invalidation'
-import {
-  fetchBuiltInToolList,
-  fetchCustomCollection,
-  fetchCustomToolList,
-  fetchWorkflowToolDetail,
-  saveWorkflowToolProvider,
-  updateCustomCollection,
-} from '@/service/tools'
+import { consoleClient, consoleQuery } from '@/service/console'
 import { basePath } from '@/utils/var'
 import { AuthHeaderPrefix, AuthType, CollectionType } from '../types'
 import ToolItem from './tool-item'
 
-type Props = Readonly<{
+const toolProvider = consoleClient.workspaces.current.toolProvider
+const toolProviderQuery = consoleQuery.workspaces.current.toolProvider
+
+type Props = {
   collection: Collection
   onHide: () => void
   onRefreshData: () => void
-}>
+}
 
 const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
   const { t } = useTranslation(['common', 'plugin', 'tools'])
@@ -126,7 +128,9 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
     (isActive: () => boolean = () => true): Promise<boolean> => {
       if (!canManageTools) return Promise.resolve(true)
 
-      return fetchCustomCollection(collection.name)
+      return toolProvider.api.get
+        .get({ query: { provider: collection.name } })
+        .then(selectCustomCollection)
         .then((res) => {
           if (!isActive()) return false
           if (
@@ -151,19 +155,24 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
     [canManageTools, collection.labels, collection.name],
   )
 
+  // A successful write refreshes the cached tool-provider reads, such as the action lists the
+  // settings drawer opens, and the policy refreshes the workflow tool catalog.
+  const { mutateAsync: updateCustomCollection } = useMutation(
+    toolProviderQuery.api.update.post.mutationOptions(),
+  )
+  const { mutateAsync: saveWorkflowToolProvider } = useMutation(
+    toolProviderQuery.workflow.update.post.mutationOptions(),
+  )
+
   const doUpdateCustomToolCollection = async (data: CustomCollectionBackend) => {
     if (!canManageTools) return
 
     try {
-      await updateCustomCollection(data)
+      await updateCustomCollection({ body: toCustomCollectionUpdateBody(data) })
     } catch (error) {
       reportRequestError(error)
       return
     }
-    // Schema edits change the actions the settings drawer reads from this query.
-    void invalidateQueryKeys(queryClient, [
-      consoleQuery.workspaces.current.toolProvider.api.tools.get.key(),
-    ])
     onRefreshData()
     const reloadKey = requestKey
     setSettledKey(null)
@@ -183,7 +192,9 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
   const [workflowToolDrawerOpen, setWorkflowToolDrawerOpen] = useState(false)
   const getWorkflowToolProvider = useCallback(
     (isActive: () => boolean = () => true): Promise<boolean> => {
-      return fetchWorkflowToolDetail(collection.id)
+      return toolProvider.workflow.get
+        .get({ query: { workflow_tool_id: collection.id } })
+        .then(selectWorkflowToolDetail)
         .then((res) => {
           if (!isActive()) return false
           const payload = {
@@ -220,15 +231,11 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
     if (!canManageTools) return
 
     try {
-      await saveWorkflowToolProvider(data)
+      await saveWorkflowToolProvider({ body: toWorkflowToolUpdateBody(data) })
     } catch (error) {
       reportRequestError(error)
       return
     }
-    void invalidateQueryKeys(queryClient, [
-      consoleQuery.workspaces.current.tools.workflow.get.queryKey(),
-      consoleQuery.workspaces.current.toolProvider.workflow.tools.get.key(),
-    ])
     onRefreshData()
     const reloadKey = requestKey
     setWorkflowToolDrawerOpen(false)
@@ -275,9 +282,10 @@ const ProviderDetail = ({ collection, onHide, onRefreshData }: Props) => {
 
       const request =
         collection.type === CollectionType.builtIn
-          ? fetchBuiltInToolList(collection.name)
-          : fetchCustomToolList(collection.name)
+          ? toolProvider.builtin.byProvider.tools.get({ params: { provider: collection.name } })
+          : toolProvider.api.tools.get({ query: { provider: collection.name } })
       return request
+        .then(selectBuiltinProviderTools)
         .then((list) => {
           if (isActive()) setToolList(list)
         })

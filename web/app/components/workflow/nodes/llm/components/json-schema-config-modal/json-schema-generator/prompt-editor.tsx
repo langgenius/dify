@@ -1,11 +1,9 @@
-import type { FC } from 'react'
 import type { FormValue } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Model } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 
@@ -26,7 +24,7 @@ type PromptEditorProps = {
   onGenerate: () => void
 }
 
-const PromptEditor: FC<PromptEditorProps> = ({
+const PromptEditor = ({
   instruction,
   model,
   onInstructionChange,
@@ -34,8 +32,8 @@ const PromptEditor: FC<PromptEditorProps> = ({
   onClose,
   onGenerate,
   onModelChange,
-}) => {
-  const instructionLabelId = React.useId()
+}: PromptEditorProps) => {
+  const instructionLabelId = useId()
 
   const { t } = useTranslation(['common', 'modelProvider', 'workflowModels'])
 
@@ -119,4 +117,4 @@ const PromptEditor: FC<PromptEditorProps> = ({
   )
 }
 
-export default React.memo(PromptEditor)
+export default memo(PromptEditor)

@@ -1,6 +1,5 @@
 import type { InputFieldConfiguration } from './types'
 import { useSelector } from '@tanstack/react-form'
-import * as React from 'react'
 import { withForm } from '../..'
 import { InputFieldType } from './types'
 
@@ -41,14 +40,12 @@ const InputField = withForm({
       })
     })
 
-    if (!isAllConditionsMet) return <></>
+    if (!isAllConditionsMet) return null
 
     if (type === InputFieldType.textInput) {
       return (
-        <form.AppField
-          name={variable}
-          listeners={listeners}
-          children={(field) => (
+        <form.AppField name={variable} listeners={listeners}>
+          {(field) => (
             <field.TextField
               label={label}
               labelOptions={{
@@ -59,15 +56,14 @@ const InputField = withForm({
               placeholder={placeholder}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 
     if (type === InputFieldType.numberInput) {
       return (
-        <form.AppField
-          name={variable}
-          children={(field) => (
+        <form.AppField name={variable}>
+          {(field) => (
             <field.NumberInputField
               label={label}
               labelOptions={{
@@ -80,15 +76,14 @@ const InputField = withForm({
               min={min}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 
     if (type === InputFieldType.numberSlider) {
       return (
-        <form.AppField
-          name={variable}
-          children={(field) => (
+        <form.AppField name={variable}>
+          {(field) => (
             <field.NumberSliderField
               label={label}
               labelOptions={{
@@ -101,24 +96,22 @@ const InputField = withForm({
               min={min}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 
     if (type === InputFieldType.checkbox) {
       return (
-        <form.AppField
-          name={variable}
-          children={(field) => <field.CheckboxField label={label} />}
-        />
+        <form.AppField name={variable}>
+          {(field) => <field.CheckboxField label={label} />}
+        </form.AppField>
       )
     }
 
     if (type === InputFieldType.select) {
       return (
-        <form.AppField
-          name={variable}
-          children={(field) => (
+        <form.AppField name={variable}>
+          {(field) => (
             <field.SelectField
               label={label}
               labelOptions={{
@@ -130,16 +123,14 @@ const InputField = withForm({
               popupProps={popupProps}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 
     if (type === InputFieldType.inputTypeSelect) {
       return (
-        <form.AppField
-          name={variable}
-          listeners={listeners}
-          children={(field) => (
+        <form.AppField name={variable} listeners={listeners}>
+          {(field) => (
             <field.InputTypeSelectField
               label={label}
               labelOptions={{
@@ -150,15 +141,14 @@ const InputField = withForm({
               supportFile={!!supportFile}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 
     if (type === InputFieldType.uploadMethod) {
       return (
-        <form.AppField
-          name={variable}
-          children={(field) => (
+        <form.AppField name={variable}>
+          {(field) => (
             <field.UploadMethodField
               label={label}
               labelOptions={{
@@ -168,15 +158,14 @@ const InputField = withForm({
               }}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 
     if (type === InputFieldType.fileTypes) {
       return (
-        <form.AppField
-          name={variable}
-          children={(field) => (
+        <form.AppField name={variable}>
+          {(field) => (
             <field.FileTypesField
               label={label}
               labelOptions={{
@@ -186,15 +175,14 @@ const InputField = withForm({
               }}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 
     if (type === InputFieldType.options) {
       return (
-        <form.AppField
-          name={variable}
-          children={(field) => (
+        <form.AppField name={variable}>
+          {(field) => (
             <field.OptionsField
               label={label}
               labelOptions={{
@@ -204,11 +192,11 @@ const InputField = withForm({
               }}
             />
           )}
-        />
+        </form.AppField>
       )
     }
 
-    return <></>
+    return null
   },
 })
 

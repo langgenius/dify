@@ -26,6 +26,7 @@ import { useTranslation } from 'react-i18next'
 import { DeleteAppForm } from '@/app/components/app/delete-app-form'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
+import { AppImportFileDropHint } from '@/features/app-creation/app-import-file-drop'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { getAdjacentFocusTargets } from '@/utils/get-adjacent-focus-targets'
@@ -52,7 +53,7 @@ type DeleteAppDialogPayload = Pick<AppPartial, 'id' | 'name'> & {
   adjacentFocusTargets: HTMLElement[]
 }
 
-type AppListCatalogProps = Readonly<{
+type AppListCatalogProps = {
   appListQuery: AppListQuery
   canCreateApp: boolean
   hasActiveFilters: boolean
@@ -65,22 +66,21 @@ type AppListCatalogProps = Readonly<{
   onOpenTagManagement: () => void
   onTryLearnDify?: (app: RecommendedAppResponse) => void
   scrollViewportRef: RefObject<HTMLDivElement | null>
-}>
+}
 
-type AppListCatalogContentProps = Omit<AppListCatalogProps, 'appListQuery'> &
-  Readonly<{
-    appListPages: AppPagination[]
-    hasNextPage: boolean
-    isFetchNextPageError: boolean
-    isError: boolean
-    isFetching: boolean
-    isFetchingNextPage: boolean
-    isPlaceholderData: boolean
-    onFetchNextPage: () => Promise<unknown>
-    starredApps: AppPartial[]
-    systemFeatures: GetSystemFeaturesResponse
-    isCollaborationEnabled: boolean
-  }>
+type AppListCatalogContentProps = Omit<AppListCatalogProps, 'appListQuery'> & {
+  appListPages: AppPagination[]
+  hasNextPage: boolean
+  isFetchNextPageError: boolean
+  isError: boolean
+  isFetching: boolean
+  isFetchingNextPage: boolean
+  isPlaceholderData: boolean
+  onFetchNextPage: () => Promise<unknown>
+  starredApps: AppPartial[]
+  systemFeatures: GetSystemFeaturesResponse
+  isCollaborationEnabled: boolean
+}
 
 function CatalogSkeleton() {
   const { t } = useTranslation(['common'])
@@ -321,12 +321,9 @@ function AppListCatalogContent({
       )}
 
       {canCreateApp && !showFirstEmptyState && (
-        <div className="flex items-center justify-center gap-2 py-4 text-text-quaternary group-data-dragging/dsl-drop:text-text-accent">
-          <span className="i-ri-drag-drop-line size-4" />
-          <span className="system-xs-regular">
-            {t(($) => $['newApp.dropDSLToCreateApp'], { ns: 'app' })}
-          </span>
-        </div>
+        <AppImportFileDropHint>
+          {t(($) => $['newApp.dropDSLToCreateApp'], { ns: 'app' })}
+        </AppImportFileDropHint>
       )}
       <AppListDialogs handles={appListDialogs} />
       <AlertDialog

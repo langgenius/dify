@@ -1,7 +1,6 @@
 'use client'
 import type { NotionPage } from '@/models/common'
 import { useMutation } from '@tanstack/react-query'
-import * as React from 'react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/app/components/base/markdown'

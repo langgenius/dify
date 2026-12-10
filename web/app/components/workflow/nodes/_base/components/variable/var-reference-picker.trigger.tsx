@@ -1,12 +1,13 @@
 'use client'
 
-import type { FC, ReactElement } from 'react'
+import type { ReactElement } from 'react'
 import type { FormInputSchema } from '../form-input-item.helpers'
 import type { CredentialFormSchemaSelect } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Tool } from '@/app/components/tools/types'
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
 import type { VarKindType } from '@/app/components/workflow/nodes/_base/types'
 import type { Node, ToolWithProvider, ValueSelector, Var } from '@/app/components/workflow/types'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { PopoverTrigger } from '@langgenius/dify-ui/popover'
 import {
@@ -18,18 +19,17 @@ import {
 } from '@langgenius/dify-ui/preview-card'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import { VarBlockIcon } from '@/app/components/workflow/block-icon'
 import TypeSelector from '@/app/components/workflow/nodes/_base/components/selector'
-import VariableIconWithColor from '@/app/components/workflow/nodes/_base/components/variable/variable-label/variable-icon-with-color'
 import RemoveButton from '../remove-button'
 import ConstantField from './constant-field'
+import VariableIconWithColor from './variable-label/variable-icon-with-color'
 
 export type HoverPopup =
   | { kind: 'full-path'; panel: ReactElement }
   | { kind: 'invalid-variable'; message: string }
 
-type Props = Readonly<{
+type Props = {
   className?: string
   controlFocus: number
   currentProvider?: ToolWithProvider | TriggerWithProvider
@@ -74,9 +74,9 @@ type Props = Readonly<{
   varKindTypes: Array<{ label: string; value: VarKindType }>
   varName: string
   variableCategory: string
-}>
+}
 
-const VarReferencePickerTrigger: FC<Props> = ({
+const VarReferencePickerTrigger = ({
   className,
   controlFocus,
   handleClearVar,
@@ -118,7 +118,7 @@ const VarReferencePickerTrigger: FC<Props> = ({
   varKindTypes,
   varName,
   variableCategory,
-}) => {
+}: Props) => {
   const { t } = useTranslation(['common'])
   const handleTriggerReadonlyClick = (e: React.MouseEvent<HTMLElement>) => {
     if (!readonly) return
@@ -315,24 +315,22 @@ const VarReferencePickerTrigger: FC<Props> = ({
                 onClick={(e) => {
                   e.stopPropagation()
                   setOpen(false)
-                  setControlFocus(Date.now())
                 }}
                 className="me-1 flex h-full items-center space-x-1"
               >
                 <TypeSelector
                   noLeft
                   trigger={
-                    <div className="flex h-8 items-center rounded-lg bg-components-input-bg-normal px-2">
-                      <div className="me-1 system-sm-regular text-components-input-text-filled">
+                    <span className="flex h-8 items-center rounded-lg bg-components-input-bg-normal px-2">
+                      <span className="me-1 system-sm-regular text-components-input-text-filled">
                         {varKindTypes.find((item) => item.value === varKindType)?.label}
-                      </div>
+                      </span>
                       <span
                         aria-hidden="true"
                         className="i-ri-arrow-down-s-line size-4 text-text-quaternary"
                       />
-                    </div>
+                    </span>
                   }
-                  popupClassName="top-8"
                   readonly={readonly}
                   value={varKindType}
                   options={varKindTypes}
@@ -384,11 +382,9 @@ const VarReferencePickerTrigger: FC<Props> = ({
               </button>
             )}
             {!hasValue && valueTypePlaceHolder && (
-              <Badge
-                className="absolute inset-e-1 top-[50%] translate-y-[-50%] capitalize"
-                text={valueTypePlaceHolder}
-                uppercase={false}
-              />
+              <Badge size="md" className="absolute inset-e-1 top-[50%] translate-y-[-50%]">
+                {valueTypePlaceHolder.replace(/\b[a-z]/g, (char) => char.toUpperCase())}
+              </Badge>
             )}
           </div>
         )}
@@ -400,7 +396,9 @@ const VarReferencePickerTrigger: FC<Props> = ({
         )}
 
         {!hasValue && typePlaceHolder && (
-          <Badge className="absolute inset-e-2 top-1.5" text={typePlaceHolder} uppercase={false} />
+          <Badge size="md" className="absolute inset-e-2 top-1.5">
+            {typePlaceHolder}
+          </Badge>
         )}
       </>
       <input ref={inputRef} className="sr-only" value={controlFocus} readOnly />

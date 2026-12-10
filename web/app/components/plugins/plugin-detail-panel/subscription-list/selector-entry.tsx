@@ -14,11 +14,11 @@ type SubscriptionTriggerButtonProps = {
   className?: string
 }
 
-const SubscriptionTriggerButton: React.FC<SubscriptionTriggerButtonProps> = ({
+const SubscriptionTriggerButton = ({
   selectedId,
   isOpen = false,
   className,
-}) => {
+}: SubscriptionTriggerButtonProps) => {
   const { t } = useTranslation(['pluginTrigger'])
   const { subscriptions } = useSubscriptionList()
 

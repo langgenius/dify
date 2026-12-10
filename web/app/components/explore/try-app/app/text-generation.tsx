@@ -1,6 +1,5 @@
 'use client'
-import type { FC } from 'react'
-import type { InputValueTypes, Task } from '../../../share/text-generation/types'
+import type { InputValueTypes, Task } from '@/app/components/share/text-generation/types'
 import type { MoreLikeThisConfig, PromptConfig, TextToSpeechConfig } from '@/models/debug'
 import type { AppData, CustomConfigValueType, SiteInfo } from '@/models/share'
 import type { VisionFile, VisionSettings } from '@/types/app'
@@ -8,14 +7,13 @@ import { Alert, AlertClose, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useQuery } from '@tanstack/react-query'
-import { useBoolean } from 'ahooks'
 import { noop } from 'es-toolkit/function'
-import * as React from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import Res from '@/app/components/share/text-generation/result'
+import RunOnce from '@/app/components/share/text-generation/run-once'
 import { TaskStatus } from '@/app/components/share/text-generation/types'
 import { appDefaultIconBackground } from '@/config'
 import { useWebAppStore } from '@/context/web-app-context'
@@ -23,16 +21,15 @@ import { AppSourceType } from '@/service/share'
 import { tryAppParamsQueryOptions } from '@/service/try-app-queries'
 import { Resolution, TransferMethod } from '@/types/app'
 import { userInputsFormToPromptVariables } from '@/utils/model-config'
-import RunOnce from '../../../share/text-generation/run-once'
 
-type Props = Readonly<{
+type Props = {
   appId: string
   className?: string
   isWorkflow?: boolean
   appData: AppData | null
-}>
+}
 
-const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) => {
+const TextGeneration = ({ appId, className, isWorkflow, appData }: Props) => {
   const { t } = useTranslation(['explore', 'share', 'common'])
   const [descExpanded, setDescExpanded] = useState(false)
   const [showDescToggle, setShowDescToggle] = useState(false)
@@ -68,12 +65,11 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
     transfer_methods: [TransferMethod.local_file],
   })
   const [completionFiles, setCompletionFiles] = useState<VisionFile[]>([])
-  const [isShowResultPanel, { setTrue: doShowResultPanel, setFalse: hideResultPanel }] =
-    useBoolean(false)
+  const [isShowResultPanel, setIsShowResultPanel] = useState(false)
   const showResultPanel = () => {
     // fix: useClickAway hideResSidebar will close sidebar
     setTimeout(() => {
-      doShowResultPanel()
+      setIsShowResultPanel(true)
     }, 0)
   }
 
@@ -125,7 +121,7 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
   const handleCompleted = useCallback(() => {
     setIsCompleted(true)
   }, [])
-  const [isHideTryNotice, { setTrue: hideTryNotice }] = useBoolean(false)
+  const [isHideTryNotice, setIsHideTryNotice] = useState(false)
 
   const renderRes = (task?: Task) => (
     <Res
@@ -160,7 +156,7 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
             <AlertTitle>{t(($) => $['tryApp.tryInfo'], { ns: 'explore' })}</AlertTitle>
             <AlertClose
               aria-label={t(($) => $['operation.close'], { ns: 'common' })}
-              onClick={hideTryNotice}
+              onClick={() => setIsHideTryNotice(true)}
             />
           </Alert>
         )}
@@ -283,7 +279,7 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
                 : 'absolute inset-s-0 top-0 z-10 flex w-full items-center justify-center px-2 pt-0.75 pb-14.25',
             )}
             onClick={() => {
-              if (isShowResultPanel) hideResultPanel()
+              if (isShowResultPanel) setIsShowResultPanel(false)
               else showResultPanel()
             }}
           >
@@ -296,4 +292,4 @@ const TextGeneration: FC<Props> = ({ appId, className, isWorkflow, appData }) =>
   )
 }
 
-export default React.memo(TextGeneration)
+export default memo(TextGeneration)

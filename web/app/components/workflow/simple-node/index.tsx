@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useMemo } from 'react'
@@ -8,7 +7,7 @@ import { NodeTargetHandle } from '@/app/components/workflow/nodes/_base/componen
 import { NodeRunningStatus } from '@/app/components/workflow/types'
 import { useNodesReadOnly } from '../hooks/use-workflow'
 
-const SimpleNode: FC<NodeProps> = ({ id, data }) => {
+const SimpleNode = ({ id, data }: NodeProps) => {
   const { nodesReadOnly } = useNodesReadOnly()
 
   const showSelectedBorder = data.selected || data._isBundled || data._isEntering

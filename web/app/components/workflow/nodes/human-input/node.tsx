@@ -1,7 +1,6 @@
-import type { FC } from 'react'
 import type { HumanInputNodeType } from './types'
 import type { NodeProps } from '@/app/components/workflow/types'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { OldVersionLabel } from './old-version-label'
 import HumanInputNodeBranches from './shared/node-branches'
@@ -9,7 +8,7 @@ import { DeliveryMethodType } from './types'
 
 const i18nPrefix = 'nodes.humanInput'
 
-const Node: FC<NodeProps<HumanInputNodeType>> = (props) => {
+const Node = (props: NodeProps<HumanInputNodeType>) => {
   const { t } = useTranslation(['workflowHumanInput'])
 
   const { data } = props
@@ -58,4 +57,4 @@ const Node: FC<NodeProps<HumanInputNodeType>> = (props) => {
   )
 }
 
-export default React.memo(Node)
+export default memo(Node)

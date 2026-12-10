@@ -4,6 +4,7 @@ import type {
   AccessPolicy,
   ResourceUserAccessPolicies,
 } from '@dify/contracts/api/console/workspaces/types.gen'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
@@ -21,11 +22,14 @@ import {
   PaginationPageSize,
   PaginationPrevious,
 } from '@/app/components/base/pagination'
-import { RESOURCE_ACCESS_SETTINGS_PAGE_SIZE_OPTIONS } from '@/service/access-control/constants'
 import AddAccessSubjectMenu from './add-access-subject-menu'
 import AutomaticIncludeWorkspaceMembersSection from './automatic-include-workspace-members-section'
 import AccessRulesBatchAction from './batch-action'
-import { ACCESS_RULE_TABLE_GRID, DEFAULT_ACCESS_POLICY_ID } from './constants'
+import {
+  ACCESS_RULE_TABLE_GRID,
+  DEFAULT_ACCESS_POLICY_ID,
+  RESOURCE_ACCESS_SETTINGS_PAGE_SIZE_OPTIONS,
+} from './constants'
 import { isWorkspaceAdminRole } from './is-workspace-admin-role'
 import UserAccessPolicyRow from './user-access-policy-row'
 
@@ -207,9 +211,7 @@ function AccessRulesEditor({
           <h2 className="system-sm-semibold text-text-secondary">
             {t(($) => $['accessRule.allowedMembers'], { ns: 'permission' })}
           </h2>
-          <span className="flex min-w-4.5 items-center justify-center rounded-[5px] border border-divider-deep px-1.25 py-0.75 system-2xs-medium-uppercase text-text-tertiary">
-            {totalCount ?? 0}
-          </span>
+          <Badge>{totalCount ?? 0}</Badge>
         </div>
         {onAddAccessSubject ? (
           <AddAccessSubjectMenu

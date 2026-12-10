@@ -4,23 +4,20 @@ import type { InputVar } from '@/app/components/workflow/types'
 import type { PromptVariable } from '@/models/debug'
 import { Button } from '@langgenius/dify-ui/button'
 import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { lazy, Suspense } from 'react'
-import * as React from 'react'
+import { lazy, Suspense, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import FeatureCard from '@/app/components/base/features/new-feature-panel/feature-card'
 
-const OpeningSettingModal = lazy(
-  () => import('@/app/components/base/features/new-feature-panel/conversation-opener/modal'),
-)
+const OpeningSettingModal = lazy(() => import('./modal'))
 
-type Props = Readonly<{
+type Props = {
   disabled?: boolean
   onChange?: OnFeaturesChange
   promptVariables?: PromptVariable[]
   workflowVariables?: InputVar[]
   onAutoAddPromptVariable?: (variable: PromptVariable[]) => void
-}>
+}
 
 const ConversationOpener = ({
   disabled,
@@ -30,7 +27,7 @@ const ConversationOpener = ({
   onAutoAddPromptVariable,
 }: Props) => {
   const { t } = useTranslation(['appDebug'])
-  const actionsRef = React.useRef<DialogActions>(null)
+  const actionsRef = useRef<DialogActions>(null)
   const opening = useFeatures((s) => s.features.opening)
   const featuresStore = useFeaturesStore()
   function changeEnabled(enabled: boolean) {

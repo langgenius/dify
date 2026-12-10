@@ -1,8 +1,6 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Separator } from '@langgenius/dify-ui/separator'
-import * as React from 'react'
 import { useCallback } from 'react'
 import { WorkflowVersionFilterOptions } from '../../../types'
 import FilterItem from './filter-item'
@@ -16,12 +14,12 @@ type FilterProps = {
   handleSwitch: (isOnlyShowNamedVersions: boolean) => void
 }
 
-const Filter: FC<FilterProps> = ({
+const Filter = ({
   filterValue,
   isOnlyShowNamedVersions,
   onClickFilterItem,
   handleSwitch,
-}) => {
+}: FilterProps) => {
   const options = useFilterOptions()
 
   const handleOnClick = useCallback(

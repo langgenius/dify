@@ -1,12 +1,11 @@
 'use client'
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ParamConfigContent from './param-config-content'
 
-const ParamsConfig: FC = () => {
+const ParamsConfig = () => {
   const { t } = useTranslation(['appDebug', 'fileUpload'])
 
   return (

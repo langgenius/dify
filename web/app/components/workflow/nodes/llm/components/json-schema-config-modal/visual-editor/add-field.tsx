@@ -1,6 +1,5 @@
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMittContext } from './mitt-context'
 import { useVisualEditorStore } from './store'
@@ -33,4 +32,4 @@ const AddField = () => {
   )
 }
 
-export default React.memo(AddField)
+export default memo(AddField)

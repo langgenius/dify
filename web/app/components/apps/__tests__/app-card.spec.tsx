@@ -37,7 +37,10 @@ const api = vi.hoisted(() => ({
   >(),
   tags: vi.fn<typeof import('@/service/console').consoleClient.tags.get>(),
   bind: vi.fn<typeof import('@/service/console').consoleClient.tagBindings.post>(),
-  access: vi.fn<typeof import('@/service/share').getUserCanAccess>(),
+  access:
+    vi.fn<
+      typeof import('@/service/console').consoleClient.enterprise.webAppAuth.isUserAllowedToAccessWebApp
+    >(),
   installedRequest:
     vi.fn<(url: string, init: RequestInit, options: { request: Request }) => Promise<Response>>(),
 }))
@@ -57,6 +60,7 @@ vi.mock('@/service/console', async (importOriginal) => {
       'apps.byAppId.export.get': api.export,
       'apps.byAppId.workflows.draft.environmentVariables.get': api.env,
       'tags.get': api.tags,
+      'enterprise.webAppAuth.isUserAllowedToAccessWebApp': api.access,
     }),
     consoleClient: withConsoleClientResponses(actual.consoleClient, {
       'tagBindings.post': api.bind,
@@ -66,10 +70,6 @@ vi.mock('@/service/console', async (importOriginal) => {
 vi.mock('@/service/base', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/service/base')>()),
   request: api.installedRequest,
-}))
-vi.mock('@/service/share', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/service/share')>()),
-  getUserCanAccess: api.access,
 }))
 const onDelete = vi.fn<ComponentProps<typeof AppCard>['onDelete']>()
 const mockPush = vi.fn()
@@ -584,7 +584,7 @@ describe('AppCard', () => {
     expect(toast.error).toHaveBeenCalledWith('app.notPublishedYet')
   })
 
-  it('shows the published status for a workflow app with a published version', () => {
+  it('does not show a publish status for a workflow app with a published version', () => {
     render(
       <AppCard
         dialogs={dialogs}
@@ -596,10 +596,26 @@ describe('AppCard', () => {
       />,
     )
 
-    expect(screen.getByTestId('app-publish-status')).toHaveTextContent('workflow.common.published')
+    expect(screen.queryByTestId('app-publish-status')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Test App' })).toHaveAccessibleDescription(
-      'workflow.common.published Test app description',
+      'Test app description',
     )
+  })
+
+  it('does not show a publish status for a starred workflow app with a published version', () => {
+    render(
+      <StarredAppCard
+        dialogs={dialogs}
+        onDelete={onDelete}
+        app={createMockApp({
+          mode: 'workflow' as const,
+          workflow: { id: 'workflow-1', type: 'workflow' },
+        })}
+      />,
+    )
+
+    expect(screen.queryByTestId('app-publish-status')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Test App' })).not.toHaveAttribute('aria-describedby')
   })
 
   it('shows the unpublished status for a workflow app without a published version', () => {
@@ -1053,7 +1069,7 @@ describe('AppCard', () => {
     await user.click(getOperationsTrigger())
     await screen.findByRole('menu')
     expect(screen.queryByRole('menuitem', { name: 'app.openInExplore' })).not.toBeInTheDocument()
-    await waitFor(() => expect(api.access).toHaveBeenCalledWith(mockApp.id, true))
+    await waitFor(() => expect(api.access).toHaveBeenCalledWith({ query: { appId: mockApp.id } }))
     await act(async () => pending.resolve({ result }))
   }
 

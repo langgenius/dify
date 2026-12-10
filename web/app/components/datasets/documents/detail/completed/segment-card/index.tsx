@@ -2,7 +2,6 @@ import type {
   ChildChunkResponse,
   SegmentResponse,
 } from '@dify/contracts/api/console/datasets/types.gen'
-import type { FC } from 'react'
 import {
   AlertDialog,
   AlertDialogCancelButton,
@@ -12,15 +11,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Badge from '@/app/components/base/badge'
 import ImageList from '@/app/components/datasets/common/image-list'
 import { ChunkingMode } from '@/models/datasets'
 import { formatNumber } from '@/utils/format'
@@ -54,8 +52,8 @@ type ISegmentCardProps = {
   }
 }
 
-const SegmentCard: FC<ISegmentCardProps> = ({
-  detail = { status: '' },
+const SegmentCard = ({
+  detail,
   onClick,
   onChangeSwitch,
   onDelete,
@@ -68,7 +66,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
   archived,
   embeddingAvailable,
   focused,
-}) => {
+}: ISegmentCardProps) => {
   const { t } = useTranslation(['common', 'dataset', 'datasetDocuments'])
   const {
     id,
@@ -85,7 +83,7 @@ const SegmentCard: FC<ISegmentCardProps> = ({
     created_at,
     updated_at,
     attachments = [],
-  } = detail as Required<ISegmentCardProps>['detail']
+  } = (detail ?? {}) as Required<ISegmentCardProps>['detail']
   const [showModal, setShowModal] = useState(false)
   const docForm = useDocumentContext((s) => s.docForm)
   const parentMode = useDocumentContext((s) => s.parentMode)
@@ -196,11 +194,9 @@ const SegmentCard: FC<ISegmentCardProps> = ({
             {chunkEdited && (
               <>
                 <Dot />
-                <Badge
-                  text={t(($) => $['segment.edited'], { ns: 'datasetDocuments' }) as string}
-                  uppercase
-                  className={contentOpacity}
-                />
+                <Badge className={contentOpacity}>
+                  {t(($) => $['segment.edited'], { ns: 'datasetDocuments' })}
+                </Badge>
               </>
             )}
           </div>
@@ -342,4 +338,4 @@ const SegmentCard: FC<ISegmentCardProps> = ({
   )
 }
 
-export default React.memo(SegmentCard)
+export default memo(SegmentCard)

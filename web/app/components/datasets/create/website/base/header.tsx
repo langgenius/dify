@@ -1,7 +1,7 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
-import * as React from 'react'
+import { memo } from 'react'
 import { TextLink } from '@/app/components/base/text-link'
 
 type HeaderProps = {
@@ -56,4 +56,4 @@ const Header = ({
   )
 }
 
-export default React.memo(Header)
+export default memo(Header)

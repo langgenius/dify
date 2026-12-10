@@ -11,7 +11,7 @@ import VariableIconWithColor from '@/app/components/workflow/nodes/_base/compone
 import { VarInInspectType } from '@/types/workflow'
 import { useToolIconSources } from '../hooks/use-tool-icon'
 
-type Props = Readonly<{
+type Props = {
   nodeData?: NodeWithVar
   currentVar?: currentVarType
   varType: VarInInspectType
@@ -19,7 +19,7 @@ type Props = Readonly<{
   handleSelect: (state: any) => void
   handleView?: () => void
   handleClear?: () => void
-}>
+}
 
 const Group = ({
   nodeData,

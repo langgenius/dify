@@ -35,6 +35,7 @@ from services.knowledge_fs.observability import (
     KnowledgeFSOperationalMetricsPort,
     get_knowledge_fs_operational_metrics,
 )
+from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_authorization import (
     KnowledgeFSProductNotFoundError,
     KnowledgeFSProductRBACPort,
@@ -48,7 +49,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSSpaceTagResponse,
     KnowledgeFSTechnicalSummary,
 )
-from services.knowledge_fs.product_operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_remote import (
     KnowledgeFSOperationUnavailableError,
     KnowledgeFSProductRemoteError,

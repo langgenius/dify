@@ -9,7 +9,6 @@ from alembic.script import ScriptDirectory
 from alembic.util.exc import CommandError
 
 from tests.helpers.builder_migration import (
-    ARCHIVE_SUPPLEMENT_REVISION,
     BUILDER_MAIN_REVISION,
     BUILDER_MERGE_REVISION,
     BUILDER_REVISION,
@@ -19,6 +18,7 @@ from tests.helpers.builder_migration import (
     FINAL_MERGE_REVISION,
     KNOWLEDGE_AGENT_REVISION,
     MIGRATIONS_DIR,
+    resolve_single_head_after_final_merge,
 )
 
 _RETIRED_REVISIONS = (
@@ -90,14 +90,14 @@ def test_each_branch_applies_only_the_missing_parent_and_merge(starting: str, pe
 )
 def test_current_main_and_builder_checkpoints_upgrade_to_same_head(starting: str, pending: list[str]) -> None:
     scripts = _scripts()
-    assert scripts.get_heads() == [ARCHIVE_SUPPLEMENT_REVISION]
+    head_revision, post_merge = resolve_single_head_after_final_merge(scripts)
     steps = _upgrade_steps(scripts, starting, "head")
-    assert [step.revision.revision for step in steps] == [*pending, ARCHIVE_SUPPLEMENT_REVISION]
+    assert [step.revision.revision for step in steps] == [*pending, *post_merge]
     context = MigrationContext.configure(dialect_name="postgresql", opts={"as_sql": True, "output_buffer": StringIO()})
     maintainer = HeadMaintainer(context, (starting,))
     for step in steps:
         maintainer.update_to_step(step)
-    assert maintainer.heads == {ARCHIVE_SUPPLEMENT_REVISION}
+    assert maintainer.heads == {head_revision}
 
 
 @pytest.mark.parametrize("revision", _RETIRED_REVISIONS)

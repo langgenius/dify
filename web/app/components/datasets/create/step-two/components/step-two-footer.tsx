@@ -1,6 +1,5 @@
 'use client'
 
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { useTranslation } from 'react-i18next'
 
@@ -12,13 +11,13 @@ type StepTwoFooterProps = {
   onCancel?: () => void
 }
 
-export const StepTwoFooter: FC<StepTwoFooterProps> = ({
+export const StepTwoFooter = ({
   isSetting,
   isCreating,
   onPrevious,
   onCreate,
   onCancel,
-}) => {
+}: StepTwoFooterProps) => {
   const { t } = useTranslation(['datasetCreation'])
 
   if (!isSetting) {

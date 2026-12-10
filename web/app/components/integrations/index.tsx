@@ -23,19 +23,19 @@ import { Suspense, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { UpdateSettingDialog } from '@/app/components/header/account-setting/update-setting-dialog'
-import {
-  buildIntegrationPath,
-  buildMarketplaceUrlPathByIntegrationSection,
-  toolCategoryBySection,
-} from '@/app/components/integrations/routes'
+import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { useDocLink } from '@/context/i18n'
 import { useMarketplace } from '@/features/marketplace/client'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { useRouter } from '@/next/navigation'
-import { STEP_BY_STEP_TOUR_TARGETS } from '../step-by-step-tour/target-registry'
 import { getPluginCategoryBySection, useIntegrationNav } from './hooks/use-integration-nav'
 import { useIntegrationPermissions } from './hooks/use-integration-permissions'
 import { useIntegrationSection } from './hooks/use-integration-section'
+import {
+  buildIntegrationPath,
+  buildMarketplaceUrlPathByIntegrationSection,
+  toolCategoryBySection,
+} from './routes'
 import IntegrationSectionRenderer from './section-renderer'
 import { IntegrationSidebarActions, IntegrationSidebarUtilityActions } from './sidebar-actions'
 import { IntegrationSidebarNavItem } from './sidebar-nav-item'

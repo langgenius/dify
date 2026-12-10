@@ -2,17 +2,16 @@
 import type { TriggerLogEntity } from '@/app/components/workflow/block-selector/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import dayjs from 'dayjs'
-import * as React from 'react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
 import { toast } from '@/app/notifications'
 
-type Props = Readonly<{
+type Props = {
   logs: TriggerLogEntity[]
   className?: string
-}>
+}
 
 const LogTypeEnum = {
   REQUEST: 'request',
@@ -77,6 +76,7 @@ const LogViewer = ({ logs, className }: Props) => {
         <div className="flex items-center justify-between px-2 py-1">
           <div className="system-xs-semibold-uppercase text-text-secondary">{title}</div>
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation()
               navigator.clipboard.writeText(String(parsedData))
@@ -154,6 +154,7 @@ const LogViewer = ({ logs, className }: Props) => {
             )}
 
             <button
+              type="button"
               onClick={() => toggleLogExpansion(logId)}
               className={cn(
                 'flex w-full items-center justify-between px-2 py-1.5 text-start',

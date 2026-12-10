@@ -1,7 +1,5 @@
-import type { FC } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import * as React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { JSON_SCHEMA_MAX_DEPTH } from '@/config'
@@ -16,7 +14,7 @@ type JsonImporterProps = {
   updateBtnWidth: (width: number) => void
 }
 
-const JsonImporter: FC<JsonImporterProps> = ({ onSubmit, updateBtnWidth }) => {
+const JsonImporter = ({ onSubmit, updateBtnWidth }: JsonImporterProps) => {
   const { t } = useTranslation(['common', 'workflowModels'])
   const [open, setOpen] = useState(false)
   const [json, setJson] = useState('')

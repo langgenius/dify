@@ -1,10 +1,8 @@
-import type { FC } from 'react'
 import type { SchemaRoot } from '../../../types'
 import { Button } from '@langgenius/dify-ui/button'
-import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { Spinner } from '@langgenius/dify-ui/spinner'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getValidationErrorMessage, validateSchemaAgainstDraft7 } from '../../../utils'
 import CodeEditor from '../code-editor'
 import ErrorMessage from '../error-message'
@@ -18,14 +16,14 @@ type GeneratedResultProps = {
   onApply: () => void
 }
 
-const GeneratedResult: FC<GeneratedResultProps> = ({
+const GeneratedResult = ({
   schema,
   isGenerating,
   onBack,
   onRegenerate,
   onClose,
   onApply,
-}) => {
+}: GeneratedResultProps) => {
   const { t } = useTranslation(['common', 'workflowModels'])
   const [parseError, setParseError] = useState<Error | null>(null)
   const [validationError, setValidationError] = useState<string>('')
@@ -58,7 +56,7 @@ const GeneratedResult: FC<GeneratedResultProps> = ({
     <div className="flex w-120 flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-2xl shadow-shadow-shadow-9">
       {isGenerating ? (
         <div className="flex h-150 flex-col items-center justify-center gap-y-3">
-          <LoadingPlaceholder />
+          <Spinner aria-label={t(($) => $.loading, { ns: 'common' })} />
           <div className="system-xs-regular text-text-tertiary">
             {t(($) => $['nodes.llm.jsonSchema.generating'], { ns: 'workflowModels' })}
           </div>
@@ -118,4 +116,4 @@ const GeneratedResult: FC<GeneratedResultProps> = ({
   )
 }
 
-export default React.memo(GeneratedResult)
+export default memo(GeneratedResult)

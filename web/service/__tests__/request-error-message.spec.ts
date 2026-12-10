@@ -1,9 +1,9 @@
-import type { RequestErrorTranslator } from '../request-error-message'
+import type { RequestErrorTranslator } from '@/service/request-error-message'
 import { createInstance } from 'i18next'
 import { describe, expect, it } from 'vite-plus/test'
 import requestErrors from '@/i18n/locales/en-US/request-errors.json'
-import { createHttpError } from '../http-error'
-import { describeRequestError, resolveRequestErrorMessage } from '../request-error-message'
+import { createHttpError } from '@/service/http-error'
+import { describeRequestError, resolveRequestErrorMessage } from '@/service/request-error-message'
 
 const i18n = createInstance()
 void i18n.init({
