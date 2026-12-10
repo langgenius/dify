@@ -87,13 +87,11 @@ const Panel = ({ id, data }: NodePanelProps<TemplateTransformNodeType>) => {
       <Split />
       <div>
         <OutputVars>
-          <>
-            <VarItem
-              name="output"
-              type="string"
-              description={t(($) => $[`${i18nPrefix}.outputVars.output`], { ns: 'workflow' })}
-            />
-          </>
+          <VarItem
+            name="output"
+            type="string"
+            description={t(($) => $[`${i18nPrefix}.outputVars.output`], { ns: 'workflow' })}
+          />
         </OutputVars>
       </div>
     </div>

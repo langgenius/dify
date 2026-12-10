@@ -7,9 +7,11 @@ import { memo, useEffect } from 'react'
 import { DELETE_CONTEXT_BLOCK_COMMAND, INSERT_CONTEXT_BLOCK_COMMAND } from './commands'
 import { $createContextBlockNode, ContextBlockNode } from './node'
 
+const EMPTY_DATASETS: NonNullable<ContextBlockType['datasets']> = []
+
 const ContextBlock = memo(
   ({
-    datasets = [],
+    datasets = EMPTY_DATASETS,
     onAddContext = noop,
     onInsert,
     onDelete,

@@ -82,11 +82,9 @@ const createWrapper = (
   const queryClient = createConsoleQueryClient()
   return ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
-      <>
-        <ContextSelectorProvider context={DocumentContext} value={contextValue}>
-          {children}
-        </ContextSelectorProvider>
-      </>
+      <ContextSelectorProvider context={DocumentContext} value={contextValue}>
+        {children}
+      </ContextSelectorProvider>
     </QueryClientProvider>
   )
 }
