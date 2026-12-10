@@ -23,6 +23,7 @@ from repositories.agent.agent_difyctl_pat_repository import AgentDifyctlPatRepos
 from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
 from repositories.agent.agent_observability_repository import SQLAlchemyAgentObservabilityRepository
 from repositories.agent.agent_sandbox_repository import AgentSandboxRepository
+from repositories.agent.agent_sandbox_usage_repository import AgentSandboxUsageRepository
 from repositories.agent.agent_version_repository import SQLAlchemyAgentVersionRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.file.tool_file_repository import ToolFileRepository
@@ -61,6 +62,7 @@ from services.agent.observability_contracts import AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.resource_collection_store import AgentResourceCollectionStore
 from services.agent.retirement_service import WorkflowAgentRetirementService
+from services.agent.runtime_usage_service import SandboxUsageService
 from services.agent.sandbox_file_gateway import AgentSandboxFileGateway, create_sandbox_client
 from services.agent.sandbox_service import AgentAppSandboxService
 from services.agent.tool_inner_service import AgentToolInnerService
@@ -325,6 +327,16 @@ def build_agent_tool_inner_service(
         execute_tool=runtime.execute,
         read_tool_files=ToolFileRepository(session_factory=database_client).read_metadata,
         render_messages=ToolEngine.tool_response_to_str,
+    )
+
+
+def build_agent_sandbox_usage_service(*, database_client: sessionmaker[Session]) -> SandboxUsageService:
+    """Wire the configured metering scope to a store over the application database."""
+    return SandboxUsageService(
+        store=AgentSandboxUsageRepository(session_factory=database_client, now=naive_utc_now),
+        enabled=dify_config.AGENT_SANDBOX_METERING_ENABLED,
+        project_id=dify_config.AGENT_SANDBOX_METERING_PROJECT_ID,
+        start_at=dify_config.AGENT_SANDBOX_METERING_START_AT,
     )
 
 
