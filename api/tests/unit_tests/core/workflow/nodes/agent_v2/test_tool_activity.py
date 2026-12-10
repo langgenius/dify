@@ -1313,3 +1313,67 @@ def test_action_logs_keep_token_usage_counters_in_json_while_redacting_credentia
         "auth": {"access_token": "[REDACTED]"},
     }
     assert "private" not in json.dumps(metadata)
+
+
+@pytest.mark.parametrize(
+    "key", ["privateKey", "private_key", "passwd", "cookies", "access_key", "AWS_ACCESS_KEY_ID", "X-Api-Key"]
+)
+def test_action_logs_redact_additional_credential_keys(key: str) -> None:
+    projector = _projector()
+    projector.handle(_tool_call("a", args={key: "private", "tokenizer": "cl100k", "max_tokens": 10}))
+    projector.handle(_tool_result("a", content=f"{key}=private\nmax_tokens=10"))
+    projector.finish("succeeded")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    assert json.loads(action["data"]["tool_input"]) == {key: "[REDACTED]", "tokenizer": "cl100k", "max_tokens": 10}
+    assert action["data"]["tool_output"] == f"{key}=[REDACTED]\nmax_tokens=10"
+
+
+def test_action_logs_redact_sensitive_name_value_pairs_only() -> None:
+    """A header list hides values whose name is a credential and keeps ordinary headers readable."""
+    headers = [
+        {"name": "X-Api-Key", "value": "private"},
+        {"key": "Authorization", "value": "private"},
+        {"name": "Accept", "value": "application/json"},
+        {"name": "tokenizer", "value": "cl100k"},
+    ]
+    projector = _projector()
+    projector.handle(_tool_call("a", args={"headers": headers}))
+    projector.finish("succeeded")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    assert json.loads(action["data"]["tool_input"])["headers"] == [
+        {"name": "X-Api-Key", "value": "[REDACTED]"},
+        {"key": "Authorization", "value": "[REDACTED]"},
+        {"name": "Accept", "value": "application/json"},
+        {"name": "tokenizer", "value": "cl100k"},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("connect postgres://admin:hunter2@db/x", "connect postgres://admin:[REDACTED]@db/x"),
+        ("curl -u admin:hunter2 https://api.example.com", "curl -u admin:[REDACTED] https://api.example.com"),
+        ("curl --user=admin:hunter2 x", "curl --user=admin:[REDACTED] x"),
+        ("curl https://api.example.com/v1:run", "curl https://api.example.com/v1:run"),
+    ],
+)
+def test_action_logs_redact_passwords_in_urls_and_user_flags(text: str, expected: str) -> None:
+    projector = _projector()
+    projector.handle(_tool_call("a", args={"script": text}))
+    projector.handle(_tool_result("a", content=text))
+    projector.finish("succeeded")
+    metadata: dict[str, object] = {}
+    projector.append_action_logs(metadata)
+    logs = metadata["action_logs"]
+    assert isinstance(logs, list)
+    (action,) = logs
+    assert json.loads(action["data"]["tool_input"]) == {"script": expected}
+    assert action["data"]["tool_output"] == expected

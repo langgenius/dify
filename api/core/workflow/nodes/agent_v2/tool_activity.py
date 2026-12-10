@@ -35,6 +35,8 @@ _TOOL_FIELD_LIMIT = 16 * 1024
 # repeated fragments such as "token-token-..." prohibitively expensive.
 _ASSIGNMENT = re.compile(r"""(?<![\w-])([\w-]+)["']?[ \t]*[:=]""")
 _BEARER = re.compile(r"(?i)\bbearer[ \t]+[^\s,;]+")
+_URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^\s:/@]+):[^\s/@]+@")
+_USER_FLAG = re.compile(r"""((?:^|\s)(?:-u|--user)(?:[ \t]*|=)['"]?[^\s:'"]+):[^\s'"]+""")
 
 _NON_SECRET_TOKEN_KEYS = frozenset(
     {
@@ -193,8 +195,19 @@ def _is_secret_key(key: str) -> bool:
     normalized = key.lower().replace("-", "").replace("_", "")
     if normalized in _NON_SECRET_TOKEN_KEYS:
         return False
-    return normalized.endswith(("authorization", "cookie")) or any(
-        part in normalized for part in ("token", "password", "secret", "credential", "apikey", "base64data")
+    return normalized.endswith(("authorization", "cookie", "cookies")) or any(
+        part in normalized
+        for part in (
+            "token",
+            "password",
+            "passwd",
+            "secret",
+            "credential",
+            "apikey",
+            "accesskey",
+            "privatekey",
+            "base64data",
+        )
     )
 
 
@@ -207,7 +220,8 @@ def _redact_line(line: str) -> str:
 
 
 def _redact_text(text: str) -> str:
-    """Redact sensitive assignments line-by-line and inline Bearer tokens."""
+    """Redact sensitive assignments line-by-line, inline Bearer tokens, and passwords in URLs or ``-u user:pass``."""
+    text = _USER_FLAG.sub(r"\1:[REDACTED]", _URL_USERINFO.sub(r"\1:[REDACTED]@", text))
     return _BEARER.sub("Bearer [REDACTED]", "\n".join(_redact_line(line) for line in text.split("\n")))
 
 
@@ -216,13 +230,21 @@ def _history_value(value: JsonValue, depth: int = 0) -> JsonValue:
 
     Non-JSON text or clipped JSON starting with ``{`` or ``[`` falls back to
     line-based credential redaction so diagnostic logs, shell expressions,
-    and large JSON prefixes remain readable without leaking secrets.
+    and large JSON prefixes remain readable without leaking secrets. A
+    name/value pair such as ``{"name": "X-Api-Key", "value": ...}`` hides the
+    value when the name is sensitive.
     """
     if depth >= 16:
         return "[truncated]"
     if isinstance(value, dict):
+        secret_pair = any(
+            isinstance(name := value.get(field), str) and _is_secret_key(name) for field in ("name", "key")
+        )
         return {
-            key: "[REDACTED]" if _is_secret_key(key) else _history_value(item, depth + 1) for key, item in value.items()
+            key: "[REDACTED]"
+            if _is_secret_key(key) or (secret_pair and key == "value")
+            else _history_value(item, depth + 1)
+            for key, item in value.items()
         }
     if isinstance(value, list):
         return [_history_value(item, depth + 1) for item in value]
