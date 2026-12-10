@@ -28,8 +28,8 @@ Each section corresponds to one independently reviewable incremental delivery st
 
 ## 4. Hard-Deletion Executor B — Conversation, Chatflow & Completion Logs (Step 4)
 
-- [ ] 4.1 Implement `ConversationLogDeleter` covering `completion`, `chat`, `agent-chat`, and `advanced-chat`: FK-safe `message_annotations` detachment (`conversation_id = NULL, message_id = NULL`), hard deletion of `app_annotation_hit_histories` and all conversation/message dependent tables, Chatflow exclusive `workflow_run` cascade deletion, active execution skipping, and shared `ToolFile`/`UploadFile` reclamation.
-  - Verification: Targeted tests covering annotation preservation/detachment, hit history deletion, Chatflow linked run deletion vs shared run retention, active conversation skipping, and shared file preservation.
+- [x] 4.1 Implement `ConversationLogDeleter` covering `completion`, `chat`, `agent-chat`, and `advanced-chat`: FK-safe `message_annotations` detachment (`conversation_id = NULL, message_id = NULL`), hard deletion of `app_annotation_hit_histories` and all conversation/message dependent tables, Chatflow exclusive `workflow_run` cascade deletion, active execution skipping, and shared `ToolFile`/`UploadFile` reclamation.
+  - Verification: Targeted tests (`test_conversation_deleter.py`) covering annotation preservation/detachment, hit history deletion, Chatflow linked run deletion vs shared run retention, active conversation skipping, shared `ToolFile`/`UploadFile` preservation, all 4 app modes (`completion`, `chat`, `agent-chat`, `advanced-chat`), keyset pagination with tied timestamps, mid-run cancel, lease-loss protection, preview timeout, and MySQL same-second cutoff.
 
 ## 5. Hard-Deletion Executor C — New Agent Logs (Step 5)
 

@@ -115,6 +115,7 @@ from repositories.file_transfer_repository import SQLAlchemyFileTransferReposito
 from repositories.installation_state_repository import InstallationStateRepository
 from repositories.log_deletion import (
     SQLAlchemyAppApiLogDeletionSettingsRepository,
+    SQLAlchemyConversationLogDeleter,
     SQLAlchemyLogDeletionTaskRepository,
     SQLAlchemyWorkflowLogDeleter,
 )
@@ -933,6 +934,12 @@ def build_application_services(
         files=UploadFileRepository(session_factory=database_client),
         scan_full_chat_history=True,
     )
+    conversation_log_deleter = SQLAlchemyConversationLogDeleter(
+        session_factory=database_client,
+        delete_blob=delete_upload_blob,
+        upload_file_reclaimer=log_deletion_upload_reclaimer,
+        enqueue_agent_resource_collection=enqueue_agent_resource_collection,
+    )
     workflow_log_deleter = SQLAlchemyWorkflowLogDeleter(
         session_factory=database_client,
         delete_blob=delete_upload_blob,
@@ -991,9 +998,11 @@ def build_application_services(
             queue=RedisLogDeletionWorkspaceQueue(redis=redis),
             dispatcher=CeleryLogDeletionDispatcher(),
             deleters={
+                LogDeletionKind.CONVERSATION: conversation_log_deleter,
                 LogDeletionKind.WORKFLOW: workflow_log_deleter,
             },
             previewers={
+                LogDeletionKind.CONVERSATION: conversation_log_deleter,
                 LogDeletionKind.WORKFLOW: workflow_log_deleter,
             },
             clock=naive_utc_now,

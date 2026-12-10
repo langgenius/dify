@@ -171,7 +171,7 @@ def _decode_json_payload(payload: object) -> object:
     return payload
 
 
-def _extract_upload_ids_from_payloads(payloads: Sequence[object]) -> set[str]:
+def extract_upload_ids_from_payloads(payloads: Sequence[object]) -> set[str]:
     file_ids: set[str] = set()
     for payload in payloads:
         if payload is None or payload == "":
@@ -181,7 +181,7 @@ def _extract_upload_ids_from_payloads(payloads: Sequence[object]) -> set[str]:
     return file_ids
 
 
-def _deleted_rowcount(result: object) -> int:
+def deleted_rowcount(result: object) -> int:
     if isinstance(result, CursorResult) and result.rowcount is not None and result.rowcount > 0:
         return int(result.rowcount)
     return 0
@@ -306,7 +306,7 @@ def collect_workflow_run_cleanup_artifacts(
             WorkflowRun.id.in_(run_ids),
         )
     ).all()
-    candidate_file_ids.update(_extract_upload_ids_from_payloads([value for row in run_payload_rows for value in row]))
+    candidate_file_ids.update(extract_upload_ids_from_payloads([value for row in run_payload_rows for value in row]))
 
     # 3. Node executions + offloaded UploadFile records.
     node_exec_rows = session.execute(
@@ -322,7 +322,7 @@ def collect_workflow_run_cleanup_artifacts(
         )
     ).all()
     node_exec_ids = [row[0] for row in node_exec_rows]
-    candidate_file_ids.update(_extract_upload_ids_from_payloads([value for row in node_exec_rows for value in row[1:]]))
+    candidate_file_ids.update(extract_upload_ids_from_payloads([value for row in node_exec_rows for value in row[1:]]))
     if node_exec_ids:
         candidate_file_ids.update(
             session.scalars(
@@ -347,7 +347,7 @@ def collect_workflow_run_cleanup_artifacts(
     ).all()
     legacy_form_ids = [row[0] for row in legacy_form_rows]
     candidate_file_ids.update(
-        _extract_upload_ids_from_payloads([value for row in legacy_form_rows for value in row[1:]])
+        extract_upload_ids_from_payloads([value for row in legacy_form_rows for value in row[1:]])
     )
     if legacy_form_ids:
         candidate_file_ids.update(
@@ -366,7 +366,7 @@ def collect_workflow_run_cleanup_artifacts(
             HitlV2Form.workflow_run_id.in_(run_ids),
         )
     ).all()
-    candidate_file_ids.update(_extract_upload_ids_from_payloads([value for row in v2_form_rows for value in row]))
+    candidate_file_ids.update(extract_upload_ids_from_payloads([value for row in v2_form_rows for value in row]))
 
     # 6. External Agent file leases (UploadFile IDs + unshared temporary storage copies).
     invocation_ids = list(
@@ -675,6 +675,6 @@ def delete_workflow_runs_in_session(
         )
     )
     return WorkflowRunCascadeResult(
-        deleted_runs=_deleted_rowcount(runs_result),
+        deleted_runs=deleted_rowcount(runs_result),
         retired_workspace_ids=tuple(dict.fromkeys(retired_workspace_ids)),
     )

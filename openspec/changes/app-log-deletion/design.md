@@ -154,25 +154,27 @@ Every deleter operates in bounded chunks (e.g., 100–200 root IDs per transacti
    - For the remaining `conversation_ids`, collect distinct non-null `Message.workflow_run_id` values.
    - Exclude any `workflow_run_id` referenced by `messages` outside this batch, by `workflow_app_logs`, or by `evaluation_run_items`.
    - The remaining `workflow_run_id`s are exclusively owned by this batch and deleted using the shared Workflow-run deletion helper from Section 4A.
-4. **Candidate file collection & `ToolFile` storage cleanup (outside DB tx)**:
-   - Collect `MessageFile.upload_file_id` and `HumanInputFormUploadFile.upload_file_id` for post-DB reclamation via `UploadFileReclaimer`.
-   - Query `ToolFile` rows with `ToolFile.conversation_id.in_(batch_conversation_ids)` that have no references in `message_files` outside this batch and no references in `skills` (`tool_file_id` / `archive_tool_file_id`). Delete their storage blobs before deleting `ToolFile` rows.
-5. **Atomic DB batch transaction**:
+4. **Atomic DB batch transaction** (after locking task row once with `FOR UPDATE` + `populate_existing=True` and verifying active `claim_token` & `not cancel_requested`):
+   - Lock target conversations and linked workflow runs before checking active state (`SCHEDULED`/`RUNNING`/`PAUSED`, unresumed `WorkflowPause`, `WAITING` legacy/v2 HITL forms). Skip active conversations (`skipped_count`).
+   - Collect post-commit cleanup candidates strictly for deletable conversations, messages, exclusive linked workflow runs, and unreferenced `ToolFile`s (excluding any `ToolFile` referenced by remaining `message_files`, `skill_draft_files.tool_file_id`, or `skill_versions.archive_tool_file_id`).
    - **Detach shared annotations (FK-safe)**:
      ```sql
      UPDATE message_annotations
         SET conversation_id = NULL, message_id = NULL
-      WHERE app_id = :app_id AND conversation_id IN (:batch_conversation_ids)
+      WHERE app_id = :app_id
+        AND (conversation_id IN (:batch_conversation_ids) OR message_id IN (:batch_message_ids))
      ```
      This preserves `message_annotations` while satisfying `message_annotations.conversation_id -> conversations.id`.
-   - Delete `app_annotation_hit_histories` (by `message_id`), `dataset_retriever_resources` (by `message_id`), `execution_extra_contents` (by `message_id`), `external_agent_invocations` (by `message_id`), `external_agent_context_slots` (by `conversation_id`).
+   - Retire `CONVERSATION`-owned `AgentWorkspace`s via `AgentWorkspaceRepository.retire_all_for_conversations`.
+   - Delete `app_annotation_hit_histories` (by `message_id`), `dataset_retriever_resources` (by `message_id`), `execution_extra_contents` (by `message_id`, excluding shared workflow runs), `external_agent_invocations` (by `message_id`, excluding shared workflow runs, along with commands/leases/context-slot reservation clears), `external_agent_context_slots` (by `conversation_id`).
    - Delete `message_agent_thoughts`, `message_chains`, `message_files`, `saved_messages`, `message_feedbacks`.
-   - Delete `tool_conversation_variables`, `workflow_conversation_variables` (`ConversationVariable`), `tool_files` (unreferenced subset whose blobs were deleted).
-   - Delete `human_input_form_upload_files`, `human_input_form_upload_tokens`, `human_input_form_recipients`, `human_input_form_deliveries`, `human_input_forms` (by `conversation_id`).
+   - Delete `tool_conversation_variables`, `workflow_conversation_variables` (`ConversationVariable`), unreferenced `tool_files`.
+   - Delete `human_input_form_upload_files`, `human_input_form_upload_tokens`, `human_input_form_recipients`, `human_input_form_deliveries`, `human_input_forms` (by `conversation_id`, excluding shared workflow runs).
    - Delete `messages`, `pinned_conversations`, `agent_debug_conversations`, `conversations`.
    - Delete the exclusive linked Chatflow `workflow_runs` and their dependent rows (via Section 4A helper).
-6. **Post-DB shared `UploadFile` reclamation**:
-   - Reclaim collected `UploadFile` IDs via `UploadFileReclaimer(scan_full_chat_history=True)`.
+   - Persist `deleted_log_count` (conversations), `deleted_row_count` (messages), `skipped_count`, `last_cursor`, and lease renewal on the locked task row.
+5. **Post-commit external storage, workspace, and shared `UploadFile` reclamation**:
+   - Delete exclusive storage blobs (unreferenced `ToolFile.file_key`, exclusive `WorkflowPause.state_object_key`, unshared temporary `ExternalAgentFileLease.storage_key`), enqueue retired `AgentWorkspace` collection, and reclaim candidate `UploadFile` IDs via `UploadFileReclaimer(scan_full_chat_history=True)`.
 
 #### C. New Agent (`AgentLogDeleter`)
 - In `AgentObservabilityRepository`, an Agent's observable logs come from two sources:
