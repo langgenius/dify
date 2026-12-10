@@ -1535,11 +1535,6 @@
       "count": 1
     }
   },
-  "web/app/components/base/markdown-blocks/use-elapsed-timer.ts": {
-    "react/refs": {
-      "count": 1
-    }
-  },
   "web/app/components/base/markdown-blocks/video-block.tsx": {
     "typescript/no-explicit-any": {
       "count": 4

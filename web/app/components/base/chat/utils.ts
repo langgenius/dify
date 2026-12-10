@@ -193,25 +193,39 @@ function buildChatItemTree(allMessages: IChatItem[]): ChatItemInTree[] {
   return rootNodes
 }
 
+type ThreadPathEntry = {
+  node: ChatItemInTree
+  parent: ThreadPathEntry | null
+}
+
 function getThreadMessages(tree: ChatItemInTree[], targetMessageId?: string): ChatItemInTree[] {
   let ret: ChatItemInTree[] = []
   let targetNode: ChatItemInTree | undefined
 
-  // find path to the target message
-  const stack = tree
-    .slice()
-    .reverse()
-    .map((rootNode) => ({
-      node: rootNode,
-      path: [rootNode],
-    }))
+  // find path to the target message in O(N) using parent pointers (no per-node path array cloning)
+  const stack: ThreadPathEntry[] = []
+  for (let i = tree.length - 1; i >= 0; i--) {
+    stack.push({
+      node: tree[i]!,
+      parent: null,
+    })
+  }
   while (stack.length > 0) {
-    const { node, path } = stack.pop()!
+    const entry = stack.pop()!
+    const { node } = entry
     if (
       node.id === targetMessageId ||
       (!targetMessageId && !node.children?.length && !stack.length) // if targetMessageId is not provided, we use the last message in the tree as the target
     ) {
       targetNode = node
+      const path: ChatItemInTree[] = []
+      let curr: ThreadPathEntry | null = entry
+      while (curr) {
+        path.push(curr.node)
+        curr = curr.parent
+      }
+      path.reverse()
+
       ret = path.map((item, index) => {
         if (!item.isAnswer) return item
 
@@ -232,7 +246,7 @@ function getThreadMessages(tree: ChatItemInTree[], targetMessageId?: string): Ch
       for (let i = node.children.length - 1; i >= 0; i--) {
         stack.push({
           node: node.children[i]!,
-          path: [...path, node.children[i]!],
+          parent: entry,
         })
       }
     }

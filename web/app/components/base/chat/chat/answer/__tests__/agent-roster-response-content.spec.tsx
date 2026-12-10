@@ -663,4 +663,26 @@ describe('AgentRosterResponseContent', () => {
     expect(screen.getByText('Ran commands')).toBeInTheDocument()
     expect(screen.getByText('final answer')).toBeInTheDocument()
   })
+
+  it('keeps the message DOM element mounted across streaming token updates instead of remounting', async () => {
+    const firstItem: ChatItem = {
+      id: 'answer-stream',
+      content: 'Hello',
+      isAnswer: true,
+      agent_response_parts: [{ type: 'message', content: 'Hello' }],
+    }
+    const { rerender } = render(<AgentRosterResponseContent item={firstItem} responding />)
+    await screen.findByText('Hello')
+    const initialWrapper = screen.getByTestId('agent-content-markdown')
+
+    const nextItem: ChatItem = {
+      id: 'answer-stream',
+      content: 'Hello world',
+      isAnswer: true,
+      agent_response_parts: [{ type: 'message', content: 'Hello world' }],
+    }
+    rerender(<AgentRosterResponseContent item={nextItem} responding />)
+    await screen.findByText('Hello world')
+    expect(screen.getByTestId('agent-content-markdown')).toBe(initialWrapper)
+  })
 })

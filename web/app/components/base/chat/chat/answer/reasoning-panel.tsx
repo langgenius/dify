@@ -1,6 +1,7 @@
 import { Markdown } from '@/app/components/base/markdown'
 import ThinkingDetails from '@/app/components/base/markdown-blocks/thinking-details'
-import { useElapsedTimer } from '@/app/components/base/markdown-blocks/use-elapsed-timer'
+import ThinkingElapsedLabel from '@/app/components/base/markdown-blocks/thinking-elapsed-label'
+import { useLatchedCompletion } from '@/app/components/base/markdown-blocks/use-elapsed-timer'
 
 type ReasoningPanelProps = {
   // reasoning (chain-of-thought) deltas accumulated per LLM node id
@@ -15,12 +16,16 @@ const ReasoningPanel = ({ content, done }: ReasoningPanelProps) => {
   // Computed inline (not memoized): the live stream mutates `content` in place under a
   // stable reference, so a [content]-keyed memo would never see new deltas.
   const text = Object.values(content).filter(Boolean).join('\n\n')
-  const { elapsedTime, isComplete } = useElapsedTimer(done)
+  const isComplete = useLatchedCompletion(done)
 
   if (!text) return null
 
   return (
-    <ThinkingDetails className="my-2" isComplete={isComplete} elapsedTime={elapsedTime}>
+    <ThinkingDetails
+      className="my-2"
+      isComplete={isComplete}
+      elapsedLabel={<ThinkingElapsedLabel isComplete={isComplete} showWhenUnstarted />}
+    >
       <Markdown content={text} />
     </ThinkingDetails>
   )

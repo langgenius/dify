@@ -73,3 +73,21 @@ it('removes a nested completion marker and presents the finished thought as a di
   await userEvent.keyboard('{Enter}')
   await expect.element(screen.getByText('Nested conclusion')).toBeVisible()
 })
+
+it('keeps the thought body DOM node untouched while the elapsed summary label ticks every 100ms', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+  vi.setSystemTime(new Date('2026-11-08T00:00:00Z'))
+
+  const screen = await render(
+    <ChatContextProvider chatList={[]} isResponding>
+      <ThinkBlock data-think>
+        <p>Streaming thought body</p>
+      </ThinkBlock>
+    </ChatContextProvider>,
+  )
+
+  const bodyNode = screen.getByText('Streaming thought body').element()
+  await vi.advanceTimersByTimeAsync(1_000)
+  await expect.element(screen.getByText('(1.0s)')).toBeVisible()
+  expect(screen.getByText('Streaming thought body').element()).toBe(bodyNode)
+})
