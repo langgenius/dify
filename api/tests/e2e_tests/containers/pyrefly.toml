@@ -67,7 +67,6 @@ project-excludes = [
   "tasks/test_document_indexing_update_task.py",
   "tasks/test_duplicate_document_indexing_task.py",
   "tasks/test_mail_account_deletion_task.py",
-  "tasks/test_mail_change_mail_task.py",
   "tasks/test_mail_human_input_delivery_task.py",
   "tasks/test_mail_inner_task.py",
   "tasks/test_mail_invite_member_task.py",
