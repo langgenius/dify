@@ -276,19 +276,7 @@ Contract:
   NOT be wired for it. The cross-origin posture is otherwise undefined for
   the disabled feature. MCP sign-in (`controllers.mcp.shared_bp`) stays.
 
-Why the blueprints are swapped for fresh ones:
-`init_app` operates on module-level blueprint singletons (e.g.
-`controllers.service_api.bp`). Other unit tests register those same
-singletons onto throwaway Flask apps without going through `init_app`
-(see `tests/unit_tests/controllers/service_api/test___init__.py` and the
-`tests/unit_tests/controllers/openapi/*` suite). Once a blueprint has
-been registered to any app, Flask flips `_got_registered_once = True`
-and rejects further `after_request` hookup -- which is what
-`flask_cors.CORS(bp, ...)` does internally. To make this gate test
-order-independent we monkeypatch each consumed `controllers.<ns>.bp` to
-a pristine, never-registered `Blueprint` for the duration of the test.
-`init_app` resolves these via `from controllers.<ns> import bp as ...`
-inside its function body, so the patched value is what it sees.
+The blueprints are swapped for fresh ones first; `tests/helpers/unit/blueprints.py` says why.
 """
 
 

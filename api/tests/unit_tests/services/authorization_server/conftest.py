@@ -28,7 +28,6 @@ from tests.helpers.unit.knowledge_agent import (
     issue_tokens,
     knowledge_agent_world,
     openapi_server,
-    token_verifier,
 )
 
 NOTES = ResourceSpec(
@@ -105,4 +104,4 @@ def tokens(world: World) -> dict[str, str]:
 
 @pytest.fixture
 def verifier(world: World) -> BearerVerifier:
-    return token_verifier(world)
+    return world.verifier

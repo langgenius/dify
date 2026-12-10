@@ -779,11 +779,6 @@ INITIALIZE: dict[str, JsonValue] = {
 }
 
 
-def token_verifier(world: World) -> BearerVerifier:
-    """The bearer check every MCP server uses, over the world's database, Redis and resources."""
-    return world.verifier
-
-
 def _device_token(world: World, token_type: TokenType, *, account_id: str | None, subject_issuer: str) -> str:
     """A device-flow bearer: a token row with no grant, written by the device token repository."""
     token = f"{token_type.prefix}{secrets.token_urlsafe(32)}"

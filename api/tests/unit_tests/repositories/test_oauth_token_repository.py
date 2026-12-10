@@ -25,6 +25,8 @@ TOKEN_HASH = "token-hash"
 KEY = TOKEN_CACHE_KEY_FMT.format(hash=TOKEN_HASH)
 # Far ahead: a cached entry past its expiry is read from the database.
 EXPIRES_AT = datetime(2099, 1, 1, tzinfo=UTC)
+# Fixed, not computed: a parametrize value is part of the test id, which every xdist worker must agree on.
+PAST = datetime(2000, 1, 1, tzinfo=UTC)
 
 
 def _entry(account_id: str | None, token_id: str) -> dict[str, object]:
@@ -158,7 +160,7 @@ def test_token_cache_treats_a_miss_or_malformed_payload_as_a_miss(
         ("token_id", "not a uuid"),
         ("expires_at", 42),
         ("expires_at", "not a timestamp"),
-        ("expires_at", (datetime.now(UTC) - timedelta(seconds=1)).isoformat()),
+        ("expires_at", PAST.isoformat()),
         ("grant_id", "8f9c2f5e-0000-4000-8000-000000000000"),
     ],
 )
@@ -218,8 +220,8 @@ def test_an_expired_row_is_revoked_and_cached_as_invalid(
 @pytest.mark.parametrize(
     "ended",
     [
-        {"revoked_at": datetime.now(UTC) - timedelta(seconds=1)},
-        {"expires_at": datetime.now(UTC) - timedelta(seconds=1)},
+        {"revoked_at": PAST},
+        {"expires_at": PAST},
     ],
     ids=["revoked", "expired"],
 )
