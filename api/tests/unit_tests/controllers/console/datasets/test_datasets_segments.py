@@ -65,6 +65,8 @@ from services.knowledge.segments.contracts import (
     ChildChunkPage,
     SegmentBatchImport,
     SegmentDetail,
+    SegmentImportIssue,
+    SegmentImportResult,
     SegmentListFilter,
     SegmentPage,
 )
@@ -434,6 +436,13 @@ def test_batch_import_status_preserves_missing_job_contract(app: Flask) -> None:
         response, status = method(DatasetDocumentSegmentBatchImportStatusApi(), _context(), "job-1")
     assert status == 200
     assert response == {"job_id": "job-1", "job_status": "completed"}
+
+    result = SegmentImportResult(success_count=1, failed_count=1, errors=(SegmentImportIssue(row=3, message="Empty"),))
+    segments.get_batch_import_status.return_value = SegmentBatchImport("job-1", "completed", result)
+    with app.test_request_context("/"), _patch_services(segments):
+        response, status = method(DatasetDocumentSegmentBatchImportStatusApi(), _context(), "job-1")
+    assert status == 200
+    assert response["result"] == {"success_count": 1, "failed_count": 1, "errors": [{"row": 3, "message": "Empty"}]}
 
 
 def test_child_chunk_create_and_list_delegate(app: Flask) -> None:

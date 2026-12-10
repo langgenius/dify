@@ -22,7 +22,7 @@ from repositories.knowledge.segment_query_repository import SEGMENT_FILE_LINK, s
 from services.knowledge.entities.segments import SegmentAttachmentFile, SegmentReadSnapshot, SegmentRecord
 from services.knowledge.indexing.locks import KnowledgeIndexingLock
 from services.knowledge.segments.application import SegmentModelProviderError
-from services.knowledge.segments.contracts import SegmentDatasetRecord
+from services.knowledge.segments.contracts import SegmentBatchImport, SegmentDatasetRecord, SegmentImportResult
 
 _BATCH_WAITING_TTL_SECONDS = 86_400
 
@@ -172,11 +172,18 @@ class RedisSegmentIndexingState:
             ex=_BATCH_WAITING_TTL_SECONDS,
         )
 
-    def get_batch_status(self, job_id: str) -> str | None:
+    def get_batch_status(self, job_id: str) -> SegmentBatchImport | None:
+        """Read pending or terminal state. Jobs from older workers may have no result."""
         value = self._redis.get(f"segment_batch_import_{job_id}")
         if value is None:
             return None
-        return value.decode() if isinstance(value, bytes) else value
+        status = value.decode() if isinstance(value, bytes) else value
+        result = None
+        if status in ("completed", "error"):
+            raw = self._redis.get(f"segment_batch_import_{job_id}_result")
+            if raw is not None:
+                result = SegmentImportResult.model_validate_json(raw)
+        return SegmentBatchImport(job_id=job_id, job_status=status, result=result)
 
 
 class CelerySegmentBatchImportDispatcher:

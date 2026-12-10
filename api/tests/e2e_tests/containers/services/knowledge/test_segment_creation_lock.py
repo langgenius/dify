@@ -34,6 +34,7 @@ from services.knowledge.segments.application import (
 )
 from services.knowledge.segments.contracts import (
     ChildChunkState,
+    SegmentBatchImport,
     SegmentDatasetRecord,
     SegmentDocumentRecord,
     SegmentIndexTarget,
@@ -67,7 +68,7 @@ class _ObservedIndexingState:
     def set_batch_waiting(self, job_id: str) -> None:
         self._state.set_batch_waiting(job_id)
 
-    def get_batch_status(self, job_id: str) -> str | None:
+    def get_batch_status(self, job_id: str) -> SegmentBatchImport | None:
         return self._state.get_batch_status(job_id)
 
 

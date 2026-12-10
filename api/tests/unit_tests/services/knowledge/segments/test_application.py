@@ -24,6 +24,7 @@ from services.knowledge.segments.application import (
     SegmentDocumentDisabledError,
     SegmentDocumentIndexingError,
     SegmentDocumentNotCompletedError,
+    SegmentImportExecutionError,
     SegmentIndex,
     SegmentIndexingState,
     SegmentMutationService,
@@ -653,12 +654,46 @@ def test_lock_busy_raised_inside_a_held_lock_is_not_mistaken_for_acquisition(fix
 
 
 def test_batch_import_keeps_the_long_background_wait_for_the_document_lock(fixture: _Fixture) -> None:
-    fixture.service.import_segments(_document().ref, actor_id="account-1", values=[{"content": "imported"}])
+    fixture.service.import_segments(_document().ref, actor_id="account-1", lines=["content\n", "imported\n"])
 
     fixture.indexing_state.lock.assert_called_once_with(
         document_index_lock_name("document-1"), timeout=600, blocking_timeout=600
     )
     fixture.store.create_segments.assert_called_once()
+
+
+def test_csv_import_reports_missing_qa_columns_and_answers(fixture: _Fixture) -> None:
+    document = replace(_document(), doc_form="qa_model")
+    fixture.scopes.get_segment_scope.return_value = _scope(document=document)
+    missing = fixture.service.import_segments(document.ref, actor_id="account-1", lines=["question\n", "Hello?\n"])
+    assert (missing.success_count, missing.failed_count) == (0, 1)
+    assert missing.errors[0].row == 1
+    assert "answer" in missing.errors[0].message
+    fixture.store.create_segments.assert_not_called()
+
+    mixed = fixture.service.import_segments(
+        document.ref,
+        actor_id="account-1",
+        lines=["问题,答案\n", "Hello?,Hi\n", "Missing?\n"],
+    )
+    assert (mixed.success_count, mixed.failed_count) == (1, 1)
+    assert mixed.errors[0].row == 3
+    assert "Answer" in mixed.errors[0].message
+    records = fixture.store.create_segments.call_args.args[1]
+    assert [(record.content, record.answer) for record in records] == [("Hello?", "Hi")]
+
+
+def test_csv_import_reports_rows_saved_before_an_indexing_failure(fixture: _Fixture) -> None:
+    fixture.index.create_many.side_effect = RuntimeError("provider internal error")
+    with pytest.raises(SegmentImportExecutionError) as raised:
+        fixture.service.import_segments(_document().ref, actor_id="account-1", lines=["content\n", "valid\n", '""\n'])
+
+    result = raised.value.result
+    assert (result.success_count, result.failed_count) == (0, 2)
+    assert result.errors[0].row == 3
+    assert result.errors[-1].message == "Valid rows were saved but could not be indexed (1)."
+    fixture.store.create_segments.assert_called_once()
+    fixture.store.set_segments.assert_called_once()
 
 
 def test_recording_a_segment_index_failure_bypasses_the_document_state_gate(fixture: _Fixture) -> None:
