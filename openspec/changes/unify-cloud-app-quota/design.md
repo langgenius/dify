@@ -1,6 +1,6 @@
 ## Decisions
 
-Dify and Billing each count ordinary Apps and non-archived Roster Agents directly, then add the two counts. Dify writers evaluate this sum plus the requested growth under a tenant row lock before committing. Billing supplies the entitlement outside that lock. Bulk package planning checks positive growth before materializing resources; each committed child is independently admitted.
+Dify and Billing each count ordinary Apps and non-archived Roster Agents other than External A2A Agents directly, then add the two counts. Dify writers evaluate this sum plus the requested growth under a tenant row lock before committing. Billing supplies the entitlement outside that lock. Bulk package planning checks positive growth before materializing resources; each committed child is independently admitted.
 
 ## Status transitions
 

@@ -479,7 +479,7 @@ class TagRepository(TagStore):
                     Agent.tenant_id == workspace_id,
                     Agent.id == binding.target_id,
                     sa.or_(
-                        Agent.agent_kind == AgentKind.DIFY_AGENT,
+                        sa.and_(Agent.agent_kind == AgentKind.DIFY_AGENT, Agent.status == AgentStatus.ACTIVE),
                         sa.and_(
                             Agent.agent_kind == AgentKind.EXTERNAL_A2A,
                             select(ExternalAgentHead.agent_id)
@@ -500,7 +500,7 @@ class TagRepository(TagStore):
                         ),
                     ),
                     Agent.scope == AgentScope.ROSTER,
-                    Agent.status == AgentStatus.ACTIVE,
+                    Agent.status != AgentStatus.ARCHIVED,
                 )
                 .with_for_update()
             )

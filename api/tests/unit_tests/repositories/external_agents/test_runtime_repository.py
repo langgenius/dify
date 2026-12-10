@@ -245,14 +245,14 @@ def test_permit_freezes_latest_revision_once_and_queue_does_not_start_node_wait(
 
 
 @pytest.mark.parametrize("when", ["before-create", "before-permit", "before-send"])
-def test_quota_disabled_external_agent_cannot_start_even_an_overview_test(domain: Domain, when: str) -> None:
+def test_archived_external_agent_cannot_start_even_an_overview_test(domain: Domain, when: str) -> None:
     repo, sessions, scope, agent, _ = domain
     with sessions() as session:
         original_enabled = stored(session, ExternalAgentHead, agent).enabled
     intent = repo.create(scope, draft(agent), now=NOW) if when != "before-create" else None
     permit = present(repo.acquire_dispatch(scope, intent.id, now=NOW)) if intent and when == "before-send" else None
     with sessions.begin() as session:
-        stored(session, Agent, agent).status = AgentStatus.DISABLED
+        stored(session, Agent, agent).status = AgentStatus.ARCHIVED
 
     def attempt() -> None:
         if permit is not None:
@@ -267,6 +267,15 @@ def test_quota_disabled_external_agent_cannot_start_even_an_overview_test(domain
     with sessions() as session:
         assert stored(session, ExternalAgentHead, agent).enabled == original_enabled
         assert all(row.dispatched_at is None for row in session.scalars(select(ExternalAgentInvocation)))
+
+
+def test_external_agent_quota_status_does_not_block_dispatch(domain: Domain) -> None:
+    repo, sessions, scope, agent, _ = domain
+    with sessions.begin() as session:
+        stored(session, Agent, agent).status = AgentStatus.DISABLED
+    intent = repo.create(scope, draft(agent), now=NOW)
+    permit = present(repo.acquire_dispatch(scope, intent.id, now=NOW))
+    assert repo.begin_send(scope, permit, now=NOW) is not None
 
 
 def test_queued_overview_keeps_original_saved_configuration_after_edit(domain: Domain) -> None:

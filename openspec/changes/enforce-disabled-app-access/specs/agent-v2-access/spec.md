@@ -2,7 +2,7 @@
 
 ### Requirement: Honor Roster availability independently of publication
 
-A quota-disabled Roster Agent SHALL be unavailable for direct use and preview whether or not it has a backing App. Disablement SHALL NOT alter publication, external connection settings or ownership.
+A quota-disabled non-external Roster Agent SHALL be unavailable for direct use and preview whether or not it has a backing App. Disablement SHALL NOT alter publication, external connection settings or ownership.
 
 #### Scenario: Console distinguishes a disabled Agent from a missing Agent
 

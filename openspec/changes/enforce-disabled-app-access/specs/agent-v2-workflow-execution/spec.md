@@ -16,5 +16,5 @@ A Workflow SHALL respect the current availability of its called Workflow Tools a
 
 #### Scenario: A prepared External Agent invocation becomes unavailable
 
-- **WHEN** its target is disabled before a new external request is sent, including an overview test
+- **WHEN** its owning Workflow App is quota-disabled or the external target is archived before a new request is sent
 - **THEN** no new request is sent; reconciliation of an already sent request remains possible

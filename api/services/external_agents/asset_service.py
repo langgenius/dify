@@ -8,7 +8,6 @@ from dataclasses import asdict, replace
 from datetime import datetime, timedelta
 from typing import Any
 
-from domain.app_quota import UNLIMITED_APP_QUOTA, AppQuotaAllowance
 from machinery.context import RequestContext
 
 from .contracts import (
@@ -110,8 +109,6 @@ class ExternalAssetService:
         clock: Callable[[], datetime],
         new_id: Callable[[], str],
         limits: ExternalAgentLimits,
-        resolve_app_quota: Callable[[str], AppQuotaAllowance] | None = None,
-        invalidate_billing_cache: Callable[[str], None] | None = None,
     ) -> None:
         self._store = store
         self._access = access
@@ -123,8 +120,6 @@ class ExternalAssetService:
         self._clock = clock
         self._new_id = new_id
         self._limits = limits
-        self._resolve_app_quota = resolve_app_quota
-        self._invalidate_billing_cache = invalidate_billing_cache
 
     def _require(self, context: RequestContext, *, manage: bool) -> str:
         role = self._access.role(context)
@@ -409,43 +404,13 @@ class ExternalAssetService:
         self._validate_operation_key(operation_key)
         self._validate_info(metadata, creation=True)
         fingerprint = configuration_fingerprint({"verification": verification_id, "metadata": metadata})
-        if self._resolve_app_quota is not None:
-            quota = UNLIMITED_APP_QUOTA
-            quota_error: Exception | None = None
-            try:
-                quota = self._resolve_app_quota(context.active_workspace_id)
-            except Exception as error:
-                quota_error = error
-            if quota_error is not None:
-                result = self._store.create_asset(
-                    context=context,
-                    evidence_id=verification_id,
-                    metadata=metadata,
-                    operation_key=operation_key,
-                    fingerprint=fingerprint,
-                    quota=UNLIMITED_APP_QUOTA,
-                    quota_error=quota_error,
-                )
-            else:
-                result = self._store.create_asset(
-                    context=context,
-                    evidence_id=verification_id,
-                    metadata=metadata,
-                    operation_key=operation_key,
-                    fingerprint=fingerprint,
-                    quota=quota,
-                )
-        else:
-            result = self._store.create_asset(
-                context=context,
-                evidence_id=verification_id,
-                metadata=metadata,
-                operation_key=operation_key,
-                fingerprint=fingerprint,
-            )
-        if result.result.get("changed") and self._invalidate_billing_cache is not None:
-            self._invalidate_billing_cache(context.active_workspace_id)
-        return result
+        return self._store.create_asset(
+            context=context,
+            evidence_id=verification_id,
+            metadata=metadata,
+            operation_key=operation_key,
+            fingerprint=fingerprint,
+        )
 
     def update_connection(
         self,
@@ -502,8 +467,6 @@ class ExternalAssetService:
     def delete(self, context: RequestContext, agent_id: str) -> None:
         self._require(context, manage=True)
         self._store.archive(context=context, agent_id=agent_id)
-        if self._invalidate_billing_cache is not None:
-            self._invalidate_billing_cache(context.active_workspace_id)
 
     def references(self, context: RequestContext, agent_id: str) -> ExternalAssetReferences:
         """Return deletion preflight without disclosing unreadable App details.

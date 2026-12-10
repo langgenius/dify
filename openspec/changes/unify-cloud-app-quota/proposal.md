@@ -4,7 +4,7 @@ Cloud workspaces can create Roster Agents independently of their Apps quota. Cou
 
 ## What Changes
 
-Count each ordinary App and each non-archived Roster Agent once. Require capacity only for operations that add slots. Keep quota disablement independent from publication and archival. No feature switch, automatic suspension, or runtime access changes.
+Count each ordinary App and each non-archived, non-external Roster Agent once. Require capacity only for operations that add slots. Keep quota disablement independent from publication and archival. No feature switch, automatic suspension, or runtime access changes.
 
 ## Capabilities
 
@@ -14,4 +14,4 @@ Count each ordinary App and each non-archived Roster Agent once. Require capacit
 
 ## Impact
 
-Cloud workspaces at their limit can no longer add a Roster Agent. Existing resources are not changed. Billing retains the existing Apps usage/limit response.
+Cloud workspaces at their limit can no longer add a non-external Roster Agent. Existing resources are not changed. Billing retains the existing Apps usage/limit response.

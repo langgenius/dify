@@ -43,6 +43,7 @@ def count_app_quota_resources(session: Session, *, tenant_id: str) -> int:
         .where(
             Agent.tenant_id == tenant_id,
             Agent.scope == AgentScope.ROSTER,
+            Agent.agent_kind != AgentKind.EXTERNAL_A2A,
             Agent.status != AgentStatus.ARCHIVED,
         )
         .scalar_subquery()
@@ -217,7 +218,8 @@ def create_roster_agent_record(
     updated_by: str | None = None,
 ) -> Agent:
     """Persist a Roster Agent after enforcing Cloud Apps quota inside the caller's transaction."""
-    admit_app_quota_growth(session, tenant_id=tenant_id, quota=quota)
+    if agent_kind != AgentKind.EXTERNAL_A2A:
+        admit_app_quota_growth(session, tenant_id=tenant_id, quota=quota)
 
     agent = Agent(
         id=agent_id or str(uuidv7()),
@@ -325,6 +327,7 @@ def set_agent_quota_status(
             Agent.tenant_id == tenant_id,
             Agent.id == agent_id,
             Agent.scope == AgentScope.ROSTER,
+            Agent.agent_kind != AgentKind.EXTERNAL_A2A,
             Agent.status == source,
         )
         .values(status=status, updated_at=Agent.updated_at)

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, aliased, scoped_session
 from sqlalchemy.sql.elements import ColumnElement
 
 from core.db.session_factory import session_factory
-from models.agent import Agent, AgentScope, AgentStatus
+from models.agent import Agent, AgentKind, AgentScope, AgentStatus
 from models.enums import AppStatus
 from models.model import App, AppMode
 
@@ -26,7 +26,11 @@ def agent_quota_disabled() -> ColumnElement[bool]:
         .exists()
     )
     return or_(
-        and_(Agent.scope == AgentScope.ROSTER, Agent.status == AgentStatus.DISABLED),
+        and_(
+            Agent.scope == AgentScope.ROSTER,
+            Agent.agent_kind != AgentKind.EXTERNAL_A2A,
+            Agent.status == AgentStatus.DISABLED,
+        ),
         and_(Agent.scope == AgentScope.WORKFLOW_ONLY, parent_disabled),
     )
 

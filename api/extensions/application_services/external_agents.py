@@ -41,7 +41,6 @@ from repositories.external_agents.test_file_access_repository import ExternalTes
 from repositories.external_agents.test_file_repository import ExternalTestFileRepository
 from repositories.external_agents.workflow_bindings import ExternalWorkflowBindingRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
-from services.app_quota_service import AppQuotaService
 from services.external_agents.asset_service import ExternalAssetService
 from services.external_agents.contracts import ExternalAgentLimits
 from services.external_agents.execution_usage import ExternalExecutionUsageQuery
@@ -290,8 +289,6 @@ def build_external_agent_services(
             clock=clock.now,
             new_id=ids.new_id,
             limits=limits,
-            resolve_app_quota=AppQuotaService.resolve_quota,
-            invalidate_billing_cache=AppQuotaService.invalidate_billing_cache,
         ),
         tests=ExternalTestService(
             assets=assets,

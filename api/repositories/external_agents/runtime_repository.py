@@ -179,7 +179,7 @@ class ExternalRuntimeRepository:
                     Agent.tenant_id == scope.tenant_id,
                     Agent.id == agent_id,
                     Agent.agent_kind == AgentKind.EXTERNAL_A2A,
-                    Agent.status == AgentStatus.ACTIVE,
+                    Agent.status != AgentStatus.ARCHIVED,
                 )
             )
             is None
