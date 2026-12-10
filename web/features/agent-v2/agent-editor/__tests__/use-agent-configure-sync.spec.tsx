@@ -639,6 +639,91 @@ describe('useAgentConfigureSync', () => {
     expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['enables', undefined, true],
+    ['disables', true, false],
+  ] as const)(
+    '%s temporary agents with the latest shared draft revision',
+    async (_, previous, enabled) => {
+      const composerState = createComposerState(
+        { allow_temporary_agents: previous, call_agents: [previousCallableAgent] },
+        'revision-1',
+      )
+      const { result, store } = renderUseAgentConfigureSync({ composerState })
+      composerGetQueryFn.mockResolvedValueOnce(
+        createComposerState(
+          {
+            allow_temporary_agents: previous,
+            call_agents: [keptCallableAgent],
+            config_files: [{ name: 'notes.md', file_kind: 'upload_file' }],
+            prompt: { system_prompt: 'Latest shared prompt' },
+          },
+          'revision-2',
+        ),
+      )
+      act(() => {
+        store.set(agentComposerPromptAtom, 'Unsaved local prompt')
+      })
+
+      await act(async () => {
+        await expect(result.current.setAllowTemporaryAgents(enabled)).resolves.toBe(true)
+      })
+
+      expect(composerPutMutationFn).toHaveBeenCalledExactlyOnceWith({
+        params: { agent_id: 'agent-1' },
+        body: {
+          variant: 'agent_app',
+          save_strategy: 'save_to_current_version',
+          expected_config_revision: 'revision-2',
+          agent_soul: {
+            allow_temporary_agents: enabled,
+            config_note: '',
+            schema_version: 1,
+            prompt: { system_prompt: 'Latest shared prompt' },
+          },
+        },
+      })
+      expect(store.get(agentComposerPromptAtom)).toBe('Unsaved local prompt')
+    },
+  )
+
+  it('recognizes a committed temporary agent setting after losing the response', async () => {
+    const composerState = createComposerState({}, 'revision-1')
+    const { result } = renderUseAgentConfigureSync({ composerState })
+    composerGetQueryFn
+      .mockResolvedValueOnce(composerState)
+      .mockResolvedValueOnce(createComposerState({ allow_temporary_agents: true }, 'revision-2'))
+    composerPutMutationFn.mockRejectedValueOnce(
+      new TypeError('Connection closed before the response'),
+    )
+
+    await act(async () => {
+      await expect(result.current.setAllowTemporaryAgents(true)).resolves.toBe(true)
+    })
+
+    expect(composerGetQueryFn).toHaveBeenCalledTimes(2)
+    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('refreshes the temporary agent setting after a revision conflict', async () => {
+    const composerState = createComposerState({}, 'revision-1')
+    const { result } = renderUseAgentConfigureSync({ composerState })
+    const conflict = createHttpError(new Response(null, { status: 409 }))
+    composerGetQueryFn
+      .mockResolvedValueOnce(composerState)
+      .mockResolvedValueOnce(
+        createComposerState({ call_agents: [keptCallableAgent] }, 'revision-2'),
+      )
+    composerPutMutationFn.mockRejectedValueOnce(conflict)
+
+    await act(async () => {
+      await expect(result.current.setAllowTemporaryAgents(true)).rejects.toBe(conflict)
+    })
+
+    expect(composerGetQueryFn).toHaveBeenCalledTimes(2)
+    expect(composerPutMutationFn).toHaveBeenCalledTimes(1)
+  })
+
   it('retries a draft save when the intervening revision only changed preserved fields', async () => {
     const composerState = createComposerState(
       { call_agents: [{ agent_id: 'agent-2', kind: 'dify' }], allow_temporary_agents: true },

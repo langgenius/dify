@@ -7,6 +7,8 @@ import type {
 import type { AgentCallConfiguration, CallAgentDetailsTarget } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
+import { Field, FieldDescription, FieldLabel } from '@langgenius/dify-ui/field'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import {
   createPopoverHandle,
   Popover,
@@ -14,6 +16,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
+import { Switch } from '@langgenius/dify-ui/switch'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -30,12 +33,15 @@ export function AgentCallAgents({
   agentId,
   candidates,
   canReadReferences,
+  allowTemporaryAgents = false,
   onAdd,
   onRemove,
   onReplace,
+  onSetAllowTemporaryAgents,
 }: AgentCallConfiguration & { agentId: string }) {
   const { t } = useTranslation(['agentV2', 'agentRoster', 'common'])
   const labelId = useId()
+  const temporaryAgentsLabelId = useId()
   const addButtonRef = useRef<HTMLButtonElement>(null)
   const inFlightRef = useRef(false)
   const focusAddOnCloseRef = useRef(false)
@@ -46,7 +52,7 @@ export function AgentCallAgents({
   const [connectDialog] = useState(() => createDialogHandle())
   const [detailsDialog] = useState(() => createDialogHandle<CallAgentDetailsTarget>())
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [pendingTargetId, setPendingTargetId] = useState<string>()
+  const [pendingChange, setPendingChange] = useState<{ targetId?: string }>()
   const [error, setError] = useState<string>()
   const describeError = useRequestErrorDescriber()
   const references = useQuery(
@@ -60,13 +66,14 @@ export function AgentCallAgents({
     references.data?.items.map((item) => [`${item.target.kind}:${item.target.id}`, item]),
   )
   const description = t(($) => $['agentDetail.configure.callAgents.description'])
-  const pending = pendingTargetId !== undefined
+  const pending = pendingChange !== undefined
+  const pendingTargetId = pendingChange?.targetId
 
-  async function runChange(targetId: string, change: () => Promise<unknown>) {
+  async function runChange(change: () => Promise<unknown>, targetId?: string) {
     if (inFlightRef.current) return false
     inFlightRef.current = true
     setError(undefined)
-    setPendingTargetId(targetId)
+    setPendingChange({ targetId })
     const fallback = t(($) => $['api.actionFailed'], { ns: 'common' })
     try {
       const result = await change()
@@ -78,7 +85,7 @@ export function AgentCallAgents({
       return false
     } finally {
       inFlightRef.current = false
-      setPendingTargetId(undefined)
+      setPendingChange(undefined)
     }
   }
 
@@ -86,7 +93,7 @@ export function AgentCallAgents({
     const change = replace
       ? onReplace && (() => onReplace(replace, target))
       : onAdd && (() => onAdd(target))
-    if (!change || !(await runChange(target.id, change))) return
+    if (!change || !(await runChange(change, target.id))) return
 
     focusAddOnCloseRef.current = replace !== undefined
     picker.close()
@@ -94,7 +101,7 @@ export function AgentCallAgents({
 
   function removeTarget(target: AgentCallCandidateRef, trigger: HTMLButtonElement) {
     if (!onRemove) return
-    void runChange(target.agent_id, () => onRemove(target)).then((removed) => {
+    void runChange(() => onRemove(target), target.agent_id).then((removed) => {
       if (
         removed &&
         (document.activeElement === trigger || document.activeElement === document.body)
@@ -225,12 +232,42 @@ export function AgentCallAgents({
             </Button>
           </div>
         )}
-        {!pickerOpen && error && (
-          <p role="alert" className="mt-1 system-xs-regular text-text-destructive">
-            {error}
-          </p>
-        )}
       </ConfigureSection>
+      <Field name="allow_temporary_agents" className="pt-1 pb-2">
+        <div className="flex items-start gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div className="flex items-center gap-1">
+              <FieldLabel id={temporaryAgentsLabelId} className="min-w-0 py-0">
+                {t(($) => $['agentDetail.configure.callAgents.temporaryAgents.title'])}
+              </FieldLabel>
+              <Infotip>
+                <InfotipTrigger aria-labelledby={temporaryAgentsLabelId} size="sm" />
+                <InfotipContent aria-labelledby={temporaryAgentsLabelId} className="max-w-60">
+                  {t(($) => $['agentDetail.configure.callAgents.temporaryAgents.tip'])}
+                </InfotipContent>
+              </Infotip>
+            </div>
+            <FieldDescription className="py-0 system-xs-regular">
+              {t(($) => $['agentDetail.configure.callAgents.temporaryAgents.description'])}
+            </FieldDescription>
+          </div>
+          <Switch
+            checked={allowTemporaryAgents}
+            disabled={!onSetAllowTemporaryAgents || pendingTargetId !== undefined}
+            loading={pending && pendingTargetId === undefined}
+            onCheckedChange={
+              onSetAllowTemporaryAgents
+                ? (checked) => void runChange(() => onSetAllowTemporaryAgents(checked))
+                : undefined
+            }
+          />
+        </div>
+      </Field>
+      {!pickerOpen && error && (
+        <p role="alert" className="system-xs-regular text-text-destructive">
+          {error}
+        </p>
+      )}
     </>
   )
 }

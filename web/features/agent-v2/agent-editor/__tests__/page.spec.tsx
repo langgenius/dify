@@ -150,6 +150,30 @@ describe('Configure page loading and access', () => {
     expect(screen.getByRole('button', { name: 'agentV2.agentDetail.publish' })).toBeEnabled()
   })
 
+  it('saves Create agents as needed from the editable shared draft', async () => {
+    const user = userEvent.setup()
+    createEnvironment().render('?mode=preview')
+    api.saveComposer.mockImplementation(async ({ body }) => {
+      const saved = createComposer(body.agent_soul)
+      api.getComposer.mockResolvedValue(saved)
+      return saved
+    })
+    const toggle = await screen.findByRole('switch', {
+      name: `${prefix}.callAgents.temporaryAgents.title`,
+    })
+    expect(toggle).not.toBeChecked()
+    await user.click(toggle)
+    await waitFor(() => expect(toggle).toBeChecked())
+    expect(api.saveComposer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        params: { agent_id: 'agent-1' },
+        body: expect.objectContaining({
+          agent_soul: expect.objectContaining({ allow_temporary_agents: true }),
+        }),
+      }),
+    )
+  })
+
   it('shows the current Call agent status in a read-only Build draft', async () => {
     const asset = createExternalAgentAsset({ enabled: false })
     const candidate: AgentCallCandidateRef = { agent_id: asset.id, kind: 'external' }
@@ -160,7 +184,9 @@ describe('Configure page loading and access', () => {
     const savedCalls = { call_agents: [candidate, deletedCandidate] }
     const env = createEnvironment({
       composer: createComposer(createSoul('Draft instructions', savedCalls)),
-      buildDraft: createBuildDraft(createSoul('Built instructions', savedCalls)),
+      buildDraft: createBuildDraft(
+        createSoul('Built instructions', { ...savedCalls, allow_temporary_agents: true }),
+      ),
     })
     api.getCallAgentReferences.mockResolvedValue({
       items: [
@@ -190,6 +216,11 @@ describe('Configure page loading and access', () => {
     expect(
       screen.queryByRole('button', { name: `${prefix}.callAgents.selectAgent` }),
     ).not.toBeInTheDocument()
+    const toggle = screen.getByRole('switch', {
+      name: `${prefix}.callAgents.temporaryAgents.title`,
+    })
+    expect(toggle).toBeChecked()
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('does not refresh a stale build draft on window focus or reconnect', async () => {

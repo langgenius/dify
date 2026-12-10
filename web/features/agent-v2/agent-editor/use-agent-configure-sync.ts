@@ -54,6 +54,8 @@ type AgentCallCommand =
   | { type: 'remove'; target: AgentCallCandidateRef }
   | { type: 'replace'; previous: AgentCallCandidateRef; target: CallTargetIdentity }
 
+type SetAllowTemporaryAgents = { type: 'set-allow-temporary-agents'; enabled: boolean }
+
 type ComposerDraftBaseline = Pick<AgentAppComposerResponse, 'agent_soul' | 'config_revision'>
 
 type DraftSave = {
@@ -61,6 +63,13 @@ type DraftSave = {
   draftBaseline: AgentSoulConfigFormState
   publish?: boolean
   silent?: boolean
+}
+
+type ComposerSaveCommand = DraftSave | AgentCallCommand | SetAllowTemporaryAgents
+
+function isUncertainComposerSave(status: number | undefined) {
+  // A missing response or a server failure can follow a committed mutation.
+  return status === undefined || status >= 500 || status === 408
 }
 
 function canAdvanceComposerBaseline(
@@ -298,8 +307,7 @@ export function useAgentConfigureSync({
       return true
     } catch (error) {
       const status = getHttpErrorStatus(error)
-      // A missing response or a server failure can follow a committed mutation.
-      const uncertain = status === undefined || status >= 500 || status === 408
+      const uncertain = isUncertainComposerSave(status)
       if (command.type === 'add' && !uncertain) pendingCallAdditionsRef.current.delete(candidateKey)
       if (status === 409 || (uncertain && replacedCandidates)) {
         const latest = await readLatestComposer().catch(() => undefined)
@@ -313,8 +321,52 @@ export function useAgentConfigureSync({
     }
   }
 
-  const saveComposer = useSerialAsyncCallback(async (command: DraftSave | AgentCallCommand) => {
-    if ('target' in command) return saveAgentCall(command)
+  const saveAllowTemporaryAgents = async (allowTemporaryAgents: boolean) => {
+    if (!enabledRef.current || !getCurrentPermissions().canEdit) return false
+
+    const composer = await readLatestComposer()
+    if (!enabledRef.current || !getCurrentPermissions().canEdit) return false
+    if ((composer.agent_soul.allow_temporary_agents ?? false) === allowTemporaryAgents) return true
+
+    try {
+      const updated = await saveComposerDraft({
+        params: { agent_id: agentId },
+        body: {
+          variant: 'agent_app',
+          save_strategy: 'save_to_current_version',
+          expected_config_revision: composer.config_revision ?? '0',
+          agent_soul: {
+            ...omit(composer.agent_soul, SERVER_OWNED_DRAFT_FIELDS),
+            allow_temporary_agents: allowTemporaryAgents,
+          },
+        },
+      })
+      advanceComposerBaseline(updated, getAgentSoulDraft())
+      return true
+    } catch (error) {
+      const status = getHttpErrorStatus(error)
+      const uncertain = isUncertainComposerSave(status)
+      if (status === 409 || uncertain) {
+        const latest = await readLatestComposer().catch(() => undefined)
+        if (
+          uncertain &&
+          latest &&
+          (latest.agent_soul.allow_temporary_agents ?? false) === allowTemporaryAgents
+        ) {
+          advanceComposerBaseline(latest, getAgentSoulDraft())
+          return true
+        }
+      }
+      throw error
+    }
+  }
+
+  const saveComposer = useSerialAsyncCallback(async (command: ComposerSaveCommand) => {
+    if ('type' in command) {
+      return command.type === 'set-allow-temporary-agents'
+        ? saveAllowTemporaryAgents(command.enabled)
+        : saveAgentCall(command)
+    }
 
     const { configSnapshot, draftBaseline, publish = false, silent = true } = command
     const permissions = getCurrentPermissions()
@@ -678,6 +730,8 @@ export function useAgentConfigureSync({
     removeCallAgent: (target: AgentCallCandidateRef) => saveComposer({ type: 'remove', target }),
     replaceCallAgent: (previous: AgentCallCandidateRef, target: CallTargetIdentity) =>
       saveComposer({ type: 'replace', previous, target }),
+    setAllowTemporaryAgents: async (enabled: boolean) =>
+      (await saveComposer({ type: 'set-allow-temporary-agents', enabled })) === true,
     isPublishing,
     publishDraft,
     saveDraft,

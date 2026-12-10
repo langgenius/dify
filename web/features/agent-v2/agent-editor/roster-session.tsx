@@ -285,14 +285,21 @@ function AgentRosterEditorContent({
   const canReadCallAgentReferences = capabilities.canEdit && composerQuery.isSuccess
   const isNormalDraft = composerQuery.isSuccess && !isViewingVersion && !buildDraft.isActive
   const canEditDraft = capabilities.canEdit && isNormalDraft
-  const { addCallAgent, isPublishing, publishDraft, removeCallAgent, replaceCallAgent, saveDraft } =
-    useAgentConfigureSync({
-      agentId,
-      agentName: agentQuery.data?.name,
-      baseConfig: agentSoulConfig,
-      enabled: canEditDraft,
-      publishEnabled: capabilities.canReleaseAndVersion && isNormalDraft,
-    })
+  const {
+    addCallAgent,
+    isPublishing,
+    publishDraft,
+    removeCallAgent,
+    replaceCallAgent,
+    saveDraft,
+    setAllowTemporaryAgents,
+  } = useAgentConfigureSync({
+    agentId,
+    agentName: agentQuery.data?.name,
+    baseConfig: agentSoulConfig,
+    enabled: canEditDraft,
+    publishEnabled: capabilities.canReleaseAndVersion && isNormalDraft,
+  })
   const {
     buildCallbackGeneration,
     buildDraftActionsDisabled,
@@ -466,9 +473,11 @@ function AgentRosterEditorContent({
           callAgents={{
             candidates: buildDraft.agentSoulConfig?.call_agents ?? [],
             canReadReferences: canReadCallAgentReferences,
+            allowTemporaryAgents: buildDraft.agentSoulConfig?.allow_temporary_agents,
             onAdd: canEditCallAgents ? addCallAgent : undefined,
             onRemove: canEditCallAgents ? removeCallAgent : undefined,
             onReplace: canEditCallAgents ? replaceCallAgent : undefined,
+            onSetAllowTemporaryAgents: canEditCallAgents ? setAllowTemporaryAgents : undefined,
           }}
           selectedVersionSnapshot={isViewingVersion ? activeConfigSnapshot : undefined}
           isBuildDraftActive={buildDraft.isActive}

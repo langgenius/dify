@@ -12,7 +12,9 @@ export type CallAgentDetailsTarget = CallTargetIdentity & {
 export type AgentCallConfiguration = {
   candidates: readonly AgentCallCandidateRef[]
   canReadReferences: boolean
+  allowTemporaryAgents?: boolean
   onAdd?: (target: CallTargetIdentity) => Promise<unknown>
   onRemove?: (target: AgentCallCandidateRef) => Promise<unknown>
   onReplace?: (previous: AgentCallCandidateRef, target: CallTargetIdentity) => Promise<unknown>
+  onSetAllowTemporaryAgents?: (enabled: boolean) => Promise<boolean>
 }
