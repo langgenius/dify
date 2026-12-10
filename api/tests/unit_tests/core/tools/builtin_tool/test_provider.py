@@ -12,7 +12,16 @@ from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.builtin_tool.tool import BuiltinTool
-from core.tools.entities.tool_entities import ToolInvokeMessage, ToolProviderEntity, ToolProviderType
+from core.tools.entities.common_entities import I18nObject
+from core.tools.entities.tool_entities import (
+    ToolEntity,
+    ToolIdentity,
+    ToolInvokeMessage,
+    ToolLabelEnum,
+    ToolProviderEntity,
+    ToolProviderIdentity,
+    ToolProviderType,
+)
 from core.tools.errors import ToolProviderNotFoundError
 
 
@@ -219,3 +228,38 @@ def test_builtin_tool_provider_forked_tool_runtime_is_initialized() -> None:
     assert tool.runtime.tenant_id == ""
     tool.runtime.invoke_from = InvokeFrom.DEBUGGER
     assert tool.runtime.invoke_from == InvokeFrom.DEBUGGER
+
+
+def test_builtin_tool_provider_init_with_injected_entity_and_tools() -> None:
+    entity = ToolProviderEntity(
+        identity=ToolProviderIdentity(
+            author="Dify",
+            name="injected_provider",
+            label=I18nObject(en_US="Injected Provider"),
+            description=I18nObject(en_US="Injected description"),
+            icon="icon.svg",
+            tags=[ToolLabelEnum.SEARCH, ToolLabelEnum.NEWS],
+        ),
+    )
+    tool = _FakeBuiltinTool(
+        provider="injected_provider",
+        entity=ToolEntity(
+            identity=ToolIdentity(
+                author="Dify",
+                name="tool_a",
+                label=I18nObject(en_US="Tool A"),
+                provider="injected_provider",
+            ),
+        ),
+        runtime=ToolRuntime(tenant_id=""),
+    )
+
+    provider_without_tools = _ConcreteBuiltinProvider(entity=entity)
+    assert provider_without_tools.entity is entity
+    assert provider_without_tools.get_tools() == []
+    assert provider_without_tools.tool_labels == ["search", "news"]
+
+    provider_with_tools = _ConcreteBuiltinProvider(entity=entity, tools=[tool])
+    assert provider_with_tools.entity is entity
+    assert provider_with_tools.get_tools() == [tool]
+    assert provider_with_tools.get_tool("tool_a") is tool
