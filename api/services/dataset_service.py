@@ -1835,6 +1835,23 @@ class DocumentService:
         return f"{uuid.uuid4().hex}{DocumentService.DOCUMENT_BATCH_DOWNLOAD_ZIP_FILENAME_EXTENSION}"
 
     @staticmethod
+    def get_document_upload_file_id(document: Document) -> str | None:
+        """Resolve a file-backed document's stored upload reference without loading the file."""
+        source_info = document.data_source_info_dict
+        if not isinstance(source_info, dict):
+            return None
+        if document.data_source_type == DataSourceType.UPLOAD_FILE:
+            upload_file_id = source_info.get("upload_file_id")
+        elif document.data_source_type == DataSourceType.LOCAL_FILE:
+            file_reference = (
+                source_info.get("real_file_id") or source_info.get("related_id") or source_info.get("reference")
+            )
+            upload_file_id = resolve_file_record_id(file_reference) if isinstance(file_reference, str) else None
+        else:
+            return None
+        return str(upload_file_id) if upload_file_id else None
+
+    @staticmethod
     def _get_upload_file_id_for_upload_file_document(
         document: Document,
         *,
@@ -1848,22 +1865,13 @@ class DocumentService:
         Other source types and absent references raise 404; callers must still load the
         UploadFile within the document's tenant before using the resolved id.
         """
-        data_source_info: dict[str, Any] = document.data_source_info_dict or {}
-        if document.data_source_type == DataSourceType.UPLOAD_FILE:
-            upload_file_id = data_source_info.get("upload_file_id")
-        elif document.data_source_type == DataSourceType.LOCAL_FILE:
-            file_reference = (
-                data_source_info.get("real_file_id")
-                or data_source_info.get("related_id")
-                or data_source_info.get("reference")
-            )
-            upload_file_id = resolve_file_record_id(file_reference) if isinstance(file_reference, str) else None
-        else:
+        if document.data_source_type not in (DataSourceType.UPLOAD_FILE, DataSourceType.LOCAL_FILE):
             raise NotFound(invalid_source_message)
+        upload_file_id = DocumentService.get_document_upload_file_id(document)
         if not upload_file_id:
             raise NotFound(missing_file_message)
 
-        return str(upload_file_id)
+        return upload_file_id
 
     @staticmethod
     def _get_upload_file_for_upload_file_document(document: Document, session: Session) -> UploadFile:

@@ -1,13 +1,19 @@
 import logging
 import time
+from collections.abc import Sequence
+from contextlib import suppress
+from itertools import batched
+from uuid import UUID
 
 import click
 from celery import shared_task
-from sqlalchemy import delete, select
+from sqlalchemy import ColumnElement, delete, exists, or_, select
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from core.db.session_factory import session_factory
 from core.rag.index_processor.index_processor_factory import IndexProcessorFactory
 from core.tools.utils.web_reader_tool import get_image_upload_file_ids
+from core.workflow.file_reference import build_file_reference
 from extensions.ext_storage import storage
 from models import WorkflowType
 from models.dataset import (
@@ -18,21 +24,132 @@ from models.dataset import (
     DatasetProcessRule,
     DatasetQuery,
     Document,
+    DocumentPipelineExecutionLog,
     DocumentSegment,
+    DocumentSegmentSummary,
     Pipeline,
     SegmentAttachmentBinding,
 )
-from models.model import UploadFile
-from models.workflow import Workflow
+from models.model import MessageFile, UploadFile
+from models.workflow import (
+    Workflow,
+    WorkflowDraftVariableFile,
+    WorkflowNodeExecutionModel,
+    WorkflowNodeExecutionOffload,
+    WorkflowRun,
+)
+from repositories.factory import DifyAPIRepositoryFactory
+from services.app_storage_cleanup_service import cleanup_workflow_execution_storage
 from services.dataset_storage_cleanup_service import cleanup_dataset_crawl_cache
 from tasks.refresh_billing_vector_space_task import schedule_billing_vector_space_refresh
 
 logger = logging.getLogger(__name__)
+_BATCH_SIZE = 500
 
 
-# Add import statement for ValueError
-@shared_task(queue="dataset")
+def _delete_pipeline(*, tenant_id: str, pipeline_id: str) -> None:
+    """Close a deleted dataset's pipeline and clear history before reclaiming its uploads."""
+    with session_factory.create_session() as session, session.begin():
+        session.execute(delete(Pipeline).where(Pipeline.tenant_id == tenant_id, Pipeline.id == pipeline_id))
+        session.execute(
+            delete(Workflow).where(
+                Workflow.tenant_id == tenant_id,
+                Workflow.app_id == pipeline_id,
+                Workflow.type == WorkflowType.RAG_PIPELINE,
+            )
+        )
+
+    # Storage lookup rows must survive a failed deletion so the task can retry.
+    cleanup_workflow_execution_storage(tenant_id, pipeline_id)
+    sessions = session_factory.get_session_maker()
+    nodes = DifyAPIRepositoryFactory.create_api_workflow_node_execution_repository(sessions)
+    runs = DifyAPIRepositoryFactory.create_api_workflow_run_repository(sessions)
+    nodes.delete_executions_by_app(tenant_id=tenant_id, app_id=pipeline_id, batch_size=_BATCH_SIZE)
+    runs.delete_runs_by_app(tenant_id=tenant_id, app_id=pipeline_id, batch_size=_BATCH_SIZE)
+
+
+def _source_file_is_referenced(session: Session, upload: UploadFile) -> bool:
+    """Keep uploads referenced by remaining documents, attachments, or workflow history."""
+    references: tuple[str, ...] = (upload.id, upload.key)
+    references += (
+        build_file_reference(record_id=upload.id),
+        build_file_reference(record_id=upload.id, storage_key=upload.key),
+    )
+    tenant_id = upload.tenant_id
+
+    def contains_reference(
+        *columns: InstrumentedAttribute[str] | InstrumentedAttribute[str | None],
+    ) -> ColumnElement[bool]:
+        return or_(*(column.contains(ref, autoescape=True) for column in columns for ref in references if ref))
+
+    return bool(
+        session.scalar(
+            select(
+                or_(
+                    exists().where(Document.tenant_id == tenant_id, contains_reference(Document.data_source_info)),
+                    exists().where(
+                        DocumentSegment.tenant_id == tenant_id,
+                        contains_reference(DocumentSegment.content, DocumentSegment.answer),
+                    ),
+                    exists().where(SegmentAttachmentBinding.attachment_id == upload.id),
+                    exists().where(MessageFile.upload_file_id == upload.id),
+                    exists().where(WorkflowDraftVariableFile.upload_file_id == upload.id),
+                    exists().where(WorkflowNodeExecutionOffload.file_id == upload.id),
+                    exists().where(
+                        Workflow.tenant_id == tenant_id,
+                        contains_reference(Workflow.graph, Workflow._rag_pipeline_variables),
+                    ),
+                    exists().where(
+                        WorkflowRun.tenant_id == tenant_id,
+                        contains_reference(WorkflowRun.graph, WorkflowRun.inputs, WorkflowRun.outputs),
+                    ),
+                    exists().where(
+                        WorkflowNodeExecutionModel.tenant_id == tenant_id,
+                        contains_reference(
+                            WorkflowNodeExecutionModel.inputs,
+                            WorkflowNodeExecutionModel.process_data,
+                            WorkflowNodeExecutionModel.outputs,
+                            WorkflowNodeExecutionModel.execution_metadata,
+                        ),
+                    ),
+                )
+            )
+        )
+    )
+
+
+def _delete_document_source_files(session: Session, *, tenant_id: str, documents: Sequence[Document]) -> None:
+    """Reclaim owned source files after flushing the removed documents and their references.
+
+    Keep file rows until their object deletion succeeds so a rolled-back batch can retry.
+    """
+    from services.dataset_service import DocumentService
+
+    file_ids: set[str] = set()
+    for document in documents:
+        file_id = DocumentService.get_document_upload_file_id(document)
+        if file_id:
+            # Persisted source payloads can contain invalid historical file references.
+            with suppress(ValueError):
+                file_ids.add(str(UUID(file_id)))
+    session.flush()
+    for batch in batched(sorted(file_ids), _BATCH_SIZE):
+        files = session.scalars(
+            select(UploadFile)
+            .where(UploadFile.tenant_id == tenant_id, UploadFile.id.in_(batch))
+            .order_by(UploadFile.id)
+            .with_for_update()
+        ).all()
+        for upload in files:
+            if not _source_file_is_referenced(session, upload):
+                with suppress(FileNotFoundError):
+                    storage.delete(upload.key)
+                session.delete(upload)
+
+
+@shared_task(queue="dataset", bind=True, max_retries=3)
 def clean_dataset_task(
+    self,
     dataset_id: str,
     tenant_id: str,
     indexing_technique: str | None,
@@ -60,6 +177,9 @@ def clean_dataset_task(
 
     with session_factory.create_session() as session:
         try:
+            if pipeline_id:
+                _delete_pipeline(tenant_id=tenant_id, pipeline_id=pipeline_id)
+
             dataset = Dataset(
                 id=dataset_id,
                 tenant_id=tenant_id,
@@ -67,8 +187,14 @@ def clean_dataset_task(
                 index_struct=index_struct,
                 collection_binding_id=collection_binding_id,
             )
-            documents = session.scalars(select(Document).where(Document.dataset_id == dataset_id)).all()
-            segments = session.scalars(select(DocumentSegment).where(DocumentSegment.dataset_id == dataset_id)).all()
+            documents = session.scalars(
+                select(Document).where(Document.tenant_id == tenant_id, Document.dataset_id == dataset_id)
+            ).all()
+            segments = session.scalars(
+                select(DocumentSegment).where(
+                    DocumentSegment.tenant_id == tenant_id, DocumentSegment.dataset_id == dataset_id
+                )
+            ).all()
             # Use JOIN to fetch attachments with bindings in a single query
             attachments_with_bindings = session.execute(
                 select(SegmentAttachmentBinding, UploadFile)
@@ -112,6 +238,11 @@ def clean_dataset_task(
             else:
                 logger.info(click.style(f"Cleaning documents for dataset: {dataset_id}", fg="green"))
 
+                session.execute(
+                    delete(DocumentPipelineExecutionLog).where(
+                        DocumentPipelineExecutionLog.document_id.in_([document.id for document in documents])
+                    )
+                )
                 for document in documents:
                     session.delete(document)
 
@@ -164,32 +295,9 @@ def clean_dataset_task(
             # delete dataset metadata
             session.execute(delete(DatasetMetadata).where(DatasetMetadata.dataset_id == dataset_id))
             session.execute(delete(DatasetMetadataBinding).where(DatasetMetadataBinding.dataset_id == dataset_id))
-            # delete pipeline and workflow
-            if pipeline_id:
-                session.execute(delete(Pipeline).where(Pipeline.id == pipeline_id))
-                session.execute(
-                    delete(Workflow).where(
-                        Workflow.tenant_id == tenant_id,
-                        Workflow.app_id == pipeline_id,
-                        Workflow.type == WorkflowType.RAG_PIPELINE,
-                    )
-                )
-            # delete files
+            session.execute(delete(DocumentSegmentSummary).where(DocumentSegmentSummary.dataset_id == dataset_id))
             if documents:
-                file_ids = []
-                for document in documents:
-                    if document.data_source_type == "upload_file":
-                        if document.data_source_info:
-                            data_source_info = document.data_source_info_dict
-                            if data_source_info and "upload_file_id" in data_source_info:
-                                file_id = data_source_info["upload_file_id"]
-                                file_ids.append(file_id)
-                files = session.scalars(select(UploadFile).where(UploadFile.id.in_(file_ids))).all()
-                for file in files:
-                    storage.delete(file.key)
-
-                file_delete_stmt = delete(UploadFile).where(UploadFile.id.in_(file_ids))
-                session.execute(file_delete_stmt)
+                _delete_document_source_files(session, tenant_id=tenant_id, documents=documents)
 
             session.commit()
             if vector_cleanup_succeeded:
@@ -201,7 +309,7 @@ def clean_dataset_task(
                     fg="green",
                 )
             )
-        except Exception:
+        except Exception as error:
             # Add rollback to prevent dirty session state in case of exceptions
             # This ensures the database session is properly cleaned up
             try:
@@ -211,6 +319,8 @@ def clean_dataset_task(
                 logger.exception("Failed to rollback database session")
 
             logger.exception("Cleaned dataset when dataset deleted failed")
+            if pipeline_id:
+                raise self.retry(exc=error, countdown=30) from error
         finally:
             # Explicitly close the session for test expectations and safety
             try:
