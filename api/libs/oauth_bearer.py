@@ -84,6 +84,9 @@ class _CachedResolvedRow(TypedDict):
     client_id: NotRequired[str | None]
     token_id: str
     expires_at: str | None
+    # Required so an entry that does not state its grant binding (the enterprise Go server's, or
+    # one written before grant-bound rows) fails validation and is read as a miss.
+    grant_id: None
 
 
 _RESOLVED_ROW_CACHE_ADAPTER = TypeAdapter(_CachedResolvedRow)
@@ -106,6 +109,7 @@ class ResolvedRow:
             "client_id": self.client_id,
             "token_id": str(self.token_id),
             "expires_at": self.expires_at.isoformat() if self.expires_at else None,
+            "grant_id": None,
         }
 
     @classmethod
@@ -199,8 +203,9 @@ class OAuthAccessTokenResolver:
         self._positive_ttl = positive_ttl
         self._negative_ttl = negative_ttl
 
-    def for_token_type(self, token_type: TokenType) -> Resolver:
-        return _TokenTypeResolver(self, token_type)
+    def for_token_type(self, token_type: TokenType, *, grant_bound: bool = False) -> Resolver:
+        """A view that resolves only rows bound to an OAuth grant, or only rows that are not."""
+        return _TokenTypeResolver(self, token_type, grant_bound=grant_bound)
 
     def _cache_key(self, token_hash: str) -> str:
         return TOKEN_CACHE_KEY_FMT.format(hash=token_hash)
@@ -251,12 +256,14 @@ class OAuthAccessTokenResolver:
 
 
 class _TokenTypeResolver:
-    def __init__(self, parent: OAuthAccessTokenResolver, token_type: TokenType) -> None:
+    def __init__(self, parent: OAuthAccessTokenResolver, token_type: TokenType, *, grant_bound: bool = False) -> None:
         self._parent = parent
         self._token_type = token_type
+        self._grant_bound = grant_bound
 
     def resolve(self, token_hash: str) -> ResolvedRow | None:
-        cached = self._parent.cache_get(token_hash)
+        # Grant-bound rows are never cached, so their view always reads the database.
+        cached = None if self._grant_bound else self._parent.cache_get(token_hash)
         if cached == "invalid":
             return None
         if cached is not None and not isinstance(cached, str):
@@ -281,6 +288,10 @@ class _TokenTypeResolver:
             self._parent.hard_expire(session, row.id, token_hash)
             return None
 
+        # Valid for the other view, so no negative entry.
+        if (row.grant_id is not None) != self._grant_bound:
+            return None
+
         if not (self._matches_subject(row) and row.prefix in self._token_type.prefixes):
             logger.error(
                 "internal_state_invariant: account_id/prefix mismatch token_id=%s prefix=%s",
@@ -297,7 +308,8 @@ class _TokenTypeResolver:
             token_id=uuid.UUID(str(row.id)),
             expires_at=expires_at,
         )
-        self._parent.cache_set_positive(token_hash, resolved)
+        if not self._grant_bound:
+            self._parent.cache_set_positive(token_hash, resolved)
         return resolved
 
     def _matches_subject(self, row: ResolvedRow | OAuthAccessToken) -> bool:

@@ -92,7 +92,7 @@ def test_knowledge_agent_bearers_and_account_bearers_never_cross(
     assert world.service.authenticate("dfoa_" + secrets.token_urlsafe(32)) == KnowledgeAgentAuthFailure(
         401, "invalid_token"
     )
-    assert TokenType.for_token(tokens["access_token"]) is TokenType.OAUTH_MCP
+    assert TokenType.for_token(tokens["access_token"]) is TokenType.OAUTH_ACCOUNT
     assert TokenType.for_token("dfoa_x") is TokenType.OAUTH_ACCOUNT
 
 

@@ -29,12 +29,7 @@ def test_the_subject_check_admits_only_the_kinds_of_its_subjects() -> None:
 
     admitted = {token_type for token_type in TokenType if check.admits(token_type)}
 
-    assert admitted == {
-        TokenType.OAUTH_ACCOUNT,
-        TokenType.OAUTH_MCP,
-        TokenType.PERSONAL_ACCESS,
-        TokenType.RESOURCE_ACCESS,
-    }
+    assert admitted == {TokenType.OAUTH_ACCOUNT, TokenType.PERSONAL_ACCESS, TokenType.RESOURCE_ACCESS}
     assert not CheckSubject(allowed=(ExternalSsoSubject,)).admits(TokenType.OAUTH_ACCOUNT)
 
 
@@ -43,12 +38,7 @@ def test_the_scope_check_admits_a_kind_whose_subject_holds_the_scope_or_full() -
 
     admitted = {token_type for token_type in TokenType if check.admits(token_type)}
 
-    assert admitted == {
-        TokenType.OAUTH_ACCOUNT,
-        TokenType.OAUTH_MCP,
-        TokenType.PERSONAL_ACCESS,
-        TokenType.RESOURCE_ACCESS,
-    }
+    assert admitted == {TokenType.OAUTH_ACCOUNT, TokenType.PERSONAL_ACCESS, TokenType.RESOURCE_ACCESS}
 
 
 def test_a_route_without_a_pat_policy_admits_no_personal_token() -> None:
@@ -65,4 +55,4 @@ def test_a_route_admits_a_kind_only_when_every_requirement_does() -> None:
 
     admitted = {token_type for token_type in TokenType if spec.admits(token_type)}
 
-    assert admitted == {TokenType.OAUTH_ACCOUNT, TokenType.OAUTH_MCP, TokenType.PERSONAL_ACCESS}
+    assert admitted == {TokenType.OAUTH_ACCOUNT, TokenType.PERSONAL_ACCESS}

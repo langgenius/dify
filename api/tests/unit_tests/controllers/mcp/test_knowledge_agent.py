@@ -599,13 +599,13 @@ def test_a_body_of_exactly_the_cap_is_still_read(app: Flask, service: StubServic
 # -- Cost of a request -------------------------------------------------------------------------------
 
 
-def test_a_tool_call_costs_two_statements_and_two_permission_lookups(
+def test_a_tool_call_costs_three_statements_and_two_permission_lookups(
     app: Flask, world: tuple[World, FakeKnowledgeFacade], sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     """Pins the per-request cost so it cannot creep back up (it was seven statements and more).
 
-    Nothing is cached to get there: the connection, the member, the workspace switch and the
-    knowledge base's sharing are all still read on this very request.
+    Nothing is cached to get there: the bearer, the connection, the member, the workspace switch
+    and the knowledge base's sharing are all still read on this very request.
     """
     built, facade = world
     created = built.grants.create_personal_token(
@@ -614,7 +614,7 @@ def test_a_tool_call_costs_two_statements_and_two_permission_lookups(
         body={"name": "CI", "knowledge_base_ids": ["kb-handbook", "kb-finance"]},
     )
     token = created["token"]
-    # The first request also resolves the bearer (one lookup, then cached by hash) and stamps last use.
+    # The first request also stamps last use.
     assert _call_tool(app, token, "list_documents", {"knowledgeBaseId": "kb-handbook"}).status_code == 200
 
     statements: list[str] = []
@@ -641,12 +641,12 @@ def test_a_tool_call_costs_two_statements_and_two_permission_lookups(
 
     assert listed.status_code == 200
     assert len(facade.calls) == 2
-    assert len(typical) == 2, typical
+    assert len(typical) == 3, typical
     assert all(statement.lstrip().upper().startswith("SELECT") for statement in typical)
-    assert "JOIN oauth_grants" in typical[0]
+    assert "JOIN oauth_grants" in typical[1]
     assert typical_lookups == [("readable", ("kb-handbook",)), ("blocked", ("kb-handbook",))]
     assert cheap_lookups == []
-    assert len(statements) == 3 * 2, statements
+    assert len(statements) == 3 * 3, statements
 
     # Still nothing cached: revocation and unsharing apply to the very next request.
     built.spaces.readable_ids.discard("kb-handbook")

@@ -1,12 +1,12 @@
 """Bearer authentication for the knowledge MCP endpoint.
 
-Only this endpoint resolves ``dfok_`` bearers. A resolved bearer is not enough: the connection,
-the member, the deployment switch and the workspace switch are all re-checked on every request,
-and so is the bearer itself (the resolver's cache may still hold a bearer that was rotated away).
+Only this endpoint resolves bearers bound to an OAuth grant. A resolved bearer is not enough: the
+connection, the member, the deployment switch and the workspace switch are all re-checked on every
+request, and so is the bearer itself.
 
 The re-check costs two statements per request (one join, then the connection's knowledge bases)
-on top of the resolver's own lookup when its cache is cold. It is deliberately not cached:
-revocation, membership and switch changes take effect on the next request.
+on top of the resolver's own lookup. None of it is cached: revocation, membership and switch
+changes take effect on the next request.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ _TOUCH_INTERVAL = timedelta(minutes=5)
 
 
 class KnowledgeAgentBearerAuthentication:
-    """Turns a ``dfok_`` bearer into the connection it stands for, or the reason it is refused."""
+    """Turns a grant-bound bearer into the connection it stands for, or the reason it is refused."""
 
     def __init__(
         self,
@@ -50,7 +50,9 @@ class KnowledgeAgentBearerAuthentication:
         # The shared bearer resolver neither closes nor scopes its session: like the OpenAPI
         # authenticator, it gets the request-scoped session, which request teardown closes.
         resolver = OAuthAccessTokenResolver(bearer_session, redis_client)
-        self._authenticator = BearerAuthenticator({TokenType.OAUTH_MCP: resolver.for_token_type(TokenType.OAUTH_MCP)})
+        self._authenticator = BearerAuthenticator(
+            {TokenType.OAUTH_ACCOUNT: resolver.for_token_type(TokenType.OAUTH_ACCOUNT, grant_bound=True)}
+        )
 
     def authenticate(self, token: str) -> KnowledgeAgentPrincipal | KnowledgeAgentAuthFailure:
         """Resolve the bearer and re-check its connection; also records the connection's last use."""

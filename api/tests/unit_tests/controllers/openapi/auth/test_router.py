@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import json
+import secrets
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import NoReturn
 from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pytest
 from flask import Flask
@@ -12,7 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden, NotFound, ServiceUnavailable, Unauthorized
 
 import libs.rate_limit as rate_limit_module
-from constants.oauth_bearer import TokenType
+from constants.oauth_bearer import TOKEN_CACHE_KEY_FMT, TokenType
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import Requirement
@@ -20,7 +23,14 @@ from controllers.openapi.auth.router import subject_router
 from controllers.openapi.auth.spec import CatalogMeta, EndpointSpec, Kind
 from controllers.openapi.auth.subjects import AccountSubject
 from enums import DeploymentEdition
-from libs.oauth_bearer import AuthContext, BearerAuthenticator, OAuthAccessTokenResolver, Resolver
+from libs.oauth_bearer import (
+    POSITIVE_TTL_SECONDS,
+    AuthContext,
+    BearerAuthenticator,
+    OAuthAccessTokenResolver,
+    Resolver,
+    sha256_hex,
+)
 from models import Account
 from models.oauth import OAuthAccessToken
 from services.entities.feature_entities import (
@@ -157,12 +167,12 @@ def _resolver_with_no_live_row() -> _ResolverAndUpdates:
 
 class _FakeRedis:
     def __init__(self) -> None:
-        self.store: dict[str, object] = {}
+        self.store: dict[str, str] = {}
 
-    def get(self, key: str) -> object | None:
+    def get(self, key: str) -> str | None:
         return self.store.get(key)
 
-    def setex(self, key: str, _ttl: int, value: object) -> None:
+    def setex(self, key: str, _ttl: int, value: str) -> None:
         self.store[key] = value
 
     def delete(self, key: str) -> None:
@@ -289,6 +299,87 @@ def test_an_unresolvable_external_bearer_on_community_is_refused_as_a_bearer_not
     refusal = _refuse(app, f"{TokenType.OAUTH_EXTERNAL_SSO.prefix}garbage")
 
     assert (refusal.code, refusal.description) == (401, INVALID_BEARER)
+
+
+GRANT_ID = str(uuid4())
+# What the enterprise Go server writes (dify-enterprise server/pkg/oauthtoken/cache.go:39-43): no grant_id.
+GO_ENTRY = {
+    "subject_email": "account@example.com",
+    "subject_issuer": "dify:account",
+    "account_id": ACCOUNT_ID,
+    "token_id": TOKEN_ID,
+    "expires_at": None,
+}
+# What Dify wrote before this change: client_id, still no grant_id.
+PRE_CHANGE_ENTRY = {**GO_ENTRY, "client_id": "openapi-client"}
+
+
+def _seed_and_admit_with_openapi(
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    prefix: str,
+    grant_id: str | None,
+    cached: dict[str, object] | None = None,
+) -> tuple[str, _FakeRedis]:
+    """One live account row, an optional positive entry already in Redis; the knowledge view reads it first."""
+    persist(sqlite_session, make_account())
+    token = prefix + secrets.token_urlsafe(32)
+    persist(
+        sqlite_session,
+        OAuthAccessToken(
+            subject_email="account@example.com",
+            client_id="openapi-client",
+            device_label="laptop",
+            prefix=prefix,
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+            subject_issuer="dify:account",
+            account_id=ACCOUNT_ID,
+            token_hash=sha256_hex(token),
+            grant_id=grant_id,
+        ),
+    )
+    redis = _FakeRedis()
+    if cached is not None:
+        redis.setex(TOKEN_CACHE_KEY_FMT.format(hash=sha256_hex(token)), POSITIVE_TTL_SECONDS, json.dumps(cached))
+    oauth = OAuthAccessTokenResolver(lambda: sqlite_session, redis)
+    oauth.for_token_type(TokenType.OAUTH_ACCOUNT, grant_bound=True).resolve(sha256_hex(token))
+    _authenticates_for_real(monkeypatch, oauth.for_token_type(TokenType.OAUTH_ACCOUNT))
+    return token, redis
+
+
+@pytest.mark.parametrize(
+    ("prefix", "cached"),
+    [("dfoa_", None), ("dfok_", None), ("dfoa_", GO_ENTRY), ("dfok_", PRE_CHANGE_ENTRY)],
+    ids=[
+        "grant-bound dfoa_",
+        "knowledge dfok_",
+        "grant-bound dfoa_ under a Go entry",
+        "dfok_ under a pre-change entry",
+    ],
+)
+def test_a_grant_bound_row_is_401_on_openapi(
+    app: Flask,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    prefix: str,
+    cached: dict[str, object] | None,
+) -> None:
+    token, _ = _seed_and_admit_with_openapi(
+        sqlite_session, monkeypatch, prefix=prefix, grant_id=GRANT_ID, cached=cached
+    )
+    assert _refuse(app, token).code == 401
+
+
+def test_a_device_row_is_still_admitted_on_openapi_and_cached_as_having_no_grant(
+    app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token, redis = _seed_and_admit_with_openapi(sqlite_session, monkeypatch, prefix="dfoa_", grant_id=None)
+    monkeypatch.setattr(MOUNT, lambda _user: None)
+    headers = {"Authorization": f"Bearer {token}", CATALOG_HEADER: catalog_for(app)[1]}
+    with app.test_request_context("/openapi/v1/account", headers=headers):
+        assert _guard(_nothing)() is None
+    assert json.loads(redis.store[TOKEN_CACHE_KEY_FMT.format(hash=sha256_hex(token))])["grant_id"] is None
 
 
 def test_an_account_token_reaches_the_view_with_a_resolved_context(

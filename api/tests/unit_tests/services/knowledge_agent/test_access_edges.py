@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import uuid
 from collections.abc import Callable, Iterable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import override
@@ -12,7 +14,9 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from constants.oauth_bearer import TOKEN_CACHE_KEY_FMT
 from core.helper.ssrf_proxy import ResponseTooLargeError
+from libs.oauth_bearer import ResolvedRow
 from models.account import Tenant
 from models.knowledge_agent import KnowledgeAgentGrantSpace
 from models.oauth import OAuthAccessToken, OAuthGrant, OAuthRefreshToken
@@ -432,16 +436,26 @@ def _refresh(world: World, tokens: dict[str, str], client_id: str) -> dict[str, 
 def test_a_rotated_access_token_is_refused_even_if_its_cache_entry_comes_back(
     world: World, redis: InterleavingRedis
 ) -> None:
-    """Regression: a request racing the rotation could re-cache the old bearer for a minute."""
+    """Regression: a request racing the rotation could re-cache the old bearer for a minute.
+
+    Grant-bound bearers are no longer cached at all, so the stale entry is planted by hand.
+    """
     client_id = register(world)
     tokens = exchange(world, authorize(world, client_id=client_id, spaces=["kb-handbook"]))
     assert isinstance(world.service.authenticate(tokens["access_token"]), KnowledgeAgentPrincipal)
-    cached = {key: value for key, value in redis.values.items() if key.startswith("auth:token:")}
-    assert len(cached) == 1
+    old_key = TOKEN_CACHE_KEY_FMT.format(hash=sha256_hex(tokens["access_token"]))
+    assert old_key not in redis.values
     rotated = _refresh(world, tokens, client_id)
-    # What a concurrent request that read the row just before the rotation committed leaves behind.
-    for key, value in cached.items():
-        redis.setex(key, 60, str(value))
+    # What a concurrent request that read the row just before the rotation committed would leave behind.
+    stale = ResolvedRow(
+        subject_email=None,
+        subject_issuer="dify:account",
+        account_id=uuid.UUID(world.member),
+        client_id=client_id,
+        token_id=uuid.uuid4(),
+        expires_at=None,
+    )
+    redis.setex(old_key, 60, json.dumps(stale.to_cache()))
     assert world.service.authenticate(tokens["access_token"]) == INVALID
     assert isinstance(world.service.authenticate(rotated["access_token"]), KnowledgeAgentPrincipal)
     # Revocation still applies at once, cached bearer or not.
@@ -589,7 +603,7 @@ def test_a_cache_outage_after_the_rotation_committed_neither_loses_the_new_token
         redis.down = True
         rotated = _refresh(built, tokens, client_id)
         redis.down = False
-        # The old bearer is still in the cache, and still refused: the row no longer holds it.
-        assert any(key.endswith(sha256_hex(tokens["access_token"])) for key in redis.values)
+        # Grant-bound bearers are never cached, so the lost invalidation leaves nothing behind.
+        assert not any(key.endswith(sha256_hex(tokens["access_token"])) for key in redis.values)
         assert built.service.authenticate(tokens["access_token"]) == INVALID
         assert isinstance(built.service.authenticate(rotated["access_token"]), KnowledgeAgentPrincipal)

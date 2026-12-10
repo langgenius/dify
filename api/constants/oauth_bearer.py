@@ -61,10 +61,9 @@ class TokenType(StrEnum):
 
     RESOURCE_ACCESS = ("resource_access", "sk-", SubjectType.RESOURCE_ACCESS)
     PERSONAL_ACCESS = ("personal_access", "dpat_", SubjectType.ACCOUNT)
-    OAUTH_ACCOUNT = ("oauth_account", "dfoa_", SubjectType.ACCOUNT)
+    # Device-flow and MCP sign-in tokens alike; the row's grant_id says whether an OAuth grant applies.
+    OAUTH_ACCOUNT = ("oauth_account", "dfoa_", SubjectType.ACCOUNT, ("dfok_",))
     OAUTH_EXTERNAL_SSO = ("oauth_external_sso", "dfoe_", SubjectType.EXTERNAL_SSO)
-    # Access tokens of every MCP server's OAuth grants.
-    OAUTH_MCP = ("oauth_mcp", "dfom_", SubjectType.ACCOUNT, ("dfok_",))
 
     def __new__(cls, value: str, prefix: str, subject: SubjectType, aliases: tuple[str, ...] = ()) -> TokenType:
         obj = str.__new__(cls, value)
