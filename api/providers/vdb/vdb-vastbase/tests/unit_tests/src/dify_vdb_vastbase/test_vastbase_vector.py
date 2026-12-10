@@ -155,9 +155,10 @@ def test_get_cursor_closes_commits_and_returns_connection(vastbase_module: Modul
     cur = _FakeCursor()
     conn = _FakeConnection(cur)
     returned: list[_FakeConnection] = []
-    pool: Any = vector.pool
-    pool.getconn = lambda: conn
-    pool.putconn = returned.append
+    assert isinstance(vector.pool.getconn, MagicMock)
+    assert isinstance(vector.pool.putconn, MagicMock)
+    vector.pool.getconn.return_value = conn
+    vector.pool.putconn.side_effect = returned.append
 
     with vector._get_cursor() as got_cur:
         assert got_cur is cur
