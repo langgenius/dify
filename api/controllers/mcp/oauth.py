@@ -16,6 +16,7 @@ from flask_restx import Resource
 from controllers.mcp import api, mcp_ns, shared_bp
 from controllers.mcp._http import BodyTooLargeError, json_response, read_body, too_large
 from libs.helper import extract_remote_ip
+from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES
 from services.authorization_server.contracts import AccessError, OAuthError
 from services.mcp_authorization import authorization_urls, mcp_authorization_server
 
@@ -52,7 +53,7 @@ class McpOAuthRegisterApi(Resource):
         try:
             server.require_enabled()
             try:
-                body = json.loads(read_body() or "null") if request.is_json else None
+                body = json.loads(read_body(CLIENT_METADATA_MAX_BYTES) or "null") if request.is_json else None
             except BodyTooLargeError:
                 return too_large()
             except ValueError:

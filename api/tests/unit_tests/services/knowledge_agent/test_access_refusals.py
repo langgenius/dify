@@ -387,10 +387,20 @@ def test_registration_requires_the_authorization_code_grant_and_cleans_the_clien
     assert name_of(None) == "MCP client"
     assert name_of(["Claude"]) == "MCP client"
     assert name_of("n" * 300) == "n" * 120
-    for count in (0, 11):
-        with pytest.raises(OAuthError) as error:
-            world.authorization.register_client({"redirect_uris": uris * count}, ip_address="10.0.0.3")
-        assert error.value.error == "invalid_redirect_uri"
+    with pytest.raises(OAuthError) as error:
+        world.authorization.register_client({"redirect_uris": []}, ip_address="10.0.0.3")
+    assert error.value.error == "invalid_redirect_uri"
+
+
+def test_a_client_may_list_any_number_of_redirect_uris(world: World) -> None:
+    """Regression: a client listing more than 10 (MCPJam lists 18) was refused; only the size is capped."""
+    many = [f"https://app{n}.agent.example/callback" for n in range(18)]
+    registered = world.authorization.register_client({"redirect_uris": many}, ip_address="10.0.0.4")
+    assert registered["redirect_uris"] == many
+
+    world.documents[METADATA_URL] = {"client_id": METADATA_URL, "redirect_uris": many}
+    described = _describe(world, _request(METADATA_URL, redirect_uri=many[-1]))
+    assert described["client"]["kind"] == "cimd"
 
 
 def test_a_metadata_document_is_reused_for_a_day_then_refreshed_and_survives_an_outage(
@@ -425,7 +435,7 @@ def test_a_metadata_document_is_reused_for_a_day_then_refreshed_and_survives_an_
 
 @pytest.mark.parametrize(
     "redirect_uris",
-    [None, [], "http://localhost/callback", ["http://evil.example/cb"], ["http://localhost/cb"] * 11, [7]],
+    [None, [], "http://localhost/callback", ["http://evil.example/cb"], [7]],
 )
 def test_a_metadata_document_must_list_usable_redirect_uris(world: World, redirect_uris: object) -> None:
     world.documents[METADATA_URL] = {"client_id": METADATA_URL, "redirect_uris": redirect_uris}

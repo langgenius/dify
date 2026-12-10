@@ -533,7 +533,7 @@ def test_an_oversized_client_metadata_document_is_refused_without_being_read_to_
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Regression: the document was loaded whole and only then cut to the cap."""
-    body = _ChunkedBody(chunks=1024, size=16 * 1024)  # 16 MiB against a 64 KiB cap
+    body = _ChunkedBody(chunks=1024, size=16 * 1024)  # 16 MiB against a 5 KiB cap
     requests: list[dict[str, object]] = []
 
     def make_request(method: str, url: str, **kwargs: object) -> httpx.Response:

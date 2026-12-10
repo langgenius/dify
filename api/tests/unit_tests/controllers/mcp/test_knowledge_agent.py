@@ -16,7 +16,7 @@ from werkzeug.test import EnvironBuilder
 import controllers.mcp.knowledge_agent as module
 from controllers.mcp import oauth
 from controllers.mcp._http import MAX_BODY
-from services.authorization_server.clients import DCR_RATE_WINDOW_SECONDS
+from services.authorization_server.clients import CLIENT_METADATA_MAX_BYTES, DCR_RATE_WINDOW_SECONDS
 from services.authorization_server.contracts import AccessError, AuthorizationUrls, OAuthError
 from services.knowledge_agent.access_service import KnowledgeAgentAuthFailure, KnowledgeAgentPrincipal
 from tests.helpers.unit.knowledge_agent import (
@@ -466,6 +466,20 @@ class _CountingBody:
 
     def readline(self, size: int = -1) -> bytes:
         return self.read(size)
+
+
+@pytest.mark.usefixtures("world")
+def test_a_registration_body_over_the_client_metadata_cap_is_refused(app: Flask) -> None:
+    """A registration is capped like a metadata document, since it no longer has a redirect URI count."""
+    with app.test_request_context(
+        "/openapi/v1/oauth/register",
+        method="POST",
+        json={"redirect_uris": ["http://localhost/callback"], "client_name": "n" * CLIENT_METADATA_MAX_BYTES},
+        environ_base={"REMOTE_ADDR": "10.1.1.2"},
+    ):
+        refused = oauth.McpOAuthRegisterApi().post()
+    assert refused.status_code == 413
+    assert json.loads(refused.get_data())["error"] == "payload_too_large"
 
 
 def _oversized(

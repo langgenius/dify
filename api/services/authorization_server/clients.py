@@ -43,10 +43,11 @@ from services.authorization_server.oauth import (
 logger = logging.getLogger(__name__)
 
 _CLIENT_METADATA_TTL = timedelta(hours=24)
-CLIENT_METADATA_MAX_BYTES = 64 * 1024
+# Caps a client's metadata document or registration body, and so what one client can make us store;
+# redirect URIs are not counted. 5 KiB is the client ID metadata document draft's maximum (section 6.6).
+CLIENT_METADATA_MAX_BYTES = 5 * 1024
 _DCR_IDLE_RETENTION = timedelta(days=30)
 DCR_RATE_WINDOW_SECONDS = 3600
-_MAX_REDIRECT_URIS = 10
 _DCR_RATE_KEY = "authorization_server:dcr:{ip}"
 # Not an address, so no caller's per-address key can collide with it.
 _DCR_GLOBAL_RATE_KEY = "authorization_server:dcr-global"
@@ -97,8 +98,8 @@ class ClientRegistry:
             )
         raw_uris = body.get("redirect_uris")
         uris = [validate_redirect_uri(uri) for uri in raw_uris] if isinstance(raw_uris, list) else []
-        if not uris or len(uris) > _MAX_REDIRECT_URIS or any(uri is None for uri in uris):
-            raise OAuthError("invalid_redirect_uri", "redirect_uris must list 1-10 HTTPS or loopback HTTP URLs")
+        if not uris or any(uri is None for uri in uris):
+            raise OAuthError("invalid_redirect_uri", "redirect_uris must list HTTPS or loopback HTTP URLs")
         grant_types = body.get("grant_types")
         if grant_types is not None and (not isinstance(grant_types, list) or "authorization_code" not in grant_types):
             raise OAuthError("invalid_client_metadata", "grant_types must include authorization_code")
@@ -233,7 +234,7 @@ class ClientRegistry:
             raise AccessError(422, "invalid_client", "The client metadata document names a different client")
         raw_uris = document.get("redirect_uris")
         uris = [validate_redirect_uri(uri) for uri in raw_uris] if isinstance(raw_uris, list) else []
-        if not uris or len(uris) > _MAX_REDIRECT_URIS or any(uri is None for uri in uris):
+        if not uris or any(uri is None for uri in uris):
             raise AccessError(422, "invalid_client", "The client metadata document has invalid redirect URIs")
         hostname = urlsplit(client_id).hostname or "MCP client"
         return client_display_name(document.get("client_name"), hostname), [uri for uri in uris if uri]
