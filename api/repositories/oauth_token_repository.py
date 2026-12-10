@@ -80,6 +80,13 @@ def _from_cache(data: _CachedRow) -> StoredToken:
     )
 
 
+def _expired(expires_at: datetime | None, now: datetime) -> bool:
+    """Whether ``expires_at`` has passed; None never expires."""
+    if expires_at is None:
+        return False
+    return aware(expires_at) <= now
+
+
 def _stored_grant(grant: OAuthGrant) -> StoredGrant:
     return StoredGrant(
         grant_id=grant.id, resource=grant.resource, scopes=frozenset(grant.scope.split()), tenant_id=grant.tenant_id
@@ -107,7 +114,9 @@ class SQLAlchemyOAuthTokenLookup(TokenLookup):
             return None
         cached = self._cache_get(raw)
         if cached is not None:
-            return cached
+            # An entry outlives its row's expiry by up to its TTL; past it, the database decides.
+            if not _expired(cached.expires_at, utcnow()):
+                return cached
         stored = self._load(token_hash)
         if stored is None:
             return None
@@ -124,7 +133,7 @@ class SQLAlchemyOAuthTokenLookup(TokenLookup):
             row, grant = found
             now = utcnow()
             expires_at = aware(row.expires_at)
-            if expires_at <= now:
+            if _expired(expires_at, now):
                 self.hard_expire(session, row.id, token_hash)
                 return None
             if row.grant_id is not None:

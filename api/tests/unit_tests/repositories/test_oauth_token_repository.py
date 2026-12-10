@@ -23,7 +23,8 @@ from services.authorization_server.contracts import StoredToken
 
 TOKEN_HASH = "token-hash"
 KEY = TOKEN_CACHE_KEY_FMT.format(hash=TOKEN_HASH)
-EXPIRES_AT = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+# Far ahead: a cached entry past its expiry is read from the database.
+EXPIRES_AT = datetime(2099, 1, 1, tzinfo=UTC)
 
 
 def _entry(account_id: str | None, token_id: str) -> dict[str, object]:
@@ -157,6 +158,7 @@ def test_token_cache_treats_a_miss_or_malformed_payload_as_a_miss(
         ("token_id", "not a uuid"),
         ("expires_at", 42),
         ("expires_at", "not a timestamp"),
+        ("expires_at", (datetime.now(UTC) - timedelta(seconds=1)).isoformat()),
         ("grant_id", "8f9c2f5e-0000-4000-8000-000000000000"),
     ],
 )
@@ -166,7 +168,7 @@ def test_token_cache_treats_invalid_fields_as_miss(
     field: str,
     value: str | int | list[None] | dict[str, None] | None,
 ) -> None:
-    """An invalid field in serialized cache data is treated as a cache miss."""
+    """An invalid field, or an expiry that has passed, in serialized cache data is treated as a cache miss."""
     redis, commands = redis_transport
     commands.return_value = json.dumps({**_entry(None, str(uuid4())), field: value})
 
