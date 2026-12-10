@@ -181,7 +181,7 @@ const useBeforeRunForm = ({
       {
         onError: () => {
           hasError = true
-          invalidLastRun()
+          void invalidLastRun()
           if (isPausedRef.current) return
           handleNodeDataUpdate({
             id: nodeId,
@@ -194,7 +194,7 @@ const useBeforeRunForm = ({
         },
         onSettled: (data) => {
           // A failed request settles without data; still refresh inspect vars.
-          updateRunResult(data ? selectDatasourceSingleRun(data) : undefined)
+          void updateRunResult(data ? selectDatasourceSingleRun(data) : undefined)
           if (!hasError && !isPausedRef.current) {
             handleNodeDataUpdate({
               id: nodeId,
@@ -215,7 +215,7 @@ const useBeforeRunForm = ({
   const handleRunWithSyncDraft = () => {
     setNodeRunning()
     setIsRunAfterSingleRun(true)
-    handleSyncWorkflowDraft(true, true, {
+    void handleSyncWorkflowDraft(true, true, {
       onSuccess() {
         handleRun()
       },

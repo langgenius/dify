@@ -39,7 +39,7 @@ function useOutputVarList<T>({
     (nodeId: string, newName: string) => {
       renameTimeout.start(500, () => {
         const oldName = oldNamesRef.current[nodeId]
-        renameInspectVarName(nodeId, oldName!, newName)
+        void renameInspectVarName(nodeId, oldName!, newName)
         delete oldNamesRef.current[nodeId]
       })
     },
@@ -87,7 +87,7 @@ function useOutputVarList<T>({
         for (const [name, output] of Object.entries(newVars)) {
           if (isEqual(previousVars?.[name], output)) continue
           const inspectVar = inspectVars.find((variable) => variable.name === name)
-          if (inspectVar) deleteInspectVar(id, inspectVar.id)
+          if (inspectVar) void deleteInspectVar(id, inspectVar.id)
         }
       }
     },
@@ -161,7 +161,7 @@ function useOutputVarList<T>({
           ?.vars.find((varItem) => {
             return varItem.name === key
           })?.id
-        if (varId) deleteInspectVar(id, varId)
+        if (varId) void deleteInspectVar(id, varId)
       }
     },
     [

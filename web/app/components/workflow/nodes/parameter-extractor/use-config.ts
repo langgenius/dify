@@ -83,9 +83,9 @@ const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
           [id, moreInfo.payload.beforeKey],
           [id, moreInfo.payload.afterKey!],
         )
-        renameInspectVarName(id, moreInfo.payload.beforeKey, moreInfo.payload.afterKey!)
+        void renameInspectVarName(id, moreInfo.payload.beforeKey, moreInfo.payload.afterKey!)
       } else {
-        deleteNodeInspectorVars(id)
+        void deleteNodeInspectorVars(id)
       }
     },
     [
@@ -105,7 +105,7 @@ const useConfig = (id: string, payload: ParameterExtractorNodeType) => {
         draft.parameters.push(payload)
       })
       setInputs(newInputs)
-      deleteNodeInspectorVars(id)
+      void deleteNodeInspectorVars(id)
     },
     [deleteNodeInspectorVars, id, inputs, setInputs],
   )

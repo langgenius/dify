@@ -901,9 +901,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 17
-    },
-    "typescript/no-floating-promises": {
-      "count": 4
     }
   },
   "web/app/components/base/chat/chat-with-history/index.tsx": {
@@ -1072,9 +1069,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 9
-    },
-    "typescript/no-floating-promises": {
-      "count": 5
     }
   },
   "web/app/components/base/chat/chat/index.tsx": {
@@ -3820,11 +3814,6 @@
       "count": 1
     }
   },
-  "web/app/components/workflow-app/hooks/use-workflow-run-callbacks.ts": {
-    "typescript/no-floating-promises": {
-      "count": 4
-    }
-  },
   "web/app/components/workflow-app/hooks/use-workflow-run.ts": {
     "typescript/no-floating-promises": {
       "count": 3
@@ -4527,9 +4516,6 @@
   "web/app/components/workflow/nodes/_base/hooks/use-output-var-list.ts": {
     "typescript/no-explicit-any": {
       "count": 5
-    },
-    "typescript/no-floating-promises": {
-      "count": 3
     }
   },
   "web/app/components/workflow/nodes/_base/hooks/use-var-list.ts": {
@@ -4664,9 +4650,6 @@
   "web/app/components/workflow/nodes/data-source/hooks/use-before-run-form.ts": {
     "typescript/no-explicit-any": {
       "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 3
     }
   },
   "web/app/components/workflow/nodes/data-source/panel.tsx": {
@@ -5050,9 +5033,6 @@
     },
     "typescript/no-explicit-any": {
       "count": 2
-    },
-    "typescript/no-floating-promises": {
-      "count": 3
     }
   },
   "web/app/components/workflow/nodes/parameter-extractor/use-single-run-form-params.ts": {
@@ -5269,11 +5249,6 @@
   "web/app/components/workflow/nodes/variable-assigner/panel.tsx": {
     "react/no-array-index-key": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/nodes/variable-assigner/use-config.ts": {
-    "typescript/no-floating-promises": {
-      "count": 3
     }
   },
   "web/app/components/workflow/note-node/index.tsx": {
@@ -6132,9 +6107,6 @@
   "web/features/new-rag/documents/bulk/use-bulk-actions.ts": {
     "react/memo-dependencies": {
       "count": 1
-    },
-    "typescript/no-floating-promises": {
-      "count": 3
     }
   },
   "web/features/new-rag/documents/detail/chunk-detail.tsx": {

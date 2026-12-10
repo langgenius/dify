@@ -498,7 +498,7 @@ export const useChatWithHistory = (
   const conversationScopeId = getWebAppConversationScopeId(resolveWebAppAddress(), appId)
   const [userId, setUserId] = useState<string>()
   useEffect(() => {
-    getProcessedSystemVariablesFromUrlParams().then(({ user_id }) => {
+    void getProcessedSystemVariablesFromUrlParams().then(({ user_id }) => {
       setUserId(user_id)
     })
   }, [])
@@ -506,7 +506,7 @@ export const useChatWithHistory = (
     const setLocaleFromProps = async () => {
       if (appData?.site.default_language) await changeLanguage(appData.site.default_language)
     }
-    setLocaleFromProps()
+    void setLocaleFromProps()
   }, [appData])
   const [storedSidebarCollapseState, setStoredSidebarCollapseState] =
     useWebAppSidebarCollapseState()
@@ -719,7 +719,7 @@ export const useChatWithHistory = (
   }, [inputsForms])
   useEffect(() => {
     // init inputs from url params
-    ;(async () => {
+    void (async () => {
       const inputs = await getRawInputsFromUrlParams()
       const userVariables = await getRawUserVariablesFromUrlParams()
       setInitInputs(inputs)
@@ -1118,7 +1118,7 @@ export const useChatWithHistory = (
       flushSidebarRefreshIfReady(ledger)
       toast.success(t(($) => $['api.success'], { ns: 'common' }))
       onSuccess()
-      if (conversationId === currentConversationId) handleNewConversation()
+      if (conversationId === currentConversationId) void handleNewConversation()
     },
     [
       appSourceType,

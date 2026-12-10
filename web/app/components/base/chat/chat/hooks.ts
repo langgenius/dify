@@ -1001,13 +1001,13 @@ export const useChat = (
           if (!audio || audio === '') return
           const audioPlayer = getOrCreatePlayer()
           if (audioPlayer) {
-            audioPlayer.playAudioWithAudio(audio, true, audioType)
+            void audioPlayer.playAudioWithAudio(audio, true, audioType)
             AudioPlayerManager.getInstance().resetMsgId(messageId)
           }
         },
         onTTSEnd: (messageId: string, audio: string) => {
           const audioPlayer = getOrCreatePlayer()
-          if (audioPlayer) audioPlayer.playAudioWithAudio(audio, false)
+          if (audioPlayer) void audioPlayer.playAudioWithAudio(audio, false)
         },
         onLoopStart: ({ data: loopStartedData }) => {
           updateChatTreeNode(messageId, (responseItem) => {
@@ -1769,13 +1769,13 @@ export const useChat = (
           if (!audio || audio === '') return
           const audioPlayer = getOrCreatePlayer()
           if (audioPlayer) {
-            audioPlayer.playAudioWithAudio(audio, true, audioType)
+            void audioPlayer.playAudioWithAudio(audio, true, audioType)
             AudioPlayerManager.getInstance().resetMsgId(messageId)
           }
         },
         onTTSEnd: (messageId: string, audio: string) => {
           const audioPlayer = getOrCreatePlayer()
-          if (audioPlayer) audioPlayer.playAudioWithAudio(audio, false)
+          if (audioPlayer) void audioPlayer.playAudioWithAudio(audio, false)
         },
         onLoopStart: ({ data: loopStartedData }) => {
           responseItem.workflowProcess!.tracing.push({
@@ -2022,7 +2022,7 @@ export const useChat = (
         targetMessage.humanInputFormDataList &&
         targetMessage.humanInputFormDataList.length > 0
       ) {
-        handleResume(targetMessage.id, targetMessage.workflow_run_id, callbacks)
+        void handleResume(targetMessage.id, targetMessage.workflow_run_id, callbacks)
       }
     },
     [setTargetMessageId, handleResume],

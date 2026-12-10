@@ -116,7 +116,7 @@ export function useBulkReindexAction() {
         )
       else toast.success(t(($) => $.documentsReindexStarted, { ns: 'knowledgeDocuments' }))
     } catch (error) {
-      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
       else {
         const messageKey = await knowledgeFsRequestFailureMessageKey(error)
         toast.error(
@@ -230,7 +230,7 @@ export function useBulkAvailabilityAction() {
       replaceSelection(failedIds)
       if (failedIds.length) toast.warning(t(($) => $.documentsErrorDescription))
     } catch (error) {
-      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
       else toast.error(getErrorMessage(error) ?? t(($) => $.documentsErrorDescription))
     } finally {
       finish()
@@ -307,7 +307,7 @@ export function useBulkRemoveAction() {
       }
       return true
     } catch (error) {
-      if (getHttpErrorStatus(error) === 403) onWriteDenied()
+      if (getHttpErrorStatus(error) === 403) void onWriteDenied()
       else toast.error(getErrorMessage(error) ?? t(($) => $.documentsErrorDescription))
       return false
     } finally {

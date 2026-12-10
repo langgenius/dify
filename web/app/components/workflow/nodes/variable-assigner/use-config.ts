@@ -94,14 +94,14 @@ const useConfig = (id: string, payload: VariableAssignerNodeType) => {
       }
 
       setInputs(toggleGroupEnabled({ inputs, enabled }))
-      deleteNodeInspectorVars(id)
+      void deleteNodeInspectorVars(id)
     },
     [deleteNodeInspectorVars, handleOutVarRenameChange, id, inputs, isVarUsedInNodes, setInputs],
   )
 
   const handleAddGroup = useCallback(() => {
     setInputs(addGroup(inputs))
-    deleteNodeInspectorVars(id)
+    void deleteNodeInspectorVars(id)
   }, [deleteNodeInspectorVars, id, inputs, setInputs])
 
   // record the first old name value
@@ -113,7 +113,7 @@ const useConfig = (id: string, payload: VariableAssignerNodeType) => {
     (nodeId: string, newName: string) => {
       renameTimeout.start(500, () => {
         const oldName = oldNameRef.current[nodeId]
-        renameInspectVarName(nodeId, oldName!, newName)
+        void renameInspectVarName(nodeId, oldName!, newName)
         delete oldNameRef.current[nodeId]
       })
     },
