@@ -463,7 +463,7 @@ export default function StepByStepTourMount({
           })
 
           const skipTour = () => {
-            patchSkipTour({
+            void patchSkipTour({
               onSuccess: trackTourSkipped,
               onError: () => setSkipRecoveryVisible(false),
             })
@@ -534,7 +534,7 @@ export default function StepByStepTourMount({
               const nextActiveGuide = getNextVisibleActiveGuideIndex(activeGuideIndex + 1)
 
               if (nextActiveGuide.activeGuideIndex === -1) {
-                completeTask({
+                void completeTask({
                   taskId: activeTask.id,
                   onSuccess: (completedTaskIds) =>
                     trackTaskCompleted(completedTaskIds, activeTask.id),
@@ -561,7 +561,7 @@ export default function StepByStepTourMount({
               return
             }
 
-            completeTask({
+            void completeTask({
               taskId: activeTask.id,
               onSuccess: (completedTaskIds) => trackTaskCompleted(completedTaskIds, activeTask.id),
             })
@@ -570,7 +570,7 @@ export default function StepByStepTourMount({
           }
 
           const dismissCompletedTour = () => {
-            patchSkipTour({
+            void patchSkipTour({
               onSuccess: trackTourSkipped,
             })
             resetSession()
@@ -644,7 +644,7 @@ export default function StepByStepTourMount({
                 })
 
                 if (taskId === 'knowledge' && !hasKnowledgeWalkthroughPermissions) {
-                  completeTask({
+                  void completeTask({
                     taskId,
                     onSuccess: (completedTaskIds) => trackTaskCompleted(completedTaskIds, taskId),
                   })
@@ -657,7 +657,7 @@ export default function StepByStepTourMount({
                 router.push(task.route)
               }}
               onUncompleteTask={(taskId) => {
-                uncompleteTask({
+                void uncompleteTask({
                   taskId,
                   onSuccess: (completedTaskIds) => {
                     trackStepByStepTourEvent({

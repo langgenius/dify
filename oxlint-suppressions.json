@@ -3686,11 +3686,6 @@
       "count": 1
     }
   },
-  "web/app/components/step-by-step-tour/mount.tsx": {
-    "typescript/no-floating-promises": {
-      "count": 6
-    }
-  },
   "web/app/components/tools/edit-custom-collection-modal/index.tsx": {
     "react/no-array-index-key": {
       "count": 1
@@ -3844,7 +3839,7 @@
   },
   "web/app/components/workflow-app/hooks/use-workflow-start-run.tsx": {
     "typescript/no-floating-promises": {
-      "count": 7
+      "count": 5
     }
   },
   "web/app/components/workflow-app/hooks/use-workflow-template.ts": {
@@ -4211,7 +4206,7 @@
       "count": 1
     },
     "typescript/no-floating-promises": {
-      "count": 16
+      "count": 8
     },
     "typescript/no-misused-promises": {
       "count": 1
@@ -5582,11 +5577,6 @@
   "web/app/components/workflow/shortcuts/__tests__/workflow-canvas.spec.tsx": {
     "react/globals": {
       "count": 1
-    }
-  },
-  "web/app/components/workflow/shortcuts/use-workflow-hotkeys.ts": {
-    "typescript/no-floating-promises": {
-      "count": 8
     }
   },
   "web/app/components/workflow/store/workflow/debug/inspect-vars-slice.ts": {

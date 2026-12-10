@@ -130,7 +130,7 @@ export const useWorkflowHotkeys = (
     ...bind(
       'workflow.save-draft',
       () => {
-        handleSyncWorkflowDraft()
+        void handleSyncWorkflowDraft()
       },
       { enabled: !nodesReadOnly },
     ),
@@ -150,7 +150,7 @@ export const useWorkflowHotkeys = (
     ...bind(
       'workflow.paste',
       () => {
-        handleNodesPaste()
+        void handleNodesPaste()
       },
       {
         enabled: !nodesReadOnly && !showDebugAndPreviewPanel,
@@ -209,30 +209,30 @@ export const useWorkflowHotkeys = (
     ...bind(
       'workflow.organize',
       () => {
-        handleLayout()
+        void handleLayout()
       },
       { enabled: !nodesReadOnly },
     ),
     ...bind('workflow.zoom-to-fit', () => {
       handleViewportUserInteraction()
       fitView()
-      handleSyncWorkflowDraft()
+      void handleSyncWorkflowDraft()
     }),
     ...bind('workflow.zoom-to-100', () => {
       handleViewportUserInteraction()
       zoomTo(1)
-      handleSyncWorkflowDraft()
+      void handleSyncWorkflowDraft()
     }),
     ...bind('workflow.zoom-to-50', () => {
       handleViewportUserInteraction()
       zoomTo(0.5)
-      handleSyncWorkflowDraft()
+      void handleSyncWorkflowDraft()
     }),
     ...bind(
       'workflow.zoom-out',
       () => {
         constrainedZoomOut()
-        handleSyncWorkflowDraft()
+        void handleSyncWorkflowDraft()
       },
       { allowRepeat: true },
     ),
@@ -240,7 +240,7 @@ export const useWorkflowHotkeys = (
       'workflow.zoom-in',
       () => {
         constrainedZoomIn()
-        handleSyncWorkflowDraft()
+        void handleSyncWorkflowDraft()
       },
       { allowRepeat: true },
     ),

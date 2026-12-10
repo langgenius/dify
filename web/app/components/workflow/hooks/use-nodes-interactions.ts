@@ -207,8 +207,8 @@ export const useNodesInteractions = () => {
       },
     ) => {
       workflowStore.getState().setOpenInlineAgentPanelNodeId(nodeId)
-      handleSyncWorkflowDraft(true, true)
-      createInlineAgentBinding(nodeId, {
+      void handleSyncWorkflowDraft(true, true)
+      void createInlineAgentBinding(nodeId, {
         onError: () => {
           options?.onError?.()
         },
@@ -225,7 +225,7 @@ export const useNodesInteractions = () => {
               }
             }),
           )
-          handleSyncWorkflowDraft(true, true)
+          void handleSyncWorkflowDraft(true, true)
         },
       })
     },
@@ -340,7 +340,7 @@ export const useNodesInteractions = () => {
       if (!(x === node.position.x && y === node.position.y)) {
         setHelpLineHorizontal()
         setHelpLineVertical()
-        handleSyncWorkflowDraft()
+        void handleSyncWorkflowDraft()
 
         if (x !== 0 && y !== 0) {
           // selecting a note will trigger a drag stop event with x and y as 0
@@ -569,7 +569,7 @@ export const useNodesInteractions = () => {
       setNodes(newNodes)
       setEdges(newEdges)
 
-      handleSyncWorkflowDraft()
+      void handleSyncWorkflowDraft()
       saveStateToHistory(WorkflowHistoryEvent.NodeConnect, {
         nodeId: targetNode?.id,
       })
@@ -693,7 +693,7 @@ export const useNodesInteractions = () => {
         return
       }
 
-      deleteNodeInspectorVars(nodeId)
+      void deleteNodeInspectorVars(nodeId)
       if (currentNode.data.type === BlockEnum.Iteration) {
         const iterationChildren = nodes.filter((node) => node.parentId === currentNode.id)
 
@@ -721,7 +721,7 @@ export const useNodesInteractions = () => {
                     handleNodeDelete(child.id)
                   })
                   handleNodeDelete(nodeId)
-                  handleSyncWorkflowDraft()
+                  void handleSyncWorkflowDraft()
                   setShowConfirm(undefined)
                 },
               })
@@ -758,7 +758,7 @@ export const useNodesInteractions = () => {
                     handleNodeDelete(child.id)
                   })
                   handleNodeDelete(nodeId)
-                  handleSyncWorkflowDraft()
+                  void handleSyncWorkflowDraft()
                   setShowConfirm(undefined)
                 },
               })

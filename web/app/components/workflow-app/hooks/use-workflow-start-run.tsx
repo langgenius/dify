@@ -58,7 +58,7 @@ export const useWorkflowStartRun = (
       !getTestCredentialNodes(nodes).length
     ) {
       await doSyncWorkflowDraft()
-      handleRun({ inputs: {}, files: [] })
+      void handleRun({ inputs: {}, files: [] })
       setShowDebugAndPreviewPanel(true)
       setShowInputsPanel(false)
     } else {
@@ -118,7 +118,7 @@ export const useWorkflowStartRun = (
       setListeningTriggerIsAll(false)
 
       await doSyncWorkflowDraft()
-      handleRun({}, undefined, {
+      void handleRun({}, undefined, {
         mode: TriggerType.Schedule,
         scheduleNodeId: nodeId,
       })
