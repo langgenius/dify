@@ -168,6 +168,7 @@ export const catalogedRequestErrorCodes = [
   'account_not_found',
   'account_not_initialized',
   'account_not_link_tenant',
+  'agent_archived_error',
   'agent_build_sandbox_not_found',
   'agent_model_not_configured',
   'agent_name_conflict_error',

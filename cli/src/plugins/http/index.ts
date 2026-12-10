@@ -1,8 +1,8 @@
-import type { FormData, RequestInit } from 'undici'
+import type { Dispatcher, FormData, RequestInit } from 'undici'
 import type { ServerErrorBody } from '@/errors/base'
 import type { ErrorCodeValue } from '@/errors/codes'
 import type { CatalogService } from '@/plugins/catalog'
-import { fetch, Headers } from 'undici'
+import { Agent, fetch, Headers } from 'undici'
 import { BaseError, HttpClientError, LOGIN_HINT, unknownError } from '@/errors/base'
 import { ErrorCode } from '@/errors/codes'
 import { errorMessage } from '@/errors/message'
@@ -15,6 +15,7 @@ import { env } from '@/plugins/env'
 import { session } from '@/plugins/session'
 import { token } from '@/plugins/token'
 import { parseHints } from '@/protocol/hint'
+import { parseUnixServer } from '@/util/host'
 import { userAgent } from '@/version/info'
 
 export type HttpRequest = Readonly<{
@@ -139,6 +140,33 @@ async function resolveRequest(
   return build(catalogService)
 }
 
+type ResolvedTarget = Readonly<{
+  origin: string
+  basePath: string
+  socketPath?: string
+  dispatcher?: Dispatcher
+}>
+
+function resolveServerTarget(server: string, insecure: boolean): ResolvedTarget {
+  const unix = parseUnixServer(server)
+  if (unix !== undefined) {
+    // Unix-socket transport bypasses HTTP(S) proxies and targets http://localhost
+    // so HTTP/1.1 requests carry a valid Host header over the local socket.
+    return {
+      origin: 'http://localhost',
+      basePath: unix.basePath,
+      socketPath: unix.socketPath,
+      dispatcher: new Agent({ connect: { socketPath: unix.socketPath } }),
+    }
+  }
+  const parsed = new URL(server)
+  return {
+    origin: parsed.origin,
+    basePath: parsed.pathname.replace(/\/+$/, ''),
+    dispatcher: insecure ? proxyDispatcher({ insecure: true }) : proxyDispatcher(),
+  }
+}
+
 export const http = definePlugin({
   name: 'http',
   needs: [env, config, session, token, catalog],
@@ -149,11 +177,14 @@ export const http = definePlugin({
     const catalogService = await ctx.get(catalog)
 
     const login = await sessionService.require()
-    const dispatcher = login.insecure ? proxyDispatcher({ insecure: true }) : proxyDispatcher()
+    const { origin, basePath, socketPath, dispatcher } = resolveServerTarget(
+      login.server,
+      login.insecure,
+    )
     if (dispatcher !== undefined) ctx.defer(() => dispatcher.close())
 
     async function send(req: HttpRequest): Promise<Response> {
-      const url = new URL(req.path, login.server)
+      const url = new URL(`${basePath}${req.path}`, origin)
       appendQuery(url, req.query)
 
       const headers = new Headers(req.headers)
@@ -183,7 +214,7 @@ export const http = definePlugin({
 
       const init = buildFetchInit(
         { method: req.method, headers, body, signal },
-        { insecure: login.insecure, dispatcher },
+        { insecure: login.insecure, dispatcher, unix: socketPath },
       )
 
       let res: Response

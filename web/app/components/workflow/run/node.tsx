@@ -9,7 +9,6 @@ import type {
 } from '@/types/workflow'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { use, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
@@ -164,108 +163,101 @@ const NodePanel = ({
   return (
     <div className={cn('px-2 py-1', className)}>
       <div className="group rounded-[10px] border border-components-panel-border bg-background-default shadow-xs transition-all hover:shadow-md">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Header
-                type={hideProcessDetail ? undefined : 'button'}
-                aria-expanded={hideProcessDetail ? undefined : !collapseState}
-                aria-controls={hideProcessDetail ? undefined : detailsId}
-                className={cn(
-                  'flex w-full items-center rounded-[10px] ps-1 pe-3 text-start',
-                  !hideProcessDetail &&
-                    'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
-                  hideInfo ? 'py-2 ps-2' : 'py-1.5',
-                  !collapseState && (hideInfo ? 'pb-1!' : 'pb-1.5!'),
-                )}
-                onClick={hideProcessDetail ? undefined : () => setCollapseState(!collapseState)}
-              >
-                {!hideProcessDetail && (
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      'me-1 i-ri-arrow-right-s-line size-4 shrink-0 text-text-quaternary transition-all group-hover:text-text-tertiary',
-                      !collapseState && 'rotate-90',
-                    )}
-                  />
-                )}
-                <BlockIcon
-                  size={inMessage ? 'xs' : 'sm'}
-                  className={cn('me-2 shrink-0', inMessage && 'me-1!')}
-                  type={nodeInfo.node_type}
-                  toolIcon={nodeInfo.extras?.icon || nodeInfo.extras}
-                />
-                <span
-                  className={cn(
-                    'min-w-0 grow truncate system-xs-semibold-uppercase text-text-secondary',
-                    hideInfo && 'text-xs!',
-                  )}
-                >
-                  {nodeInfo.title}
-                </span>
-                {!['running', 'paused'].includes(displayStatus) && !hideInfo && (
-                  <div className="shrink-0 system-xs-regular text-text-tertiary">
-                    {nodeInfo.execution_metadata?.total_tokens
-                      ? `${getTokenCount(nodeInfo.execution_metadata?.total_tokens || 0)} tokens · `
-                      : ''}
-                    {externalInvocationId && nodeInfo.elapsed_time == null
-                      ? t(($) => $['external.overview.testRun.notProvided'], { ns: 'agentRoster' })
-                      : getTime(nodeInfo.elapsed_time ?? 0)}
-                  </div>
-                )}
-                {displayStatus !== 'running' && statusLabels[displayStatus] && (
-                  <span className="sr-only">{statusLabels[displayStatus]}</span>
-                )}
-                {displayStatus === 'succeeded' && (
-                  <span
-                    aria-hidden="true"
-                    className="ms-2 i-ri-checkbox-circle-fill size-3.5 shrink-0 text-text-success"
-                  />
-                )}
-                {displayStatus === 'failed' && (
-                  <span
-                    aria-hidden="true"
-                    className="ms-2 i-ri-error-warning-fill size-3.5 shrink-0 text-text-destructive"
-                  />
-                )}
-                {displayStatus === 'stopped' && (
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      'ms-2 i-ri-alert-fill size-4 shrink-0 text-text-warning-secondary',
-                      inMessage && 'size-3.5',
-                    )}
-                  />
-                )}
-                {displayStatus === 'paused' && (
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      'ms-2 i-ri-pause-circle-fill size-4 shrink-0 text-text-warning-secondary',
-                      inMessage && 'size-3.5',
-                    )}
-                  />
-                )}
-                {displayStatus === 'exception' && (
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      'ms-2 i-ri-alert-fill size-4 shrink-0 text-text-warning-secondary',
-                      inMessage && 'size-3.5',
-                    )}
-                  />
-                )}
-                {displayStatus === 'running' && (
-                  <div className="flex shrink-0 items-center text-[13px] leading-4 font-medium text-text-accent">
-                    <span className="me-2 text-xs font-normal">{statusLabels.running}</span>
-                    <span aria-hidden="true" className="i-ri-loader-2-line size-3.5 animate-spin" />
-                  </div>
-                )}
-              </Header>
-            }
+        <Header
+          type={hideProcessDetail ? undefined : 'button'}
+          aria-expanded={hideProcessDetail ? undefined : !collapseState}
+          aria-controls={hideProcessDetail ? undefined : detailsId}
+          className={cn(
+            'flex w-full items-center rounded-[10px] ps-1 pe-3 text-start',
+            !hideProcessDetail &&
+              'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
+            hideInfo ? 'py-2 ps-2' : 'py-1.5',
+            !collapseState && (hideInfo ? 'pb-1!' : 'pb-1.5!'),
+          )}
+          onClick={hideProcessDetail ? undefined : () => setCollapseState(!collapseState)}
+        >
+          {!hideProcessDetail && (
+            <span
+              aria-hidden="true"
+              className={cn(
+                'me-1 i-ri-arrow-right-s-line size-4 shrink-0 text-text-quaternary transition-all group-hover:text-text-tertiary',
+                !collapseState && 'rotate-90',
+              )}
+            />
+          )}
+          <BlockIcon
+            size={inMessage ? 'xs' : 'sm'}
+            className={cn('me-2 shrink-0', inMessage && 'me-1!')}
+            type={nodeInfo.node_type}
+            toolIcon={nodeInfo.extras?.icon || nodeInfo.extras}
           />
-          <TooltipContent>{nodeInfo.title}</TooltipContent>
-        </Tooltip>
+          <span
+            className={cn(
+              'min-w-0 grow truncate system-xs-semibold-uppercase text-text-secondary',
+              hideInfo && 'text-xs!',
+            )}
+          >
+            {nodeInfo.title}
+          </span>
+          {!['running', 'paused'].includes(displayStatus) && !hideInfo && (
+            <div className="shrink-0 system-xs-regular text-text-tertiary">
+              {nodeInfo.execution_metadata?.total_tokens
+                ? `${getTokenCount(nodeInfo.execution_metadata?.total_tokens || 0)} tokens · `
+                : ''}
+              {externalInvocationId && nodeInfo.elapsed_time == null
+                ? t(($) => $['external.overview.testRun.notProvided'], { ns: 'agentRoster' })
+                : getTime(nodeInfo.elapsed_time ?? 0)}
+            </div>
+          )}
+          {displayStatus !== 'running' && statusLabels[displayStatus] && (
+            <span className="sr-only">{statusLabels[displayStatus]}</span>
+          )}
+          {displayStatus === 'succeeded' && (
+            <span
+              aria-hidden="true"
+              className="ms-2 i-ri-checkbox-circle-fill size-3.5 shrink-0 text-text-success"
+            />
+          )}
+          {displayStatus === 'failed' && (
+            <span
+              aria-hidden="true"
+              className="ms-2 i-ri-error-warning-fill size-3.5 shrink-0 text-text-destructive"
+            />
+          )}
+          {displayStatus === 'stopped' && (
+            <span
+              aria-hidden="true"
+              className={cn(
+                'ms-2 i-ri-alert-fill size-4 shrink-0 text-text-warning-secondary',
+                inMessage && 'size-3.5',
+              )}
+            />
+          )}
+          {displayStatus === 'paused' && (
+            <span
+              aria-hidden="true"
+              className={cn(
+                'ms-2 i-ri-pause-circle-fill size-4 shrink-0 text-text-warning-secondary',
+                inMessage && 'size-3.5',
+              )}
+            />
+          )}
+          {displayStatus === 'exception' && (
+            <span
+              aria-hidden="true"
+              className={cn(
+                'ms-2 i-ri-alert-fill size-4 shrink-0 text-text-warning-secondary',
+                inMessage && 'size-3.5',
+              )}
+            />
+          )}
+          {displayStatus === 'running' && (
+            <div className="flex shrink-0 items-center text-[13px] leading-4 font-medium text-text-accent">
+              <span className="me-2 text-xs font-normal">{statusLabels.running}</span>
+              <span aria-hidden="true" className="i-ri-loader-2-line size-3.5 animate-spin" />
+            </div>
+          )}
+        </Header>
         {!hideProcessDetail && (
           <div id={detailsId} hidden={collapseState} className="px-1 pb-1">
             {!collapseState && (

@@ -15,6 +15,7 @@ __all__ = [
     "AgentId",
     "DatasetByDocument",
     "DatasetByPipeline",
+    "DatasetBySegmentImport",
     "DatasetId",
     "PlainApp",
     "ResourceIdentity",
@@ -139,6 +140,19 @@ class DatasetByDocument(DatasetId):
         dataset_id = application_services().rbac.queries.get_dataset_id_by_document(tenant_id, document_id)
         if dataset_id is None:
             raise NotFound("Document not found")
+        return ResourceIdentity(self.scope, dataset_id)
+
+
+class DatasetBySegmentImport(DatasetId):
+    default_param = "job_id"
+
+    @override
+    def locate(self, tenant_id: str, path_args: Mapping[str, object]) -> ResourceIdentity | None:
+        """Use the dataset bound to this job in the active workspace for the read check."""
+        job_id = _required(path_args, self.param)
+        dataset_id = application_services().knowledge.segments.get_batch_import_dataset_id(tenant_id, job_id)
+        if dataset_id is None:
+            raise NotFound("The job does not exist.")
         return ResourceIdentity(self.scope, dataset_id)
 
 
