@@ -3,6 +3,7 @@
 import re
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.dialects import mysql, postgresql
 from sqlalchemy.orm import Session, sessionmaker
@@ -10,7 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from models.dataset import Document
 from models.enums import IndexingStatus
 from repositories.knowledge.metadata_filter import process_metadata_filter_func, query_metadata_filter_document_ids
-from services.knowledge.entities.metadata import Condition
+from services.knowledge.entities.metadata import Condition, SupportedComparisonOperator
 from tests.helpers.unit.model_factories import make_dataset, make_document
 
 TENANT_ID = "tenant-1"
@@ -62,6 +63,56 @@ def test_sqlite_numeric_filter_only_compares_json_numbers(
 
     assert numeric_result == {DATASET_ID: ["22222222-2222-2222-2222-222222222222"]}
     assert string_result == {DATASET_ID: ["33333333-3333-3333-3333-333333333333"]}
+
+
+@pytest.mark.parametrize(
+    ("operator", "value", "expected_years"),
+    [
+        ("=", "2025", [2025, "2025"]),
+        ("is", "2025", [2025, "2025"]),
+        ("=", "2025.0", [2025]),
+        ("=", "abc", ["abc"]),
+        ("=", "NaN", []),
+        ("=", "1e999", []),
+        ("≠", "2025", [2023, "abc", None]),
+        ("is not", "2025", [2023, "abc", None]),
+        ("≠", "abc", [2023, 2025, "2025", None]),
+    ],
+)
+def test_equality_filter_matches_json_numbers_when_the_value_is_a_string(
+    sqlite_session_factory: sessionmaker[Session],
+    operator: SupportedComparisonOperator,
+    value: str,
+    expected_years: list[int | str | None],
+) -> None:
+    """Apps substitute variables into conditions as strings, even for number fields."""
+    years: list[int | str | None] = [2023, 2025, "2025", "abc", None]
+    year_by_document = {f"{index}" * 8 + "-1111-1111-1111-111111111111": year for index, year in enumerate(years, 1)}
+    with sqlite_session_factory.begin() as session:
+        session.add(make_dataset(dataset_id=DATASET_ID, tenant_id=TENANT_ID))
+        for position, (document_id, year) in enumerate(year_by_document.items(), start=1):
+            document = make_document(
+                document_id=document_id,
+                tenant_id=TENANT_ID,
+                dataset_id=DATASET_ID,
+                position=position,
+                doc_metadata={} if year is None else {"year": year},
+            )
+            document.enabled = True
+            document.archived = False
+            document.indexing_status = IndexingStatus.COMPLETED
+            session.add(document)
+
+    with sqlite_session_factory() as session:
+        result = query_metadata_filter_document_ids(
+            session,
+            tenant_id=TENANT_ID,
+            dataset_ids=[DATASET_ID],
+            conditions=[Condition(name="year", comparison_operator=operator, value=value)],
+        )
+
+    matched = [year_by_document[document_id] for document_id in sorted(result.get(DATASET_ID, []))]
+    assert matched == expected_years
 
 
 def test_postgresql_numeric_filter_guards_json_type_before_casting() -> None:
