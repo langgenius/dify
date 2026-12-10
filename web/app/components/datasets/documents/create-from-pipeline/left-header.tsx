@@ -1,8 +1,7 @@
 import type { Step } from './step-indicator'
 import { cn } from '@langgenius/dify-ui/cn'
 import { iconButtonVariants } from '@langgenius/dify-ui/icon-button'
-import { RiArrowLeftLine } from '@remixicon/react'
-import * as React from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Effect from '@/app/components/base/effect'
 import Link from '@/next/link'
@@ -39,7 +38,7 @@ const LeftHeader = ({ steps, title, currentStep }: LeftHeaderProps) => {
             'absolute -inset-s-11 top-3.5 rounded-full',
           )}
         >
-          <RiArrowLeftLine aria-hidden className="size-5" />
+          <span aria-hidden="true" className="i-ri-arrow-left-line size-5" />
         </Link>
       )}
       <Effect className="inset-s-8 -top-8.5 opacity-20" />
@@ -47,4 +46,4 @@ const LeftHeader = ({ steps, title, currentStep }: LeftHeaderProps) => {
   )
 }
 
-export default React.memo(LeftHeader)
+export default memo(LeftHeader)

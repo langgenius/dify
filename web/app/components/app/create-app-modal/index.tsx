@@ -1,22 +1,24 @@
 'use client'
 
+import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { AppType } from '@/app/components/apps/app-type'
 import type { IconPickerValue } from '@/app/components/base/icon-picker'
 import { zPostAppsBody } from '@dify/contracts/api/console/apps/zod.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { DialogClose } from '@langgenius/dify-ui/dialog'
 import { Field } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Input } from '@langgenius/dify-ui/input'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Textarea } from '@langgenius/dify-ui/textarea'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useDebounceFn } from 'ahooks'
 import { useAtomValue } from 'jotai'
-import { useCallback, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   IconPicker,
@@ -29,6 +31,7 @@ import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { CreateAppDialogShell } from '@/features/app-creation/dialog-shell'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { useResolvedTheme } from '@/features/theme/hooks'
 import { useRouter } from '@/next/navigation'
@@ -37,10 +40,8 @@ import { getRedirection } from '@/utils/app-redirection'
 import { trackCreateApp } from '@/utils/create-app-tracking'
 import { hasPermission } from '@/utils/permission'
 import { basePath } from '@/utils/var'
-import { CreateAppDialogShell } from '../create-app-dialog-shell'
 
 type CreateAppProps = {
-  onClose: () => void
   onCreateFromTemplate?: () => void
   defaultAppMode?: AppType
 }
@@ -51,7 +52,7 @@ const shouldExpandBeginnerAppTypes = (appMode?: AppType) => {
   return appMode === 'chat' || appMode === 'agent-chat' || appMode === 'completion'
 }
 
-function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
+function CreateApp({ onCreateFromTemplate, defaultAppMode }: CreateAppProps) {
   const formatForDisplay = useFormatForDisplay()
   const { t } = useTranslation(['app'])
   const { push } = useRouter()
@@ -164,7 +165,17 @@ function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppP
     createApp,
   ])
 
-  const { run: handleCreateApp } = useDebounceFn(onCreate, { wait: 300 })
+  const onCreateRef = useRef(onCreate)
+  useEffect(() => {
+    onCreateRef.current = onCreate
+  }, [onCreate])
+
+  const createAppTimeout = useTimeout()
+  const handleCreateApp = () => {
+    createAppTimeout.start(300, () => {
+      void onCreateRef.current()
+    })
+  }
   const createDisabled = isAppQuotaUnavailable || isAppsFull || !canCreateApp || !name.trim()
   useHotkey(
     CREATE_APP_HOTKEY,
@@ -367,7 +378,9 @@ function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppP
                 </div>
               </button>
               <div className="flex gap-2">
-                <Button onClick={onClose}>{t(($) => $['newApp.Cancel'], { ns: 'app' })}</Button>
+                <DialogClose render={<Button />}>
+                  {t(($) => $['newApp.Cancel'], { ns: 'app' })}
+                </DialogClose>
                 <Button
                   disabled={createDisabled}
                   loading={isCreating}
@@ -413,12 +426,10 @@ function CreateApp({ onClose, onCreateFromTemplate, defaultAppMode }: CreateAppP
     </>
   )
 }
-type CreateAppDialogProps = CreateAppProps & {
-  show: boolean
-}
+type CreateAppDialogProps = CreateAppProps & Pick<DialogProps, 'open' | 'onOpenChange'>
 const CreateAppModal = ({
-  show,
-  onClose,
+  open,
+  onOpenChange,
   onCreateFromTemplate,
   defaultAppMode,
 }: CreateAppDialogProps) => {
@@ -426,16 +437,11 @@ const CreateAppModal = ({
 
   return (
     <CreateAppDialogShell
-      show={show}
+      open={open}
+      onOpenChange={onOpenChange}
       title={t(($) => $['newApp.startFromBlank'], { ns: 'app' })}
-      contentClassName="overflow-visible"
-      onClose={onClose}
     >
-      <CreateApp
-        onClose={onClose}
-        onCreateFromTemplate={onCreateFromTemplate}
-        defaultAppMode={defaultAppMode}
-      />
+      <CreateApp onCreateFromTemplate={onCreateFromTemplate} defaultAppMode={defaultAppMode} />
     </CreateAppDialogShell>
   )
 }

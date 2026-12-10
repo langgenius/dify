@@ -1,5 +1,6 @@
 import type { DocumentWithSegmentsResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DialogHandle } from '@langgenius/dify-ui/dialog'
+import type { MouseEvent, SyntheticEvent } from 'react'
 import type { DocumentToRename } from '../../rename-document-form'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { DialogTrigger } from '@langgenius/dify-ui/dialog'
@@ -8,8 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { pick } from 'es-toolkit/object'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
-import { useCallback } from 'react'
+import { memo, useCallback, useId, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import ChunkingModeLabel from '@/app/components/datasets/common/chunking-mode-label'
 import Operations from '@/app/components/datasets/documents/components/operations'
@@ -49,7 +49,7 @@ const renderCount = (count?: number | null) => {
   return `${formatNumber((count / 1000).toFixed(1))}k`
 }
 
-const DocumentTableRow = React.memo(
+const DocumentTableRow = memo(
   ({
     doc,
     index,
@@ -65,15 +65,15 @@ const DocumentTableRow = React.memo(
     const { formatTime } = useTimestamp()
     const router = useRouter()
     const searchParams = useSearchParams()
-    const rowRef = React.useRef<HTMLTableRowElement>(null)
-    const documentNameId = React.useId()
+    const rowRef = useRef<HTMLTableRowElement>(null)
+    const documentNameId = useId()
     const dataset = useDatasetDetailContextWithSelector((s) => s.dataset)
     const { data: currentUserId } = useSuspenseQuery({
       ...userProfileQueryOptions(),
       select: (data) => data.profile.id,
     })
     const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-    const datasetACLCapabilities = React.useMemo(
+    const datasetACLCapabilities = useMemo(
       () =>
         getDatasetACLCapabilities(dataset?.permission_keys, {
           currentUserId,
@@ -89,14 +89,14 @@ const DocumentTableRow = React.memo(
 
     const documentHref = `/datasets/${datasetId}/documents/${doc.id}${queryString ? `?${queryString}` : ''}`
     const handleRowClick = useCallback(
-      (event: React.MouseEvent<HTMLTableRowElement>) => {
+      (event: MouseEvent<HTMLTableRowElement>) => {
         if ((event.target as HTMLElement).closest('a, button, input')) return
         router.push(documentHref)
       },
       [router, documentHref],
     )
 
-    const stopPropagation = useCallback((e: React.SyntheticEvent) => {
+    const stopPropagation = useCallback((e: SyntheticEvent) => {
       e.stopPropagation()
     }, [])
 

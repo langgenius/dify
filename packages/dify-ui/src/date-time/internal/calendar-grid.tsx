@@ -79,7 +79,7 @@ function CalendarNavigation({
   onNextClick,
   ...navProps
 }: NavProps) {
-  const navigation = React.useContext(NavigationContext)
+  const navigation = React.use(NavigationContext)
   if (!navigation) throw new Error('CalendarNavigation requires CalendarGrid.')
   return (
     <nav {...navProps} className="flex h-10 items-center justify-between px-2 pt-2">
@@ -92,7 +92,7 @@ function CalendarNavigation({
           onClick={onPreviousClick}
         >
           <span
-            className="i-ri-arrow-up-s-line size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+            className="i-dify-ui-ri-arrow-up-s-line size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
             aria-hidden="true"
           />
         </IconButton>
@@ -103,7 +103,7 @@ function CalendarNavigation({
           onClick={onNextClick}
         >
           <span
-            className="i-ri-arrow-down-s-line size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
+            className="i-dify-ui-ri-arrow-down-s-line size-4 forced-colors:text-[ButtonText] forced-colors:forced-color-adjust-none"
             aria-hidden="true"
           />
         </IconButton>

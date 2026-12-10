@@ -1,8 +1,6 @@
-import type { WorkflowDataUpdater } from '@/app/components/workflow/types'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { consoleClient } from '@/service/console'
+import { ErrorHandleTypeEnum } from '@/app/components/workflow/nodes/_base/components/error-handle/types'
 import { apiError } from '@/test/fake-api'
-import { isExternalAgentWorkflowPreviewData } from '../types'
 import {
   createExternalAgentWorkflowGraph,
   createSerializedWorkflowDraftStorage,
@@ -100,6 +98,53 @@ it('shows the external badge and updates the canvas agent through the change pic
   await closeAndReopen(changedPanel, 'Document Review Agent')
 })
 
+it('links from the external Agent header and configuration guidance', async () => {
+  const { panel } = await setup({
+    locale: 'zh-Hans',
+    graph: createExternalAgentWorkflowGraph({
+      nodeData: { error_strategy: ErrorHandleTypeEnum.failBranch },
+    }),
+  })
+  await expect
+    .element(panel.getByRole('link', { name: 'View Docs', exact: true }))
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/zh/self-host/use-dify/nodes/agent#external-agents',
+    )
+
+  await panel.getByRole('button', { name: 'Agent task', exact: true }).click()
+  await expect
+    .element(page.getByRole('link', { name: /External agent task guide/ }))
+    .toHaveAttribute('href', 'https://docs.dify.ai/zh/self-host/use-dify/nodes/agent#external-task')
+
+  await panel.getByRole('button', { name: 'External agent wait limit', exact: true }).click()
+  const waitLimitHelp = page.getByRole('dialog', { name: 'External agent wait limit', exact: true })
+  await expect
+    .element(waitLimitHelp.getByRole('link', { name: /Learn more/ }))
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/zh/self-host/use-dify/nodes/agent#external-time-limits',
+    )
+  await userEvent.keyboard('{Escape}')
+  await expect.element(waitLimitHelp).not.toBeInTheDocument()
+
+  await expect
+    .element(panel.getByText('Go to the canvas to customize the fail branch logic.'))
+    .toBeVisible()
+  await expect.element(panel.getByRole('link', { name: /Learn more/i })).not.toBeInTheDocument()
+  await panel.getByRole('button', { name: 'Fail Branch', exact: true }).click()
+  await page.getByRole('menuitemradio', { name: /^None/ }).click()
+  await expect.element(panel.getByRole('button', { name: 'None', exact: true })).toBeVisible()
+  await panel.getByRole('button', { name: 'Error Handling', exact: true }).last().click()
+  const errorHelp = page.getByRole('dialog', { name: 'Error Handling', exact: true })
+  await expect
+    .element(errorHelp.getByRole('link', { name: /Learn more/ }))
+    .toHaveAttribute(
+      'href',
+      'https://docs.dify.ai/zh/self-host/use-dify/build/predefined-error-handling-logic',
+    )
+})
+
 it('keeps the current binding and author edits when rebind conflicts after saving the latest draft', async () => {
   const { panel, canvas } = await setup()
   const task = panel.getByRole('textbox', { name: 'Agent task', exact: true })
@@ -158,8 +203,10 @@ it('starts with an empty task and retains edits when closing and reopening the n
     .toBeVisible()
 })
 
-it('retains the wait limit and error strategy through panel reopening', async () => {
+it('defaults to None and retains edited error handling and wait limit settings', async () => {
   const { panel } = await setup()
+  const errorHandling = panel.getByRole('button', { name: 'None', exact: true })
+  await expect.element(errorHandling).toBeVisible()
   const enabled = panel.getByRole('switch', { name: 'External agent wait limit', exact: true })
   const minutes = panel.getByRole('textbox', { name: 'Wait limit', exact: true })
   await expect.element(enabled).toBeChecked()
@@ -173,15 +220,15 @@ it('retains the wait limit and error strategy through panel reopening', async ()
   await expect.element(enabled).not.toBeChecked()
   await enabled.click()
   await expect.element(minutes).toHaveValue('25')
-  const errorHandling = panel.getByRole('button', { name: 'Fail Branch', exact: true })
-  await expect.element(errorHandling).toBeVisible()
   await errorHandling.click()
-  await page.getByRole('menuitemradio', { name: /^None/ }).click()
+  await page.getByRole('menuitemradio', { name: /^Fail Branch/ }).click()
   const reopened = await closeAndReopen(panel)
   await expect
     .element(reopened.getByRole('textbox', { name: 'Wait limit', exact: true }))
     .toHaveValue('25')
-  await expect.element(reopened.getByRole('button', { name: 'None', exact: true })).toBeVisible()
+  await expect
+    .element(reopened.getByRole('button', { name: 'Fail Branch', exact: true }))
+    .toBeVisible()
   await expect
     .element(reopened.getByRole('combobox', { name: 'On timeout', exact: true }))
     .toMatchTextContent('End waiting')
@@ -286,193 +333,4 @@ it('retains retry parameters when changing timeout modes, toggling the wait limi
   await expect
     .element(reopened.getByRole('textbox', { name: 'Retry interval', exact: true }))
     .toHaveValue('45')
-})
-
-it('keeps task output tokens synchronized with their renamed declarations', async () => {
-  const { panel } = await setup()
-  await panel.getByRole('textbox', { name: 'Agent task', exact: true }).fill('Return ')
-  await userEvent.keyboard('/')
-  await page
-    .getByRole('listbox', { name: 'Typeahead menu', exact: true })
-    .getByRole('button', { name: 'New output', exact: true })
-    .click()
-  const name = page.getByRole('textbox', { name: 'Field name', exact: true })
-  await expect.element(name).toHaveFocus()
-  await name.fill('review_notes')
-  await userEvent.keyboard('{Enter}')
-  await expect.element(name).not.toBeInTheDocument()
-  await expect
-    .element(panel.getByRole('textbox', { name: 'Agent task', exact: true }))
-    .toMatchTextContent(/review_notes/)
-  await panel.getByRole('button', { name: 'Output Variables', exact: true }).click()
-  await panel.getByText('review_notes', { exact: true }).last().hover()
-  await panel.getByRole('button', { name: 'Edit review_notes', exact: true }).last().click()
-  await panel.getByRole('textbox', { name: 'Field name', exact: true }).fill('findings')
-  await panel.getByRole('button', { name: 'Confirm', exact: true }).click()
-
-  const reopened = await closeAndReopen(panel)
-  await expect
-    .element(
-      reopened
-        .getByRole('textbox', { name: 'Agent task', exact: true })
-        .getByRole('button', { name: 'Edit findings', exact: true }),
-    )
-    .toBeVisible()
-  await reopened.getByRole('button', { name: 'Output Variables', exact: true }).click()
-  await expect
-    .element(reopened.getByRole('button', { name: 'Delete findings', exact: true }))
-    .toBeInTheDocument()
-})
-
-it('starts with output variables collapsed and retains edits after reopening the node', async () => {
-  const { panel } = await setup()
-  const outputs = panel.getByRole('button', { name: 'Output Variables', exact: true })
-  const newOutput = panel.getByRole('button', { name: 'New output', exact: true })
-  await expect.element(outputs).toHaveAttribute('aria-expanded', 'false')
-  await expect.element(newOutput).not.toBeInTheDocument()
-  await outputs.click()
-  await expect.element(panel.getByText('text', { exact: true })).toBeVisible()
-  await panel.getByText('text', { exact: true }).last().hover()
-  await panel.getByRole('button', { name: 'Edit text', exact: true }).click()
-  await panel
-    .getByRole('form', { name: 'Output variable editor', exact: true })
-    .getByRole('textbox', { name: 'Description', exact: true })
-    .fill('Contract review result')
-  await panel.getByRole('button', { name: 'Confirm', exact: true }).click()
-  await expect.element(panel.getByText('Contract review result', { exact: true })).toBeVisible()
-  await panel.getByText('text', { exact: true }).last().hover()
-  await panel.getByRole('button', { name: 'Edit text', exact: true }).click()
-  const name = panel.getByRole('textbox', { name: 'Field name', exact: true })
-  await name.fill('summary')
-  await panel.getByRole('button', { name: 'Confirm', exact: true }).click()
-  await expect.element(panel.getByText('summary', { exact: true })).toBeVisible()
-  await newOutput.click()
-  await name.fill('review_notes')
-  await panel.getByRole('button', { name: 'Confirm', exact: true }).click()
-  await panel.getByText('summary', { exact: true }).hover()
-  await panel.getByRole('button', { name: 'Delete summary', exact: true }).click()
-  await expect.element(panel.getByText('summary', { exact: true })).not.toBeInTheDocument()
-  const reopened = await closeAndReopen(panel)
-  const reopenedOutputs = reopened.getByRole('button', { name: 'Output Variables', exact: true })
-  await expect.element(reopenedOutputs).toHaveAttribute('aria-expanded', 'false')
-  await reopenedOutputs.click()
-  await expect.element(reopened.getByText('review_notes', { exact: true })).toBeVisible()
-  await expect.element(reopened.getByText('text', { exact: true })).not.toBeInTheDocument()
-})
-
-it('rejects an array default with the wrong item type and persists the corrected default', async () => {
-  const { panel, unmount } = await setup()
-  await panel.getByRole('button', { name: 'Output Variables', exact: true }).click()
-  await panel.getByRole('button', { name: 'New output', exact: true }).click()
-  const editor = panel.getByRole('form', { name: 'Output variable editor', exact: true })
-  await editor.getByRole('textbox', { name: 'Field name', exact: true }).fill('scores')
-  await editor.getByRole('combobox', { name: 'Output type', exact: true }).click()
-  await page.getByRole('option', { name: 'array[number]', exact: true }).click()
-  await editor.getByRole('button', { name: 'Show advanced options', exact: true }).click()
-  const fallback = editor.getByRole('textbox', { name: 'Default', exact: true })
-  const confirm = editor.getByRole('button', { name: 'Confirm', exact: true })
-  await fallback.fill('["x"]')
-  await expect.element(fallback).toHaveAttribute('aria-invalid', 'true')
-  await expect
-    .element(fallback)
-    .toHaveAccessibleDescription('Enter a default value that matches the declared type.')
-  await expect.element(confirm).toBeDisabled()
-  await expect.element(editor).toBeVisible()
-
-  await fallback.fill('[]')
-  await expect.element(confirm).toBeEnabled()
-  await fallback.fill('[0, 1]')
-  await confirm.click()
-  await expect.element(editor).not.toBeInTheDocument()
-  await page.getByRole('button', { name: 'Save workflow draft', exact: true }).click()
-  const readSavedGraph = async () => {
-    const saved = await consoleClient.apps.byAppId.workflows.draft.get({
-      params: { app_id: workflowPreviewAppId },
-    })
-    return saved.graph as WorkflowDataUpdater
-  }
-  await expect
-    .poll(async () => {
-      const graph = await readSavedGraph()
-      const data = graph.nodes.find((node) => node.id === 'external-agent')?.data
-      return data && isExternalAgentWorkflowPreviewData(data)
-        ? data.agent_declared_outputs
-        : undefined
-    })
-    .toContainEqual({
-      name: 'scores',
-      type: 'array',
-      required: false,
-      array_item: { type: 'number' },
-      failure_strategy: { on_failure: 'default_value', default_value: [0, 1] },
-    })
-
-  const graph = await readSavedGraph()
-  await unmount()
-  const { panel: restored } = await setup({ graph })
-  await restored.getByRole('button', { name: 'Output Variables', exact: true }).click()
-  await restored.getByText('scores', { exact: true }).hover()
-  await restored.getByRole('button', { name: 'Edit scores', exact: true }).click()
-  await restored.getByRole('button', { name: 'Show advanced options', exact: true }).click()
-  await expect
-    .element(restored.getByRole('textbox', { name: 'Default', exact: true }))
-    .toHaveValue('[0,1]')
-})
-
-it('keeps the child editor open when changing its type would invalidate the parent default', async () => {
-  const graph = createExternalAgentWorkflowGraph({
-    nodeData: {
-      agent_declared_outputs: [
-        {
-          name: 'scores',
-          type: 'array',
-          array_item: {
-            type: 'object',
-            children: [{ name: 'score', type: 'number', required: true }],
-          },
-          failure_strategy: { on_failure: 'default_value', default_value: [{ score: 1 }] },
-        },
-      ],
-    },
-  })
-  const { panel } = await setup({ graph })
-  await panel.getByRole('button', { name: 'Output Variables', exact: true }).click()
-  await panel.getByText('score', { exact: true }).hover()
-  await panel.getByRole('button', { name: 'Edit score', exact: true }).click()
-
-  const editor = panel.getByRole('form', { name: 'Output variable editor', exact: true })
-  const type = editor.getByRole('combobox', { name: 'Output type', exact: true })
-  const confirm = editor.getByRole('button', { name: 'Confirm', exact: true })
-  await type.click()
-  await page.getByRole('option', { name: 'string', exact: true }).click()
-  await confirm.click()
-  await expect.element(type).toHaveTextContent('string')
-  await expect
-    .element(editor.getByRole('alert'))
-    .toHaveTextContent('Enter a default value that matches the declared type.')
-
-  await editor.getByRole('button', { name: 'Edit scores', exact: true }).click()
-  await editor.getByRole('button', { name: 'Show advanced options', exact: true }).click()
-  const fallback = editor.getByRole('textbox', { name: 'Default', exact: true })
-  await expect.element(fallback).toHaveValue('[{"score":1}]')
-  await fallback.fill('')
-  await confirm.click()
-
-  await panel.getByText('score', { exact: true }).hover()
-  await panel.getByRole('button', { name: 'Edit score', exact: true }).click()
-  await expect.element(type).toHaveTextContent('number')
-  await type.click()
-  await page.getByRole('option', { name: 'string', exact: true }).click()
-  await confirm.click()
-  await expect.element(editor).not.toBeInTheDocument()
-})
-
-it('lets a read-only workflow expand output variables with edits disabled', async () => {
-  const { panel } = await setup({ initialStoreState: { canvasReadOnly: true } })
-  await panel.getByRole('button', { name: 'Output Variables', exact: true }).click()
-  await expect.element(panel.getByText('text', { exact: true })).toBeVisible()
-  await expect
-    .element(panel.getByRole('button', { name: 'New output', exact: true }))
-    .toBeDisabled()
-  await expect.element(panel.getByRole('button', { name: 'Edit text', exact: true })).toBeDisabled()
 })

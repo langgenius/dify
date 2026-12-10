@@ -3,7 +3,7 @@
 import type { RecommendedAppResponse } from '@dify/contracts/api/console/explore/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import * as React from 'react'
+import { memo, useId } from 'react'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import AppIcon from '@/app/components/base/app-icon'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
@@ -20,8 +20,8 @@ const LearnDifyItem = ({ canCreate, item, onCreate, onTry }: LearnDifyItemProps)
     ...systemFeaturesQueryOptions(),
     select: ({ deployment_edition }) => deployment_edition,
   })
-  const appNameId = React.useId()
-  const appDescriptionId = React.useId()
+  const appNameId = useId()
+  const appDescriptionId = useId()
   const appBasicInfo = item.app
   const appName = appBasicInfo?.name ?? ''
   const appMode = appBasicInfo?.mode ?? ''
@@ -81,4 +81,4 @@ const LearnDifyItem = ({ canCreate, item, onCreate, onTry }: LearnDifyItemProps)
   )
 }
 
-export default React.memo(LearnDifyItem)
+export default memo(LearnDifyItem)

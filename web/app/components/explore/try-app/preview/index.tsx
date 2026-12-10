@@ -3,13 +3,12 @@ import type {
   AgentAppComposerResponse,
   TrialAppDetailResponse,
 } from '@dify/contracts/api/console/trial-apps/types.gen'
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import * as React from 'react'
+import { lazy, memo } from 'react'
 import BasicAppPreview from './basic-app-preview'
 import FlowAppPreview from './flow-app-preview'
 
-const AgentAppPreview = React.lazy(() => import('./agent-app-preview'))
+const AgentAppPreview = lazy(() => import('./agent-app-preview'))
 
 type Props = {
   readonly appId: string
@@ -17,7 +16,7 @@ type Props = {
   readonly agentComposer?: AgentAppComposerResponse
 }
 
-const Preview: FC<Props> = ({ appId, appDetail, agentComposer }) => {
+const Preview = ({ appId, appDetail, agentComposer }: Props) => {
   const isBasicApp = ['agent-chat', 'chat', 'completion'].includes(appDetail.mode)
 
   return (
@@ -32,4 +31,4 @@ const Preview: FC<Props> = ({ appId, appDetail, agentComposer }) => {
     </div>
   )
 }
-export default React.memo(Preview)
+export default memo(Preview)

@@ -1,6 +1,5 @@
 import type { BaseConfiguration } from './types'
 import { useSelector } from '@tanstack/react-form'
-import * as React from 'react'
 import { withForm } from '../..'
 import { BaseFieldType } from './types'
 
@@ -44,7 +43,7 @@ const BaseField = withForm({
       })
     })
 
-    if (!isAllConditionsMet) return <></>
+    if (!isAllConditionsMet) return null
 
     if (type === BaseFieldType.textInput) {
       return (
@@ -183,7 +182,7 @@ const BaseField = withForm({
       )
     }
 
-    return <></>
+    return null
   },
 })
 

@@ -9,7 +9,6 @@ import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { ChunkingMode, DataSourceType, IndexingType, RerankingModeEnum } from '@/models/datasets'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
-import { updateDatasetSetting } from '@/service/datasets'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
 import {
   createCatalogModelFixture,
@@ -59,16 +58,23 @@ const mockOnSave = vi.fn()
 
 const mockModelListQuery = vi.fn()
 
-vi.mock('@/service/datasets', () => ({
-  updateDatasetSetting: vi.fn(),
-}))
+const mockUpdateDatasetSetting = vi.fn()
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'datasets.byDatasetId.patch': (input) => mockUpdateDatasetSetting(input),
+    }),
+  }
+})
 
 vi.mock('@/context/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/context/i18n')>()),
   useDocLink: () => (path: string) => `https://docs${path}`,
 }))
 
-const mockUpdateDatasetSetting = updateDatasetSetting as MockedFunction<typeof updateDatasetSetting>
 const mockUseMembers = mockMembersQuery as MockedFunction<typeof mockMembersQuery>
 
 const createRetrievalConfig = (overrides: Partial<RetrievalConfig> = {}): RetrievalConfig => ({
@@ -306,6 +312,35 @@ describe('SettingsModal', () => {
       expect(permission).toBeDisabled()
       await user.click(permission)
       expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    })
+
+    it('saves toggled partial members without adding the current user to the member list', async () => {
+      const user = userEvent.setup()
+      await renderSettingsModal(
+        createDataset({
+          permission: PermissionLevel.partialMembers,
+          partial_member_list: createMemberList(),
+        }),
+      )
+
+      await user.click(screen.getByRole('button', { name: 'Test User, Member Two' }))
+      const memberTwo = screen.getByRole('option', { name: /Member Two/ })
+      await user.click(memberTwo)
+      expect(memberTwo).toHaveAttribute('aria-selected', 'false')
+      await user.click(memberTwo)
+      expect(memberTwo).toHaveAttribute('aria-selected', 'true')
+      await user.keyboard('{Escape}')
+      await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+
+      await waitFor(() => expect(mockUpdateDatasetSetting).toHaveBeenCalled())
+      expect(mockUpdateDatasetSetting).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            permission: PermissionLevel.partialMembers,
+            partial_member_list: [{ user_id: 'member-2', role: 'editor' }],
+          }),
+        }),
+      )
     })
   })
 

@@ -7,8 +7,10 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { isTriggerWorkflow } from '@/app/components/workflow/utils/workflow-entry'
+import { isNotFoundError } from '@/service/http-error'
 import { snippetPublishedWorkflowQueryOptions } from '@/service/snippet-queries'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
+import EvaluationUnpublishedPreview from './unpublished-preview'
 
 type EvaluationTargetWorkflowGuardProps = {
   resourceType: 'apps' | 'snippets'
@@ -16,7 +18,10 @@ type EvaluationTargetWorkflowGuardProps = {
   children: ReactNode
 }
 
-/** Check the published target before mounting Evaluation's configuration and run controls. */
+/**
+ * Check the published target before mounting Evaluation's configuration and run controls. A target
+ * that was never published gets a read-only preview that asks for a publish instead.
+ */
 const EvaluationTargetWorkflowGuard = ({
   resourceType,
   resourceId,
@@ -43,6 +48,11 @@ const EvaluationTargetWorkflowGuard = ({
       </div>
     )
   }
+
+  // A target without a published version comes back empty (or as 404); other failures stay retryable.
+  const isUnpublished = workflowQuery.isError ? isNotFoundError(workflowQuery.error) : !workflow
+  if (isUnpublished)
+    return <EvaluationUnpublishedPreview resourceType={resourceType} resourceId={resourceId} />
 
   if (workflowQuery.isError || !workflow) {
     return (

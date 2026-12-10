@@ -4,7 +4,7 @@ import type {
   NumberFieldProps,
   NumberFieldSize,
 } from '@langgenius/dify-ui/number-field'
-import type { FC, PropsWithChildren, ReactNode } from 'react'
+import type { PropsWithChildren, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Input } from '@langgenius/dify-ui/input'
@@ -21,7 +21,7 @@ import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { env } from '@/env'
 
-const FormField: FC<PropsWithChildren<{ label: ReactNode }>> = (props) => {
+const FormField = (props: PropsWithChildren<{ label: ReactNode }>) => {
   return (
     // Reflow on the container (a @container/chunkfields ancestor), not the
     // viewport. Below 552px the fields stack one per row, each capped at
@@ -35,12 +35,15 @@ const FormField: FC<PropsWithChildren<{ label: ReactNode }>> = (props) => {
   )
 }
 
-export const DelimiterInput: FC<
-  Omit<InputProps, 'onChange' | 'onValueChange'> & {
-    tooltip?: string
-    onValueChange?: (value: string) => void
-  }
-> = ({ tooltip, onValueChange, value, ...rest }) => {
+export const DelimiterInput = ({
+  tooltip,
+  onValueChange,
+  value,
+  ...rest
+}: Omit<InputProps, 'onChange' | 'onValueChange'> & {
+  tooltip?: string
+  onValueChange?: (value: string) => void
+}) => {
   const labelId = useId()
 
   const { t } = useTranslation(['datasetCreation'])
@@ -160,7 +163,7 @@ function CompoundNumberInput({
 
 type LabeledCompoundNumberInputProps = Omit<CompoundNumberInputProps, 'label'>
 
-export const MaxLengthInput: FC<LabeledCompoundNumberInputProps> = (props) => {
+export const MaxLengthInput = (props: LabeledCompoundNumberInputProps) => {
   const maxValue = env.NEXT_PUBLIC_INDEXING_MAX_SEGMENTATION_TOKENS_LENGTH
 
   const { t } = useTranslation(['datasetCreation'])
@@ -179,7 +182,7 @@ export const MaxLengthInput: FC<LabeledCompoundNumberInputProps> = (props) => {
   )
 }
 
-export const OverlapInput: FC<LabeledCompoundNumberInputProps> = (props) => {
+export const OverlapInput = (props: LabeledCompoundNumberInputProps) => {
   const labelId = useId()
 
   const { t } = useTranslation(['datasetCreation'])

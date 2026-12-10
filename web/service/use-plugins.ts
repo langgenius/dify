@@ -36,13 +36,14 @@ import { useCallback, useEffect, useRef } from 'react'
 import { getMarketplaceReleaseIcons } from '@/app/components/plugins/install-plugin/utils'
 import { PluginCategoryEnum, PluginSource, TaskStatus } from '@/app/components/plugins/types'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { consoleQuery } from '@/service/console'
+import { hasPermission } from '@/utils/permission'
+import { consoleQuery } from './console'
 import {
   pluginTaskListInput,
   rememberStartedTaskIcon,
   upsertStartedPluginTask,
-} from '@/service/console/plugin-task-cache'
-import { pluginTaskListQueryOptions } from '@/service/plugin-install-queries'
+} from './console/plugin-task-cache'
+import { pluginTaskListQueryOptions } from './plugin-install-queries'
 import {
   getBoolean,
   getRecord,
@@ -55,10 +56,9 @@ import {
   normalizeTriggerCredentialSchema,
   normalizeTriggerEvent,
   normalizeTriggerParameterSchema,
-} from '@/service/plugin-normalizers'
-import { invalidateInstalledPluginList, refreshPluginList } from '@/service/plugin-refresh'
-import { invalidateQueryKeys } from '@/service/query-invalidation'
-import { hasPermission } from '@/utils/permission'
+} from './plugin-normalizers'
+import { refreshPluginList } from './plugin-refresh'
+import { invalidateQueryKeys } from './query-invalidation'
 
 const TRIGGER_OPTION_CONFIG = { fallbackLabelToValue: true } as const
 
@@ -424,14 +424,6 @@ export const useRemoveFilteredInstalledPluginPageOnUnmount = (
   }, [category, filters, hasActiveFilters, pageSize, queryClient])
 }
 
-export const useInvalidateInstalledPluginList = () => {
-  const queryClient = useQueryClient()
-  return useCallback(
-    (category?: PluginCategoryEnum) => invalidateInstalledPluginList(queryClient, category),
-    [queryClient],
-  )
-}
-
 function getBundleTaskIcon(
   dependency: Dependency,
   plugin: Plugin | undefined,
@@ -652,46 +644,6 @@ const areAutoUpgradeSettingsEqual = (
     areStringArraysEqual(left?.exclude_plugins ?? [], right?.exclude_plugins ?? []) &&
     areStringArraysEqual(left?.include_plugins ?? [], right?.include_plugins ?? [])
   )
-}
-
-export const useMutationPluginPermissionSettings = ({
-  onSuccess,
-}: {
-  onSuccess?: () => void
-} = {}) => {
-  const mutation = useMutation(
-    consoleQuery.workspaces.current.plugin.permission.change.post.mutationOptions(
-      onSuccess ? { onSuccess: () => onSuccess() } : undefined,
-    ),
-  )
-
-  return {
-    ...mutation,
-    mutate: (payload: Permissions) => mutation.mutate({ body: payload }),
-    mutateAsync: (payload: Permissions) => mutation.mutateAsync({ body: payload }),
-  }
-}
-
-export const useMutationPluginAutoUpgradeSettings = ({
-  category,
-  onSuccess,
-}: {
-  category: PluginCategoryEnum
-  onSuccess?: () => void
-}) => {
-  const mutation = useMutation(
-    consoleQuery.workspaces.current.plugin.autoUpgrade.change.post.mutationOptions(
-      onSuccess ? { onSuccess: () => onSuccess() } : undefined,
-    ),
-  )
-
-  return {
-    ...mutation,
-    mutate: (payload: AutoUpdateConfig) =>
-      mutation.mutate({ body: { category, auto_upgrade: payload } }),
-    mutateAsync: (payload: AutoUpdateConfig) =>
-      mutation.mutateAsync({ body: { category, auto_upgrade: payload } }),
-  }
 }
 
 export const useMutationReferenceSettings = ({

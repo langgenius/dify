@@ -1,9 +1,9 @@
-import type { RequestErrorTranslator } from '../request-error-message'
+import type { RequestErrorTranslator } from '@/service/request-error-message'
 import { createInstance } from 'i18next'
 import { describe, expect, it } from 'vite-plus/test'
 import requestErrors from '@/i18n/locales/en-US/request-errors.json'
-import { createHttpError } from '../http-error'
-import { describeRequestError, resolveRequestErrorMessage } from '../request-error-message'
+import { createHttpError } from '@/service/http-error'
+import { describeRequestError, resolveRequestErrorMessage } from '@/service/request-error-message'
 
 const i18n = createInstance()
 void i18n.init({
@@ -50,6 +50,51 @@ describe('describeRequestError', () => {
         t: local.getFixedT('en-US', 'requestErrors') as RequestErrorTranslator,
       }),
     ).toBe('App Bot is down')
+  })
+
+  it.each([
+    [400, 'data_source_credential_validation_failed'],
+    [429, 'data_source_credential_validation_rate_limited'],
+    [502, 'data_source_credential_validation_unavailable'],
+  ] as const)('uses the catalog for datasource credential error %s %s', (status, code) => {
+    const error = httpError(status, {
+      code,
+      message: 'Traceback (most recent call last): internal plugin failure',
+      details: { request_id: 'not-a-request-id' },
+    })
+
+    expect(resolveRequestErrorMessage(error, { t })).toEqual({
+      message: requestErrors[`code.${code}`],
+      source: 'catalog',
+    })
+  })
+
+  it('shows only the allowed datasource credential details', () => {
+    const requestId = 'a0b1c2d3e4'
+    const providerMessage = 'API key is invalid'
+    const detail = requestErrors['detail.requestId'].replace('{{requestId}}', requestId)
+    const details = {
+      request_id: requestId,
+      provider_message: providerMessage,
+      lambda_request_id: 'internal-runtime-id',
+    }
+    const rejected = httpError(400, {
+      code: 'data_source_credential_validation_failed',
+      message: 'Untrusted message',
+      details,
+    })
+    const unavailable = httpError(502, {
+      code: 'data_source_credential_validation_unavailable',
+      message: 'Untrusted message',
+      details,
+    })
+
+    expect(describeRequestError(rejected, { t })).toBe(
+      `${requestErrors['code.data_source_credential_validation_failed']} ${providerMessage} ${detail}`,
+    )
+    expect(describeRequestError(unavailable, { t })).toBe(
+      `${requestErrors['code.data_source_credential_validation_unavailable']} ${detail}`,
+    )
   })
 
   it("translates a code's fixed sentence with the values it carries", () => {

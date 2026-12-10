@@ -4,6 +4,7 @@ import {
   DatePicker,
   DatePickerClear,
   DatePickerContent,
+  DatePickerGroup,
   DatePickerLabel,
   DatePickerTrigger,
 } from '@langgenius/dify-ui/date-picker'
@@ -11,6 +12,7 @@ import {
   DateTimePicker,
   DateTimePickerClear,
   DateTimePickerContent,
+  DateTimePickerGroup,
   DateTimePickerLabel,
   DateTimePickerTrigger,
 } from '@langgenius/dify-ui/date-time-picker'
@@ -20,6 +22,7 @@ import {
   TimePicker,
   TimePickerClear,
   TimePickerContent,
+  TimePickerGroup,
   TimePickerLabel,
   TimePickerTrigger,
 } from '@langgenius/dify-ui/time-picker'
@@ -42,8 +45,10 @@ const families = [
       return (
         <DatePicker name="fallback" defaultValue={empty ? null : '2025-01-15'} {...props}>
           <DatePickerLabel>Departure</DatePickerLabel>
-          <DatePickerTrigger />
-          <DatePickerClear aria-label="Clear departure" />
+          <DatePickerGroup>
+            <DatePickerTrigger />
+            <DatePickerClear aria-label="Clear departure" />
+          </DatePickerGroup>
           <DatePickerContent />
         </DatePicker>
       )
@@ -63,8 +68,10 @@ const families = [
       return (
         <TimePicker name="fallback" defaultValue={empty ? null : '13:30'} {...props}>
           <TimePickerLabel>Departure</TimePickerLabel>
-          <TimePickerTrigger />
-          <TimePickerClear aria-label="Clear departure" />
+          <TimePickerGroup>
+            <TimePickerTrigger />
+            <TimePickerClear aria-label="Clear departure" />
+          </TimePickerGroup>
           <TimePickerContent />
         </TimePicker>
       )
@@ -91,8 +98,10 @@ const families = [
           {...props}
         >
           <DateTimePickerLabel>Departure</DateTimePickerLabel>
-          <DateTimePickerTrigger />
-          <DateTimePickerClear aria-label="Clear departure" />
+          <DateTimePickerGroup>
+            <DateTimePickerTrigger />
+            <DateTimePickerClear aria-label="Clear departure" />
+          </DateTimePickerGroup>
           <DateTimePickerContent />
         </DateTimePicker>
       )
@@ -223,17 +232,21 @@ it.each(families)(
       ),
     ).toBe(family.next)
     await screen.getByRole('button', { name: 'Reset booking' }).click()
+    await expect
+      .poll(() =>
+        new FormData(
+          screen.getByRole('form', { name: 'Booking' }).element() as HTMLFormElement,
+        ).get('departure'),
+      )
+      .toBe(family.serialized)
+    await expect
+      .poll(() => stateOf(screen))
+      .toMatchObject({ dirty: false, touched: false, filled: true })
     expect(changed).toHaveBeenLastCalledWith(
       family.initial,
       expect.objectContaining({ reason: 'reset' }),
     )
     expect(changed.mock.calls.at(-1)?.[1].event).toBeInstanceOf(Event)
-    expect(
-      new FormData(screen.getByRole('form', { name: 'Booking' }).element() as HTMLFormElement).get(
-        'departure',
-      ),
-    ).toBe(family.serialized)
-    expect(stateOf(screen)).toMatchObject({ dirty: false, touched: false, filled: true })
   },
 )
 
@@ -460,9 +473,9 @@ it.each([false, true])(
     expect(validate).not.toHaveBeenCalled()
     await userEvent.tab()
     await expect.element(screen.getByRole('button', { name: 'Next field' })).toHaveFocus()
+    await expect.element(screen.getByText('Choose another date.', { exact: true })).toBeVisible()
     expect(validate).toHaveBeenCalledExactlyOnceWith('2025-01-15', { departure: '2025-01-15' })
     expect(stateOf(screen)).toMatchObject({ focused: false, touched: true })
-    await expect.element(screen.getByText('Choose another date.', { exact: true })).toBeVisible()
   },
 )
 
@@ -509,8 +522,8 @@ it('validates on leaving the complete picker, not when focus enters its portalle
   expect(stateOf(screen)).toMatchObject({ dirty: false, touched: false, focused: true })
   await screen.getByText('Next field', { exact: true }).click()
   await expect.element(screen.getByRole('button', { name: 'Next field' })).toHaveFocus()
-  expect(validate).toHaveBeenCalledExactlyOnceWith('13:30', { departure: '13:30' })
   await expect.element(screen.getByText('Choose another time.', { exact: true })).toBeVisible()
+  expect(validate).toHaveBeenCalledExactlyOnceWith('13:30', { departure: '13:30' })
   const trigger = screen.getByRole('button', { name: /^Departure / })
   await expect.element(trigger).toHaveAttribute('data-invalid')
   expect(stateOf(screen)).toMatchObject({ touched: true, focused: false, dirty: false })
@@ -585,10 +598,12 @@ it('preserves the current value and dirty state when reset is canceled by the pi
   await screen.getByRole('button', { name: /^Departure / }).click()
   await families[0]!.choose(screen)
   await screen.getByRole('button', { name: 'Reset booking' }).click()
-  expect(changed).toHaveBeenLastCalledWith(
-    '2025-01-15',
-    expect.objectContaining({ reason: 'reset', isCanceled: true }),
-  )
+  await vi.waitFor(() => {
+    expect(changed).toHaveBeenLastCalledWith(
+      '2025-01-15',
+      expect.objectContaining({ reason: 'reset', isCanceled: true }),
+    )
+  })
   expect(stateOf(screen)).toMatchObject({ dirty: true })
   expect(
     new FormData(screen.getByRole('form', { name: 'Booking' }).element() as HTMLFormElement).get(
@@ -598,6 +613,7 @@ it('preserves the current value and dirty state when reset is canceled by the pi
   await screen.getByRole('button', { name: 'Cancel form reset' }).click()
   changed.mockClear()
   await screen.getByRole('button', { name: 'Reset booking' }).click()
+  await new Promise((resolve) => setTimeout(resolve, 0))
   expect(changed).not.toHaveBeenCalled()
   expect(stateOf(screen)).toMatchObject({ dirty: true })
 })
@@ -609,8 +625,10 @@ it('revalidates a required field after a committed selection', async () => {
       <Field name="departure">
         <DatePicker required defaultValue="2025-01-15">
           <DatePickerLabel>Departure</DatePickerLabel>
-          <DatePickerTrigger />
-          <DatePickerClear aria-label="Clear departure" />
+          <DatePickerGroup>
+            <DatePickerTrigger />
+            <DatePickerClear aria-label="Clear departure" />
+          </DatePickerGroup>
           <DatePickerContent />
         </DatePicker>
         <FieldError match="valueMissing">Departure is required.</FieldError>
@@ -954,8 +972,10 @@ it('releases focus when an external controlled update unmounts the focused Clear
       <ObservedField name="departure">
         <DatePicker value={value}>
           <DatePickerLabel>Departure</DatePickerLabel>
-          <DatePickerTrigger />
-          <DatePickerClear aria-label="Clear departure" />
+          <DatePickerGroup>
+            <DatePickerTrigger />
+            <DatePickerClear aria-label="Clear departure" />
+          </DatePickerGroup>
           <DatePickerContent />
         </DatePicker>
       </ObservedField>
