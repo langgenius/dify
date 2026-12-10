@@ -93,8 +93,10 @@ export function GoldenQuestionDialog({
   )
 }
 
+const EMPTY_EVIDENCE_OPTIONS: readonly GoldenQuestionEvidenceOption[] = []
+
 function GoldenQuestionDialogSession({
-  evidenceOptions = [],
+  evidenceOptions = EMPTY_EVIDENCE_OPTIONS,
   error,
   initialValue,
   knowledgeSpaceId,

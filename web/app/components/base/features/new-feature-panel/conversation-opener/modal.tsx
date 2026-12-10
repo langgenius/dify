@@ -34,11 +34,14 @@ type OpeningSettingModalProps = {
 
 const MAX_QUESTION_NUM = 10
 
+const EMPTY_PROMPT_VARIABLES: PromptVariable[] = []
+const EMPTY_WORKFLOW_VARIABLES: InputVar[] = []
+
 const OpeningSettingModal = ({
   data,
   onSave,
-  promptVariables = [],
-  workflowVariables = [],
+  promptVariables = EMPTY_PROMPT_VARIABLES,
+  workflowVariables = EMPTY_WORKFLOW_VARIABLES,
   onAutoAddPromptVariable,
 }: OpeningSettingModalProps) => {
   const questionsLabelId = useId()

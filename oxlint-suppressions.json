@@ -527,7 +527,7 @@
   },
   "web/app/components/app/configuration/dataset-config/params-config/config-content.tsx": {
     "react/no-object-type-as-default-prop": {
-      "count": 2
+      "count": 1
     }
   },
   "web/app/components/app/configuration/dataset-config/select-dataset/index.tsx": {
@@ -1280,9 +1280,6 @@
     },
     "dify/prefer-react-component": {
       "count": 1
-    },
-    "react/no-object-type-as-default-prop": {
-      "count": 2
     }
   },
   "web/app/components/base/features/new-feature-panel/file-upload/setting-content.tsx": {
@@ -1606,11 +1603,6 @@
   "web/app/components/base/prompt-editor/plugins/agent-output-block/__tests__/test-helpers.tsx": {
     "react/no-object-type-as-default-prop": {
       "count": 1
-    }
-  },
-  "web/app/components/base/prompt-editor/plugins/agent-output-block/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 2
     }
   },
   "web/app/components/base/prompt-editor/plugins/component-picker-block/__tests__/index.spec.tsx": {
@@ -6286,11 +6278,6 @@
       "count": 2
     }
   },
-  "web/features/network-access/policy-editor/index.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    }
-  },
   "web/features/new-rag/agent-access/personal-token-dialogs.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
@@ -6423,9 +6410,6 @@
     }
   },
   "web/features/new-rag/quality/golden-question-dialog.tsx": {
-    "react/no-object-type-as-default-prop": {
-      "count": 1
-    },
     "typescript/no-misused-promises": {
       "count": 1
     }
@@ -6470,11 +6454,6 @@
   },
   "web/features/new-rag/sources/create/connected-source-workflow.tsx": {
     "react/preserve-manual-memoization": {
-      "count": 1
-    }
-  },
-  "web/features/new-rag/sources/create/crawl-selection-form.tsx": {
-    "react/no-object-type-as-default-prop": {
       "count": 1
     }
   },

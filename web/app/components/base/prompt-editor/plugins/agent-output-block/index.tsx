@@ -21,6 +21,8 @@ import {
   parseAgentOutputToken,
 } from './utils'
 
+const EMPTY_OUTPUTS: NonNullable<AgentOutputBlockType['outputs']> = []
+
 function getAgentOutputBlockNodeType(
   name: string,
   outputs: NonNullable<AgentOutputBlockType['outputs']>,
@@ -30,7 +32,7 @@ function getAgentOutputBlockNodeType(
   return output ? getAgentOutputTypeOptionValue(output) : 'string'
 }
 
-const AgentOutputBlock = memo(({ outputs = [], onChange }: AgentOutputBlockType) => {
+const AgentOutputBlock = memo(({ outputs = EMPTY_OUTPUTS, onChange }: AgentOutputBlockType) => {
   const [editor] = useLexicalComposerContext()
 
   useEffect(() => {
@@ -71,7 +73,7 @@ const AgentOutputBlock = memo(({ outputs = [], onChange }: AgentOutputBlockType)
 AgentOutputBlock.displayName = 'AgentOutputBlock'
 
 const AgentOutputBlockReplacementBlock = memo(
-  ({ outputs = [], onChange }: AgentOutputBlockType) => {
+  ({ outputs = EMPTY_OUTPUTS, onChange }: AgentOutputBlockType) => {
     const [editor] = useLexicalComposerContext()
 
     useEffect(() => {

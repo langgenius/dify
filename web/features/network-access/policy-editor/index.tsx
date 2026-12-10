@@ -96,13 +96,15 @@ function RecoveryErrorMessage() {
   return t(($) => $['common.loadFailed'], { ns: 'deployments' })
 }
 
+const EMPTY_REFERENCED_APPS: NonNullable<IpPolicyFormProps['referencedApps']> = []
+
 export function IpPolicyForm({
   mode,
   currentIp,
   initialName = '',
   initialEntries,
   usedByCount = 0,
-  referencedApps = [],
+  referencedApps = EMPTY_REFERENCED_APPS,
   isPending = false,
   dismissDisabled = false,
   recoveryError = false,

@@ -298,10 +298,12 @@ function ReadyCrawlSelectionForm({
   )
 }
 
+const EMPTY_SELECTED_PAGE_IDS: readonly string[] = []
+
 export function CrawlSelectionForm({
   busy = false,
   discardRequested,
-  initialSelectedPageIds = [],
+  initialSelectedPageIds = EMPTY_SELECTED_PAGE_IDS,
   initialSyncMode,
   knowledgeSpaceId,
   onCancel,

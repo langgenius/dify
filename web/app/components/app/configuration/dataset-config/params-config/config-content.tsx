@@ -36,6 +36,7 @@ type Props = {
   onSingleRetrievalModelParamsChange?: ModelParameterModalProps['onCompletionParamsChange']
 }
 
+const EMPTY_SELECTED_DATASETS: DatasetDetailWithPartialMembersResponse[] = []
 const noopModelChange: ModelParameterModalProps['setModel'] = () => {}
 const noopParamsChange: ModelParameterModalProps['onCompletionParamsChange'] = () => {}
 
@@ -47,7 +48,7 @@ const ConfigContent = ({
   singleRetrievalModelConfig: singleRetrievalConfig = {} as ModelConfig,
   onSingleRetrievalModelChange = noopModelChange,
   onSingleRetrievalModelParamsChange = noopParamsChange,
-  selectedDatasets = [],
+  selectedDatasets = EMPTY_SELECTED_DATASETS,
 }: Props) => {
   const reasoningLabelId = useId()
   const rerankLabelId = useId()
